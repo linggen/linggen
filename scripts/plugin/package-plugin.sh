@@ -9,6 +9,7 @@
 #   .claude-plugin/marketplace.json   Claude Code (source ./plugins/linggen)
 #   .agents/plugins/marketplace.json  Codex
 #   plugins/linggen/                  the plugin tree, minus its eval suite
+#                                     (Antigravity installs from it: scripts/antigravity.sh)
 # Writes <out.tar.gz>.sha256 beside it.
 set -euo pipefail
 

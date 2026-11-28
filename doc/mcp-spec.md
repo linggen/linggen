@@ -10,7 +10,7 @@ status: 3.0 — one door at /mcp; its tools are the catalogue's (`src/server/mcp
 # Linggen MCP — the one door
 
 One MCP server, on the engine, for **every** outside agent (Claude Code, Codex,
-Cursor and others): `http://127.0.0.1:9527/mcp`, streamable HTTP, stateless
+Antigravity, Cursor and others): `http://127.0.0.1:9527/mcp`, streamable HTTP, stateless
 JSON-RPC (`initialize`, `ping`, `tools/list`, `tools/call`). Its tools come
 from one catalogue (`src/server/mcp/catalog.rs`, composed with memory's
 `crates/linggen-memory/src/catalog/`). The server is named `linggen`; in Claude
@@ -191,7 +191,7 @@ nothing on the Mac updates a host's plugin by itself.
 
 ## Distribution
 
-Claude Code and Codex plugins, one product name: **linggen**.
+Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
 
 - **Claude Code plugin `linggen`**:
   - `.mcp.json` → one server, `linggen`, at the engine endpoint
@@ -217,6 +217,29 @@ Claude Code and Codex plugins, one product name: **linggen**.
 - **Codex plugin `linggen`** supports the same memory store and scan workflow
   (`ling mem scan <day>`). Install: `codex plugin marketplace add linggen/linggen`
   then `codex plugin add linggen@linggen`.
+- **Antigravity** (App, IDE and CLI share one global root, `~/.gemini/config`;
+  sources: antigravity.google/docs `mcp`, `plugins`, `hooks`): Antigravity has no
+  marketplace Linggen can be added to, so `plugins/linggen/scripts/antigravity.sh
+  install` is the install step (`remove`, `sync`, `detect` too). It merges ONE
+  server, `linggen`, into `mcp_config.json` — streamable HTTP, key `serverUrl`
+  (the public docs' key; the build's bundled guide takes it as the alias of
+  `url`, so both read it), at the address
+  `client.json` names, with the device token for another machine — keeping the
+  person's other servers, taking a timestamped backup when the file changes,
+  writing through the symlink Antigravity keeps onto it, and doing nothing on a
+  second run. The MCP server is not also declared inside the plugin: server
+  names are global there. It stages a native plugin at
+  `~/.gemini/config/plugins/linggen/`: `hooks.json` (`SessionStart` core
+  memory, `PreInvocation` recall — one adapter, `hooks/antigravity.sh`, around
+  `autostart.sh` and `recall.sh`, recall once per user message since the event
+  fires before every model call) and `rules/AGENTS.md` (the few memory rules).
+  Not covered: cwd stamping of writes (Antigravity's matchers name its own
+  tools) and the heat count (no Stop adapter). Hooks run in the CLI and, per
+  its docs, the App; a forum report says the IDE ran none on older builds, so
+  there only the tools and the rules apply. `config.sh` re-points the entry
+  (`sync`) when `/linggen:config` changes the address. Engine side: the
+  recall hook's `x-linggen-turn: antigravity` is one of
+  `presence::TURN_HOSTS`.
 - **Chrome extension** (the `browser_*` tools need it): source in this repo,
   `browser-extension/`
   (`github.com/linggen/linggen/tree/main/browser-extension`).

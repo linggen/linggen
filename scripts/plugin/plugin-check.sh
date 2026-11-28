@@ -51,11 +51,19 @@ CC_VER="$(jq -r .version "$CCP/.claude-plugin/plugin.json")"
 
 ENGINE_VER="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p;}' "$REPO/Cargo.toml" | head -1)"
 V_FILE="$(tr -d '[:space:]' <"$CCP/VERSION")"
-V_CODEX="$(jq -r .version "$CCP/.codex-plugin/plugin.json")"
-if [ -n "$ENGINE_VER" ] && [ "$CC_VER" = "$ENGINE_VER" ] && [ "$V_CODEX" = "$ENGINE_VER" ] && [ "$V_FILE" = "v$ENGINE_VER" ]; then
+# shellcheck source=./manifests.sh
+. "$REPO/scripts/plugin/manifests.sh"
+VER_DETAIL="Cargo $ENGINE_VER · VERSION $V_FILE"
+VER_OK=1
+for m in "${PLUGIN_MANIFESTS[@]}"; do
+  v="$(jq -r .version "$REPO/$m")"
+  VER_DETAIL="$VER_DETAIL · $(basename "$(dirname "$m")") $v"
+  [ "$v" = "$ENGINE_VER" ] || VER_OK=0
+done
+if [ -n "$ENGINE_VER" ] && [ "$VER_OK" = 1 ] && [ "$V_FILE" = "v$ENGINE_VER" ]; then
   pass "version: plugin = engine" "$ENGINE_VER"
 else
-  fail "version: plugin = engine" "Cargo $ENGINE_VER · CC $CC_VER · Codex $V_CODEX · VERSION $V_FILE (scripts/sync-version.sh)"
+  fail "version: plugin = engine" "$VER_DETAIL (scripts/sync-version.sh)"
 fi
 
 # parity NAME SRC DST [find-args…] — files SRC ships, compared by md5.
@@ -90,6 +98,18 @@ expect "Codex hooks: absolute \${CLAUDE_PLUGIN_ROOT} paths" "$CX" \
 for cmd in $(printf '%s' "$CX" | jq -r '.hooks[][] | .hooks[].command | sub("^([A-Z_]+=[^ ]+ )+"; "")' | sed 's|${CLAUDE_PLUGIN_ROOT}/||'); do
   [ -x "$CCP/$cmd" ] && pass "Codex hooks: $cmd executable" || fail "Codex hooks: $cmd executable" "missing or not +x"
 done
+# Antigravity: one named hook, only events its docs list, each command a
+# plugin-relative script (it runs in the staged plugin folder) that ships.
+# The installer's MCP registration and staging are tested in
+# hooks/tests/antigravity-install.test.sh (run below with the other hook tests).
+AG="$(cat "$CCP/.antigravity-plugin/hooks.json")"
+expect "Antigravity hooks: named hook, listed events, command handlers" "$AG" \
+  '(keys == ["linggen"]) and (.linggen | keys | all(IN("SessionStart","PreToolUse","PostToolUse","PreInvocation","PostInvocation","Stop"))) and ([.linggen[][] | .type] | all(. == "command"))' \
+  "not {name:{Event:[{type:command}]}} over Antigravity's events"
+for cmd in $(printf '%s' "$AG" | jq -r '.linggen[][] | .command'); do
+  case "$cmd" in ./hooks/*) ;; *) fail "Antigravity hooks: $cmd is plugin-relative" "want ./hooks/…"; continue ;; esac
+  [ -x "$CCP/${cmd#./}" ] && pass "Antigravity hooks: $cmd executable" || fail "Antigravity hooks: $cmd executable" "missing or not +x"
+done
 CCH="$(cat "$CCP/hooks/hooks.json")"
 for HJ in "$CCH" "$CX"; do
   expect "hooks: PreToolUse stamp matcher = add/search/upkeep" "$HJ" \
@@ -120,7 +140,7 @@ $(grep -rnIF '/mcp/memory' "$CCP" "$REPO/.claude-plugin" 2>/dev/null | grep -vE 
 gone="$(printf '%s' "$gone" | sed '/^$/d')"
 [ -z "$gone" ] && pass "no retired tool names or /mcp/memory in the plugin" \
   || fail "no retired tool names or /mcp/memory in the plugin" "$(printf '%s' "$gone" | head -3 | tr '\n' ' ')"
-old="$(grep -rnIE '9528|LING_MEM_(HOST|PORT|TOKEN)|ling-mem (start|restart|status|upgrade)|install-bin' "$CCP/.mcp.json" "$CCP/.codex-plugin" "$CCP/hooks" "$CCP/scripts" 2>/dev/null \
+old="$(grep -rnIE '9528|LING_MEM_(HOST|PORT|TOKEN)|ling-mem (start|restart|status|upgrade)|install-bin' "$CCP/.mcp.json" "$CCP/.codex-plugin" "$CCP/.antigravity-plugin" "$CCP/hooks" "$CCP/scripts" 2>/dev/null \
   | grep -vE 'retired|old memory|older file|legacy|_ling_pick|pick\(' || true)"
 [ -z "$old" ] && pass "no retired address or daemon verbs in code" \
   || fail "no retired address or daemon verbs in code" "$(printf '%s' "$old" | head -3 | tr '\n' ' ')"

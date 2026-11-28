@@ -17,7 +17,7 @@ set -euo pipefail
 #   ./scripts/release.sh 1.6.1 --linux-ci   # cloud build uploads the linux ones
 #   ./scripts/release.sh 1.6.1 --manifest-only   # rewrite the manifest with all three
 #
-# A full run also attaches the Claude Code / Codex plugin bundle
+# A full run also attaches the Claude Code / Codex plugin bundle (Antigravity files ride in it)
 # (linggen-plugin.tar.gz + .sha256, scripts/plugin/package-plugin.sh) that
 # linggen.dev/install-plugin.sh installs. It carries the engine's version.
 
@@ -89,8 +89,9 @@ delete_asset() {
 # the default branch at that moment — so the version stamp has to be pushed
 # first, or the tag lands on a commit that still carries the old version.
 commit_version_stamp() {
-  local stamped=(Cargo.toml Cargo.lock ui/package.json plugins/linggen/VERSION
-    plugins/linggen/.claude-plugin/plugin.json plugins/linggen/.codex-plugin/plugin.json)
+  # shellcheck source=./plugin/manifests.sh
+  . "$ROOT_DIR/scripts/plugin/manifests.sh"
+  local stamped=(Cargo.toml Cargo.lock ui/package.json plugins/linggen/VERSION "${PLUGIN_MANIFESTS[@]}")
   cd "$ROOT_DIR"
 
   for file in "${stamped[@]}"; do

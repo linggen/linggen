@@ -1472,6 +1472,7 @@ fn elsewhere_line(now: &tools::RightNow) -> String {
             let name = match a.host {
                 "claude-code" => "Claude Code",
                 "codex" => "Codex",
+                "antigravity" => "Antigravity",
                 other => other,
             };
             format!("{name}: {} turns in 30m, last {} ago", a.turns, humanize_secs(a.last_turn_seconds_ago))

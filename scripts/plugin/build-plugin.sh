@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
 # Stamp the engine's version into the plugin: the VERSION file and the version
-# in both manifests.
+# in every manifest (scripts/plugin/manifests.sh).
 #
 # The engine repo has one version ([workspace.package] in Cargo.toml) and the
-# plugin in plugins/linggen is part of it — one tree that Claude Code and Codex
-# both load directly, no per-host build output. scripts/sync-version.sh calls
+# plugin in plugins/linggen is part of it — one tree that Claude Code, Codex
+# and Antigravity all load, no per-host build output. scripts/sync-version.sh calls
 # this with the release version; run alone, it stamps what Cargo.toml says.
 #
 #   ./scripts/plugin/build-plugin.sh [X.Y.Z]
 #
-# `scripts/plugin/plugin-check.sh` fails when the four disagree.
+# `scripts/plugin/plugin-check.sh` fails when they disagree.
 
 set -euo pipefail
 
@@ -24,9 +24,11 @@ VERSION="${VERSION#v}"
 [ -n "$VERSION" ] || { echo "build-plugin: no version (give one, or fix [workspace.package] in Cargo.toml)" >&2; exit 1; }
 
 ROOT="plugins/linggen"
+# shellcheck source=./manifests.sh
+. scripts/plugin/manifests.sh
 
 printf 'v%s\n' "$VERSION" > "$ROOT/VERSION"
-for manifest in "$ROOT/.claude-plugin/plugin.json" "$ROOT/.codex-plugin/plugin.json"; do
+for manifest in "${PLUGIN_MANIFESTS[@]}"; do
   # The top-level "version" line; the file keeps its layout.
   tmp="$(mktemp)"
   sed -E "s/^(  \"version\": )\"[^\"]*\"/\1\"$VERSION\"/" "$manifest" > "$tmp"
@@ -36,4 +38,4 @@ for manifest in "$ROOT/.claude-plugin/plugin.json" "$ROOT/.codex-plugin/plugin.j
     || { echo "build-plugin: no top-level \"version\" line in $manifest" >&2; exit 1; }
 done
 
-echo "build-plugin: plugin stamped $VERSION (VERSION, .claude-plugin/plugin.json, .codex-plugin/plugin.json)"
+echo "build-plugin: plugin stamped $VERSION (VERSION and ${#PLUGIN_MANIFESTS[@]} manifests)"

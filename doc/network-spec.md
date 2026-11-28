@@ -23,6 +23,7 @@ flowchart LR
   subgraph agents["Coding agents on this machine"]
     cc["Claude Code<br/>linggen plugin"]
     codex["Codex<br/>linggen plugin"]
+    agy["Antigravity<br/>linggen plugin"]
     hooks["plugin hooks<br/>autostart.sh · recall.sh"]
   end
 
@@ -51,6 +52,7 @@ flowchart LR
 
   cc -->|"mcp — /mcp"| ling
   codex -->|"mcp — /mcp"| ling
+  agy -->|"mcp — /mcp"| ling
   hooks -->|"curl · mcp tools/call"| ling
   cli -->|http| lingmem
 
@@ -134,7 +136,7 @@ cannot point it elsewhere.
 
 | From | Transport | Path |
 |:--|:--|:--|
-| Claude Code / Codex plugin | HTTP MCP, JSON-RPC | `/mcp` — the one door: memory (5), agents (4), browser (3); the view depends on the caller (`mcp-spec.md` § Views) |
+| Claude Code / Codex / Antigravity plugin | HTTP MCP, JSON-RPC | `/mcp` — the one door: memory (5), agents (4), browser (3); the view depends on the caller (`mcp-spec.md` § Views) |
 | Linggen.app shell | HTTP | `/api/health`, every 60s while a window is open |
 | Shell, Web UI, phone on LAN | WebRTC | `/api/rtc/token` → `/api/rtc/whip`; then every `/api/*` call as `http_request` on the channel — the web UI has no HTTP data path (webrtc-spec.md) |
 | Skill pages (`/apps/<skill>/…`) | WebRTC | the same, through `/shared/channel.js`: the desktop app's window's channel when its tabs frame them, else a hidden `/?channel=1` frame's own peer; only their files are HTTP (webrtc-spec.md § Skill pages) |

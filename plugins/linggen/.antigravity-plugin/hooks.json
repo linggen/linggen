@@ -1,0 +1,10 @@
+{
+  "linggen": {
+    "SessionStart": [
+      { "type": "command", "command": "./hooks/antigravity.sh", "timeout": 20 }
+    ],
+    "PreInvocation": [
+      { "type": "command", "command": "./hooks/antigravity.sh", "timeout": 10 }
+    ]
+  }
+}

@@ -28,7 +28,9 @@
 # settings.json `env` (its `.mcp.json` takes `${VAR}`, expanded at startup), and
 # Codex's config.toml `[mcp_servers.linggen]` table (Codex expands nothing in a URL,
 # so its plugin declaration is literal loopback and an off-machine address must
-# override it there). Then says plainly whether that took.
+# override it there). Antigravity's MCP file is mirrored by its own installer
+# (`antigravity.sh sync`, only when Linggen was registered there). Then says
+# plainly whether that took.
 
 set -u
 
@@ -36,6 +38,7 @@ DATA_DIR="${LINGGEN_DATA_DIR:-$HOME/.linggen}"
 CLIENT_FILE="$DATA_DIR/client.json"
 CC_SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 CODEX_CONFIG="${CODEX_HOME:-$HOME/.codex}/config.toml"
+ANTIGRAVITY_SH="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/antigravity.sh"
 
 DEFAULT_LINGGEN="http://127.0.0.1:9527"
 
@@ -439,6 +442,7 @@ write_client() {
 # and needs a restart, 10 when it already matched.
 if [ "$mirror_only" = 1 ]; then
     mirror_codex_toml >/dev/null 2>&1 || true
+    bash "$ANTIGRAVITY_SH" sync >/dev/null 2>&1 || true
     cc_env_drifted || exit 10
     mirror_cc_env || exit 1
     exit 0
@@ -448,6 +452,7 @@ mirrored=1
 mirror_cc_env || mirrored=0
 codex_mirrored=1
 mirror_codex_toml || codex_mirrored=$?
+antigravity_note="$(bash "$ANTIGRAVITY_SH" sync 2>&1)" || antigravity_note="Antigravity: could not update its MCP file — run $ANTIGRAVITY_SH install."
 
 # ── Report ──────────────────────────────────────────────────────────────────
 
@@ -471,3 +476,4 @@ case "$codex_mirrored" in
     2) ;;
     *) printf 'Codex: could not write %s — add [mcp_servers.linggen] url = "%s/mcp" yourself.\n' "$CODEX_CONFIG" "$new_addr" ;;
 esac
+[ -z "$antigravity_note" ] || printf '%s\n' "$antigravity_note"

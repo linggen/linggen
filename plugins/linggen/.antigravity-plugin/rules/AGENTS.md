@@ -1,0 +1,14 @@
+# Linggen memory
+
+Linggen is this person's durable memory, shared with their other coding tools.
+Its tools are the `linggen` MCP server: `memory_search`, `memory_add`,
+`memory_update`, `memory_delete`, `memory_upkeep`.
+
+- What is remembered about the person arrives as "From memory" lines at session
+  start and before turns. Cite one when you use it. If one is wrong or stale,
+  say so and fix it with `memory_update` or `memory_add` with `replace_ids`.
+- Save what is worth keeping with `memory_add`: progress and events as
+  episodic (omit `tier`); only the person's own words (preferences, decisions
+  and why) as semantic. Search the subject first. Nothing worth keeping: skip.
+- Never overwrite a row the person wrote without showing them its text and
+  asking.

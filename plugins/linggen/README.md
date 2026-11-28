@@ -22,6 +22,18 @@ codex plugin marketplace add linggen/linggen
 codex plugin add linggen@linggen
 ```
 
+Antigravity (App, IDE or CLI) — registers Linggen's MCP server in
+`~/.gemini/config/mcp_config.json` (your other servers stay, a backup is taken
+first) and adds a small plugin with the session-start and per-turn recall
+hooks, from a checkout or the release bundle:
+
+```text
+bash plugins/linggen/scripts/antigravity.sh install    # remove | sync | detect
+```
+
+Restart Antigravity afterwards. Hooks run in the CLI and the App; in the IDE
+you get the tools and the memory rules only.
+
 No git (a fresh Mac)? `curl -fsSL https://linggen.dev/install-plugin.sh | bash`
 installs the release bundle into Claude Code and Codex instead.
 
@@ -62,7 +74,7 @@ run Linggen on this machine too and use `/linggen:config --primary 192.168.1.5`.
 - **Memory** (5 tools) — `memory_search` (search, or `op` get / list),
   `memory_add`, `memory_update`, `memory_delete`, and `memory_upkeep` (one
   `op` per step of the scan, dream and solve runbooks) over the one store
-  (shared by Claude Code, Codex, Linggen). No account and no model needed. Auto-recall on every prompt via a `UserPromptSubmit` hook; core
+  (shared by Claude Code, Codex, Antigravity, Linggen). No account and no model needed. Auto-recall on every prompt via a `UserPromptSubmit` hook; core
   identity injected at session start.
   Linggen recalls for `agent_run` in the delegated session itself. For Claude Code's
   Agent and Task tools, the plugin offers recall to the caller only (`LINGGEN_DELEGATE=0`

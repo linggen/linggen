@@ -57,6 +57,7 @@ PLUGIN_ROOT="${CLAUDE_PLUGIN_ROOT:-${PLUGIN_ROOT:-}}"
 case "$PLUGIN_ROOT" in
   */.claude/*) PLUGIN_AGENT=cc ;;
   */.codex/*)  PLUGIN_AGENT=codex ;;
+  */.gemini/*) PLUGIN_AGENT=antigravity ;;
   *)           PLUGIN_AGENT="" ;;
 esac
 

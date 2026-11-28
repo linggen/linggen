@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- **Linggen for Google Antigravity.** `plugins/linggen/scripts/antigravity.sh
+  install` registers Linggen's one MCP server in Antigravity's
+  `~/.gemini/config/mcp_config.json` (your other servers stay; a backup is
+  taken first) and adds a small plugin: your core memory at session start and
+  relevant memories on each turn, where Antigravity runs hooks (the CLI and
+  the App). Yinyue counts your Antigravity turns as work elsewhere.
+
 ## [2.8.0] - 2026-11-27 — models without a list; Linggen Cloud in dollars; one engine per Mac
 
 ### Models

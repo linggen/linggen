@@ -104,7 +104,7 @@ pub struct PresenceBoard {
 /// The coding tools whose turns reach the engine through the plugin's recall
 /// hook (`plugins/linggen/hooks/recall.sh` sends `x-linggen-turn`). A closed
 /// list: a name off it is not recorded.
-pub const TURN_HOSTS: &[&str] = &["claude-code", "codex"];
+pub const TURN_HOSTS: &[&str] = &["claude-code", "codex", "antigravity"];
 /// How far back "busy elsewhere" looks.
 pub const ELSEWHERE_WINDOW_SECS: u64 = 30 * 60;
 
@@ -411,12 +411,14 @@ mod tests {
         assert!(b.elsewhere(now).is_empty());
         assert!(!b.record_host_turn("some-tool", now), "a host off the list is not recorded");
         b.record_host_turn("codex", now - 1200);
+        assert!(b.record_host_turn("antigravity", now - 900), "Antigravity's recall hook is a host");
         b.record_host_turn("claude-code", now - 600);
         b.record_host_turn("claude-code", now - 60);
         assert_eq!(
             b.elsewhere(now),
             vec![
                 HostActivity { host: "claude-code", last_turn_seconds_ago: 60, turns: 2 },
+                HostActivity { host: "antigravity", last_turn_seconds_ago: 900, turns: 1 },
                 HostActivity { host: "codex", last_turn_seconds_ago: 1200, turns: 1 },
             ]
         );
