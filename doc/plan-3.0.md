@@ -69,8 +69,9 @@ a better shared memory approach. Lingyu remains a separate release decision.
 | **2.6** | Renumbered 2026-11-21: the batch after 2.5.1 — the Mac app shows the web UI itself (one UI), rule files import, permissions decided in fewer places, the Claude Agent SDK session folded into Linggen sessions, a skill update keeps the person's files | Gate green on first install and on 2.5.1 → 2.6.0 |
 | **2.7** (published 2026-11-25) | Models as one card per provider; household sharing set per person; talk to Yinyue aloud; apps' tools in one catalogue and on the MCP door | Published; the gate green |
 | **2.8** | The batch on main since 2026-11-26 (see Progress): one global `ling`, memory rules and episodic expiry, the Models page without a list, Linggen Cloud on Qwen Cloud metered in dollars, Kokoro removed | Hanli has tested it on his Mac and says so; the gate green on first install and on 2.7.0 → 2.8 |
-| **Later** | A Linggen plugin for Antigravity; a live voice chat with Ling and Yinyue in Linggen (decided 2026-11-27, version not set) | — |
-| **3.0** | A long-term goal, not a date: perhaps after 2.9. Decided when it comes | — |
+| **2.9** | A Linggen plugin for Google Antigravity, like the Claude Code / Codex one (Hanli 2026-11-28: 「antigravity插件放2.9吧. 或者也可以一起发3.0」 — 2.9 unless it is simpler to ship with 3.0). Also out with it: what is on main after 2.8 (the dream judges a big day page by page; Yinyue knows when the person is busy elsewhere) | — |
+| **Later** | A live voice chat with Ling and Yinyue in Linggen (decided 2026-11-27, version not set) | — |
+| **3.0** | A long-term goal, not a date: perhaps after 2.9. Holds 灵语 / Lingyu (Hanli 2026-11-28: 「lingyu是3.0」) and its spoken-English ads; an architecture review and refactor before it (「3.0前还需要做一遍架构评审, 重构一下」, 2026-11-17) | — |
 
 ## 3. Rules for the work
 
