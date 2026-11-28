@@ -378,9 +378,11 @@ pub(in crate::ops) async fn remember_day(state: &Memory, req: RememberDayRequest
 
     modify(&state.data_dir, |days_state| {
         let rec = days_state.days.entry(key.clone()).or_default();
-        if rec.opened || !rec.judged_ids.is_empty() {
-            return Err(MemError::bad_request("Finish this day's open dream pages before stamping"));
-        }
+        // A whole-day stamp covers every row before its boundary, so it
+        // supersedes any unfinished pages (a hand stamp skips a day).
+        rec.opened = false;
+        rec.page_ids.clear();
+        rec.judged_ids.clear();
         rec.remembered_at = Some(rec.remembered_at.map_or(boundary, |prev| prev.max(boundary)));
         rec.judged = rec.judged.saturating_add(req.judged);
         rec.promoted = rec.promoted.saturating_add(req.promoted);
@@ -816,5 +818,22 @@ mod tests {
         let rec = &load(dir.path()).await.days[&date];
         assert!(rec.remembered_at.is_some() && rec.judged_ids.is_empty() && !rec.opened);
         assert_eq!(rec.judged as usize, DREAM_PAGE_SIZE - 1 + 2);
+    }
+
+    /// A hand stamp of the whole day ends its unfinished pages.
+    #[tokio::test]
+    async fn a_whole_day_stamp_supersedes_open_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let row = staged_aged(&state, 3, 0).await;
+        let date = local_day(row.effective_timestamp());
+        let lease = serde_json::from_value(json!({"day": date, "holder": "t"})).unwrap();
+        crate::ops::lease::dream_lease(&state, lease).await.unwrap();
+        page(&state, &date, PageStep::Open).await;
+        let stamp = RememberDayRequest { date: date.clone(), holder: Some("t".into()), ..Default::default() };
+        remember_day(&state, stamp).await.unwrap();
+        let rec = &load(dir.path()).await.days[&date];
+        assert!(rec.remembered_at.is_some() && !rec.opened && rec.page_ids.is_empty());
+        assert_eq!(page(&state, &date, PageStep::Open).await["done"], true);
     }
 }

@@ -27,8 +27,10 @@ cwd: ~/.linggen
 # opener cover an 8-day backlog per run; a longer backlog continues
 # the next night (oldest-first, so progress is monotone).
 # kickoff-stop: a reply ending on DONE (finish-up complete) or STALLED
-# (a day already stamped this run came back — abort) ends the run; the
-# engine discards the leftover items instead of burning a no-op turn on each.
+# (a LOCKED day) ends the run; the engine discards the leftover items
+# instead of burning a no-op turn on each. Whether a page made progress
+# is the engine's check on the store (engine/dream_progress.rs), not a
+# reply word.
 kickoff-stop: [DONE, STALLED]
 # kickoff-fresh: each turn starts clean — the finished turn's lists, searches
 # and adds leave the context; its opening item and status reply stay, so the
@@ -161,11 +163,9 @@ kickoff-attended:
     You are in the dream mission, scoped to a single day: $DAY — an
     ATTENDED run: the user is watching and AskUser is available for
     the final review step only. Introduce it in one short line, then
-    run the remember procedure for $DAY per your system prompt
-    (context → day worklist → cluster → promote → stamp via
-    `memory_upkeep({"op":"remember_day","date":"$DAY", ...})` with the
-    judged/promoted counts). If the day has no episodic rows, reply
-    exactly: CLEAN. Then stop and wait.
+    run the remember procedure for one page of $DAY per your system
+    prompt (open → judge → checkpoint). If the day has no episodic rows,
+    reply exactly: CLEAN. Then stop and wait.
   - >-
     Call `memory_upkeep({"op":"sweep"})` and report `SWEEP removed=<n>`. Then the
     cited-chains condense per your system prompt (`MERGE` lines). End
@@ -268,7 +268,7 @@ agent). This mission adds only the nightly run protocol:
   archives its losers (recoverable) — nothing in the audit deletes.
 - **A failed save doesn't end the day.** A `tool_error` on a write may
   still have landed (a timeout says so): search its gist once, retry
-  once if it's absent, then carry on and stamp the day. Only a daemon
+  once if it's absent, then carry on and finish the page. Only a daemon
   that answers nothing at all → say
   `Consolidation failed: <short reason>` and stop. Everything else —
   merged adds, vanished episodic twins, empty lists — is normal; keep

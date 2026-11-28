@@ -51,7 +51,7 @@ never write them.
 - **A failed write doesn't end the day.** An error on `add` may still
   have saved the row — a timeout says so. Search its gist once: there →
   carry on; absent → retry the add once, then carry on either way.
-  Finish the day and stamp it.
+  Finish the page and mark it done.
 - **Status lines, not prose:** `DAY <date> rows=<n>` → `PROMOTE <id>
   "<gist>"` per promotion (`MERGE <new-id> replaces=<k> "<gist>"` per
   derived merge) → `DAY <date> done judged=<n> promoted=<k>` →
@@ -105,14 +105,11 @@ has one.
 0. **Lock the day.** `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"claude-code@<host>","action":"acquire"}`
    before reading anything — one executor per
    day. Refused → report the reason verbatim and skip the day.
-1. **Re-pend check.** From the `op:"days"` rollup, note the day's
-   `remembered_at`. If set, only rows created after it need judging —
-   earlier rows were already judged, and the worklist leaves them out.
-2. **Worklist.** List the day's unjudged episodic rows:
-   `memory_search {"op":"list","tier":"episodic","day":"<date>","unjudged":true,"limit":25,"sort":"oldest"}`
-   (CLI: `ling mem list --tier episodic --day <date> --unjudged --sort oldest`).
-   Page with `offset` until every row is seen. Never pass
-   `type`/`from`/`outcome` — they narrow the list to zero.
+1. **Open one page.** `memory_upkeep {"op":"remember_day","date":"<date>","holder":"claude-code@<host>","page":"open"}`
+   hands out at most one page of the day's unjudged `rows` (already
+   judged rows are left out; an unfinished page comes back as it was).
+   `done:true` → the day is already judged: release the lock, stop.
+2. **Judge exactly these rows** (steps 3–4), nothing beyond the page.
 3. **Cluster.** Group near-duplicate rows on the same subject (per-turn
    capture restates facts across turns). Judge clusters, not
    restatements — one promotion per cluster, best-phrased
@@ -153,10 +150,11 @@ has one.
      the contradicting row alongside the old one; recall-time
      reconciliation (user present) picks winners. Your own derived
      notes are the exception (Merge above).
-5. **Stamp.** `memory_upkeep {"op":"remember_day","date":"<date>","judged":<seen>,"promoted":<adds>,"holder":"claude-code@<host>"}`
-   (CLI: `ling mem remember-day <date> --judged N --promoted K`).
-   Never skip the stamp, even with zero promotions — it's what moves
-   the day marked dreamed. Then release the lock:
+5. **Page done.** `memory_upkeep {"op":"remember_day","date":"<date>","holder":"claude-code@<host>","page":"done","promoted":<adds>}`
+   once every row of the page is judged, even with zero promotions.
+   `done:true` → the day is stamped (`DAY <date> done …`); otherwise
+   say `DAY <date> page done, <remaining> left` and go back to step 1
+   for the next page. Then release the lock:
    `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"claude-code@<host>","action":"release"}`.
 
 ## Forget (the sweep)
