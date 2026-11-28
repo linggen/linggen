@@ -132,6 +132,10 @@ impl AgentEngine {
         self.kickoff_then = kickoff.then;
     }
 
+    pub(crate) fn watch_dream(&mut self, progress: crate::engine::dream_progress::DreamProgress) {
+        self.dream_progress = Some(progress);
+    }
+
     /// The turn is over: its settings and its place are put back. What it
     /// left for its caller stays until the next turn begins.
     pub fn end_turn(&mut self) {
@@ -170,6 +174,7 @@ impl AgentEngine {
         self.kickoff_stop.clear();
         self.kickoff_fresh = false;
         self.kickoff_then.clear();
+        self.dream_progress = None;
         // A planning run's caller still reads it once the loop returns (the
         // next-prompt hint is not offered for a plan); the turn's end ends it.
         self.plan_mode = false;

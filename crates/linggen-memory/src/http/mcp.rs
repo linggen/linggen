@@ -590,7 +590,7 @@ mod tests {
             ("memory_add", "ad689a3aa77ac9e4"),
             ("memory_update", "21da0a4313b7b843"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "f000f2d114882a39"),
+            ("memory_upkeep", "7c67125c559d3c0c"),
         ];
         let shown: Vec<String> = actual
             .iter()

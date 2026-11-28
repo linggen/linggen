@@ -85,6 +85,13 @@ Rule for every host: semantic/core hold only what lasts; anything time-bound (go
 - Judges each day's episodic rows, one day at a time, with a visible per-day
   state. Promotes what is durable (as a new semantic/core row in the tier
   rules above); never promotes a log row.
+- Judges a day one page per turn (`remember_day` `page: open|done`; the
+  size is `DREAM_PAGE_SIZE` in `ops/days.rs`). The open page's rows are kept
+  in the day's record, so a run that stops resumes on them; only the day's
+  last page stamps it. The engine checks the store, not the model: two turns
+  without progress end the run, and a run that leaves a day unjudged is
+  failed with `Day <date>: judged a of b; will continue.` in the run record,
+  `dream_status` and the mission report (`engine/dream_progress.rs`).
 - **Never deletes a row of a day it has not judged.**
 - **Audit / condense** (last stage, capped per night, store snapshot first):
   collapses cited chains of its own notes, and provisional-state notes already

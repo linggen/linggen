@@ -929,6 +929,9 @@ async fn dispatch_mission_prompt(
         }
     });
 
+    if mission.id == "dream" {
+        engine.watch_dream(crate::engine::dream_progress::DreamProgress::start(day.clone()).await);
+    }
     let result = engine.run_agent_loop(session_id.as_deref()).await;
     engine.set_run_id(None);
     let (usage, faults) = engine.take_spend();
@@ -936,18 +939,30 @@ async fn dispatch_mission_prompt(
     let mut error = None;
     let mut cannot_run = None;
 
+    let pending_dream = if mission.id == "dream" {
+        crate::engine::dream_progress::pending(day.as_deref()).await
+            .map(|day| day.map(|d| d.line()))
+            .unwrap_or_else(|_| Some("Could not verify whether the dream finished.".into()))
+    } else {
+        None
+    };
+
     let status = match result {
         Ok(outcome) => {
             // The run record decides how the run ended: a Stop that landed
             // as the loop finished is recorded as stopped, and the mission
             // history says the same.
-            let completed = crate::engine::agent::AgentRunStatus::Completed;
+            use crate::engine::agent::AgentRunStatus;
+            let desired = if pending_dream.is_some() { AgentRunStatus::Failed } else { AgentRunStatus::Completed };
             let ended = manager
-                .finish_agent_run(&run_id, completed, None)
+                .finish_agent_run(&run_id, desired, pending_dream.clone())
                 .await
-                .unwrap_or(completed);
-            if ended == crate::engine::agent::AgentRunStatus::Cancelled {
+                .unwrap_or(desired);
+            if ended == AgentRunStatus::Cancelled {
                 "cancelled"
+            } else if let Some(line) = &pending_dream {
+                error = Some(line.clone());
+                "failed"
             } else {
                 let _ = events_tx.send(ServerEvent::Outcome {
                     agent_id: agent_id.to_string(),
@@ -1020,8 +1035,8 @@ async fn dispatch_mission_prompt(
     // memory tool results, appended after the model's final reply so
     // the session always ends with what actually happened (the model's
     // own status lines are best-effort and have been observed wrong).
-    if status == "completed" {
-        append_run_report(&state, agent_id, session_id.as_deref()).await;
+    if status == "completed" || pending_dream.is_some() {
+        append_run_report(&state, agent_id, session_id.as_deref(), pending_dream.as_deref()).await;
     }
 
     state
@@ -1050,14 +1065,22 @@ async fn dispatch_mission_prompt(
 
 /// Append the engine-composed run report (see `super::report`) to the
 /// run's session as an agent message, then ping the UI to reload.
-async fn append_run_report(state: &Arc<SchedulerHost>, agent_id: &str, session_id: Option<&str>) {
+async fn append_run_report(
+    state: &Arc<SchedulerHost>, agent_id: &str, session_id: Option<&str>, pending_dream: Option<&str>,
+) {
     let Some(sid) = session_id else { return };
     let Ok(messages) = state.manager.global_sessions.get_chat_history(sid) else {
         return;
     };
-    let Some(mut report) = super::report::compose_memory_report(&messages) else {
-        return;
+    let mut report = match (super::report::compose_memory_report(&messages), pending_dream) {
+        (Some(report), _) => report,
+        (None, Some(_)) => "Mission report:".into(),
+        (None, None) => return,
     };
+    if let Some(line) = pending_dream {
+        report.push_str("\n- ");
+        report.push_str(line);
+    }
 
     // Close with where the store stands — one `stats` call to the
     // daemon; skipped silently if it's unreachable.

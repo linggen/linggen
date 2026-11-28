@@ -279,7 +279,7 @@
               "dream_status",
               "dream_run"
             ],
-            "description": "session_start: cwd?, root? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, judged?, promoted?, holder? · dream_lease: day, holder, action? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
+            "description": "session_start: cwd?, root? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, judged?, promoted?, holder? · dream_lease: day, holder, action? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
           },
           "cwd": {
             "type": "string",
@@ -305,9 +305,17 @@
             "type": "string",
             "description": "Inclusive YYYY-MM-DD upper bound."
           },
+          "page": {
+            "type": "string",
+            "enum": [
+              "open",
+              "done"
+            ],
+            "description": "Dream one bounded page under a live lease: open hands out the open (or next) page; done marks it judged. The day is stamped when its last page is done."
+          },
           "judged": {
             "type": "integer",
-            "description": "Rows judged in this pass."
+            "description": "Rows judged, for a whole-day stamp without pages."
           },
           "promoted": {
             "type": "integer",

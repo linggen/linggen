@@ -369,7 +369,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "date":     {"type": "string", "description": "Local calendar day, YYYY-MM-DD."},
-                    "judged":   {"type": "integer", "description": "Rows judged in this pass."},
+                    "page":     {"type": "string", "enum": ["open", "done"], "description": "Dream one bounded page under a live lease: open hands out the open (or next) page; done marks it judged. The day is stamped when its last page is done."},
+                    "judged":   {"type": "integer", "description": "Rows judged, for a whole-day stamp without pages."},
                     "promoted": {"type": "integer", "description": "Rows promoted to semantic in this pass."},
                     "holder":   {"type": "string", "description": "The dream lease holder, when one was taken."}
                 },

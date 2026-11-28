@@ -74,62 +74,50 @@ kickoff:
     You are in the dream mission. Introduce it in one short line, then
     call `memory_upkeep({"op":"days","undreamed_only":true})`. No days undreamed →
     reply exactly: CLEAR (the finish-up follows as its own turns).
-    Otherwise remember the OLDEST undreamed day per your system prompt
-    (worklist → cluster → promote → stamp), then stop and wait.
+    Otherwise judge one page of the OLDEST undreamed day per your system prompt,
+    checkpoint it, then stop and wait.
   - >-
     First action this turn: call
     `memory_upkeep({"op":"days","undreamed_only":true})` to fetch a FRESH worklist —
     never answer from a previous turn's response. Then decide from ONLY
-    that fresh result: empty list → reply exactly: CLEAR. The oldest
-    listed day already has a `DAY <date> done` line from you in THIS
-    run → reply exactly: STALLED. A `remembered_at` from before this
-    run is normal (late rows re-open a day) → remember it. Otherwise →
-    remember the oldest listed day per your system prompt.
+    that fresh result: empty list → reply exactly: CLEAR. Otherwise
+    judge one page of the oldest listed day per your system prompt,
+    then stop and wait.
   - >-
     First action this turn: call
     `memory_upkeep({"op":"days","undreamed_only":true})` to fetch a FRESH worklist —
     never answer from a previous turn's response. Then decide from ONLY
-    that fresh result: empty list → reply exactly: CLEAR. The oldest
-    listed day already has a `DAY <date> done` line from you in THIS
-    run → reply exactly: STALLED. A `remembered_at` from before this
-    run is normal (late rows re-open a day) → remember it. Otherwise →
-    remember the oldest listed day per your system prompt.
+    that fresh result: empty list → reply exactly: CLEAR. Otherwise
+    judge one page of the oldest listed day per your system prompt,
+    then stop and wait.
   - >-
     First action this turn: call
     `memory_upkeep({"op":"days","undreamed_only":true})` to fetch a FRESH worklist —
     never answer from a previous turn's response. Then decide from ONLY
-    that fresh result: empty list → reply exactly: CLEAR. The oldest
-    listed day already has a `DAY <date> done` line from you in THIS
-    run → reply exactly: STALLED. A `remembered_at` from before this
-    run is normal (late rows re-open a day) → remember it. Otherwise →
-    remember the oldest listed day per your system prompt.
+    that fresh result: empty list → reply exactly: CLEAR. Otherwise
+    judge one page of the oldest listed day per your system prompt,
+    then stop and wait.
   - >-
     First action this turn: call
     `memory_upkeep({"op":"days","undreamed_only":true})` to fetch a FRESH worklist —
     never answer from a previous turn's response. Then decide from ONLY
-    that fresh result: empty list → reply exactly: CLEAR. The oldest
-    listed day already has a `DAY <date> done` line from you in THIS
-    run → reply exactly: STALLED. A `remembered_at` from before this
-    run is normal (late rows re-open a day) → remember it. Otherwise →
-    remember the oldest listed day per your system prompt.
+    that fresh result: empty list → reply exactly: CLEAR. Otherwise
+    judge one page of the oldest listed day per your system prompt,
+    then stop and wait.
   - >-
     First action this turn: call
     `memory_upkeep({"op":"days","undreamed_only":true})` to fetch a FRESH worklist —
     never answer from a previous turn's response. Then decide from ONLY
-    that fresh result: empty list → reply exactly: CLEAR. The oldest
-    listed day already has a `DAY <date> done` line from you in THIS
-    run → reply exactly: STALLED. A `remembered_at` from before this
-    run is normal (late rows re-open a day) → remember it. Otherwise →
-    remember the oldest listed day per your system prompt.
+    that fresh result: empty list → reply exactly: CLEAR. Otherwise
+    judge one page of the oldest listed day per your system prompt,
+    then stop and wait.
   - >-
     First action this turn: call
     `memory_upkeep({"op":"days","undreamed_only":true})` to fetch a FRESH worklist —
     never answer from a previous turn's response. Then decide from ONLY
-    that fresh result: empty list → reply exactly: CLEAR. The oldest
-    listed day already has a `DAY <date> done` line from you in THIS
-    run → reply exactly: STALLED. A `remembered_at` from before this
-    run is normal (late rows re-open a day) → remember it. Otherwise →
-    remember the oldest listed day per your system prompt.
+    that fresh result: empty list → reply exactly: CLEAR. Otherwise
+    judge one page of the oldest listed day per your system prompt,
+    then stop and wait.
   - >-
     Last scheduled turn for tonight. First call
     `memory_upkeep({"op":"days","undreamed_only":true})` for a fresh count. From the
@@ -146,11 +134,8 @@ kickoff-day:
   - >-
     You are in the dream mission, scoped to a single day: $DAY.
     Introduce it in one short line, then run the remember procedure
-    for $DAY per your system prompt (context → day worklist → cluster
-    → promote → stamp via
-    `memory_upkeep({"op":"remember_day","date":"$DAY", ...})` with the
-    judged/promoted counts). If the day has no episodic rows, reply
-    exactly: CLEAN. Then stop and wait.
+    for one page of $DAY per your system prompt (open → judge → checkpoint).
+    If the day has no episodic rows, reply exactly: CLEAN. Then stop and wait.
   - >-
     Call `memory_upkeep({"op":"sweep"})` and report `SWEEP removed=<n>`. Then the
     cited-chains condense per your system prompt (`MERGE` lines; empty
@@ -244,20 +229,17 @@ Your judgment doctrine — what to promote, how to cluster, the
 status-line format — is in your system prompt (you are the `memory`
 agent). This mission adds only the nightly run protocol:
 
-- **One day per turn.** Each turn: fetch the undreamed-days worklist
-  (`memory_upkeep({"op":"days","undreamed_only":true})`), take the
-  **oldest** day, run the remember procedure on it, stamp it, stop.
-  The next kickoff nudge continues the loop.
+- **One page per turn.** Fetch the undreamed-days worklist and take the
+  oldest day (or use the requested day). Open, judge and checkpoint one
+  page, then stop. The next kickoff continues from the store's checkpoint.
 - **One executor per day.** The procedure locks each day first
   (`memory_upkeep` op=dream_lease). A day another executor holds, or a machine
   that is a replica (memory is dreamed on the primary) → report the
   `LOCKED …` line and reply `STALLED`.
 - **Stop conditions.** Empty worklist → reply `CLEAR`; the engine
-  then runs the finish-up (below) as its own turns. The oldest day
-  already has your `DAY <date> done` line from this run → reply
-  `STALLED` (its stamp didn't take — a human will look; do not loop).
-  A day dreamed on an earlier night that late rows re-opened is not a
-  stall. Out of nudges with days remaining → sweep, reply
+  then runs the finish-up (below) as its own turns. The engine stops
+  after two turns without checkpoint progress on the same pending day.
+  Out of nudges with days remaining → sweep, reply
   `PARTIAL <n> days remain` (no finish-up on PARTIAL nights).
 - **Finish-up = three turns, one stage each.** Each turn starts clean
   and fetches ONE capped scan: (1) sweep, then

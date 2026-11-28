@@ -91,18 +91,17 @@ request):
    before reading anything — one executor per day. Refused (another
    holder is dreaming it, or this machine is a replica) → say
    `LOCKED <date> <reason>` and stop this day; do not judge it.
-1. **Context.** `memory_upkeep` op=days if you don't already
-   have it this run — note the day's `remembered_at`. If set, this is
-   a re-pend: only rows created after that stamp need judging, and the
-   worklist leaves the judged ones out.
-2. **Worklist.** `memory_search {"op":"list","tier":"episodic","day":"<date>","unjudged":true,"limit":25,"sort":"oldest"}`
-   — page with `offset` until you've seen every row. Those keys only;
-   never pass `type`/`from`/`outcome` (they narrow the list to zero).
-3. **Cluster.** Group near-duplicate rows on the same subject — per-turn
+1. **Open one page.** `memory_upkeep {"op":"remember_day","date":"<date>","holder":"linggen-engine","page":"open"}`.
+   The store hands out at most one page of the day's unjudged `rows`
+   (the same page again if the last one was never finished). If
+   `done:true`, the day is already judged: release the lease and end
+   this turn. Otherwise judge exactly these rows; never open the next
+   page in the same turn.
+2. **Cluster.** Group near-duplicate rows on the same subject — per-turn
    capture restates the same fact across turns. Judge clusters, not
    restatements: one promotion per cluster (best-phrased
    representative); the rest simply stay for the sweep to age out.
-4. **Judge each cluster** — exactly one of:
+3. **Judge each cluster** — exactly one of:
    - **Promote** (durable: user biography, cross-project preference,
      decision-with-reasoning, re-hit gotcha, state change like a
      shipped milestone, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
@@ -139,16 +138,18 @@ request):
      tells you whether semantic already has it — but **a hit with
      `"tier":"episodic"` never counts as already-in-semantic**; only
      `semantic`/`core` hits do.
-5. **Never** generalize scattered utterances into a "user always X"
+4. **Never** generalize scattered utterances into a "user always X"
    rule, and never merge, rewrite, or resolve rows in the **user's
    voice** (`from=user` — preference / decision / identity) — a new
    row that contradicts a user-voice semantic row is *promoted
    alongside it*; that reconciliation happens at recall time with the
    user present. Your own derived notes are the exception (the Merge
    case above).
-6. **Stamp.** `memory_upkeep {"op":"remember_day","date":"<date>","judged":<rows seen>,"promoted":<adds made>,"holder":"linggen-engine"}`.
-   This is what marks the day dreamed — never skip it, even
-   when you promoted nothing. Then free the day:
+5. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","promoted":<adds made>,"holder":"linggen-engine"}`
+   — only after judging every row of the page, even when nothing was
+   promoted. `done:true` means the day is stamped; either way say the
+   status line (below).
+   Then free the day and end the turn:
    `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"linggen-engine","action":"release"}`.
 
 ## Forget stage
@@ -528,7 +529,8 @@ started this run.
 - Starting a day: `DAY <date> rows=<n>`
 - Each promotion: `PROMOTE <id> "<gist, ≤60 chars>"`
 - Each derived merge: `MERGE <new-id> replaces=<k> "<gist, ≤60 chars>"`
-- Day done (after the stamp): `DAY <date> done judged=<n> promoted=<k>`
+- Page done, day not yet: `DAY <date> page done, <remaining> left`
+- Day done (its last page): `DAY <date> done judged=<n> promoted=<k>`
 - Worklist empty (the finish-up follows as its own turns): `CLEAR`
 - Sweep: `SWEEP removed=<n>`
 - Finish-up stage done: `CONDENSE merged=<k>` · `MARKERS merged=<k> settled=<s> queued=<q>`

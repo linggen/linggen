@@ -7,6 +7,7 @@ pub(crate) mod cloud_meter;
 pub mod compaction;
 mod context;
 mod dispatch;
+pub(crate) mod dream_progress;
 mod effort_ask;
 mod foreground_task;
 pub mod event_bus;
@@ -170,6 +171,13 @@ impl AgentEngine {
         session_id: Option<&str>,
         final_reply: &str,
     ) -> bool {
+        let mut dream_next = None;
+        if let Some(progress) = &mut self.dream_progress {
+            if progress.stalled().await {
+                return false;
+            }
+            dream_next = progress.next_page();
+        }
         if let Some((sentinel, items)) = take_kickoff_branch(&mut self.kickoff_then, final_reply) {
             info!(
                 "kickoff: branch {sentinel:?} — {} item(s) replace {} queued",
@@ -187,7 +195,7 @@ impl AgentEngine {
             self.kickoff_queue.clear();
             return false;
         }
-        let Some(next) = self.kickoff_queue.pop_front() else {
+        let Some(next) = dream_next.or_else(|| self.kickoff_queue.pop_front()) else {
             return false;
         };
         if self.tools.get_manager().is_some() {

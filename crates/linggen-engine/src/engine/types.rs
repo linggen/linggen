@@ -425,6 +425,7 @@ pub struct AgentEngine {
     /// `Mission.kickoff_fresh`: fold each finished kickoff turn down to its
     /// opening item and final reply before the next item goes in.
     pub(crate) kickoff_fresh: bool,
+    pub(crate) dream_progress: Option<super::dream_progress::DreamProgress>,
     /// Where the running kickoff turn opened in the loop's messages.
     pub(crate) kickoff_turn: Option<KickoffTurn>,
     /// `Mission.kickoff_then`: sentinel → the items that replace the queue.
@@ -775,6 +776,7 @@ impl AgentEngine {
             kickoff_queue: VecDeque::new(),
             kickoff_stop: Vec::new(),
             kickoff_fresh: false,
+            dream_progress: None,
             kickoff_turn: None,
             kickoff_then: Default::default(),
             closing_ask: None,

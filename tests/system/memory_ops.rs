@@ -566,6 +566,7 @@ async fn a_scan_run_stages_the_days_sessions_and_stamps_the_day() {
     let run = finished_run(&w, "memory-scan", &again).await;
     assert_eq!(run["status"], "completed", "{run}");
     assert!(run.get("failure_count").is_none(), "{run}");
+    assert!(run.get("hit_limit").is_none(), "{run}");
     w.assert_all_scripted();
     let listed = tool_results(&w, &again);
     for session in [CC_SESSION, LING_SESSION] {
@@ -669,6 +670,106 @@ fn install_dream(home: &crate::support::home::Home) {
 }
 
 #[tokio::test]
+async fn dream_cannot_report_success_with_unjudged_rows() {
+    let setup = Setup {
+        embedder: true,
+        ..Setup::default().script(Agent::Memory, vec![text("DONE")])
+    };
+    let w = World::start_with_home(setup, install_dream).await;
+    let day = (chrono::Local::now().date_naive() - chrono::Days::new(1)).to_string();
+    let row = w.memory.call("add", json!({
+        "content": "Seed a pending note for the dream.", "type": "fact", "tier": "episodic",
+        "occurred_at": format!("{day}T12:00:00Z")
+    })).await;
+    assert!(row["fact"]["id"].is_string(), "{row}");
+    let sid = trigger(&w, "dream", json!({"day": day})).await;
+    let run = finished_run(&w, "dream", &sid).await;
+    assert_eq!(run["status"], "failed", "{run}");
+    let line = format!("Day {day}: judged 0 of 1; will continue.");
+    assert_eq!(run["error"], line, "{run}");
+    assert!(tool_results(&w, &sid).contains(&line));
+    let status = w.api.post("/mcp", json!({
+        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "memory_upkeep", "arguments": {"op": "dream_status"}}
+    })).await;
+    assert!(status.to_string().contains(&line), "{status}");
+}
+
+#[tokio::test]
+async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
+    // Fixed expectations lock the daemon's page limit and catch skipped rows.
+    const PAGE: usize = 25;
+    let day = chrono::Local::now().date_naive() - chrono::Days::new(2);
+    let small = day + chrono::Days::new(1);
+    let upkeep = |op, args: Value| {
+        let mut args = args;
+        args["op"] = json!(op);
+        tool("mcp__memory__memory_upkeep", args)
+    };
+    // No lease release: the fixture's run holds 12 model calls, and the
+    // same holder takes its lease again on the next page.
+    let page = |date: chrono::NaiveDate, reply: &str| {
+        vec![
+            upkeep("dream_lease", json!({"day": date, "holder": "linggen-engine"})),
+            upkeep("remember_day", json!({"date": date, "holder": "linggen-engine", "page": "open"})),
+            upkeep("remember_day", json!({"date": date, "holder": "linggen-engine", "page": "done"})),
+            text(reply),
+        ]
+    };
+    let mut script = page(day, "DONE"); // Stop after the first page.
+    script.extend(page(day, "PAGE"));
+    script.extend(page(day, "PAGE"));
+    script.extend([text("CONDENSE"), text("MARKERS"), text("DONE")]);
+    script.extend(page(small, "PAGE"));
+    script.extend([text("CONDENSE"), text("MARKERS"), text("DONE")]);
+    script.extend([text("No progress"), text("Still no progress")]);
+    let w = World::start_with_home(Setup {
+        embedder: true,
+        ..Setup::default().script(Agent::Memory, script)
+    }, install_dream).await;
+    let facts: Vec<_> = (0..=3 * PAGE).map(|i| json!({
+        "id": format!("dream-row-{i:03}"), "content": format!("Dream test row {i}"),
+        "type": "fact", "tier": "episodic", "from": "derived",
+        "created_at": chrono::Utc::now() - chrono::Duration::seconds(300 - i as i64),
+        "occurred_at": format!("{}T12:00:00Z", if i < 3 * PAGE { day } else { small }),
+    })).collect();
+    w.memory.call("add_batch", json!({"facts": facts})).await;
+    let wr = &w;
+    let run_day = |date| async move {
+        let sid = trigger(wr, "dream", json!({"day": date})).await;
+        (finished_run(wr, "dream", &sid).await, sid)
+    };
+    let (run, sid) = run_day(day).await;
+    assert_eq!(run["status"], "failed", "{run}");
+    let line = format!("Day {day}: judged {PAGE} of {}; will continue.", 3 * PAGE);
+    assert_eq!(run["error"], line);
+    assert!(tool_results(&w, &sid).contains(&line));
+    let rollup = w.memory.call("days", json!({"from": day, "to": day})).await;
+    assert!(rollup["days"][0]["remembered_at"].is_null(), "{rollup}");
+    let (run, sid) = run_day(day).await;
+    assert_eq!(run["status"], "completed", "{run}");
+    assert!(run.get("failure_count").is_none(), "{run}");
+    assert!(run.get("hit_limit").is_none(), "{run}");
+    assert!(tool_results(&w, &sid).contains(&format!("remembered {day}: 75 judged")));
+    let rollup = w.memory.call("days", json!({"from": day, "to": day})).await;
+    assert_eq!(rollup["days"][0]["rows"], 3 * PAGE, "{rollup}");
+    assert_eq!(rollup["days"][0]["dreamed"], true, "{rollup}");
+    let (run, sid) = run_day(small).await;
+    assert_eq!(run["status"], "completed", "{run}");
+    assert!(tool_results(&w, &sid).contains(&format!("remembered {small}: 1 judged")));
+
+    // A nightly run gets just two unproductive turns, not all its nudges.
+    w.memory.call("add", json!({"content": "A late note", "tier": "episodic",
+        "occurred_at": format!("{day}T12:00:00Z")})).await;
+    let sid = trigger(&w, "dream", json!({})).await;
+    let run = finished_run(&w, "dream", &sid).await;
+    assert_eq!(run["status"], "failed", "{run}");
+    assert_eq!(run["usage"]["calls"], 2, "{run}");
+    assert_eq!(run["error"], format!("Day {day}: judged 75 of 76; will continue."));
+    w.assert_all_scripted();
+}
+
+#[tokio::test]
 async fn the_dream_and_the_solve_run() {
     let setup = Setup::default().script(Agent::Memory, vec![text("DONE"), text("DONE")]);
     let w = World::start_with_home(setup, install_dream).await;
@@ -742,6 +843,7 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_closes_the_item() {
     let run = finished_run(&w, "memory-solve", &sid).await;
     assert_eq!(run["status"], "completed", "{run}");
     assert!(run.get("failure_count").is_none(), "{run}");
+    assert!(run.get("hit_limit").is_none(), "{run}");
     w.assert_all_scripted();
     let open = w.memory.call("issues", json!({})).await;
     assert!(

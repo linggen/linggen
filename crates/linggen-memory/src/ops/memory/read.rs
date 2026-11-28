@@ -180,19 +180,22 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     if req.filters.past_ttl && req.episodic.is_none() {
         req.episodic = Some(true);
     }
-    let created_since = unjudged_since(state, &req).await?;
+    let day_record = unjudged_record(state, &req).await?;
     let mut filters = req.filters.into_filters()?;
-    filters.created_since = created_since;
+    filters.created_since = day_record.as_ref().and_then(|r| r.remembered_at);
     filters.life_before = life_before;
     let sort = req.sort.into();
     let mut combined = Vec::new();
     // For each in-scope store, pull `limit + offset` rows so the post-
     // merge sort+page still has enough material; bounded by the per-
     // store list cap.
-    let take = req.limit.saturating_add(req.offset);
+    let take = req.limit.saturating_add(req.offset)
+        .saturating_add(day_record.as_ref().map_or(0, |rec| rec.judged_ids.len()));
     for store in stores_for_read(state, req.episodic) {
         let rows = store.list(&filters, sort, take, 0).await?;
-        combined.extend(rows);
+        combined.extend(rows.into_iter().filter(|row| {
+            day_record.as_ref().is_none_or(|rec| !rec.has_judged(row))
+        }));
     }
     sort_combined(&mut combined, sort);
     let paged: Vec<_> = combined
@@ -203,12 +206,11 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     Ok(Value::Array(facts_public(&paged)))
 }
 
-/// `unjudged` resolved to its cutoff: the listed day's `remembered_at`.
-/// The flag names a day's worklist, so it needs `day`.
-async fn unjudged_since(
+/// Resolve `unjudged` to the day's stamp and partial checkpoints.
+async fn unjudged_record(
     state: &Memory,
     req: &ListRequest,
-) -> Result<Option<chrono::DateTime<chrono::Utc>>, MemError> {
+) -> Result<Option<crate::ops::days::DayRecord>, MemError> {
     if !req.unjudged {
         return Ok(None);
     }
@@ -217,7 +219,7 @@ async fn unjudged_since(
     };
     let key = crate::ops::days::day_key(day)?;
     let days = crate::ops::days::load(&state.data_dir).await;
-    Ok(days.days.get(&key).and_then(|r| r.remembered_at))
+    Ok(days.days.get(&key).cloned())
 }
 
 fn sort_combined(rows: &mut [crate::memory::Memory], sort: crate::memory::SortOrder) {

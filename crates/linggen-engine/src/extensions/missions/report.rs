@@ -121,6 +121,11 @@ fn worklist_line(v: &serde_json::Value) -> Option<String> {
 /// `harvest_day`).
 fn remember_line(v: &serde_json::Value) -> Option<String> {
     let date = v.get("date")?.as_str()?;
+    if v.get("done").and_then(|done| done.as_bool()) == Some(true) {
+        let judged = v.get("judged")?.as_u64()?;
+        let promoted = v.get("promoted")?.as_u64()?;
+        return Some(format!("remembered {date}: {judged} judged, {promoted} promoted to long-term"));
+    }
     let record = v.get("record")?;
     let at = |field: &str| {
         let text = record.get(field)?.as_str()?;

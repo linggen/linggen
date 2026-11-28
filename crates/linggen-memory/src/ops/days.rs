@@ -10,8 +10,11 @@ use crate::memory::{Filters, Memory as Row, SortOrder};
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+
+/// The maximum number of episodic rows handed to one dream turn.
+const DREAM_PAGE_SIZE: usize = 25;
 
 /// One day's dream record. Counts accumulate across re-remembers of the
 /// same day (late-arriving rows re-pend a day; a follow-up pass adds to
@@ -34,7 +37,25 @@ pub struct DayRecord {
     /// Total rows evicted by the forget sweep.
     #[serde(default)]
     pub forgotten: u32,
+    /// Checkpointed ids since the last complete pass. Do not advance the
+    /// sweep boundary until the whole day is covered.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub(crate) judged_ids: BTreeSet<String>,
+    /// The ids handed out on the open page, durable across retries.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    page_ids: Vec<String>,
+    /// A page is open (its rows may all have been promoted away since).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    opened: bool,
 }
+
+impl DayRecord {
+    pub(crate) fn has_judged(&self, row: &Row) -> bool {
+        self.remembered_at.is_some_and(|at| row.created_at < at)
+            || self.judged_ids.contains(&row.id)
+    }
+}
+
 
 /// The `.days.json` sidecar — `{"days": {"YYYY-MM-DD": record}}`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -210,11 +231,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
     for row in all_episodic(state).await? {
         let day = local_day(row.effective_timestamp());
         *row_days.entry(day.clone()).or_default() += 1;
-        let judged = days_state
-            .days
-            .get(&day)
-            .and_then(|r| r.remembered_at)
-            .is_some_and(|ra| row.created_at < ra);
+        let judged = days_state.days.get(&day).is_some_and(|r| r.has_judged(&row));
         let bucket = live.entry(day).or_default();
         bucket.rows += 1;
         if !judged {
@@ -309,7 +326,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
 
 // ── remember_day (stamp) ────────────────────────────────────────────────────
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct RememberDayRequest {
     /// Local calendar day, `YYYY-MM-DD`.
     pub date: String,
@@ -327,6 +344,9 @@ pub struct RememberDayRequest {
     /// taken). A day another holder has leased is refused.
     #[serde(default)]
     pub holder: Option<String>,
+    /// One bounded page of the day instead of a whole-day stamp.
+    #[serde(default)]
+    pub page: Option<PageStep>,
 }
 
 pub(in crate::ops) async fn remember_day(state: &Memory, req: RememberDayRequest) -> Result<Value, MemError> {
@@ -343,6 +363,12 @@ pub(in crate::ops) async fn remember_day(state: &Memory, req: RememberDayRequest
     if let Some(l) = crate::ops::lease::held_by_other(&state.data_dir, &key, holder, now) {
         return Err(crate::ops::lease::busy(&key, &l));
     }
+    if let Some(step) = req.page {
+        if crate::ops::lease::read_boundary(&state.data_dir, &key, holder, now).is_none() {
+            return Err(MemError::bad_request("A dream page needs a live lease"));
+        }
+        return remember_page(state, &key, step, req.promoted).await;
+    }
     // The mark covers what the caller read: rows from before its lease on
     // the day (taken before the worklist read), so a row filed meanwhile
     // stays unjudged. Without a lease the caller's read is unknown and the
@@ -352,15 +378,85 @@ pub(in crate::ops) async fn remember_day(state: &Memory, req: RememberDayRequest
 
     modify(&state.data_dir, |days_state| {
         let rec = days_state.days.entry(key.clone()).or_default();
+        if rec.opened || !rec.judged_ids.is_empty() {
+            return Err(MemError::bad_request("Finish this day's open dream pages before stamping"));
+        }
         rec.remembered_at = Some(rec.remembered_at.map_or(boundary, |prev| prev.max(boundary)));
         rec.judged = rec.judged.saturating_add(req.judged);
         rec.promoted = rec.promoted.saturating_add(req.promoted);
         if req.harvested {
             rec.harvested_at = Some(Utc::now());
         }
-        json!({ "date": key, "record": rec })
+        Ok(json!({ "date": key, "record": rec }))
     })
-    .await
+    .await?
+}
+
+/// The two steps of a dream page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum PageStep {
+    /// Hand out the open page, or the next one if none is open.
+    Open,
+    /// Every row of the open page was judged.
+    Done,
+}
+
+/// The open page's ids are kept in the day's record until it is done, so a
+/// run that stops mid-page resumes on the same rows and a count alone never
+/// claims coverage. The page size is `DREAM_PAGE_SIZE`, decided here only.
+async fn remember_page(state: &Memory, key: &str, step: PageStep, promoted: u32) -> Result<Value, MemError> {
+    let _guard = lock().await;
+    // Taken before the rows are read: a row filed after it stays unjudged.
+    let boundary = Utc::now();
+    let mut days = load(&state.data_dir).await;
+    let rec = days.days.entry(key.to_owned()).or_default();
+    let rows: Vec<_> = all_episodic(state)
+        .await?
+        .into_iter()
+        .filter(|row| local_day(row.effective_timestamp()) == key)
+        .collect();
+    let live = |id: &String| rows.iter().any(|row| &row.id == id);
+    // A row promoted (or removed) since its page opened is gone; it is
+    // neither owed in the acknowledgement nor handed out again.
+    rec.page_ids.retain(|id| live(id));
+
+    if step == PageStep::Done {
+        if !rec.opened {
+            return Err(MemError::bad_request("No dream page is open for this day; open one first"));
+        }
+        rec.judged = rec.judged.saturating_add(rec.page_ids.len() as u32);
+        rec.promoted = rec.promoted.saturating_add(promoted);
+        rec.judged_ids.extend(rec.page_ids.drain(..));
+        rec.opened = false;
+    }
+
+    let remaining = rows.iter().filter(|row| !rec.has_judged(row)).count();
+    let done = remaining == 0 && !rec.opened;
+    if done {
+        // Every row read here was created before `boundary`.
+        rec.remembered_at = Some(rec.remembered_at.map_or(boundary, |prev| prev.max(boundary)));
+        rec.judged_ids.clear();
+    } else if step == PageStep::Open && !rec.opened {
+        rec.opened = true;
+        rec.page_ids = rows
+            .iter()
+            .filter(|row| !rec.has_judged(row))
+            .take(DREAM_PAGE_SIZE)
+            .map(|row| row.id.clone())
+            .collect();
+    }
+    let page: Vec<_> = if step == PageStep::Open {
+        rows.iter().filter(|row| rec.page_ids.contains(&row.id)).map(crate::ops::memory::dto::fact_public).collect()
+    } else {
+        Vec::new()
+    };
+    let out = json!({
+        "date": key, "done": done, "remaining": remaining, "judged": rec.judged,
+        "promoted": rec.promoted, "rows": page,
+    });
+    save(&state.data_dir, &days).await.map_err(|e| MemError::internal(e.into()))?;
+    Ok(out)
 }
 
 // ── harvest_day (scan stamp) ────────────────────────────────────────────────
@@ -510,7 +606,7 @@ mod tests {
             let date = day.clone();
             tokio::spawn(async move {
                 if i % 2 == 0 {
-                    let req = RememberDayRequest { date, judged: 1, promoted: 0, harvested: false, holder: None };
+                    let req = RememberDayRequest { date, judged: 1, ..Default::default() };
                     remember_day(&state, req).await.map(drop)
                 } else {
                     harvest_day(&state, HarvestDayRequest { date }).await.map(drop)
@@ -636,7 +732,7 @@ mod tests {
 
     async fn judge(state: &Memory, row: &Row) {
         let date = local_day(row.effective_timestamp());
-        remember_day(state, RememberDayRequest { date, judged: 1, promoted: 0, harvested: false, holder: None })
+        remember_day(state, RememberDayRequest { date, judged: 1, ..Default::default() })
             .await
             .unwrap();
     }
@@ -670,5 +766,55 @@ mod tests {
         state.episodic.insert(std::slice::from_ref(&later)).await.unwrap();
         sweep(&state, SweepRequest { dry_run: false }).await.unwrap();
         assert!(state.episodic.get(&warm.id).await.unwrap().is_none());
+    }
+
+    // ── remember_day pages ──────────────────────────────────────────────────
+
+    async fn page(state: &Memory, date: &str, step: PageStep) -> Value {
+        let req = RememberDayRequest {
+            date: date.into(),
+            holder: Some("t".into()),
+            page: Some(step),
+            ..Default::default()
+        };
+        remember_day(state, req).await.unwrap()
+    }
+
+    fn ids(out: &Value) -> Vec<String> {
+        out["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap().to_owned()).collect()
+    }
+
+    /// A day over one page is judged across pages: an unfinished page is
+    /// handed out again, a row promoted away mid-page is not owed, and the
+    /// day is stamped only with its last page.
+    #[tokio::test]
+    async fn a_big_day_is_judged_page_by_page() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut rows = Vec::new();
+        for _ in 0..DREAM_PAGE_SIZE + 2 {
+            rows.push(staged_aged(&state, 3, 0).await);
+        }
+        let date = local_day(rows[0].effective_timestamp());
+        let lease = serde_json::from_value(json!({"day": date, "holder": "t"})).unwrap();
+        crate::ops::lease::dream_lease(&state, lease).await.unwrap();
+
+        let first = page(&state, &date, PageStep::Open).await;
+        assert_eq!(ids(&first).len(), DREAM_PAGE_SIZE, "the page size is decided by DREAM_PAGE_SIZE");
+        // The run stopped before `done`: the same rows come back.
+        assert_eq!(ids(&page(&state, &date, PageStep::Open).await), ids(&first));
+        state.episodic.delete(&ids(&first)[0]).await.unwrap();
+        let out = page(&state, &date, PageStep::Done).await;
+        assert_eq!((out["done"].as_bool(), out["remaining"].as_u64()), (Some(false), Some(2)));
+        assert!(load(dir.path()).await.days[&date].remembered_at.is_none(), "no stamp mid-day");
+
+        let second = page(&state, &date, PageStep::Open).await;
+        assert_eq!(ids(&second).len(), 2);
+        assert!(ids(&second).iter().all(|id| !ids(&first).contains(id)));
+        let out = page(&state, &date, PageStep::Done).await;
+        assert_eq!(out["done"], true);
+        let rec = &load(dir.path()).await.days[&date];
+        assert!(rec.remembered_at.is_some() && rec.judged_ids.is_empty() && !rec.opened);
+        assert_eq!(rec.judged as usize, DREAM_PAGE_SIZE - 1 + 2);
     }
 }
