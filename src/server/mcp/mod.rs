@@ -375,6 +375,7 @@ pub(crate) async fn post_handler(
     if let Caller::Machine(device) = &caller {
         crate::memory_host::note_machine(&device.id, peer.ip(), "/mcp");
     }
+    note_host_turn(&state, &headers);
     let at_this_mac = matches!(caller, Caller::Owner)
         && crate::server::api::ling_mem_connect::is_at_this_mac(peer, &headers)
         && caller::token_from_headers(&headers).is_none();
@@ -390,6 +391,16 @@ pub(crate) async fn post_handler(
             one_shot(Json(response).into_response())
         }
         None => one_shot(StatusCode::ACCEPTED.into_response()),
+    }
+}
+
+/// The plugin's recall hook marks the call a person's turn sent with
+/// `x-linggen-turn: <host>` (`plugins/linggen/hooks/recall.sh`): the person is
+/// busy in that coding tool. Time and host only reach presence
+/// (`presence::TURN_HOSTS`), never the prompt.
+fn note_host_turn(state: &ServerState, headers: &HeaderMap) {
+    if let Some(host) = headers.get("x-linggen-turn").and_then(|v| v.to_str().ok()) {
+        state.manager.note_host_turn(host.trim());
     }
 }
 

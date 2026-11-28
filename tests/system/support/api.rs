@@ -39,6 +39,19 @@ impl Api {
         body(resp, path).await
     }
 
+    /// POST with one extra request header (a hook's `x-linggen-turn`).
+    pub async fn post_with_header(&self, path: &str, header: (&str, &str), payload: Value) -> Value {
+        let resp = self
+            .client
+            .post(format!("{}{path}", self.base))
+            .header(header.0, header.1)
+            .json(&payload)
+            .send()
+            .await
+            .unwrap_or_else(|e| panic!("POST {path}: {e}"));
+        body(resp, path).await
+    }
+
     /// POST that may fail: the status code alone.
     pub async fn post_status(&self, path: &str, payload: Value) -> u16 {
         self.client

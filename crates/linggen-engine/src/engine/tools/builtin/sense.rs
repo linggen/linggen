@@ -28,6 +28,11 @@ pub(crate) struct RightNow {
     pub part_of_day: &'static str,
     /// The Linggen page in front, for the world's "in front" line.
     pub front: Option<crate::front::Front>,
+    /// Seconds since any keyboard or pointer input on this Mac, in any
+    /// program (`agent::mac_input`). None off macOS or unreadable.
+    pub mac_input_seconds: Option<u64>,
+    /// The person's recent turns in coding tools outside Linggen.
+    pub elsewhere: Vec<crate::engine::agent::presence::HostActivity>,
     pub now: u64,
 }
 
@@ -81,6 +86,8 @@ impl RightNow {
                 _ => "night",
             },
             front: manager.presence_front(now),
+            mac_input_seconds: crate::engine::agent::mac_input::seconds_since_input(),
+            elsewhere: manager.presence_elsewhere(),
             now,
         })
     }
@@ -110,6 +117,12 @@ impl RightNow {
                 "typing": self.typing,
                 "idle_seconds": self.idle_seconds,
                 "beat_age_seconds": self.beat_age_seconds,
+                "mac_input_seconds_ago": self.mac_input_seconds,
+                "elsewhere": self.elsewhere.iter().map(|a| json!({
+                    "host": a.host,
+                    "last_turn_seconds_ago": a.last_turn_seconds_ago,
+                    "turns_30m": a.turns,
+                })).collect::<Vec<_>>(),
             },
             "work": { "active_runs": self.active_runs, "runs_today": self.runs_today },
             "tempo": {

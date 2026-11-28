@@ -27,6 +27,43 @@ async fn her_right_now(w: &World) -> String {
     them.unwrap_or_else(|| panic!("no Right now block in her call: {:?}", call.thread()))
 }
 
+/// Her Right now block's "Elsewhere" line from her next call.
+async fn her_elsewhere(w: &World) -> String {
+    let mark = w.mark();
+    w.api.post("/api/yinyue/chat", json!({"text": "Quiet afternoon?"})).await;
+    w.wait_agent(Agent::Yinyue, mark).await;
+    let call: Call = w.model.calls_of(Agent::Yinyue).pop().expect("her call");
+    call.thread()
+        .into_iter()
+        .find_map(|(_, t)| t.lines().find(|l| l.starts_with("- Elsewhere: ")).map(str::to_string))
+        .unwrap_or_else(|| panic!("no Elsewhere line in her call: {:?}", call.thread()))
+}
+
+/// A turn in Claude Code reaches her as "busy elsewhere" — the recall hook's
+/// header, time and host only; a call without it, or an unknown host, does not.
+#[tokio::test]
+async fn a_claude_code_turn_tells_her_they_are_busy_elsewhere() {
+    let w = World::start(
+        Setup::default()
+            .setting_off()
+            .script(Agent::Yinyue, vec![text("Mm."), text("Mm.")]),
+    )
+    .await;
+    let search = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
+        "params": {"name": "memory_search", "arguments": {"query": "release plan"}}});
+    w.api.post("/mcp", search.clone()).await;
+    w.api.post_with_header("/mcp", ("x-linggen-turn", "some-tool"), search.clone()).await;
+    let none = her_elsewhere(&w).await;
+    assert!(none.ends_with("no coding-tool turns in 30m"), "{none}");
+    assert!(!none.contains("release plan"));
+
+    w.api.post_with_header("/mcp", ("x-linggen-turn", "claude-code"), search).await;
+    let busy = her_elsewhere(&w).await;
+    assert!(busy.contains("Claude Code: 1 turns in 30m"), "{busy}");
+    assert!(!busy.contains("release plan"), "never the prompt: {busy}");
+    w.assert_all_scripted();
+}
+
 /// Her own thread, with the setting off; in the day:
 /// `day_session::in_the_day_her_call_reads_the_room`.
 #[tokio::test]

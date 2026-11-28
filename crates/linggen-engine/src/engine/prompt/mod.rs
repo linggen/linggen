@@ -1221,6 +1221,7 @@ impl AgentEngine {
             &[
                 ("presence", now.state),
                 ("idle", &humanize_secs(now.idle_seconds)),
+                ("elsewhere", &elsewhere_line(&now)),
                 ("active_runs", &now.active_runs.to_string()),
                 ("runs_today", &now.runs_today.to_string()),
                 ("local_time", &now.local_time),
@@ -1453,6 +1454,33 @@ impl AgentEngine {
 
     pub(crate) fn render_loop_breaker_prompt(template: &str, tool: &str) -> String {
         crate::prompts::PromptStore::substitute(template, &[("tool", tool)])
+    }
+}
+
+/// The "Elsewhere" line of the right-now block: the Mac's own input clock
+/// and the person's turns in coding tools — facts only, never what they typed.
+fn elsewhere_line(now: &tools::RightNow) -> String {
+    let mac = match now.mac_input_seconds {
+        Some(secs) if secs < 60 => "Mac in use".to_string(),
+        Some(secs) => format!("Mac untouched for {}", humanize_secs(secs)),
+        None => "Mac input unknown".to_string(),
+    };
+    let tools: Vec<String> = now
+        .elsewhere
+        .iter()
+        .map(|a| {
+            let name = match a.host {
+                "claude-code" => "Claude Code",
+                "codex" => "Codex",
+                other => other,
+            };
+            format!("{name}: {} turns in 30m, last {} ago", a.turns, humanize_secs(a.last_turn_seconds_ago))
+        })
+        .collect();
+    if tools.is_empty() {
+        format!("{mac}; no coding-tool turns in 30m")
+    } else {
+        format!("{mac}; {}", tools.join("; "))
     }
 }
 

@@ -104,10 +104,19 @@ within 60 s shows recent activity**, away only when none does; a surface silent
 5 min is forgotten. A turn typed anywhere (the phone does not beat) stamps its
 own `user-turn` surface. Beats without a surface share one slot per app.
 
-What presence cannot tell apart: the person **away from the Mac** and **working
-in a non-Linggen program** both send no beat; the phone alone and long quiet
-reading (> 2 min no input) are likewise not told apart. A Mac-local awake /
-recent-input signal does not exist yet.
+**Busy elsewhere** (2026-11-28) — beside the three states, never changing them
+(the herald still reads only Linggen's pages):
+- `mac_input_seconds_ago` — the Mac's own HID idle counter (`ioreg`,
+  `engine/agent/mac_input.rs`): any keyboard or pointer input in any program,
+  no permission, no keys, no program name. Tells away-from-the-Mac from working
+  in another program.
+- `elsewhere` — the person's turns in Claude Code / Codex over the last 30 min:
+  the plugin's recall hook sends `x-linggen-turn: <host>` on the one call each
+  prompt makes, and the MCP door records time + host on the presence board
+  (`PresenceBoard::record_host_turn`, `TURN_HOSTS`). Never the prompt.
+The right-now block renders both as one **Elsewhere** line.
+
+Still not told apart: the phone alone, and long quiet reading (> 2 min no input).
 
 ## 3. The activity log — what changed
 

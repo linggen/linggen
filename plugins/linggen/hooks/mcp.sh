@@ -132,6 +132,7 @@ mcp_call() {
     curl -fsS --max-time "$to" --connect-timeout 1 \
         -H 'Content-Type: application/json' \
         ${_ling_auth[@]+"${_ling_auth[@]}"} \
+        ${_ling_turn[@]+"${_ling_turn[@]}"} \
         -d "$body" "$LINGGEN_MCP_URL" 2>/dev/null \
         | jq -r 'select(.result.isError != true) | .result.content[0].text // empty' 2>/dev/null || true
 }

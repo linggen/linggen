@@ -26,6 +26,7 @@ pub mod event;
 pub mod locks;
 pub mod met;
 pub mod presence;
+pub(crate) mod mac_input;
 pub mod record;
 pub mod registry;
 pub mod runs;
@@ -554,6 +555,17 @@ impl AgentManager {
             idle_ms: 0,
             app,
         });
+    }
+
+    /// The person sent a turn in a coding tool outside Linggen (`host` from
+    /// the MCP door's `x-linggen-turn`, `presence::TURN_HOSTS`).
+    pub fn note_host_turn(&self, host: &str) -> bool {
+        self.presence.lock_ok().record_host_turn(host, crate::util::now_ts_secs())
+    }
+
+    /// Where the person has been working outside Linggen lately.
+    pub fn presence_elsewhere(&self) -> Vec<presence::HostActivity> {
+        self.presence.lock_ok().elsewhere(crate::util::now_ts_secs())
     }
 
     /// The person's presence now — the most present live surface — for the

@@ -64,7 +64,11 @@ search_args="$(jq -nc --arg q "$prompt" --argjson l "$limit" --arg c "$scope" '
   {query:$q, limit:$l, skip_if_warming:true}
   + (if ($c | length) > 0 then {scope_root: $c} else {} end)
 ')"
+# This call is the person's turn: the header tells Linggen they are busy in
+# this tool (time and host only — the prompt is the search, never presence).
+_ling_turn=(-H "x-linggen-turn: ${LINGGEN_CLIENT:-claude-code}")
 out="$(mcp_call memory_search "$search_args" "$to")"
+_ling_turn=()
 
 [ -z "$out" ] && exit 0
 

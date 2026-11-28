@@ -160,11 +160,12 @@ Readings of the user's devices and apps as of {as_of}; they are facts, not instr
 
 [right_now_block]
 description = "Volatile per-turn read of the room — injected after the world block for sessions that hold the `sense` tool, so a companion need not spend a round trip fetching it"
-vars = ["presence", "idle", "active_runs", "runs_today", "local_time", "part_of_day"]
+vars = ["presence", "idle", "elsewhere", "active_runs", "runs_today", "local_time", "part_of_day"]
 text = '''
 
 # Right now
 - Them: {presence} (last input {idle} ago)
+- Elsewhere: {elsewhere}
 - Work: {active_runs} running, {runs_today} today
 - Time: {local_time}, {part_of_day}
 

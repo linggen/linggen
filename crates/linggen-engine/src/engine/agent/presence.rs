@@ -96,6 +96,25 @@ pub struct Beat {
 #[derive(Debug, Default)]
 pub struct PresenceBoard {
     surfaces: HashMap<String, Presence>,
+    /// The person's turns in a coding tool outside Linggen's pages, per host:
+    /// when each arrived (`record_host_turn`). Time only, never content.
+    host_turns: HashMap<&'static str, Vec<u64>>,
+}
+
+/// The coding tools whose turns reach the engine through the plugin's recall
+/// hook (`plugins/linggen/hooks/recall.sh` sends `x-linggen-turn`). A closed
+/// list: a name off it is not recorded.
+pub const TURN_HOSTS: &[&str] = &["claude-code", "codex"];
+/// How far back "busy elsewhere" looks.
+pub const ELSEWHERE_WINDOW_SECS: u64 = 30 * 60;
+
+/// The person's work in one coding tool over the last
+/// [`ELSEWHERE_WINDOW_SECS`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostActivity {
+    pub host: &'static str,
+    pub last_turn_seconds_ago: u64,
+    pub turns: usize,
 }
 
 impl PresenceBoard {
@@ -181,6 +200,37 @@ impl PresenceBoard {
             .iter()
             .filter(|(key, _)| **key != turn)
             .any(|(_, p)| p.app.as_deref() == app && p.state(now) != "away")
+    }
+
+    /// A turn the person sent in `host` at `now`. False for a host off
+    /// [`TURN_HOSTS`].
+    pub fn record_host_turn(&mut self, host: &str, now: u64) -> bool {
+        let Some(host) = TURN_HOSTS.iter().copied().find(|h| *h == host) else {
+            return false;
+        };
+        let turns = self.host_turns.entry(host).or_default();
+        turns.retain(|at| now.saturating_sub(*at) <= ELSEWHERE_WINDOW_SECS);
+        turns.push(now);
+        true
+    }
+
+    /// Each coding tool the person sent a turn in within the window, the
+    /// most recent first.
+    pub fn elsewhere(&self, now: u64) -> Vec<HostActivity> {
+        let mut out: Vec<_> = self
+            .host_turns
+            .iter()
+            .filter_map(|(host, turns)| {
+                let recent: Vec<_> = turns
+                    .iter()
+                    .filter(|at| now.saturating_sub(**at) <= ELSEWHERE_WINDOW_SECS)
+                    .collect();
+                let last = **recent.iter().max()?;
+                Some(HostActivity { host, last_turn_seconds_ago: now.saturating_sub(last), turns: recent.len() })
+            })
+            .collect();
+        out.sort_by_key(|a| a.last_turn_seconds_ago);
+        out
     }
 
     #[cfg(test)]
@@ -352,6 +402,26 @@ mod tests {
         assert!(!b.at_page(None, now));
         assert!(!b.at_page(Some("dj"), now));
         assert_eq!(b.snapshot(now).state(now), "typing", "yet they are present");
+    }
+
+    #[test]
+    fn host_turns_say_where_the_person_works_outside_linggen() {
+        let now = 10_000;
+        let mut b = PresenceBoard::default();
+        assert!(b.elsewhere(now).is_empty());
+        assert!(!b.record_host_turn("some-tool", now), "a host off the list is not recorded");
+        b.record_host_turn("codex", now - 1200);
+        b.record_host_turn("claude-code", now - 600);
+        b.record_host_turn("claude-code", now - 60);
+        assert_eq!(
+            b.elsewhere(now),
+            vec![
+                HostActivity { host: "claude-code", last_turn_seconds_ago: 60, turns: 2 },
+                HostActivity { host: "codex", last_turn_seconds_ago: 1200, turns: 1 },
+            ]
+        );
+        assert_eq!(b.elsewhere(now + 1200).len(), 1, "codex's turn left the window");
+        assert_eq!(b.snapshot(now).state(now), "away", "a coding tool's turn is not a Linggen page");
     }
 
     #[test]
