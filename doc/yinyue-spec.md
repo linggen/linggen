@@ -291,9 +291,10 @@ text.
 An app whose page talks to a provider's live voice socket (the language
 teacher's lesson) never holds the key: the engine mints a short-lived credential
 for **one** session and hands the page only that. The engine names no app.
-Providers are a declared list (`live::PROVIDERS`), in preference **`alibaba`**
-(Qwen live audio), then **`google`**; a page takes the first `GET /api/live` says
-is ready.
+Providers are a declared list (`live::PROVIDERS`): **`alibaba`** (Qwen live
+audio) is the one a page is offered (`live::offered_to_pages`, the first Linggen
+Cloud gives keys for); **`google`** is for development only, reachable by an
+explicit token request under the `LINGGEN_LIVE_DEV` switch.
 
 - **`POST /api/live/token {provider, setup?}`** → `{provider, model, ws_url,
   token, expires}`; `ws_url` is complete. For `alibaba` the setup is checked
@@ -305,7 +306,8 @@ is ready.
   > 64 KiB) 400, `no_key` 409, `slow_down` 429 (five tokens a minute),
   `key_refused`, `request_refused`, `provider_down`, `unreachable`, `bad_answer`
   (502). **Who pays** is decided in one function (`live::find_source`): the
-  person's own key first, else — a subscriber, `alibaba` only — Linggen Cloud:
+  person's own key only under the development switch `LINGGEN_LIVE_DEV`;
+  otherwise — a subscriber, `alibaba` only — Linggen Cloud:
   linggen.dev mints the 60 s key per lesson and the page gets the same answer
   plus `max_minutes` (lesson length cap, kept by the page) and `lessons_left`
   (this month; absent for the developer account). Cloud adds refusals
