@@ -372,6 +372,20 @@ impl OpenAiClient {
         false
     }
 
+    /// The effort of a Chat Completions request from this client. The Linggen
+    /// Cloud proxy takes the resolved level as it is, "off" included: which
+    /// levels a model has is the site's to say (`models::cloud_models`), and
+    /// the resolver sent only one of them. Any other client: by provider,
+    /// [`Self::apply_reasoning_effort`].
+    pub(super) fn apply_effort(&self, req: &mut serde_json::Value, effort: Option<&str>, is_gemini: bool, model: &str) {
+        if !self.linggen_account_live {
+            return Self::apply_reasoning_effort(req, effort, is_gemini, model);
+        }
+        if let Some(level) = effort {
+            req["reasoning_effort"] = serde_json::json!(level.to_lowercase());
+        }
+    }
+
     /// Apply reasoning effort to a request based on provider.
     /// - OpenAI (GPT-5, o3, o4-mini): `reasoning_effort` field
     /// - Gemini 2.5: `generationConfig.thinkingConfig.thinkingBudget`

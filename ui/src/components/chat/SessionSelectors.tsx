@@ -157,7 +157,7 @@ export const SessionEffortChip: React.FC = () => {
     <select data-testid="session-effort" data-choice={selected} value={selected}
       aria-label={W.thinking} title={model.name ?? model.model ?? model.id}
       className={`${control} outline-none`} onChange={(event) => change(event.currentTarget.value)}>
-      {model.effort.map((value) => <option key={value} value={value}>{W.thinking} {EFFORT_WORD[value] ?? value}</option>)}
+      {model.effort.map((value) => <option key={value} value={value}>{value === 'off' ? EFFORT_WORD.off : <>{W.thinking} {EFFORT_WORD[value] ?? value}</>}</option>)}
     </select>
   );
 };

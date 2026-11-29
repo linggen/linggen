@@ -450,6 +450,7 @@ export const ZH: Record<string, string> = {
   'Same as chat': '跟聊天一样',
   'Models used by apps': '应用用的模型',
   'Thinking intensity': '思考强度',
+  'No thinking': '不思考',
   'Low effort': '低',
   'Medium effort': '中',
   'High effort': '高',

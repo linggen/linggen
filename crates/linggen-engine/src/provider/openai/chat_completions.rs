@@ -37,7 +37,7 @@ pub(super) fn text_request(
         req["max_completion_tokens"] = serde_json::json!(65536);
     }
     // Apply reasoning effort per provider
-    OpenAiClient::apply_reasoning_effort(&mut req, reasoning_effort, is_gemini, model);
+    client.apply_effort(&mut req, reasoning_effort, is_gemini, model);
     client.http.post(url).json(&req)
 }
 
@@ -70,7 +70,7 @@ pub(super) fn tool_request(
         req["max_completion_tokens"] = serde_json::json!(65536);
     }
     // Apply reasoning effort per provider
-    OpenAiClient::apply_reasoning_effort(&mut req, reasoning_effort, is_gemini, model);
+    client.apply_effort(&mut req, reasoning_effort, is_gemini, model);
     client.http.post(url).json(&req)
 }
 
@@ -287,6 +287,27 @@ mod effort_tests {
         }
         for request in both("https://api.openai.com/v1", "gpt-5", Some("xhigh")) {
             assert!(request.get("reasoning_effort").is_none(), "four values are not on this wire");
+        }
+    }
+
+    /// The Linggen Cloud proxy carries the level the resolver chose, whatever the model's name, "off" included.
+    #[test]
+    fn the_linggen_cloud_proxy_carries_the_chosen_level_as_it_is() {
+        let client = OpenAiClient::new_linggen_account("https://linggen.invalid/api/llm".into());
+        let msgs = [ChatMessage::new("user", "hi")];
+        for level in ["off", "low", "xhigh", "max"] {
+            for request in [
+                body(text_request(&client, "qwen4-max", &msgs, Some(level))),
+                body(tool_request(&client, "qwen4-max", &msgs, vec![], Some(level))),
+            ] {
+                assert_eq!(request["reasoning_effort"], level);
+            }
+        }
+        for request in [
+            body(text_request(&client, "qwen4-max", &msgs, None)),
+            body(tool_request(&client, "qwen4-max", &msgs, vec![], None)),
+        ] {
+            assert!(request.get("reasoning_effort").is_none(), "nothing chosen, nothing sent: the site's default");
         }
     }
 

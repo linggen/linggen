@@ -19,7 +19,9 @@
 //! for that call; the choice is kept where it is stored, and the caller is
 //! told ([`Resolved::held_back`]) so the conversation can say so once.
 //! A key model's effort choices are what its wire carries; no model list is
-//! read. A provider that refuses the field is asked once more without it,
+//! read. A Linggen Cloud model's choices and default are what the site
+//! declares for it ([`super::cloud_models`]), "off" among them; only the
+//! person's own choice reaches its wire (see [`resolve`]). A provider that refuses the field is asked once more without it,
 //! and the model is remembered as having none ([`refused`]): its choices are
 //! then empty, so the next call sends none. ChatGPT sign-in uses its own
 //! catalog.
@@ -101,8 +103,9 @@ fn choices(row: &ModelConfig) -> Vec<&'static str> {
     match row.sign_in() {
         SignIn::ChatGpt => chatgpt_choices(row, &chatgpt_catalog::current()),
         SignIn::Key => key_choices(row),
+        SignIn::LinggenAccount => super::cloud_models::current().levels_of(&row.model),
         // Claude sign-in does not send the effort field.
-        SignIn::Claude | SignIn::LinggenAccount | SignIn::Unknown => Vec::new(),
+        SignIn::Claude | SignIn::Unknown => Vec::new(),
     }
 }
 
@@ -134,11 +137,13 @@ fn key_choices(row: &ModelConfig) -> Vec<&'static str> {
 
 /// The level a model sits on when nothing is chosen, and the one a stored
 /// "auto" means. The one place that decides it: a ChatGPT sign-in model's
-/// own default from the Codex catalog, Anthropic high, any other model with
-/// levels medium (the middle level when medium is absent).
+/// own default from the Codex catalog, a Linggen Cloud model's own from the
+/// site, Anthropic high, any other model with levels medium (the middle
+/// level when medium is absent).
 fn default_level(row: &ModelConfig, offered: &[&'static str], catalog: &chatgpt_catalog::Snapshot) -> Option<&'static str> {
     let preferred = match row.sign_in() {
         SignIn::ChatGpt => catalog.default_reasoning_level(&row.model).map(str::to_owned),
+        SignIn::LinggenAccount => super::cloud_models::current().default_level_of(&row.model).map(str::to_owned),
         _ if row.provider_kind() == ProviderKind::Anthropic => Some("high".to_string()),
         _ => None,
     };
@@ -196,6 +201,12 @@ pub(super) fn resolve(row: &ModelConfig, ask: &EffortAsk<'_>) -> Resolved {
         return by_default(None);
     };
     if value == "auto" {
+        return by_default(None);
+    }
+    // Linggen Cloud bills thinking as output, and its default is the cheap one: only the person's own
+    // choice moves it. A turn's own intent ("low" for a light turn) or a stored agent value means
+    // "think little", which the default already is; sent as a level it would turn thinking on.
+    if row.sign_in() == SignIn::LinggenAccount && source != Source::Choice {
         return by_default(None);
     }
     if let Some(offered) = choices(row).into_iter().find(|offered| offered.eq_ignore_ascii_case(value)) {
@@ -300,6 +311,69 @@ mod tests {
         assert!(choices(&r).is_empty());
         let after = resolve(&r, &EffortAsk { session: Some("high"), ..EffortAsk::default() });
         assert_eq!((after.effort.wire(), after.held_back.as_deref()), (None, Some("high")));
+    }
+
+    fn cloud_row(model: &str) -> ModelConfig {
+        row(model, "openai", "https://linggen.invalid/api/llm", Some("linggen_account"), None)
+    }
+
+    /// Two models of the site's list: one that can be off, one that only thinks.
+    fn declare_cloud_models() {
+        use super::super::cloud_models::{add_for_test, CloudModel, CloudThinking};
+        let thinking = |levels: &[&str], default: &str| Some(CloudThinking {
+            levels: levels.iter().map(|l| l.to_string()).collect(), default: default.into(),
+        });
+        add_for_test(CloudModel { id: "think-test-flex".into(), label: "Flex".into(), thinking: thinking(&["off", "low", "high", "xhigh"], "off") });
+        add_for_test(CloudModel { id: "think-test-always".into(), label: "Always".into(), thinking: thinking(&["low", "max"], "low") });
+        add_for_test(CloudModel { id: "think-test-none".into(), label: "None".into(), thinking: None });
+    }
+
+    #[test]
+    fn a_linggen_cloud_model_offers_the_levels_the_site_declares_and_defaults_to_its_own() {
+        declare_cloud_models();
+        let flex = cloud_row("think-test-flex");
+        assert_eq!(choices(&flex), ["off", "low", "high", "xhigh"]);
+        assert_eq!(sent(&flex, EffortAsk::default()).as_deref(), Some("off"), "cheap by default");
+        let always = cloud_row("think-test-always");
+        assert_eq!(choices(&always), ["low", "max"]);
+        assert_eq!(sent(&always, EffortAsk::default()).as_deref(), Some("low"));
+        let undeclared = cloud_row("think-test-none");
+        assert!(choices(&undeclared).is_empty());
+        assert_eq!(sent(&undeclared, EffortAsk::default()), None, "no declaration: nothing sent, the site's default");
+        assert!(choices(&cloud_row("not-in-the-list")).is_empty());
+    }
+
+    #[test]
+    fn a_linggen_cloud_model_sends_the_persons_choice_including_off() {
+        declare_cloud_models();
+        let flex = cloud_row("think-test-flex");
+        for level in ["off", "low", "xhigh"] {
+            let ask = EffortAsk { session: Some(level), ..EffortAsk::default() };
+            assert_eq!(resolve(&flex, &ask), Resolved { effort: Effort(Some(level.into())), held_back: None });
+        }
+        let saved = remembered("high");
+        assert_eq!(sent(&flex, EffortAsk { remembered: Some(&saved), ..EffortAsk::default() }).as_deref(), Some("high"));
+        // A level the model lacks: its default for this call, told once.
+        let ask = EffortAsk { session: Some("medium"), ..EffortAsk::default() };
+        assert_eq!(resolve(&flex, &ask), Resolved { effort: Effort(Some("off".into())), held_back: Some("medium".into()) });
+        let always = cloud_row("think-test-always");
+        let ask = EffortAsk { session: Some("off"), ..EffortAsk::default() };
+        assert_eq!(resolve(&always, &ask), Resolved { effort: Effort(Some("low".into())), held_back: Some("off".into()) });
+    }
+
+    /// A light turn's "low" or an agent's stored value is not the person's choice: on Linggen Cloud, where
+    /// the default is off and thinking is billed, it must not turn thinking on.
+    #[test]
+    fn a_turns_own_intent_does_not_turn_cloud_thinking_on() {
+        declare_cloud_models();
+        let flex = cloud_row("think-test-flex");
+        assert_eq!(sent(&flex, EffortAsk::forced("low")).as_deref(), Some("off"));
+        assert_eq!(sent(&flex, EffortAsk::agent(Some("high"))).as_deref(), Some("off"));
+        let both = EffortAsk { forced: Some("low"), session: Some("xhigh"), ..EffortAsk::default() };
+        assert_eq!(sent(&flex, both).as_deref(), Some("off"), "the turn's own intent beats the person's, as everywhere");
+        let legacy = row("think-test-flex", "openai", "https://linggen.invalid/api/llm", Some("linggen_account"), Some("high"));
+        assert_eq!(sent(&legacy, EffortAsk::default()).as_deref(), Some("off"));
+        assert_eq!(sent(&cloud_row("think-test-none"), EffortAsk::forced("low")), None);
     }
 
     #[test]

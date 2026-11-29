@@ -27,6 +27,7 @@ export const W = {
   followChat: 'Same as chat',
   appsModels: 'Models used by apps',
   effort: 'Thinking intensity',
+  effortOff: 'No thinking',
   effortLow: 'Low effort',
   effortMedium: 'Medium effort',
   effortHigh: 'High effort',
