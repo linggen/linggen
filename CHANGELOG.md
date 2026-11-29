@@ -2,12 +2,61 @@
 
 ## [Unreleased]
 
+## [3.0.0] - not published yet — 灵语 (Lingyu) on the Mac and the iPhone
+
+Built and tested with fakes and recorded clips; one real spoken lesson on the
+Mac and on the iPhone, with headphones, is still to be heard by a person.
+
+### 灵语 / Lingyu
+
+- **Speak a language with Ling, on the Mac and on the iPhone.** The first
+  meeting is a short spoken introduction (who she is, what a lesson is, how
+  the plan works), then she gets to know you and proposes a plan you agree
+  to. Lessons follow that plan and what you need that day; you can always
+  just talk.
+- **Live spoken lessons**, in Linggen Cloud's live voice, for subscribers
+  where it applies: talk, interrupt, and she answers in her own voice. A
+  lesson stops at its time limit and the page says how many lessons are left.
+  Mistakes are not pointed out during the talk; Ling says it better in her
+  next line.
+- **After class, a card**: your mistakes and better ways to say them, the
+  words to keep, and the plan. Each mistake can be objected to. The review
+  runs on your ChatGPT model when you are signed in to it, otherwise on
+  Linggen Cloud.
+- **A verbatim record of what you said.** Apple's on-device recogniser repairs
+  grammar, so its lines are never quoted as mistakes. In a spoken lesson each
+  of your turns is sent to Linggen Cloud's hearing after the turn
+  (`POST /api/hear` on linggen.dev, Qwen `qwen3-asr-flash`, metered in the same
+  dollar allowance as chat) and its words are the record. The lesson asks
+  your yes to this once, before the first spoken lesson.
+- **`/api/stt` can ask for the verbatim record** (`verbatim: true`), written
+  down by Linggen Cloud; no sound leaves the Mac unless asked.
+
+### Plugins
+
 - **Linggen for Google Antigravity.** `plugins/linggen/scripts/antigravity.sh
   install` registers Linggen's one MCP server in Antigravity's
   `~/.gemini/config/mcp_config.json` (your other servers stay; a backup is
   taken first) and adds a small plugin: your core memory at session start and
   relevant memories on each turn, where Antigravity runs hooks (the CLI and
   the App). Yinyue counts your Antigravity turns as work elsewhere.
+
+### Memory
+
+- **The dream judges a big day page by page.** A day of hundreds of rows used
+  to stall the model with nothing stamped and be recorded as done. Now each
+  page of 25 rows is judged and stamped in turn, a stopped run resumes where
+  it left off, and a run that leaves a day unjudged is reported as failed
+  ("judged a of b; will continue"), never as completed. The Claude Code and
+  Codex runbook and the attended kickoff page follow the same rule.
+
+### Yinyue
+
+- **She knows when you are busy elsewhere.** Her "Right now" block gains an
+  "Elsewhere" line, facts only: the Mac's own keyboard and pointer idle time
+  (any program, no permission), and your Claude Code, Codex or Antigravity
+  turns over the last 30 minutes (the time and the program, never the
+  prompt).
 
 ## [2.8.0] - 2026-11-27 — models without a list; Linggen Cloud in dollars; one engine per Mac
 
