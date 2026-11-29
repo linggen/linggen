@@ -38,9 +38,10 @@ All cloud providers (except ChatGPT) use the OpenAI-compatible chat completions 
 
 New installs default to `qwen3.8-flash` via Linggen Cloud, the list's starter, ticked once when the
 config is first read. Linggen Cloud's chat models are the site's: the engine reads them from linggen.dev
-`GET /api/cloud/models` (`{"updated","starter","models":[{"id","label"}]}`, built from the site's price table),
+`GET /api/cloud/models` (`{"updated","starter","models":[{"id","label","thinking":{"levels","default"}}]}`, built from the site's price table),
 keeps the last good answer in `~/.linggen/cache/cloud-models.json` for offline, and before it has ever read one
 knows only the first-run starter (`provider/models/cloud_models.rs`). They are ticked in Settings → Models;
+a model's thinking levels ("off" among them; default off) are declared there and nowhere else: the chat chip and this page offer them, the proxy maps the chosen one to Qwen's parameters;
 only ticked ones reach a session's picker; a tick is an ordinary row (`provider/models/cloud_tick.rs`). They run through the linggen.dev relay on the account, usage shown as a percentage. A saved
 `deepseek-flash` or `deepseek-v4-flash` becomes the ticked `deepseek-v4.1-flash`. No API key needed — just sign in:
 
