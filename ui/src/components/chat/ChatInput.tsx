@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Send, Square, X, FolderOpen, FileText, CornerDownRight, Pencil } from 'lucide-react';
 import { cn } from '../../lib/cn';
+import { modelSource } from '../../lib/modelSource.mts';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useInteractionStore } from '../../stores/interactionStore';
 import { useServerStore } from '../../stores/serverStore';
@@ -487,7 +488,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
                       )}
                     >
                       <span className="font-mono">{m.id}</span>
-                      <span className="text-slate-400 dark:text-slate-500">({m.provider}: {m.model})</span>
+                      <span className="text-slate-400 dark:text-slate-500">({modelSource(m)}: {m.model})</span>
                       {isDefault && <span className="ml-auto text-[11px] font-medium uppercase tracking-wider text-blue-500">active</span>}
                     </button>
                   );

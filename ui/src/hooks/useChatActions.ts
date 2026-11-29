@@ -11,6 +11,7 @@ import { useUiStore } from '../stores/uiStore';
 import { useSuggestionStore } from '../stores/suggestionStore';
 import { useInteractionStore } from '../stores/interactionStore';
 import { getTransport } from '../lib/transport';
+import { modelSource } from '../lib/modelSource.mts';
 import { answerAsk } from '../lib/answerAsk';
 import { contentBlockSummary } from '../components/chat/utils/content-block';
 import type { AskUserAnswer, ChatMessage, ContentBlock } from '../types';
@@ -220,7 +221,7 @@ export function useChatActions(
     if (trimmed === '/status') {
       try {
         const data = await sessionApi.status(root);
-        const modelLines = (data.models || []).map((m) => `- \`${m.id}${m.id === data.default_model ? ' ✓' : ''}\`  (${m.provider}: ${m.model})`);
+        const modelLines = (data.models || []).map((m) => `- \`${m.id}${m.id === data.default_model ? ' ✓' : ''}\`  (${modelSource(m)}: ${m.model})`);
         const usageLines = (data.model_usage || []).map((entry) => `- \`${entry[0]}\` — ${entry[1]} runs`);
         const fmt = (n: number) => n >= 1_000_000 ? `${(n / 1_000_000).toFixed(1)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : `${n}`;
         const promptTok = data.session_prompt_tokens || 0;

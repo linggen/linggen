@@ -1,6 +1,7 @@
 import React from 'react';
 import { Brain, Star } from 'lucide-react';
 import { cn } from '../lib/cn';
+import { modelSource } from '../lib/modelSource.mts';
 import { SkeletonRows } from './Skeleton';
 import type { AgentInfo, ModelInfo, OllamaPsResponse } from '../types';
 
@@ -68,7 +69,7 @@ export const ModelsCard: React.FC<{
                 <span className="font-mono font-bold text-[12px] truncate">{m.model || m.id}</span>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">
-                <span className="text-[8px] text-slate-400 uppercase tracking-wide">{m.provider}</span>
+                <span className="text-[8px] text-slate-400 uppercase tracking-wide">{modelSource(m)}</span>
                 {onToggleDefault && (
                   <button
                     onClick={() => onToggleDefault(m.id)}
