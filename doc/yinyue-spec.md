@@ -243,6 +243,12 @@ text.
   intelligible, or a clip never above a quiet room's noise, is `{"text": ""}`.
   Errors: 400 not that WAV / `bad_language`, 413 over 60 s, 415 other media
   type, 503 `{error:"unavailable", reason, fetching, next}` (reason ≤ 20 words).
+  `{"wav_b64", "verbatim": true}` (JSON form only) has Linggen Cloud's recogniser
+  (`qwen3-asr-flash`, a subscriber's, via the site's `/api/hear`) write the clip down word for
+  word — this machine's hearing repairs a learner's grammar. Answer `{text, source:
+  "cloud_verbatim", ms}`; a refusal is the 503 above plus `why` (`signed_out`,
+  `not_subscribed`, `cap_reached`, `down`, `unreachable`, `bad_answer`). The language is the
+  request's alone (none: told nothing). No sound is sent unless the request asks.
 - **`GET /api/stt`** → `{"hears": true}` or `{"hears": false, reason, fetching,
   next}`, asked at the press before the mic opens; starts nothing (one judgement,
   `stt::hears_now`, shared with the POST). `next` is the engine's word: `never`,

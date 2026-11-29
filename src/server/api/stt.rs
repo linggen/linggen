@@ -25,9 +25,21 @@
 //! reason in words a person can read — said before the clip is looked at, so
 //! a silent clip on such a machine gets the reason, not "Didn't catch that".
 //!
+//! A request in the JSON form may add `"verbatim": true`: the clip is not heard
+//! by this machine's recogniser, which repairs a learner's grammar, but written
+//! down word for word by Linggen Cloud's (`account::cloud_voice::hear`, a
+//! subscriber's; [`VerbatimEar`]). The answer is `{text, source:
+//! "cloud_verbatim", ms}` — `source` is how a page knows the words are the
+//! person's own and not a repair ([`VERBATIM_SOURCE`]) — or the same 503 an
+//! unavailable machine gives, with `why` (a fixed word: `not_subscribed`,
+//! `signed_out`, `cap_reached`, `down`, …). The language is the request's alone
+//! (none named: the recogniser is told nothing); her thread is not read.
+//! [`answer`] is the one place that decides which of the two hears a clip.
+//!
 //! The sound is only ever heard, never kept: the provider is handed samples
 //! (no path, no URL), nothing here writes a file or opens a connection, and
-//! no line of the log carries it (`a_hearing_has_no_way_to_keep_or_send_the_sound`).
+//! no line of the log carries it. The one way out is a verbatim request, to
+//! `cloud_voice::hear` alone (`a_hearing_has_no_way_to_keep_or_send_the_sound`).
 //! The words are kept as any line the person speaks to her is — by her turn,
 //! not here.
 
@@ -43,6 +55,8 @@ use axum::Json;
 use base64::Engine as _;
 use serde_json::json;
 
+use super::tts_wav::{self, Pcm};
+use crate::account::cloud_voice::Denied;
 use crate::engine::permission::PermissionMode;
 use crate::server::ServerState;
 
@@ -53,6 +67,11 @@ pub(crate) const MAX_SECS: usize = 60;
 /// The most of a request body this route reads: a minute of audio, as the
 /// JSON form's base64 carries it, with room.
 pub(crate) const BODY_LIMIT: usize = 3 * 1024 * 1024;
+
+/// What a verbatim answer says its words are: written down as spoken, not
+/// repaired. A page that records a learner's speech reads the same word as a
+/// source of its lines; a change here must change it there.
+pub(crate) const VERBATIM_SOURCE: &str = "cloud_verbatim";
 
 /// A clip shorter than this holds no sentence.
 const MIN_SAMPLES: usize = RATE as usize / 4;
@@ -172,6 +191,24 @@ pub trait SttProvider: Send + Sync {
     async fn hear(&self, samples: &[i16], language: &str) -> Result<Heard, Unavailable>;
 }
 
+/// Who writes a clip down word for word: Linggen Cloud's recogniser, for a
+/// request that asks `verbatim`. A trait so the route is tested without a site.
+#[async_trait]
+pub trait VerbatimEar: Send + Sync {
+    /// `wav` is 16 kHz mono 16-bit; `language` a code, or empty for none.
+    async fn write_down(&self, wav: &[u8], language: &str) -> Result<String, Denied>;
+}
+
+/// The one VerbatimEar: the account's site (`account::cloud_voice`).
+struct LinggenCloudEar;
+
+#[async_trait]
+impl VerbatimEar for LinggenCloudEar {
+    async fn write_down(&self, wav: &[u8], language: &str) -> Result<String, Denied> {
+        crate::account::cloud_voice::hear(wav, language).await
+    }
+}
+
 /// The daemon's hearing — the single switch point for the daemon's STT. Which
 /// recognizer a machine has is `runtime::hearing_by_apple`; Settings →
 /// Models (`uses.rs`) and the local lanes (`providers_view.rs`) read the same
@@ -222,7 +259,7 @@ pub(crate) async fn stt_handler(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    answer(state.stt.as_ref(), (level, content_type), language_to_hear(&state), &body).await
+    answer(state.stt.as_ref(), &LinggenCloudEar, (level, content_type), language_to_hear(&state), &body).await
 }
 
 /// The language a clip is in when the request does not say, as far as the
@@ -266,7 +303,9 @@ async fn clip_language(asked: Option<&str>, otherwise: impl std::future::Future<
 
 /// The route's whole decision, on what it is handed (so a test needs no
 /// server): who asks, then which of the two body forms it is (a third is
-/// refused before anything starts), then whether this machine can hear at
+/// refused before anything starts), then whether the request asks for the
+/// verbatim record (`ear` writes it down; this machine's hearing is not
+/// asked, so nothing starts and nothing is read of her thread), then whether this machine can hear at
 /// all (a press that finds it cannot starts the fetch it waits on), then
 /// what the body holds, whether that is speech, and only then the model.
 /// `language` is the clip's language when the request names none, awaited at
@@ -274,6 +313,7 @@ async fn clip_language(asked: Option<&str>, otherwise: impl std::future::Future<
 /// nothing of her thread.
 async fn answer(
     stt: &dyn SttProvider,
+    ear: &dyn VerbatimEar,
     (level, content_type): (PermissionMode, &str),
     language: impl std::future::Future<Output = String>,
     body: &[u8],
@@ -284,6 +324,9 @@ async fn answer(
     let Some(form) = BodyForm::of(content_type) else {
         return unsupported_media_type();
     };
+    if asks_verbatim(form, body) {
+        return verbatim_answer(ear, form, body).await;
+    }
     // Before the clip is looked at: a silent clip on a machine that cannot
     // hear gets the reason, as a loud one does.
     stt.begin_fetch();
@@ -308,6 +351,56 @@ async fn answer(
         }
         Err(no) => unavailable(&no),
     }
+}
+
+/// Whether the body is the JSON form and says `"verbatim": true`.
+fn asks_verbatim(form: BodyForm, body: &[u8]) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Ask {
+        #[serde(default)]
+        verbatim: bool,
+    }
+    form == BodyForm::Json && serde_json::from_slice::<Ask>(body).is_ok_and(|ask| ask.verbatim)
+}
+
+/// A verbatim request: the clip is judged as any clip is, then written down
+/// by `ear`. The language is the request's own, or none: a learner speaks the
+/// language they are learning, which neither the settings nor her thread says.
+async fn verbatim_answer(ear: &dyn VerbatimEar, form: BodyForm, body: &[u8]) -> Response {
+    let Clip { samples, language } = match clip_of(form, body) {
+        Ok(clip) => clip,
+        Err(refusal) => return refusal.into_response(),
+    };
+    if holds_no_speech(&samples) {
+        return Json(json!({ "text": "" })).into_response();
+    }
+    let tag = clip_language(language.as_deref(), async { String::new() }).await;
+    let wav = tts_wav::encode(&Pcm { rate: RATE, samples });
+    let started = Instant::now();
+    match ear.write_down(&wav, &tag).await {
+        Ok(text) if text.trim().is_empty() => Json(json!({ "text": "" })).into_response(),
+        Ok(text) => {
+            let ms = started.elapsed().as_millis() as u64;
+            // The length, never the words: what was said is the person's.
+            tracing::info!("[stt] verbatim {} chars in {ms} ms", text.chars().count());
+            Json(json!({ "text": text.trim(), "source": VERBATIM_SOURCE, "ms": ms })).into_response()
+        }
+        Err(why) => cloud_refused(why),
+    }
+}
+
+/// Linggen Cloud did not write the clip down: the 503 an unavailable machine
+/// gives, with `why`, the fixed word. Nothing a person can do here helps
+/// except signing in or subscribing (`never`); anything else may pass (`retry`).
+fn cloud_refused(why: Denied) -> Response {
+    let no = match why {
+        Denied::SignedOut | Denied::NotSubscribed => Unavailable::never(why.hearing_reason()),
+        _ => Unavailable::retry(why.hearing_reason()),
+    };
+    let mut body = no.fields();
+    body["error"] = json!("unavailable");
+    body["why"] = json!(why.word());
+    (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response()
 }
 
 /// The two forms a request body takes: the clip itself (`audio/wav`), or
@@ -501,6 +594,41 @@ mod tests {
         }
     }
 
+    /// A Linggen Cloud that must not be asked: a request that does not say verbatim never reaches it.
+    struct Deaf;
+
+    #[async_trait]
+    impl VerbatimEar for Deaf {
+        async fn write_down(&self, _wav: &[u8], _language: &str) -> Result<String, Denied> {
+            panic!("a request that did not ask verbatim reached Linggen Cloud");
+        }
+    }
+
+    /// Writes down what it was told to, remembering the clip's length and the language it was handed.
+    struct Writes {
+        says: Result<String, Denied>,
+        calls: AtomicUsize,
+        handed: std::sync::Mutex<Option<(usize, String)>>,
+    }
+
+    impl Writes {
+        fn saying(text: &str) -> Self {
+            Writes { says: Ok(text.into()), calls: AtomicUsize::new(0), handed: std::sync::Mutex::new(None) }
+        }
+        fn refusing(why: Denied) -> Self {
+            Writes { says: Err(why), ..Writes::saying("") }
+        }
+    }
+
+    #[async_trait]
+    impl VerbatimEar for Writes {
+        async fn write_down(&self, wav: &[u8], language: &str) -> Result<String, Denied> {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            *self.handed.lock().unwrap() = Some((wav.len(), language.to_string()));
+            self.says.clone()
+        }
+    }
+
     /// `secs` of a 220 Hz tone at about -20 dBFS.
     fn speech(secs: f32) -> Vec<i16> {
         (0..(RATE as f32 * secs) as usize)
@@ -515,7 +643,7 @@ mod tests {
     const OWNER: PermissionMode = PermissionMode::Admin;
 
     async fn ask(stt: &Fake, level: PermissionMode, content_type: &str, body: &[u8]) -> (StatusCode, serde_json::Value) {
-        let response = answer(stt, (level, content_type), async { "en".to_string() }, body).await;
+        let response = answer(stt, &Deaf, (level, content_type), async { "en".to_string() }, body).await;
         let status = response.status();
         let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
         (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
@@ -760,7 +888,7 @@ mod tests {
         let fake = Fake::saying("今天有什么安排", "zh");
         let body = wav(speech(1.0));
         for tag in ["zh-Hans", "en", "ja"] {
-            let response = answer(&fake, (OWNER, "audio/wav"), async { tag.to_string() }, &body).await;
+            let response = answer(&fake, &Deaf, (OWNER, "audio/wav"), async { tag.to_string() }, &body).await;
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(fake.heard_in.lock().unwrap().as_deref(), Some(tag));
         }
@@ -809,7 +937,7 @@ mod tests {
                 Some(tag) => json!({ "wav_b64": b64, "language": tag }),
                 None => json!({ "wav_b64": b64 }),
             };
-            let response = answer(&fake, (OWNER, "application/json"), language, body.to_string().as_bytes()).await;
+            let response = answer(&fake, &Deaf, (OWNER, "application/json"), language, body.to_string().as_bytes()).await;
             assert_eq!(response.status(), StatusCode::OK, "{named:?}");
             assert_eq!(fake.heard_in.lock().unwrap().as_deref(), Some(handed), "{named:?}");
             assert_eq!(polled.load(Ordering::SeqCst), usize::from(asked_thread), "{named:?}");
@@ -861,7 +989,7 @@ mod tests {
                 polled.fetch_add(1, Ordering::SeqCst);
                 "en".to_string()
             };
-            answer(stt, (level, content_type), language, body).await.status()
+            answer(stt, &Deaf, (level, content_type), language, body).await.status()
         }
         let hears = Fake::saying("ok", "en");
         let clip = wav(speech(1.0));
@@ -873,6 +1001,115 @@ mod tests {
         assert_eq!(polled.load(Ordering::SeqCst), 0, "her thread was read for a clip that was never heard");
         assert_eq!(asked(&hears, &polled, OWNER, "audio/wav", &clip).await, StatusCode::OK);
         assert_eq!(polled.load(Ordering::SeqCst), 1);
+    }
+
+    /// A verbatim request asks for the words as spoken: Linggen Cloud writes them down, the answer says
+    /// where they came from, and this machine's hearing is not asked, started or read for a language.
+    #[tokio::test]
+    async fn a_verbatim_request_is_written_down_by_linggen_cloud_and_says_so() {
+        let fake = Fake::saying("repaired: I want to speak more English", "en");
+        let ear = Writes::saying("  I want speak more English.  ");
+        let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
+        let polled = AtomicUsize::new(0);
+        let language = async {
+            polled.fetch_add(1, Ordering::SeqCst);
+            "settings-said".to_string()
+        };
+        let body = json!({ "wav_b64": b64, "language": "en", "verbatim": true });
+        let response = answer(&fake, &ear, (OWNER, "application/json"), language, body.to_string().as_bytes()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let got: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!((got["text"].as_str(), got["source"].as_str()), (Some("I want speak more English."), Some("cloud_verbatim")), "{got}");
+        assert!(got["ms"].is_u64() && got.get("language").is_none(), "{got}");
+        let (sent, tag) = ear.handed.lock().unwrap().clone().unwrap();
+        assert_eq!(tag, "en");
+        assert_eq!(sent, wav(speech(1.0)).len(), "the site is sent the clip as a 16 kHz WAV");
+        assert_eq!((fake.calls(), fake.fetches(), polled.load(Ordering::SeqCst)), (0, 0, 0), "this machine heard nothing and read nothing");
+    }
+
+    /// No language named: the recogniser is told nothing, never the settings' or her thread's.
+    #[tokio::test]
+    async fn a_verbatim_request_without_a_language_tells_the_recogniser_nothing() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
+        for named in [None, Some("auto")] {
+            let ear = Writes::saying("ok");
+            let body = match named {
+                Some(tag) => json!({ "wav_b64": b64, "language": tag, "verbatim": true }),
+                None => json!({ "wav_b64": b64, "verbatim": true }),
+            };
+            let response = answer(&Fake::saying("x", "en"), &ear, (OWNER, "application/json"), async { "settings-said".to_string() }, body.to_string().as_bytes()).await;
+            assert_eq!(response.status(), StatusCode::OK);
+            assert_eq!(ear.handed.lock().unwrap().clone().unwrap().1, "", "{named:?}");
+        }
+    }
+
+    /// One verbatim request on a machine that cannot hear, as `level` asks it.
+    async fn ask_verbatim(ear: &Writes, level: PermissionMode, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+        let deaf = Fake::deaf("Hearing needs an Apple Silicon Mac.");
+        let response = answer(&deaf, ear, (level, "application/json"), async { String::new() }, body.to_string().as_bytes()).await;
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+    }
+
+    /// Verbatim works on a machine that cannot hear at all; and is owner-only, judged as any clip is.
+    #[tokio::test]
+    async fn a_verbatim_request_is_the_owners_and_judged_as_any_clip_is() {
+        let b64 = |clip: Vec<i16>| base64::engine::general_purpose::STANDARD.encode(wav(clip));
+        let ear = Writes::saying("ok");
+        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(speech(1.0)), "verbatim": true })).await;
+        assert_eq!((status, got["text"].as_str()), (StatusCode::OK, Some("ok")), "a deaf machine still has it written down");
+        let (status, got) = ask_verbatim(&ear, PermissionMode::Chat, json!({ "wav_b64": b64(speech(1.0)), "verbatim": true })).await;
+        assert_eq!((status, got["error"].as_str()), (StatusCode::FORBIDDEN, Some("beyond_level")));
+        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(speech(60.5)), "verbatim": true })).await;
+        assert_eq!((status, got["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("too_long")));
+        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": "not base64!", "verbatim": true })).await;
+        assert_eq!((status, got["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_audio")));
+        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(speech(1.0)), "language": 3, "verbatim": true })).await;
+        assert_eq!((status, got["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_language")));
+        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(vec![0i16; RATE as usize * 2]), "verbatim": true })).await;
+        assert_eq!((status, got), (StatusCode::OK, json!({ "text": "" })), "silence is never sent");
+        assert_eq!(ear.calls.load(Ordering::SeqCst), 1, "only the first clip reached Linggen Cloud");
+    }
+
+    /// Cloud's refusal is the unavailable 503 with `why`, in fixed words: the page keeps the line non-verbatim.
+    #[tokio::test]
+    async fn a_refused_verbatim_request_says_why_in_a_fixed_word() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
+        let body = json!({ "wav_b64": b64, "verbatim": true }).to_string();
+        for (why, word, next) in [
+            (Denied::SignedOut, "signed_out", "never"),
+            (Denied::NotSubscribed, "not_subscribed", "never"),
+            (Denied::DailyCap, "cap_reached", "retry"),
+            (Denied::Down, "down", "retry"),
+            (Denied::Unreachable, "unreachable", "retry"),
+        ] {
+            let ear = Writes::refusing(why);
+            let response = answer(&Fake::saying("x", "en"), &ear, (OWNER, "application/json"), async { String::new() }, body.as_bytes()).await;
+            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{why:?}");
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let got: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!((got["error"].as_str(), got["why"].as_str(), got["next"].as_str(), got["fetching"].as_bool()), (Some("unavailable"), Some(word), Some(next), Some(false)), "{got}");
+            assert_eq!(got["reason"].as_str(), Some(why.hearing_reason()));
+            assert!(got.get("text").is_none());
+        }
+    }
+
+    /// Only the JSON form can ask; `verbatim` that is not `true` is the ordinary hearing, and Linggen Cloud is not reached.
+    #[tokio::test]
+    async fn only_a_true_verbatim_in_the_json_form_reaches_linggen_cloud() {
+        let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
+        let fake = Fake::saying("heard", "en");
+        for extra in [json!({}), json!({ "verbatim": false }), json!({ "verbatim": "true" }), json!({ "verbatim": null })] {
+            let mut body = json!({ "wav_b64": b64 });
+            body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            let response = answer(&fake, &Deaf, (OWNER, "application/json"), async { "en".to_string() }, body.to_string().as_bytes()).await;
+            assert_eq!(response.status(), StatusCode::OK, "{body}");
+        }
+        assert_eq!(fake.calls(), 4);
+        // The raw WAV form cannot ask.
+        assert_eq!(ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await.0, StatusCode::OK);
     }
 
     /// Lock: the clip's language is decided in `language_to_hear` and nowhere
@@ -932,6 +1169,20 @@ mod tests {
             }
         }
         assert_eq!(seen, 3, "the hearing modules moved: update this lock");
+    }
+
+    /// Lock: the one way a sound leaves this machine from hearing is a verbatim request, to Linggen
+    /// Cloud's `cloud_voice::hear` — named once, in `stt.rs`, and by neither recogniser.
+    #[test]
+    fn a_verbatim_clip_leaves_by_one_door_only() {
+        let code = include_str!("stt.rs");
+        let production = &code[..code.find("#[cfg(test)]").unwrap()];
+        assert_eq!(production.matches("cloud_voice::hear(").count(), 1, "name Linggen Cloud's hearing in LinggenCloudEar alone");
+        assert_eq!(production.matches("ear.write_down(").count(), 1, "write a clip down through verbatim_answer alone");
+        assert_eq!(production.matches("VERBATIM_SOURCE").count(), 3, "the word is defined, documented and said once");
+        for (name, other) in [("stt_mlx.rs", include_str!("stt_mlx.rs")), ("stt_apple.rs", include_str!("stt_apple.rs"))] {
+            assert!(!other.contains("cloud_voice"), "{name} names Linggen Cloud: a recogniser never sends the sound anywhere");
+        }
     }
 
     /// Which recognizer hears is `runtime::hearing_by_apple`, read by the switch and the Dictation row:

@@ -1,12 +1,14 @@
-//! Linggen Cloud's voice — the two uses a subscription pays for besides chat:
-//! the live lesson's key (`POST /api/live/token`) and reading aloud
-//! (`POST /api/tts`), both on linggen.dev with the account key.
+//! Linggen Cloud's voice — the uses a subscription pays for besides chat:
+//! the live lesson's key (`POST /api/live/token`), reading aloud
+//! (`POST /api/tts`) and verbatim hearing (`POST /api/hear`), all on
+//! linggen.dev with the account key.
 //!
 //! "Linggen Cloud" means WHO PAYS (Linggen's keys), not the path the traffic
 //! takes: a live lesson's sound goes straight from the device to the provider
 //! with a short-lived key this module asks the site for; read-aloud text goes
-//! through the site. This is the one module that talks to linggen.dev for
-//! either; `live.rs` and the TTS source ask here and name no URL.
+//! through the site, and so is a clip written down word for word. This is the
+//! one module that talks to linggen.dev for any of them; `live.rs`, the TTS
+//! source and `/api/stt`'s verbatim form ask here and name no URL.
 //!
 //! Nothing here logs a token, a key or a text: a refusal is one of [`Denied`]'s
 //! fixed words, read from the site's own fixed error codes.
@@ -51,6 +53,31 @@ impl Denied {
             (429, _) => Denied::DailyCap,
             (400..=499, _) => Denied::BadAnswer,
             _ => Denied::Down,
+        }
+    }
+
+    /// The fixed word a page reads for a refusal (`why` on a refused hearing).
+    pub fn word(self) -> &'static str {
+        match self {
+            Denied::SignedOut => "signed_out",
+            Denied::NotSubscribed => "not_subscribed",
+            Denied::DailyCap => "cap_reached",
+            Denied::LessonsUsed => "lessons_used",
+            Denied::Down => "down",
+            Denied::Unreachable => "unreachable",
+            Denied::BadAnswer => "bad_answer",
+        }
+    }
+
+    /// Why a clip was not written down, in words for the person (at most 20).
+    pub fn hearing_reason(self) -> &'static str {
+        match self {
+            Denied::SignedOut => "Sign in to Linggen Cloud to have your words written down exactly.",
+            Denied::NotSubscribed => "Writing your words down exactly needs a Linggen subscription.",
+            Denied::DailyCap | Denied::LessonsUsed => "Linggen Cloud's allowance is used up for now.",
+            Denied::Down => "Linggen Cloud's hearing is down. Try again soon.",
+            Denied::Unreachable => "Linggen Cloud could not be reached.",
+            Denied::BadAnswer => "Linggen Cloud could not take this clip.",
         }
     }
 
@@ -204,6 +231,42 @@ async fn speak_once(text: &str) -> Result<Vec<u8>, Denied> {
     Ok(wav.to_vec())
 }
 
+/// One clip of a person's speech (a WAV, 16 kHz mono, at most a minute) written
+/// down word for word by Linggen Cloud's recogniser: the text, mistakes kept.
+/// `language` is a language code, or empty to tell the recogniser nothing. The
+/// sound goes only to the site, only for this call, and is not kept here.
+/// Asked only when this machine knows the account subscribes, so a
+/// person who does not has no sound sent.
+pub async fn hear(wav: &[u8], language: &str) -> Result<String, Denied> {
+    let key = token()?;
+    if !super::subscribed_known() {
+        return Err(Denied::NotSubscribed);
+    }
+    let mut request = http()
+        .post(format!("{}/api/hear", site_url()))
+        .bearer_auth(&key)
+        .timeout(Duration::from_secs(60))
+        .header("content-type", "audio/wav")
+        .body(wav.to_vec());
+    if !language.is_empty() {
+        request = request.query(&[("language", language)]);
+    }
+    let resp = request.send().await.map_err(|_| Denied::Unreachable)?;
+    let status = resp.status().as_u16();
+    if status == 401 {
+        super::note_token_rejected(&key);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Denied::from_site(status, &code_of(resp).await));
+    }
+    let answer: Value = resp.json().await.map_err(|_| Denied::BadAnswer)?;
+    answer
+        .get("text")
+        .and_then(Value::as_str)
+        .map(|text| text.trim().to_string())
+        .ok_or(Denied::BadAnswer)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,6 +284,22 @@ mod tests {
         assert_eq!(Denied::from_site(400, "too_long"), Denied::BadAnswer);
         assert_eq!(Denied::from_site(502, "key_refused"), Denied::Down);
         assert_eq!(Denied::from_site(503, "not_configured"), Denied::Down);
+    }
+
+    #[test]
+    fn every_refusal_has_a_word_and_a_short_reason() {
+        for why in [
+            Denied::SignedOut,
+            Denied::NotSubscribed,
+            Denied::DailyCap,
+            Denied::LessonsUsed,
+            Denied::Down,
+            Denied::Unreachable,
+            Denied::BadAnswer,
+        ] {
+            assert!(!why.word().is_empty());
+            assert!(why.hearing_reason().split_whitespace().count() <= 20, "{why:?}");
+        }
     }
 
     #[test]
