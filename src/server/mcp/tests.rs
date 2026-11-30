@@ -120,6 +120,34 @@ async fn the_host_door_waits_for_the_warmup_then_runs() {
     }).await;
 }
 
+/// The host door is the person's door, never the dream's: a host's
+/// `dream:true` is removed before the store reads it, while its `user_directed`
+/// ("remember this") goes straight to long-term.
+#[tokio::test]
+async fn the_host_door_never_carries_the_dreams_warrant() {
+    use crate::memory_host::{TestHost, TEST_HOST};
+    let dir = tempfile::tempdir().unwrap();
+    let store = ling_mem::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+    TEST_HOST.scope(TestHost::Store(store), async {
+        for view in [View::Local, View::Remote] {
+            let args = |content: &str, extra: Value| {
+                let mut a = json!({"content": content, "tier": "semantic", "from": "user"});
+                for (k, v) in extra.as_object().unwrap() {
+                    a[k] = v.clone();
+                }
+                a
+            };
+            let claimed = call(view, "memory_add", args(&format!("claimed {view:?}"), json!({"dream": true}))).await;
+            let row: Value = serde_json::from_str(text(&claimed)).unwrap();
+            assert_eq!(row["fact"]["tier"], "episodic", "{claimed}");
+            assert!(row["placed"].is_string(), "{claimed}");
+            let said = call(view, "memory_add", args(&format!("said {view:?}"), json!({"user_directed": true}))).await;
+            let row: Value = serde_json::from_str(text(&said)).unwrap();
+            assert_eq!(row["fact"]["tier"], "semantic", "{said}");
+        }
+    }).await;
+}
+
 fn text(res: &Value) -> &str {
     res["result"]["content"][0]["text"].as_str().unwrap()
 }
@@ -162,14 +190,14 @@ async fn the_server_text_fits_and_carries_what_a_caller_acts_on() {
         let n = text.chars().count();
         assert!(n <= 2048, "{view:?}: {n} characters");
         for fact in [
-            "without an account",
-            "stable identity (name, role",
+            "stable identity only (name, role",
             "search the subject",
             "from=user",
-            "memory_add + replace_ids; never add then delete",
-            "user_directed:true only after their answer",
+            "memory_add + replace_ids, never add then delete",
+            "show its text and date and ask, then user_directed:true",
             "Cite recalled facts",
             "memory_upkeep (op=dream_status)",
+            include_str!("../../../plugins/linggen/hooks/memory-rule.txt"),
         ] {
             assert!(text.contains(fact), "{view:?} misses {fact}");
         }
@@ -346,8 +374,8 @@ async fn the_published_surface_is_locked() {
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
         ("memory_search", "3961fa2c6c739601"),
-        ("memory_add", "ad689a3aa77ac9e4"),
-        ("memory_update", "21da0a4313b7b843"),
+        ("memory_add", "c61c5824ccdc8488"),
+        ("memory_update", "712c5a41807e714c"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "1326688e19db2eae"),
         ("agent_run", "b81061f2a6510c81"),
@@ -363,8 +391,8 @@ async fn the_published_surface_is_locked() {
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
         ("memory_search", "3961fa2c6c739601"),
-        ("memory_add", "ad689a3aa77ac9e4"),
-        ("memory_update", "21da0a4313b7b843"),
+        ("memory_add", "c61c5824ccdc8488"),
+        ("memory_update", "712c5a41807e714c"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "25aeb8be6a185ffc"),
     ];
@@ -376,8 +404,8 @@ async fn the_published_surface_is_locked() {
     assert_eq!(
         texts,
         (
-            "3fdc94b1cf038fb9".to_string(),
-            "01ce9d83962526fe".to_string()
+            "4a495f6c918349a7".to_string(),
+            "b22abd2a79041998".to_string()
         ),
         "server texts changed: {texts:?}"
     );

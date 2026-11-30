@@ -127,10 +127,10 @@ fi
 # Always-on capture nudge — fires EVERY turn, including zero-hit turns
 # (often the very turns that produce new memory). Tier definitions / routing
 # live in the session-start MCP instructions; this is only the per-turn reminder.
-cat <<'CAPTURE'
-
-Memory capture: before finishing this turn, recognize anything worth remembering and write it at the right tier. Progress, status, what was built / fixed / tried / released → episodic. Semantic holds the user's own words (preferences, decisions with why), measured results and gotchas, each one conclusion + a file path, short (core/semantic adds are search-first); anchor relative time to absolute dates ("last month" → "2026-06"). Nothing worth keeping? Skip silently.
-CAPTURE
+# THE tier rule is memory-rule.txt, beside this script; the engine's
+# CAPTURE_REMINDER (core_block.rs) include_str!s the same file and the repo
+# check (`the_tier_rule_is_one_file`) holds the two reminders equal.
+printf '\nMemory capture: before finishing this turn, recognize anything worth remembering. %s Anchor relative time to absolute dates ("last month" → "2026-06"). Nothing worth keeping? Skip silently.\n' "$(cat "$hooks_dir/memory-rule.txt" 2>/dev/null)"
 # No source_session line: stamp-cwd.sh fills it on every add (host-filled,
 # never asked of the model). Codex has no stamping seam yet, so its adds go
 # unstamped until it ships PreToolUse input rewrite.

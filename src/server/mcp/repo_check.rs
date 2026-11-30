@@ -642,3 +642,69 @@ fn the_host_filled_text_is_the_stamps_table() {
         assert_eq!(told, stamped, "{} {}", branch.tool, branch.op);
     }
 }
+
+/// The tier rule is ONE file, `plugins/linggen/hooks/memory-rule.txt`. Every
+/// surface that says it reads that file (the server texts of both views,
+/// the engine's capture reminder, memory's own server text and the
+/// plugin's hook); no live file keeps a second copy of the sentences it
+/// replaced. A convention nobody enforces is forgotten by the next session.
+#[test]
+fn the_tier_rule_is_one_file() {
+    let rule_path = root().join("plugins/linggen/hooks/memory-rule.txt");
+    let rule = std::fs::read_to_string(&rule_path).unwrap();
+    assert!(rule.len() > 100 && !rule.ends_with('\n'), "the rule file is one paragraph, no trailing newline");
+
+    for view in [View::Local, View::Remote] {
+        assert!(super::instructions(view).contains(&rule), "{view:?} server text lacks the rule");
+    }
+    assert!(
+        crate::engine::prompt::core_block::CAPTURE_REMINDER.contains(&rule),
+        "the capture reminder lacks the rule"
+    );
+    let hook = std::fs::read_to_string(root().join("plugins/linggen/hooks/recall.sh")).unwrap();
+    assert!(hook.contains("memory-rule.txt"), "recall.sh does not read the rule file");
+    // The hook's per-turn line is the engine's reminder with the rule as `%s`.
+    let reminder = crate::engine::prompt::core_block::CAPTURE_REMINDER;
+    let template = reminder.replace(&rule, "%s");
+    assert!(
+        hook.contains(&format!("printf '\\n{template}\\n'")),
+        "recall.sh's capture line differs from CAPTURE_REMINDER: {template}"
+    );
+    for tool in ["memory_add"] {
+        let defs = catalog().tools_list(View::Local);
+        let def = defs.iter().find(|t| t["name"] == tool).unwrap();
+        assert!(def.to_string().contains(&rule.replace('"', "\\\"")), "{tool} does not carry the rule");
+    }
+
+    // The sentences the rule replaced, in any live file. Read as prose: the
+    // line breaks, comment marks and indentation of a wrapped paragraph
+    // are not part of the sentence.
+    let old = [
+        "Semantic holds the user's own words",
+        "Semantic holds only what lasts",
+        "Time-bound (go-ahead",
+        "decisions with why",
+        "uncertainty resolves to promote",
+        "promote on durability doubt",
+        "When in doubt about durability, **promote**",
+        "decision-with-reasoning, re-hit gotcha",
+    ];
+    let prose = |text: &str| {
+        text.lines()
+            .map(|l| l.trim_start_matches(['#', ' ']))
+            .collect::<Vec<_>>()
+            .join(" ")
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let mut found = Vec::new();
+    for path in live_files() {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let (shown, text) = (path.strip_prefix(root()).unwrap_or(&path).display().to_string(), prose(&text));
+        for sentence in old.iter().filter(|s| text.contains(**s)) {
+            found.push(format!("{shown}: {sentence:?}"));
+        }
+    }
+    assert!(found.is_empty(), "old tier wording in live files:\n{}", found.join("\n"));
+}

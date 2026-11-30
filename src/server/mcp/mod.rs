@@ -39,23 +39,39 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 // What an old plugin is told, wherever it knocks: one sentence it can act on.
 use crate::memory_host::UPGRADE_PLUGIN as UPGRADE;
 
+/// What both views say about memory. The tier rule is one file,
+/// `plugins/linggen/hooks/memory-rule.txt`, which memory's own server text,
+/// the capture reminder and the plugin's hook say too — decided in one place
+/// (`repo_check::the_tier_rule_is_one_file`). A macro, not a const, because
+/// `concat!` takes literals.
+macro_rules! memory_text {
+    () => {
+        concat!(
+            "Save facts about the person, never secrets.\n",
+            include_str!("../../../plugins/linggen/hooks/memory-rule.txt"),
+            " Core: stable identity only (name, role, location, languages, family). replace_ids keeps the losers' tier; pass tier=episodic to move down.\n",
+            "Before core or semantic, search the subject. Mark the user's words from=user. Merge your own rows atomically with memory_add + replace_ids, never add then delete. To replace or rewrite a user row, show its text and date and ask, then user_directed:true. Supersede old status in the same write. Cite recalled facts.\n",
+        )
+    };
+}
+
 /// The server text this machine's hosts read: memory's rules, delegation's,
 /// the usage limit, the browser, the apps. At most 2,048 characters — Claude Code
 /// drops the rest of a server's instructions without a word.
-const LOCAL_TEXT: &str = "Linggen memory works without an account. Save durable facts about the person, not project internals or secrets.
-Core is tiny and always loaded: stable identity (name, role, location, languages, family). Semantic holds only what lasts: preferences, standing rules, decisions. Time-bound (go-ahead, progress, state, price) gets NO tier (episodic). replace_ids keeps the losers' top tier: to move down pass tier=episodic.
-Before saving core or semantic, search the subject. Mark the user's words from=user. Merge your own derived rows atomically with memory_add + replace_ids; never add then delete. Before replacing or rewriting a user row, show its full text and date and ask; set user_directed:true only after their answer or an explicit settled instruction. Keep tier and scope unless directed; supersede old status in the same write. Cite recalled facts you use.
-For each background agent_run, including a follow-up, start a new background watcher at the returned /api/agent/wait WebSocket URL. Answer permission_request with agent_permit: allow_once, allow_session (path/folder for this session), or deny. Outward requests take allow_once or deny only; the deny floor cannot be granted. No reply in 10 minutes means deny. Read reply, followup, error and cannot_run from finished. If the watch ends first, call agent_status (op=session) once; if still running, start a new watch. Do not poll. Check pending and denied. Continue with session_id without widening grants.
-On a usage limit, read its reset time (cannot_run.resets_at), then pick a ready model from agent_status (op=models) or come back after it; never retry before.
-Browser tools control one visible Chrome tab; actions can prompt for per-site permission in Chrome. Read again after page changes. For memory upkeep use the dream, scan or solve runbook; memory_upkeep (op=dream_status) shows backlog and failures.
-The app tool uses what the person's apps do on this Mac, such as playing music: app op=list, then op=call. A private app stays closed until the owner opens it in Settings.";
+const LOCAL_TEXT: &str = concat!(
+    memory_text!(),
+    "For each background agent_run, including a follow-up, start a new background watcher at the returned /api/agent/wait WebSocket URL. Answer permission_request with agent_permit: allow_once, allow_session (path/folder for this session), or deny. Outward requests take allow_once or deny only; the deny floor cannot be granted. No reply in 10 minutes means deny. Read reply, followup, error and cannot_run from finished. If the watch ends first, call agent_status (op=session) once; if still running, start a new watch. Do not poll. Check pending and denied. Continue with session_id without widening grants.\n",
+    "On a usage limit, read its reset time (cannot_run.resets_at), then pick a ready model from agent_status (op=models) or come back after it; never retry before.\n",
+    "Browser tools control one visible Chrome tab; actions can prompt for per-site permission in Chrome. Read again after page changes. For memory upkeep use the dream, scan or solve runbook; memory_upkeep (op=dream_status) shows backlog and failures.\n",
+    "The app tool uses what the person's apps do on this Mac, such as playing music: app op=list, then op=call. A private app stays closed until the owner opens it in Settings.",
+);
 
 /// The server text an approved computer reads: memory only, its upkeep
 /// with the host's own model.
-const REMOTE_TEXT: &str = "Linggen memory works without an account. Save durable facts about the person, not project internals or secrets.
-Core is tiny and always loaded: stable identity (name, role, location, languages, family). Semantic holds only what lasts: preferences, standing rules, decisions. Time-bound (go-ahead, progress, state, price) gets NO tier (episodic). replace_ids keeps the losers' top tier: to move down pass tier=episodic.
-Before saving core or semantic, search the subject. Mark the user's words from=user. Merge your own derived rows atomically with memory_add + replace_ids; never add then delete. Before replacing or rewriting a user row, show its full text and date and ask; set user_directed:true only after their answer or an explicit settled instruction. Keep tier and scope unless directed; supersede old status in the same write. Cite recalled facts you use.
-For memory upkeep use the dream, scan or solve runbook with your own model; memory_upkeep (op=dream_status) shows backlog and failures.";
+const REMOTE_TEXT: &str = concat!(
+    memory_text!(),
+    "For memory upkeep use the dream, scan or solve runbook with your own model; memory_upkeep (op=dream_status) shows backlog and failures.",
+);
 
 fn instructions(view: View) -> &'static str {
     match view {

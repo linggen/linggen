@@ -11,7 +11,7 @@ Short one.
 ── assistant
 Fine.
 ── system
-Memory capture: before finishing this turn, recognize anything worth remembering and write it at the right tier. Progress, status, what was built / fixed / tried / released → episodic. Semantic holds the user's own words (preferences, decisions with why), measured results and gotchas, each one conclusion + a file path, short (core/semantic adds are search-first); anchor relative time to absolute dates ("last month" → "2026-06"). Nothing worth keeping? Skip silently.
+Memory capture: before finishing this turn, recognize anything worth remembering. Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic. Anchor relative time to absolute dates ("last month" → "2026-06"). Nothing worth keeping? Skip silently.
 ── user
 Still there?
 ── system
