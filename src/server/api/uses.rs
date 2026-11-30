@@ -2,14 +2,25 @@
 
 use std::sync::Arc;
 
-use axum::{body::Bytes, extract::State, http::HeaderMap, response::{IntoResponse, Response}, Json};
-use serde::{Deserialize, Serialize};
+use axum::{
+    body::Bytes,
+    extract::State,
+    http::HeaderMap,
+    response::{IntoResponse, Response},
+    Json,
+};
 use linggen_engine::pictures;
+use serde::{Deserialize, Serialize};
 
-use super::{providers::{owner_refusal, parse, save_config, Failure, BAD}, tts};
+use super::{
+    providers::{owner_refusal, parse, save_config, Failure, BAD},
+    tts,
+};
 use crate::{
-    config::{Config, ModelConfig, providers::Way},
-    provider::models::{ModelManager, NotReady, providers_view::provider_source}, runtime, server::ServerState,
+    config::{providers::Way, Config, ModelConfig},
+    provider::models::{providers_view::provider_source, ModelManager, NotReady},
+    runtime,
+    server::ServerState,
 };
 
 #[derive(Clone, Serialize)]
@@ -25,12 +36,20 @@ struct Source {
 
 impl Source {
     fn new(way: Way, provider: Option<String>) -> Self {
-        Self { way: way.as_str(), provider, size_gb: None, free: way == Way::Local }
+        Self {
+            way: way.as_str(),
+            provider,
+            size_gb: None,
+            free: way == Way::Local,
+        }
     }
 
     fn chat(row: &ModelConfig) -> Self {
         let (provider, way) = provider_source(row.sign_in(), row.provider_name(), &row.url);
-        Self::new(way, (way != Way::Subscription && !provider.is_empty()).then_some(provider))
+        Self::new(
+            way,
+            (way != Way::Subscription && !provider.is_empty()).then_some(provider),
+        )
     }
 }
 
@@ -48,14 +67,36 @@ struct OptionRow {
 
 impl OptionRow {
     fn new(id: &str, name: &str, source: Source, state: &'static str) -> Self {
-        Self { id: id.into(), name: name.into(), source, model_id: None, state, reason: None }
+        Self {
+            id: id.into(),
+            name: name.into(),
+            source,
+            model_id: None,
+            state,
+            reason: None,
+        }
     }
 
     fn local(id: &str, model: &str, ready: bool, supported: bool) -> Self {
-        let hub = runtime::HUB_MODELS.iter().find(|m| m.repo == model).expect("declared local model");
-        let source = Source { size_gb: Some(hub.size_gb), ..Source::new(Way::Local, None) };
-        let state = if ready { "ready" } else if supported { "download" } else { "unavailable" };
-        OptionRow { model_id: Some(model.into()), ..Self::new(id, hub.name, source, state) }
+        let hub = runtime::HUB_MODELS
+            .iter()
+            .find(|m| m.repo == model)
+            .expect("declared local model");
+        let source = Source {
+            size_gb: Some(hub.size_gb),
+            ..Source::new(Way::Local, None)
+        };
+        let state = if ready {
+            "ready"
+        } else if supported {
+            "download"
+        } else {
+            "unavailable"
+        };
+        OptionRow {
+            model_id: Some(model.into()),
+            ..Self::new(id, hub.name, source, state)
+        }
     }
 }
 
@@ -68,11 +109,17 @@ struct Use {
 
 impl Use {
     fn new(choice: Option<&str>, options: Vec<OptionRow>, effective: Option<&str>) -> Self {
-        Self { choice: choice.map(Into::into), options, effective: effective.map(Into::into) }
+        Self {
+            choice: choice.map(Into::into),
+            options,
+            effective: effective.map(Into::into),
+        }
     }
 
     fn accepts(&self, id: &str, states: &[&str]) -> bool {
-        self.options.iter().any(|o| o.id == id && states.contains(&o.state))
+        self.options
+            .iter()
+            .any(|o| o.id == id && states.contains(&o.state))
     }
 }
 
@@ -93,13 +140,23 @@ fn chat_row(models: &ModelManager, row: &ModelConfig) -> OptionRow {
     let state = match reason {
         None => "ready",
         Some(NotReady::NoKey) => "no_key",
-        Some(NotReady::NotSignedIn | NotReady::SignInExpired | NotReady::ProviderSignIn) => "signed_out",
+        Some(NotReady::NotSignedIn | NotReady::SignInExpired | NotReady::ProviderSignIn) => {
+            "signed_out"
+        }
         Some(_) => "unavailable",
     };
     let name = models.display_name(row);
-    let name = if name == row.model { name.rsplit('/').next().filter(|s| !s.is_empty()).unwrap_or(&name) } else { &name };
+    let name = if name == row.model {
+        name.rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or(&name)
+    } else {
+        &name
+    };
     OptionRow {
-        reason, model_id: (name != row.model).then(|| row.model.clone()),
+        reason,
+        model_id: (name != row.model).then(|| row.model.clone()),
         ..OptionRow::new(&row.id, name, Source::chat(row), state)
     }
 }
@@ -109,19 +166,48 @@ fn chat_row(models: &ModelManager, row: &ModelConfig) -> OptionRow {
 fn hear_use(state: &ServerState) -> Use {
     if !runtime::hearing_by_apple() {
         let ready = runtime::hearing_ready();
-        return Use::new(None, vec![OptionRow::local("local-stt", runtime::STT_MODEL, ready, runtime::lane_verdict(&runtime::VOICE_LANE).is_ok())], Some("local-stt"));
+        return Use::new(
+            None,
+            vec![OptionRow::local(
+                "local-stt",
+                runtime::STT_MODEL,
+                ready,
+                runtime::lane_verdict(&runtime::VOICE_LANE).is_ok(),
+            )],
+            Some("local-stt"),
+        );
     }
-    let state_word = if state.stt.can_hear().is_err_and(|no| no.next == super::stt::Next::Never) { "unavailable" } else { "ready" };
-    let apple = OptionRow::new("apple-speech", "Apple speech recognition", Source::new(Way::Local, None), state_word);
+    let state_word = if state
+        .stt
+        .can_hear()
+        .is_err_and(|no| no.next == super::stt::Next::Never)
+    {
+        "unavailable"
+    } else {
+        "ready"
+    };
+    let apple = OptionRow::new(
+        "apple-speech",
+        "Apple speech recognition",
+        Source::new(Way::Local, None),
+        state_word,
+    );
     Use::new(None, vec![apple], Some("apple-speech"))
 }
 
 /// Linggen Cloud's read-aloud, named by its model (the voice is chosen for
 /// Yinyue, not by the person: `cloud_voice::SPEECH_VOICE`), paid by the subscription.
 fn cloud_voice_row(id: &str, ready: bool) -> OptionRow {
-    let source = Source { provider: Some("Linggen Cloud".into()), ..Source::new(Way::Account, None) };
+    let source = Source {
+        provider: Some("Linggen Cloud".into()),
+        ..Source::new(Way::Account, None)
+    };
     let signed_in = crate::account::resolve_token().is_some();
-    let state = match (ready, signed_in) { (true, _) => "ready", (false, false) => "signed_out", (false, true) => "unavailable" };
+    let state = match (ready, signed_in) {
+        (true, _) => "ready",
+        (false, false) => "signed_out",
+        (false, true) => "unavailable",
+    };
     OptionRow::new(id, crate::account::cloud_voice::SPEECH_MODEL, source, state)
 }
 
@@ -129,37 +215,96 @@ async fn table(state: &ServerState, config: &Config) -> Table {
     let models = state.manager.models.read().await.clone();
     let chain = config.routing.default_models.clone();
     let first = chain.first().map(String::as_str);
-    let mut chat: Vec<_> = models.list_models().into_iter().map(|row| chat_row(&models, row)).collect();
+    let mut chat: Vec<_> = models
+        .list_models()
+        .into_iter()
+        .map(|row| chat_row(&models, row))
+        .collect();
     chat.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
-    let effort = chat.iter().map(|row| {
-        let options: Vec<_> = models.effort_choices(&row.id).into_iter().map(|id| OptionRow::new(id, id, row.source.clone(), "ready")).collect();
-        (row.id.clone(), Use::new(models.effort_shown(&row.id, config.uses.model_effort.get(&row.id).map(String::as_str)).as_deref(), options, None))
-    }).collect();
+    let effort = chat
+        .iter()
+        .map(|row| {
+            let options: Vec<_> = models
+                .effort_choices(&row.id)
+                .into_iter()
+                .map(|id| OptionRow::new(id, id, row.source.clone(), "ready"))
+                .collect();
+            (
+                row.id.clone(),
+                Use::new(
+                    models
+                        .effort_shown(
+                            &row.id,
+                            config.uses.model_effort.get(&row.id).map(String::as_str),
+                        )
+                        .as_deref(),
+                    options,
+                    None,
+                ),
+            )
+        })
+        .collect();
     // The entitlement is asked for here (a cached fetch), so the Cloud voice's readiness,
     // which reads it with no network, is not stale on a freshly started engine.
     crate::account::learn_entitlement().await;
     let speech = tts::Source::readiness(true); // the route is the owner's (`owner_refusal`)
-    let speak = tts::Source::ALL.into_iter().zip(speech).map(|(source, ready)| {
-        match source {
+    let speak = tts::Source::ALL
+        .into_iter()
+        .zip(speech)
+        .map(|(source, ready)| match source {
             tts::Source::Cloud => cloud_voice_row(source.id(), ready),
-            tts::Source::Qwen => OptionRow::local(source.id(), runtime::TTS_MODEL, ready, runtime::lane_verdict(&runtime::VOICE_LANE).is_ok()),
-            tts::Source::System => OptionRow::new(source.id(), "macOS system voices", Source::new(Way::Local, None), if ready { "ready" } else { "unavailable" }),
-        }
-    }).collect();
+            tts::Source::Qwen => OptionRow::local(
+                source.id(),
+                runtime::TTS_MODEL,
+                ready,
+                runtime::lane_verdict(&runtime::VOICE_LANE).is_ok(),
+            ),
+            tts::Source::System => OptionRow::new(
+                source.id(),
+                "macOS system voices",
+                Source::new(Way::Local, None),
+                if ready { "ready" } else { "unavailable" },
+            ),
+        })
+        .collect();
     let signed_in = crate::provider::codex_auth::chatgpt_signed_in();
     let lane = runtime::lane_verdict(&runtime::PICTURES_LANE);
     let drawing = vec![
         // ChatGPT picks the image generator; the Responses model is only its host.
-        OptionRow::new("chatgpt", "ChatGPT drawing", Source::new(Way::Subscription, None), if signed_in { "ready" } else { "signed_out" }),
-        OptionRow::local("local", runtime::PICTURE_MODEL, lane.is_ok() && runtime::pictures_ready(), lane.is_ok()),
+        OptionRow::new(
+            "chatgpt",
+            "ChatGPT drawing",
+            Source::new(Way::Subscription, None),
+            if signed_in { "ready" } else { "signed_out" },
+        ),
+        OptionRow::local(
+            "local",
+            runtime::PICTURE_MODEL,
+            lane.is_ok() && runtime::pictures_ready(),
+            lane.is_ok(),
+        ),
     ];
-    let drawer = pictures::Source::select(config.uses.draw.as_deref(), signed_in, lane).ok().map(|source| source.id());
+    let drawer = pictures::Source::select(config.uses.draw.as_deref(), signed_in, lane)
+        .ok()
+        .map(|source| source.id());
     Table {
-        chat: Use::new(first, chat, first), chain,
+        chat: Use::new(first, chat, first),
+        chain,
         model_fallback: config.routing.model_fallback,
         effort,
-        speak: Use::new(config.uses.speak.as_deref(), speak, tts::default_provider(config.uses.speak.as_deref(), speech).map(|s| s.id())),
-        voice: Use::new(Some(&config.pet.voice), super::tts_mlx::SPEAKERS.iter().map(|id| OptionRow::new(id, id, Source::new(Way::Local, None), "ready")).collect(), None),
+        speak: Use::new(
+            config.uses.speak.as_deref(),
+            speak,
+            tts::default_provider(config.uses.speak.as_deref(), speech).map(|s| s.id()),
+        ),
+        voice: Use::new(
+            Some(&config.pet.voice),
+            super::tts_mlx::SPEAKERS
+                .iter()
+                .map(|id| OptionRow::new(id, id, Source::new(Way::Local, None), "ready"))
+                .collect(),
+            None,
+        ),
         draw: Use::new(config.uses.draw.as_deref(), drawing, drawer),
         hear: hear_use(state),
     }
@@ -177,8 +322,14 @@ enum Edit {
     Draw { choice: Option<String> },
 }
 
-fn set_chat_fallbacks(view: &Table, config: &mut Config, choices: Vec<String>) -> Result<(), Failure> {
-    let Some(default) = view.chat.choice.as_ref() else { return Err(BAD) };
+fn set_chat_fallbacks(
+    view: &Table,
+    config: &mut Config,
+    choices: Vec<String>,
+) -> Result<(), Failure> {
+    let Some(default) = view.chat.choice.as_ref() else {
+        return Err(BAD);
+    };
     let existing = &view.chain[1..];
     let mut seen = std::collections::HashSet::from([default]);
     for id in &choices {
@@ -193,15 +344,35 @@ fn set_chat_fallbacks(view: &Table, config: &mut Config, choices: Vec<String>) -
 impl Edit {
     fn apply(self, view: &Table, config: &mut Config) -> Result<(), Failure> {
         match self {
-            Self::Chat { choice } if view.chat.accepts(&choice, &["ready"]) => config.make_default(&choice),
+            Self::Chat { choice } if view.chat.accepts(&choice, &["ready"]) => {
+                config.make_default(&choice)
+            }
             Self::ChatFallbacks { choices } => set_chat_fallbacks(view, config, choices)?,
             Self::ModelFallback { enabled } => config.set_model_fallback(enabled),
-            Self::Effort { model, choice } if view.effort.get(&model).is_some_and(|row|
-                !row.options.is_empty() && row.accepts(&choice, &["ready"])
-            ) => { config.uses.model_effort.insert(model, choice); }
-            Self::Speak { choice } if choice.as_ref().is_none_or(|id| view.speak.accepts(id, &["ready", "download"])) => config.uses.speak = choice,
-            Self::Voice { choice } if view.voice.accepts(&choice, &["ready"]) => config.pet.voice = choice,
-            Self::Draw { choice } if choice.as_ref().is_none_or(|id| view.draw.accepts(id, &["ready", "download"])) => config.uses.draw = choice,
+            Self::Effort { model, choice }
+                if view.effort.get(&model).is_some_and(|row| {
+                    !row.options.is_empty() && row.accepts(&choice, &["ready"])
+                }) =>
+            {
+                config.uses.model_effort.insert(model, choice);
+            }
+            Self::Speak { choice }
+                if choice
+                    .as_ref()
+                    .is_none_or(|id| view.speak.accepts(id, &["ready", "download"])) =>
+            {
+                config.uses.speak = choice
+            }
+            Self::Voice { choice } if view.voice.accepts(&choice, &["ready"]) => {
+                config.pet.voice = choice
+            }
+            Self::Draw { choice }
+                if choice
+                    .as_ref()
+                    .is_none_or(|id| view.draw.accepts(id, &["ready", "download"])) =>
+            {
+                config.uses.draw = choice
+            }
             _ => return Err(BAD),
         }
         Ok(())
@@ -209,14 +380,22 @@ impl Edit {
 }
 
 pub(crate) async fn list(State(state): State<Arc<ServerState>>, headers: HeaderMap) -> Response {
-    if let Some(refused) = owner_refusal(&headers) { return refused; }
+    if let Some(refused) = owner_refusal(&headers) {
+        return refused;
+    }
     let _write = state.settings_write.lock().await;
     let config = state.manager.get_config_snapshot().await;
     Json(table(&state, &config).await).into_response()
 }
 
-pub(crate) async fn put(State(state): State<Arc<ServerState>>, headers: HeaderMap, body: Bytes) -> Response {
-    if let Some(refused) = owner_refusal(&headers) { return refused; }
+pub(crate) async fn put(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Some(refused) = owner_refusal(&headers) {
+        return refused;
+    }
     async {
         let edit = parse::<Edit>(&body)?;
         let _write = state.settings_write.lock().await;
@@ -225,5 +404,7 @@ pub(crate) async fn put(State(state): State<Arc<ServerState>>, headers: HeaderMa
         save_config(&state, &config).await?;
         let config = state.manager.get_config_snapshot().await;
         Ok::<_, Failure>(Json(table(&state, &config).await))
-    }.await.into_response()
+    }
+    .await
+    .into_response()
 }

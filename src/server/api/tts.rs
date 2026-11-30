@@ -75,7 +75,11 @@ pub trait TtsProvider: Send + Sync {
 /// Linggen Cloud, Qwen3-TTS on the GPU via the managed runtime's sidecar, or
 /// `say`: the chain ends at the system voice, so the pet always has speech.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Source { Cloud, Qwen, System }
+pub(super) enum Source {
+    Cloud,
+    Qwen,
+    System,
+}
 
 impl Source {
     /// The order of preference when the person has chosen nothing: Linggen
@@ -86,20 +90,25 @@ impl Source {
     pub(super) const ALL: [Self; 3] = [Self::Cloud, Self::Qwen, Self::System];
 
     pub(super) fn id(self) -> &'static str {
-        match self { Self::Cloud => "linggen-cloud", Self::Qwen => "qwen", Self::System => "system" }
+        match self {
+            Self::Cloud => "linggen-cloud",
+            Self::Qwen => "qwen",
+            Self::System => "system",
+        }
     }
 
     /// Whether the voice sounds like Yinyue herself (the GPU voice, or Linggen Cloud's Serena).
-    pub(super) fn is_natural(self) -> bool { matches!(self, Self::Cloud | Self::Qwen) }
+    pub(super) fn is_natural(self) -> bool {
+        matches!(self, Self::Cloud | Self::Qwen)
+    }
 
     /// Which voices can speak now. Linggen Cloud's is the owner's alone: it
     /// spends the owner's subscription and sends the text out, so a caller who
     /// is not the owner (`person::owners_only`, as `/api/live` asks) is never
     /// given it.
     pub(super) fn readiness(owner: bool) -> [bool; 3] {
-        let system = std::env::var_os("PATH").is_some_and(|path| {
-            std::env::split_paths(&path).any(|dir| dir.join("say").is_file())
-        });
+        let system = std::env::var_os("PATH")
+            .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join("say").is_file()));
         let cloud = owner && crate::account::cloud_voice::speech_usable();
         [cloud, crate::runtime::voice_ready(), system]
     }
@@ -109,8 +118,15 @@ impl Source {
 /// ready, else the first ready voice in [`Source::ALL`] order (so a stored
 /// pick that is no longer a voice, e.g. "kokoro", reads as no choice).
 pub(super) fn default_provider(preference: Option<&str>, ready: [bool; 3]) -> Option<Source> {
-    let usable = || Source::ALL.into_iter().zip(ready).filter_map(|(source, ready)| ready.then_some(source));
-    usable().find(|source| Some(source.id()) == preference).or_else(|| usable().next())
+    let usable = || {
+        Source::ALL
+            .into_iter()
+            .zip(ready)
+            .filter_map(|(source, ready)| ready.then_some(source))
+    };
+    usable()
+        .find(|source| Some(source.id()) == preference)
+        .or_else(|| usable().next())
 }
 
 /// The system voice this text needs: `say` does not switch language by
@@ -218,7 +234,10 @@ pub(crate) struct Speech {
 fn no_voice_reason() -> String {
     let again = "It tries again on its own.";
     match crate::runtime::voice_note() {
-        Some(note) => note.told(crate::runtime::what_is_fetched(crate::runtime::TTS_MODEL), again),
+        Some(note) => note.told(
+            crate::runtime::what_is_fetched(crate::runtime::TTS_MODEL),
+            again,
+        ),
         None => "This Mac has no voice to read with.".to_string(),
     }
 }
@@ -230,12 +249,18 @@ fn is_owner(headers: &HeaderMap) -> bool {
 
 fn speech_now(pref: Option<&str>, owner: bool) -> Speech {
     let source = default_provider(pref, Source::readiness(owner));
-    Speech { speaks: source.is_some(), natural: source.is_some_and(Source::is_natural) }
+    Speech {
+        speaks: source.is_some(),
+        natural: source.is_some_and(Source::is_natural),
+    }
 }
 
 /// GET /api/tts — can a line be spoken now, and in her own voice? Reads the
 /// disk and starts nothing: no fetch, no model load, no synthesis.
-pub(crate) async fn tts_status_handler(State(state): State<Arc<ServerState>>, headers: HeaderMap) -> impl IntoResponse {
+pub(crate) async fn tts_status_handler(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     let config = state.manager.get_config_snapshot().await;
     let now = speech_now(config.uses.speak.as_deref(), is_owner(&headers));
     match now.speaks {
@@ -284,7 +309,10 @@ pub(crate) async fn tts_handler(
         let source = default_provider(config.uses.speak.as_deref(), Source::readiness(owner));
         let (tts, voice): (&dyn TtsProvider, Option<&str>) = match source {
             Some(Source::Cloud) => (&CloudProvider, None),
-            Some(Source::Qwen) => (state.tts.as_ref(), req.voice.as_deref().or(Some(&config.pet.voice))),
+            Some(Source::Qwen) => (
+                state.tts.as_ref(),
+                req.voice.as_deref().or(Some(&config.pet.voice)),
+            ),
             Some(Source::System) => (&SystemSayProvider, None),
             None => return (StatusCode::SERVICE_UNAVAILABLE, "No voice is ready.").into_response(),
         };
@@ -293,7 +321,9 @@ pub(crate) async fn tts_handler(
             _ => speak_line(tts, &req.text, voice).await,
         };
         match line {
-            Ok(wav) => return (StatusCode::OK, [(header::CONTENT_TYPE, "audio/wav")], wav).into_response(),
+            Ok(wav) => {
+                return (StatusCode::OK, [(header::CONTENT_TYPE, "audio/wav")], wav).into_response()
+            }
             Err(e) => {
                 tracing::warn!("[tts] synthesis failed: {e}");
                 failure = Some(e);
@@ -304,7 +334,11 @@ pub(crate) async fn tts_handler(
         }
     }
     let e = failure.expect("a loop that did not return failed once");
-    (StatusCode::INTERNAL_SERVER_ERROR, format!("tts synthesis failed: {e}")).into_response()
+    (
+        StatusCode::INTERNAL_SERVER_ERROR,
+        format!("tts synthesis failed: {e}"),
+    )
+        .into_response()
 }
 
 #[cfg(test)]
@@ -346,21 +380,41 @@ mod tests {
         assert_eq!(default_provider(Some("qwen"), ready), Some(Source::Qwen));
         // A stored "kokoro" (a removed voice) reads as no choice.
         assert_eq!(default_provider(Some("kokoro"), ready), Some(Source::Cloud));
-        assert_eq!(default_provider(Some("kokoro"), [false, true, true]), Some(Source::Qwen));
-        assert_eq!(default_provider(Some("system"), ready), Some(Source::System));
+        assert_eq!(
+            default_provider(Some("kokoro"), [false, true, true]),
+            Some(Source::Qwen)
+        );
+        assert_eq!(
+            default_provider(Some("system"), ready),
+            Some(Source::System)
+        );
         // Not a subscriber, offline, or cooling off: the Mac's own voices, as before.
-        assert_eq!(default_provider(None, [false, true, true]), Some(Source::Qwen));
-        assert_eq!(default_provider(Some("linggen-cloud"), [false, true, true]), Some(Source::Qwen));
+        assert_eq!(
+            default_provider(None, [false, true, true]),
+            Some(Source::Qwen)
+        );
+        assert_eq!(
+            default_provider(Some("linggen-cloud"), [false, true, true]),
+            Some(Source::Qwen)
+        );
         // Qwen3-TTS not ready: the system voice.
-        assert_eq!(default_provider(Some("qwen"), [false, false, true]), Some(Source::System));
+        assert_eq!(
+            default_provider(Some("qwen"), [false, false, true]),
+            Some(Source::System)
+        );
         assert_eq!(default_provider(None, [false; 3]), None);
-        assert!(Source::Cloud.is_natural() && Source::Qwen.is_natural() && !Source::System.is_natural());
+        assert!(
+            Source::Cloud.is_natural() && Source::Qwen.is_natural() && !Source::System.is_natural()
+        );
     }
 
     /// Linggen Cloud's voice is the owner's alone: it spends the owner's subscription and sends the text out.
     #[test]
     fn linggen_clouds_voice_is_never_ready_for_a_caller_who_is_not_the_owner() {
-        assert!(!Source::readiness(false)[0], "Cloud is the first voice in the order");
+        assert!(
+            !Source::readiness(false)[0],
+            "Cloud is the first voice in the order"
+        );
         assert_eq!(Source::ALL[0], Source::Cloud);
     }
 
@@ -373,8 +427,17 @@ mod tests {
         let from = production.find("fn speech_now").unwrap();
         let to = production.find("/// POST /api/tts").unwrap();
         let status = &production[from..to];
-        for starts in [".synthesize(", ".fetch(", ".prewarm(", "speak_line", "get_bytes"] {
-            assert!(!status.contains(starts), "the status route calls `{starts}`");
+        for starts in [
+            ".synthesize(",
+            ".fetch(",
+            ".prewarm(",
+            "speak_line",
+            "get_bytes",
+        ] {
+            assert!(
+                !status.contains(starts),
+                "the status route calls `{starts}`"
+            );
         }
     }
 
@@ -390,7 +453,9 @@ mod tests {
                     continue;
                 }
                 let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-                if !["rs", "ts", "tsx", "js", "css", "toml", "json"].contains(&ext) || path.ends_with("api/tts.rs") {
+                if !["rs", "ts", "tsx", "js", "css", "toml", "json"].contains(&ext)
+                    || path.ends_with("api/tts.rs")
+                {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap_or_default();
@@ -404,7 +469,10 @@ mod tests {
         for dir in ["crates", "src", "ui/src"] {
             scan(&root.join(dir), &mut hits);
         }
-        assert!(hits.is_empty(), "Kokoro was removed, yet named in: {hits:?}");
+        assert!(
+            hits.is_empty(),
+            "Kokoro was removed, yet named in: {hits:?}"
+        );
     }
 
     #[test]
