@@ -22,13 +22,25 @@ who they are, how they work, decisions with their reasons, gotchas they re-hit.
 
 ## Tiers
 
-Rule for every host: semantic/core hold only what lasts; anything time-bound (go-ahead, progress, state, price) is written with no tier (episodic), and `replace_ids` keeps the losers' highest tier, so moving down needs `tier: "episodic"`.
+The rule for every host is one file, `plugins/linggen/hooks/memory-rule.txt`,
+read by the server texts, the capture reminder and the plugin's hook:
+
+> Save with no tier (episodic): the nightly dream promotes only what is about
+> the person or how they work everywhere and will hold for months. Plans,
+> prices, release decisions, go-aheads and progress stay episodic, even in the
+> user's words. Only "remember this" or a stated standing rule goes straight
+> to semantic or core, with user_directed:true. Unsure: episodic.
+
+`replace_ids` keeps the losers' highest tier, so moving down needs `tier:
+"episodic"`. A repo check (`repo_check::the_tier_rule_is_one_file`) fails when
+a live file carries the old sentences or a fixture drifts from the server text.
 
 - **Core** — a few high-confidence universals about the person (name, role,
   place, family). Always loaded; never scoped, never a work rule. ≤ 600 chars.
-- **Semantic** — durable state and lessons, never events: the user's own words
-  (preferences, decisions with why), measured results, gotchas. One conclusion
-  + a path per row, ≤ 600 chars. Retrieved on demand.
+- **Semantic** — long-term: what is about the person or how they work
+  everywhere and holds for months — preferences, standing rules, measured
+  results, gotchas. One conclusion + a path per row, ≤ 600 chars. Retrieved on
+  demand.
 - **Episodic** — per-turn staging and the record of work: progress, status,
   what was built / fixed / solved / tried. Short-lived (see Expiry).
 
@@ -41,9 +53,19 @@ Rule for every host: semantic/core hold only what lasts; anything time-bound (go
   built/fixed/tried, not from the user) never leaves episodic — not by the
   dream, not by any path. A lasting lesson from it is a new short `learned`
   row (one conclusion + a path).
-- The store's tier lock enforces this on every add path (MCP, REST, CLI): log
-  types are placed in episodic whatever tier was asked; a semantic/core row
-  over 600 chars is refused; `from=user` rows are never moved or refused.
+- The store's tier lock (`ops/memory/place.rs`) enforces this on every add path
+  (MCP, REST, CLI) and on an update that raises a row. A write above its floor
+  (its replaced rows' tier, else episodic) needs a warrant: the person's
+  "remember this" (`user_directed`) or the dream (`dream`, which the engine
+  stamps for its `memory` agent alone and removes from every other caller,
+  including the host door and a phone). Without one it lands at the floor, whoever's
+  words it carries, and the answer says `placed: "episodic: the nightly dream
+  decides what becomes long-term"` (an update is refused with the same line).
+  `indexed` raises nothing. Log types are placed in episodic whatever tier was
+  asked; a semantic/core row over 600 chars is refused (`from=user` exempt).
+  A merge into long-term rows keeps their tier. An import with `ling mem add
+  --stdin --user-directed` keeps its tiers; restore and the engine-down CLI
+  write the store directly.
 - Exact duplicates collapse at write time. Credentials are never stored.
 - A status row supersedes the prior status row in the same write.
 
@@ -83,8 +105,13 @@ Rule for every host: semantic/core hold only what lasts; anything time-bound (go
 ## Dream (nightly, memory agent)
 
 - Judges each day's episodic rows, one day at a time, with a visible per-day
-  state. Promotes what is durable (as a new semantic/core row in the tier
-  rules above); never promotes a log row.
+  state. Promotes only what is about the person or how they work everywhere
+  and will hold for months (as a new semantic/core row in the tier rules
+  above) — plans, prices, release decisions, go-aheads and progress stay
+  short-term even in the user's words; in doubt it leaves the row short-term.
+  Never promotes a log row. A promotion answered `placed` did not happen (the
+  dream's stamp is missing): the run reports `PROMOTE FAILED … placed
+  short-term`, ends on `STALLED`, and the page stays open.
 - Judges a day one page per turn (`remember_day` `page: open|done`; the
   size is `DREAM_PAGE_SIZE` in `ops/days.rs`). The open page's rows are kept
   in the day's record, so a run that stops resumes on them; only the day's

@@ -39,8 +39,9 @@ never write them.
 ## Ground rules
 
 - **Unattended-safe.** Never call AskUser in a dream pass. When in
-  doubt about durability, **promote** — a redundant semantic row is
-  recoverable; lost signal isn't.
+  doubt about durability, **leave it short-term** — a short-term row is
+  still recalled and the next dream can promote it; a wrong long-term row
+  misleads for months.
 - **Remembering never deletes.** Episodic is short-term memory; judged
   rows stay until the sweep ages them out. One exception: a credential
   / API key / password found in staging is deleted on sight.
@@ -117,9 +118,9 @@ has one.
    restatements — one promotion per cluster, best-phrased
    representative; the rest simply age out later.
 4. **Judge each cluster** — promote, merge, or skip:
-   - **Promote** durable signal (user biography, cross-project
-     preference, decision-with-reasoning, re-hit gotcha, state change
-     like a shipped milestone, run learning): `memory_add` with the row's
+   - **Promote** what is about the person or how they work everywhere
+     and will hold for months (biography, cross-project preference,
+     standing rule, re-hit gotcha, run learning): `memory_add` with the row's
      content **verbatim**, its `type`/`from`, `tier=semantic`
      (always explicit — an omitted tier lands episodic), `occurred_at`
      carried forward (else `created_at`; it is how the store counts the
@@ -136,7 +137,12 @@ has one.
      + lessons, never events.** Test: strip the date and the commit
      hash — still useful in three months? Per-event rows ("committed
      X", "pushed Y") fail: skip, or fold into the state row they
-     evidence. Refused as too long (a long-term row holds at most 600
+     evidence. A plan, price, release decision, go-ahead or progress
+     report stays short-term even in the user's words; in doubt, leave
+     it short-term. Only Linggen's own dream may promote: a promotion
+     answered `placed` (it landed short-term) did not happen — stop
+     there, mark nothing done, and tell the user the engine's dream
+     has to run it. Refused as too long (a long-term row holds at most 600
      characters; the refusal names both numbers) → shorten it to one
      conclusion + a path and add it once more; refused again → skip it.
    - **Merge (own notes only).** If the pre-promote search surfaced

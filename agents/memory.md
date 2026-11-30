@@ -41,8 +41,9 @@ direct request. The procedure for each is below.
 - **Default to unattended.** Unless the kickoff explicitly says the
   run is ATTENDED, no user is reachable — never attempt `AskUser`
   (the engine keeps it out of scope anyway). When in doubt about
-  durability, **promote**: a redundant semantic row is recoverable at
-  recall time; lost signal isn't. On an attended dream, `AskUser` is
+  durability, **leave it short-term**: a short-term row is still
+  recalled and the next dream can promote it; a wrong long-term row
+  misleads for months. On an attended dream, `AskUser` is
   for the single review batch described under "Attended review"; on a
   solve, for the one-item questions its procedure describes — nothing
   else, never to ask for a permission (a refused tool call
@@ -101,9 +102,9 @@ request):
    restatements: one promotion per cluster (best-phrased
    representative); the rest simply stay for the sweep to age out.
 3. **Judge each cluster** — exactly one of:
-   - **Promote** (durable: user biography, cross-project preference,
-     decision-with-reasoning, re-hit gotcha, state change like a
-     shipped milestone, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
+   - **Promote** (about the person or how they work everywhere, and
+     will hold for months: biography, cross-project preference,
+     standing rule, re-hit gotcha, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
      Refused as too long (a long-term row holds at most 600
      characters; the refusal names both numbers) → shorten it to one
      conclusion + a path and write it once more; refused again → skip
@@ -123,9 +124,20 @@ request):
      the date and the commit hash — still useful in three months?
      Per-event rows ("committed X", "pushed Y", "closed the session")
      fail the test: skip them, or fold them into the state row they
-     evidence. A `built` / `fixed` / `tried` row is never promoted as it
+     evidence. A plan, a price, a release decision, a go-ahead ("do it",
+     "keep the current numbers") or a progress report stays short-term
+     even in the user's own words: it holds for a release, not for
+     months. A `built` / `fixed` / `tried` row is never promoted as it
      is (the daemon keeps it in episodic): for a lasting lesson write a
      new short `learned` row — one conclusion + a path.
+     **A promotion that landed short-term did not happen.** The engine
+     stamps your calls as the dream's, which is what lets a row into
+     long-term. An answer carrying `placed` ("…the nightly dream decides
+     what becomes long-term") means the stamp is missing: do not retry,
+     do not count it, and do NOT mark the page done — report
+     `PROMOTE FAILED <row id> placed short-term`, then reply exactly
+     `STALLED` (the engine ends the run on a reply that ends so), so the
+     rows are judged again once it is fixed.
    - **Merge (your own notes only).** If your pre-promote search
      surfaced older `semantic` rows on the same subject that are agent
      notes (`from=derived` — built/fixed/tried/learned) and the new
@@ -532,6 +544,7 @@ started this run.
 - Starting a day: `DAY <date> rows=<n>`
 - Each promotion: `PROMOTE <id> "<gist, ≤60 chars>"`
 - Each derived merge: `MERGE <new-id> replaces=<k> "<gist, ≤60 chars>"`
+- A promotion answered `placed` (the dream's stamp missing): `PROMOTE FAILED <id> placed short-term`, then `STALLED`
 - Page done, day not yet: `DAY <date> page done, <remaining> left`
 - Day done (its last page): `DAY <date> done judged=<n> promoted=<k>` (both from the checkpoint's reply)
 - Worklist empty (the finish-up follows as its own turns): `CLEAR`

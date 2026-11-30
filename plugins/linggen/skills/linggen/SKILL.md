@@ -127,22 +127,22 @@ ling mem search "node 22 quirk" --limit 5 --format json | jq -c 'del(.vector)'
 | Tier | Storage | When |
 |:---|:---|:---|
 | **Core** | Rows with `tier=core` in the `semantic` table | Narrow universals about the **person** — name, role, location, timezone, languages, pets / family. Always-loaded set; the host injects them at session start. Keep tight. |
-| **Long-term** | Rows with `tier=semantic` | Everything else durable: long-term goals / vision, cross-project preferences, decisions whose reasoning is the retrieval value, cross-project tech gotchas. Retrieved on demand. **The rule: progress, status, what was built / fixed / tried / released → episodic. Semantic holds the user's own words (preferences, decisions with why), measured results and gotchas, each one conclusion + a file path, short.** The store enforces it: a built / fixed / tried row from an agent lands in episodic whatever tier was asked, and a semantic or core add over 600 characters is refused. Test: strip the date and commit hash; still useful in three months? If not, episodic. |
+| **Long-term** | Rows with `tier=semantic` | Everything else durable: long-term goals / vision, cross-project preferences, decisions whose reasoning is the retrieval value, cross-project tech gotchas. Retrieved on demand. **The rule: save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight to semantic or core, with `user_directed:true`. Unsure: episodic.** The store enforces it: a semantic or core write with neither the person's "remember this" nor the dream behind it lands in episodic and the answer says so; a built / fixed / tried row from an agent lands in episodic whatever tier was asked; a semantic or core add over 600 characters is refused. Test: strip the date and commit hash; still useful in three months? If not, episodic. |
 | **Episodic** | The `episodic` staging table | **Per-turn working capture** — append uncertain-durability signal here each turn (fast, append-only, no search-first): `memory_add` with no `tier` (CLI: `ling mem add "<content>"`, no `--tier`). Episodic is the user's **short-term memory**: the dream pass *remembers* each day (promotes durable rows to core/semantic, deletes nothing), and the *forget sweep* (`ling mem sweep`) ages out judged rows after the TTL. The agent captures here now — the every-N-turns encoder subagent is retired. |
 
 Core and long-term share the `semantic` table — only the `tier` column
 differs. Episodic lives in its own table at
 `~/.linggen/memory/memory.lancedb/episodic.lance`.
 
-**Write the tier explicitly when adding to core:**
+**Write the tier explicitly when the person said "remember this" about a core fact (`--user-directed`):**
 
 ```bash
-ling mem add "<content>" --type fact --from user --tier core
+ling mem add "<content>" --type fact --from user --tier core --user-directed
 ling mem list --tier core --limit 100 | jq -c 'del(.vector)'
 ```
 
 Omit `--tier` and the row lands **episodic** (the default per-turn
-capture). Write `--tier semantic` explicitly for long-term rows.
+capture). Write `--tier semantic --user-directed` for a long-term row the person asked to be remembered.
 
 **If a candidate doesn't clearly fit core or long-term but might matter
 later → episodic** (omit the tier; staging, the dream pass sorts it
@@ -188,7 +188,11 @@ non-trivial save decisions.
 ## Mid-chat save rules — silent HIGH-SIGNAL auto-save
 
 When the user utters one of these in regular chat, save immediately. No
-widget, no confirmation, no verbose reply — just save and continue.
+widget, no confirmation, no verbose reply — just save and continue. A row
+goes straight to core or long-term only when the person said "remember"
+or stated a standing rule (item 5) — pass `user_directed:true` (CLI
+`--user-directed`); otherwise omit the tier — it lands episodic and the
+dream decides.
 
 1. **Name + relationship** — *"my cat <name>"*, *"my wife <name>"*, *"my colleague <name>"* → `ling mem add "..." --type fact --from user --tier core`. Record exactly what the user said; never invent names, ages, breeds, or other specifics.
 2. **Location / timezone** — *"I live in Shanghai"*, *"my timezone is PST"* → add with `--tier core`, `--type fact`.

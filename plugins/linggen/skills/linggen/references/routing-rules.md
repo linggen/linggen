@@ -13,12 +13,14 @@ the measure.
 > 1. Would this still be true 6 months from now, in a totally different project?
 > 2. Would a future agent, starting cold, make better predictions about what this user wants and how they work because this memory exists?
 
-If both pass and the fact is about the **person** → core
-(`ling mem add ... --tier core`).
-If both pass and it's not about the person (goal, preference, decision,
-cross-project learning) → long-term (`tier=semantic`, written
-explicitly — an omitted tier lands episodic), scoped to the directory it
-is about (`scope`) or `global` when it holds everywhere.
+If both pass and the fact is about the **person** → core; if both pass and
+it's not about the person (goal, preference, cross-project learning) →
+long-term (`tier=semantic`), scoped to the directory it is about
+(`scope`) or `global` when it holds everywhere. You write either tier
+yourself only on the person's "remember this" or a standing rule they state
+(`user_directed:true`; CLI `--user-directed`); in every other case omit the tier — the row lands
+episodic and the nightly dream promotes what holds. Plans, prices, release
+decisions and go-aheads never pass question 1, even in the user's words.
 If either answer is NO → **skip**. The candidate is not memory.
 **Memory does not write to project files** (`<project>/AGENTS.md`,
 `CLAUDE.md`, source, docs); those are user-curated. If the user wants
@@ -182,8 +184,8 @@ When a candidate emerges, route to one of two tiers or drop it.
 
 | tier | When | Action |
 |:---|:---|:---|
-| `core` | Universal about the person (no scope, never a preference) | `ling mem add "..." --tier core --type fact ...` |
-| `semantic` | Intent / decision / preference / learning | `ling mem add "..." --tier semantic --type <type> [--scope <dir>\|--global] [--summary "..." --indexed] ...` |
+| `core` | Universal about the person (no scope, never a preference) | `ling mem add "..." --tier core --user-directed --type fact ...` |
+| `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] [--summary "..." --indexed] ...` |
 | (skip) | Project-internal implementation detail / activity / session-arc / meta-feedback | Drop. The agent reads code or user-authored project files when needed. |
 
 Most candidates skip. The core tier grows slowly by design — a noisy

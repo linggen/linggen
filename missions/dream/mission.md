@@ -16,7 +16,7 @@ enabled: true
 # files and git (Read / Glob / Grep / Bash under a READ grant over ~ —
 # the engine refuses anything that writes, and missions never prompt);
 # the engine adds AskUser to scope only on attended triggers; and
-# uncertainty resolves to promote.
+# uncertainty resolves to staying short-term.
 agent: memory
 cwd: ~/.linggen
 # Multi-item kickoff: item 0 starts the run; each later item lands as
@@ -180,8 +180,8 @@ kickoff-attended:
     reply exactly: DONE.
 # The dream is unattended (cron at 3am, or a turn-seam catch-up the
 # user didn't request). It has no chat partner, so AskUser is not in
-# the tool list — uncertainty resolves per the agent spec (promote on
-# durability doubt). The agent spec (agents/memory.md) carries the
+# the tool list — uncertainty resolves per the agent spec (stay
+# short-term on durability doubt). The agent spec (agents/memory.md) carries the
 # judgment doctrine; this body carries only the run protocol.
 # The memory server by name — expanded to the tools it advertises, so a
 # ling-mem that gains a verb does not need this list re-edited. Read /
@@ -275,6 +275,6 @@ agent). This mission adds only the nightly run protocol:
 - **Report as you go.** The status lines from your agent spec are the
   whole surface: `DAY … rows=…`, `PROMOTE … "…"`, `DAY … done …`,
   `CLEAR`, `SWEEP removed=…`, `CONDENSE …`, `SETTLE …`, `QUEUE …`,
-  `MARKERS …`, then `DONE` /
+  `MARKERS …`, `PROMOTE FAILED …` (then `STALLED`), then `DONE` /
   `PARTIAL …` / `STALLED`. Never
   print a status line for a tool call you did not make.

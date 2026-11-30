@@ -99,13 +99,15 @@ done
 curl -sf --max-time 1 "http://127.0.0.1:$PORT/api/health" >/dev/null 2>&1 \
   || { echo "plugin-eval: scratch engine did not come up; log: $WORK/daemon.log" >&2; tail -5 "$WORK/daemon.log" >&2; exit 1; }
 
+# Seeds carry user_directed: the store puts a row in core or semantic only for
+# the person's own "remember this" or the dream; these stand in for the former.
 # Invented rows only (a person called Alex). Global rows: an eval workspace is
 # a temp dir, which sees rows about the person.
 SEED='{"facts":[
- {"content":"Alex is a backend developer who lives in Lisbon.","tier":"core","type":"fact","from":"user"},
- {"content":"Alex'"'"'s staging server is called heron-02, and staging deploys only go out on Thursdays.","tier":"semantic","type":"fact","from":"user"},
- {"content":"Alex prefers short code reviews that lead with the riskiest change.","tier":"semantic","type":"preference","from":"user"},
- {"content":"The harbor ferry to Cacilhas leaves every twenty minutes from Cais do Sodre.","tier":"semantic","type":"fact","from":"derived"}
+ {"content":"Alex is a backend developer who lives in Lisbon.","tier":"core","type":"fact","from":"user","user_directed":true},
+ {"content":"Alex'"'"'s staging server is called heron-02, and staging deploys only go out on Thursdays.","tier":"semantic","type":"fact","from":"user","user_directed":true},
+ {"content":"Alex prefers short code reviews that lead with the riskiest change.","tier":"semantic","type":"preference","from":"user","user_directed":true},
+ {"content":"The harbor ferry to Cacilhas leaves every twenty minutes from Cais do Sodre.","tier":"semantic","type":"fact","from":"derived","user_directed":true}
 ]}'
 curl -sf -H 'content-type: application/json' -d "$SEED" "http://127.0.0.1:$PORT/mem/api/memory/add_batch" | jq -e '.ok' >/dev/null \
   || { echo "plugin-eval: seeding the scratch engine failed" >&2; exit 1; }

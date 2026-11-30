@@ -31,10 +31,12 @@ tk_ids() { # base
   mem_post "$1" /api/memory/list '{"limit":5000,"include_expired":true}' | jq -r '.data[]?.id' 2>/dev/null
 }
 
+# user_directed: the store puts a row in core or semantic only for the person's own
+# "remember this" (or the dream); these seeds stand in for it.
 tk_add() { # base by tier(core|semantic|staged) content → id appended to TK_IDS
   local body id
   body="$(jq -nc --arg c "$4" --arg t "$3" '{content: $c, type: "fact", global: true, skip_dedup: true}
-    + (if $t == "staged" then {episodic: true} else {tier: $t} end)')"
+    + (if $t == "staged" then {episodic: true} else {tier: $t, user_directed: true} end)')"
   id="$(mem_post "$1" /api/memory/add "$body" | jq -r '.data.fact.id // .data.id // empty' 2>/dev/null)"
   [ -n "$id" ] || return 1
   printf '%s\t%s\t%s\n' "$id" "$3" "$2" >>"$TK_IDS"

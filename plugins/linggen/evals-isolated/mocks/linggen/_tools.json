@@ -87,7 +87,7 @@
     },
     {
       "name": "memory_add",
-      "description": "Save one row, never secrets. Progress, status, what was built / fixed / tried / released → episodic (the default; built/fixed/tried are placed there whatever tier is asked). Semantic holds the user's own words (preferences, decisions with why), measured results and gotchas, each one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
+      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic or core row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -123,7 +123,7 @@
               "semantic",
               "episodic"
             ],
-            "description": "Destination tier: episodic = per-turn staging (the default when omitted, no search-first); semantic = only what lasts: the user's words, standing rules, product decisions, never anything time-bound (search-first); core = tiny always-injected universals (search-first). Doctrine in the server instructions."
+            "description": "Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic."
           },
           "scope": {
             "type": "string",
@@ -166,7 +166,7 @@
           },
           "user_directed": {
             "type": "boolean",
-            "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask). Required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."
+            "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask): their \"remember this\", the only way a row goes straight to semantic or core; and required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."
           },
           "occurred_at": {
             "type": "string",
@@ -211,7 +211,7 @@
               "semantic",
               "episodic"
             ],
-            "description": "Moving tier relocates the row across tables, id preserved."
+            "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."
           },
           "scope": {
             "type": "string",
@@ -231,7 +231,7 @@
           },
           "user_directed": {
             "type": "boolean",
-            "description": "Required when rewriting content on a from=user row — see memory_add.user_directed."
+            "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."
           }
         },
         "additionalProperties": false,
