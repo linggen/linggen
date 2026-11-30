@@ -289,92 +289,133 @@ async fn an_expired_row_of_his_is_archived_behind_a_staged_note() {
     assert!(kept["expired_at"].is_string());
 }
 
-/// What the dream may not do to his words is refused, said as such, and
-/// nothing changes: a core row, an indexed row (a standing rule), a staged
-/// row, a rewrite in place, a move down.
+/// The dream's replace of `victim` with a newer truth, refused in its own
+/// words and sent to the solve queue; nothing changes.
+async fn the_dream_cannot_replace(m: &Mem, victim: &Value, tier: &str, text: &str) {
+    let got = m
+        .call(
+            "add",
+            json!({"content": "something newer", "from": "derived", "tier": "semantic",
+                "dream": true, "replace_ids": [id(victim)]}),
+        )
+        .await;
+    let why = error_of(&got);
+    assert!(why.starts_with("NOT FOR THE DREAM"), "{why}");
+    assert!(why.contains("kind=review"), "{why}");
+    assert!(
+        !why.contains("user_directed"),
+        "teaches no retry flag: {why}"
+    );
+    let kept = m.ok("get", json!({"id": id(victim)})).await;
+    assert_eq!(
+        (kept["tier"].as_str(), kept["content"].as_str()),
+        (Some(tier), Some(text))
+    );
+    assert!(kept.get("expired_at").is_none(), "{kept}");
+}
+
 #[tokio::test]
-async fn the_dream_is_refused_what_it_may_not_do_to_his_words() {
+async fn the_dream_cannot_replace_a_core_row_of_his() {
     let m = Mem::start().await;
     let core = his(&m, "Alex lives in Lisbon", json!({"tier": "core"})).await;
+    the_dream_cannot_replace(&m, &core, "core", "Alex lives in Lisbon").await;
+}
+
+#[tokio::test]
+async fn the_dream_cannot_replace_a_standing_rule_of_his() {
+    let m = Mem::start().await;
     let rule = his(
         &m,
         "Always run the tests first",
         json!({"indexed": true, "summary": "tests first"}),
     )
     .await;
-    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    the_dream_cannot_replace(&m, &rule, "semantic", "Always run the tests first").await;
+}
+
+/// A short-term row is hard-deleted when replaced: not the dream's to take.
+#[tokio::test]
+async fn the_dream_cannot_replace_a_staged_row_of_his() {
+    let m = Mem::start().await;
     let staged = m
         .add(json!({"content": "Maybe ship Friday", "from": "user", "tier": "episodic"}))
         .await;
+    the_dream_cannot_replace(&m, &staged, "episodic", "Maybe ship Friday").await;
+}
 
-    for victim in [&core, &rule, &staged] {
-        let got = m
-            .call(
-                "add",
-                json!({"content": "something newer", "from": "derived", "tier": "semantic",
-                    "dream": true, "replace_ids": [id(victim)]}),
-            )
-            .await;
-        let text = error_of(&got);
-        assert!(text.starts_with("NOT FOR THE DREAM"), "{text}");
-        assert!(text.contains("kind=review"), "{text}");
-        assert!(
-            !text.contains("user_directed"),
-            "teaches no retry flag: {text}"
-        );
-    }
-    let rewrite = m
+#[tokio::test]
+async fn the_dream_cannot_rewrite_his_words_in_place() {
+    let m = Mem::start().await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    let got = m
         .call(
             "update",
             json!({"id": id(&plain), "content": "Ship 3.0 in January", "dream": true}),
         )
         .await;
-    assert!(error_of(&rewrite).starts_with("NOT FOR THE DREAM"));
-    let down = m
+    assert!(error_of(&got).starts_with("NOT FOR THE DREAM"));
+    let kept = m.ok("get", json!({"id": id(&plain)})).await;
+    assert_eq!(kept["content"], "Ship 3.0 in December");
+}
+
+/// The sweep would delete his words once they are short-term and old: only
+/// the person moves them down (the dream replaces the row instead, which
+/// archives it).
+#[tokio::test]
+async fn the_dream_cannot_move_his_words_down() {
+    let m = Mem::start().await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    let got = m
         .call(
             "update",
             json!({"id": id(&plain), "tier": "episodic", "dream": true}),
         )
         .await;
-    assert!(error_of(&down).starts_with("NOT FOR THE DREAM"));
-
-    // Nothing moved: all four rows are as they were.
-    for (row, tier, text) in [
-        (&core, "core", "Alex lives in Lisbon"),
-        (&rule, "semantic", "Always run the tests first"),
-        (&plain, "semantic", "Ship 3.0 in December"),
-        (&staged, "episodic", "Maybe ship Friday"),
-    ] {
-        let got = m.ok("get", json!({"id": id(row)})).await;
-        assert_eq!(
-            (got["tier"].as_str(), got["content"].as_str()),
-            (Some(tier), Some(text))
-        );
-        assert!(got.get("expired_at").is_none(), "{got}");
-    }
-}
-
-/// Only the dream, or the person, may touch his words: a caller with no
-/// warrant cannot replace them or move them down; the person can do all
-/// three (and outranks the dream stamp the memory agent's calls carry).
-#[tokio::test]
-async fn only_the_dream_or_the_person_may_change_his_words() {
-    let m = Mem::start().await;
-    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
-    let replace =
-        json!({"content": "Ship 3.0 in January", "from": "derived", "replace_ids": [id(&plain)]});
-    let got = m.call("add", replace.clone()).await;
-    assert!(error_of(&got).starts_with("BLOCKED by the user-voice merge guard"));
-    let down = m
-        .call("update", json!({"id": id(&plain), "tier": "episodic"}))
-        .await;
-    assert!(error_of(&down).starts_with("BLOCKED by the user-voice merge guard"));
+    assert!(error_of(&got).starts_with("NOT FOR THE DREAM"));
     assert_eq!(
         m.ok("get", json!({"id": id(&plain)})).await["tier"],
         "semantic"
     );
+}
 
-    // The person: move down, rewrite, replace.
+/// A caller with no warrant — not the dream, not the person — cannot
+/// replace his words.
+#[tokio::test]
+async fn nobody_else_can_replace_his_words() {
+    let m = Mem::start().await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    let got = m
+        .call(
+            "add",
+            json!({"content": "Ship 3.0 in January", "from": "derived", "tier": "semantic",
+                "replace_ids": [id(&plain)]}),
+        )
+        .await;
+    assert!(error_of(&got).starts_with("BLOCKED by the user-voice merge guard"));
+    assert_eq!(m.ok("count", json!({})).await["count"], 1);
+}
+
+/// ... nor move them down, which the sweep would turn into deleting them.
+#[tokio::test]
+async fn nobody_else_can_move_his_words_down() {
+    let m = Mem::start().await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    let got = m
+        .call("update", json!({"id": id(&plain), "tier": "episodic"}))
+        .await;
+    assert!(error_of(&got).starts_with("BLOCKED by the user-voice merge guard"));
+    assert_eq!(
+        m.ok("get", json!({"id": id(&plain)})).await["tier"],
+        "semantic"
+    );
+}
+
+/// The person may do all three, and outranks the dream stamp the memory
+/// agent's calls carry (an attended solve's fix after the person answered).
+#[tokio::test]
+async fn the_person_may_change_his_words_and_outranks_the_dream() {
+    let m = Mem::start().await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
     let moved = m
         .ok(
             "update",
@@ -382,15 +423,22 @@ async fn only_the_dream_or_the_person_may_change_his_words() {
         )
         .await;
     assert_eq!(moved["tier"], "episodic");
+
     let rule = his(&m, "Always run the tests first", json!({"indexed": true})).await;
     let rewritten = m
-        .ok("update", json!({"id": id(&rule), "content": "Always run the tests twice", "user_directed": true}))
+        .ok(
+            "update",
+            json!({"id": id(&rule), "content": "Always run the tests twice", "user_directed": true}),
+        )
         .await;
     assert_eq!(rewritten["content"], "Always run the tests twice");
-    let mut person_and_dream = replace;
-    person_and_dream["replace_ids"] = json!([id(&rule)]);
-    person_and_dream["user_directed"] = json!(true);
-    person_and_dream["dream"] = json!(true);
-    let data = m.ok("add", person_and_dream).await;
+
+    let data = m
+        .ok(
+            "add",
+            json!({"content": "Run the tests thrice", "from": "derived", "tier": "semantic",
+                "replace_ids": [id(&rule)], "user_directed": true, "dream": true}),
+        )
+        .await;
     assert_eq!(data["replaced"], json!([id(&rule)]));
 }
