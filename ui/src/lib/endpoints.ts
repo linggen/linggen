@@ -7,6 +7,7 @@ import type { StatusResponse } from '../types/generated/StatusResponse';
 import type { AgentFileInfo, AppConfig, BuiltInSkillInfo, SkillInfoFull } from '../types';
 import type { PeopleReply, PersonPatch, PersonSettings } from './people.mts';
 import type { OutsideAppsReply } from './outsideApps.mts';
+import type { OpenLanReply } from './openLan.mts';
 import type { ApiStyle, ProvidersAnswer, Suggestion } from './providers.mts';
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from './api';
 
@@ -282,6 +283,12 @@ export const outsideAppsApi = {
   list: () => apiGet<OutsideAppsReply>('/api/mcp/outside-apps'),
   /** Exactly these apps are open now. */
   set: (apps: string[]) => apiPut<{ apps: string[] }>('/api/mcp/outside-apps', { apps }),
+};
+
+/** The open-network switch (server/api/open_lan.rs). */
+export const openLanApi = {
+  get: () => apiGet<OpenLanReply>('/api/open-lan'),
+  set: (on: boolean) => apiPut<{ on: boolean }>('/api/open-lan', { on }),
 };
 
 // ── Storage browser ─────────────────────────────────────────────────────

@@ -31,4 +31,13 @@ port?: number | null,
 /**
  * Superseded by `url`. Kept readable, never written.
  */
-host?: string | null, };
+host?: string | null, 
+/**
+ * The open-network switch: while on, a caller from this machine's own
+ * network is let in without pairing and acts as the owner
+ * (`server::open_lan`). Off unless the machine's administrator turned
+ * it on (`ling open-lan on`, or Settings at this machine). Changed only
+ * by `AgentManager::set_open_lan`; a saved config from any page keeps it
+ * ([`Config::keep_open_lan`]).
+ */
+open_lan?: boolean, };

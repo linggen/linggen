@@ -159,6 +159,8 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("GET", "/api/mcp", At(Admin)),
     ("GET", "/api/mcp/outside-apps", At(Admin)),
     ("PUT", "/api/mcp/outside-apps", At(Admin)),
+    ("GET", "/api/open-lan", At(Admin)),
+    ("PUT", "/api/open-lan", At(Admin)),
     ("GET", "/api/uses", At(Admin)),
     ("PUT", "/api/uses", At(Admin)),
     ("GET", "/api/providers", At(Admin)),

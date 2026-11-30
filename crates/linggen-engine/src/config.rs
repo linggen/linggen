@@ -322,6 +322,15 @@ pub struct ServerConfig {
     /// so at a point where the log actually goes somewhere.
     #[serde(skip)]
     pub migrated_legacy_addr: bool,
+
+    /// The open-network switch: while on, a caller from this machine's own
+    /// network is let in without pairing and acts as the owner
+    /// (`server::open_lan`). Off unless the machine's administrator turned
+    /// it on (`ling open-lan on`, or Settings at this machine). Changed only
+    /// by `AgentManager::set_open_lan`; a saved config from any page keeps it
+    /// ([`Config::keep_open_lan`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open_lan: bool,
 }
 
 impl ServerConfig {
@@ -587,6 +596,12 @@ impl Config {
     /// Keep the model fallback switch when a different settings page saves.
     pub fn keep_model_fallback(&mut self, current: &Self) {
         self.set_model_fallback(current.routing.model_fallback);
+    }
+
+    /// Keep the open-network switch when a settings page saves: only
+    /// `AgentManager::set_open_lan` moves it.
+    pub fn keep_open_lan(&mut self, current: &Self) {
+        self.server.open_lan = current.server.open_lan;
     }
 
     pub fn set_model_fallback(&mut self, enabled: bool) {
@@ -929,6 +944,7 @@ impl Default for Config {
                 port: None,
                 host: None,
                 migrated_legacy_addr: false,
+                open_lan: false,
             },
             agent: AgentConfig {
                 max_iters: 200,

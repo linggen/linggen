@@ -99,6 +99,9 @@ pub struct AgentManager {
     /// `config.pet.muted`, readable without the config lock — every spoken
     /// line checks it.
     pet_muted: AtomicBool,
+    /// The open-network switch (`config.server.open_lan`), read at every
+    /// request without the config lock.
+    open_lan: AtomicBool,
     /// The model the latest sign-in made the default
     /// (`adopt_default_after_sign_in`), until the default changes again.
     signed_in_default: std::sync::Mutex<Option<String>>,
@@ -388,6 +391,7 @@ impl AgentManager {
         let (tx, rx) = mpsc::unbounded_channel();
         let models = Arc::new(ModelManager::new(config.models.clone(), &config.chatgpt_unticked));
         let pet_muted = AtomicBool::new(config.pet.muted);
+        let open_lan = AtomicBool::new(config.server.open_lan);
         let daily_session = AtomicBool::new(config.agent.daily_session_enabled());
         crate::language::set_setting(config.language.clone());
         (
@@ -416,6 +420,7 @@ impl AgentManager {
                 agent_chat_sessions: std::sync::Mutex::new(HashSet::new()),
                 latest_session_by_agent: std::sync::Mutex::new(HashMap::new()),
                 pet_muted,
+                open_lan,
                 signed_in_default: std::sync::Mutex::new(None),
                 daily_session,
                 changes_generation: Default::default(),
@@ -460,6 +465,26 @@ impl AgentManager {
     /// Whether the pet's voice is off on this machine.
     pub fn pet_muted(&self) -> bool {
         self.pet_muted.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether anyone on this network may come in without pairing
+    /// (`config.server.open_lan`).
+    pub fn open_lan(&self) -> bool {
+        self.open_lan.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Turn the open-network switch on or off: the one writer. Saved with the
+    /// config, and in force for the next request — no restart.
+    pub async fn set_open_lan(&self, on: bool) -> Result<()> {
+        let mut cfg = self.config.write().await;
+        if cfg.server.open_lan != on {
+            let mut next = cfg.clone();
+            next.server.open_lan = on;
+            next.save_runtime(self.config_dir.as_deref())?;
+            *cfg = next;
+        }
+        self.open_lan.store(on, std::sync::atomic::Ordering::Relaxed);
+        Ok(())
     }
 
     /// Whether the daily session is on (`config.agent.daily_session`),
@@ -1445,6 +1470,32 @@ mod pet_voice_tests {
             &manager.session_turn("s1"),
             &manager.session_turn("s1")
         ));
+    }
+
+    #[tokio::test]
+    async fn the_open_network_switch_is_off_saved_and_kept_by_a_settings_save() {
+        let dir = tempfile::tempdir().unwrap();
+        let (manager, _rx) = AgentManager::new(
+            Config::default(),
+            Some(dir.path().to_path_buf()),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            InterfaceMode::Web,
+        );
+        assert!(!manager.open_lan(), "off by default");
+        manager.set_open_lan(true).await.unwrap();
+        assert!(manager.open_lan(), "in force at once, no restart");
+        let saved = std::fs::read_to_string(Config::runtime_config_path(Some(dir.path()))).unwrap();
+        assert!(saved.contains("open_lan = true"), "kept across a restart");
+        // A page saving its own copy of the config does not move it.
+        let mut stale = Config::default();
+        stale.keep_open_lan(&manager.get_config_snapshot().await);
+        assert!(stale.server.open_lan);
+        manager.set_open_lan(false).await.unwrap();
+        assert!(!manager.open_lan());
+        let saved = std::fs::read_to_string(Config::runtime_config_path(Some(dir.path()))).unwrap();
+        assert!(!saved.contains("open_lan"), "off is not written");
     }
 
     #[tokio::test]

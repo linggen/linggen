@@ -16,6 +16,7 @@ pub(super) mod media;
 pub(super) mod memory;
 pub(super) mod missions;
 pub(super) mod notes;
+pub(super) mod open_lan;
 pub(super) mod outside_apps;
 /// `pub(crate)` rather than `pub(super)`: this module owns the paired-device
 /// store, not just its handlers, and perception reads it to say whether a

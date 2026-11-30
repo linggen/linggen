@@ -581,6 +581,11 @@ export const ZH: Record<string, string> = {
   'Outside agents': '外部智能体',
   'Private apps stay closed to them until you open one.': '私密应用对它们保持关闭，直到你打开。',
   'Outside agents may use it': '允许外部智能体使用',
+  // ── Open network ──
+  'Open network': '开放网络',
+  'Off. Only paired devices come in.': '已关闭。只有已配对的设备能进入。',
+  'Let anyone on this network in': '允许本网络内任何人进入',
+  'Anyone on this network can use this Linggen. Turn it off with: ling open-lan off': '本网络内任何人都能使用这个 Linggen。关闭方法：ling open-lan off',
   // ── People ──
   '{name} · Phone': '{name} · 手机',
   '{name} · Computer': '{name} · 电脑',

@@ -126,6 +126,12 @@ enum Command {
         #[command(subcommand)]
         action: AuthAction,
     },
+    /// Let anyone on this machine's network in as the owner, with no pairing
+    /// (for a shared box with no screen): on, off, or show. In force at once.
+    OpenLan {
+        #[command(subcommand)]
+        action: OpenLanAction,
+    },
     /// Manage the linggen.dev account (sign-in, subscriptions, machine link)
     Account {
         #[command(subcommand)]
@@ -149,6 +155,16 @@ enum AccountAction {
     Logout,
     /// Show account + subscription/trial status
     Status,
+}
+
+#[derive(Subcommand, Debug)]
+enum OpenLanAction {
+    /// Anyone on this network may use this Linggen, as the owner
+    On,
+    /// Back to pairing: only paired devices and this machine
+    Off,
+    /// Say whether it is on
+    Show,
 }
 
 #[derive(Subcommand, Debug)]
@@ -264,6 +280,14 @@ async fn main() -> Result<()> {
         }
         Some(Command::EngineRestart { binary, current: _, pid, host, port }) => {
             return cli::restart::helper(binary.as_deref(), *pid, host.clone(), *port).await;
+        }
+        Some(Command::OpenLan { action }) => {
+            let action = match action {
+                OpenLanAction::On => cli::open_lan::Action::On,
+                OpenLanAction::Off => cli::open_lan::Action::Off,
+                OpenLanAction::Show => cli::open_lan::Action::Show,
+            };
+            return cli::open_lan::run(action, &config, global_port.unwrap_or(config.server.port())).await;
         }
         Some(Command::Account { action }) => {
             return match action {
@@ -527,6 +551,7 @@ async fn main() -> Result<()> {
         | Some(Command::Skills { .. })
         | Some(Command::Auth { .. })
         | Some(Command::Account { .. })
+        | Some(Command::OpenLan { .. })
         | Some(Command::Claude { .. })
         | Some(Command::Mem { .. })
         | Some(Command::Restart { .. })

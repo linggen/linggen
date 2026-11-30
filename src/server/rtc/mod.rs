@@ -334,7 +334,7 @@ pub async fn whip_handler(
 /// socket, loopback Host, a loopback page or the app shell as Origin); any
 /// other caller is a LAN peer, and the device whose token it presented is
 /// the peer from the start, as `identify` would make it.
-fn whip_reach(
+pub(crate) fn whip_reach(
     peer: std::net::SocketAddr,
     headers: &HeaderMap,
 ) -> (Reach, Option<crate::server::api::pair::Actor>) {

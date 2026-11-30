@@ -78,6 +78,9 @@ pub async fn run(config: &Config, config_path: Option<&Path>) -> Result<()> {
     let listener = if listening { listener_pid(port) } else { None };
     let (icon, detail) = server_verdict(port, listening, recorded, listener);
     println!("  Agent:       {} {}", icon, detail);
+    if let Some(line) = open_network_line(config) {
+        warn("Open network", line);
+    }
 
     let (exe, commit) = if listening {
         fetch_running_binary(port).await
@@ -112,6 +115,12 @@ pub async fn run(config: &Config, config_path: Option<&Path>) -> Result<()> {
 
     println!();
     Ok(())
+}
+
+/// The one warning line while the open-network switch is on
+/// (`server::open_lan`): who can come in, and how to turn it off.
+fn open_network_line(config: &Config) -> Option<&'static str> {
+    config.server.open_lan.then_some(crate::server::open_lan::WARNING)
 }
 
 /// The Linggen plugin in each host that has one: its version, and whether it
@@ -605,6 +614,17 @@ fn check_log_dir(config: &Config) {
 #[cfg(test)]
 mod tests {
     use super::server_verdict;
+
+    /// `ling status` and `ling doctor` (one function) carry the warning
+    /// while the switch is on, and nothing while it is off.
+    #[test]
+    fn status_warns_while_the_network_is_open() {
+        let mut config = crate::config::Config::default();
+        assert_eq!(super::open_network_line(&config), None);
+        config.server.open_lan = true;
+        let line = super::open_network_line(&config).unwrap();
+        assert!(line.contains("Anyone on this network") && line.contains("ling open-lan off"));
+    }
 
     #[test]
     fn live_pidfile_is_printed() {

@@ -9,6 +9,7 @@ pub(crate) mod day_session;
 mod event_log;
 mod facts;
 mod loopback_guard;
+pub(crate) mod open_lan;
 #[cfg(test)]
 mod lock_scan;
 mod mac_tools;
@@ -149,9 +150,13 @@ async fn prepare_server(
     );
 
     // LAN gate: outermost layer — see `lan_gate`.
-    let app = routes::router(state.clone()).layer(axum::middleware::from_fn(lan_gate));
-
     let actual_port = listener.local_addr()?.port();
+    let open_lan = open_lan::Gate::new(actual_port, {
+        let manager = state.manager.clone();
+        move || manager.open_lan()
+    });
+    let app = routes::router(state.clone())
+        .layer(axum::middleware::from_fn_with_state(open_lan, lan_gate));
     info!("Server running on http://{}:{}", host, actual_port);
     api::pair::advertise(actual_port, api::pair::is_lan_bound(host));
 
@@ -217,8 +222,12 @@ fn loopback_rejection(
 /// code pairing, and a machine asking memory to connect
 /// (`memory_host::is_open_path`). A request that comes in with a token is
 /// sent as the person behind that device (`person::lan_request_as`), as the
-/// channel sends a peer's.
+/// channel sends a peer's. With the open-network switch on, any other caller
+/// from a private network is let in as a caller on this machine
+/// (`open_lan::Gate::let_in`) — the last thing asked, so a device's token
+/// always wins.
 async fn lan_gate(
+    axum::extract::State(open_lan): axum::extract::State<open_lan::Gate>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
     req: axum::extract::Request,
     next: axum::middleware::Next,
@@ -260,7 +269,11 @@ async fn lan_gate(
             Err(answer) => answer,
         };
     }
-    tracing::info!("[gate] rejected {} {} from {}", req.method(), path, addr);
+    let req = match open_lan.let_in(req, addr.ip()) {
+        Ok(req) => return next.run(req).await,
+        Err(req) => req,
+    };
+    tracing::info!("[gate] rejected {} {} from {}", req.method(), req.uri().path(), addr);
     (
         axum::http::StatusCode::UNAUTHORIZED,
         axum::Json(serde_json::json!({ "error": "pairing_required" })),
@@ -302,6 +315,9 @@ pub(crate) fn unix_secs_now() -> u64 {
         .map(|d| d.as_secs())
         .unwrap_or(0)
 }
+
+#[cfg(test)]
+mod open_lan_gate_tests;
 
 #[cfg(test)]
 mod tests {

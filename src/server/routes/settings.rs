@@ -61,6 +61,7 @@ pub(super) fn routes() -> Routes {
             "/api/mcp/outside-apps",
             get(api::outside_apps::list).put(api::outside_apps::set),
         )
+        .route("/api/open-lan", get(api::open_lan::get).put(api::open_lan::set))
         // Memory for off-machine callers — the phone, over the WebRTC tunnel.
         // One route for all of ling-mem's verbs; see `api::memory`.
         .route("/api/memory/{verb}", post(api::memory::passthrough))

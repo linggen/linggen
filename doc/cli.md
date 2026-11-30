@@ -40,6 +40,7 @@ ling init                         # Bootstrap skills
 ling skills add/remove/list/search
 ling mem <verb>                   # Memory's data verbs (search, add, list, days, …)
 ling mem scan 2026-11-14          # One day's session logs → the scan candidates file
+ling open-lan on|off|show         # Let anyone on this network in as the owner (a shared box)
 ```
 
 ## Subcommands overview
@@ -63,6 +64,7 @@ ling mem scan 2026-11-14          # One day's session logs → the scan candidat
 | `skills` | Manage skills (add/remove/list/search) | No |
 | `claude` | Run Claude Code on Linggen's models | No (needs the daemon) |
 | `mem` | Memory's data verbs; `scan` walks session logs | No |
+| `open-lan` | The open-network switch: `on`, `off`, `show` | No (asks the daemon when it runs) |
 
 "Needs full runtime" means the command initialises tracing, `AgentManager`, database, and skill loading. Lightweight commands only load `Config`.
 
@@ -108,6 +110,8 @@ ling status
 ```
 
 Prints: version, config path, agent server port + running state, workspace root, model count, agent count, and memory: the engine that serves it (from the store lock), the store backup and the store. A `Plugins:` part lists each host that has the Linggen plugin with its version and whether it matches the engine (a plugin behind is a `[WARN]` naming `ling update`); a machine with no plugin has no such part.
+
+While the open-network switch is on, `ling status` and `ling doctor` print one `[WARN]` line: anyone on this network can use this Linggen, and `ling open-lan off` turns it off.
 
 ## doctor
 
@@ -300,6 +304,24 @@ online daemon; signing out takes it offline.
 The web UI does exactly the same thing through `/api/account*`, and is the
 normal way in — this command exists for terminals. See
 `linggensite/doc/entitlement-spec.md`.
+
+## open-lan
+
+```
+ling open-lan on     # anyone on this machine's network comes in as the owner, no pairing
+ling open-lan off    # back to pairing (the default)
+ling open-lan show   # say which
+```
+
+For a box with no screen and no account that a team shares: its Settings page
+is behind the same gate, so the switch is moved by a command run on the
+machine. Stored as `[server].open_lan` in the config, off unless set. A
+running daemon is asked over loopback (`PUT /api/open-lan`) and is the one
+writer of its config: the change is in force at once, **no restart**. With no
+daemon running the config file is written and the switch is read at start.
+Settings → People shows the same switch, movable at this machine and by
+someone the switch let in. What it lets in, and what stays shut:
+`network-spec.md` § Open network.
 
 ## claude
 

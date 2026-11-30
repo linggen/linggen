@@ -38,6 +38,9 @@ pub(crate) async fn update_config_api(
     // Only /api/uses edits these choices; a stale settings page keeps them.
     new_config.routing.default_models = current.routing.default_models.clone();
     new_config.keep_model_fallback(&current);
+    // Whether anyone on the network may come in is set at this machine alone
+    // (`api::open_lan`): a saved config, from any page, keeps it.
+    new_config.keep_open_lan(&current);
     new_config.uses = current.uses.clone();
     new_config.pet.voice = current.pet.voice.clone();
     if let Err(e) = take_credentials(&mut new_config, &credentials::credentials_file()) {

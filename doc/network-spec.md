@@ -251,6 +251,44 @@ hazard: `.mcp.json` was flipped and `autostart.sh` was not, so every session
 started a second daemon on a port nothing served, and both registered the same
 relay instance and split the phone's traffic.
 
+## Open network — a box nobody pairs with
+
+A machine with no screen and no account (a team's shared server) cannot pair
+a phone or sign in, and its Settings page is behind the LAN gate. **One
+switch, off by default**, `[server].open_lan`, moved by `ling open-lan on|off`
+on the machine or by Settings → People at the machine. While it is on, a
+caller that is not paired and is not on this machine is let in **as a caller
+on this machine is — the owner**: the web UI opens (its data on WebRTC, as
+ever) and `/mcp` answers. No levels for people coming in; none planned yet.
+
+Who decides: the gate, `lan_gate` in `src/server/mod.rs`, asking one module,
+`src/server/open_lan.rs`, and no one else (a source-scan test holds that).
+It does not teach each handler about the switch: it sends the request on *as
+a request from this machine* — a loopback socket, `Host: 127.0.0.1:<port>`, no
+`Origin`, no tunnel headers — so `caller::resolve`, `is_at_this_mac`, the
+WHIP channel's `whip_reach` and memory's `require_local` answer as they do
+for the machine itself. Order at the gate: open paths → a paired device's
+token (its own person, switch or no switch) → the switch → `pairing_required`.
+Loopback callers never reach the switch.
+
+What stays shut, on or off:
+- a source address outside private networks (loopback, 10/8, 172.16/12,
+  192.168/16, 169.254/16, IPv6 `::1`, `fc00::/7`, `fe80::/10`; not 100.64/10);
+- a `Host` that is not an IP address or this machine's own name (its host
+  name, its first label, `<label>.local`) — a rebound foreign domain;
+  names are read when the engine starts;
+- an `Origin` that is not the address the caller reached us at, and a
+  cross-site request with no `Origin` that does more than load a page;
+- it is visible: `ling status` / `ling doctor` print a `[WARN]` line while it
+  is on, and Settings shows the switch and the same sentence.
+
+Because a caller let in is "at this machine", it can also do what only
+someone at the machine may: approve another machine's connection, set people's
+levels, open apps to outside agents, and move this switch. That is the
+decision ("whoever comes in acts as the owner"), made for a machine whose
+network is trusted. The engine must listen beyond loopback
+(`[server].url = "0.0.0.0:9527"`) for anyone to reach it at all.
+
 ## Open
 
 **Discovery.** `ling` still publishes no discovery file the way `ling-mem`
