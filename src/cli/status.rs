@@ -1,11 +1,14 @@
 use crate::config::{Config, ProviderKind, SignIn};
 use crate::provider::{claude_auth, codex_auth};
+use super::plugins::Tone;
+use crate::host_plugins::Version;
 use anyhow::Result;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 const GREEN: &str = "\x1b[32m";
 const RED: &str = "\x1b[31m";
+const YELLOW: &str = "\x1b[33m";
 const CYAN: &str = "\x1b[36m";
 const DIM: &str = "\x1b[2m";
 const RESET: &str = "\x1b[0m";
@@ -18,6 +21,10 @@ fn fail(label: &str, detail: &str) {
     println!("  {RED}[FAIL]{RESET} {label}: {detail}");
 }
 
+fn warn(label: &str, detail: &str) {
+    println!("  {YELLOW}[WARN]{RESET} {label}: {detail}");
+}
+
 fn info(label: &str, detail: &str) {
     println!("  {CYAN}[INFO]{RESET} {label}: {detail}");
 }
@@ -28,7 +35,8 @@ pub async fn run(config: &Config, config_path: Option<&Path>) -> Result<()> {
     // 1. Version + update check
     let current = env!("CARGO_PKG_VERSION");
     let exe = crate::util::resolved_current_exe()?;
-    let latest = if super::prev_binary::in_app_bundle(exe.parent().unwrap_or(&exe)) {
+    let in_app_bundle = super::prev_binary::in_app_bundle(exe.parent().unwrap_or(&exe));
+    let latest = if in_app_bundle {
         None
     } else {
         fetch_latest_version().await
@@ -98,11 +106,33 @@ pub async fn run(config: &Config, config_path: Option<&Path>) -> Result<()> {
     println!();
     check_ling_mem().await;
 
-    // 10. Hosts still on an old Linggen plugin
+    // 10. The Linggen plugin in each host, and hosts still on an old one
+    check_host_plugins(in_app_bundle);
     check_old_plugins();
 
     println!();
     Ok(())
+}
+
+/// The Linggen plugin in each host that has one: its version, and whether it
+/// matches this engine. Prints nothing when no host has one.
+fn check_host_plugins(in_app_bundle: bool) {
+    let Some(engine) = Version::parse(env!("CARGO_PKG_VERSION")) else {
+        return;
+    };
+    let lines = super::plugins::status_lines(&crate::host_plugins::detect_here(), engine, in_app_bundle);
+    if lines.is_empty() {
+        return;
+    }
+    println!();
+    println!("  Plugins:");
+    for line in lines {
+        match line.tone {
+            Tone::Ok => ok(&line.label, &line.detail),
+            Tone::Warn => warn(&line.label, &line.detail),
+            Tone::Info => info(&line.label, &line.detail),
+        }
+    }
 }
 
 /// A host that called a retired Linggen door or tool lately: its plugin is

@@ -11,6 +11,7 @@
 //! only if `ling --version` answers in time — else the previous one is put
 //! back. `--rollback` swaps `ling` and `ling.prev` by hand.
 
+use crate::host_plugins::Version;
 use crate::util::set_executable;
 use anyhow::{Context, Result};
 use serde::Deserialize;
@@ -185,12 +186,37 @@ pub async fn run(rollback: bool, engine: (String, u16)) -> Result<()> {
             .await
             .inspect_err(|e| crate::telemetry::global().error("update", update_error_code(e)))?
     };
+    if !rollback {
+        update_plugins_after(&dir, swapped).await;
+    }
     engine_restart::report_others(&found);
     if !swapped {
         return Ok(());
     }
     let opts = engine_restart::Opts::new(engine.0, engine.1);
     engine_restart::restart(&dir, "ling", &found.ours, &opts).await
+}
+
+/// The plugin step of `ling update`, after the binary step whether or not
+/// the binary changed: hosts whose plugin is older than the engine now in
+/// `dir` get the installer. It only prints; it cannot fail the update.
+/// The version is read from the binary just swapped in (this process may
+/// be the one before it), else this build's own.
+async fn update_plugins_after(dir: &Path, swapped: bool) {
+    let installed = if swapped {
+        probe_version(&dir.join("ling"), "ling", START_TIMEOUT).ok()
+    } else {
+        Some(env!("CARGO_PKG_VERSION").to_string())
+    };
+    let Some(engine) = installed.as_deref().and_then(Version::parse) else {
+        return;
+    };
+    let Some(home) = crate::host_plugins::home() else {
+        return;
+    };
+    for line in super::plugins::update_lines(&home, engine, &super::plugins::Installer).await {
+        println!("{line}");
+    }
 }
 
 /// Fetch and swap in the latest release; Ok(true) when the binary changed.

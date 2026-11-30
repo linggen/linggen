@@ -5,6 +5,7 @@ pub mod engine_restart;
 pub mod init;
 pub mod mem;
 pub mod memory_rollback;
+pub mod plugins;
 pub mod prev_binary;
 pub mod restart;
 pub mod self_update;

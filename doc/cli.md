@@ -107,7 +107,7 @@ Show agent server status.
 ling status
 ```
 
-Prints: version, config path, agent server port + running state, workspace root, model count, agent count, and memory: the engine that serves it (from the store lock), the store backup and the store.
+Prints: version, config path, agent server port + running state, workspace root, model count, agent count, and memory: the engine that serves it (from the store lock), the store backup and the store. A `Plugins:` part lists each host that has the Linggen plugin with its version and whether it matches the engine (a plugin behind is a `[WARN]` naming `ling update`); a machine with no plugin has no such part.
 
 ## doctor
 
@@ -142,7 +142,7 @@ ling init [OPTIONS]
 |:-----|:-----------|
 | `--global` | Install to `~/.linggen/skills/` (default: project `.linggen/skills/`) |
 
-Downloads the repository as a ZIP, scans for all `SKILL.md` files, and extracts each skill directory.
+Says it is downloading before it starts (the archive is large). Downloads the repository as a ZIP, scans for all `SKILL.md` files, and extracts each skill directory. Then runs the install script of each installed skill that declares one; the retired `ling-mem` folder (left by installs older than 2.3) is neither run nor warned about, and stays on disk; a folder without `SKILL.md` is not a skill.
 
 ## install
 
@@ -183,6 +183,16 @@ ling update --rollback
   it gives no `/api/health` within 60 s, `ling.prev` is swapped back and the
   engine started on that. An engine from another path (Linggen.app's own
   `ling`) is left alone and named in the output.
+- Then the plugin step (not on `--rollback`), whether or not the binary changed:
+  every coding host (Claude Code, Codex, Antigravity) whose Linggen plugin is
+  older than the engine now installed — or has only the retired
+  `linggen@linggen-memory` — gets the installer, once for all of them:
+  `curl -fsSL https://linggen.dev/install-plugin.sh | bash -s -- --hosts <list>`
+  (the address is fixed; `LINGGEN_RELEASE_BASE` is passed on in the
+  environment). A host with no plugin is not touched or mentioned. One line
+  per host, then one line to restart the hosts. A failure is one line with
+  that command; the binary update stands. Which hosts have the plugin, and at
+  which version, is `host_plugins.rs` (each host's own record).
 
 ## restart
 
