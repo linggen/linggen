@@ -911,7 +911,16 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
         ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
     );
     let ops = &own["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];
-    assert_eq!(ops.as_array().map(Vec::len), Some(11), "{ops}");
+    assert_eq!(ops.as_array().map(Vec::len), Some(10), "{ops}");
+    // The retired dream lease is listed nowhere, yet an older runbook's
+    // call at either door is answered ok.
+    assert!(!own.to_string().contains("dream_lease"), "{own}");
+    for door in ["/mcp", "/mem/mcp"] {
+        let lease = json!({"op": "dream_lease", "day": "2026-11-01", "holder": "claude-code@old", "action": "acquire"});
+        let answer = w.api.post(door, rpc("tools/call", json!({"name": "memory_upkeep", "arguments": lease}))).await;
+        assert_ne!(answer["result"]["isError"], json!(true), "{door}: {answer}");
+        assert!(answer.to_string().contains("retired"), "{door}: {answer}");
+    }
     for engine_only in ["dream_run", "dream_status"] {
         assert!(!ops.as_array().unwrap().contains(&json!(engine_only)), "{ops}");
     }
