@@ -16,7 +16,7 @@ pub(super) fn tool_def<D: Copy + 'static>(
     view: View,
     doc: &ToolDoc,
 ) -> Option<Value> {
-    let visible = cat.visible(view, doc.name);
+    let visible = cat.listed(view, doc.name);
     if visible.is_empty() {
         return None;
     }

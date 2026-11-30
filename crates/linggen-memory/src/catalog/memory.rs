@@ -50,7 +50,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_upkeep",
-        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the dream lease, the primary. issues lists the review queue; you solve each item from evidence and close it with issue_resolve.",
+        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. issues lists the review queue; you solve each item from evidence and close it with issue_resolve.",
         implicit_op: None,
     },
 ];
@@ -142,7 +142,14 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // recall sets it, so it is refused at once while memory warms
         // instead of waiting for the warm-up.
         extra: None,
-        hidden: &["min_score", "from", "outcome", "type", "skip_if_warming", "push"],
+        hidden: &[
+            "min_score",
+            "from",
+            "outcome",
+            "type",
+            "skip_if_warming",
+            "push",
+        ],
         stamps: &[Stamp::always("scope_root")],
         fixed: &[],
         check: None,
@@ -369,16 +376,17 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "date":     {"type": "string", "description": "Local calendar day, YYYY-MM-DD."},
-                    "page":     {"type": "string", "enum": ["open", "done"], "description": "Dream one bounded page under a live lease: open hands out the open (or next) page; done marks it judged. The day is stamped when its last page is done."},
-                    "judged":   {"type": "integer", "description": "Rows judged, for a whole-day stamp without pages."},
-                    "promoted": {"type": "integer", "description": "Rows promoted to semantic in this pass."},
-                    "holder":   {"type": "string", "description": "The dream lease holder, when one was taken."}
+                    "page":     {"type": "string", "enum": ["open", "done"], "description": "Dream one bounded page: open hands out the open (or next) page and its page_no; done marks that page judged. The day is stamped when its last page is done."},
+                    "page_no":  {"type": "integer", "description": "With page done: the page_no open returned. A page already closed is left as it is."},
+                    "judged":   {"type": "integer", "description": "Rows judged, for a whole-day stamp without pages."}
                 },
                 "required": ["date"]
             })
         },
         extra: None,
-        hidden: &[],
+        // Sent by older runbooks; read by no one (the promoted count is the
+        // store's, and there is no lease).
+        hidden: &["holder", "promoted"],
         stamps: &[],
         fixed: &[],
         check: Some(counts_rule),
@@ -394,11 +402,10 @@ pub const BRANCHES: &[Branch<&str>] = &[
             json!({
                 "type": "object",
                 "properties": {
-                    "day":    {"type": "string", "description": "Local calendar day, YYYY-MM-DD."},
-                    "holder": {"type": "string", "description": "Who is dreaming, e.g. claude-code@<host>."},
-                    "action": {"type": "string", "enum": ["acquire", "renew", "release"]}
-                },
-                "required": ["day", "holder"]
+                    "day":    {"type": "string"},
+                    "holder": {"type": "string"},
+                    "action": {"type": "string"}
+                }
             })
         },
         extra: None,
@@ -407,7 +414,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
         fixed: &[],
         check: None,
         timeout_ms: CALL_TIMEOUT_MS,
-        views: Views::ALL,
+        // Retired: an older runbook's lock step, answered ok, never listed.
+        views: Views::RETIRED,
         dispatch: "dream_lease",
     },
     Branch {
@@ -572,7 +580,7 @@ fn list_rule(obj: &Map<String, Value>) -> Result<(), String> {
 }
 
 fn counts_rule(obj: &Map<String, Value>) -> Result<(), String> {
-    non_negative(obj, &["judged", "promoted"])
+    non_negative(obj, &["judged", "page_no"])
 }
 
 fn page_rule(obj: &Map<String, Value>) -> Result<(), String> {

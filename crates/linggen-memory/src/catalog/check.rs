@@ -97,7 +97,7 @@ fn pick<'a, D: Copy + 'static>(
     visible: &[&'a Branch<D>],
     obj: &mut Map<String, Value>,
 ) -> Result<&'a Branch<D>, String> {
-    let ops = || visible.iter().map(|b| b.op).collect::<Vec<_>>().join(", ");
+    let ops = || listed(visible).map(|b| b.op).collect::<Vec<_>>().join(", ");
     match obj.remove("op") {
         Some(Value::String(op)) => visible
             .iter()
@@ -131,8 +131,7 @@ fn implied<'a, D: Copy + 'static>(
             return Ok(b);
         }
     }
-    let fitting: Vec<&&Branch<D>> = visible
-        .iter()
+    let fitting: Vec<&Branch<D>> = listed(visible)
         .filter(|b| !given.is_empty() && Some(b.op) != implicit && fits(b))
         .collect();
     if let Some(b) = fitting.first() {
@@ -142,8 +141,15 @@ fn implied<'a, D: Copy + 'static>(
             form(b)
         ));
     }
-    let forms: Vec<String> = visible.iter().map(|b| form(b)).collect();
+    let forms: Vec<String> = listed(visible).map(|b| form(b)).collect();
     Err(format!("{name} needs op — {}", forms.join(" · ")))
+}
+
+/// The branches a refusal may name: not a retired op.
+fn listed<'a, 'b, D: Copy + 'static>(
+    branches: &'b [&'a Branch<D>],
+) -> impl Iterator<Item = &'a Branch<D>> + 'b {
+    branches.iter().copied().filter(|b| b.views.listed())
 }
 
 /// The branch's own rules over `obj`; the arguments it runs with.
@@ -168,8 +174,7 @@ fn check<D: Copy + 'static>(
         if b.accepts(key) {
             continue;
         }
-        let owners: Vec<&str> = siblings
-            .iter()
+        let owners: Vec<&str> = listed(siblings)
             .filter(|s| s.op != b.op && s.accepts(key))
             .map(|s| s.op)
             .collect();
@@ -570,8 +575,8 @@ mod tests {
                 "`judged` must not be negative",
             ),
             (
-                json!({"op": "dream_lease", "day": "d", "holder": "h", "action": "steal"}),
-                "`action` must be one of",
+                json!({"op": "remember_day", "date": "d", "page_no": -1}),
+                "`page_no` must not be negative",
             ),
             (
                 json!({"op": "issues", "status": "closed"}),

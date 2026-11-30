@@ -590,7 +590,7 @@ mod tests {
             ("memory_add", "ad689a3aa77ac9e4"),
             ("memory_update", "21da0a4313b7b843"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "7c67125c559d3c0c"),
+            ("memory_upkeep", "4bb17014e790de75"),
         ];
         let shown: Vec<String> = actual
             .iter()
@@ -607,7 +607,7 @@ mod tests {
 
     /// `/mcp` publishes memory's five tools and nothing of the engine: no
     /// dream branch (a dream run from inside a run would delegate itself),
-    /// no agent and no browser tool; `memory_upkeep` names the eleven ops
+    /// no agent and no browser tool; `memory_upkeep` names the ten ops
     /// this server runs and no other.
     #[test]
     fn the_surface_is_memory_alone() {
@@ -619,7 +619,7 @@ mod tests {
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(ops.len(), 11, "{ops:?}");
+        assert_eq!(ops.len(), 10, "{ops:?}");
         let text = defs[4]["description"].as_str().unwrap();
         assert!(text.contains(&format!("Ops here: {}.", ops.join(", "))), "{text}");
         let all = serde_json::to_string(&defs).unwrap();

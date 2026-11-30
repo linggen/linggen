@@ -236,7 +236,7 @@ async fn tools_list_is_the_views_catalogue() {
         ]
     );
     // memory_upkeep's text names exactly the ops its view can call.
-    for (view, count) in [(View::Local, 13), (View::Remote, 12)] {
+    for (view, count) in [(View::Local, 12), (View::Remote, 11)] {
         let upkeep = &catalog().tools_list(view)[4];
         let ops: Vec<&str> = upkeep["inputSchema"]["properties"]["op"]["enum"]
             .as_array()
@@ -349,7 +349,7 @@ async fn the_published_surface_is_locked() {
         ("memory_add", "ad689a3aa77ac9e4"),
         ("memory_update", "21da0a4313b7b843"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "b9bcf246abdca8cb"),
+        ("memory_upkeep", "1326688e19db2eae"),
         ("agent_run", "b81061f2a6510c81"),
         ("agent_status", "1eea40f024c741ef"),
         ("agent_permit", "da375d9cdd613884"),
@@ -366,7 +366,7 @@ async fn the_published_surface_is_locked() {
         ("memory_add", "ad689a3aa77ac9e4"),
         ("memory_update", "21da0a4313b7b843"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "9f29f43f108239fa"),
+        ("memory_upkeep", "25aeb8be6a185ffc"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (

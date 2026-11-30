@@ -31,9 +31,6 @@ pub struct DayRecord {
     /// Total rows judged across all remember passes.
     #[serde(default)]
     pub judged: u32,
-    /// Total rows promoted to semantic across all remember passes.
-    #[serde(default)]
-    pub promoted: u32,
     /// Total rows evicted by the forget sweep.
     #[serde(default)]
     pub forgotten: u32,
@@ -47,6 +44,13 @@ pub struct DayRecord {
     /// A page is open (its rows may all have been promoted away since).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     opened: bool,
+    /// The number of the open (or last) page; `done` names it to close it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    page_no: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 impl DayRecord {
@@ -54,6 +58,34 @@ impl DayRecord {
         self.remembered_at.is_some_and(|at| row.created_at < at)
             || self.judged_ids.contains(&row.id)
     }
+
+    /// The record as a reply shows it, with the day's promoted count.
+    fn view(&self, promoted: u32) -> Value {
+        let mut v = json!(self);
+        v["promoted"] = json!(promoted);
+        v
+    }
+}
+
+/// The one rule for what a dream promoted: a long-term row about a day
+/// (its `occurred_at`, carried from the staged row) written on a later
+/// day — only a promotion is written about a day after it ended. Returns
+/// that day. Counted from the store, never from what a caller says.
+fn promoted_for(row: &Row) -> Option<String> {
+    let day = local_day(row.effective_timestamp());
+    (local_day(row.created_at) > day).then_some(day)
+}
+
+/// How many rows the store holds that were promoted for `day`.
+async fn promoted_on(state: &Memory, day: &str) -> Result<u32, MemError> {
+    let rows = state
+        .store
+        .list(&Filters::default(), SortOrder::Oldest, usize::MAX, 0)
+        .await?;
+    Ok(rows
+        .iter()
+        .filter(|row| promoted_for(row).as_deref() == Some(day))
+        .count() as u32)
 }
 
 /// The `.days.json` sidecar — `{"days": {"YYYY-MM-DD": record}}`.
@@ -215,6 +247,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
     // COALESCE(occurred_at, created_at) clock the `day` list filter
     // matches, so the jump lands on exactly this many rows.
     let mut row_days: BTreeMap<String, u32> = BTreeMap::new();
+    let mut promoted: BTreeMap<String, u32> = BTreeMap::new();
     for row in state
         .store
         .list(&Filters::default(), SortOrder::Oldest, usize::MAX, 0)
@@ -223,6 +256,9 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
         *row_days
             .entry(local_day(row.effective_timestamp()))
             .or_default() += 1;
+        if let Some(day) = promoted_for(&row) {
+            *promoted.entry(day).or_default() += 1;
+        }
     }
 
     // Bucket live episodic rows per local day.
@@ -303,7 +339,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
             "harvested_at": rec.and_then(|r| r.harvested_at),
             "remembered_at": rec.and_then(|r| r.remembered_at),
             "judged": rec.map(|r| r.judged).unwrap_or(0),
-            "promoted": rec.map(|r| r.promoted).unwrap_or(0),
+            "promoted": promoted.get(&date).copied().unwrap_or(0),
             "forgotten": rec.map(|r| r.forgotten).unwrap_or(0),
         }));
     }
@@ -335,20 +371,19 @@ pub struct RememberDayRequest {
     /// Rows judged in this pass. Accumulates onto the day's total.
     #[serde(default)]
     pub judged: u32,
-    /// Rows promoted to semantic in this pass. Accumulates.
-    #[serde(default)]
-    pub promoted: u32,
     /// Also stamp `harvested_at` — set by a harvest (session backfill)
     /// pass that covered this day.
     #[serde(default)]
     pub harvested: bool,
-    /// Who is dreaming (the holder of the day's dream lease, if one was
-    /// taken). A day another holder has leased is refused.
-    #[serde(default)]
-    pub holder: Option<String>,
     /// One bounded page of the day instead of a whole-day stamp.
     #[serde(default)]
     pub page: Option<PageStep>,
+    /// With `page: done`, the `page_no` its `open` handed out: only that
+    /// page is closed. Older callers send none and close the open page.
+    #[serde(default)]
+    pub page_no: Option<u32>,
+    // `promoted` and `holder` from older callers are read by no one: the
+    // promoted count is the store's (`promoted_for`), and there is no lease.
 }
 
 pub(in crate::ops) async fn remember_day(
@@ -363,28 +398,17 @@ pub(in crate::ops) async fn remember_day(
         )));
     }
 
-    let holder = req.holder.as_deref().unwrap_or("");
-    let now = Utc::now();
-    if let Some(l) = crate::ops::lease::held_by_other(&state.data_dir, &key, holder, now) {
-        return Err(crate::ops::lease::busy(&key, &l));
-    }
     if let Some(step) = req.page {
-        if crate::ops::lease::read_boundary(&state.data_dir, &key, holder, now).is_none() {
-            return Err(MemError::bad_request("A dream page needs a live lease"));
-        }
-        return remember_page(state, &key, step, req.promoted).await;
+        return remember_page(state, &key, step, req.page_no).await;
     }
-    // The mark covers what the caller read: rows from before its lease on
-    // the day (taken before the worklist read), so a row filed meanwhile
-    // stays unjudged. Without a lease the caller's read is unknown and the
-    // mark is the stamp's own time. It never moves back.
-    let boundary = crate::ops::lease::read_boundary(&state.data_dir, &key, holder, now)
-        .map_or(now, |b| b.min(now));
-
+    // A whole-day stamp (a hand stamp that skips a day) does not know what
+    // its caller read: it covers every row filed before this call. The
+    // dream itself goes by pages, whose stamp covers only rows it read.
+    let boundary = Utc::now();
+    let promoted = promoted_on(state, &key).await?;
     modify(&state.data_dir, |days_state| {
         let rec = days_state.days.entry(key.clone()).or_default();
-        // A whole-day stamp covers every row before its boundary, so it
-        // supersedes any unfinished pages (a hand stamp skips a day).
+        // It supersedes any unfinished pages. It never moves back.
         rec.opened = false;
         rec.page_ids.clear();
         rec.judged_ids.clear();
@@ -393,13 +417,12 @@ pub(in crate::ops) async fn remember_day(
                 .map_or(boundary, |prev| prev.max(boundary)),
         );
         rec.judged = rec.judged.saturating_add(req.judged);
-        rec.promoted = rec.promoted.saturating_add(req.promoted);
         if req.harvested {
             rec.harvested_at = Some(Utc::now());
         }
-        Ok(json!({ "date": key, "record": rec }))
+        json!({ "date": key, "record": rec.view(promoted) })
     })
-    .await?
+    .await
 }
 
 /// The two steps of a dream page.
@@ -415,14 +438,21 @@ pub enum PageStep {
 /// The open page's ids are kept in the day's record until it is done, so a
 /// run that stops mid-page resumes on the same rows and a count alone never
 /// claims coverage. The page size is `DREAM_PAGE_SIZE`, decided here only.
+///
+/// THE judged boundary: `done` marks judged only the ids its page handed
+/// out, and the day is stamped only by a call whose own read of the day
+/// found every row judged, at an instant taken before that read. So a row
+/// filed after a page was handed out is never marked judged by it — whoever
+/// calls, and however many executors page the day at once (no lease).
 async fn remember_page(
     state: &Memory,
     key: &str,
     step: PageStep,
-    promoted: u32,
+    page_no: Option<u32>,
 ) -> Result<Value, MemError> {
     let _guard = lock().await;
-    // Taken before the rows are read: a row filed after it stays unjudged.
+    // Taken before the rows are read: a row filed after it is not among
+    // them, so the stamp below never covers it.
     let boundary = Utc::now();
     let mut days = load(&state.data_dir).await;
     let rec = days.days.entry(key.to_owned()).or_default();
@@ -436,29 +466,27 @@ async fn remember_page(
     // neither owed in the acknowledgement nor handed out again.
     rec.page_ids.retain(|id| live(id));
 
-    if step == PageStep::Done {
-        if !rec.opened {
-            return Err(MemError::bad_request(
-                "No dream page is open for this day; open one first",
-            ));
-        }
+    // `done` closes the page its caller was handed and nothing else: a page
+    // another executor already closed, or one opened since, is left alone.
+    let closes = step == PageStep::Done && rec.opened && page_no.is_none_or(|n| n == rec.page_no);
+    if closes {
         rec.judged = rec.judged.saturating_add(rec.page_ids.len() as u32);
-        rec.promoted = rec.promoted.saturating_add(promoted);
         rec.judged_ids.extend(rec.page_ids.drain(..));
         rec.opened = false;
     }
 
     let remaining = rows.iter().filter(|row| !rec.has_judged(row)).count();
     let done = remaining == 0 && !rec.opened;
-    if done {
-        // Every row read here was created before `boundary`.
+    if done && (rec.remembered_at.is_none() || !rec.judged_ids.is_empty()) {
+        // Stamped once: every row read here was created before `boundary`.
         rec.remembered_at = Some(
             rec.remembered_at
                 .map_or(boundary, |prev| prev.max(boundary)),
         );
         rec.judged_ids.clear();
-    } else if step == PageStep::Open && !rec.opened {
+    } else if step == PageStep::Open && !rec.opened && remaining > 0 {
         rec.opened = true;
+        rec.page_no += 1;
         rec.page_ids = rows
             .iter()
             .filter(|row| !rec.has_judged(row))
@@ -474,10 +502,16 @@ async fn remember_page(
     } else {
         Vec::new()
     };
-    let out = json!({
+    let mut out = json!({
         "date": key, "done": done, "remaining": remaining, "judged": rec.judged,
-        "promoted": rec.promoted, "rows": page,
+        "promoted": promoted_on(state, key).await?, "rows": page,
     });
+    if step == PageStep::Open && rec.opened {
+        out["page_no"] = json!(rec.page_no);
+    }
+    if step == PageStep::Done {
+        out["closed"] = json!(closes);
+    }
     save(&state.data_dir, &days)
         .await
         .map_err(|e| MemError::internal(e.into()))?;
@@ -602,7 +636,6 @@ mod tests {
                 DayRecord {
                     remembered_at: Some(Utc::now()),
                     judged: 12,
-                    promoted: 3,
                     ..Default::default()
                 },
             );
@@ -610,7 +643,6 @@ mod tests {
             let loaded = load(dir.path()).await;
             let r = loaded.days.get("2026-07-01").unwrap();
             assert_eq!(r.judged, 12);
-            assert_eq!(r.promoted, 3);
             assert!(r.remembered_at.is_some());
             assert!(r.harvested_at.is_none());
         });
@@ -850,14 +882,18 @@ mod tests {
 
     // ── remember_day pages ──────────────────────────────────────────────────
 
-    async fn page(state: &Memory, date: &str, step: PageStep) -> Value {
+    async fn page_call(state: &Memory, date: &str, step: PageStep, page_no: Option<u32>) -> Value {
         let req = RememberDayRequest {
             date: date.into(),
-            holder: Some("t".into()),
             page: Some(step),
+            page_no,
             ..Default::default()
         };
         remember_day(state, req).await.unwrap()
+    }
+
+    async fn page(state: &Memory, date: &str, step: PageStep) -> Value {
+        page_call(state, date, step, None).await
     }
 
     fn ids(out: &Value) -> Vec<String> {
@@ -869,9 +905,13 @@ mod tests {
             .collect()
     }
 
+    fn page_no(out: &Value) -> Option<u32> {
+        out["page_no"].as_u64().map(|n| n as u32)
+    }
+
     /// A day over one page is judged across pages: an unfinished page is
     /// handed out again, a row promoted away mid-page is not owed, and the
-    /// day is stamped only with its last page.
+    /// day is stamped only with its last page. No lease is taken.
     #[tokio::test]
     async fn a_big_day_is_judged_page_by_page() {
         let dir = tempfile::tempdir().unwrap();
@@ -883,8 +923,6 @@ mod tests {
             rows.push(staged_aged(&state, 3, 0).await);
         }
         let date = local_day(rows[0].effective_timestamp());
-        let lease = serde_json::from_value(json!({"day": date, "holder": "t"})).unwrap();
-        crate::ops::lease::dream_lease(&state, lease).await.unwrap();
 
         let first = page(&state, &date, PageStep::Open).await;
         assert_eq!(
@@ -893,7 +931,11 @@ mod tests {
             "the page size is decided by DREAM_PAGE_SIZE"
         );
         // The run stopped before `done`: the same rows come back.
-        assert_eq!(ids(&page(&state, &date, PageStep::Open).await), ids(&first));
+        let again = page(&state, &date, PageStep::Open).await;
+        assert_eq!(
+            (ids(&again), page_no(&again)),
+            (ids(&first), page_no(&first))
+        );
         state.episodic.delete(&ids(&first)[0]).await.unwrap();
         let out = page(&state, &date, PageStep::Done).await;
         assert_eq!(
@@ -915,6 +957,291 @@ mod tests {
         assert_eq!(rec.judged as usize, DREAM_PAGE_SIZE - 1 + 2);
     }
 
+    /// A page judged for any length of time closes: no lease, no clock,
+    /// nothing about an open page runs out. (The 2026-11 failure: a page
+    /// judged for 33 minutes outlived a 30-minute lease and never closed.)
+    #[tokio::test]
+    async fn a_page_closes_however_long_it_was_judged() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let row = staged_aged(&state, 3, 0).await;
+        let date = local_day(row.effective_timestamp());
+        let opened = page(&state, &date, PageStep::Open).await;
+        // As if it had been opened a day ago: the record holds no time for it.
+        let mut days_file = load(dir.path()).await;
+        let rec = days_file.days.get_mut(&date).unwrap();
+        assert!(rec.opened && rec.remembered_at.is_none());
+        save(dir.path(), &days_file).await.unwrap();
+        let out = page_call(&state, &date, PageStep::Done, page_no(&opened)).await;
+        assert_eq!(
+            (out["closed"].as_bool(), out["done"].as_bool()),
+            (Some(true), Some(true))
+        );
+    }
+
+    /// A row filed after its page was handed out is not marked judged by
+    /// that page, and the day is not stamped over it.
+    #[tokio::test]
+    async fn a_row_filed_after_its_page_was_handed_out_is_not_judged_by_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let row = staged_aged(&state, 3, 0).await;
+        let date = local_day(row.effective_timestamp());
+        let opened = page(&state, &date, PageStep::Open).await;
+        assert_eq!(ids(&opened), [row.id.clone()]);
+        let late = late_row(&state, &row).await;
+        let out = page_call(&state, &date, PageStep::Done, page_no(&opened)).await;
+        assert_eq!(
+            (out["done"].as_bool(), out["remaining"].as_u64()),
+            (Some(false), Some(1))
+        );
+        let rec = &load(dir.path()).await.days[&date];
+        assert!(!rec.has_judged(&late), "the late row is unjudged");
+        assert!(rec.remembered_at.is_none(), "no stamp over an unjudged row");
+        // The sweep leaves it, however old it looks.
+        sweep(&state, SweepRequest { dry_run: false })
+            .await
+            .unwrap();
+        assert!(state.episodic.get(&late.id).await.unwrap().is_some());
+    }
+
+    /// A row of `like`'s day, filed now.
+    async fn late_row(state: &Memory, like: &Row) -> Row {
+        let mut late = Row::new(
+            "filed late",
+            crate::memory::MemoryType::Fact,
+            crate::memory::Origin::Derived,
+        );
+        late.tier = crate::memory::Tier::Episodic;
+        late.occurred_at = Some(like.created_at);
+        late.updated_at = Some(Utc::now() - chrono::Duration::days(90));
+        state
+            .episodic
+            .insert(std::slice::from_ref(&late))
+            .await
+            .unwrap();
+        late
+    }
+
+    /// Two executors page one day at once: neither gets an error, a page is
+    /// closed only by a caller it was handed to, a row filed after a page
+    /// was handed out is never marked judged by it, and the day is stamped
+    /// once.
+    #[tokio::test]
+    async fn two_executors_paging_one_day_interleaved() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let row = staged_aged(&state, 3, 0).await;
+        let date = local_day(row.effective_timestamp());
+
+        let a1 = page(&state, &date, PageStep::Open).await;
+        let b1 = page(&state, &date, PageStep::Open).await;
+        assert_eq!(
+            (ids(&b1), page_no(&b1)),
+            (ids(&a1), page_no(&a1)),
+            "both hold the open page"
+        );
+        let late = late_row(&state, &row).await;
+        // A closes page 1; the late row is still owed.
+        let out = page_call(&state, &date, PageStep::Done, page_no(&a1)).await;
+        assert_eq!(
+            (out["closed"].as_bool(), out["remaining"].as_u64()),
+            (Some(true), Some(1))
+        );
+        // A takes page 2 (the late row); B's done for page 1 changes nothing.
+        let a2 = page(&state, &date, PageStep::Open).await;
+        assert_eq!(ids(&a2), [late.id.clone()]);
+        let out = page_call(&state, &date, PageStep::Done, page_no(&b1)).await;
+        assert_eq!(
+            (out["closed"].as_bool(), out["remaining"].as_u64()),
+            (Some(false), Some(1))
+        );
+        assert!(
+            !load(dir.path()).await.days[&date].has_judged(&late),
+            "B never saw it"
+        );
+        // A closes page 2: the day is stamped.
+        let out = page_call(&state, &date, PageStep::Done, page_no(&a2)).await;
+        assert_eq!(out["done"], true);
+        let stamped = load(dir.path()).await.days[&date].remembered_at.unwrap();
+        // B, late, again: no error, no second stamp, no new page.
+        for step in [PageStep::Done, PageStep::Open, PageStep::Done] {
+            let out = page_call(&state, &date, step, page_no(&b1)).await;
+            assert_eq!(out["done"], true, "{out}");
+        }
+        let rec = &load(dir.path()).await.days[&date];
+        assert_eq!(
+            (rec.remembered_at, rec.judged, rec.opened),
+            (Some(stamped), 2, false)
+        );
+    }
+
+    /// A row filed after the day's stamp puts the day back on the worklist;
+    /// its own page judges it and moves the stamp.
+    #[tokio::test]
+    async fn a_late_row_re_pends_a_stamped_day() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let row = staged_aged(&state, 3, 0).await;
+        let date = local_day(row.effective_timestamp());
+        let opened = page(&state, &date, PageStep::Open).await;
+        assert_eq!(
+            page_call(&state, &date, PageStep::Done, page_no(&opened)).await["done"],
+            true
+        );
+        let late = late_row(&state, &row).await;
+        let pending = days(
+            &state,
+            DaysRequest {
+                undreamed_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(pending["days"][0]["date"], date);
+        assert_eq!(pending["days"][0]["unjudged"], 1);
+        let opened = page(&state, &date, PageStep::Open).await;
+        assert_eq!(ids(&opened), [late.id.clone()]);
+        assert_eq!(
+            page_call(&state, &date, PageStep::Done, page_no(&opened)).await["done"],
+            true
+        );
+        assert!(load(dir.path()).await.days[&date].has_judged(&late));
+    }
+
+    /// An older client's calls: `dream_lease` (any action) is answered ok
+    /// and changes nothing; `holder` and `promoted` on `remember_day` are
+    /// accepted and read by no one.
+    #[tokio::test]
+    async fn an_older_clients_lease_and_holder_are_accepted_and_do_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let row = staged_aged(&state, 3, 0).await;
+        let date = local_day(row.effective_timestamp());
+        let call = |verb: &'static str, args: Value| {
+            let state = std::sync::Arc::clone(&state);
+            async move {
+                state
+                    .call(&crate::Who::Owner, verb, args)
+                    .await
+                    .unwrap()
+                    .into_result()
+                    .unwrap()
+            }
+        };
+        for action in ["acquire", "renew", "release", "steal"] {
+            call(
+                "dream_lease",
+                json!({"day": date, "holder": "old@mac", "action": action}),
+            )
+            .await;
+        }
+        call("dream_lease", json!({})).await;
+        assert!(!dir.path().join("memory").join(".dream-lease.json").exists());
+        let open = call(
+            "remember_day",
+            json!({"date": date, "holder": "old@mac", "page": "open"}),
+        )
+        .await;
+        assert_eq!(ids(&open), [row.id.clone()]);
+        // Another holder's done closes it as before: there is no owner.
+        let done = call(
+            "remember_day",
+            json!({"date": date, "holder": "other@mac", "page": "done", "promoted": 7}),
+        )
+        .await;
+        assert_eq!(
+            (done["done"].as_bool(), done["promoted"].as_u64()),
+            (Some(true), Some(0))
+        );
+    }
+
+    /// The promoted count is what the store holds: long-term rows about the
+    /// day written after it, a shortened promotion included, whatever the
+    /// caller says. A row written live that day, or about another day, is
+    /// not one.
+    #[tokio::test]
+    async fn the_promoted_count_is_the_stores() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let staged = staged_aged(&state, 3, 0).await;
+        staged_aged(&state, 3, 0).await;
+        let date = local_day(staged.effective_timestamp());
+        let add = |args: Value| {
+            let state = std::sync::Arc::clone(&state);
+            async move {
+                state
+                    .call(&crate::Who::Owner, "add", args)
+                    .await
+                    .unwrap()
+                    .into_result()
+                    .unwrap()
+            }
+        };
+        let when = staged.created_at.to_rfc3339();
+        // The staged words verbatim, and a shortened rewrite of a long row.
+        add(json!({"content": &staged.content, "tier": "semantic", "occurred_at": when})).await;
+        add(json!({"content": "a shortened conclusion — see doc/x.md", "tier": "semantic", "occurred_at": when})).await;
+        // Not promotions: a long-term row about today, and one written live
+        // on the day itself.
+        add(json!({"content": "about today", "tier": "semantic"})).await;
+        let mut live = Row::new(
+            "written that day",
+            crate::memory::MemoryType::Fact,
+            crate::memory::Origin::Derived,
+        );
+        live.tier = crate::memory::Tier::Semantic;
+        live.created_at = staged.created_at;
+        state
+            .store
+            .insert(std::slice::from_ref(&live))
+            .await
+            .unwrap();
+
+        let opened = page(&state, &date, PageStep::Open).await;
+        let done =
+            json!({"date": date, "page": "done", "page_no": page_no(&opened), "promoted": 99});
+        let out = state
+            .call(&crate::Who::Owner, "remember_day", done)
+            .await
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert_eq!(out["promoted"], 2, "{out}");
+        let listed = days(&state, DaysRequest::default()).await.unwrap();
+        let day = listed["days"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["date"] == date)
+            .unwrap()
+            .clone();
+        assert_eq!(day["promoted"], 2);
+        let stamp = remember_day(
+            &state,
+            RememberDayRequest {
+                date,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(stamp["record"]["promoted"], 2);
+    }
+
     /// A hand stamp of the whole day ends its unfinished pages.
     #[tokio::test]
     async fn a_whole_day_stamp_supersedes_open_pages() {
@@ -924,12 +1251,9 @@ mod tests {
             .unwrap();
         let row = staged_aged(&state, 3, 0).await;
         let date = local_day(row.effective_timestamp());
-        let lease = serde_json::from_value(json!({"day": date, "holder": "t"})).unwrap();
-        crate::ops::lease::dream_lease(&state, lease).await.unwrap();
         page(&state, &date, PageStep::Open).await;
         let stamp = RememberDayRequest {
             date: date.clone(),
-            holder: Some("t".into()),
             ..Default::default()
         };
         remember_day(&state, stamp).await.unwrap();

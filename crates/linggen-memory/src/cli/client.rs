@@ -533,7 +533,6 @@ pub(crate) async fn remember_day(
     let body = json!({
         "date": args.date,
         "judged": args.judged,
-        "promoted": args.promoted,
         "harvested": args.harvested,
     });
     let data = post(base, "/api/memory/remember_day", &body).await?;
@@ -541,9 +540,10 @@ pub(crate) async fn remember_day(
         OutputFormat::Json => writeln_ndjson(&data),
         OutputFormat::Text => {
             let date = data.get("date").and_then(|v| v.as_str()).unwrap_or("?");
+            let promoted = data["record"]["promoted"].as_u64().unwrap_or(0);
             println!(
-                "remembered {date} (judged +{}, promoted +{})",
-                args.judged, args.promoted
+                "remembered {date} (judged +{}, {promoted} promoted)",
+                args.judged
             );
             Ok(())
         }

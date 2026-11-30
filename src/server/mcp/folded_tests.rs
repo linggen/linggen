@@ -77,7 +77,7 @@ fn each_caller_sees_its_view() {
     assert!(local.as_array().unwrap().contains(&json!("dream_run")));
     assert!(!remote.as_array().unwrap().contains(&json!("dream_run")));
     assert!(remote.as_array().unwrap().contains(&json!("dream_status")));
-    assert_eq!(remote.as_array().unwrap().len(), 12);
+    assert_eq!(remote.as_array().unwrap().len(), 11);
 
     let row = |kind| crate::state_fs::devices::PairedDevice {
         kind: Some(kind),
@@ -517,7 +517,7 @@ fn the_engines_upkeep_ops_join_memorys() {
         json!({"op": "dream_status", "day": "2026-11-01"}),
     );
     assert!(
-        why.contains("`day` belongs to op=dream_lease/dream_run"),
+        why.contains("`day` belongs to op=dream_run,"),
         "{why}"
     );
 }

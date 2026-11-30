@@ -1,6 +1,6 @@
 //! Memory's operations without HTTP: one file per area, the verbs and the
 //! sidecar helpers they share. `http/` only adapts them. Rules for adding one
-//! (`stats.rs` and `lease.rs` are the pattern):
+//! (`stats.rs` is the pattern):
 //!
 //! - A verb of `http/<area>.rs` lives in `ops/<area>.rs` as `pub(in
 //!   crate::ops) async fn <verb>(state: &Memory, req: <Dto>) -> Result<Value,

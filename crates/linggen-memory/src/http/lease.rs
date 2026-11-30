@@ -1,21 +1,7 @@
-//! The dream lock — one executor per day.
-//!
-//! The engine's dream mission and a Claude Code `/linggen:dream` could judge
-//! the same day at once, promoting rows twice. So a dream takes a per-day
-//! lease first, on the primary (a replica refuses — `replica::forward`):
-//!
-//! `POST /api/memory/dream_lease {day, holder, action: acquire|renew|release}`
-//!
-//! - `acquire` — granted when the day is free, already this holder's, or its
-//!   lease ran out; otherwise refused (409) naming who holds it.
-//! - `renew` — push the expiry out; only the holder may.
-//! - `release` — free the day; only the holder may (an expired lease frees
-//!   itself).
-//!
-//! A lease lasts `LEASE_FOR` and is renewed while a long pass runs.
-//! `remember_day` also refuses a day another holder has leased.
-//!
-//! State: `<data_dir>/memory/.dream-lease.json`, `{day: {holder, expires_at}}`.
+//! `POST /api/memory/dream_lease` — retired (`ops::lease`): an older
+//! runbook's acquire / renew / release is answered ok and does nothing. A
+//! replica still refuses it, as it refuses every dream call
+//! (`replica::forward`).
 
 use axum::{
     extract::{Request, State},
@@ -26,12 +12,12 @@ use axum::{
 
 use crate::http::state::SharedState;
 use crate::http::verb;
-use crate::ops::lease::LeaseRequest;
+use crate::ops::lease::RetiredLeaseRequest;
 
 pub fn router() -> Router<SharedState> {
     Router::new().route("/api/memory/dream_lease", post(dream_lease))
 }
 
 async fn dream_lease(State(state): State<SharedState>, req: Request) -> Response {
-    verb::serve::<LeaseRequest>(state, "dream_lease", req).await
+    verb::serve::<RetiredLeaseRequest>(state, "dream_lease", req).await
 }

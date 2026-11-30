@@ -366,30 +366,21 @@ async fn list_unjudged_is_a_days_rows_after_its_remember_pass() {
 }
 
 /// A day is one key however it is spelled: `2026-1-5` names the same
-/// remembered day and the same lease as `2026-01-05`.
+/// remembered day as `2026-01-05`.
 #[tokio::test]
 async fn an_unpadded_day_names_the_same_day() {
     let m = Mem::start().await;
     let (padded, unpadded) = ("2026-01-05", "2026-1-5");
     m.add(json!({"content": "Alex hiked a ridge", "occurred_at": local_noon(padded)}))
         .await;
-    m.ok("remember_day", json!({"date": padded})).await;
+    m.ok("remember_day", json!({"date": unpadded})).await;
     assert_eq!(
-        m.ok("list", json!({"day": unpadded, "unjudged": true})).await,
+        m.ok("list", json!({"day": padded, "unjudged": true})).await,
         json!([])
     );
-    let lease = m
-        .ok("dream_lease", json!({"day": unpadded, "holder": "mac-a"}))
-        .await;
-    assert_eq!(lease["day"], json!(padded));
-    assert_eq!(
-        m.call("remember_day", json!({"date": padded, "holder": "mac-b"}))
-            .await
-            .0,
-        409
-    );
     assert_refused(
-        &m.call("list", json!({"day": "2026-02-30", "unjudged": true})).await,
+        &m.call("list", json!({"day": "2026-02-30", "unjudged": true}))
+            .await,
         400,
         "BAD_REQUEST",
         "invalid day \"2026-02-30\": expected YYYY-MM-DD",
@@ -424,67 +415,32 @@ async fn today_and_later_cannot_be_remembered_or_harvested() {
     );
 }
 
-/// One holder per day: a second holder gets the 409 naming the first;
-/// remember_day under someone else's lease gets the same.
+/// The dream lease is retired: an older runbook's acquire / renew /
+/// release, any holder, any action, is answered ok and changes nothing, and
+/// its `holder` on `remember_day` is accepted whoever else "holds" the day.
 #[tokio::test]
-async fn a_dream_lease_refuses_a_second_holder() {
+async fn a_retired_dream_lease_is_answered_and_does_nothing() {
     let m = Mem::start().await;
     let day = days_ago(1);
-    let first = m
-        .ok("dream_lease", json!({"day": day, "holder": "mac-a"}))
-        .await;
-    let until = first["lease"]["expires_at"].as_str().unwrap();
-    let until = chrono::DateTime::parse_from_rfc3339(until)
-        .unwrap()
-        .to_rfc3339();
-    let busy = format!("day {day} is being dreamed by mac-a (until {until})");
-    assert_refused(
-        &m.call("dream_lease", json!({"day": day, "holder": "mac-b"}))
-            .await,
-        409,
-        "CONFLICT",
-        &busy,
-    );
-    assert_refused(
-        &m.call("remember_day", json!({"date": day, "holder": "mac-b"}))
-            .await,
-        409,
-        "CONFLICT",
-        &busy,
-    );
+    for (holder, action) in [
+        ("mac-a", "acquire"),
+        ("mac-b", "acquire"),
+        ("mac-a", "renew"),
+        ("x", "steal"),
+        ("mac-b", "release"),
+    ] {
+        let out = m
+            .ok(
+                "dream_lease",
+                json!({"day": day, "holder": holder, "action": action}),
+            )
+            .await;
+        assert_eq!(out["retired"], json!(true), "{holder} {action}");
+    }
+    m.ok("dream_lease", json!({"day": "soon"})).await;
     assert_eq!(
-        m.ok("remember_day", json!({"date": day, "holder": "mac-a"}))
+        m.ok("remember_day", json!({"date": day, "holder": "mac-b"}))
             .await["date"],
         json!(day)
-    );
-    assert_eq!(
-        m.ok(
-            "dream_lease",
-            json!({"day": day, "holder": "mac-a", "action": "release"})
-        )
-        .await,
-        json!({"day": day, "released": true})
-    );
-    assert_eq!(
-        m.ok("dream_lease", json!({"day": day, "holder": "mac-b"}))
-            .await["lease"]["holder"],
-        "mac-b"
-    );
-    assert_refused(
-        &m.call(
-            "dream_lease",
-            json!({"day": day, "holder": "x", "action": "steal"}),
-        )
-        .await,
-        400,
-        "BAD_REQUEST",
-        "action is acquire, renew or release",
-    );
-    assert_refused(
-        &m.call("dream_lease", json!({"day": "soon", "holder": "x"}))
-            .await,
-        400,
-        "BAD_REQUEST",
-        "day is YYYY-MM-DD and holder is required",
     );
 }

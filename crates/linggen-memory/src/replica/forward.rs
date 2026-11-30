@@ -11,7 +11,7 @@
 //!   returned as-is. The replica then pulls, so the caller reads its write.
 //! - Offline (or not yet approved): applied locally, so it is searchable at
 //!   once, and queued. Earlier queued writes always go before a new one.
-//! - Dreaming is the primary's (`remember_day`, `sweep`, the dream lease,
+//! - Dreaming is the primary's (`remember_day`, `sweep`, the retired dream lease,
 //!   the schema step): a replica refuses those and names the primary.
 
 use serde_json::{json, Value};

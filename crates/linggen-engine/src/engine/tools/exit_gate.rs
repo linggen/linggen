@@ -44,6 +44,8 @@ const MEMORY_REACH: &[(&str, PlaceReach)] = &[
     ("issues", PlaceReach::Stays),
     ("chains", PlaceReach::Stays),
     ("role", PlaceReach::Stays),
+    // Retired: answered ok, changes nothing.
+    ("dream_lease", PlaceReach::Stays),
     ("delete", PlaceReach::ScopedWrite),
     ("add", PlaceReach::ScopedWrite),
     ("update", PlaceReach::ScopedWrite),
@@ -51,7 +53,6 @@ const MEMORY_REACH: &[(&str, PlaceReach)] = &[
     ("issue_resolve", PlaceReach::CarriesOut),
     ("remember_day", PlaceReach::CarriesOut),
     ("harvest_day", PlaceReach::CarriesOut),
-    ("dream_lease", PlaceReach::CarriesOut),
     ("sweep", PlaceReach::CarriesOut),
 ];
 
@@ -162,10 +163,10 @@ mod tests {
     #[test]
     fn a_folded_call_is_classed_by_its_op() {
         let upkeep = |op: &str| memory_reach("memory_upkeep", &json!({"op": op}));
-        for op in ["days", "issues", "chains", "role", "session_start"] {
+        for op in ["days", "issues", "chains", "role", "session_start", "dream_lease"] {
             assert_eq!(upkeep(op), PlaceReach::Stays, "{op}");
         }
-        for op in ["sweep", "remember_day", "harvest_day", "dream_lease", "issue_add", "issue_resolve"] {
+        for op in ["sweep", "remember_day", "harvest_day", "issue_add", "issue_resolve"] {
             assert_eq!(upkeep(op), PlaceReach::CarriesOut, "{op}");
         }
         assert_eq!(upkeep("dream_run"), PlaceReach::CarriesOut, "not memory's: fails closed");

@@ -21,27 +21,29 @@ async fn days_reports_each_day_and_the_first_undone_ones() {
     let harvested = m.ok("harvest_day", json!({"date": d3})).await;
     assert_eq!(
         scrub(&harvested),
-        json!({"date": d3, "record": {"harvested_at": "<time>", "judged": 0, "promoted": 0, "forgotten": 0}})
+        json!({"date": d3, "record": {"harvested_at": "<time>", "judged": 0, "forgotten": 0}})
     );
     let remembered = m
         .ok(
             "remember_day",
-            json!({"date": d3, "judged": 1, "promoted": 1}),
+            json!({"date": d3, "judged": 1, "promoted": 5}),
         )
         .await;
     assert_eq!(
         scrub(&remembered),
-        json!({"date": d3, "record": {"harvested_at": "<time>", "remembered_at": "<time>", "judged": 1, "promoted": 1, "forgotten": 0}})
+        json!({"date": d3, "record": {"harvested_at": "<time>", "remembered_at": "<time>", "judged": 1, "promoted": 0, "forgotten": 0}})
     );
     let data = m.ok("days", json!({})).await;
-    let day = |date: &str, scanned: bool, dreamed: bool, unjudged: u32| {
+    // `promoted` is the store's count, not the 5 the caller sent: d2's
+    // long-term row was written after d2, about d2.
+    let day = |date: &str, scanned: bool, dreamed: bool, unjudged: u32, promoted: u32| {
         json!({
             "date": date, "scanned": scanned, "dreamed": dreamed, "rows": 1,
             "unjudged": unjudged, "past_ttl": 0,
             "harvested_at": if scanned { json!("<time>") } else { Value::Null },
             "remembered_at": if dreamed { json!("<time>") } else { Value::Null },
             "judged": if dreamed { 1 } else { 0 },
-            "promoted": if dreamed { 1 } else { 0 },
+            "promoted": promoted,
             "forgotten": 0,
         })
     };
@@ -57,7 +59,7 @@ async fn days_reports_each_day_and_the_first_undone_ones() {
             "scanned_days": 1,
             "dreamed_days": 1,
             "row_days": {d3.clone(): 1, d2.clone(): 2},
-            "days": [day(&d3, true, true, 0), day(&d2, false, false, 1)],
+            "days": [day(&d3, true, true, 0, 0), day(&d2, false, false, 1, 1)],
         })
     );
     let only = m.ok("days", json!({"undreamed_only": true})).await;
@@ -108,9 +110,9 @@ async fn sweep_removes_judged_rows_past_the_ttl() {
     assert_eq!(m.ok("sweep", json!({})).await["removed"], 0);
 }
 
-/// The stamp covers what the dream read: the day's rows from before its
-/// lease. A row filed after the worklist was read and before the stamp
-/// stays unjudged, and the sweep keeps it.
+/// A page's stamp covers only what it read: a row filed after the page
+/// was handed out stays unjudged, the day is not stamped over it, and the
+/// sweep deletes nothing of the day until the late row's own page is done.
 #[tokio::test]
 async fn a_row_filed_while_a_day_is_dreamed_stays_unjudged() {
     let m = Mem::start().await;
@@ -118,29 +120,47 @@ async fn a_row_filed_while_a_day_is_dreamed_stays_unjudged() {
     let seen = m
         .add(json!({"content": "Alex hiked", "occurred_at": local_noon(&old)}))
         .await;
-    let holder = json!({"day": old, "holder": "mac-a"});
-    m.ok("dream_lease", holder.clone()).await;
-    let worklist = m.ok("list", json!({"day": old, "unjudged": true})).await;
-    assert_eq!(worklist.as_array().unwrap().len(), 1);
+    let page = m
+        .ok("remember_day", json!({"date": old, "page": "open"}))
+        .await;
+    assert_eq!(page["rows"][0]["id"], json!(id(&seen)));
     let late = m
         .add(json!({"content": "Alex saw a lynx", "occurred_at": local_noon(&old)}))
         .await;
-    m.ok("remember_day", json!({"date": old, "holder": "mac-a"}))
+    let done = m
+        .ok(
+            "remember_day",
+            json!({"date": old, "page": "done", "page_no": page["page_no"]}),
+        )
         .await;
+    assert_eq!(
+        (done["done"].clone(), done["remaining"].clone()),
+        (json!(false), json!(1))
+    );
 
     let unjudged = m.ok("list", json!({"day": old, "unjudged": true})).await;
     assert_eq!(
-        unjudged.as_array().unwrap().iter().map(id).collect::<Vec<_>>(),
+        unjudged
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(id)
+            .collect::<Vec<_>>(),
         vec![id(&late)]
     );
-    assert_eq!(m.ok("sweep", json!({})).await["removed"], 1);
-    assert_eq!(m.ok("get", json!({"id": id(&late)})).await["id"], id(&late).as_str());
-    assert_refused(
-        &m.call("get", json!({"id": id(&seen)})).await,
-        404,
-        "NOT_FOUND",
-        &format!("no fact with id {}", id(&seen)),
-    );
+    assert_eq!(m.ok("sweep", json!({})).await["removed"], 0);
+    let page = m
+        .ok("remember_day", json!({"date": old, "page": "open"}))
+        .await;
+    assert_eq!(page["rows"][0]["id"], json!(id(&late)));
+    let done = m
+        .ok(
+            "remember_day",
+            json!({"date": old, "page": "done", "page_no": page["page_no"]}),
+        )
+        .await;
+    assert_eq!(done["done"], json!(true));
+    assert_eq!(m.ok("sweep", json!({})).await["removed"], 2);
 }
 
 #[tokio::test]

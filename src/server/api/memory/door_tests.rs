@@ -349,14 +349,12 @@ async fn memorys_statuses_pass_through_unchanged() {
             json!({"ok": false, "error": "content must not be empty", "code": "BAD_REQUEST"})
         )
     );
+    // The retired dream lease: an older runbook's second holder is
+    // answered ok, as the first was.
     let day = yesterday();
     owner("dream_lease", json!({"day": day, "holder": "a"})).await;
     let (status, env) = owner("dream_lease", json!({"day": day, "holder": "b"})).await;
-    assert_eq!((status, env["code"].clone()), (409, json!("CONFLICT")));
-    assert!(env["error"]
-        .as_str()
-        .unwrap()
-        .starts_with(&format!("day {day} is being dreamed by a (until ")));
+    assert_eq!((status, env["data"]["retired"].clone()), (200, json!(true)));
     assert_eq!(
         owner("wat", json!({})).await,
         (

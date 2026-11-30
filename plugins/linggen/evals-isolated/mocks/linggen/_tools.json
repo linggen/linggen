@@ -258,7 +258,7 @@
     },
     {
       "name": "memory_upkeep",
-      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, dream_lease, role, sweep, issues, issue_add, issue_resolve, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the dream lease, the primary. issues lists the review queue; you solve each item from evidence and close it with issue_resolve. dream_status: undreamed days, first_unscanned, open_issues, in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
+      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, role, sweep, issues, issue_add, issue_resolve, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. issues lists the review queue; you solve each item from evidence and close it with issue_resolve. dream_status: undreamed days, first_unscanned, open_issues, in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -269,7 +269,6 @@
               "harvest_day",
               "days",
               "remember_day",
-              "dream_lease",
               "role",
               "sweep",
               "issues",
@@ -279,7 +278,7 @@
               "dream_status",
               "dream_run"
             ],
-            "description": "session_start: cwd?, root? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, judged?, promoted?, holder? · dream_lease: day, holder, action? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
+            "description": "session_start: cwd?, root? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
           },
           "cwd": {
             "type": "string",
@@ -311,31 +310,15 @@
               "open",
               "done"
             ],
-            "description": "Dream one bounded page under a live lease: open hands out the open (or next) page; done marks it judged. The day is stamped when its last page is done."
+            "description": "Dream one bounded page: open hands out the open (or next) page and its page_no; done marks that page judged. The day is stamped when its last page is done."
+          },
+          "page_no": {
+            "type": "integer",
+            "description": "With page done: the page_no open returned. A page already closed is left as it is."
           },
           "judged": {
             "type": "integer",
             "description": "Rows judged, for a whole-day stamp without pages."
-          },
-          "promoted": {
-            "type": "integer",
-            "description": "Rows promoted to semantic in this pass."
-          },
-          "holder": {
-            "type": "string",
-            "description": "op=remember_day: The dream lease holder, when one was taken. · op=dream_lease: Who is dreaming, e.g. claude-code@<host>."
-          },
-          "day": {
-            "type": "string",
-            "description": "op=dream_lease: Local calendar day, YYYY-MM-DD. · op=dream_run: Optional target day, YYYY-MM-DD — one-day scoped run (the calendar shape)"
-          },
-          "action": {
-            "type": "string",
-            "enum": [
-              "acquire",
-              "renew",
-              "release"
-            ]
           },
           "dry_run": {
             "type": "boolean",
@@ -396,6 +379,10 @@
           "derived_only": {
             "type": "boolean",
             "description": "Only clusters mergeable unattended (every row from=derived, tier=semantic). Unattended condense passes MUST set true."
+          },
+          "day": {
+            "type": "string",
+            "description": "Optional target day, YYYY-MM-DD — one-day scoped run (the calendar shape)"
           }
         },
         "additionalProperties": false,

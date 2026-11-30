@@ -706,13 +706,12 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
         args["op"] = json!(op);
         tool("mcp__memory__memory_upkeep", args)
     };
-    // No lease release: the fixture's run holds 12 model calls, and the
-    // same holder takes its lease again on the next page.
+    // No lock is taken; a scripted model cannot echo `page_no`, so `done`
+    // closes the open page, as an older runbook's does.
     let page = |date: chrono::NaiveDate, reply: &str| {
         vec![
-            upkeep("dream_lease", json!({"day": date, "holder": "linggen-engine"})),
-            upkeep("remember_day", json!({"date": date, "holder": "linggen-engine", "page": "open"})),
-            upkeep("remember_day", json!({"date": date, "holder": "linggen-engine", "page": "done"})),
+            upkeep("remember_day", json!({"date": date, "page": "open"})),
+            upkeep("remember_day", json!({"date": date, "page": "done"})),
             text(reply),
         ]
     };

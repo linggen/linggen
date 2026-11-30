@@ -548,10 +548,6 @@ pub struct RememberDayArgs {
     #[arg(long, default_value_t = 0)]
     pub judged: u32,
 
-    /// Rows promoted to semantic in this pass (accumulates).
-    #[arg(long, default_value_t = 0)]
-    pub promoted: u32,
-
     /// Also stamp `harvested_at` (a harvest pass covered this day).
     #[arg(long)]
     pub harvested: bool,

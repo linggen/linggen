@@ -274,7 +274,8 @@ fn only_the_catalogue_defines_and_serves_mcp_tools() {
 /// The list and the dispatch are
 /// the same table: every (tool, op) a view lists resolves to exactly that
 /// branch, and every branch a view may call is listed — no branch is
-/// reachable that the list does not show, and none listed runs nothing.
+/// reachable that the list does not show (but a retired op kept for older
+/// clients, `Views::RETIRED`), and none listed runs nothing.
 #[test]
 fn the_list_and_the_dispatch_are_one_table() {
     let cat = catalog();
@@ -293,7 +294,7 @@ fn the_list_and_the_dispatch_are_one_table() {
         let mut callable: Vec<(String, String)> = cat
             .branches()
             .iter()
-            .filter(|b| b.views.has(view))
+            .filter(|b| b.views.has(view) && b.views.listed())
             .map(|b| (b.tool.to_string(), b.op.to_string()))
             .collect();
         let mut sorted = listed.clone();

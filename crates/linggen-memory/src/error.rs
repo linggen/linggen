@@ -134,14 +134,6 @@ impl MemError {
         }
     }
 
-    /// Someone else holds what this asked for (a dream lease on that day).
-    pub fn conflict(msg: impl Into<String>) -> Self {
-        Self {
-            code: ErrorCode::Conflict,
-            message: msg.into(),
-        }
-    }
-
     /// A replica's refusal of what only its primary does.
     pub fn replica(msg: impl Into<String>) -> Self {
         Self {
