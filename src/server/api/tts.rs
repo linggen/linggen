@@ -83,10 +83,10 @@ pub(super) enum Source {
 
 impl Source {
     /// The order of preference when the person has chosen nothing: Linggen
-    /// Cloud's voice (Yinyue's, the same on the Mac and the phone) for a
-    /// subscriber, then the Mac's own voices. Its readiness is a fact read
-    /// with no network ([`Source::readiness`]), so a person who is not a
-    /// subscriber, or is offline, is simply on the next one.
+    /// Cloud's voice (Yinyue's, the same on the Mac and the phone) for an
+    /// account the site lets spend, then the Mac's own voices. Its readiness is
+    /// a fact read with no network ([`Source::readiness`]), so a person whose
+    /// allowance is spent, or who is offline, is simply on the next one.
     pub(super) const ALL: [Self; 3] = [Self::Cloud, Self::Qwen, Self::System];
 
     pub(super) fn id(self) -> &'static str {
@@ -375,7 +375,7 @@ mod tests {
     #[test]
     fn speech_prefers_a_ready_choice_then_the_builtin_order() {
         let ready = [true; 3];
-        // Cloud (Yinyue's own voice for a subscriber) is the default; a person's pick wins.
+        // Cloud (Yinyue's own voice for an account that may spend) is the default; a person's pick wins.
         assert_eq!(default_provider(None, ready), Some(Source::Cloud));
         assert_eq!(default_provider(Some("qwen"), ready), Some(Source::Qwen));
         // A stored "kokoro" (a removed voice) reads as no choice.
@@ -388,7 +388,7 @@ mod tests {
             default_provider(Some("system"), ready),
             Some(Source::System)
         );
-        // Not a subscriber, offline, or cooling off: the Mac's own voices, as before.
+        // Allowance spent, offline, or cooling off: the Mac's own voices, as before.
         assert_eq!(
             default_provider(None, [false, true, true]),
             Some(Source::Qwen)
@@ -408,7 +408,7 @@ mod tests {
         );
     }
 
-    /// Linggen Cloud's voice is the owner's alone: it spends the owner's subscription and sends the text out.
+    /// Linggen Cloud's voice is the owner's alone: it spends the owner's allowance and sends the text out.
     #[test]
     fn linggen_clouds_voice_is_never_ready_for_a_caller_who_is_not_the_owner() {
         assert!(

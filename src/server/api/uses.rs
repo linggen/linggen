@@ -196,7 +196,7 @@ fn hear_use(state: &ServerState) -> Use {
 }
 
 /// Linggen Cloud's read-aloud, named by its model (the voice is chosen for
-/// Yinyue, not by the person: `cloud_voice::SPEECH_VOICE`), paid by the subscription.
+/// Yinyue, not by the person: `cloud_voice::SPEECH_VOICE`), paid by the account's Linggen Cloud allowance.
 fn cloud_voice_row(id: &str, ready: bool) -> OptionRow {
     let source = Source {
         provider: Some("Linggen Cloud".into()),

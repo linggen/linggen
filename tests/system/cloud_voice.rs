@@ -20,15 +20,38 @@ const SHORT_KEY: &str = "st-FAKE-cloud-short-key-not-real";
 
 #[derive(Clone, Copy, PartialEq)]
 enum Plan {
+    /// Today's site: a subscription, and no `cloud` on the entitlement.
     Subscriber,
+    /// Today's site: nothing to spend, and no `cloud`.
     Free,
+    /// The new site: a trial account the site lets spend (`cloud.purse: trial`).
+    Trial,
+    /// The new site: the trial is used up (`may_spend: false`).
+    TrialSpent,
+    /// The new site: a plan whose allowance is used up, to come back at a stated time.
+    PlanSpent,
 }
+
+/// The reset time the new site states for a spent plan.
+const RESETS_AT: &str = "2026-12-01T00:00:00Z";
 
 #[derive(Clone, Copy)]
 enum Verdict {
     Allow,
     /// The site's refusal: status and fixed code.
     Refuse(u16, &'static str),
+    /// The new site's refusal: status, fixed code, and the `limit` it names.
+    RefuseAt(u16, &'static str, &'static str),
+}
+
+/// A refusal's answer: the code, and the limit when the site names one.
+fn refusal(verdict: Verdict) -> Option<axum::response::Response> {
+    let (status, body) = match verdict {
+        Verdict::Allow => return None,
+        Verdict::Refuse(status, code) => (status, json!({"error": code})),
+        Verdict::RefuseAt(status, code, limit) => (status, json!({"error": code, "limit": limit})),
+    };
+    Some((StatusCode::from_u16(status).unwrap(), axum::Json(body)).into_response())
 }
 
 struct Site {
@@ -80,7 +103,24 @@ async fn entitlement(State(s): State<SiteState>) -> axum::response::Response {
     } else {
         json!({})
     };
-    axum::Json(json!({"developer": false, "apps": apps, "trial": {}, "usage": {}})).into_response()
+    let mut ent = json!({"developer": false, "apps": apps, "trial": {}, "usage": {}});
+    // Only the new site sends `cloud`; today's does not.
+    let cloud = match s.plan {
+        Plan::Subscriber | Plan::Free => None,
+        Plan::Trial => Some(
+            json!({"purse": "trial", "may_spend": true, "percent": 20, "resets_at": null, "trial_lessons_left": 1}),
+        ),
+        Plan::TrialSpent => Some(
+            json!({"purse": "trial", "may_spend": false, "percent": 100, "resets_at": null, "trial_lessons_left": 0}),
+        ),
+        Plan::PlanSpent => Some(
+            json!({"purse": "plan", "may_spend": false, "percent": 100, "resets_at": RESETS_AT, "trial_lessons_left": null}),
+        ),
+    };
+    if let Some(cloud) = cloud {
+        ent["cloud"] = cloud;
+    }
+    axum::Json(ent).into_response()
 }
 
 async fn live_token(
@@ -93,8 +133,11 @@ async fn live_token(
         bearer(&headers),
         serde_json::from_str(&body).unwrap_or(Value::Null),
     ));
+    if let Some(refused) = refusal(s.verdict) {
+        return refused;
+    }
     match s.verdict {
-        Verdict::Refuse(code, why) => (StatusCode::from_u16(code).unwrap(), axum::Json(json!({"error": why}))).into_response(),
+        Verdict::Refuse(..) | Verdict::RefuseAt(..) => unreachable!("refused above"),
         Verdict::Allow => axum::Json(json!({
             "provider": "alibaba",
             "model": "qwen-audio-3.1-realtime-flash",
@@ -102,7 +145,8 @@ async fn live_token(
             "token": SHORT_KEY,
             "expires": "2027-01-15T08:00:00Z",
             "max_minutes": 20,
-            "lessons_left": 11,
+            // Today's site counts lessons; the new one never does.
+            "lessons_left": if s.plan == Plan::Trial { Value::Null } else { json!(11) },
         }))
         .into_response(),
     }
@@ -118,14 +162,7 @@ async fn tts(
         bearer(&headers),
         serde_json::from_str(&body).unwrap_or(Value::Null),
     ));
-    match s.verdict {
-        Verdict::Refuse(code, why) => (
-            StatusCode::from_u16(code).unwrap(),
-            axum::Json(json!({"error": why})),
-        )
-            .into_response(),
-        Verdict::Allow => ([("content-type", "audio/wav")], wav()).into_response(),
-    }
+    refusal(s.verdict).unwrap_or_else(|| ([("content-type", "audio/wav")], wav()).into_response())
 }
 
 /// Verbatim hearing: records the clip's shape (never its sound) and answers a fixed line.
@@ -145,14 +182,9 @@ async fn hear(
             "language": query.get("language"),
         }),
     ));
-    match s.verdict {
-        Verdict::Refuse(code, why) => (
-            StatusCode::from_u16(code).unwrap(),
-            axum::Json(json!({"error": why})),
-        )
-            .into_response(),
-        Verdict::Allow => axum::Json(json!({"text": "I want speak more English."})).into_response(),
-    }
+    refusal(s.verdict).unwrap_or_else(|| {
+        axum::Json(json!({"text": "I want speak more English."})).into_response()
+    })
 }
 
 impl Site {
@@ -546,4 +578,209 @@ async fn the_sites_hearing_refusals_reach_the_page_as_fixed_words() {
             "{why}: {got}"
         );
     }
+}
+
+/// The new site's trial account: the site lets it spend, so it is given a lesson key, the voice and
+/// hearing a subscriber is, with no count of lessons anywhere.
+#[tokio::test]
+async fn a_trial_account_is_given_a_lesson_the_voice_and_hearing() {
+    let site = Site::start(Plan::Trial, Verdict::Allow).await;
+    let w = world(&site, true).await;
+
+    let listed = w.api.get("/api/live").await;
+    assert_eq!(
+        listed,
+        json!({"providers": [{"id": "alibaba", "ready": true, "via": "linggen_cloud"}]}),
+        "{listed}"
+    );
+    let (status, got) = w
+        .api
+        .post_with_status("/api/live/token", json!({"provider": "alibaba"}))
+        .await;
+    assert_eq!(status, 200, "{got}");
+    assert_eq!(got["max_minutes"], 20);
+    assert!(
+        got.get("lessons_left").is_none(),
+        "no count of lessons is given to the page: {got}"
+    );
+
+    let uses = w.api.get("/api/uses").await;
+    let cloud = uses["speak"]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["id"] == "linggen-cloud")
+        .unwrap();
+    assert_eq!(cloud["state"], "ready", "{uses}");
+    assert_eq!(uses["speak"]["effective"], "linggen-cloud");
+    let (status, clip) = w
+        .api
+        .post_for_bytes("/api/tts", json!({"text": "Hello there, I am here."}))
+        .await;
+    assert_eq!((status, clip), (200, wav()));
+
+    let (status, got) = w.api.post_with_status("/api/stt", verbatim_request()).await;
+    assert_eq!(
+        (status, got["source"].as_str()),
+        (200, Some("cloud_verbatim")),
+        "{got}"
+    );
+}
+
+/// The new site says the allowance is spent: the page is told which one, the site is not asked, and a spent
+/// plan carries when it comes back.
+#[tokio::test]
+async fn a_spent_allowance_is_told_as_the_fact_it_is_and_the_site_is_not_asked() {
+    // (plan, the page's word, hearing's word, the limit named, when it comes back, the lesson's status)
+    for (plan, word, heard, limit, resets_at, lesson_status) in [
+        (
+            Plan::TrialSpent,
+            "not_subscribed",
+            "not_subscribed",
+            Some("trial"),
+            None,
+            402,
+        ),
+        (
+            Plan::PlanSpent,
+            "lessons_used",
+            "cap_reached",
+            None,
+            Some(RESETS_AT),
+            429,
+        ),
+    ] {
+        let site = Site::start(plan, Verdict::Allow).await;
+        let w = world(&site, true).await;
+        let text = |got: &Value, name: &str| got[name].as_str().map(str::to_string);
+        let (limit, resets_at) = (limit.map(str::to_string), resets_at.map(str::to_string));
+
+        let listed = w.api.get("/api/live").await;
+        let entry = &listed["providers"][0];
+        assert_eq!(entry["ready"].as_bool(), Some(false), "{listed}");
+        assert_eq!(
+            (
+                text(entry, "why"),
+                text(entry, "limit"),
+                text(entry, "resets_at")
+            ),
+            (Some(word.to_string()), limit.clone(), resets_at.clone()),
+            "{listed}"
+        );
+
+        let (status, got) = w
+            .api
+            .post_with_status("/api/live/token", json!({"provider": "alibaba"}))
+            .await;
+        assert_eq!(status, lesson_status, "{got}");
+        assert_eq!(
+            (
+                text(&got, "error"),
+                text(&got, "limit"),
+                text(&got, "resets_at")
+            ),
+            (Some(word.to_string()), limit.clone(), resets_at.clone()),
+            "{got}"
+        );
+
+        let (status, got) = w.api.post_with_status("/api/stt", verbatim_request()).await;
+        assert_eq!(status, 503, "{got}");
+        assert_eq!(
+            (
+                text(&got, "why"),
+                text(&got, "limit"),
+                text(&got, "resets_at")
+            ),
+            (Some(heard.to_string()), limit.clone(), resets_at.clone()),
+            "{got}"
+        );
+
+        let uses = w.api.get("/api/uses").await;
+        let cloud = uses["speak"]["options"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|o| o["id"] == "linggen-cloud")
+            .unwrap();
+        assert_eq!(cloud["state"], "unavailable", "{uses}");
+        assert!(
+            site.requests().is_empty(),
+            "the site was asked for what it had already said is spent: {:?}",
+            site.requests()
+        );
+    }
+}
+
+/// The new site's refusals name their `limit`: the trial used up, the trial's lesson used, today's limit,
+/// this month's allowance. A site that names none (today's) reads as it always did (the tests above).
+#[tokio::test]
+async fn a_refusal_that_names_its_limit_reaches_the_page_as_that_fact() {
+    // A lesson: the page's word, and the trial's limit beside it.
+    for (status, code, limit, want_limit) in [
+        (402, "not_subscribed", "trial", Some("trial")),
+        (
+            402,
+            "not_subscribed",
+            "trial_lessons",
+            Some("trial_lessons"),
+        ),
+        (429, "daily_cap", "day", None),
+        (429, "lessons_used", "month", None),
+    ] {
+        let site = Site::start(Plan::Trial, Verdict::RefuseAt(status, code, limit)).await;
+        let w = world(&site, true).await;
+        let (got_status, got) = w
+            .api
+            .post_with_status("/api/live/token", json!({"provider": "alibaba"}))
+            .await;
+        assert_eq!(
+            (got_status, got["error"].as_str(), got["limit"].as_str()),
+            (status, Some(code), want_limit),
+            "{limit}: {got}"
+        );
+    }
+    // Hearing: the trial used up keeps its word and adds the limit; the day's and the month's are one fixed word.
+    for (status, code, limit, want, want_limit) in [
+        (
+            402,
+            "not_subscribed",
+            "trial",
+            "not_subscribed",
+            Some("trial"),
+        ),
+        (429, "monthly_cap_exceeded", "day", "cap_reached", None),
+        (429, "monthly_cap_exceeded", "month", "cap_reached", None),
+    ] {
+        let site = Site::start(Plan::Trial, Verdict::RefuseAt(status, code, limit)).await;
+        let w = world(&site, true).await;
+        w.api.get("/api/uses").await;
+        let (got_status, got) = w.api.post_with_status("/api/stt", verbatim_request()).await;
+        assert_eq!(
+            (got_status, got["why"].as_str(), got["limit"].as_str()),
+            (503, Some(want), want_limit),
+            "{limit}: {got}"
+        );
+    }
+    // Read-aloud: a month's limit hands back to this Mac and is not asked again, as a day's does.
+    let site = Site::start(Plan::Trial, Verdict::RefuseAt(429, "daily_cap", "month")).await;
+    let w = world(&site, true).await;
+    assert_eq!(
+        w.api.get("/api/uses").await["speak"]["effective"],
+        "linggen-cloud"
+    );
+    for line in ["Hello there, I am here.", "And another line."] {
+        let _ = w
+            .api
+            .post_for_bytes("/api/tts", json!({"text": line}))
+            .await;
+    }
+    let asked = site
+        .requests()
+        .iter()
+        .filter(|(p, ..)| p == "/api/tts")
+        .count();
+    assert_eq!(
+        asked, 1,
+        "a spent month is asked once, then left alone for a while"
+    );
 }

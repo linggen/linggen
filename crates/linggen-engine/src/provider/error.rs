@@ -251,7 +251,7 @@ fn status_in(msg: &str) -> Option<u16> {
 }
 
 /// Which Linggen Cloud allowance a `BILLING_REQUIRED:` error spent:
-/// `"monthly"` (a subscriber's pool) or `"trial"` (the free tokens). `None`
+/// `"monthly"` (a subscriber's pool) or `"trial"` (the free trial). `None`
 /// when the error is not a spent allowance.
 pub fn billing_reason(msg: &str) -> Option<&'static str> {
     if !msg.contains("BILLING_REQUIRED") {
@@ -468,10 +468,13 @@ mod tests {
             billing_reason("Error: BILLING_REQUIRED: monthly_cap_exceeded: x"),
             Some("monthly")
         );
-        assert_eq!(
-            billing_reason("BILLING_REQUIRED: Your free tokens are used up"),
-            Some("trial")
-        );
+        // The site's trial line, as it reads now and as an older site wrote it.
+        for line in [
+            "BILLING_REQUIRED: Your free trial is used up for now.",
+            "BILLING_REQUIRED: Your free tokens are used up",
+        ] {
+            assert_eq!(billing_reason(line), Some("trial"), "{line}");
+        }
         assert_eq!(billing_reason("HTTP error (429)"), None);
     }
 
@@ -488,10 +491,12 @@ mod tests {
             text("AUTH_REQUIRED: ChatGPT session expired. Sign in with ChatGPT to continue."),
             Auth
         );
-        assert_eq!(
-            text("BILLING_REQUIRED: Your free tokens are used up"),
-            QuotaExhausted
-        );
+        for line in [
+            "BILLING_REQUIRED: Your free trial is used up for now.",
+            "BILLING_REQUIRED: Your free tokens are used up",
+        ] {
+            assert_eq!(text(line), QuotaExhausted, "{line}");
+        }
         assert_eq!(
             text("stream read timed out (backend went silent mid-stream): x"),
             Network

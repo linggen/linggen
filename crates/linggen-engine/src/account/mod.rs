@@ -409,32 +409,116 @@ pub async fn entitlement_cached(token: &str) -> Option<(serde_json::Value, bool)
     }
 }
 
-/// Whether the signed-in account is, as far as this machine knows, entitled to
-/// Linggen: the developer, or a subscriber — read from the cached entitlement
-/// (any age, memory then the disk snapshot), with NO network call. Cloud voice
-/// asks it on paths that must start nothing (a status read, a readiness
-/// check); the entitlement is kept fresh by the account page and `/api/uses`.
-/// A key the site has refused, or no key, is not entitled.
-pub fn subscribed_known() -> bool {
-    let Some((token, _)) = resolve_token() else {
-        return false;
-    };
-    if token_rejected(&token) {
-        return false;
-    }
-    let account = account_key(&token);
-    let known = entitlement_in_memory(&account)
-        .map(|(value, _)| value)
-        .or_else(|| snapshot_of(&entitlement_snapshot_path(), &account));
-    known.is_some_and(|ent| entitles_linggen(&ent, unix_secs()))
+/// Whether Linggen Cloud may be used now, and when it may not, which allowance
+/// is the reason. The one answer to that question on this machine: the cloud
+/// voice, the live lesson and hearing all ask it (`cloud_verdict_known`), none
+/// reads the entitlement itself (`account::tests::one_place_decides_may_use_cloud`
+/// holds that). Chat is not asked here: the site's proxy answers a chat turn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CloudVerdict {
+    /// The account may spend on Linggen Cloud.
+    Usable,
+    /// The site says the free trial is used up.
+    TrialUsed,
+    /// The site says a plan's allowance is used up. It does not say whether
+    /// the day's or the month's, so neither is claimed.
+    AllowanceUsed,
+    /// Nothing to spend on, or nothing known: signed out, a refused key, no
+    /// plan and no trial, or no entitlement read yet.
+    NoPlan,
 }
 
-/// The developer account (the site says so on the payload) or any entitling subscription.
+/// The verdict on an entitlement payload: `cloud.may_spend` when the site
+/// sends `cloud` (its `purse` names the reason when it is false), else today's
+/// rule — the developer, or an entitling subscription. A `cloud` without a
+/// `may_spend` reads as absent. A trial's remaining lessons are not read here:
+/// the site refuses the lesson itself, so there is no second decider.
+fn cloud_verdict_of(ent: &serde_json::Value, now: i64) -> CloudVerdict {
+    let sent = ent
+        .get("cloud")
+        .and_then(|c| c.get("may_spend").and_then(|m| m.as_bool()).map(|m| (c, m)));
+    let Some((cloud, may_spend)) = sent else {
+        return if entitles_linggen(ent, now) {
+            CloudVerdict::Usable
+        } else {
+            CloudVerdict::NoPlan
+        };
+    };
+    if may_spend {
+        return CloudVerdict::Usable;
+    }
+    match cloud.get("purse").and_then(|p| p.as_str()) {
+        Some("trial") => CloudVerdict::TrialUsed,
+        Some("plan") => CloudVerdict::AllowanceUsed,
+        _ => CloudVerdict::NoPlan,
+    }
+}
+
+/// The signed-in account's entitlement as this machine last learned it (memory,
+/// then the disk snapshot, any age), with NO network call; `None` for no key, a
+/// key the site has refused, or nothing kept.
+fn entitlement_known() -> Option<serde_json::Value> {
+    let (token, _) = resolve_token()?;
+    if token_rejected(&token) {
+        return None;
+    }
+    let account = account_key(&token);
+    entitlement_in_memory(&account)
+        .map(|(value, _)| value)
+        .or_else(|| snapshot_of(&entitlement_snapshot_path(), &account))
+}
+
+/// [`cloud_verdict_of`] for the signed-in account, read from the cached entitlement
+/// with NO network call. Cloud voice asks it on paths that must start nothing
+/// (a status read, a readiness check); the entitlement is kept fresh by the
+/// account page, `/api/uses` and the live routes (`learn_entitlement`).
+pub fn cloud_verdict_known() -> CloudVerdict {
+    entitlement_known().map_or(CloudVerdict::NoPlan, |ent| {
+        cloud_verdict_of(&ent, unix_secs())
+    })
+}
+
+/// When the allowance that is spent comes back (ISO time), as the site last said
+/// (`cloud.resets_at`); `None` when it said nothing. A fact for a refusal to carry.
+pub fn cloud_resets_at() -> Option<String> {
+    let ent = entitlement_known()?;
+    let at = ent.get("cloud")?.get("resets_at")?.as_str()?;
+    (!at.is_empty()).then(|| at.to_string())
+}
+
+/// Today's rule, for a site that sends no `cloud`: the developer account (the
+/// site says so on the payload) or any entitling subscription. Read only by
+/// [`cloud_verdict_of`].
 fn entitles_linggen(ent: &serde_json::Value, now: i64) -> bool {
     ent.get("developer")
         .and_then(|d| d.as_bool())
         .unwrap_or(false)
         || app_entitled(ent, "linggen", now)
+}
+
+/// The one line `ling account status` gives for Linggen Cloud's allowance when the
+/// site sends `cloud`: whose allowance, and how much of it is used, as a
+/// percentage. `None` without `cloud` (the older lines are printed) or when there
+/// is nothing to spend. Read here with the rest of `cloud`, so the CLI decides nothing.
+pub fn cloud_status_line(ent: &serde_json::Value) -> Option<String> {
+    let cloud = ent
+        .get("cloud")
+        .filter(|c| c.get("may_spend").is_some_and(|m| m.is_boolean()))?;
+    let used = cloud
+        .get("percent")
+        .and_then(|p| p.as_f64())
+        .map(|p| format!("{}% used", p.round().clamp(0.0, 100.0)));
+    let spent = cloud.get("may_spend").and_then(|m| m.as_bool()) == Some(false);
+    let state = match (used, spent) {
+        (Some(used), _) => used,
+        (None, true) => "used up".to_string(),
+        (None, false) => "available".to_string(),
+    };
+    match cloud.get("purse").and_then(|p| p.as_str())? {
+        "developer" => Some("  Linggen Cloud: developer account, not metered".to_string()),
+        purse @ ("plan" | "trial") => Some(format!("  Linggen Cloud: {purse} — {state}")),
+        _ => None,
+    }
 }
 
 fn unix_secs() -> i64 {
@@ -444,7 +528,7 @@ fn unix_secs() -> i64 {
         .unwrap_or(0)
 }
 
-/// Make sure the entitlement has been asked for, so [`subscribed_known`] has
+/// Make sure the entitlement has been asked for, so [`cloud_verdict_known`] has
 /// something to read: one cached fetch (60 s memory cache, offline snapshot),
 /// given two seconds — a page waiting on a voice must not wait on a dead network.
 pub async fn learn_entitlement() {
@@ -609,27 +693,145 @@ mod token_verdict_tests {
 #[cfg(test)]
 mod voice_entitlement_tests {
     use super::*;
+    use serde_json::json;
 
-    /// Cloud voice is for the developer account and for any entitling subscription; a trial, or nothing, is not.
+    const NOW: i64 = 1_800_000_000;
+
+    /// A site that sends no `cloud` (today's): voice is for the developer and
+    /// for any entitling subscription; a trial, or nothing, is not.
     #[test]
-    fn voice_is_for_the_developer_and_subscribers_only() {
-        let now = 1_800_000_000;
-        let active = serde_json::json!({"developer": false, "apps": {"suite": {"status": "active", "current_period_end": null}}});
-        let lapsed_paid_through = serde_json::json!({"apps": {"suite": {"status": "canceled", "current_period_end": now + 100}}});
-        let lapsed = serde_json::json!({"apps": {"suite": {"status": "canceled", "current_period_end": now - 100}}});
-        let trial = serde_json::json!({"apps": {}, "trial": {"linggen": {"active": true}}});
-        let developer = serde_json::json!({"developer": true, "apps": {}});
-        assert!(entitles_linggen(&active, now));
+    fn without_cloud_voice_is_for_the_developer_and_subscribers_only() {
+        let active = json!({"developer": false, "apps": {"suite": {"status": "active", "current_period_end": null}}});
+        let lapsed_paid_through =
+            json!({"apps": {"suite": {"status": "canceled", "current_period_end": NOW + 100}}});
+        let lapsed =
+            json!({"apps": {"suite": {"status": "canceled", "current_period_end": NOW - 100}}});
+        let trial = json!({"apps": {}, "trial": {"linggen": {"active": true}}});
+        let developer = json!({"developer": true, "apps": {}});
+        let usable = |ent: &serde_json::Value| cloud_verdict_of(ent, NOW) == CloudVerdict::Usable;
+        assert!(usable(&active));
+        assert!(usable(&lapsed_paid_through), "paid through its period");
+        assert!(usable(&developer));
+        assert!(!usable(&lapsed));
         assert!(
-            entitles_linggen(&lapsed_paid_through, now),
-            "paid through its period"
+            !usable(&trial),
+            "today's site: a trial does not cover voice"
         );
-        assert!(entitles_linggen(&developer, now));
-        assert!(!entitles_linggen(&lapsed, now));
-        assert!(
-            !entitles_linggen(&trial, now),
-            "a trial does not cover voice"
+        assert!(!usable(&json!({})));
+        assert_eq!(cloud_verdict_of(&trial, NOW), CloudVerdict::NoPlan);
+    }
+
+    /// With `cloud`, `may_spend` decides, whatever the old fields say; when it is
+    /// false the purse names which allowance is spent.
+    #[test]
+    fn with_cloud_may_spend_decides_for_each_purse() {
+        let sent = |purse: &str, may_spend: bool| {
+            json!({
+                "apps": {}, "cloud": {"purse": purse, "may_spend": may_spend, "percent": 40, "resets_at": null, "trial_lessons_left": null}
+            })
+        };
+        for purse in ["developer", "plan", "trial", "none"] {
+            assert_eq!(
+                cloud_verdict_of(&sent(purse, true), NOW),
+                CloudVerdict::Usable,
+                "{purse}"
+            );
+        }
+        assert_eq!(
+            cloud_verdict_of(&sent("trial", false), NOW),
+            CloudVerdict::TrialUsed
         );
-        assert!(!entitles_linggen(&serde_json::json!({}), now));
+        assert_eq!(
+            cloud_verdict_of(&sent("plan", false), NOW),
+            CloudVerdict::AllowanceUsed
+        );
+        assert_eq!(
+            cloud_verdict_of(&sent("none", false), NOW),
+            CloudVerdict::NoPlan
+        );
+        assert_eq!(
+            cloud_verdict_of(&sent("developer", false), NOW),
+            CloudVerdict::NoPlan
+        );
+        assert_eq!(
+            cloud_verdict_of(&sent("somethingnew", false), NOW),
+            CloudVerdict::NoPlan
+        );
+        // A trial account the site lets spend gets voice, which today's rule would refuse.
+        let trial = json!({"apps": {}, "trial": {"linggen": {"active": true}}, "cloud": {"purse": "trial", "may_spend": true}});
+        assert_eq!(cloud_verdict_of(&trial, NOW), CloudVerdict::Usable);
+        // A subscriber the site says may not spend is not given it on the old fields' say-so.
+        let subscriber = json!({"apps": {"suite": {"status": "active"}}, "cloud": {"purse": "plan", "may_spend": false}});
+        assert_eq!(
+            cloud_verdict_of(&subscriber, NOW),
+            CloudVerdict::AllowanceUsed
+        );
+        // The trial's one lesson used does not turn the verdict: the site refuses that lesson itself.
+        let lesson_used =
+            json!({"cloud": {"purse": "trial", "may_spend": true, "trial_lessons_left": 0}});
+        assert_eq!(cloud_verdict_of(&lesson_used, NOW), CloudVerdict::Usable);
+    }
+
+    /// A `cloud` that cannot be read is no `cloud`: today's rule decides.
+    #[test]
+    fn a_cloud_without_a_may_spend_reads_as_absent() {
+        let subscriber = |cloud: serde_json::Value| json!({"apps": {"suite": {"status": "active"}}, "cloud": cloud});
+        for cloud in [
+            json!(null),
+            json!("x"),
+            json!({}),
+            json!({"purse": "plan"}),
+            json!({"may_spend": "yes"}),
+        ] {
+            assert_eq!(
+                cloud_verdict_of(&subscriber(cloud.clone()), NOW),
+                CloudVerdict::Usable,
+                "{cloud}"
+            );
+            assert_eq!(
+                cloud_verdict_of(&json!({"cloud": cloud.clone()}), NOW),
+                CloudVerdict::NoPlan,
+                "{cloud}"
+            );
+        }
+    }
+
+    /// `ling account status` states usage as a percentage, for a plan and a trial alike — never a token count.
+    #[test]
+    fn the_status_line_is_a_percentage_for_a_plan_and_a_trial_alike() {
+        let line = |cloud: serde_json::Value| cloud_status_line(&json!({ "cloud": cloud }));
+        assert_eq!(
+            line(json!({"purse": "plan", "may_spend": true, "percent": 23.4})).as_deref(),
+            Some("  Linggen Cloud: plan — 23% used")
+        );
+        assert_eq!(
+            line(json!({"purse": "trial", "may_spend": true, "percent": 40})).as_deref(),
+            Some("  Linggen Cloud: trial — 40% used")
+        );
+        assert_eq!(
+            line(json!({"purse": "trial", "may_spend": false, "percent": null})).as_deref(),
+            Some("  Linggen Cloud: trial — used up")
+        );
+        assert_eq!(
+            line(json!({"purse": "plan", "may_spend": true, "percent": null})).as_deref(),
+            Some("  Linggen Cloud: plan — available")
+        );
+        assert_eq!(
+            line(json!({"purse": "developer", "may_spend": true})).as_deref(),
+            Some("  Linggen Cloud: developer account, not metered")
+        );
+        assert_eq!(line(json!({"purse": "none", "may_spend": false})), None);
+        // No `cloud`, or one without a readable `may_spend`: the older lines print, as before.
+        assert_eq!(
+            cloud_status_line(
+                &json!({"apps": {}, "trial": {"linggen": {"tokens": 5, "budget": 10}}})
+            ),
+            None
+        );
+        assert_eq!(
+            cloud_status_line(&json!({"cloud": {"purse": "trial"}})),
+            None
+        );
+        assert_eq!(cloud_status_line(&json!({"cloud": null})), None);
     }
 }

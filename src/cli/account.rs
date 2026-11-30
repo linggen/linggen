@@ -163,6 +163,11 @@ pub async fn run_status() -> Result<()> {
             println!("  Subscription: {app} — {status}");
         }
     }
+    // A site that sends `cloud` states usage as a percentage, for a plan and a trial alike: no token count.
+    if let Some(line) = account::cloud_status_line(&ent) {
+        println!("{line}");
+        return Ok(());
+    }
     if let Some(trials) = ent.get("trial").and_then(|v| v.as_object()) {
         for (app, t) in trials {
             let used = t.get("tokens").and_then(|v| v.as_i64()).unwrap_or(0);

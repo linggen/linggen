@@ -425,16 +425,32 @@ async fn verbatim_answer(ear: &dyn VerbatimEar, form: BodyForm, body: &[u8]) -> 
 }
 
 /// Linggen Cloud did not write the clip down: the 503 an unavailable machine
-/// gives, with `why`, the fixed word. Nothing a person can do here helps
-/// except signing in or subscribing (`never`); anything else may pass (`retry`).
+/// gives, with `why`, the fixed word; `limit` for a trial's two refusals; and
+/// `resets_at` for a spent allowance when the site said when it comes back.
+/// Nothing a person can do here helps except signing in or subscribing
+/// (`never`); anything else may pass (`retry`).
 fn cloud_refused(why: Denied) -> Response {
     let no = match why {
-        Denied::SignedOut | Denied::NotSubscribed => Unavailable::never(why.hearing_reason()),
-        _ => Unavailable::retry(why.hearing_reason()),
+        Denied::SignedOut | Denied::NotSubscribed | Denied::TrialUsed | Denied::TrialLessonUsed => {
+            Unavailable::never(why.hearing_reason())
+        }
+        Denied::DailyCap
+        | Denied::AllowanceUsed
+        | Denied::Down
+        | Denied::Unreachable
+        | Denied::BadAnswer => Unavailable::retry(why.hearing_reason()),
     };
     let mut body = no.fields();
     body["error"] = json!("unavailable");
     body["why"] = json!(why.word());
+    if let Some(limit) = why.limit() {
+        body["limit"] = json!(limit);
+    }
+    if why == Denied::AllowanceUsed {
+        if let Some(at) = crate::account::cloud_resets_at() {
+            body["resets_at"] = json!(at);
+        }
+    }
     (StatusCode::SERVICE_UNAVAILABLE, Json(body)).into_response()
 }
 
@@ -1445,7 +1461,10 @@ mod tests {
         for (why, word, next) in [
             (Denied::SignedOut, "signed_out", "never"),
             (Denied::NotSubscribed, "not_subscribed", "never"),
+            (Denied::TrialUsed, "not_subscribed", "never"),
+            (Denied::TrialLessonUsed, "not_subscribed", "never"),
             (Denied::DailyCap, "cap_reached", "retry"),
+            (Denied::AllowanceUsed, "cap_reached", "retry"),
             (Denied::Down, "down", "retry"),
             (Denied::Unreachable, "unreachable", "retry"),
         ] {
@@ -1478,6 +1497,11 @@ mod tests {
                 "{got}"
             );
             assert_eq!(got["reason"].as_str(), Some(why.hearing_reason()));
+            assert_eq!(
+                got["limit"].as_str(),
+                why.limit(),
+                "{got}: only the trial's refusals name a limit"
+            );
             assert!(got.get("text").is_none());
         }
     }

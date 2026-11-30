@@ -58,7 +58,10 @@ pub(crate) async fn get_account(
     Json(body)
 }
 
-/// Gate verdict for one app: `allowed = entitled || trial.active`.
+/// Gate verdict for one app: `allowed = entitled || trial.active`. This is the
+/// per-app gate the pages read, not "may this account use Linggen Cloud now":
+/// that is `account::cloud_verdict_known` alone (lock:
+/// `one_place_decides_whether_linggen_cloud_may_be_used`, below).
 fn gate_for(ent: &serde_json::Value, app: &str) -> serde_json::Value {
     if ent.is_null() {
         return serde_json::json!({ "app": app, "entitled": false, "trial": null, "allowed": false });
@@ -224,5 +227,87 @@ mod callback_tests {
         let _ = accept_callback(params).await;
         let kept = PENDING_LOGIN.lock_ok().take().map(|p| p.csrf);
         assert_eq!(kept.as_deref(), Some("the-real-state"));
+    }
+}
+
+#[cfg(test)]
+mod one_place_tests {
+    use crate::server::lock_scan::production_code;
+
+    /// Whether `line` holds `needle` as a whole name (not the tail of a longer one).
+    fn holds(line: &str, needle: &str) -> bool {
+        line.match_indices(needle).any(|(at, _)| {
+            !line[..at]
+                .chars()
+                .next_back()
+                .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        })
+    }
+
+    /// The files whose production code, comments left out, holds `needle` as a whole name.
+    fn uses_of(needle: &str) -> Vec<String> {
+        let mut files: Vec<String> = production_code(&["src", "crates/linggen-engine/src"])
+            .into_iter()
+            .filter(|(_, code)| {
+                code.lines()
+                    .any(|l| !l.trim_start().starts_with("//") && holds(l, needle))
+            })
+            .map(|(rel, _)| rel)
+            .collect();
+        files.sort();
+        files
+    }
+
+    /// Lock: "may this account use Linggen Cloud now" is decided in
+    /// `account/mod.rs` (`cloud_verdict_of`) and read through `cloud_verdict_known`
+    /// alone. Another file that reads the site's `may_spend`, the old
+    /// subscription rule, or asks the verdict from a new place, fails here until
+    /// the new place is looked at: a second decider is how a trial account was
+    /// once refused voice on a Mac that the site would have let spend.
+    #[test]
+    fn one_place_decides_whether_linggen_cloud_may_be_used() {
+        const RULE: &str = "crates/linggen-engine/src/account/mod.rs";
+        let only_the_rule = vec![RULE.to_string()];
+        assert_eq!(
+            uses_of("may_spend"),
+            only_the_rule,
+            "the site's `cloud.may_spend` is read in one place"
+        );
+        assert_eq!(
+            uses_of("cloud_verdict_of("),
+            only_the_rule,
+            "the verdict's rule is one function"
+        );
+        assert_eq!(
+            uses_of("entitles_linggen("),
+            only_the_rule,
+            "today's subscription rule is read by the verdict alone"
+        );
+        // The per-app gate (`gate_for`) asks a different question: does this app have a subscription.
+        assert_eq!(
+            uses_of("app_entitled("),
+            vec![RULE.to_string(), "src/server/api/account.rs".to_string()],
+            "a new reader of the subscription rule: is it asking whether Cloud may be used? Then it asks `cloud_verdict_known`"
+        );
+        // The only things that ask whether Cloud may be used: the voice wire and the live lesson's source.
+        assert_eq!(
+            uses_of("cloud_verdict_known("),
+            vec![
+                "crates/linggen-engine/src/account/cloud_voice.rs".to_string(),
+                RULE.to_string(),
+                "crates/linggen-engine/src/live.rs".to_string(),
+            ],
+            "a new asker of the verdict: add it here once it is looked at"
+        );
+        // The cached entitlement is read for display by the account page and the CLI, and by the rule.
+        assert_eq!(
+            uses_of("entitlement_cached("),
+            vec![
+                RULE.to_string(),
+                "src/cli/account.rs".to_string(),
+                "src/server/api/account.rs".to_string()
+            ],
+            "a new reader of the entitlement"
+        );
     }
 }

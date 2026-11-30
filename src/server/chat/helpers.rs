@@ -566,10 +566,12 @@ mod turn_error_tests {
 
     #[test]
     fn a_spent_allowance_keeps_its_marker_for_the_subscribe_card() {
-        assert_eq!(
-            format_turn_error("BILLING_REQUIRED: Your free tokens are used up"),
-            "Error: BILLING_REQUIRED: Your free tokens are used up"
-        );
+        for line in [
+            "BILLING_REQUIRED: Your free trial is used up for now.",
+            "BILLING_REQUIRED: Your free tokens are used up",
+        ] {
+            assert_eq!(format_turn_error(line), format!("Error: {line}"));
+        }
     }
 }
 

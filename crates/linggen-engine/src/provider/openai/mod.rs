@@ -570,10 +570,19 @@ mod billing_line_tests {
     fn trial_and_monthly_pool_both_read_as_billing() {
         let trial = billing_line(
             StatusCode::PAYMENT_REQUIRED,
-            &body("trial_exhausted", "Your free tokens are used up for now."),
+            &body("trial_exhausted", "Your free trial is used up for now."),
         );
         assert_eq!(
             trial.as_deref(),
+            Some("BILLING_REQUIRED: trial_exhausted: Your free trial is used up for now.")
+        );
+        // An older site's words are carried through as they come: the engine writes none of its own.
+        let older = billing_line(
+            StatusCode::PAYMENT_REQUIRED,
+            &body("trial_exhausted", "Your free tokens are used up for now."),
+        );
+        assert_eq!(
+            older.as_deref(),
             Some("BILLING_REQUIRED: trial_exhausted: Your free tokens are used up for now.")
         );
         let pool = billing_line(

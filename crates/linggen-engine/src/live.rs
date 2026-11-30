@@ -4,7 +4,7 @@
 //!
 //! Who pays is a second axis, apart from which service: a lesson on a service
 //! is paid by the person's own key if there is one, else by Linggen Cloud
-//! (linggen.dev gives a short key with Linggen's own key, for a subscriber —
+//! (linggen.dev gives a short key with Linggen's own key, for an account it lets spend —
 //! `account::cloud_voice`). [`find_source`] decides it in one place; the page
 //! names only the service.
 //!
@@ -301,10 +301,14 @@ pub enum Refusal {
     Unreachable,
     /// The provider answered something that holds no token.
     BadAnswer,
-    /// Linggen Cloud's lessons are for subscribers.
+    /// No plan and no trial that can spend on Linggen Cloud's lessons.
     NotSubscribed,
-    /// This month's included lessons are used up.
-    LessonsUsed,
+    /// The free trial is used up. Its word is `not_subscribed`, with `limit: trial`.
+    TrialUsed,
+    /// The trial's one live lesson is used. `not_subscribed`, with `limit: trial_lessons`.
+    TrialLessonUsed,
+    /// The allowance is used up. Its word stays `lessons_used`, which every page already knows.
+    AllowanceUsed,
     /// Today's live keys are used up.
     DailyCap,
 }
@@ -322,9 +326,31 @@ impl Refusal {
             Refusal::ProviderDown => "provider_down",
             Refusal::Unreachable => "unreachable",
             Refusal::BadAnswer => "bad_answer",
-            Refusal::NotSubscribed => "not_subscribed",
-            Refusal::LessonsUsed => "lessons_used",
+            Refusal::NotSubscribed | Refusal::TrialUsed | Refusal::TrialLessonUsed => {
+                "not_subscribed"
+            }
+            Refusal::AllowanceUsed => "lessons_used",
             Refusal::DailyCap => "daily_cap",
+        }
+    }
+
+    /// Which trial refusal it is, beside [`Refusal::code`] (`trial`, `trial_lessons`); none for the rest.
+    pub fn limit(self) -> Option<&'static str> {
+        match self {
+            Refusal::TrialUsed => Some("trial"),
+            Refusal::TrialLessonUsed => Some("trial_lessons"),
+            Refusal::UnknownProvider
+            | Refusal::BadSetup
+            | Refusal::NoKey
+            | Refusal::SlowDown
+            | Refusal::KeyRefused
+            | Refusal::RequestRefused
+            | Refusal::ProviderDown
+            | Refusal::Unreachable
+            | Refusal::BadAnswer
+            | Refusal::NotSubscribed
+            | Refusal::AllowanceUsed
+            | Refusal::DailyCap => None,
         }
     }
 
@@ -333,8 +359,8 @@ impl Refusal {
         match self {
             Refusal::UnknownProvider | Refusal::BadSetup => 400,
             Refusal::NoKey => 409,
-            Refusal::NotSubscribed => 402,
-            Refusal::SlowDown | Refusal::LessonsUsed | Refusal::DailyCap => 429,
+            Refusal::NotSubscribed | Refusal::TrialUsed | Refusal::TrialLessonUsed => 402,
+            Refusal::SlowDown | Refusal::AllowanceUsed | Refusal::DailyCap => 429,
             Refusal::KeyRefused
             | Refusal::RequestRefused
             | Refusal::ProviderDown
@@ -400,7 +426,7 @@ pub enum Source {
     /// The person's own key for the service: it costs Linggen nothing.
     OwnKey(Secret),
     /// Linggen Cloud: linggen.dev gives a short key for the lesson with ITS key,
-    /// and the subscription pays (`account::cloud_voice`).
+    /// and the account's Linggen Cloud allowance pays (`account::cloud_voice`).
     LinggenCloud,
 }
 
@@ -414,7 +440,8 @@ impl Source {
     }
 }
 
-/// Who pays for a lesson on `p` now: Linggen Cloud for a subscriber, and nothing else —
+/// Who pays for a lesson on `p` now: Linggen Cloud for an account the site lets spend
+/// (`account::cloud_verdict_known`: a subscriber, a trial, the developer), and nothing else —
 /// except under the development switch, where an own key comes first.
 /// The page names a service (`alibaba`), never who pays: this decides it.
 pub fn find_source(p: &Provider, configured: &[ModelConfig]) -> Option<Source> {
@@ -422,6 +449,18 @@ pub fn find_source(p: &Provider, configured: &[ModelConfig]) -> Option<Source> {
     own.map(Source::OwnKey).or_else(|| {
         (p.via_cloud && crate::account::cloud_voice::live_usable()).then_some(Source::LinggenCloud)
     })
+}
+
+/// Why [`find_source`] found no one to pay, from what this machine knows of the
+/// account (no network): the trial or the plan's allowance is used up, else `NoKey`
+/// as before. Read where a page is told why a lesson cannot start.
+pub fn why_no_source() -> Refusal {
+    use crate::account::CloudVerdict;
+    match crate::account::cloud_verdict_known() {
+        CloudVerdict::TrialUsed => Refusal::TrialUsed,
+        CloudVerdict::AllowanceUsed => Refusal::AllowanceUsed,
+        CloudVerdict::Usable | CloudVerdict::NoPlan => Refusal::NoKey,
+    }
 }
 
 /// The one provider a page is offered: the first Linggen Cloud gives keys for. A
@@ -448,7 +487,8 @@ pub struct Minted {
     pub expires: String,
     /// A lesson's length cap in minutes, when Linggen Cloud names one (the page ends the lesson).
     pub max_minutes: Option<u32>,
-    /// Lessons left this month, when Linggen Cloud counts them for this account.
+    /// Lessons left this month, when Linggen Cloud counts them for this account
+    /// (a count only an older site sends; the current one sends none, and no page shows one).
     pub lessons_left: Option<u32>,
 }
 
@@ -473,7 +513,9 @@ async fn mint_via_cloud(p: &'static Provider) -> Result<Minted, Refusal> {
     let got = live_grant(p.id).await.map_err(|why| match why {
         Denied::SignedOut => Refusal::NoKey,
         Denied::NotSubscribed => Refusal::NotSubscribed,
-        Denied::LessonsUsed => Refusal::LessonsUsed,
+        Denied::TrialUsed => Refusal::TrialUsed,
+        Denied::TrialLessonUsed => Refusal::TrialLessonUsed,
+        Denied::AllowanceUsed => Refusal::AllowanceUsed,
         Denied::DailyCap => Refusal::DailyCap,
         Denied::Down => Refusal::ProviderDown,
         Denied::Unreachable => Refusal::Unreachable,
@@ -851,13 +893,46 @@ mod tests {
             Refusal::Unreachable,
             Refusal::BadAnswer,
             Refusal::NotSubscribed,
-            Refusal::LessonsUsed,
+            Refusal::TrialUsed,
+            Refusal::TrialLessonUsed,
+            Refusal::AllowanceUsed,
             Refusal::DailyCap,
         ];
-        let words: std::collections::HashSet<_> = all.iter().map(|r| r.code()).collect();
+        // A refusal is its word and, for the trial's two, the limit beside it.
+        let words: std::collections::HashSet<_> =
+            all.iter().map(|r| (r.code(), r.limit())).collect();
         assert_eq!(words.len(), all.len());
         assert!(all
             .iter()
             .all(|r| matches!(r.status(), 400 | 402 | 409 | 429 | 502)));
+        assert_eq!(
+            (
+                Refusal::TrialUsed.code(),
+                Refusal::TrialUsed.limit(),
+                Refusal::TrialUsed.status()
+            ),
+            ("not_subscribed", Some("trial"), 402)
+        );
+        assert_eq!(
+            (
+                Refusal::TrialLessonUsed.code(),
+                Refusal::TrialLessonUsed.limit()
+            ),
+            ("not_subscribed", Some("trial_lessons"))
+        );
+        assert_eq!(
+            (
+                Refusal::NotSubscribed.code(),
+                Refusal::NotSubscribed.limit()
+            ),
+            ("not_subscribed", None)
+        );
+        assert_eq!(
+            (
+                Refusal::AllowanceUsed.code(),
+                Refusal::AllowanceUsed.status()
+            ),
+            ("lessons_used", 429)
+        );
     }
 }

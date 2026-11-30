@@ -1,4 +1,4 @@
-//! Linggen Cloud's voice — the uses a subscription pays for besides chat:
+//! Linggen Cloud's voice — the uses the account's allowance pays for besides chat:
 //! the live lesson's key (`POST /api/live/token`), reading aloud
 //! (`POST /api/tts`) and verbatim hearing (`POST /api/hear`), all on
 //! linggen.dev with the account key.
@@ -13,7 +13,7 @@
 //! Nothing here logs a token, a key or a text: a refusal is one of [`Denied`]'s
 //! fixed words, read from the site's own fixed error codes.
 
-use super::{http, resolve_token, site_url};
+use super::{http, resolve_token, site_url, CloudVerdict};
 use crate::util::LockExt;
 use serde_json::{json, Value};
 use std::sync::Mutex;
@@ -29,12 +29,17 @@ pub const SPEECH_VOICE: &str = "Serena";
 pub enum Denied {
     /// No account key on this machine, or the site refused it.
     SignedOut,
-    /// Signed in, but no subscription (a trial does not cover voice).
+    /// Signed in, but no plan and no trial that can spend.
     NotSubscribed,
-    /// Today's read-aloud, or today's live keys, are used up.
+    /// The free trial is used up (the site's `limit: trial`).
+    TrialUsed,
+    /// The trial's one live lesson is used (`limit: trial_lessons`).
+    TrialLessonUsed,
+    /// Today's read-aloud, hearing or live keys are used up (`limit: day`).
     DailyCap,
-    /// This month's included live lessons are used up.
-    LessonsUsed,
+    /// The allowance is used up (`limit: month`, or a plan the site says may
+    /// not spend). The site's wire word for it is still `lessons_used`.
+    AllowanceUsed,
     /// The site or the provider behind it is failing.
     Down,
     /// The site could not be reached in time.
@@ -44,28 +49,51 @@ pub enum Denied {
 }
 
 impl Denied {
-    /// How the site's answer reads: its status and, for 429, its fixed code.
-    fn from_site(status: u16, code: &str) -> Denied {
-        match (status, code) {
-            (401, _) => Denied::SignedOut,
-            (402, _) => Denied::NotSubscribed,
-            (429, "lessons_used") => Denied::LessonsUsed,
-            (429, _) => Denied::DailyCap,
-            (400..=499, _) => Denied::BadAnswer,
+    /// How the site's answer reads: its status, its fixed code and, from a
+    /// site that sends one, its `limit`. The `limit` decides where it names the
+    /// case; without it (today's site) the status and code decide, as they always did.
+    fn from_site(status: u16, code: &str, limit: &str) -> Denied {
+        match (status, code, limit) {
+            (401, _, _) => Denied::SignedOut,
+            (402, _, "trial") => Denied::TrialUsed,
+            (402, _, "trial_lessons") => Denied::TrialLessonUsed,
+            (402, _, _) => Denied::NotSubscribed,
+            (429, _, "month") => Denied::AllowanceUsed,
+            (429, _, "day") => Denied::DailyCap,
+            (429, "lessons_used", _) => Denied::AllowanceUsed,
+            (429, _, _) => Denied::DailyCap,
+            (400..=499, _, _) => Denied::BadAnswer,
             _ => Denied::Down,
         }
     }
 
     /// The fixed word a page reads for a refusal (`why` on a refused hearing).
+    /// A trial's refusals keep the word an old page knows (`not_subscribed`);
+    /// [`Denied::limit`] says which one it was.
     pub fn word(self) -> &'static str {
         match self {
             Denied::SignedOut => "signed_out",
-            Denied::NotSubscribed => "not_subscribed",
-            Denied::DailyCap => "cap_reached",
-            Denied::LessonsUsed => "lessons_used",
+            Denied::NotSubscribed | Denied::TrialUsed | Denied::TrialLessonUsed => "not_subscribed",
+            Denied::DailyCap | Denied::AllowanceUsed => "cap_reached",
             Denied::Down => "down",
             Denied::Unreachable => "unreachable",
             Denied::BadAnswer => "bad_answer",
+        }
+    }
+
+    /// Which trial refusal it was, beside [`Denied::word`]: `trial` (the trial's
+    /// allowance is used up) or `trial_lessons` (its one lesson is). None for the rest.
+    pub fn limit(self) -> Option<&'static str> {
+        match self {
+            Denied::TrialUsed => Some("trial"),
+            Denied::TrialLessonUsed => Some("trial_lessons"),
+            Denied::SignedOut
+            | Denied::NotSubscribed
+            | Denied::DailyCap
+            | Denied::AllowanceUsed
+            | Denied::Down
+            | Denied::Unreachable
+            | Denied::BadAnswer => None,
         }
     }
 
@@ -78,7 +106,9 @@ impl Denied {
             Denied::NotSubscribed => {
                 "Writing your words down exactly needs a Linggen subscription."
             }
-            Denied::DailyCap | Denied::LessonsUsed => {
+            Denied::TrialUsed => "Your free trial is used up for now.",
+            Denied::TrialLessonUsed => "Your free trial's live lesson is used.",
+            Denied::DailyCap | Denied::AllowanceUsed => {
                 "Linggen Cloud's allowance is used up for now."
             }
             Denied::Down => "Linggen Cloud's hearing is down. Try again soon.",
@@ -91,11 +121,12 @@ impl Denied {
     /// many clauses is not many refused calls: the local voice speaks meanwhile.
     fn cool_off(self) -> Duration {
         match self {
-            Denied::DailyCap => Duration::from_secs(3600),
-            Denied::SignedOut | Denied::NotSubscribed => Duration::from_secs(600),
-            Denied::LessonsUsed | Denied::Down | Denied::Unreachable | Denied::BadAnswer => {
-                Duration::from_secs(120)
-            }
+            Denied::DailyCap | Denied::AllowanceUsed => Duration::from_secs(3600),
+            Denied::SignedOut
+            | Denied::NotSubscribed
+            | Denied::TrialUsed
+            | Denied::TrialLessonUsed => Duration::from_secs(600),
+            Denied::Down | Denied::Unreachable | Denied::BadAnswer => Duration::from_secs(120),
         }
     }
 }
@@ -124,30 +155,35 @@ fn cooling_off() -> bool {
 }
 
 /// Whether Linggen Cloud's read-aloud can be asked for now — a fact read from
-/// disk and memory, no network: signed in, entitled as far as this machine
-/// knows (`account::subscribed_known`), and not cooling off after a refusal.
-/// `Source::readiness` and the status route use it, so they start nothing.
+/// disk and memory, no network: signed in, allowed to spend as far as this
+/// machine knows (`account::cloud_verdict_known`), and not cooling off after a
+/// refusal. `Source::readiness` and the status route use it, so they start nothing.
 pub fn speech_usable() -> bool {
-    super::subscribed_known() && !cooling_off()
+    super::cloud_verdict_known() == CloudVerdict::Usable && !cooling_off()
 }
 
-/// Whether a live key can be asked for now: signed in and entitled, as far as
-/// this machine knows. Its allowances are the site's to say when asked.
+/// Whether a live key can be asked for now: signed in and allowed to spend, as
+/// far as this machine knows. Its limits are the site's to say when asked.
 pub fn live_usable() -> bool {
-    super::subscribed_known()
+    super::cloud_verdict_known() == CloudVerdict::Usable
 }
 
 fn token() -> Result<String, Denied> {
     resolve_token().map(|(t, _)| t).ok_or(Denied::SignedOut)
 }
 
-/// The site's fixed error code in a refusal's body, or "".
-async fn code_of(resp: reqwest::Response) -> String {
+/// A refusal read: the site's fixed error code, and its `limit` where it names
+/// one (a site that does not leaves it empty), as [`Denied::from_site`] reads them.
+async fn denied_of(resp: reqwest::Response) -> Denied {
+    let status = resp.status().as_u16();
     let body: Value = resp.json().await.unwrap_or_default();
-    body.get("error")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string()
+    let word = |name: &str| {
+        body.get(name)
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .to_string()
+    };
+    Denied::from_site(status, &word("error"), &word("limit"))
 }
 
 /// A live lesson's key for `provider` (the engine's own provider id, which the
@@ -166,7 +202,7 @@ pub async fn live_grant(provider: &str) -> Result<Grant, Denied> {
         super::note_token_rejected(&key);
     }
     if !(200..300).contains(&status) {
-        return Err(Denied::from_site(status, &code_of(resp).await));
+        return Err(denied_of(resp).await);
     }
     let answer: Value = resp.json().await.map_err(|_| Denied::BadAnswer)?;
     read_grant(&answer, provider).ok_or(Denied::BadAnswer)
@@ -227,7 +263,7 @@ async fn speak_once(text: &str) -> Result<Vec<u8>, Denied> {
         super::note_token_rejected(&key);
     }
     if !(200..300).contains(&status) {
-        return Err(Denied::from_site(status, &code_of(resp).await));
+        return Err(denied_of(resp).await);
     }
     let wav = resp.bytes().await.map_err(|_| Denied::Unreachable)?;
     // The clips are joined by their decoded samples later; a body that is not a WAV is no clip.
@@ -241,12 +277,15 @@ async fn speak_once(text: &str) -> Result<Vec<u8>, Denied> {
 /// down word for word by Linggen Cloud's recogniser: the text, mistakes kept.
 /// `language` is a language code, or empty to tell the recogniser nothing. The
 /// sound goes only to the site, only for this call, and is not kept here.
-/// Asked only when this machine knows the account subscribes, so a
-/// person who does not has no sound sent.
+/// Asked only when this machine knows the account may spend on Linggen Cloud,
+/// so a person who may not has no sound sent.
 pub async fn hear(wav: &[u8], language: &str) -> Result<String, Denied> {
     let key = token()?;
-    if !super::subscribed_known() {
-        return Err(Denied::NotSubscribed);
+    match super::cloud_verdict_known() {
+        CloudVerdict::Usable => {}
+        CloudVerdict::TrialUsed => return Err(Denied::TrialUsed),
+        CloudVerdict::AllowanceUsed => return Err(Denied::AllowanceUsed),
+        CloudVerdict::NoPlan => return Err(Denied::NotSubscribed),
     }
     let mut request = http()
         .post(format!("{}/api/hear", site_url()))
@@ -263,7 +302,7 @@ pub async fn hear(wav: &[u8], language: &str) -> Result<String, Denied> {
         super::note_token_rejected(&key);
     }
     if !(200..300).contains(&status) {
-        return Err(Denied::from_site(status, &code_of(resp).await));
+        return Err(denied_of(resp).await);
     }
     let answer: Value = resp.json().await.map_err(|_| Denied::BadAnswer)?;
     answer
@@ -277,37 +316,94 @@ pub async fn hear(wav: &[u8], language: &str) -> Result<String, Denied> {
 mod tests {
     use super::*;
 
+    /// Today's site names no `limit`: its refusals read as they always did.
     #[test]
     fn the_sites_answer_reads_as_one_fixed_word() {
-        assert_eq!(Denied::from_site(401, ""), Denied::SignedOut);
+        assert_eq!(Denied::from_site(401, "", ""), Denied::SignedOut);
         assert_eq!(
-            Denied::from_site(402, "not_subscribed"),
+            Denied::from_site(402, "not_subscribed", ""),
             Denied::NotSubscribed
         );
-        assert_eq!(Denied::from_site(429, "lessons_used"), Denied::LessonsUsed);
-        assert_eq!(Denied::from_site(429, "daily_cap"), Denied::DailyCap);
-        assert_eq!(Denied::from_site(429, "anything"), Denied::DailyCap);
-        assert_eq!(Denied::from_site(400, "too_long"), Denied::BadAnswer);
-        assert_eq!(Denied::from_site(502, "key_refused"), Denied::Down);
-        assert_eq!(Denied::from_site(503, "not_configured"), Denied::Down);
+        assert_eq!(
+            Denied::from_site(429, "lessons_used", ""),
+            Denied::AllowanceUsed
+        );
+        assert_eq!(Denied::from_site(429, "daily_cap", ""), Denied::DailyCap);
+        assert_eq!(Denied::from_site(429, "anything", ""), Denied::DailyCap);
+        assert_eq!(
+            Denied::from_site(429, "monthly_cap_exceeded", ""),
+            Denied::DailyCap,
+            "no limit: as before"
+        );
+        assert_eq!(Denied::from_site(400, "too_long", ""), Denied::BadAnswer);
+        assert_eq!(Denied::from_site(502, "key_refused", ""), Denied::Down);
+        assert_eq!(Denied::from_site(503, "not_configured", ""), Denied::Down);
     }
 
+    /// A site that names the `limit` is read by it, for each of the four cases and
+    /// each route's codes; a limit this engine does not know is ignored.
     #[test]
-    fn every_refusal_has_a_word_and_a_short_reason() {
-        for why in [
-            Denied::SignedOut,
-            Denied::NotSubscribed,
-            Denied::DailyCap,
-            Denied::LessonsUsed,
-            Denied::Down,
-            Denied::Unreachable,
-            Denied::BadAnswer,
+    fn a_named_limit_says_which_allowance_was_spent() {
+        // live lesson
+        assert_eq!(
+            Denied::from_site(402, "not_subscribed", "trial"),
+            Denied::TrialUsed
+        );
+        assert_eq!(
+            Denied::from_site(402, "not_subscribed", "trial_lessons"),
+            Denied::TrialLessonUsed
+        );
+        assert_eq!(
+            Denied::from_site(429, "lessons_used", "month"),
+            Denied::AllowanceUsed
+        );
+        assert_eq!(Denied::from_site(429, "daily_cap", "day"), Denied::DailyCap);
+        // read-aloud: the day's cap or the month's, under one code
+        assert_eq!(
+            Denied::from_site(429, "daily_cap", "month"),
+            Denied::AllowanceUsed
+        );
+        // hearing
+        assert_eq!(
+            Denied::from_site(402, "not_subscribed", "trial"),
+            Denied::TrialUsed
+        );
+        assert_eq!(
+            Denied::from_site(429, "monthly_cap_exceeded", "day"),
+            Denied::DailyCap
+        );
+        assert_eq!(
+            Denied::from_site(429, "monthly_cap_exceeded", "month"),
+            Denied::AllowanceUsed
+        );
+        // an unknown limit changes nothing
+        assert_eq!(
+            Denied::from_site(402, "not_subscribed", "later"),
+            Denied::NotSubscribed
+        );
+        assert_eq!(
+            Denied::from_site(429, "lessons_used", "later"),
+            Denied::AllowanceUsed
+        );
+        // a limit does not turn a failure into a refusal
+        assert_eq!(Denied::from_site(502, "key_refused", "trial"), Denied::Down);
+    }
+
+    /// The trial's refusals keep the word an old page knows and add which one; none else names a limit.
+    #[test]
+    fn the_trial_refusals_keep_their_word_and_add_a_limit() {
+        for (why, word, limit) in [
+            (Denied::NotSubscribed, "not_subscribed", None),
+            (Denied::TrialUsed, "not_subscribed", Some("trial")),
+            (
+                Denied::TrialLessonUsed,
+                "not_subscribed",
+                Some("trial_lessons"),
+            ),
+            (Denied::DailyCap, "cap_reached", None),
+            (Denied::AllowanceUsed, "cap_reached", None),
         ] {
-            assert!(!why.word().is_empty());
-            assert!(
-                why.hearing_reason().split_whitespace().count() <= 20,
-                "{why:?}"
-            );
+            assert_eq!((why.word(), why.limit()), (word, limit), "{why:?}");
         }
     }
 

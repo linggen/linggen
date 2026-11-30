@@ -400,7 +400,7 @@ impl ModelManager {
 }
 
 /// Linggen Cloud's voice uses — live voice and read-aloud — as lines on its
-/// card, ready when a subscription is known (no network). The engine's own
+/// card, ready when the account may spend on Linggen Cloud, as far as is known (no network). The engine's own
 /// wires decide them (`live`, `account::cloud_voice`), not a list.
 fn cloud_uses() -> Vec<ProviderModel> {
     let live = crate::live::PROVIDERS

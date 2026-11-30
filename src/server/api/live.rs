@@ -30,12 +30,35 @@ use serde_json::{json, Value};
 use crate::live::{self, Provider, Refusal};
 use crate::server::ServerState;
 
-/// Why a provider is not ready for this caller, as a fixed word; `None`: it is.
-fn why_not_ready(owner: bool, key_found: impl FnOnce() -> bool) -> Option<&'static str> {
-    if !owner {
-        return Some("not_owner");
+/// The facts of a refusal, as the page reads them: its fixed word under `name`
+/// (`error` on a refused token, `why` on a provider not ready), `limit` for a
+/// trial's two, and when the allowance comes back (`resets_at`) for a spent one
+/// where the site said so. Nothing here is a sentence.
+fn refusal_fields(name: &str, why: Refusal) -> Value {
+    let mut fields = json!({ name: why.code() });
+    if let Some(limit) = why.limit() {
+        fields["limit"] = json!(limit);
     }
-    (!key_found()).then_some("no_key")
+    if why == Refusal::AllowanceUsed {
+        if let Some(at) = crate::account::cloud_resets_at() {
+            fields["resets_at"] = json!(at);
+        }
+    }
+    fields
+}
+
+/// Why a provider is not ready for this caller, as `{why, limit?, resets_at?}`;
+/// `None`: it is. `no_source` is why no one pays (`live::why_no_source`), asked
+/// only when nobody does.
+fn why_not_ready(
+    owner: bool,
+    source_found: bool,
+    no_source: impl FnOnce() -> Refusal,
+) -> Option<Value> {
+    if !owner {
+        return Some(json!({ "why": "not_owner" }));
+    }
+    (!source_found).then(|| refusal_fields("why", no_source()))
 }
 
 /// GET /api/live — which live providers this Mac can use now, and who pays
@@ -56,8 +79,12 @@ pub(crate) async fn status_handler(
     let providers: Vec<Value> = live::offered_to_pages().into_iter()
         .map(|p| {
             let source = owner.then(|| live::find_source(p, &config.models)).flatten();
-            match why_not_ready(owner, || source.is_some()) {
-                Some(why) => json!({"id": p.id, "ready": false, "why": why}),
+            match why_not_ready(owner, source.is_some(), live::why_no_source) {
+                Some(mut why) => {
+                    why["id"] = json!(p.id);
+                    why["ready"] = json!(false);
+                    why
+                }
                 // `via`: who pays (the person's own key, or Linggen Cloud's subscription).
                 None => json!({"id": p.id, "ready": true, "via": source.as_ref().map(live::Source::as_str)}),
             }
@@ -122,7 +149,7 @@ async fn answer(
         return refuse(Refusal::UnknownProvider, "?");
     };
     let Some(source) = live::find_source(p, configured) else {
-        return refuse(Refusal::NoKey, p.id);
+        return refuse(live::why_no_source(), p.id);
     };
     if !rate.allow(Instant::now()) {
         return refuse(Refusal::SlowDown, p.id);
@@ -134,23 +161,7 @@ async fn answer(
                 minted.provider,
                 source.as_str()
             );
-            let mut grant = json!({
-                "provider": minted.provider,
-                "model": minted.model,
-                "ws_url": minted.ws_url.expose(),
-                "token": minted.token.expose(),
-                "expires": minted.expires,
-            });
-            // Linggen Cloud's lesson terms, when it names them: the page ends a lesson at its cap.
-            for (name, value) in [
-                ("max_minutes", minted.max_minutes),
-                ("lessons_left", minted.lessons_left),
-            ] {
-                if let Some(n) = value {
-                    grant[name] = json!(n);
-                }
-            }
-            let mut res = Json(grant).into_response();
+            let mut res = Json(grant_body(&minted)).into_response();
             // A grant is for one page, once: nothing keeps a copy.
             res.headers_mut().insert(
                 header::CACHE_CONTROL,
@@ -162,12 +173,35 @@ async fn answer(
     }
 }
 
-/// A refusal: its status and `{error: <fixed code>}`, and one log line that
-/// names the provider and the code only.
+/// What a page is given for a new session. Linggen Cloud's lesson terms ride
+/// along only when it names them: the page ends a lesson at its cap
+/// (`max_minutes`); a count of lessons is passed on only if the site sends one
+/// (an older site; the current one sends none, and no page shows it).
+fn grant_body(minted: &live::Minted) -> Value {
+    let mut grant = json!({
+        "provider": minted.provider,
+        "model": minted.model,
+        "ws_url": minted.ws_url.expose(),
+        "token": minted.token.expose(),
+        "expires": minted.expires,
+    });
+    for (name, value) in [
+        ("max_minutes", minted.max_minutes),
+        ("lessons_left", minted.lessons_left),
+    ] {
+        if let Some(n) = value {
+            grant[name] = json!(n);
+        }
+    }
+    grant
+}
+
+/// A refusal: its status and its facts (`{error: <fixed code>, limit?, resets_at?}`),
+/// and one log line that names the provider and the code only.
 fn refuse(why: Refusal, provider: &str) -> Response {
     tracing::info!("live token refused for {provider}: {}", why.code());
     let status = StatusCode::from_u16(why.status()).expect("a refusal's status is valid");
-    (status, Json(json!({ "error": why.code() }))).into_response()
+    (status, Json(refusal_fields("error", why))).into_response()
 }
 
 #[cfg(test)]
@@ -178,10 +212,75 @@ mod tests {
 
     #[test]
     fn readiness_names_the_first_thing_in_the_way() {
-        assert_eq!(why_not_ready(false, || true), Some("not_owner"));
-        assert_eq!(why_not_ready(false, || false), Some("not_owner"));
-        assert_eq!(why_not_ready(true, || false), Some("no_key"));
-        assert_eq!(why_not_ready(true, || true), None);
+        let reason = || Refusal::NoKey;
+        assert_eq!(
+            why_not_ready(false, true, reason),
+            Some(json!({"why": "not_owner"}))
+        );
+        assert_eq!(
+            why_not_ready(false, false, reason),
+            Some(json!({"why": "not_owner"}))
+        );
+        assert_eq!(
+            why_not_ready(true, false, reason),
+            Some(json!({"why": "no_key"}))
+        );
+        assert_eq!(why_not_ready(true, true, reason), None);
+        // A spent trial says which, in the page's own words (the word and the limit).
+        assert_eq!(
+            why_not_ready(true, false, || Refusal::TrialUsed),
+            Some(json!({"why": "not_subscribed", "limit": "trial"}))
+        );
+    }
+
+    /// Each refusal is told to the page as facts: its word, the trial's limit, nothing more —
+    /// and today's refusals read exactly as they did.
+    #[test]
+    fn a_refusal_is_told_as_its_word_and_its_limit() {
+        assert_eq!(
+            refusal_fields("error", Refusal::NotSubscribed),
+            json!({"error": "not_subscribed"})
+        );
+        assert_eq!(
+            refusal_fields("error", Refusal::DailyCap),
+            json!({"error": "daily_cap"})
+        );
+        assert_eq!(
+            refusal_fields("error", Refusal::TrialUsed),
+            json!({"error": "not_subscribed", "limit": "trial"})
+        );
+        assert_eq!(
+            refusal_fields("error", Refusal::TrialLessonUsed),
+            json!({"error": "not_subscribed", "limit": "trial_lessons"})
+        );
+        // No reset time is known in a test home: the field is left out, not invented.
+        assert_eq!(
+            refusal_fields("error", Refusal::AllowanceUsed),
+            json!({"error": "lessons_used"})
+        );
+    }
+
+    /// No lesson count in what a page is given when the site names none; a cap alone still rides along.
+    #[test]
+    fn a_grant_carries_no_lesson_count_unless_the_site_named_one() {
+        let minted = |max: Option<u32>, left: Option<u32>| live::Minted {
+            provider: "alibaba",
+            model: "m",
+            ws_url: live::Secret::new("wss://h/p"),
+            token: live::Secret::new("t"),
+            expires: "2027-01-01T00:00:00Z".into(),
+            max_minutes: max,
+            lessons_left: left,
+        };
+        let none = grant_body(&minted(Some(20), None));
+        assert_eq!(none["max_minutes"], json!(20));
+        assert!(none.get("lessons_left").is_none(), "{none}");
+        assert!(grant_body(&minted(None, None)).get("max_minutes").is_none());
+        assert_eq!(
+            grant_body(&minted(Some(20), Some(7)))["lessons_left"],
+            json!(7),
+            "an older site's count is passed on as it always was"
+        );
     }
 
     /// Lock: the live routes are exactly these two, both classed; a third
