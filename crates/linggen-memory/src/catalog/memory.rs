@@ -486,7 +486,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             json!({
                 "type": "object",
                 "properties": {
-                    "kind":    {"type": "string", "enum": ["chain", "stale-status", "contradiction", "subject"], "description": "What you saw: `chain` = uncertain merge candidate; `stale-status` = a status claim likely overtaken by the world (verify against git/files at solve time); `contradiction` = conflicting rows needing the user's pick; `subject` = digest cluster of doubtful subject coherence (list ALL member ids). Scope, index and summary fixes are not queued — the dream applies them itself."},
+                    "kind":    {"type": "string", "enum": ["chain", "stale-status", "contradiction", "subject", "review"], "description": "What you saw: `chain` = uncertain merge candidate; `stale-status` = a status claim likely overtaken by the world (verify against git/files at solve time); `contradiction` = conflicting rows needing the user's pick; `subject` = digest cluster of doubtful subject coherence (list ALL member ids); `review` = a row whose review date came that you cannot rule on (or, closed at once, the record of a ruling you made). Scope, index and summary fixes are not queued — the dream applies them itself."},
                     "row_ids": {"type": "array", "items": {"type": "string"}, "description": "The memory row ids this item is about."},
                     "note":    {"type": "string", "description": "What you saw and what a solver should check — the item's whole context, since the solver starts from this line alone. Write it in plain words; it may become the user's question."}
                 },
@@ -534,7 +534,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             json!({
                 "type": "object",
                 "properties": {
-                    "kind":   {"type": "string", "enum": ["cited", "marker", "subject"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests."},
+                    "kind":   {"type": "string", "enum": ["cited", "marker", "subject", "due"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows whose review date has come (oldest first, then rows never reviewed; at most 10 a call)."},
                     "limit":  {"type": "integer", "description": "Clusters per page (default 10)."},
                     "offset": {"type": "integer", "description": "Pagination offset over the cluster list."},
                     "derived_only": {"type": "boolean", "description": "Only clusters mergeable unattended (every row from=derived, tier=semantic). Unattended condense passes MUST set true."}

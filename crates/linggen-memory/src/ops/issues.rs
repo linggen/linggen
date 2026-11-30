@@ -13,6 +13,7 @@ pub(crate) const KINDS: &[&str] = &[
     "stale-status",
     "contradiction",
     "subject",
+    "review",
     crate::replica::forward::CONFLICT_KIND,
 ];
 pub(crate) const OUTCOMES: &[&str] = &["resolved", "dismissed"];
@@ -23,8 +24,10 @@ pub struct IssueRecord {
     pub id: String,
     /// What the audit saw: `chain` (uncertain merge candidate),
     /// `stale-status` (a status claim older than the world),
-    /// `contradiction` (conflicting rows needing the user's pick), or
-    /// `subject` (digest cluster of doubtful subject coherence). Items of the
+    /// `contradiction` (conflicting rows needing the user's pick),
+    /// `subject` (digest cluster of doubtful subject coherence), or
+    /// `review` (a row whose review date came that the dream could not rule
+    /// on, or the closed record of a ruling it made). Items of the
     /// retired `index`/`scope` kinds still load and resolve.
     pub kind: String,
     /// The memory row ids this item is about.
@@ -138,6 +141,53 @@ pub(crate) async fn subject_ruled_ids(data_dir: &Path) -> std::collections::Hash
         .filter(|i| i.kind == "subject")
         .flat_map(|i| i.row_ids)
         .collect()
+}
+
+/// What `review` items say about rows: which wait for the solve (open
+/// items) and when each was last ruled on (any item). The due scan reads it
+/// so every ruling takes its row out of the list. A "still true" ruling
+/// writes no item — it moves the row's `review_at` instead.
+pub(crate) struct ReviewRuled {
+    open: std::collections::HashSet<String>,
+    latest: std::collections::HashMap<String, DateTime<Utc>>,
+}
+
+impl ReviewRuled {
+    pub(crate) fn of(items: &[IssueRecord]) -> Self {
+        let mut ruled = Self {
+            open: Default::default(),
+            latest: Default::default(),
+        };
+        for item in items.iter().filter(|i| i.kind == "review") {
+            for id in &item.row_ids {
+                if item.status == "open" {
+                    ruled.open.insert(id.clone());
+                }
+                let at = ruled.latest.entry(id.clone()).or_insert(item.created_at);
+                *at = (*at).max(item.created_at);
+            }
+        }
+        ruled
+    }
+
+    /// An open item names the row: it waits for the solve.
+    pub(crate) fn waits(&self, id: &str) -> bool {
+        self.open.contains(id)
+    }
+
+    /// An item (any status) was filed on the row at or after `at`.
+    pub(crate) fn ruled_since(&self, id: &str, at: DateTime<Utc>) -> bool {
+        self.latest.get(id).is_some_and(|filed| *filed >= at)
+    }
+
+    /// Any item, ever, names the row.
+    pub(crate) fn names(&self, id: &str) -> bool {
+        self.latest.contains_key(id)
+    }
+}
+
+pub(crate) async fn review_ruled(data_dir: &Path) -> ReviewRuled {
+    ReviewRuled::of(&load(data_dir).await.issues)
 }
 
 #[derive(Debug, Deserialize)]

@@ -65,3 +65,146 @@ async fn a_promote_carries_the_staged_rows_date() {
     assert_eq!(promoted["fact"]["tier"], "semantic", "{promoted}");
     assert_eq!(promoted["fact"]["review_at"], "2026-12-15T00:00:00Z");
 }
+
+// ── The review list (`chains` kind `due`) ───────────────────────────────────
+
+/// A long-term row dated `days` from today (negative = already due).
+async fn dated(m: &Mem, content: &str, days: i64) -> Value {
+    m.add(json!({"content": content, "tier": "semantic", "dream": true, "review_at": days_ago(-days)}))
+        .await
+}
+
+fn due_ids(data: &Value) -> Vec<String> {
+    data["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| id(&c["row"]))
+        .collect()
+}
+
+/// Oldest date first; a date still ahead waits; and a night is never more
+/// than ten rows, whatever the caller asks.
+#[tokio::test]
+async fn the_review_list_is_oldest_first_and_never_more_than_ten() {
+    let m = Mem::start().await;
+    let mut ids = Vec::new();
+    for i in 0..12 {
+        // Row i is due i days ago... written newest-date first on purpose.
+        ids.push(id(&dated(&m, &format!("plan number {i}"), -(i + 1)).await));
+    }
+    let later = dated(&m, "plan later", 30).await;
+
+    let data = m.ok("chains", json!({"kind": "due", "limit": 50})).await;
+    let got = due_ids(&data);
+    assert_eq!(got.len(), 10, "{data}");
+    assert!(!got.contains(&id(&later)));
+    // Row 11 has the oldest date, row 2 the tenth oldest.
+    let want: Vec<String> = ids.iter().rev().take(10).cloned().collect();
+    assert_eq!(got, want, "{data}");
+    assert_eq!(data["total"], 12);
+    assert_eq!(data["candidates"][0]["why"], "review_at");
+    assert_eq!(
+        m.ok("chains", json!({"kind": "due", "limit": 3})).await["candidates"]
+            .as_array()
+            .unwrap()
+            .len(),
+        3
+    );
+}
+
+/// Each ruling takes the row out of the next night's list: a new date, an
+/// open item, a closed item, a move down, an update that gives it new words
+/// and a new date.
+#[tokio::test]
+async fn a_ruled_row_leaves_the_review_list() {
+    let m = Mem::start().await;
+    let still = dated(&m, "plan still true", -5).await;
+    let queued = dated(&m, "plan cannot be told", -4).await;
+    let closed = dated(&m, "plan was replaced", -3).await;
+    let moved = dated(&m, "plan is just a progress note", -2).await;
+    let waiting = dated(&m, "plan waiting for nobody", -1).await;
+    assert_eq!(
+        due_ids(&m.ok("chains", json!({"kind": "due"})).await).len(),
+        5
+    );
+
+    // Still true: a later date.
+    m.ok(
+        "update",
+        json!({"id": id(&still), "review_at": days_ago(-60), "dream": true}),
+    )
+    .await;
+    // Cannot tell: an open item names it.
+    m.ok(
+        "issue_add",
+        json!({"kind": "review", "row_ids": [id(&queued)], "note": "is the plan finished?"}),
+    )
+    .await;
+    // Ruled: a closed item.
+    let issue = m
+        .ok(
+            "issue_add",
+            json!({"kind": "review", "row_ids": [id(&closed)], "note": "replaced by a newer plan"}),
+        )
+        .await;
+    m.ok(
+        "issue_resolve",
+        json!({"id": issue["issue"]["id"], "outcome": "resolved"}),
+    )
+    .await;
+    // Moved down: no longer long-term.
+    m.ok(
+        "update",
+        json!({"id": id(&moved), "tier": "episodic", "dream": true}),
+    )
+    .await;
+
+    let left = due_ids(&m.ok("chains", json!({"kind": "due"})).await);
+    assert_eq!(left, vec![id(&waiting)]);
+
+    // The solve answers the open item: closed, the row's date still past —
+    // the item was filed after its date came, so it stays ruled.
+    let open = m.ok("issues", json!({})).await;
+    let item = open["issues"][0]["id"].clone();
+    m.ok("issue_resolve", json!({"id": item, "outcome": "dismissed"}))
+        .await;
+    assert_eq!(
+        due_ids(&m.ok("chains", json!({"kind": "due"})).await),
+        vec![id(&waiting)]
+    );
+}
+
+/// A row moved down from long-term is a row the dream judged: its day is
+/// not pending again (the dream would promote it every night), and the
+/// forget sweep ages it out like any judged row.
+#[tokio::test]
+async fn a_row_moved_down_is_judged_and_not_handed_out_again() {
+    let m = Mem::start().await;
+    let day = days_ago(3);
+    let row = m
+        .add(json!({
+            "content": "the 3.0 plan ships Friday", "tier": "semantic", "dream": true,
+            "occurred_at": local_noon(&day),
+        }))
+        .await;
+    assert!(m.ok("days", json!({"undreamed_only": true})).await["days"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+
+    let moved = m
+        .ok(
+            "update",
+            json!({"id": id(&row), "tier": "episodic", "dream": true}),
+        )
+        .await;
+    assert_eq!(moved["tier"], "episodic");
+    // Staged, yet no day is waiting for a dream pass because of it.
+    let days = m.ok("days", json!({"undreamed_only": true})).await;
+    assert!(days["days"].as_array().unwrap().is_empty(), "{days}");
+    let page = m
+        .ok("remember_day", json!({"date": day, "page": "open"}))
+        .await;
+    assert!(page["rows"].as_array().unwrap().is_empty(), "{page}");
+}

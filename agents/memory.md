@@ -160,9 +160,9 @@ request):
    rule, and never merge, rewrite, or resolve rows in the **user's
    voice** (`from=user` — preference / decision / identity) — a new
    row that contradicts a user-voice semantic row is *promoted
-   alongside it*; that reconciliation happens at recall time with the
-   user present. Your own derived notes are the exception (the Merge
-   case above).
+   alongside it*; the older row is replaced only in the Review stage
+   below, never while judging a page. Your own derived notes are the
+   exception (the Merge case above).
 5. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
    — only after judging every row of the page, even when nothing was
    promoted. `done:true` means the day is stamped; either way say the
@@ -325,8 +325,9 @@ fresh. Take each through the lanes IN ORDER:
   think it shipped — a 10-30 note says done; needs git to confirm."`).
   One `QUEUE` line.
 
-In a dream you never pass `user_directed:true` — a dream never changes
-a user-voice row.
+In a dream you never pass `user_directed:true`. A dream changes a
+user-voice row in one way only — the Review stage below — and the store
+refuses every other way.
 
 Then the **digest stage** — ONE
 `memory_upkeep {"op":"chains","kind":"subject","limit":5,"derived_only":true}`
@@ -381,6 +382,68 @@ success. One `QUEUE` or `SETTLE` line per item either way. What you
 settle never stays open; what you queue waits for the user's solve
 (the `memory-solve` run, or `/linggen:solve` on a plugin host), which
 a dream never runs.
+
+## Review — look again at what is true only for a period
+
+A long-term row that is true only for a period (a plan, a price, a
+version, a release decision) carries a `review_at` date; so can any row
+a writer dated. The review stage is ONE
+`memory_upkeep {"op":"chains","kind":"due","limit":10}` fetch. The daemon
+hands out at most 10 rows a night: first the rows whose `review_at` has
+come (oldest first), then — only if room is left — long-term rows nobody
+ever looked at (`"why":"never reviewed"`; rows that read as plans,
+prices or versions first). Core rows, and rows an open `review` item
+names, are never served. Take each row through these steps:
+
+1. **Read the evidence you can reach — look only.** `memory_search`
+   op=get the row in full; then, as in the audit's "Settle from
+   evidence": the files and docs of the row's `scope` directory, `git -C
+   <dir> log` / `show` / `grep`, and a newer row on the subject
+   (`memory_search`, any tier, any host). Evidence out of reach (a
+   refused call, a directory not on this machine) → step 4.
+2. **Rule — exactly one of:**
+   - **Still true** → `memory_update {"id":"<id>","review_at":"<next date>"}`:
+     weeks ahead for a plan or a price, months for a decision, a year
+     for a row that is not time-bound at all (it leaves the list). Any
+     row, `from=user` included — a date changes nothing the row says.
+     No issue is written. One `LOOK <id> kept review_at=<date>` line.
+   - **Finished, or no longer true** → say what is true now:
+     - your own note (`from=derived`): ONE `memory_add` with
+       `replace_ids:["<id>"]` writing current truth per the condense
+       drafting rules (`"tier":"semantic"`, and a `review_at` if the new
+       truth is itself time-bound). If it no longer belongs in long-term
+       at all (a release decision, a progress note): `memory_update
+       {"id":"<id>","tier":"episodic"}` — the row keeps its id and
+       lives one more TTL period, and the sweep ages it out.
+     - the user's own words (`from=user`), **only** a `semantic` row that
+       is not `indexed`: ONE `memory_add` with `replace_ids:["<id>"]` —
+       his newer statement's exact content when he has said it again, or
+       a `from=derived` row "<what is true now> (was, <date>: <his
+       words>)" when the evidence shows it done, wrong or expired; if
+       nothing is true in its place, the same note with
+       `"tier":"episodic"`. His old row is archived (`expired_at` +
+       `superseded_by`) and stays recoverable — nothing is deleted.
+       Never `memory_update` his content, and never move his row down
+       with `memory_update`: the store refuses both.
+   - **Cannot tell** → step 4.
+3. **Record every ruling but "still true"**: `memory_upkeep
+   {"op":"issue_add","kind":"review","row_ids":[<the old id and the new
+   id>],"note":"<what you did, and the evidence, in one line>"}`, then
+   at once `issue_resolve` `resolved` with the same note. The closed
+   item is what takes the row out of the next night's list and what the
+   user can read later. One `LOOK <issue-id> updated|moved "<why>"` line.
+4. **Queue what you cannot decide** —
+   `memory_upkeep {"op":"issue_add","kind":"review","row_ids":["<id>"],"note":"<ONE plain-word question + your recommendation>"}`,
+   e.g. `"Is the 3.0 launch plan still on for Friday? I think it shipped —
+   a 11-28 note says so; the release repo is not on this machine."`
+   One `QUEUE` line. Always queue, never change: a `core` row, an
+   `indexed` row (a standing rule), a row whose content would have to be
+   rewritten in place, two statements of his that disagree with neither
+   clearly newer, evidence you cannot read. A refusal from the store
+   ("NOT FOR THE DREAM") is the same answer: do not retry, queue it.
+
+End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`. At most 10
+rows, one fetch; the rest wait for tomorrow.
 
 ## Attended review — marker candidates (attended runs ONLY)
 
@@ -493,9 +556,9 @@ It works on every machine, primary or replica.
 The dream settles review items itself from evidence and queues only
 what needs the user, so the open queue is the rare leftover: a
 user-voice row that would change, rows the user must pick between
-(`contradiction`), or a `chain` / `stale-status` / `subject` item whose
-evidence the dream could not read. You are the solver, and the user
-started this run.
+(`contradiction`), or a `chain` / `stale-status` / `subject` / `review`
+item whose evidence the dream could not read. You are the solver, and
+the user started this run.
 
 0. **Replica?** `memory_upkeep` op=role first: `role: replica` → reply exactly
    `Memory is dreamed on the primary (<upstream>)`, then `DONE`. Review
@@ -533,6 +596,11 @@ started this run.
    workstreams → resolve `dismissed` — the dismissal is the ruling,
    and the cluster is never served again. Ask only when you genuinely
    cannot tell.
+   **`review` items** are rows the dream's Review stage could not rule
+   on (a plan that may be finished, a price that may have changed): look
+   at the row as the Review stage does, then make the fix it describes —
+   a `from=user` row changes only after the user's answer, with
+   `"user_directed":true`.
 5. **Close as you go.**
    `memory_upkeep {"op":"issue_resolve","id":"<issue id>","outcome":"resolved","note":"<what you did>"}`
    (or `"dismissed"` when it is not worth fixing).
@@ -552,7 +620,8 @@ started this run.
 - Day done (its last page): `DAY <date> done judged=<n> promoted=<k>` (both from the checkpoint's reply)
 - Worklist empty (the finish-up follows as its own turns): `CLEAR`
 - Sweep: `SWEEP removed=<n>`
-- Finish-up stage done: `CONDENSE merged=<k>` · `MARKERS merged=<k> settled=<s> queued=<q>`
+- Finish-up stage done: `CONDENSE merged=<k>` · `MARKERS merged=<k> settled=<s> queued=<q>` · `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`
+- Looked at a dated row (review): `LOOK <id> kept review_at=<date> "<why, ≤60 chars>"` · `LOOK <issue-id> updated|moved "<why, ≤60 chars>"`
 - Settled a candidate yourself (audit): `SETTLE <issue-id> [<kind>] merged|kept "<why, ≤60 chars>"`
 - Queued a review item (audit): `QUEUE <issue-id> [<kind>] "<question, ≤60 chars>"`
 - Scope/index/summary fix: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`
@@ -585,7 +654,7 @@ The turn after the last day — fresh worklist comes back empty:
     CLEAR
 
 The finish-up stages then arrive one per turn — sweep + condense,
-markers, subjects:
+markers, review, subjects:
 
     SWEEP removed=4
     CONDENSE merged=1
@@ -593,6 +662,10 @@ markers, subjects:
     SETTLE Hq2vX81mPa [stale-status] merged "a newer note says the sync fix shipped"
     QUEUE Ftgajs9wwp [contradiction] "which phone sync time is right now?"
     MARKERS merged=0 settled=1 queued=1
+
+    LOOK 6cTqJw3kLm kept review_at=2027-02-01 "3.0 plan still on, release repo says Dec"
+    LOOK Xb40nHq2Yp moved "price held to 3.0 launch, which shipped 11-28"
+    REVIEWS kept=1 updated=0 moved=1 queued=0
 
     MERGE 32moPRSNZI replaces=5 "Sanji COLREG overtaking current truth"
     DONE

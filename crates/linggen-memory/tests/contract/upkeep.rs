@@ -193,7 +193,7 @@ async fn chains_finds_rows_that_cite_each_other() {
         &m.call("chains", json!({"kind": "loops"})).await,
         400,
         "BAD_REQUEST",
-        "invalid kind \"loops\": expected \"cited\", \"marker\", or \"subject\"",
+        "invalid kind \"loops\": expected \"cited\", \"marker\", \"subject\", or \"due\"",
     );
 }
 
@@ -256,7 +256,7 @@ async fn issues_open_dedup_and_resolve() {
     );
 
     let refusals = [
-        (json!({"kind": "rumour", "note": "x"}), "issue_add", "invalid kind \"rumour\": expected one of [\"chain\", \"stale-status\", \"contradiction\", \"subject\", \"replica-conflict\"]"),
+        (json!({"kind": "rumour", "note": "x"}), "issue_add", "invalid kind \"rumour\": expected one of [\"chain\", \"stale-status\", \"contradiction\", \"subject\", \"review\", \"replica-conflict\"]"),
         (json!({"kind": "chain", "note": " "}), "issue_add", "note is required"),
         (json!({"id": iid, "outcome": "fixed"}), "issue_resolve", "invalid outcome \"fixed\": expected resolved | dismissed"),
         (json!({"status": "closed"}), "issues", "invalid status \"closed\": expected open | resolved | dismissed | all"),

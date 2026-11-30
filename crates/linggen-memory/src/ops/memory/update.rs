@@ -155,6 +155,10 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     moved.updated_at = Some(Utc::now().trunc_subsecs(6));
     target_store.insert(std::slice::from_ref(&moved)).await?;
     current_store.delete(&req.id).await?;
+    if target_is_episodic {
+        // Down from long-term: the dream judged this row; see `mark_moved`.
+        crate::ops::days::mark_moved(&state.data_dir, &moved).await?;
+    }
     Ok(fact_public(&moved))
 }
 

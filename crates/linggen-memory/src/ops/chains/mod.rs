@@ -8,7 +8,7 @@
 //! store through its context. Read-only, zero-LLM — judgment and the
 //! actual `replace_ids` merges belong to the caller.
 //!
-//! Three scan kinds, selected by `kind`:
+//! Four scan kinds, selected by `kind`:
 //!
 //! - **`cited`** (tier-1) — rows whose content cites another row's id
 //!   verbatim. Citations are provable edges; connected components over
@@ -25,6 +25,10 @@
 //!   rows condensed into one focused per-subject row (never one mega
 //!   state row: clusters are seed-anchored and size-capped, not
 //!   transitive-closure blobs).
+//! - **`due`** — the review worklist: long-term rows whose `review_at`
+//!   date has come (oldest first), then rows nobody ever looked at. At
+//!   most [`due::DUE_NIGHTLY_CAP`] a call; a row leaves it when it is
+//!   ruled (a new date, a move, a `review` item).
 //!
 //! Every cluster carries `derived_only` — true when all member rows are
 //! the agent's own notes (`from=derived`, `tier=semantic`). The merge
@@ -39,10 +43,12 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 mod cited;
+mod due;
 mod marker;
 mod subject;
 
 use cited::cited_chains;
+use due::due_rows;
 use marker::marker_candidates;
 use subject::subject_clusters;
 
@@ -53,7 +59,7 @@ const SCAN_FETCH_LIMIT: usize = 100_000;
 
 #[derive(Debug, Deserialize)]
 pub struct ChainsRequest {
-    /// `cited` (default), `marker`, or `subject`.
+    /// `cited` (default), `marker`, `subject` or `due`.
     #[serde(default)]
     kind: Option<String>,
     #[serde(default)]
@@ -101,8 +107,12 @@ pub(in crate::ops) async fn chains(state: &Memory, req: ChainsRequest) -> Result
                 chrono::Utc::now(),
             ))
         }
+        "due" => {
+            let ruled = crate::ops::issues::review_ruled(&state.data_dir).await;
+            Ok(due_rows(&rows, limit, chrono::Utc::now(), &ruled))
+        }
         other => Err(MemError::bad_request(format!(
-            "invalid kind {other:?}: expected \"cited\", \"marker\", or \"subject\""
+            "invalid kind {other:?}: expected \"cited\", \"marker\", \"subject\", or \"due\""
         ))),
     }
 }
@@ -125,8 +135,10 @@ fn public_row(row: &Row) -> Value {
         "tier": row.tier.as_str(),
         "scope": row.scope,
         "summary": row.summary,
+        "indexed": row.indexed,
         "created_at": row.created_at,
         "occurred_at": row.occurred_at,
+        "review_at": row.review_at,
     })
 }
 

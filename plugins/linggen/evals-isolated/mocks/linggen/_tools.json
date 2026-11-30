@@ -353,10 +353,12 @@
               "stale-status",
               "contradiction",
               "subject",
+              "review",
               "cited",
-              "marker"
+              "marker",
+              "due"
             ],
-            "description": "op=issue_add: What you saw: `chain` = uncertain merge candidate; `stale-status` = a status claim likely overtaken by the world (verify against git/files at solve time); `contradiction` = conflicting rows needing the user's pick; `subject` = digest cluster of doubtful subject coherence (list ALL member ids). Scope, index and summary fixes are not queued — the dream applies them itself. · op=chains: cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests."
+            "description": "op=issue_add: What you saw: `chain` = uncertain merge candidate; `stale-status` = a status claim likely overtaken by the world (verify against git/files at solve time); `contradiction` = conflicting rows needing the user's pick; `subject` = digest cluster of doubtful subject coherence (list ALL member ids); `review` = a row whose review date came that you cannot rule on (or, closed at once, the record of a ruling you made). Scope, index and summary fixes are not queued — the dream applies them itself. · op=chains: cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows whose review date has come (oldest first, then rows never reviewed; at most 10 a call)."
           },
           "row_ids": {
             "type": "array",

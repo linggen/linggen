@@ -6,8 +6,8 @@ asking to clear it); the skill's Solve section points here.
 A dream settles review items itself from evidence and queues only
 what needs the user — so the open queue is the rare leftover: a
 user-voice row that would change, rows the user must pick between
-(`contradiction`), or a `chain` / `stale-status` / `subject` item whose
-evidence the dream could not read (refused, or a project not on that
+(`contradiction`), or a `chain` / `stale-status` / `subject` / `review`
+item whose evidence the dream could not read (refused, or a project not on that
 machine — the dream looks at code, docs and git history read-only). Items the dream settled are already
 closed, with its why. Scope and index fixes are not queued — the dream
 applies them itself. Memory only bookkeeps; **you are the solver**,

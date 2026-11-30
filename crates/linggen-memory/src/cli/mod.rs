@@ -482,8 +482,9 @@ pub struct DaysArgs {
 pub struct ChainsArgs {
     /// `cited` = id-citation chains (auto-accept quality); `marker` =
     /// provisional-state candidates needing confirmation; `subject` =
-    /// same-subject vector clusters for the v2 digest pass.
-    #[arg(long, default_value = "cited", value_parser = ["cited", "marker", "subject"])]
+    /// same-subject vector clusters for the v2 digest pass; `due` = rows
+    /// whose review date has come (at most 10).
+    #[arg(long, default_value = "cited", value_parser = ["cited", "marker", "subject", "due"])]
     pub kind: String,
 
     /// Clusters per page.
@@ -516,8 +517,9 @@ pub struct IssueAddArgs {
     /// What the audit saw: `chain` (uncertain merge candidate),
     /// `stale-status` (claim likely overtaken by the world),
     /// `contradiction` (conflicting rows needing the user's pick), or
-    /// `subject` (digest cluster of doubtful subject coherence).
-    #[arg(long, value_parser = ["chain", "stale-status", "contradiction", "subject"])]
+    /// `subject` (digest cluster of doubtful subject coherence), or
+    /// `review` (a dated row the dream could not rule on).
+    #[arg(long, value_parser = ["chain", "stale-status", "contradiction", "subject", "review"])]
     pub kind: String,
 
     /// Memory row id(s) the item is about (repeatable).

@@ -44,7 +44,7 @@ kickoff-fresh: true
 kickoff-then:
   CLEAR:
     - >-
-      Finish-up 1 of 3 — the worklist is clear. Call `memory_upkeep({"op":"sweep"})`
+      Finish-up 1 of 4 — the worklist is clear. Call `memory_upkeep({"op":"sweep"})`
       and report `SWEEP removed=<n>`. Then the cited-chains condense
       per your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"cited","limit":10,"derived_only":true})`
@@ -52,7 +52,7 @@ kickoff-then:
       scan → no lines). End with `CONDENSE merged=<k>`, then stop and
       wait.
     - >-
-      Finish-up 2 of 3 — the marker audit per your system prompt: ONE
+      Finish-up 2 of 4 — the marker audit per your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"marker","limit":5})` fetch; merge each
       candidate that clears the completion bar (a `MERGE` line); settle
       the rest from evidence yourself — `memory_search` op=get the rows,
@@ -62,7 +62,19 @@ kickoff-then:
       system prompt (a `QUEUE` line). End with
       `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
     - >-
-      Finish-up 3 of 3 — the quiet-subject digest per your system
+      Finish-up 3 of 4 — the review of rows whose date has come, per
+      your system prompt: ONE
+      `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch. For
+      each row read the evidence you can reach (its files, git, newer
+      rows), then exactly one of: still true — set its next `review_at`
+      (a `LOOK` line); finished or no longer true — write what is true
+      now, or move it down (a `LOOK` line, the ruling recorded as a
+      `review` issue closed at once); cannot tell — queue a `review`
+      issue for the solve (a `QUEUE` line). Change nothing you cannot
+      decide. End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`,
+      then stop and wait.
+    - >-
+      Finish-up 4 of 4 — the quiet-subject digest per your system
       prompt: ONE
       `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
       fetch; digest each cluster you are confident is one subject (a
@@ -150,6 +162,13 @@ kickoff-day:
     what needs the user). End with
     `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
   - >-
+    The review of rows whose date has come, per your system prompt: ONE
+    `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch (`LOOK`
+    / `QUEUE` lines — read the evidence first, change only what it
+    settles). End with
+    `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`, then stop and
+    wait.
+  - >-
     Last turn for this run: the quiet-subject digest per your system
     prompt — ONE
     `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
@@ -215,10 +234,13 @@ permission:
     recoverable — never delete them; the engine also
     snapshots the store before each run. What it cannot solve with
     confidence it settles from evidence like an attended solve
-    (derived rows only; each ruling recorded as a closed review item),
-    and queues as review items (a JSON sidecar entry, no row changes)
-    only what needs the user: a user-voice row that would change, a
-    pick between rows, or evidence it cannot read. Reads files and git
+    (derived rows, and the user's own long-term rows that are not
+    standing rules — those are archived, never deleted; each ruling
+    recorded as a closed review item), looks again at rows whose
+    `review_at` date has come (ten a night), and queues as review items
+    (a JSON sidecar entry, no row changes) only what needs the user: a
+    core or indexed row of his, two of his statements that disagree,
+    or evidence it cannot read. Reads files and git
     history under your home directory to check claims (read only —
     anything that writes is refused); changes no files.
 ---
@@ -240,7 +262,7 @@ agent). This mission adds only the nightly run protocol:
   after two turns without checkpoint progress on the same pending day.
   Out of nudges with days remaining → sweep, reply
   `PARTIAL <n> days remain` (no finish-up on PARTIAL nights).
-- **Finish-up = three turns, one stage each.** Each turn starts clean
+- **Finish-up = four turns, one stage each.** Each turn starts clean
   and fetches ONE capped scan: (1) sweep, then
   `memory_upkeep({"op":"chains","kind":"cited","limit":10,"derived_only":true})`
   — collapse each chain per your condense doctrine, one current-truth
@@ -254,6 +276,16 @@ agent). This mission adds only the nightly run protocol:
   row would change, the user must pick, or the answer needs code or
   git this run cannot read; end with
   `MARKERS merged=<k> settled=<s> queued=<q>`; (3)
+  `memory_upkeep({"op":"chains","kind":"due","limit":10})` — the review
+  stage: the rows whose `review_at` has come (oldest first, then rows
+  nobody ever looked at; ten a night). Read the evidence you can reach
+  and rule exactly one of: still true → set the next `review_at`;
+  finished or no longer true → write what is true now (a `from=user`
+  row only when it is long-term and not indexed — it is archived, never
+  deleted) or move it down; cannot tell → queue a `review` issue.
+  Every ruling but "still true" is recorded as a `review` issue closed
+  at once (`LOOK` line); `QUEUE` only for what you cannot decide; end
+  with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`; (4)
   `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
   — the digest stage: collapse each quiet cluster you are confident
   shares one subject into a single digest row (a `MERGE` line each);

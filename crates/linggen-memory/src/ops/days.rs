@@ -47,6 +47,11 @@ pub struct DayRecord {
     /// The number of the open (or last) page; `done` names it to close it.
     #[serde(default, skip_serializing_if = "is_zero")]
     page_no: u32,
+    /// Rows the dream moved from long-term back to staging: judged by the
+    /// dream itself, whatever their `created_at`. Kept until the sweep
+    /// removes the row (see [`mark_moved`]).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    moved_ids: BTreeSet<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -55,8 +60,15 @@ fn is_zero(n: &u32) -> bool {
 
 impl DayRecord {
     pub(crate) fn has_judged(&self, row: &Row) -> bool {
-        self.remembered_at.is_some_and(|at| row.created_at < at)
-            || self.judged_ids.contains(&row.id)
+        self.is_sweepable(row) || self.judged_ids.contains(&row.id)
+    }
+
+    /// Judged and past the day's pass: what the forget sweep may look at.
+    /// A row checkpointed in a page of a day not yet stamped is judged but
+    /// not sweepable — nothing of a day goes while its pass is open — except
+    /// a row the dream moved down, which is sweepable by its own say.
+    fn is_sweepable(&self, row: &Row) -> bool {
+        self.remembered_at.is_some_and(|at| row.created_at < at) || self.moved_ids.contains(&row.id)
     }
 
     /// The record as a reply shows it, with the day's promoted count.
@@ -86,6 +98,26 @@ async fn promoted_on(state: &Memory, day: &str) -> Result<u32, MemError> {
         .iter()
         .filter(|row| promoted_for(row).as_deref() == Some(day))
         .count() as u32)
+}
+
+/// A row moved from long-term back to staging (the dream's ruling) is a row
+/// the dream already judged. Its `created_at` is the day it was promoted
+/// (or written) — maybe after its day's stamp, maybe on a day never stamped —
+/// so without this its day is pending again and the dream is handed the row,
+/// and promotes it, every night. Named by id on the day it belongs to, it is
+/// judged and sweepable (`DayRecord::has_judged`): it lives one more TTL
+/// period (the move sets `updated_at`), then ages out like any judged row.
+pub(crate) async fn mark_moved(data_dir: &Path, row: &Row) -> Result<(), MemError> {
+    let day = local_day(row.effective_timestamp());
+    modify(data_dir, |days_state| {
+        days_state
+            .days
+            .entry(day)
+            .or_default()
+            .moved_ids
+            .insert(row.id.clone());
+    })
+    .await
 }
 
 /// The `.days.json` sidecar — `{"days": {"YYYY-MM-DD": record}}`.
@@ -567,16 +599,17 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
     let now = Utc::now();
 
     // Only rows of a day a remember pass judged (day remembered AND the row
-    // created before the stamp) are looked at; nothing is ever touched
-    // un-judged. What happens to a judged row is `memory::expiry::verdict`.
+    // created before the stamp), or rows the dream moved down, are looked
+    // at; nothing is ever touched un-judged. What happens to a judged row is
+    // `memory::expiry::verdict`.
     let mut victims: Vec<(String, String)> = Vec::new(); // (id, day)
     let mut renewed: Vec<String> = Vec::new();
     for row in all_episodic(state).await? {
         let day = local_day(row.effective_timestamp());
-        let Some(ra) = days_state.days.get(&day).and_then(|r| r.remembered_at) else {
+        let Some(rec) = days_state.days.get(&day) else {
             continue;
         };
-        if row.created_at >= ra {
+        if !rec.is_sweepable(&row) {
             continue;
         }
         match expiry::verdict(&row, now, cfg.episodic_ttl_days) {
@@ -608,6 +641,12 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
             for (day, n) in &per_day {
                 let rec = now.days.entry(day.clone()).or_default();
                 rec.forgotten = rec.forgotten.saturating_add(*n);
+            }
+            // A swept row needs no `moved_ids` mark any more.
+            for (id, day) in &victims {
+                if let Some(rec) = now.days.get_mut(day) {
+                    rec.moved_ids.remove(id);
+                }
             }
         })
         .await?;
@@ -881,6 +920,72 @@ mod tests {
             .await
             .unwrap();
         assert!(state.episodic.get(&warm.id).await.unwrap().is_none());
+    }
+
+    /// A long-term row moved back down by the dream (its day was never
+    /// stamped — the person wrote it long-term): it is judged, so its day is
+    /// not pending again; the sweep ages it out like any judged row once its
+    /// one more period has passed, and not before.
+    #[tokio::test]
+    async fn a_row_moved_down_is_judged_and_the_sweep_ages_it_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let mut row = Row::new(
+            "the 3.0 plan ships Friday",
+            crate::memory::MemoryType::Fact,
+            crate::memory::Origin::Derived,
+        );
+        row.created_at = Utc::now() - chrono::Duration::days(60);
+        state
+            .store
+            .insert(std::slice::from_ref(&row))
+            .await
+            .unwrap();
+        let day = local_day(row.effective_timestamp());
+
+        let moved = crate::ops::memory::update::update(
+            &state,
+            serde_json::from_value(json!({"id": row.id, "tier": "episodic", "dream": true}))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(moved["tier"], "episodic");
+        let listed = days(
+            &state,
+            DaysRequest {
+                undreamed_only: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        assert!(listed["days"].as_array().unwrap().is_empty(), "{listed}");
+        assert!(load(dir.path()).await.days[&day]
+            .moved_ids
+            .contains(&row.id));
+
+        // Its one more period has not passed: kept. Then it has: gone.
+        sweep(&state, SweepRequest { dry_run: false })
+            .await
+            .unwrap();
+        assert!(state.episodic.get(&row.id).await.unwrap().is_some());
+        let mut aged = state.episodic.get(&row.id).await.unwrap().unwrap();
+        aged.updated_at = Some(Utc::now() - chrono::Duration::days(60));
+        state.episodic.delete(&row.id).await.unwrap();
+        state
+            .episodic
+            .insert(std::slice::from_ref(&aged))
+            .await
+            .unwrap();
+        let out = sweep(&state, SweepRequest { dry_run: false })
+            .await
+            .unwrap();
+        assert_eq!(out["removed"], 1, "{out}");
+        assert!(state.episodic.get(&row.id).await.unwrap().is_none());
+        assert!(load(dir.path()).await.days[&day].moved_ids.is_empty());
     }
 
     // ── remember_day pages ──────────────────────────────────────────────────

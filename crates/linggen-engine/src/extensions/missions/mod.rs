@@ -681,8 +681,10 @@ mod tests {
         assert!(dream.kickoff_fresh);
         assert_eq!(dream.kickoff_stop, ["DONE", "STALLED"]);
         let finish = &dream.kickoff_then["CLEAR"];
-        assert_eq!(finish.len(), 3);
-        assert!(finish[2].ends_with("DONE."), "{}", finish[2]);
+        assert_eq!(finish.len(), 4);
+        assert!(finish[3].ends_with("DONE."), "{}", finish[3]);
+        // The review of dated rows is its own stage, before the digest.
+        assert!(finish[2].contains("\"kind\":\"due\""), "{}", finish[2]);
         assert!(dream
             .kickoff
             .iter()
