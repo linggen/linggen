@@ -180,9 +180,11 @@ export function addBody(row: NewRow): Record<string, unknown> {
   const body: Record<string, unknown> = {
     content: row.content, type: row.type, from: row.from,
   };
-  // An add with no tier would land episodic: always name it.
+  // An add with no tier would land episodic: always name it. A long-term row
+  // made on this page is the person's own hands: the store puts a row in
+  // core or semantic only for that (or the dream), so say so.
   if (row.tier === 'episodic') body.episodic = true;
-  else body.tier = row.tier;
+  else { body.tier = row.tier; body.user_directed = true; }
   if (row.outcome) body.outcome = row.outcome;
   if (row.summary) body.summary = row.summary;
   if (row.indexed && row.tier !== 'core') body.indexed = true;

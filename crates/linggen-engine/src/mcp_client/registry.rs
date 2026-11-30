@@ -487,7 +487,7 @@ mod tests {
             "Linggen memory is shared by every coding host on the machine.",
         ]
         .iter()
-        .map(|c| serde_json::json!({"content": c, "type": "fact", "tier": "semantic"}))
+        .map(|c| serde_json::json!({"content": c, "type": "fact", "tier": "semantic", "user_directed": true}))
         .collect();
         let added = reqwest::Client::new()
             .post(url.replace("/mcp", "/api/memory/add_batch"))

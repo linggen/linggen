@@ -77,8 +77,14 @@ impl Memory {
             .join("tests/fixtures/memory")
             .join(file);
         let text = std::fs::read_to_string(&path).expect("read the memory fixture");
-        let rows: Value = serde_json::from_str(&render(&text, vars)).expect("memory fixture JSON");
+        let mut rows: Value =
+            serde_json::from_str(&render(&text, vars)).expect("memory fixture JSON");
         let n = rows["facts"].as_array().map_or(0, Vec::len);
+        // The store puts a row in core or semantic only for the person's own
+        // "remember this" (or the dream): a seeded fixture stands in for it.
+        for fact in rows["facts"].as_array_mut().into_iter().flatten() {
+            fact["user_directed"] = json!(true);
+        }
         self.call("add_batch", rows).await;
         n
     }

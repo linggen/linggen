@@ -192,6 +192,12 @@ async fn dream_run(deps: &McpDeps<'_>, args: Value) -> Value {
 /// (`ling_mem::catalog::memory`), as the owner.
 pub(super) async fn memory(verb: &'static str, mut args: Value, timeout_ms: u64) -> Value {
     use ling_mem::catalog::memory::{finish, prepare, read_envelope};
+    // A host's call is never the dream's: that warrant is stamped by the
+    // engine on its own `memory` agent's calls (`memory_mcp::stamp_dream`),
+    // which reach the store through memory's own door, not this one.
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("dream");
+    }
     prepare(&mut args);
     let wait = Duration::from_millis(timeout_ms);
     use crate::cannot_run::CannotRun;

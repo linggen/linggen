@@ -45,15 +45,15 @@ test('a search lifts the recall floor and has no offset', () => {
   });
 });
 
-test('an add always names its tier, and a row about the person is global', () => {
+test('an add always names its tier (long-term is the person\'s own hands), and a row about the person is global', () => {
   assert.deepEqual(addBody({ content: 'Alex likes tea.', tier: 'core', type: 'fact', from: 'user', scope: '~/x', indexed: true }), {
-    content: 'Alex likes tea.', type: 'fact', from: 'user', tier: 'core', global: true,
+    content: 'Alex likes tea.', type: 'fact', from: 'user', tier: 'core', user_directed: true, global: true,
   });
   assert.deepEqual(addBody({ content: 'Ran the tests.', tier: 'episodic', type: 'built', from: 'user' }), {
     content: 'Ran the tests.', type: 'built', from: 'user', episodic: true, global: true,
   });
   assert.deepEqual(addBody({ content: 'Tabs here.', tier: 'semantic', type: 'preference', from: 'user', scope: '~/harbor', indexed: true, summary: 'Tabs', outcome: 'positive' }), {
-    content: 'Tabs here.', type: 'preference', from: 'user', tier: 'semantic', indexed: true, summary: 'Tabs', outcome: 'positive', scope: '~/harbor',
+    content: 'Tabs here.', type: 'preference', from: 'user', tier: 'semantic', user_directed: true, indexed: true, summary: 'Tabs', outcome: 'positive', scope: '~/harbor',
   });
 });
 

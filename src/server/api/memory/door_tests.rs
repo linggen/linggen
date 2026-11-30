@@ -233,12 +233,12 @@ async fn a_phone_is_stamped_with_its_person_and_cannot_claim_another() {
         &s.base,
         Who::Owner,
         "add",
-        json!({"content": "the owner likes folk", "tier": "semantic"}),
+        json!({"content": "the owner likes folk", "tier": "semantic", "user_directed": true}),
     )
     .await
     .1["data"]["fact"]
         .clone();
-    let claim = json!({"content": "likes tea", "tier": "semantic", "account_id": "u-other", "account_name": "Other", "account": "u-other", "all_accounts": true});
+    let claim = json!({"content": "likes tea", "tier": "semantic", "user_directed": true, "account_id": "u-other", "account_name": "Other", "account": "u-other", "all_accounts": true});
     let (status, env) = door(&s.base, Who::GuestsPhone, "add", claim).await;
     assert_eq!(status, 200, "{env}");
     assert_eq!(env["data"]["fact"]["account_id"], "u-guest");
@@ -331,7 +331,11 @@ async fn a_phone_is_stamped_with_its_person_and_cannot_claim_another() {
 async fn memorys_statuses_pass_through_unchanged() {
     let s = store().await;
     let owner = |verb: &'static str, body: Value| door(&s.base, Who::Owner, verb, body);
-    let (status, env) = owner("add", json!({"content": "likes tea", "tier": "semantic"})).await;
+    let (status, env) = owner(
+        "add",
+        json!({"content": "likes tea", "tier": "semantic", "user_directed": true}),
+    )
+    .await;
     assert_eq!(status, 200);
     assert_eq!(env["ok"], true);
     assert_eq!(env["data"]["action"], "added");
@@ -420,24 +424,24 @@ async fn every_person_verb_stays_inside_the_persons_rows() {
     let guest = |verb: &'static str, body: Value| door(&s.base, Who::GuestsPhone, verb, body);
     let oat = owner(
         "add",
-        json!({"content": "tried oat milk", "type": "learned", "tier": "semantic"}),
+        json!({"content": "tried oat milk", "type": "learned", "tier": "semantic", "user_directed": true}),
     )
     .await
     .1["data"]["fact"]
         .clone();
     owner(
         "add",
-        json!({"content": "Alex lives in Lisbon", "tier": "core"}),
+        json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true}),
     )
     .await;
     guest(
         "add",
-        json!({"content": "tried soy milk", "type": "learned", "tier": "semantic"}),
+        json!({"content": "tried soy milk", "type": "learned", "tier": "semantic", "user_directed": true}),
     )
     .await;
     guest(
         "add",
-        json!({"content": "the guest lives in Porto", "tier": "core"}),
+        json!({"content": "the guest lives in Porto", "tier": "core", "user_directed": true}),
     )
     .await;
 
@@ -585,7 +589,7 @@ async fn every_asker_is_answered_through_the_call() {
         host(),
         Asker::Phone(None),
         "add",
-        json!({"content": "the owner likes rye", "tier": "semantic", "account_id": "u-guest", "account_name": "Guest"}),
+        json!({"content": "the owner likes rye", "tier": "semantic", "user_directed": true, "account_id": "u-guest", "account_name": "Guest"}),
     )
     .await;
     assert!(env["data"]["fact"].get("account_id").is_none(), "{env}");
@@ -602,7 +606,7 @@ async fn the_core_block_reads_the_store_in_process() {
         &s.base,
         Who::Owner,
         "add",
-        json!({"content": "The user's name is Wei; they run a bakery.", "tier": "core"}),
+        json!({"content": "The user's name is Wei; they run a bakery.", "tier": "core", "user_directed": true}),
     )
     .await;
     let name = crate::memory_host::TEST_HOST

@@ -581,7 +581,7 @@ async fn memory_runs_through_the_engines_door_without_an_account_or_a_model() {
     };
     let added = run(
         "memory_add",
-        json!({"content": "Alex keeps bees", "tier": "semantic"}),
+        json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}),
     )
     .await;
     assert_eq!(added["isError"], false, "{added}");

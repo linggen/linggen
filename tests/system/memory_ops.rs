@@ -781,6 +781,51 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
     w.assert_all_scripted();
 }
 
+/// The dream's promotion is long-term only because the engine stamps the
+/// `memory` agent's write as the dream's (`memory_mcp::stamp_dream`): a
+/// scripted dream opens a page, promotes the row it judged durable as
+/// `agents/memory.md` writes it, and checkpoints. The row IS in long-term
+/// memory and counted. If the stamp goes missing, the add lands episodic
+/// (`placed`) and this test fails — the failure the nightly run would
+/// otherwise show only as promotions that quietly never happen.
+#[tokio::test]
+async fn a_dream_promotion_reaches_long_term_through_the_engines_stamp() {
+    let day = chrono::Local::now().date_naive() - chrono::Days::new(2);
+    let upkeep = |args: Value| tool("mcp__memory__memory_upkeep", args);
+    let script = vec![
+        upkeep(json!({"op": "remember_day", "date": day, "page": "open"})),
+        tool(
+            "mcp__memory__memory_add",
+            json!({"content": "Alex keeps bees.", "type": "fact", "from": "user", "tier": "semantic",
+                "occurred_at": format!("{day}T12:00:00Z")}),
+        ),
+        upkeep(json!({"op": "remember_day", "date": day, "page": "done"})),
+        text("PAGE"),
+        text("CONDENSE"),
+        text("MARKERS"),
+        text("DONE"),
+    ];
+    let w = World::start_with_home(
+        Setup { embedder: true, ..Setup::default().script(Agent::Memory, script) },
+        install_dream,
+    )
+    .await;
+    w.memory
+        .call("add", json!({"content": "Alex keeps bees.", "type": "fact", "from": "user",
+            "tier": "episodic", "occurred_at": format!("{day}T12:00:00Z")}))
+        .await;
+    let sid = trigger(&w, "dream", json!({"day": day})).await;
+    let run = finished_run(&w, "dream", &sid).await;
+    assert_eq!(run["status"], "completed", "{run}");
+    let results = tool_results(&w, &sid);
+    assert!(!results.contains("the nightly dream decides"), "the promotion was staged: {results}");
+    assert!(results.contains(&format!("remembered {day}: 0 judged, 1 promoted to long-term")), "{results}");
+    let long_term = w.memory.call("list", json!({"tier": "semantic"})).await;
+    assert_eq!(long_term.as_array().map(Vec::len), Some(1), "{long_term}");
+    assert_eq!(long_term[0]["content"], "Alex keeps bees.");
+    w.assert_all_scripted();
+}
+
 #[tokio::test]
 async fn the_dream_and_the_solve_run() {
     let setup = Setup::default().script(Agent::Memory, vec![text("DONE"), text("DONE")]);

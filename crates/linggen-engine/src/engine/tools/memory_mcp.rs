@@ -68,8 +68,11 @@ const HOST: &str = "linggen";
 /// twice meant two lock-and-scan passes and two deep clones of a schema, per
 /// memory call the model makes.
 fn memory_tool(qualified: &str) -> Option<AdvertisedTool> {
-    registry()
-        .advertised_tool(qualified)
+    memory_tool_in(registry(), qualified)
+}
+
+fn memory_tool_in(reg: &McpRegistry, qualified: &str) -> Option<AdvertisedTool> {
+    reg.advertised_tool(qualified)
         .filter(|t| t.server == BUILTIN_MEMORY)
 }
 
@@ -161,8 +164,18 @@ fn foreign_source(session_id: Option<&str>, args: &Value) -> bool {
 /// Returns the arguments to put on the wire. Non-memory tools pass through
 /// untouched — this is the only place the engine treats one server specially,
 /// and it does so for the session state it alone holds.
-pub(crate) async fn augment(tools: &Tools, qualified: &str, mut args: Value) -> Result<Value> {
-    let Some(tool) = memory_tool(qualified) else {
+pub(crate) async fn augment(tools: &Tools, qualified: &str, args: Value) -> Result<Value> {
+    augment_in(registry(), tools, qualified, args).await
+}
+
+/// [`augment`], the tool and the targets' voices read through `reg`.
+async fn augment_in(
+    reg: &McpRegistry,
+    tools: &Tools,
+    qualified: &str,
+    mut args: Value,
+) -> Result<Value> {
+    let Some(tool) = memory_tool_in(reg, qualified) else {
         return Ok(args);
     };
     let takes = Takes::of(&tool, &args);
@@ -219,7 +232,8 @@ pub(crate) async fn augment(tools: &Tools, qualified: &str, mut args: Value) -> 
     }
 
     attribute_row(tools, &takes, &mut args);
-    guard_user_voice(tools, &tool.server, &mut args).await?;
+    stamp_dream(tools, &takes, &mut args);
+    guard_user_voice_in(reg, tools, &tool.server, takes.field("user_directed"), &mut args).await?;
     Ok(args)
 }
 
@@ -258,6 +272,16 @@ impl<'a> Takes<'a> {
         }
     }
 
+    /// Whether the call's branch takes `field` at all — advertised or hidden
+    /// (the dream's stamp is hidden). An older server's tool takes none of
+    /// the hidden fields.
+    fn accepts(&self, field: &str) -> bool {
+        match self {
+            Self::Branch(_, branch) => branch.accepts(field),
+            Self::Nothing | Self::Schema(_) => false,
+        }
+    }
+
     /// Whether the engine stamps `field` on this call: for a folded tool,
     /// what the catalogue says the host fills (`Branch::host_fills` — the
     /// same reading the plugin's hook is checked against); for an older
@@ -286,6 +310,23 @@ fn attribute_row(tools: &Tools, takes: &Takes, args: &mut Value) {
     }
     if let Some(obj) = args.as_object_mut() {
         obj.remove("user_directed");
+    }
+}
+
+/// The dream's warrant for a long-term write (`dream: true`, which the store
+/// reads with the person's `user_directed` as the two ways a row is put in
+/// `core` or `semantic`). It is the host's to say, never the model's: any
+/// value the call carries is removed, and the stamp goes on only for the
+/// `memory` agent — internal, run by the memory missions alone, addressed
+/// by no person — on a branch that takes the field. Stronger than a flag a
+/// model may type, weaker than a process boundary: it stops an agent that
+/// follows its instructions, as the `user_directed` floor does.
+fn stamp_dream(tools: &Tools, takes: &Takes, args: &mut Value) {
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("dream");
+    }
+    if tools.agent_id() == Some(crate::agent_ids::MEMORY_AGENT_ID) && takes.accepts("dream") {
+        set(args, "dream", Value::Bool(true));
     }
 }
 
@@ -408,30 +449,31 @@ async fn bound_skill_dir(tools: &Tools) -> Option<std::path::PathBuf> {
 ///
 /// The daemon enforces the same floor for every frontend and honours a
 /// wire-level `user_directed`. The engine is the authority on its own path:
-/// the model's raw assertion is stripped, and the flag is re-asserted on the
-/// wire only when this guard authorizes the write — including the AskUser
-/// case the daemon cannot see.
+/// the model's raw assertion is taken off and put back on the wire only when
+/// this guard lets it stand — on a write that touches no user row it is the
+/// person's "remember this" (what puts a row in `core` or `semantic`), and
+/// stands; on a write that does, only when it is authorized, including the
+/// AskUser case the daemon cannot see. A call whose branch does not take the
+/// flag never carries it.
 ///
 /// Which writes are guarded is read off the **shape of the request**, not the
 /// tool's name: `replace_ids` retires rows, and new `content` on an existing
 /// `id` rewrites one. A metadata-only edit (tier, scope, summary, indexed) changes
 /// nothing the row says and stays unguarded.
-async fn guard_user_voice(tools: &Tools, server: &str, args: &mut Value) -> Result<()> {
-    guard_user_voice_in(registry(), tools, server, args).await
-}
-
-/// [`guard_user_voice`], each target's voice read through `reg`.
+///
+/// Each target's voice is read through `reg`.
 async fn guard_user_voice_in(
     reg: &McpRegistry,
     tools: &Tools,
     server: &str,
+    takes_flag: bool,
     args: &mut Value,
 ) -> Result<()> {
     let Some(obj) = args.as_object_mut() else {
         return Ok(());
     };
-    // Strip the model's raw assertion — the engine decides what goes on the
-    // wire, not the model.
+    // Take off the model's raw assertion — the engine decides what goes on
+    // the wire, not the model.
     let asserted = obj
         .remove("user_directed")
         .and_then(|v| v.as_bool())
@@ -452,6 +494,9 @@ async fn guard_user_voice_in(
         }
     }
     if targets.is_empty() {
+        if asserted && takes_flag {
+            obj.insert("user_directed".to_string(), Value::Bool(true));
+        }
         return Ok(());
     }
     if asserted || tools.ask_user_recently(ASK_USER_UNLOCK_WINDOW) {
@@ -635,25 +680,29 @@ mod tests {
 
         // Retiring rows and rewriting content are both guarded…
         let mut retire = json!({"content": "x", "replace_ids": ["a"]});
-        assert!(guard_user_voice(&tools, "memory", &mut retire)
+        assert!(guard_user_voice_in(registry(), &tools, "memory", true, &mut retire)
             .await
             .is_ok());
         let mut rewrite = json!({"id": "a", "content": "new words"});
-        assert!(guard_user_voice(&tools, "memory", &mut rewrite)
+        assert!(guard_user_voice_in(registry(), &tools, "memory", true, &mut rewrite)
             .await
             .is_ok());
 
         // …while moving a row's tier changes nothing it says. The guard must
         // not even reach for the store here, which is why this passes with no
-        // server connected.
+        // server connected. The person's own flag stays: it is what lets the
+        // row rise.
         let mut retier = json!({"id": "a", "tier": "core", "user_directed": true});
-        guard_user_voice(&tools, "memory", &mut retier)
+        guard_user_voice_in(registry(), &tools, "memory", true, &mut retier)
             .await
             .unwrap();
-        assert!(
-            retier.get("user_directed").is_none(),
-            "an unguarded write must not carry the flag onto the wire"
-        );
+        assert_eq!(retier["user_directed"], json!(true));
+        // A call whose branch does not take the flag never carries it.
+        let mut search = json!({"query": "q", "user_directed": true});
+        guard_user_voice_in(registry(), &tools, "memory", false, &mut search)
+            .await
+            .unwrap();
+        assert!(search.get("user_directed").is_none());
     }
 
     /// The dirs a session sits in when it is not in any project must never
@@ -727,21 +776,21 @@ mod tests {
         let tools = Tools::new(std::env::temp_dir()).unwrap();
 
         let mut replace = json!({"content": "Alex takes black tea", "replace_ids": [theirs]});
-        let why = guard_user_voice_in(&reg, &tools, BUILTIN_MEMORY, &mut replace)
+        let why = guard_user_voice_in(&reg, &tools, BUILTIN_MEMORY, true, &mut replace)
             .await
             .unwrap_err()
             .to_string();
         assert!(why.starts_with("BLOCKED by the user-voice merge guard"), "{why}");
         assert!(why.contains("Alex takes green tea"), "{why}");
         let mut rewrite = json!({"id": theirs, "content": "Alex takes black tea"});
-        let why = guard_user_voice_in(&reg, &tools, BUILTIN_MEMORY, &mut rewrite)
+        let why = guard_user_voice_in(&reg, &tools, BUILTIN_MEMORY, true, &mut rewrite)
             .await
             .unwrap_err()
             .to_string();
         assert!(why.starts_with("BLOCKED by the user-voice merge guard"), "{why}");
 
         let mut own = json!({"content": "The kettle moved", "replace_ids": [mine]});
-        guard_user_voice_in(&reg, &tools, BUILTIN_MEMORY, &mut own)
+        guard_user_voice_in(&reg, &tools, BUILTIN_MEMORY, true, &mut own)
             .await
             .unwrap();
         assert!(own.get("user_directed").is_none(), "{own}");
@@ -828,7 +877,7 @@ mod tests {
         let tools = Tools::new(std::env::temp_dir()).unwrap();
 
         let mut claimed = json!({"content": "x", "replace_ids": ["a"], "user_directed": true});
-        guard_user_voice(&tools, "memory", &mut claimed)
+        guard_user_voice_in(registry(), &tools, "memory", true, &mut claimed)
             .await
             .unwrap();
         assert_eq!(claimed["user_directed"], json!(true));
@@ -837,9 +886,155 @@ mod tests {
         // With no memory server connected every fetch misses, which is not the
         // guard's problem — the daemon reports a missing id on the real call.
         let mut unclaimed = json!({"content": "x", "replace_ids": ["a"]});
-        guard_user_voice(&tools, "memory", &mut unclaimed)
+        guard_user_voice_in(registry(), &tools, "memory", true, &mut unclaimed)
             .await
             .unwrap();
         assert!(unclaimed.get("user_directed").is_none());
+    }
+
+    /// The person's "remember this" is what lets a plain add rise to
+    /// long-term; the engine puts the model's assertion back on it (it used
+    /// to be stripped unless a user row was touched).
+    #[tokio::test]
+    async fn a_plain_add_keeps_the_persons_remember_this() {
+        let tools = Tools::new(std::env::temp_dir()).unwrap();
+        let mut said = json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true});
+        guard_user_voice_in(registry(), &tools, "memory", true, &mut said).await.unwrap();
+        assert_eq!(said["user_directed"], json!(true));
+        let mut unsaid = json!({"content": "Alex keeps bees", "tier": "semantic"});
+        guard_user_voice_in(registry(), &tools, "memory", true, &mut unsaid).await.unwrap();
+        assert!(unsaid.get("user_directed").is_none());
+        // A delegated brief is not the person: its claim is removed first.
+        let mut delegate = Tools::new(std::env::temp_dir()).unwrap();
+        delegate.delegated_session = true;
+        let add_tool = folded("memory_add");
+        let takes = Takes::of(&add_tool, &said);
+        let mut brief = said.clone();
+        attribute_row(&delegate, &takes, &mut brief);
+        guard_user_voice_in(registry(), &delegate, "memory", true, &mut brief).await.unwrap();
+        assert!(brief.get("user_directed").is_none());
+    }
+
+    /// The dream's warrant is the engine's to give, to the memory keeper
+    /// alone: a value a model supplies never survives, and the stamp goes
+    /// only on the branches that take it.
+    #[test]
+    fn the_dream_stamp_goes_on_for_the_memory_agent_alone() {
+        let as_agent = |id: &str| {
+            let mut tools = Tools::new(std::env::temp_dir()).unwrap();
+            tools.agent_id = Some(id.to_string());
+            tools
+        };
+        let stamped_add = |tools: &Tools, claimed: Option<bool>| {
+            let mut args = json!({"content": "Alex keeps bees", "tier": "semantic"});
+            if let Some(c) = claimed {
+                args["dream"] = json!(c);
+            }
+            let add_tool = folded("memory_add");
+            let takes = Takes::of(&add_tool, &args);
+            stamp_dream(tools, &takes, &mut args);
+            args.get("dream").cloned()
+        };
+        let keeper = as_agent(crate::agent_ids::MEMORY_AGENT_ID);
+        assert_eq!(stamped_add(&keeper, None), Some(json!(true)));
+        assert_eq!(stamped_add(&keeper, Some(false)), Some(json!(true)));
+        for other in ["ling", "yinyue", "some-skill-agent"] {
+            let tools = as_agent(other);
+            assert_eq!(stamped_add(&tools, None), None, "{other}");
+            assert_eq!(stamped_add(&tools, Some(true)), None, "{other} claimed it");
+        }
+        assert_eq!(stamped_add(&Tools::new(std::env::temp_dir()).unwrap(), Some(true)), None, "no agent");
+        // An update takes it; a search, which does not, never carries it.
+        let mut update = json!({"id": "a", "tier": "semantic"});
+        let update_tool = folded("memory_update");
+        let takes = Takes::of(&update_tool, &update);
+        stamp_dream(&keeper, &takes, &mut update);
+        assert_eq!(update["dream"], json!(true));
+        let mut search = json!({"query": "q", "dream": true});
+        let search_tool = folded("memory_search");
+        let takes = Takes::of(&search_tool, &search);
+        stamp_dream(&keeper, &takes, &mut search);
+        assert!(search.get("dream").is_none());
+    }
+
+    /// The model is never shown the field: the stamp is the host's.
+    #[test]
+    fn no_model_is_shown_the_dream_field() {
+        for tool in ["memory_add", "memory_update"] {
+            let props = folded(tool).input_schema["properties"].clone();
+            assert!(props.get("dream").is_none(), "{tool} advertises dream");
+        }
+    }
+
+    /// End to end, through a real store behind memory's own door: the
+    /// dream's promotion (the shape `agents/memory.md` writes) IS long-term
+    /// when the memory keeper makes it, because the engine stamped it; the
+    /// same call from any other agent lands short-term and says so; the
+    /// person's own "remember this" goes straight in. This is the test that
+    /// fails if the stamp goes missing — and with it every nightly
+    /// promotion, silently.
+    #[tokio::test]
+    async fn a_promotion_is_long_term_only_with_the_engines_stamp() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let state = ling_mem::hosted::open_quiet_fake(dir.path(), base.clone())
+            .await
+            .unwrap();
+        let app = ling_mem::hosted::router(state)
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let reg = McpRegistry::empty();
+        let mut cfgs = std::collections::BTreeMap::new();
+        cfgs.insert(
+            BUILTIN_MEMORY.to_string(),
+            crate::mcp_client::McpServerConfig {
+                url: Some(format!("{base}/mcp")),
+                gated: false,
+                ..Default::default()
+            },
+        );
+        reg.connect_all(&cfgs).await;
+        let add = qualify(BUILTIN_MEMORY, "memory_add");
+        let as_agent = |id: &str| {
+            let mut tools = Tools::new(std::env::temp_dir()).unwrap();
+            tools.agent_id = Some(id.to_string());
+            tools
+        };
+        let write = |agent: &'static str, args: Value| {
+            let (reg, add) = (&reg, &add);
+            async move {
+                let sent = augment_in(reg, &as_agent(agent), add, args).await.unwrap();
+                let text = reg.call(add, sent).await.unwrap();
+                serde_json::from_str::<Value>(&text).unwrap_or_else(|_| panic!("{text}"))
+            }
+        };
+        // The promote shape: the row's own words, tier semantic.
+        let promote = |content: &str| {
+            json!({"content": content, "type": "fact", "from": "user", "tier": "semantic",
+                "occurred_at": "2026-11-10T12:00:00Z"})
+        };
+
+        let kept = write(crate::agent_ids::MEMORY_AGENT_ID, promote("Alex keeps bees")).await;
+        assert_eq!(kept["fact"]["tier"], "semantic", "{kept}");
+        assert!(kept.get("placed").is_none(), "{kept}");
+
+        // A go-ahead from any other agent, in the user's words: short-term.
+        let go = write("ling", promote("Go ahead with 3.0 at the current price")).await;
+        assert_eq!(go["fact"]["tier"], "episodic", "{go}");
+        let line = go["placed"].as_str().unwrap();
+        assert!(line.starts_with("episodic: "), "{line}");
+        assert!(!line.contains("user_directed"), "the answer teaches no retry flag: {line}");
+        // A claim of the dream's warrant by a model is removed.
+        let mut claim = promote("Alex's rent is due on the first");
+        claim["dream"] = json!(true);
+        let claimed = write("ling", claim).await;
+        assert_eq!(claimed["fact"]["tier"], "episodic", "{claimed}");
+
+        // The person's "remember this": straight in, from any agent.
+        let mut told = promote("Alex's dog is called Mochi");
+        told["user_directed"] = json!(true);
+        let told = write("ling", told).await;
+        assert_eq!(told["fact"]["tier"], "semantic", "{told}");
     }
 }
