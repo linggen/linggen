@@ -356,7 +356,11 @@ fn chat_row(
     }
 }
 
-fn file_row(manager: &Arc<AgentManager>, session_id: Option<&str>, row: &crate::state_fs::sessions::ChatMsg) {
+fn file_row(
+    manager: &Arc<AgentManager>,
+    session_id: Option<&str>,
+    row: &crate::state_fs::sessions::ChatMsg,
+) {
     let sid = session_id.unwrap_or("default");
     if let Err(e) = manager.global_sessions.add_chat_message(sid, row) {
         tracing::warn!("Failed to persist chat message: {}", e);
@@ -510,7 +514,10 @@ mod turn_error_tests {
     /// interrupted run. Any other failure leaves its line.
     #[test]
     fn a_stopped_run_leaves_no_error_line() {
-        assert_eq!(super::turn_error_row(&anyhow::anyhow!("run cancelled")), None);
+        assert_eq!(
+            super::turn_error_row(&anyhow::anyhow!("run cancelled")),
+            None
+        );
         let failed = super::turn_error_row(&anyhow::anyhow!("connection timed out"));
         assert!(failed.is_some_and(|line| line.starts_with("Error: ")));
     }
@@ -529,7 +536,8 @@ mod turn_error_tests {
         );
         assert!(shown.contains("limit"));
         assert!(format_turn_error("connection timed out").contains("reach the model"));
-        let cut = "model 'm': its output limit keeps cutting its answer (3 replies in a row were cut)";
+        let cut =
+            "model 'm': its output limit keeps cutting its answer (3 replies in a row were cut)";
         assert!(format_turn_error(cut).contains("output limit keeps cutting"));
     }
 
@@ -591,7 +599,10 @@ mod unsaved_tests {
         )
         .await;
         assert!(!kept, "a failed save reads as kept");
-        assert!(rx.try_recv().is_err(), "a message that was not saved was shown");
+        assert!(
+            rx.try_recv().is_err(),
+            "a message that was not saved was shown"
+        );
     }
 }
 
@@ -607,7 +618,10 @@ mod heard_tests {
         assert!(!heard_mark(true, "yinyue", None), "an agent's line");
         assert!(!heard_mark(true, "ling", None), "an agent's line");
         assert!(!heard_mark(true, "system", None), "the engine's own row");
-        assert!(!heard_mark(true, "user", Some("iphone")), "a hand-off is no spoken line");
+        assert!(
+            !heard_mark(true, "user", Some("iphone")),
+            "a hand-off is no spoken line"
+        );
     }
 
     async fn kept_mark(from: &str, via: Option<&str>, heard: bool) -> bool {
@@ -615,7 +629,16 @@ mod heard_tests {
         let store = crate::state_fs::SessionStore::with_sessions_dir(dir.path().to_path_buf());
         let tx = crate::engine::event_bus::EventBus::new(8);
         let kept = persist_and_emit_with_images(
-            &store, &tx, "ling", (from, "ling", "bonjour"), Some("s1"), false, None, (via, None), &[], heard,
+            &store,
+            &tx,
+            "ling",
+            (from, "ling", "bonjour"),
+            Some("s1"),
+            false,
+            None,
+            (via, None),
+            &[],
+            heard,
         )
         .await;
         assert!(kept);
@@ -628,8 +651,14 @@ mod heard_tests {
     #[tokio::test]
     async fn the_row_of_a_spoken_line_carries_the_mark_and_others_do_not() {
         assert!(kept_mark("user", None, true).await);
-        assert!(!kept_mark("user", None, false).await, "a typed line, as before");
-        assert!(!kept_mark("yinyue", None, true).await, "the flag is ignored for a sender");
+        assert!(
+            !kept_mark("user", None, false).await,
+            "a typed line, as before"
+        );
+        assert!(
+            !kept_mark("yinyue", None, true).await,
+            "the flag is ignored for a sender"
+        );
         assert!(!kept_mark("user", Some("iphone"), true).await);
     }
 }

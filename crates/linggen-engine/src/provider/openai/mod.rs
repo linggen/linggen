@@ -139,9 +139,7 @@ impl OpenAiClient {
     fn apply_auth(&self, mut rb: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
         if self.codex_auth_live {
             // Read fresh token from disk so login/refresh is picked up immediately
-            let tokens = crate::provider::codex_auth::CodexAuthTokens::load(
-                &self.auth_file,
-            );
+            let tokens = crate::provider::codex_auth::CodexAuthTokens::load(&self.auth_file);
             if let Some(ref token) = tokens.access_token {
                 rb = rb.header("Authorization", format!("Bearer {}", token));
             }
@@ -157,7 +155,10 @@ impl OpenAiClient {
             // the CLI was at 0.169). Identify as a current Codex CLI
             // (openai/codex#31967); the catalog says which version that is.
             rb = rb.header("originator", "codex_cli_rs");
-            rb = rb.header("version", crate::provider::models::chatgpt_catalog::client_version());
+            rb = rb.header(
+                "version",
+                crate::provider::models::chatgpt_catalog::client_version(),
+            );
         } else if self.linggen_account_live {
             if let Some((token, _)) = crate::account::resolve_token() {
                 rb = rb.header("Authorization", format!("Bearer {}", token));
@@ -248,7 +249,10 @@ impl OpenAiClient {
         &self,
         rb: reqwest::RequestBuilder,
     ) -> anyhow::Result<reqwest::Response> {
-        let sent = self.codex_auth_live.then(|| self.codex_tokens().access_token).flatten();
+        let sent = self
+            .codex_auth_live
+            .then(|| self.codex_tokens().access_token)
+            .flatten();
         let first = self.apply_auth(
             rb.try_clone()
                 .ok_or_else(|| anyhow::anyhow!("request body not cloneable for auth retry"))?,
@@ -291,8 +295,14 @@ impl OpenAiClient {
     /// Read the signed-in ChatGPT account's Codex metadata.
     pub async fn codex_metadata(&self, path: &str) -> anyhow::Result<serde_json::Value> {
         let url = format!("{}/{}", self.base_url.trim_end_matches('/'), path);
-        let request = self.http.get(url).timeout(std::time::Duration::from_secs(5));
-        let response = self.send_with_oauth_retry(request).await?.error_for_status()?;
+        let request = self
+            .http
+            .get(url)
+            .timeout(std::time::Duration::from_secs(5));
+        let response = self
+            .send_with_oauth_retry(request)
+            .await?
+            .error_for_status()?;
         Ok(response.json().await?)
     }
 
@@ -303,10 +313,17 @@ impl OpenAiClient {
                 crate::provider::models::chatgpt_catalog::client_version()
             ))
             .await?;
-        json.get("models").and_then(|v| v.as_array())
-            .and_then(|models| models.iter().find(|m| m.get("slug").and_then(|v| v.as_str()) == Some(model)))
-            .and_then(|m| m.get("context_window")).and_then(|v| v.as_u64())
-            .filter(|v| *v > 0).map(|v| v as usize)
+        json.get("models")
+            .and_then(|v| v.as_array())
+            .and_then(|models| {
+                models
+                    .iter()
+                    .find(|m| m.get("slug").and_then(|v| v.as_str()) == Some(model))
+            })
+            .and_then(|m| m.get("context_window"))
+            .and_then(|v| v.as_u64())
+            .filter(|v| *v > 0)
+            .map(|v| v as usize)
             .ok_or_else(|| anyhow::anyhow!("context window unavailable for model"))
     }
 
@@ -354,11 +371,7 @@ impl OpenAiClient {
         // OpenAI reasoning models
         let gpt_reasoning = crate::provider::models::chatgpt_catalog::openai_generation(&m)
             .is_some_and(|(n, _)| n >= 5);
-        if gpt_reasoning
-            || m.contains("o3")
-            || m.contains("o4")
-            || m.contains("o1")
-        {
+        if gpt_reasoning || m.contains("o3") || m.contains("o4") || m.contains("o1") {
             return true;
         }
         // Gemini 2.5 thinking models
@@ -377,7 +390,13 @@ impl OpenAiClient {
     /// levels a model has is the site's to say (`models::cloud_models`), and
     /// the resolver sent only one of them. Any other client: by provider,
     /// [`Self::apply_reasoning_effort`].
-    pub(super) fn apply_effort(&self, req: &mut serde_json::Value, effort: Option<&str>, is_gemini: bool, model: &str) {
+    pub(super) fn apply_effort(
+        &self,
+        req: &mut serde_json::Value,
+        effort: Option<&str>,
+        is_gemini: bool,
+        model: &str,
+    ) {
         if !self.linggen_account_live {
             return Self::apply_reasoning_effort(req, effort, is_gemini, model);
         }

@@ -224,13 +224,13 @@ fn classify_http(status: u16, body: &str) -> ProviderErrorKind {
 /// `max_tokens`, an unsupported parameter) is a bad request, not this.
 fn names_context_limit(lower: &str) -> bool {
     const OVERFLOW: &[&str] = &[
-        "context_length_exceeded",   // OpenAI, Groq, DeepSeek (code)
-        "context length",            // "maximum context length is …"
-        "context window",            // Responses: "exceeds the context window"
-        "exceed context limit",      // Anthropic: input + max_tokens over the window
-        "context size",              // llama.cpp: "exceeds the available context size"
-        "maximum prompt length",     // xAI
-        "prompt is too long",        // Anthropic
+        "context_length_exceeded", // OpenAI, Groq, DeepSeek (code)
+        "context length",          // "maximum context length is …"
+        "context window",          // Responses: "exceeds the context window"
+        "exceed context limit",    // Anthropic: input + max_tokens over the window
+        "context size",            // llama.cpp: "exceeds the available context size"
+        "maximum prompt length",   // xAI
+        "prompt is too long",      // Anthropic
         "input is too long",
         "exceeds the maximum number of tokens", // Gemini
         "reduce the length of the messages",    // OpenAI-compatible servers
@@ -418,7 +418,10 @@ mod tests {
             assert_eq!(kind_of(&err), BadRequest, "{body}");
             assert!(!kind_of(&err).is_fallback_worthy(), "{body}");
         }
-        assert_eq!(kind_of(&http(422, "max_tokens must be positive")), BadRequest);
+        assert_eq!(
+            kind_of(&http(422, "max_tokens must be positive")),
+            BadRequest
+        );
     }
 
     #[test]
