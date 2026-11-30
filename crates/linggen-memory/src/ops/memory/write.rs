@@ -604,7 +604,8 @@ mod tests {
         let long = "x".repeat(601);
         for tier in ["semantic", "core"] {
             let e = call_add(&state, "add", json!({"content": long, "tier": tier})).await.unwrap_err();
-            assert!(e.message.contains("too long for semantic"), "{e:?}");
+            assert!(e.message.contains("too long for semantic: 601 characters, the limit is 600."), "{e:?}");
+            assert!(!e.message.contains('\n'), "one line: {e:?}");
         }
         let e = call_add(&state, "add_batch", json!({"facts": [{"content": long, "tier": "semantic"}]})).await;
         assert!(e.is_err());

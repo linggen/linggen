@@ -49,7 +49,10 @@ pub(super) fn lock_tier(
     if from == Origin::User || tier == Tier::Episodic {
         return Ok((tier, false));
     }
-    if matches!(ty, MemoryType::Built | MemoryType::Fixed | MemoryType::Tried) {
+    if matches!(
+        ty,
+        MemoryType::Built | MemoryType::Fixed | MemoryType::Tried
+    ) {
         return Ok((Tier::Episodic, true));
     }
     check_cap(tier, from, content)?;
@@ -58,13 +61,11 @@ pub(super) fn lock_tier(
 
 /// The cap alone, for a write that is already at its tier (an update).
 pub(super) fn check_cap(tier: Tier, from: Origin, content: &str) -> Result<(), MemError> {
-    if from != Origin::User
-        && tier != Tier::Episodic
-        && content.chars().count() > SEMANTIC_MAX_CHARS
-    {
-        return Err(MemError::bad_request(
-            "too long for semantic: one conclusion + a path; details in a file or episodic",
-        ));
+    let chars = content.chars().count();
+    if from != Origin::User && tier != Tier::Episodic && chars > SEMANTIC_MAX_CHARS {
+        return Err(MemError::bad_request(format!(
+            "too long for semantic: {chars} characters, the limit is {SEMANTIC_MAX_CHARS}. Shorten it to one conclusion + a path and write it again; details in a file or episodic"
+        )));
     }
     Ok(())
 }
