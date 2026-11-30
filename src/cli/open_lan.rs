@@ -50,7 +50,9 @@ async fn lines(
     } else {
         "Saved. It takes effect when Linggen starts.".to_string()
     });
-    if on && is_loopback_only(&config.server.host()) {
+    // A running engine's own bind is not the config's (`--host`); say it only
+    // of the engine this command will not see start.
+    if on && !reached_engine && is_loopback_only(&config.server.host()) {
         out.push(format!(
             "Linggen listens on {} only. Set [server].url to 0.0.0.0:{port} to reach it.",
             config.server.host()
@@ -72,7 +74,9 @@ fn is_loopback_only(host: &str) -> bool {
     matches!(host, "127.0.0.1" | "localhost" | "::1" | "[::1]")
 }
 
-/// Ask the running engine to move the switch. False when none answers.
+/// Ask the running engine to move the switch. False when none answers, or
+/// what answers is not an engine that moved it (an older engine, or another
+/// program, answers an unknown path with a page or a 404): it must say `on`.
 async fn ask_engine(port: u16, on: bool) -> bool {
     let sent = reqwest::Client::new()
         .put(format!("http://127.0.0.1:{port}/api/open-lan"))
@@ -80,7 +84,14 @@ async fn ask_engine(port: u16, on: bool) -> bool {
         .timeout(Duration::from_secs(5))
         .send()
         .await;
-    matches!(sent, Ok(r) if r.status().is_success())
+    let Ok(reply) = sent else {
+        return false;
+    };
+    if !reply.status().is_success() {
+        return false;
+    }
+    let body = reply.json::<serde_json::Value>().await.ok();
+    body.is_some_and(|b| b["on"] == on)
 }
 
 /// No engine to ask: the switch is written to the config file.
@@ -163,6 +174,24 @@ mod tests {
             "{said:?}"
         );
         assert!(!Config::runtime_config_path(Some(home.path())).exists());
+    }
+
+    /// Something that answers 200 with a page (an engine without the route)
+    /// is not an engine that moved the switch: the file is written.
+    #[tokio::test]
+    async fn an_answer_that_is_not_the_switchs_is_not_taken_for_it() {
+        let app = axum::Router::new().fallback(|| async { "<html>a page</html>" });
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let home = tempfile::tempdir().unwrap();
+        let said = lines(Action::On, &Config::default(), port, Some(home.path()))
+            .await
+            .unwrap();
+        assert!(
+            said.contains(&"Saved. It takes effect when Linggen starts.".to_string()),
+            "{said:?}"
+        );
     }
 
     #[test]
