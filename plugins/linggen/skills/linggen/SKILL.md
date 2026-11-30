@@ -107,7 +107,7 @@ MCP tools only — see Interface order above.)
 | Session start | `ling mem session-start [--cwd <dir>] [--root <dir>]` (MCP: `memory_upkeep` op=session_start, the host's call) — core, the scope candidates line, and the index for that dir |
 | Delete | `ling mem delete <id> --yes` |
 | Days   | `ling mem days [--undreamed]` (MCP: `memory_upkeep` op=days) — per-day verb flags (scanned / dreamed) + `first_unscanned` / `first_undreamed`; `--undreamed` = the dream worklist, oldest first |
-| Stamp  | `ling mem remember-day <date> --judged N --promoted K` (MCP: `memory_upkeep` op=remember_day) — mark a day judged after a remember pass |
+| Stamp  | `ling mem remember-day <date> --judged N` (MCP: `memory_upkeep` op=remember_day) — mark a day judged after a remember pass |
 | Sweep  | `ling mem sweep [--dry-run]` (MCP: `memory_upkeep` op=sweep) — the forget stage: evict judged episodic rows past TTL; never touches un-judged rows |
 | Chains | `ling mem chains [--kind cited\|marker] [--derived-only] [--limit N] [--offset N]` (MCP: `memory_upkeep` op=chains) — condense scan: stale same-subject chains in long-term memory (read-only; judgment is yours) |
 | Issues | `ling mem issues [--status open\|all]` (MCP: `memory_upkeep` op=issues) — the review queue: the leftovers a dream could not settle itself (facts only; you are the solver — see the Solve mode); `--status all` also shows what the dream settled, with its why |

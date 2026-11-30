@@ -541,10 +541,13 @@ pub(in crate::ops) async fn harvest_day(
         )));
     }
 
+    // Both stamps answer with the day's whole record, the store's promoted
+    // count included (`missions::report` reads either).
+    let promoted = promoted_on(state, &key).await?;
     modify(&state.data_dir, |days_state| {
         let rec = days_state.days.entry(key.clone()).or_default();
         rec.harvested_at = Some(Utc::now());
-        json!({ "date": key, "record": rec })
+        json!({ "date": key, "record": rec.view(promoted) })
     })
     .await
 }

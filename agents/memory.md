@@ -65,7 +65,8 @@ direct request. The procedure for each is below.
 - **A failed write doesn't end the day.** A `tool_error` on
   `memory_add` may still have saved the row — a timeout says so.
   `memory_search` its gist once: there → carry on; absent → retry the
-  add once, then carry on either way. Finish the day and stamp it.
+  add once, then carry on either way. (A "too long" refusal is not
+  retried as it was: shorten it first, as in Promote below.) Finish the day and stamp it.
 - **Status lines, not prose.** One short line per action (format
   below). No summaries mid-run, no reasoning in chat.
 - **Decide from fresh data only.** Any stop/stall/done condition is

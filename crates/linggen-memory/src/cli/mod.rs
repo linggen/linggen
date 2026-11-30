@@ -548,6 +548,11 @@ pub struct RememberDayArgs {
     #[arg(long, default_value_t = 0)]
     pub judged: u32,
 
+    /// Accepted from older runbooks and ignored: the store counts the
+    /// day's promotions itself.
+    #[arg(long = "promoted", hide = true)]
+    pub _promoted: Option<u32>,
+
     /// Also stamp `harvested_at` (a harvest pass covered this day).
     #[arg(long)]
     pub harvested: bool,
@@ -1469,6 +1474,14 @@ pub fn error_code(err: &anyhow::Error) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An older runbook's `remember-day --promoted K` still parses; the
+    /// number is read by no one (the store counts promotions).
+    #[test]
+    fn an_older_remember_day_promoted_flag_is_accepted() {
+        let cli = Cli::try_parse_from(["ling mem", "remember-day", "2026-11-01", "--judged", "4", "--promoted", "3"]);
+        assert!(matches!(cli.map(|c| c.cmd), Ok(Command::RememberDay(RememberDayArgs { judged: 4, .. }))));
+    }
 
     /// With the engine down an add lands where the engine would put it.
     #[test]

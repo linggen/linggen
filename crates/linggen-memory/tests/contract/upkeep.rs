@@ -21,7 +21,7 @@ async fn days_reports_each_day_and_the_first_undone_ones() {
     let harvested = m.ok("harvest_day", json!({"date": d3})).await;
     assert_eq!(
         scrub(&harvested),
-        json!({"date": d3, "record": {"harvested_at": "<time>", "judged": 0, "forgotten": 0}})
+        json!({"date": d3, "record": {"harvested_at": "<time>", "judged": 0, "promoted": 0, "forgotten": 0}})
     );
     let remembered = m
         .ok(

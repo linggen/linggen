@@ -715,11 +715,24 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
             text(reply),
         ]
     };
+    // An older runbook's page, as a mission or plugin from before the lease
+    // was dropped sends it: the lease calls and `holder` are answered and
+    // change nothing, `promoted` is ignored.
+    let old_page = |date: chrono::NaiveDate, reply: &str| {
+        let holder = "linggen-engine";
+        vec![
+            upkeep("dream_lease", json!({"day": date, "holder": holder, "action": "acquire"})),
+            upkeep("remember_day", json!({"date": date, "holder": holder, "page": "open"})),
+            upkeep("remember_day", json!({"date": date, "holder": holder, "page": "done", "promoted": 9})),
+            upkeep("dream_lease", json!({"day": date, "holder": holder, "action": "release"})),
+            text(reply),
+        ]
+    };
     let mut script = page(day, "DONE"); // Stop after the first page.
     script.extend(page(day, "PAGE"));
     script.extend(page(day, "PAGE"));
     script.extend([text("CONDENSE"), text("MARKERS"), text("DONE")]);
-    script.extend(page(small, "PAGE"));
+    script.extend(old_page(small, "PAGE"));
     script.extend([text("CONDENSE"), text("MARKERS"), text("DONE")]);
     script.extend([text("No progress"), text("Still no progress")]);
     let w = World::start_with_home(Setup {
@@ -755,7 +768,7 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
     assert_eq!(rollup["days"][0]["dreamed"], true, "{rollup}");
     let (run, sid) = run_day(small).await;
     assert_eq!(run["status"], "completed", "{run}");
-    assert!(tool_results(&w, &sid).contains(&format!("remembered {small}: 1 judged")));
+    assert!(tool_results(&w, &sid).contains(&format!("remembered {small}: 1 judged, 0 promoted")));
 
     // A nightly run gets just two unproductive turns, not all its nudges.
     w.memory.call("add", json!({"content": "A late note", "tier": "episodic",

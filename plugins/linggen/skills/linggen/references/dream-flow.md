@@ -50,7 +50,9 @@ never write them.
   all normal. Never retry those, never re-verify.
 - **A failed write doesn't end the day.** An error on `add` may still
   have saved the row — a timeout says so. Search its gist once: there →
-  carry on; absent → retry the add once, then carry on either way.
+  carry on; absent → retry the add once, then carry on either way. (A
+  "too long" refusal is not retried as it was: shorten it first, as in
+  Promote below.)
   Finish the page and mark it done.
 - **Status lines, not prose:** `DAY <date> rows=<n>` → `PROMOTE <id>
   "<gist>"` per promotion (`MERGE <new-id> replaces=<k> "<gist>"` per
