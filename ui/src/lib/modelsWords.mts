@@ -104,6 +104,8 @@ export const W = {
   keyFirst: 'Paste a key, then add models.',
   modelInput: 'Type a model name to search',
   noMatch: 'No model matches. Press Enter to add it as typed.',
+  alreadyAdded: 'Already added: {models}.',
+  allMatchesAdded: 'All {n} matching models are already added.',
   noSuggestions: 'Could not read this provider\u2019s list. Type the full model ID and press Enter.',
   chatModelsNote: 'Models added here are for chat — pick text models. Live voice and read-aloud come from Linggen Cloud.',
   notOnThisMac: 'Not on this Mac yet. Download it?',

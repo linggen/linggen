@@ -101,6 +101,32 @@ export function suggestionsFor(list: Suggestion[] | null | undefined, typed: str
   return list.filter((s) => !have.has(s.id) && (s.id.toLowerCase().includes(q) || !!s.name?.toLowerCase().includes(q))).slice(0, max);
 }
 
+/** What the model input shows for what is typed: the one place that reads "matches / already added / none". */
+export type Typing =
+  | { state: 'idle'; shown: []; enterAdds: boolean }
+  | { state: 'suggest'; shown: Suggestion[]; enterAdds: boolean }
+  /** Every match is a model already added (`names`, in the order found): say so; Enter adds nothing. */
+  | { state: 'added'; shown: []; names: string[]; enterAdds: false }
+  /** The list was read and nothing in it matches: Enter adds what is typed. */
+  | { state: 'none'; shown: []; enterAdds: true };
+
+/** Reads what is typed against the provider's list and the ids already added. Enter never adds an id
+ *  that is already added. `exactOnly` (Ollama: its list is what is on this Mac, and a typed name may be
+ *  downloaded) lets only a typed id that is exactly an added one say "already added". */
+export function readTyping(list: Suggestion[] | null | undefined, typed: string, added: string[], exactOnly = false, max = 8): Typing {
+  const q = typed.trim();
+  if (!q) return { state: 'idle', shown: [], enterAdds: false };
+  const have = new Set(added);
+  const exact = have.has(q);
+  const shown = suggestionsFor(list, q, added, max);
+  if (shown.length) return { state: 'suggest', shown, enterAdds: !exact };
+  const lower = q.toLowerCase();
+  const matched = exactOnly ? [] : (list ?? []).filter((s) => have.has(s.id) && (s.id.toLowerCase().includes(lower) || !!s.name?.toLowerCase().includes(lower))).map((s) => s.id);
+  const names = [...new Set([...(exact ? [q] : []), ...matched])];
+  if (names.length) return { state: 'added', shown: [], names, enterAdds: false };
+  return list ? { state: 'none', shown: [], enterAdds: true } : { state: 'idle', shown: [], enterAdds: true };
+}
+
 /** Ollama: what is typed is a model name that is not on this Mac yet (the tags did not list it) — offer to download it. */
 export function offersDownload(p: Provider, list: Suggestion[] | null | undefined, typed: string): boolean {
   const name = typed.trim();

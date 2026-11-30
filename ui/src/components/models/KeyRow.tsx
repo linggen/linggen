@@ -10,7 +10,7 @@ import { X } from 'lucide-react';
 import { providersApi, type PullStatus } from '../../lib/endpoints';
 import { confirmDialog } from '../../lib/confirmDialog';
 import { W, say } from '../../lib/modelsWords.mts';
-import { chatModels, heldDefaults, isChatgpt, isOllama, offersDownload, pullLine, suggestionsAsk, suggestionsFor, type Provider, type Suggestion } from '../../lib/providers.mts';
+import { chatModels, heldDefaults, isChatgpt, isOllama, offersDownload, pullLine, readTyping, suggestionsAsk, type Provider, type Suggestion } from '../../lib/providers.mts';
 import { RowMenu, Row, Tag, ghostBtn, hintCls, inputCls, primaryBtn, sectionLabel, sectionRule } from './shell';
 import type { Run } from './useProviders';
 
@@ -151,7 +151,8 @@ const ModelInput: React.FC<Props> = ({ provider: p, run, busy, keyEpoch = 0 }) =
       .catch(() => { if (live) setList(null); });
     return () => { live = false; };
   }, [suggestionsAsk(p, keyEpoch)]);
-  const shown = suggestionsFor(list, typed, p.models.map((m) => m.model));
+  const typing = readTyping(list, typed, p.models.map((m) => m.model), isOllama(p));
+  const { shown } = typing;
   const add = async (id: string) => {
     if (!id.trim()) return;
     if (await run(() => providersApi.addModel(p.id, id.trim()))) setTyped('');
@@ -165,7 +166,7 @@ const ModelInput: React.FC<Props> = ({ provider: p, run, busy, keyEpoch = 0 }) =
         value={typed}
         disabled={busy}
         onChange={(e) => setTyped(e.target.value)}
-        onKeyDown={(e) => { if (e.key === 'Enter') void add(typed); }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && typing.enterAdds) void add(typed); }}
       />
       {shown.length > 0 && (
         <div role="listbox" className="absolute left-0 top-8 z-10 w-72 max-w-full rounded-lg border border-slate-200 bg-white p-1 shadow-lg dark:border-white/10 dark:bg-[#1c1c1c]" data-testid="model-suggestions">
@@ -180,7 +181,8 @@ const ModelInput: React.FC<Props> = ({ provider: p, run, busy, keyEpoch = 0 }) =
       {isOllama(p) && <a href="https://ollama.com/library" target="_blank" rel="noreferrer" className="mt-1 inline-block text-[11px] font-semibold text-blue-600 hover:text-blue-700 dark:text-blue-400" data-testid="browse-ollama">{W.browseOllama}</a>}
       {list === null && <p data-testid="no-suggestions" className={`${hintCls} mt-1`}>{isOllama(p) ? W.ollamaNotRunning : why === 'key_rejected' ? W.keyRejected : W.noSuggestions}</p>}
       {/* Ollama offers a download instead of "add as typed". */}
-      {!isOllama(p) && list && typed.trim() && shown.length === 0 && <p data-testid="no-match" className={`${hintCls} mt-1`}>{W.noMatch}</p>}
+      {typing.state === 'added' && <p data-testid="already-added" className={`${hintCls} mt-1`}>{typing.names.length > 2 ? say(W.allMatchesAdded, { n: typing.names.length }) : say(W.alreadyAdded, { models: typing.names.join(', ') })}</p>}
+      {!isOllama(p) && typing.state === 'none' && <p data-testid="no-match" className={`${hintCls} mt-1`}>{W.noMatch}</p>}
     </div>
   );
 };

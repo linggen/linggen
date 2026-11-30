@@ -409,6 +409,8 @@ export const ZH: Record<string, string> = {
   'Paste a key, then add models.': '先粘贴密钥，再添加模型。',
   'Type a model name to search': '输入模型名查找',
   'No model matches. Press Enter to add it as typed.': '没有匹配的模型，按回车直接添加。',
+  'Already added: {models}.': '已添加：{models}。',
+  'All {n} matching models are already added.': '匹配的 {n} 个模型都已添加。',
   'Could not read this provider\u2019s list. Type the full model ID and press Enter.': '读不到这家的模型列表。输入完整模型 ID 后按回车。',
   'Remove this provider': '移除这个服务商',
   'Remove {provider}? This signs you out of ChatGPT and unticks its models.': '移除 {provider}？这会退出 ChatGPT 登录，并取消勾选它的模型。',

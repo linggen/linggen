@@ -2,8 +2,8 @@
 // What Settings → Models takes from the engine's provider list.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { W } from '../src/lib/modelsWords.mts';
-import { chatChoices, chatModels, failureLabel, hasProblem, heldDefaults, isChatgpt, ownProviders, readyToUse, offersDownload, pullLine, suggestionsAsk, suggestionsFor, type Provider, type ProviderModel } from '../src/lib/providers.mts';
+import { W, say } from '../src/lib/modelsWords.mts';
+import { chatChoices, chatModels, failureLabel, hasProblem, heldDefaults, isChatgpt, ownProviders, readyToUse, offersDownload, pullLine, readTyping, suggestionsAsk, suggestionsFor, type Provider, type ProviderModel } from '../src/lib/providers.mts';
 
 const provider = (over: Partial<Provider>): Provider => ({ id: 'p', label: 'Anthropic', way: 'key', provider: 'anthropic', url: '', connected: true, models: [], used_by: [], ...over });
 const model = (id: string, over: Partial<ProviderModel> = {}): ProviderModel => ({ id, model: id, name: id, kind: 'chat', ready: true, builtin: false, ...over });
@@ -26,6 +26,61 @@ test('typing suggests the provider\'s own ids that match, hides nothing else, an
   assert.deepEqual(suggestionsFor(list, ' ', []), []);
   assert.deepEqual(suggestionsFor(null, 'te', []), [], 'no list: nothing suggested; Enter still adds');
   assert.equal(suggestionsFor(list, 't', [], 2).length, 2);
+});
+
+const ds = [{ id: 'deepseek-flash' }, { id: 'deepseek-v4-pro' }, { id: 'deepseek-reasoner-x' }];
+
+test('typing that matches only models already added says so, naming one or two', () => {
+  const one = readTyping(ds, 'flash', ['deepseek-flash']);
+  assert.deepEqual([one.state, one.shown, one.enterAdds], ['added', [], false]);
+  assert.deepEqual(one.state === 'added' && one.names, ['deepseek-flash']);
+  const third = readTyping(ds, 'deepseek-', ['deepseek-flash', 'deepseek-v4-pro']);
+  assert.equal(third.state, 'suggest', 'a third match not added is still suggested');
+  const both = readTyping(ds.slice(0, 2), 'deepseek', ['deepseek-flash', 'deepseek-v4-pro']);
+  assert.deepEqual(both.state === 'added' && both.names, ['deepseek-flash', 'deepseek-v4-pro']);
+  assert.equal(say(W.alreadyAdded, { models: 'deepseek-flash, deepseek-v4-pro' }), 'Already added: deepseek-flash, deepseek-v4-pro.');
+});
+
+test('typing that matches more than two added models counts them', () => {
+  const all = readTyping(ds, 'deepseek', ds.map((s) => s.id));
+  assert.equal(all.state === 'added' && all.names.length, 3);
+  assert.equal(say(W.allMatchesAdded, { n: 3 }), 'All 3 matching models are already added.');
+});
+
+test('typing that matches nothing in the list is "none", and Enter adds it as typed', () => {
+  const none = readTyping(ds, 'zzz', ['deepseek-flash']);
+  assert.deepEqual([none.state, none.enterAdds], ['none', true]);
+  assert.equal(readTyping(null, 'zzz', []).enterAdds, true, 'no list: Enter still adds, no "no match" line');
+  assert.equal(readTyping(null, 'zzz', []).state, 'idle');
+  assert.equal(readTyping(ds, '  ', []).state, 'idle');
+});
+
+test('typing with some matches added shows the ones not yet added', () => {
+  const mixed = readTyping(ds, 'deepseek', ['deepseek-flash']);
+  assert.equal(mixed.state, 'suggest');
+  assert.deepEqual(mixed.shown.map((s) => s.id), ['deepseek-v4-pro', 'deepseek-reasoner-x']);
+  assert.equal(mixed.enterAdds, true);
+});
+
+test('Enter on an id already added adds nothing, with or without the list', () => {
+  const withList = readTyping(ds, ' deepseek-flash ', ['deepseek-flash']);
+  assert.deepEqual([withList.state, withList.enterAdds], ['added', false]);
+  const noList = readTyping(null, 'deepseek-flash', ['deepseek-flash']);
+  assert.deepEqual([noList.state, noList.enterAdds], ['added', false]);
+  const exactWithOthers = readTyping(ds, 'deepseek-flash', ['deepseek-flash']);
+  assert.equal(exactWithOthers.enterAdds, false);
+  const extra = readTyping([...ds, { id: 'deepseek-flash-2' }], 'deepseek-flash', ['deepseek-flash']);
+  assert.deepEqual([extra.state, extra.enterAdds], ['suggest', false], 'a longer id is offered, but the exact one is not added twice');
+});
+
+test('Ollama: only an exact added name says "already added"; a part of a name still may be downloaded', () => {
+  const list = [{ id: 'llama3:latest' }, { id: 'llama3:8b' }];
+  const part = readTyping(list, 'llama', ['llama3:latest'], true);
+  assert.deepEqual(part.shown.map((s) => s.id), ['llama3:8b'], 'the list still suggests as before');
+  const exact = readTyping(list, 'llama3:latest', ['llama3:latest'], true);
+  assert.deepEqual([exact.state, exact.enterAdds], ['added', false], 'exact name: nothing added twice');
+  const partOnly = readTyping([{ id: 'llama3:latest' }], 'lama', ['llama3:latest'], true);
+  assert.deepEqual([partOnly.state, partOnly.enterAdds], ['none', true], 'no "already added" for a part of a name');
 });
 
 test('the remove confirm names the default and the fallbacks a provider holds', () => {
