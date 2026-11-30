@@ -182,7 +182,9 @@ fn migrate_from(
                 avatar_url: None,
             };
             if let Err(e) = save(&account) {
-                tracing::warn!("remote.toml kept: its token could not be saved into account.toml: {e}");
+                tracing::warn!(
+                    "remote.toml kept: its token could not be saved into account.toml: {e}"
+                );
                 return;
             }
             if load().is_none_or(|kept| kept.api_token != token) {
@@ -324,7 +326,8 @@ fn keep_entitlement(account: &str, value: &serde_json::Value) {
 
 /// The offline snapshot at `path`, when it is `account`'s.
 fn snapshot_of(path: &std::path::Path, account: &str) -> Option<serde_json::Value> {
-    let kept: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
+    let kept: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()?;
     (kept["account"].as_str() == Some(account)).then(|| kept["value"].clone())
 }
 
@@ -413,7 +416,9 @@ pub async fn entitlement_cached(token: &str) -> Option<(serde_json::Value, bool)
 /// check); the entitlement is kept fresh by the account page and `/api/uses`.
 /// A key the site has refused, or no key, is not entitled.
 pub fn subscribed_known() -> bool {
-    let Some((token, _)) = resolve_token() else { return false };
+    let Some((token, _)) = resolve_token() else {
+        return false;
+    };
     if token_rejected(&token) {
         return false;
     }
@@ -426,7 +431,10 @@ pub fn subscribed_known() -> bool {
 
 /// The developer account (the site says so on the payload) or any entitling subscription.
 fn entitles_linggen(ent: &serde_json::Value, now: i64) -> bool {
-    ent.get("developer").and_then(|d| d.as_bool()).unwrap_or(false) || app_entitled(ent, "linggen", now)
+    ent.get("developer")
+        .and_then(|d| d.as_bool())
+        .unwrap_or(false)
+        || app_entitled(ent, "linggen", now)
 }
 
 fn unix_secs() -> i64 {
@@ -507,13 +515,21 @@ mod account_cache_tests {
         let value = serde_json::json!({"apps": {"cfo": {"status": "active"}}});
         keep_entitlement(&a, &value);
         assert_eq!(entitlement_in_memory(&a), Some((value.clone(), true)));
-        assert_eq!(entitlement_in_memory(&b), None, "another account's entitlement was served");
+        assert_eq!(
+            entitlement_in_memory(&b),
+            None,
+            "another account's entitlement was served"
+        );
 
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("account-entitlement.json");
         write_snapshot(&path, &a, &value);
         assert_eq!(snapshot_of(&path, &a), Some(value));
-        assert_eq!(snapshot_of(&path, &b), None, "another account's snapshot was served");
+        assert_eq!(
+            snapshot_of(&path, &b),
+            None,
+            "another account's snapshot was served"
+        );
         invalidate_entitlement_cache();
     }
 }
@@ -539,7 +555,10 @@ mod migrate_tests {
         assert!(path.exists(), "a failed save keeps the old file");
 
         migrate_from(&path, || None, |_| Ok(()));
-        assert!(path.exists(), "a save that does not read back keeps the old file");
+        assert!(
+            path.exists(),
+            "a save that does not read back keeps the old file"
+        );
 
         let kept = Mutex::new(None::<AccountConfig>);
         migrate_from(
@@ -601,10 +620,16 @@ mod voice_entitlement_tests {
         let trial = serde_json::json!({"apps": {}, "trial": {"linggen": {"active": true}}});
         let developer = serde_json::json!({"developer": true, "apps": {}});
         assert!(entitles_linggen(&active, now));
-        assert!(entitles_linggen(&lapsed_paid_through, now), "paid through its period");
+        assert!(
+            entitles_linggen(&lapsed_paid_through, now),
+            "paid through its period"
+        );
         assert!(entitles_linggen(&developer, now));
         assert!(!entitles_linggen(&lapsed, now));
-        assert!(!entitles_linggen(&trial, now), "a trial does not cover voice");
+        assert!(
+            !entitles_linggen(&trial, now),
+            "a trial does not cover voice"
+        );
         assert!(!entitles_linggen(&serde_json::json!({}), now));
     }
 }

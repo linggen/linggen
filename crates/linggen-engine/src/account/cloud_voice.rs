@@ -72,9 +72,15 @@ impl Denied {
     /// Why a clip was not written down, in words for the person (at most 20).
     pub fn hearing_reason(self) -> &'static str {
         match self {
-            Denied::SignedOut => "Sign in to Linggen Cloud to have your words written down exactly.",
-            Denied::NotSubscribed => "Writing your words down exactly needs a Linggen subscription.",
-            Denied::DailyCap | Denied::LessonsUsed => "Linggen Cloud's allowance is used up for now.",
+            Denied::SignedOut => {
+                "Sign in to Linggen Cloud to have your words written down exactly."
+            }
+            Denied::NotSubscribed => {
+                "Writing your words down exactly needs a Linggen subscription."
+            }
+            Denied::DailyCap | Denied::LessonsUsed => {
+                "Linggen Cloud's allowance is used up for now."
+            }
             Denied::Down => "Linggen Cloud's hearing is down. Try again soon.",
             Denied::Unreachable => "Linggen Cloud could not be reached.",
             Denied::BadAnswer => "Linggen Cloud could not take this clip.",
@@ -298,7 +304,10 @@ mod tests {
             Denied::BadAnswer,
         ] {
             assert!(!why.word().is_empty());
-            assert!(why.hearing_reason().split_whitespace().count() <= 20, "{why:?}");
+            assert!(
+                why.hearing_reason().split_whitespace().count() <= 20,
+                "{why:?}"
+            );
         }
     }
 

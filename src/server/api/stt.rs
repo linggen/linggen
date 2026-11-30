@@ -137,7 +137,10 @@ pub struct Unavailable {
 
 impl Unavailable {
     fn with(next: Next, reason: impl Into<String>) -> Self {
-        Self { reason: reason.into(), next }
+        Self {
+            reason: reason.into(),
+            next,
+        }
     }
 
     pub fn never(reason: impl Into<String>) -> Self {
@@ -215,15 +218,23 @@ impl VerbatimEar for LinggenCloudEar {
 /// answer, so the page names what this switch picks.
 pub fn default_provider(sidecar: Arc<super::mlx_sidecar::VoiceSidecar>) -> Arc<dyn SttProvider> {
     match crate::runtime::hearing_by_apple() {
-        true => Arc::new(super::stt_apple::AppleSttProvider::new(super::stt_apple::Helper::from_env())),
+        true => Arc::new(super::stt_apple::AppleSttProvider::new(
+            super::stt_apple::Helper::from_env(),
+        )),
         false => Arc::new(super::stt_mlx::MlxSttProvider::new(sidecar)),
     }
 }
 
 /// GET /api/stt — can she hear now, before a microphone is opened. Owner
 /// only, as the POST is; classed as it is.
-pub(crate) async fn stt_status_handler(State(state): State<Arc<ServerState>>, headers: HeaderMap) -> Response {
-    answer_status(state.stt.as_ref(), crate::server::api::pair::caller_level(&headers))
+pub(crate) async fn stt_status_handler(
+    State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
+) -> Response {
+    answer_status(
+        state.stt.as_ref(),
+        crate::server::api::pair::caller_level(&headers),
+    )
 }
 
 fn answer_status(stt: &dyn SttProvider, level: PermissionMode) -> Response {
@@ -259,7 +270,14 @@ pub(crate) async fn stt_handler(
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    answer(state.stt.as_ref(), &LinggenCloudEar, (level, content_type), language_to_hear(&state), &body).await
+    answer(
+        state.stt.as_ref(),
+        &LinggenCloudEar,
+        (level, content_type),
+        language_to_hear(&state),
+        &body,
+    )
+    .await
 }
 
 /// The language a clip is in when the request does not say, as far as the
@@ -293,7 +311,10 @@ pub(crate) const AUTO: &str = "auto";
 /// names (a code as it is, or [`AUTO`] as the empty tag), else `otherwise`,
 /// which is awaited only then — a request that names one reads nothing of her
 /// thread. The one place a request's language and the engine's own meet.
-async fn clip_language(asked: Option<&str>, otherwise: impl std::future::Future<Output = String>) -> String {
+async fn clip_language(
+    asked: Option<&str>,
+    otherwise: impl std::future::Future<Output = String>,
+) -> String {
     match asked {
         Some(tag) if tag.eq_ignore_ascii_case(AUTO) => String::new(),
         Some(tag) => tag.to_string(),
@@ -333,7 +354,10 @@ async fn answer(
     if let Err(no) = hears_now(stt) {
         return unavailable(&no);
     }
-    let Clip { samples, language: asked } = match clip_of(form, body) {
+    let Clip {
+        samples,
+        language: asked,
+    } = match clip_of(form, body) {
         Ok(clip) => clip,
         Err(refusal) => return refusal.into_response(),
     };
@@ -341,13 +365,20 @@ async fn answer(
         return Json(json!({ "text": "" })).into_response();
     }
     let started = Instant::now();
-    match stt.hear(&samples, &clip_language(asked.as_deref(), language).await).await {
+    match stt
+        .hear(&samples, &clip_language(asked.as_deref(), language).await)
+        .await
+    {
         Ok(heard) if heard.text.trim().is_empty() => Json(json!({ "text": "" })).into_response(),
         Ok(heard) => {
             let ms = started.elapsed().as_millis() as u64;
             // The length, never the words: what was said is the person's.
-            tracing::info!("[stt] heard {} chars in {ms} ms", heard.text.chars().count());
-            Json(json!({ "text": heard.text.trim(), "language": heard.language, "ms": ms })).into_response()
+            tracing::info!(
+                "[stt] heard {} chars in {ms} ms",
+                heard.text.chars().count()
+            );
+            Json(json!({ "text": heard.text.trim(), "language": heard.language, "ms": ms }))
+                .into_response()
         }
         Err(no) => unavailable(&no),
     }
@@ -375,7 +406,10 @@ async fn verbatim_answer(ear: &dyn VerbatimEar, form: BodyForm, body: &[u8]) -> 
         return Json(json!({ "text": "" })).into_response();
     }
     let tag = clip_language(language.as_deref(), async { String::new() }).await;
-    let wav = tts_wav::encode(&Pcm { rate: RATE, samples });
+    let wav = tts_wav::encode(&Pcm {
+        rate: RATE,
+        samples,
+    });
     let started = Instant::now();
     match ear.write_down(&wav, &tag).await {
         Ok(text) if text.trim().is_empty() => Json(json!({ "text": "" })).into_response(),
@@ -383,7 +417,8 @@ async fn verbatim_answer(ear: &dyn VerbatimEar, form: BodyForm, body: &[u8]) -> 
             let ms = started.elapsed().as_millis() as u64;
             // The length, never the words: what was said is the person's.
             tracing::info!("[stt] verbatim {} chars in {ms} ms", text.chars().count());
-            Json(json!({ "text": text.trim(), "source": VERBATIM_SOURCE, "ms": ms })).into_response()
+            Json(json!({ "text": text.trim(), "source": VERBATIM_SOURCE, "ms": ms }))
+                .into_response()
         }
         Err(why) => cloud_refused(why),
     }
@@ -415,7 +450,12 @@ enum BodyForm {
 
 impl BodyForm {
     fn of(content_type: &str) -> Option<Self> {
-        let media_type = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+        let media_type = content_type
+            .split(';')
+            .next()
+            .unwrap_or("")
+            .trim()
+            .to_ascii_lowercase();
         match media_type.as_str() {
             "audio/wav" => Some(Self::Wav),
             "application/json" => Some(Self::Json),
@@ -479,7 +519,11 @@ struct Clip {
 /// letters, digits, `-` and `_`, at most 16 — the hearing reads it as a hint
 /// and drops what it does not know, so the shape is all that is judged here.
 fn is_language_tag(text: &str) -> bool {
-    !text.is_empty() && text.len() <= 16 && text.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    !text.is_empty()
+        && text.len() <= 16
+        && text
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
 /// The clip and its language, from the form the body came in.
@@ -551,7 +595,10 @@ mod tests {
 
     impl Fake {
         fn saying(text: &str, language: &str) -> Self {
-            let says = Ok(Heard { text: text.into(), language: language.into() });
+            let says = Ok(Heard {
+                text: text.into(),
+                language: language.into(),
+            });
             Fake {
                 says,
                 verdict: Ok(()),
@@ -563,11 +610,17 @@ mod tests {
         }
         /// A machine that cannot hear, for a reason that will not pass.
         fn deaf(reason: &str) -> Self {
-            Fake { verdict: Err(Unavailable::never(reason)), ..Fake::saying("", "") }
+            Fake {
+                verdict: Err(Unavailable::never(reason)),
+                ..Fake::saying("", "")
+            }
         }
         /// A machine whose hearing model is on its way.
         fn fetching(reason: &str) -> Self {
-            Fake { verdict: Err(Unavailable::working(reason)), ..Fake::saying("", "") }
+            Fake {
+                verdict: Err(Unavailable::working(reason)),
+                ..Fake::saying("", "")
+            }
         }
         fn calls(&self) -> usize {
             self.calls.load(Ordering::SeqCst)
@@ -613,10 +666,17 @@ mod tests {
 
     impl Writes {
         fn saying(text: &str) -> Self {
-            Writes { says: Ok(text.into()), calls: AtomicUsize::new(0), handed: std::sync::Mutex::new(None) }
+            Writes {
+                says: Ok(text.into()),
+                calls: AtomicUsize::new(0),
+                handed: std::sync::Mutex::new(None),
+            }
         }
         fn refusing(why: Denied) -> Self {
-            Writes { says: Err(why), ..Writes::saying("") }
+            Writes {
+                says: Err(why),
+                ..Writes::saying("")
+            }
         }
     }
 
@@ -632,21 +692,43 @@ mod tests {
     /// `secs` of a 220 Hz tone at about -20 dBFS.
     fn speech(secs: f32) -> Vec<i16> {
         (0..(RATE as f32 * secs) as usize)
-            .map(|i| ((i as f32 * 220.0 * std::f32::consts::TAU / RATE as f32).sin() * 3000.0) as i16)
+            .map(|i| {
+                ((i as f32 * 220.0 * std::f32::consts::TAU / RATE as f32).sin() * 3000.0) as i16
+            })
             .collect()
     }
 
     fn wav(samples: Vec<i16>) -> Vec<u8> {
-        tts_wav::encode(&Pcm { rate: RATE, samples })
+        tts_wav::encode(&Pcm {
+            rate: RATE,
+            samples,
+        })
     }
 
     const OWNER: PermissionMode = PermissionMode::Admin;
 
-    async fn ask(stt: &Fake, level: PermissionMode, content_type: &str, body: &[u8]) -> (StatusCode, serde_json::Value) {
-        let response = answer(stt, &Deaf, (level, content_type), async { "en".to_string() }, body).await;
+    async fn ask(
+        stt: &Fake,
+        level: PermissionMode,
+        content_type: &str,
+        body: &[u8],
+    ) -> (StatusCode, serde_json::Value) {
+        let response = answer(
+            stt,
+            &Deaf,
+            (level, content_type),
+            async { "en".to_string() },
+            body,
+        )
+        .await;
         let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
     }
 
     #[tokio::test]
@@ -657,7 +739,11 @@ mod tests {
         assert_eq!(body["text"], "今天有什么安排 and my calendar");
         assert_eq!(body["language"], "zh");
         assert!(body["ms"].is_u64(), "{body}");
-        assert_eq!(fake.heard_samples.load(Ordering::SeqCst), RATE as usize, "the model got the clip's samples");
+        assert_eq!(
+            fake.heard_samples.load(Ordering::SeqCst),
+            RATE as usize,
+            "the model got the clip's samples"
+        );
     }
 
     /// The data channel sends every body as JSON: the same clip, the same words.
@@ -666,8 +752,17 @@ mod tests {
         let fake = Fake::saying("hello", "en");
         let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
         let body = json!({ "wav_b64": b64, "user_id": "owner", "user_type": "paired" });
-        let (status, heard) = ask(&fake, OWNER, "application/json", body.to_string().as_bytes()).await;
-        assert_eq!((status, heard["text"].as_str()), (StatusCode::OK, Some("hello")));
+        let (status, heard) = ask(
+            &fake,
+            OWNER,
+            "application/json",
+            body.to_string().as_bytes(),
+        )
+        .await;
+        assert_eq!(
+            (status, heard["text"].as_str()),
+            (StatusCode::OK, Some("hello"))
+        );
         let (status, _) = ask(&fake, OWNER, "application/json", b"{\"wav_b64\": 3}").await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
     }
@@ -697,21 +792,44 @@ mod tests {
     #[tokio::test]
     async fn only_the_two_body_forms_are_taken_and_a_third_starts_nothing() {
         let fake = Fake::saying("ok", "en");
-        for content_type in ["text/plain", "", "application/jsonx", "audio/mpeg", "multipart/form-data", "audio/x-wav", "application/octet-stream"] {
+        for content_type in [
+            "text/plain",
+            "",
+            "application/jsonx",
+            "audio/mpeg",
+            "multipart/form-data",
+            "audio/x-wav",
+            "application/octet-stream",
+        ] {
             let (status, body) = ask(&fake, OWNER, content_type, &wav(speech(1.0))).await;
-            assert_eq!(status, StatusCode::UNSUPPORTED_MEDIA_TYPE, "{content_type:?}");
+            assert_eq!(
+                status,
+                StatusCode::UNSUPPORTED_MEDIA_TYPE,
+                "{content_type:?}"
+            );
             assert_eq!(body["error"], "unsupported_media_type", "{content_type:?}");
         }
         assert_eq!((fake.fetches(), fake.calls()), (0, 0));
         // The two forms, in any case and with parameters, are taken.
         let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
         let json_body = json!({ "wav_b64": b64 }).to_string();
-        for (content_type, body) in [("Audio/WAV", wav(speech(1.0))), ("application/json; charset=utf-8", json_body.into_bytes())] {
-            assert_eq!(ask(&fake, OWNER, content_type, &body).await.0, StatusCode::OK, "{content_type}");
+        for (content_type, body) in [
+            ("Audio/WAV", wav(speech(1.0))),
+            ("application/json; charset=utf-8", json_body.into_bytes()),
+        ] {
+            assert_eq!(
+                ask(&fake, OWNER, content_type, &body).await.0,
+                StatusCode::OK,
+                "{content_type}"
+            );
         }
         // The knock a page sends to start a fetch is JSON and is taken.
-        let deaf = Fake::fetching("Fetching the hearing model (1.6 GB). Try again when it is done.");
-        assert_eq!(ask(&deaf, OWNER, "application/json", b"{}").await.0, StatusCode::SERVICE_UNAVAILABLE);
+        let deaf =
+            Fake::fetching("Fetching the hearing model (1.6 GB). Try again when it is done.");
+        assert_eq!(
+            ask(&deaf, OWNER, "application/json", b"{}").await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
         assert_eq!(deaf.fetches(), 1);
     }
 
@@ -743,7 +861,10 @@ mod tests {
             w[22] = 2; // channels
             w
         };
-        let other_rate = tts_wav::encode(&Pcm { rate: 44_100, samples: speech(1.0) });
+        let other_rate = tts_wav::encode(&Pcm {
+            rate: 44_100,
+            samples: speech(1.0),
+        });
         for (what, body) in [
             ("plain text", b"hello".to_vec()),
             ("empty", Vec::new()),
@@ -763,13 +884,20 @@ mod tests {
     #[tokio::test]
     async fn only_the_owner_is_heard() {
         let fake = Fake::saying("ok", "en");
-        for level in [PermissionMode::Chat, PermissionMode::Read, PermissionMode::Edit] {
+        for level in [
+            PermissionMode::Chat,
+            PermissionMode::Read,
+            PermissionMode::Edit,
+        ] {
             let (status, body) = ask(&fake, level, "audio/wav", &wav(speech(1.0))).await;
             assert_eq!(status, StatusCode::FORBIDDEN, "{level}");
             assert_eq!(body["error"], "beyond_level", "{level}");
         }
         assert_eq!(fake.calls(), 0);
-        assert_eq!(ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await.0, StatusCode::OK);
+        assert_eq!(
+            ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await.0,
+            StatusCode::OK
+        );
     }
 
     #[tokio::test]
@@ -778,7 +906,10 @@ mod tests {
         let fake = Fake::deaf(reason);
         let (status, body) = ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await;
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(body, json!({ "error": "unavailable", "reason": reason, "fetching": false, "next": "never" }));
+        assert_eq!(
+            body,
+            json!({ "error": "unavailable", "reason": reason, "fetching": false, "next": "never" })
+        );
         assert_eq!(fake.calls(), 0);
     }
 
@@ -793,7 +924,11 @@ mod tests {
             assert_eq!(body["reason"], "Hearing needs an Apple Silicon Mac.");
         }
         let (status, _) = ask(&fake, OWNER, "audio/wav", b"").await;
-        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "an empty body is a press knocking, not a bad clip");
+        assert_eq!(
+            status,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "an empty body is a press knocking, not a bad clip"
+        );
         assert_eq!(fake.calls(), 0);
     }
 
@@ -801,9 +936,13 @@ mod tests {
     /// the clip sent is how a real press begins it (the GET never does).
     #[tokio::test]
     async fn a_press_that_finds_no_model_starts_the_fetch_once_per_press() {
-        let fake = Fake::fetching("Fetching the hearing model (1.6 GB). Try again when it is done.");
+        let fake =
+            Fake::fetching("Fetching the hearing model (1.6 GB). Try again when it is done.");
         let (status, body) = ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await;
-        assert_eq!((status, body["fetching"].as_bool()), (StatusCode::SERVICE_UNAVAILABLE, Some(true)));
+        assert_eq!(
+            (status, body["fetching"].as_bool()),
+            (StatusCode::SERVICE_UNAVAILABLE, Some(true))
+        );
         assert_eq!(fake.fetches(), 1);
         // A refused caller starts nothing.
         ask(&fake, PermissionMode::Chat, "audio/wav", &wav(speech(1.0))).await;
@@ -813,23 +952,38 @@ mod tests {
     async fn status_of(stt: &Fake, level: PermissionMode) -> (StatusCode, serde_json::Value) {
         let response = answer_status(stt, level);
         let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
     }
 
     #[tokio::test]
     async fn asking_whether_she_hears_says_yes_or_the_reason_and_starts_nothing() {
         let hears = Fake::saying("ok", "en");
-        assert_eq!(status_of(&hears, OWNER).await, (StatusCode::OK, json!({ "hears": true })));
+        assert_eq!(
+            status_of(&hears, OWNER).await,
+            (StatusCode::OK, json!({ "hears": true }))
+        );
         let deaf = Fake::deaf("Hearing needs an Apple Silicon Mac.");
         let (status, body) = status_of(&deaf, OWNER).await;
         assert_eq!(
             (status, body),
-            (StatusCode::OK, json!({ "hears": false, "reason": "Hearing needs an Apple Silicon Mac.", "fetching": false, "next": "never" }))
+            (
+                StatusCode::OK,
+                json!({ "hears": false, "reason": "Hearing needs an Apple Silicon Mac.", "fetching": false, "next": "never" })
+            )
         );
-        let fetching = Fake::fetching("Fetching the hearing model (1.6 GB). Try again when it is done.");
+        let fetching =
+            Fake::fetching("Fetching the hearing model (1.6 GB). Try again when it is done.");
         let (_, body) = status_of(&fetching, OWNER).await;
-        assert_eq!((body["hears"].as_bool(), body["fetching"].as_bool()), (Some(false), Some(true)));
+        assert_eq!(
+            (body["hears"].as_bool(), body["fetching"].as_bool()),
+            (Some(false), Some(true))
+        );
         for fake in [&hears, &deaf, &fetching] {
             assert_eq!(fake.fetches() + fake.calls(), 0, "asking started something");
         }
@@ -848,9 +1002,16 @@ mod tests {
         for fake in &states {
             let (_, got) = status_of(fake, OWNER).await;
             let (status, posted) = ask(fake, OWNER, "audio/wav", &wav(speech(1.0))).await;
-            assert_eq!(got["hears"].as_bool().unwrap(), status == StatusCode::OK, "{got} vs {status}");
+            assert_eq!(
+                got["hears"].as_bool().unwrap(),
+                status == StatusCode::OK,
+                "{got} vs {status}"
+            );
             if status == StatusCode::SERVICE_UNAVAILABLE {
-                assert_eq!((&got["reason"], &got["fetching"], &got["next"]), (&posted["reason"], &posted["fetching"], &posted["next"]));
+                assert_eq!(
+                    (&got["reason"], &got["fetching"], &got["next"]),
+                    (&posted["reason"], &posted["fetching"], &posted["next"])
+                );
             }
         }
     }
@@ -858,9 +1019,17 @@ mod tests {
     #[tokio::test]
     async fn only_the_owner_is_told_whether_she_hears() {
         let fake = Fake::saying("ok", "en");
-        for level in [PermissionMode::Chat, PermissionMode::Read, PermissionMode::Edit] {
+        for level in [
+            PermissionMode::Chat,
+            PermissionMode::Read,
+            PermissionMode::Edit,
+        ] {
             let (status, body) = status_of(&fake, level).await;
-            assert_eq!((status, body["error"].as_str()), (StatusCode::FORBIDDEN, Some("beyond_level")), "{level}");
+            assert_eq!(
+                (status, body["error"].as_str()),
+                (StatusCode::FORBIDDEN, Some("beyond_level")),
+                "{level}"
+            );
         }
     }
 
@@ -888,7 +1057,14 @@ mod tests {
         let fake = Fake::saying("今天有什么安排", "zh");
         let body = wav(speech(1.0));
         for tag in ["zh-Hans", "en", "ja"] {
-            let response = answer(&fake, &Deaf, (OWNER, "audio/wav"), async { tag.to_string() }, &body).await;
+            let response = answer(
+                &fake,
+                &Deaf,
+                (OWNER, "audio/wav"),
+                async { tag.to_string() },
+                &body,
+            )
+            .await;
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(fake.heard_in.lock().unwrap().as_deref(), Some(tag));
         }
@@ -907,7 +1083,11 @@ mod tests {
         ];
         for (no, word, fetching) in cases {
             let fields = no.fields();
-            assert_eq!((fields["next"].as_str(), fields["fetching"].as_bool()), (Some(word), Some(fetching)), "{no:?}");
+            assert_eq!(
+                (fields["next"].as_str(), fields["fetching"].as_bool()),
+                (Some(word), Some(fetching)),
+                "{no:?}"
+            );
             assert_eq!(fields["reason"], no.reason);
         }
     }
@@ -937,15 +1117,34 @@ mod tests {
                 Some(tag) => json!({ "wav_b64": b64, "language": tag }),
                 None => json!({ "wav_b64": b64 }),
             };
-            let response = answer(&fake, &Deaf, (OWNER, "application/json"), language, body.to_string().as_bytes()).await;
+            let response = answer(
+                &fake,
+                &Deaf,
+                (OWNER, "application/json"),
+                language,
+                body.to_string().as_bytes(),
+            )
+            .await;
             assert_eq!(response.status(), StatusCode::OK, "{named:?}");
-            assert_eq!(fake.heard_in.lock().unwrap().as_deref(), Some(handed), "{named:?}");
-            assert_eq!(polled.load(Ordering::SeqCst), usize::from(asked_thread), "{named:?}");
+            assert_eq!(
+                fake.heard_in.lock().unwrap().as_deref(),
+                Some(handed),
+                "{named:?}"
+            );
+            assert_eq!(
+                polled.load(Ordering::SeqCst),
+                usize::from(asked_thread),
+                "{named:?}"
+            );
         }
         // The raw WAV form cannot name one: the engine decides, as it always did.
         let fake = Fake::saying("ok", "en");
         ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await;
-        assert_eq!(fake.heard_in.lock().unwrap().as_deref(), Some("en"), "the helper's own future answers `en`");
+        assert_eq!(
+            fake.heard_in.lock().unwrap().as_deref(),
+            Some("en"),
+            "the helper's own future answers `en`"
+        );
     }
 
     /// A language that is not a language code or `auto` is refused before the
@@ -955,14 +1154,32 @@ mod tests {
         let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
         let fake = Fake::saying("ok", "en");
         let too_long = "x".repeat(17);
-        for bad in [json!(3), json!(""), json!("e n"), json!("../x"), json!(too_long), json!(["en"]), json!(null)] {
+        for bad in [
+            json!(3),
+            json!(""),
+            json!("e n"),
+            json!("../x"),
+            json!(too_long),
+            json!(["en"]),
+            json!(null),
+        ] {
             let body = json!({ "wav_b64": b64, "language": bad });
-            let (status, got) = ask(&fake, OWNER, "application/json", body.to_string().as_bytes()).await;
+            let (status, got) = ask(
+                &fake,
+                OWNER,
+                "application/json",
+                body.to_string().as_bytes(),
+            )
+            .await;
             if bad.is_null() {
                 assert_eq!(status, StatusCode::OK, "a null language is none named");
                 continue;
             }
-            assert_eq!((status, got["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_language")), "{bad}");
+            assert_eq!(
+                (status, got["error"].as_str()),
+                (StatusCode::BAD_REQUEST, Some("bad_language")),
+                "{bad}"
+            );
         }
         assert_eq!(fake.calls(), 1, "only the null one was heard");
     }
@@ -972,11 +1189,18 @@ mod tests {
     /// one that can calls it a bad clip.
     #[tokio::test]
     async fn the_knock_with_no_clip_is_unchanged() {
-        let deaf = Fake::fetching("Fetching the hearing model (1.6 GB). Hold again when it is done.");
-        assert_eq!(ask(&deaf, OWNER, "application/json", b"{}").await.0, StatusCode::SERVICE_UNAVAILABLE);
+        let deaf =
+            Fake::fetching("Fetching the hearing model (1.6 GB). Hold again when it is done.");
+        assert_eq!(
+            ask(&deaf, OWNER, "application/json", b"{}").await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
         assert_eq!(deaf.fetches(), 1);
         let hears = Fake::saying("ok", "en");
-        assert_eq!(ask(&hears, OWNER, "application/json", b"{}").await.0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            ask(&hears, OWNER, "application/json", b"{}").await.0,
+            StatusCode::BAD_REQUEST
+        );
     }
 
     /// What is refused or answered before the model is asked never reads her
@@ -984,22 +1208,60 @@ mod tests {
     #[tokio::test]
     async fn the_language_is_read_only_for_a_clip_that_is_heard() {
         let polled = AtomicUsize::new(0);
-        async fn asked(stt: &Fake, polled: &AtomicUsize, level: PermissionMode, content_type: &str, body: &[u8]) -> StatusCode {
+        async fn asked(
+            stt: &Fake,
+            polled: &AtomicUsize,
+            level: PermissionMode,
+            content_type: &str,
+            body: &[u8],
+        ) -> StatusCode {
             let language = async {
                 polled.fetch_add(1, Ordering::SeqCst);
                 "en".to_string()
             };
-            answer(stt, &Deaf, (level, content_type), language, body).await.status()
+            answer(stt, &Deaf, (level, content_type), language, body)
+                .await
+                .status()
         }
         let hears = Fake::saying("ok", "en");
         let clip = wav(speech(1.0));
-        assert_eq!(asked(&hears, &polled, PermissionMode::Chat, "audio/wav", &clip).await, StatusCode::FORBIDDEN);
-        assert_eq!(asked(&hears, &polled, OWNER, "text/plain", &clip).await, StatusCode::UNSUPPORTED_MEDIA_TYPE);
-        assert_eq!(asked(&hears, &polled, OWNER, "audio/wav", b"hello").await, StatusCode::BAD_REQUEST);
-        assert_eq!(asked(&hears, &polled, OWNER, "audio/wav", &wav(vec![0i16; RATE as usize * 2])).await, StatusCode::OK, "silence");
-        assert_eq!(asked(&Fake::deaf("no"), &polled, OWNER, "audio/wav", &clip).await, StatusCode::SERVICE_UNAVAILABLE);
-        assert_eq!(polled.load(Ordering::SeqCst), 0, "her thread was read for a clip that was never heard");
-        assert_eq!(asked(&hears, &polled, OWNER, "audio/wav", &clip).await, StatusCode::OK);
+        assert_eq!(
+            asked(&hears, &polled, PermissionMode::Chat, "audio/wav", &clip).await,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            asked(&hears, &polled, OWNER, "text/plain", &clip).await,
+            StatusCode::UNSUPPORTED_MEDIA_TYPE
+        );
+        assert_eq!(
+            asked(&hears, &polled, OWNER, "audio/wav", b"hello").await,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(
+            asked(
+                &hears,
+                &polled,
+                OWNER,
+                "audio/wav",
+                &wav(vec![0i16; RATE as usize * 2])
+            )
+            .await,
+            StatusCode::OK,
+            "silence"
+        );
+        assert_eq!(
+            asked(&Fake::deaf("no"), &polled, OWNER, "audio/wav", &clip).await,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(
+            polled.load(Ordering::SeqCst),
+            0,
+            "her thread was read for a clip that was never heard"
+        );
+        assert_eq!(
+            asked(&hears, &polled, OWNER, "audio/wav", &clip).await,
+            StatusCode::OK
+        );
         assert_eq!(polled.load(Ordering::SeqCst), 1);
     }
 
@@ -1016,16 +1278,37 @@ mod tests {
             "settings-said".to_string()
         };
         let body = json!({ "wav_b64": b64, "language": "en", "verbatim": true });
-        let response = answer(&fake, &ear, (OWNER, "application/json"), language, body.to_string().as_bytes()).await;
+        let response = answer(
+            &fake,
+            &ear,
+            (OWNER, "application/json"),
+            language,
+            body.to_string().as_bytes(),
+        )
+        .await;
         assert_eq!(response.status(), StatusCode::OK);
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
         let got: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!((got["text"].as_str(), got["source"].as_str()), (Some("I want speak more English."), Some("cloud_verbatim")), "{got}");
+        assert_eq!(
+            (got["text"].as_str(), got["source"].as_str()),
+            (Some("I want speak more English."), Some("cloud_verbatim")),
+            "{got}"
+        );
         assert!(got["ms"].is_u64() && got.get("language").is_none(), "{got}");
         let (sent, tag) = ear.handed.lock().unwrap().clone().unwrap();
         assert_eq!(tag, "en");
-        assert_eq!(sent, wav(speech(1.0)).len(), "the site is sent the clip as a 16 kHz WAV");
-        assert_eq!((fake.calls(), fake.fetches(), polled.load(Ordering::SeqCst)), (0, 0, 0), "this machine heard nothing and read nothing");
+        assert_eq!(
+            sent,
+            wav(speech(1.0)).len(),
+            "the site is sent the clip as a 16 kHz WAV"
+        );
+        assert_eq!(
+            (fake.calls(), fake.fetches(), polled.load(Ordering::SeqCst)),
+            (0, 0, 0),
+            "this machine heard nothing and read nothing"
+        );
     }
 
     /// No language named: the recogniser is told nothing, never the settings' or her thread's.
@@ -1038,19 +1321,46 @@ mod tests {
                 Some(tag) => json!({ "wav_b64": b64, "language": tag, "verbatim": true }),
                 None => json!({ "wav_b64": b64, "verbatim": true }),
             };
-            let response = answer(&Fake::saying("x", "en"), &ear, (OWNER, "application/json"), async { "settings-said".to_string() }, body.to_string().as_bytes()).await;
+            let response = answer(
+                &Fake::saying("x", "en"),
+                &ear,
+                (OWNER, "application/json"),
+                async { "settings-said".to_string() },
+                body.to_string().as_bytes(),
+            )
+            .await;
             assert_eq!(response.status(), StatusCode::OK);
-            assert_eq!(ear.handed.lock().unwrap().clone().unwrap().1, "", "{named:?}");
+            assert_eq!(
+                ear.handed.lock().unwrap().clone().unwrap().1,
+                "",
+                "{named:?}"
+            );
         }
     }
 
     /// One verbatim request on a machine that cannot hear, as `level` asks it.
-    async fn ask_verbatim(ear: &Writes, level: PermissionMode, body: serde_json::Value) -> (StatusCode, serde_json::Value) {
+    async fn ask_verbatim(
+        ear: &Writes,
+        level: PermissionMode,
+        body: serde_json::Value,
+    ) -> (StatusCode, serde_json::Value) {
         let deaf = Fake::deaf("Hearing needs an Apple Silicon Mac.");
-        let response = answer(&deaf, ear, (level, "application/json"), async { String::new() }, body.to_string().as_bytes()).await;
+        let response = answer(
+            &deaf,
+            ear,
+            (level, "application/json"),
+            async { String::new() },
+            body.to_string().as_bytes(),
+        )
+        .await;
         let status = response.status();
-        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
-        (status, serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null))
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null),
+        )
     }
 
     /// Verbatim works on a machine that cannot hear at all; and is owner-only, judged as any clip is.
@@ -1058,19 +1368,73 @@ mod tests {
     async fn a_verbatim_request_is_the_owners_and_judged_as_any_clip_is() {
         let b64 = |clip: Vec<i16>| base64::engine::general_purpose::STANDARD.encode(wav(clip));
         let ear = Writes::saying("ok");
-        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(speech(1.0)), "verbatim": true })).await;
-        assert_eq!((status, got["text"].as_str()), (StatusCode::OK, Some("ok")), "a deaf machine still has it written down");
-        let (status, got) = ask_verbatim(&ear, PermissionMode::Chat, json!({ "wav_b64": b64(speech(1.0)), "verbatim": true })).await;
-        assert_eq!((status, got["error"].as_str()), (StatusCode::FORBIDDEN, Some("beyond_level")));
-        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(speech(60.5)), "verbatim": true })).await;
-        assert_eq!((status, got["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("too_long")));
-        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": "not base64!", "verbatim": true })).await;
-        assert_eq!((status, got["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_audio")));
-        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(speech(1.0)), "language": 3, "verbatim": true })).await;
-        assert_eq!((status, got["error"].as_str()), (StatusCode::BAD_REQUEST, Some("bad_language")));
-        let (status, got) = ask_verbatim(&ear, OWNER, json!({ "wav_b64": b64(vec![0i16; RATE as usize * 2]), "verbatim": true })).await;
-        assert_eq!((status, got), (StatusCode::OK, json!({ "text": "" })), "silence is never sent");
-        assert_eq!(ear.calls.load(Ordering::SeqCst), 1, "only the first clip reached Linggen Cloud");
+        let (status, got) = ask_verbatim(
+            &ear,
+            OWNER,
+            json!({ "wav_b64": b64(speech(1.0)), "verbatim": true }),
+        )
+        .await;
+        assert_eq!(
+            (status, got["text"].as_str()),
+            (StatusCode::OK, Some("ok")),
+            "a deaf machine still has it written down"
+        );
+        let (status, got) = ask_verbatim(
+            &ear,
+            PermissionMode::Chat,
+            json!({ "wav_b64": b64(speech(1.0)), "verbatim": true }),
+        )
+        .await;
+        assert_eq!(
+            (status, got["error"].as_str()),
+            (StatusCode::FORBIDDEN, Some("beyond_level"))
+        );
+        let (status, got) = ask_verbatim(
+            &ear,
+            OWNER,
+            json!({ "wav_b64": b64(speech(60.5)), "verbatim": true }),
+        )
+        .await;
+        assert_eq!(
+            (status, got["error"].as_str()),
+            (StatusCode::PAYLOAD_TOO_LARGE, Some("too_long"))
+        );
+        let (status, got) = ask_verbatim(
+            &ear,
+            OWNER,
+            json!({ "wav_b64": "not base64!", "verbatim": true }),
+        )
+        .await;
+        assert_eq!(
+            (status, got["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("bad_audio"))
+        );
+        let (status, got) = ask_verbatim(
+            &ear,
+            OWNER,
+            json!({ "wav_b64": b64(speech(1.0)), "language": 3, "verbatim": true }),
+        )
+        .await;
+        assert_eq!(
+            (status, got["error"].as_str()),
+            (StatusCode::BAD_REQUEST, Some("bad_language"))
+        );
+        let (status, got) = ask_verbatim(
+            &ear,
+            OWNER,
+            json!({ "wav_b64": b64(vec![0i16; RATE as usize * 2]), "verbatim": true }),
+        )
+        .await;
+        assert_eq!(
+            (status, got),
+            (StatusCode::OK, json!({ "text": "" })),
+            "silence is never sent"
+        );
+        assert_eq!(
+            ear.calls.load(Ordering::SeqCst),
+            1,
+            "only the first clip reached Linggen Cloud"
+        );
     }
 
     /// Cloud's refusal is the unavailable 503 with `why`, in fixed words: the page keeps the line non-verbatim.
@@ -1086,11 +1450,33 @@ mod tests {
             (Denied::Unreachable, "unreachable", "retry"),
         ] {
             let ear = Writes::refusing(why);
-            let response = answer(&Fake::saying("x", "en"), &ear, (OWNER, "application/json"), async { String::new() }, body.as_bytes()).await;
-            assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE, "{why:?}");
-            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
+            let response = answer(
+                &Fake::saying("x", "en"),
+                &ear,
+                (OWNER, "application/json"),
+                async { String::new() },
+                body.as_bytes(),
+            )
+            .await;
+            assert_eq!(
+                response.status(),
+                StatusCode::SERVICE_UNAVAILABLE,
+                "{why:?}"
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+                .await
+                .unwrap();
             let got: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!((got["error"].as_str(), got["why"].as_str(), got["next"].as_str(), got["fetching"].as_bool()), (Some("unavailable"), Some(word), Some(next), Some(false)), "{got}");
+            assert_eq!(
+                (
+                    got["error"].as_str(),
+                    got["why"].as_str(),
+                    got["next"].as_str(),
+                    got["fetching"].as_bool()
+                ),
+                (Some("unavailable"), Some(word), Some(next), Some(false)),
+                "{got}"
+            );
             assert_eq!(got["reason"].as_str(), Some(why.hearing_reason()));
             assert!(got.get("text").is_none());
         }
@@ -1101,15 +1487,32 @@ mod tests {
     async fn only_a_true_verbatim_in_the_json_form_reaches_linggen_cloud() {
         let b64 = base64::engine::general_purpose::STANDARD.encode(wav(speech(1.0)));
         let fake = Fake::saying("heard", "en");
-        for extra in [json!({}), json!({ "verbatim": false }), json!({ "verbatim": "true" }), json!({ "verbatim": null })] {
+        for extra in [
+            json!({}),
+            json!({ "verbatim": false }),
+            json!({ "verbatim": "true" }),
+            json!({ "verbatim": null }),
+        ] {
             let mut body = json!({ "wav_b64": b64 });
-            body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-            let response = answer(&fake, &Deaf, (OWNER, "application/json"), async { "en".to_string() }, body.to_string().as_bytes()).await;
+            body.as_object_mut()
+                .unwrap()
+                .extend(extra.as_object().unwrap().clone());
+            let response = answer(
+                &fake,
+                &Deaf,
+                (OWNER, "application/json"),
+                async { "en".to_string() },
+                body.to_string().as_bytes(),
+            )
+            .await;
             assert_eq!(response.status(), StatusCode::OK, "{body}");
         }
         assert_eq!(fake.calls(), 4);
         // The raw WAV form cannot ask.
-        assert_eq!(ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await.0, StatusCode::OK);
+        assert_eq!(
+            ask(&fake, OWNER, "audio/wav", &wav(speech(1.0))).await.0,
+            StatusCode::OK
+        );
     }
 
     /// Lock: the clip's language is decided in `language_to_hear` and nowhere
@@ -1118,12 +1521,23 @@ mod tests {
     fn the_clips_language_is_decided_in_one_place() {
         let mlx = include_str!("stt_mlx.rs");
         let production = &mlx[..mlx.find("#[cfg(test)]").unwrap()];
-        for read in ["language::setting", "language::effective", "language_person_typed_to_her"] {
-            assert!(!production.contains(read), "stt_mlx.rs reads `{read}`: take the tag `hear` is handed");
+        for read in [
+            "language::setting",
+            "language::effective",
+            "language_person_typed_to_her",
+        ] {
+            assert!(
+                !production.contains(read),
+                "stt_mlx.rs reads `{read}`: take the tag `hear` is handed"
+            );
         }
         let code = include_str!("stt.rs");
         let production = &code[..code.find("#[cfg(test)]").unwrap()];
-        assert_eq!(production.matches("language::setting()").count(), 1, "the setting is read in language_to_hear alone");
+        assert_eq!(
+            production.matches("language::setting()").count(),
+            1,
+            "the setting is read in language_to_hear alone"
+        );
     }
 
     /// Lock: the provider is asked whether it hears in one place, the
@@ -1132,11 +1546,27 @@ mod tests {
     fn hearing_is_judged_in_one_place() {
         let code = include_str!("stt.rs");
         let production = &code[..code.find("#[cfg(test)]").unwrap()];
-        assert_eq!(production.matches("stt.can_hear()").count(), 1, "ask through hears_now alone");
-        assert_eq!(production.matches("hears_now(").count(), 3, "the function, the GET's answer, the POST");
-        assert_eq!(production.matches("stt.begin_fetch()").count(), 1, "only a clip sent begins a fetch");
-        let status = &production[production.find("fn stt_status_handler").unwrap()..production.find("fn hears_now").unwrap()];
-        assert!(!status.contains("begin_fetch"), "asking whether she hears starts nothing");
+        assert_eq!(
+            production.matches("stt.can_hear()").count(),
+            1,
+            "ask through hears_now alone"
+        );
+        assert_eq!(
+            production.matches("hears_now(").count(),
+            3,
+            "the function, the GET's answer, the POST"
+        );
+        assert_eq!(
+            production.matches("stt.begin_fetch()").count(),
+            1,
+            "only a clip sent begins a fetch"
+        );
+        let status = &production[production.find("fn stt_status_handler").unwrap()
+            ..production.find("fn hears_now").unwrap()];
+        assert!(
+            !status.contains("begin_fetch"),
+            "asking whether she hears starts nothing"
+        );
     }
 
     /// The route is `/api/tts`'s class, and her door's: any device may reach
@@ -1155,17 +1585,31 @@ mod tests {
     #[test]
     fn a_hearing_has_no_way_to_keep_or_send_the_sound() {
         let banned = [
-            "reqwest", "TcpStream", "UdpSocket", "hyper::", "tokio::fs", "std::fs", "tempfile",
-            "File::", "OpenOptions", "std::net",
+            "reqwest",
+            "TcpStream",
+            "UdpSocket",
+            "hyper::",
+            "tokio::fs",
+            "std::fs",
+            "tempfile",
+            "File::",
+            "OpenOptions",
+            "std::net",
         ];
         let mut seen = 0;
         for (rel, code) in crate::server::lock_scan::production_code(&["src/server/api"]) {
-            if !(rel.ends_with("api/stt.rs") || rel.ends_with("api/stt_mlx.rs") || rel.ends_with("api/stt_apple.rs")) {
+            if !(rel.ends_with("api/stt.rs")
+                || rel.ends_with("api/stt_mlx.rs")
+                || rel.ends_with("api/stt_apple.rs"))
+            {
                 continue;
             }
             seen += 1;
             for word in banned {
-                assert!(!code.contains(word), "{rel} names `{word}`: what is heard is never kept or sent");
+                assert!(
+                    !code.contains(word),
+                    "{rel} names `{word}`: what is heard is never kept or sent"
+                );
             }
         }
         assert_eq!(seen, 3, "the hearing modules moved: update this lock");
@@ -1177,11 +1621,29 @@ mod tests {
     fn a_verbatim_clip_leaves_by_one_door_only() {
         let code = include_str!("stt.rs");
         let production = &code[..code.find("#[cfg(test)]").unwrap()];
-        assert_eq!(production.matches("cloud_voice::hear(").count(), 1, "name Linggen Cloud's hearing in LinggenCloudEar alone");
-        assert_eq!(production.matches("ear.write_down(").count(), 1, "write a clip down through verbatim_answer alone");
-        assert_eq!(production.matches("VERBATIM_SOURCE").count(), 3, "the word is defined, documented and said once");
-        for (name, other) in [("stt_mlx.rs", include_str!("stt_mlx.rs")), ("stt_apple.rs", include_str!("stt_apple.rs"))] {
-            assert!(!other.contains("cloud_voice"), "{name} names Linggen Cloud: a recogniser never sends the sound anywhere");
+        assert_eq!(
+            production.matches("cloud_voice::hear(").count(),
+            1,
+            "name Linggen Cloud's hearing in LinggenCloudEar alone"
+        );
+        assert_eq!(
+            production.matches("ear.write_down(").count(),
+            1,
+            "write a clip down through verbatim_answer alone"
+        );
+        assert_eq!(
+            production.matches("VERBATIM_SOURCE").count(),
+            3,
+            "the word is defined, documented and said once"
+        );
+        for (name, other) in [
+            ("stt_mlx.rs", include_str!("stt_mlx.rs")),
+            ("stt_apple.rs", include_str!("stt_apple.rs")),
+        ] {
+            assert!(
+                !other.contains("cloud_voice"),
+                "{name} names Linggen Cloud: a recogniser never sends the sound anywhere"
+            );
         }
     }
 
@@ -1193,10 +1655,19 @@ mod tests {
             ("stt.rs", include_str!("stt.rs")),
             ("uses.rs", include_str!("uses.rs")),
         ] {
-            assert!(code.contains("hearing_by_apple()"), "{name} does not ask `hearing_by_apple`");
+            assert!(
+                code.contains("hearing_by_apple()"),
+                "{name} does not ask `hearing_by_apple`"
+            );
         }
-        for (name, code) in [("stt_apple.rs", include_str!("stt_apple.rs")), ("stt_mlx.rs", include_str!("stt_mlx.rs"))] {
-            assert!(!code.contains("target_os"), "{name} decides by platform: only `hearing_by_apple` does");
+        for (name, code) in [
+            ("stt_apple.rs", include_str!("stt_apple.rs")),
+            ("stt_mlx.rs", include_str!("stt_mlx.rs")),
+        ] {
+            assert!(
+                !code.contains("target_os"),
+                "{name} decides by platform: only `hearing_by_apple` does"
+            );
         }
     }
 
@@ -1204,6 +1675,8 @@ mod tests {
     #[test]
     fn a_hearing_backend_is_handed_samples_alone() {
         let code = include_str!("stt.rs");
-        assert!(code.contains("async fn hear(&self, samples: &[i16], language: &str) -> Result<Heard, Unavailable>;"));
+        assert!(code.contains(
+            "async fn hear(&self, samples: &[i16], language: &str) -> Result<Heard, Unavailable>;"
+        ));
     }
 }

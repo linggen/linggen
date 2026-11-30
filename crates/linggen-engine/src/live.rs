@@ -191,7 +191,12 @@ fn alibaba_answer(v: &Value) -> Option<Answer> {
 /// The short key rides in the query: a browser cannot set a header on a
 /// socket.
 fn alibaba_socket(p: &Provider, token: &Secret) -> String {
-    format!("{}?model={}&api_key={}", p.socket_url, p.model, token.expose())
+    format!(
+        "{}?model={}&api_key={}",
+        p.socket_url,
+        p.model,
+        token.expose()
+    )
 }
 
 /// What a page may ask of a session. Anything else in its setup is dropped
@@ -242,7 +247,10 @@ fn stamp(at: DateTime<Utc>) -> String {
 /// (seen 2026-11-23); an `expireTime` is read when one is there.
 fn google_answer(v: &Value) -> Option<Answer> {
     let token = v.get("name")?.as_str().filter(|t| !t.is_empty())?;
-    let expires = v.get("expireTime").and_then(Value::as_str).map(str::to_string);
+    let expires = v
+        .get("expireTime")
+        .and_then(Value::as_str)
+        .map(str::to_string);
     Some(Answer {
         token: Secret::new(token),
         expires,
@@ -368,7 +376,11 @@ fn provider_key(p: &Provider, stored: impl FnOnce() -> Option<String>) -> Option
     pick_key(std::env::var(p.key_env).ok(), stored)
 }
 
-pub(crate) fn stored_key(p: &Provider, configured: &[ModelConfig], creds: &Credentials) -> Option<String> {
+pub(crate) fn stored_key(
+    p: &Provider,
+    configured: &[ModelConfig],
+    creds: &Credentials,
+) -> Option<String> {
     match p.key_provider {
         Some(name) => credentials::resolve_provider_key(name, p.key_host, configured, creds),
         None => credentials::resolve_host_key(p.key_host, configured, creds),
@@ -629,15 +641,30 @@ mod tests {
         let mut allowed: Vec<&str> = GOOGLE_PAGE_MAY_ASK.to_vec();
         allowed.extend(["model", "generationConfig"]);
         allowed.sort_unstable();
-        assert_eq!(names, allowed, "nothing but what a page may ask, plus the engine's two");
-        assert_eq!(setup["model"], "models/gemini-3.8-live", "the engine's model, not the page's");
-        assert_eq!(setup["generationConfig"], json!({ "responseModalities": ["AUDIO"] }));
+        assert_eq!(
+            names, allowed,
+            "nothing but what a page may ask, plus the engine's two"
+        );
+        assert_eq!(
+            setup["model"], "models/gemini-3.8-live",
+            "the engine's model, not the page's"
+        );
+        assert_eq!(
+            setup["generationConfig"],
+            json!({ "responseModalities": ["AUDIO"] })
+        );
         assert_eq!(setup["systemInstruction"], asked["systemInstruction"]);
         assert_eq!(setup["sessionResumption"], json!({ "handle": "h1" }));
-        assert!(!GOOGLE_PAGE_MAY_ASK.contains(&"tools"), "a live voice gets words, not tools");
+        assert!(
+            !GOOGLE_PAGE_MAY_ASK.contains(&"tools"),
+            "a live voice gets words, not tools"
+        );
         // A setup that is not an object asks for nothing.
         let bare = (google().body)(google(), now, &json!("x"));
-        assert_eq!(bare["bidiGenerateContentSetup"].as_object().unwrap().len(), 2);
+        assert_eq!(
+            bare["bidiGenerateContentSetup"].as_object().unwrap().len(),
+            2
+        );
     }
 
     fn alibaba() -> &'static Provider {
@@ -660,7 +687,10 @@ mod tests {
         assert_eq!((p.key_header, p.key_prefix), ("Authorization", "Bearer "));
         let now = Utc::now();
         let asked = json!({ "systemInstruction": "x", "tools": [1], "anything": true });
-        assert!((p.body)(p, now, &asked).is_null(), "a page's setup is dropped");
+        assert!(
+            (p.body)(p, now, &asked).is_null(),
+            "a page's setup is dropped"
+        );
         assert!((p.body)(p, now, &json!({})).is_null());
     }
 
@@ -789,12 +819,20 @@ mod tests {
     fn the_source_is_the_own_key_first_then_linggen_cloud() {
         assert!(alibaba().via_cloud() && !google().via_cloud());
         let own = Source::OwnKey(Secret::new("k"));
-        assert_eq!((own.as_str(), Source::LinggenCloud.as_str()), ("own_key", "linggen_cloud"));
+        assert_eq!(
+            (own.as_str(), Source::LinggenCloud.as_str()),
+            ("own_key", "linggen_cloud")
+        );
         let code = include_str!("live.rs");
         let production = &code[..code.find("#[cfg(test)]").unwrap()];
-        assert_eq!(production.matches("fn find_source(").count(), 1, "who pays is decided in one function");
+        assert_eq!(
+            production.matches("fn find_source(").count(),
+            1,
+            "who pays is decided in one function"
+        );
         let from = production.find("pub fn find_source(").unwrap();
-        let decision = &production[from..production[from..].find("\n}\n").map(|n| from + n).unwrap()];
+        let decision =
+            &production[from..production[from..].find("\n}\n").map(|n| from + n).unwrap()];
         assert!(
             decision.find("find_key(").unwrap() < decision.find("live_usable(").unwrap(),
             "the own key is asked before Linggen Cloud"

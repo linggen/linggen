@@ -129,7 +129,11 @@ async fn answer(
     }
     match live::grant(p, &source, chrono::Utc::now(), setup).await {
         Ok(minted) => {
-            tracing::info!("live token made for {} ({})", minted.provider, source.as_str());
+            tracing::info!(
+                "live token made for {} ({})",
+                minted.provider,
+                source.as_str()
+            );
             let mut grant = json!({
                 "provider": minted.provider,
                 "model": minted.model,
@@ -138,7 +142,10 @@ async fn answer(
                 "expires": minted.expires,
             });
             // Linggen Cloud's lesson terms, when it names them: the page ends a lesson at its cap.
-            for (name, value) in [("max_minutes", minted.max_minutes), ("lessons_left", minted.lessons_left)] {
+            for (name, value) in [
+                ("max_minutes", minted.max_minutes),
+                ("lessons_left", minted.lessons_left),
+            ] {
                 if let Some(n) = value {
                     grant[name] = json!(n);
                 }
