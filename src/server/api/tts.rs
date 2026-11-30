@@ -103,7 +103,7 @@ impl Source {
     }
 
     /// Which voices can speak now. Linggen Cloud's is the owner's alone: it
-    /// spends the owner's subscription and sends the text out, so a caller who
+    /// spends the owner's allowance and sends the text out, so a caller who
     /// is not the owner (`person::owners_only`, as `/api/live` asks) is never
     /// given it.
     pub(super) fn readiness(owner: bool) -> [bool; 3] {
@@ -275,7 +275,7 @@ pub(crate) async fn tts_status_handler(
 
 /// Linggen Cloud's voice as a [`TtsProvider`]: each clip asks linggen.dev
 /// (`account::cloud_voice`), which reads it in Yinyue's voice and counts the
-/// characters against the subscription. The voice is the service's (Serena),
+/// characters against the allowance. The voice is the service's (Serena),
 /// so a voice the caller names is not passed on.
 struct CloudProvider;
 

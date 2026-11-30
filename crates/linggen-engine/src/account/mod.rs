@@ -498,8 +498,9 @@ fn entitles_linggen(ent: &serde_json::Value, now: i64) -> bool {
 
 /// The one line `ling account status` gives for Linggen Cloud's allowance when the
 /// site sends `cloud`: whose allowance, and how much of it is used, as a
-/// percentage. `None` without `cloud` (the older lines are printed) or when there
-/// is nothing to spend. Read here with the rest of `cloud`, so the CLI decides nothing.
+/// percentage. A line for every `cloud` it can read, so no token count is ever
+/// printed beside it; `None` only without `cloud` (the older lines are printed).
+/// Read here with the rest of `cloud`, so the CLI decides nothing.
 pub fn cloud_status_line(ent: &serde_json::Value) -> Option<String> {
     let cloud = ent
         .get("cloud")
@@ -514,11 +515,12 @@ pub fn cloud_status_line(ent: &serde_json::Value) -> Option<String> {
         (None, true) => "used up".to_string(),
         (None, false) => "available".to_string(),
     };
-    match cloud.get("purse").and_then(|p| p.as_str())? {
-        "developer" => Some("  Linggen Cloud: developer account, not metered".to_string()),
-        purse @ ("plan" | "trial") => Some(format!("  Linggen Cloud: {purse} — {state}")),
-        _ => None,
-    }
+    Some(match cloud.get("purse").and_then(|p| p.as_str()) {
+        Some("developer") => "  Linggen Cloud: developer account, not metered".to_string(),
+        Some(purse @ ("plan" | "trial")) => format!("  Linggen Cloud: {purse} — {state}"),
+        Some("none") => "  Linggen Cloud: no plan or trial".to_string(),
+        _ => format!("  Linggen Cloud: {state}"),
+    })
 }
 
 fn unix_secs() -> i64 {
@@ -820,7 +822,15 @@ mod voice_entitlement_tests {
             line(json!({"purse": "developer", "may_spend": true})).as_deref(),
             Some("  Linggen Cloud: developer account, not metered")
         );
-        assert_eq!(line(json!({"purse": "none", "may_spend": false})), None);
+        // Every readable `cloud` has a line, so the token count of the older lines is never printed beside it.
+        assert_eq!(
+            line(json!({"purse": "none", "may_spend": false})).as_deref(),
+            Some("  Linggen Cloud: no plan or trial")
+        );
+        assert_eq!(
+            line(json!({"purse": "somethingnew", "may_spend": false, "percent": 100})).as_deref(),
+            Some("  Linggen Cloud: 100% used")
+        );
         // No `cloud`, or one without a readable `may_spend`: the older lines print, as before.
         assert_eq!(
             cloud_status_line(

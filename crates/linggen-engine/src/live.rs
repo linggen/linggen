@@ -89,7 +89,7 @@ pub struct Provider {
     /// The scratch engines' knob: when this environment variable is set it is
     /// the key for this route, and for this route only (`find_key`).
     key_env: &'static str,
-    /// Whether linggen.dev gives this service's lesson keys to subscribers
+    /// Whether linggen.dev gives this service's lesson keys to an account it lets spend
     /// (Linggen Cloud pays): only a service the site holds a key for.
     via_cloud: bool,
     /// How long a token lives, as this engine asks for it. Also the expiry
@@ -108,7 +108,7 @@ pub struct Provider {
 }
 
 impl Provider {
-    /// Whether Linggen Cloud (the subscription) can give this service's lesson keys.
+    /// Whether Linggen Cloud (the account's allowance) can give this service's lesson keys.
     pub fn via_cloud(&self) -> bool {
         self.via_cloud
     }

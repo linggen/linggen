@@ -1,7 +1,7 @@
 //! Linggen Cloud's voice uses (live lessons, read-aloud and verbatim hearing): the engine asks a
 //! stand-in for linggen.dev (`LINGGEN_SITE_URL`, loopback; no request leaves
 //! this machine) with the account key, never a provider. Who pays is decided
-//! in one place: the person's own key first, then Linggen Cloud for a subscriber.
+//! in one place: the person's own key first, then Linggen Cloud for an account the site lets spend.
 
 use crate::support::{Setup, World};
 use axum::{

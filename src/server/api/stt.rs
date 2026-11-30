@@ -27,12 +27,13 @@
 //!
 //! A request in the JSON form may add `"verbatim": true`: the clip is not heard
 //! by this machine's recogniser, which repairs a learner's grammar, but written
-//! down word for word by Linggen Cloud's (`account::cloud_voice::hear`, a
-//! subscriber's; [`VerbatimEar`]). The answer is `{text, source:
+//! down word for word by Linggen Cloud's (`account::cloud_voice::hear`, for an
+//! account the site lets spend; [`VerbatimEar`]). The answer is `{text, source:
 //! "cloud_verbatim", ms}` — `source` is how a page knows the words are the
 //! person's own and not a repair ([`VERBATIM_SOURCE`]) — or the same 503 an
 //! unavailable machine gives, with `why` (a fixed word: `not_subscribed`,
-//! `signed_out`, `cap_reached`, `down`, …). The language is the request's alone
+//! `signed_out`, `cap_reached`, `down`, …; `limit` beside a trial's refusal, `resets_at` beside
+//! a spent allowance). The language is the request's alone
 //! (none named: the recogniser is told nothing); her thread is not read.
 //! [`answer`] is the one place that decides which of the two hears a clip.
 //!

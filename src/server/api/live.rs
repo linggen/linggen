@@ -62,7 +62,7 @@ fn why_not_ready(
 }
 
 /// GET /api/live — which live providers this Mac can use now, and who pays
-/// (`via`: the person's own key, or Linggen Cloud's subscription). Starts
+/// (`via`: the person's own key, or Linggen Cloud's allowance). Starts
 /// nothing, calls no provider, and says nothing of any key but whether one
 /// is stored.
 pub(crate) async fn status_handler(
@@ -72,7 +72,7 @@ pub(crate) async fn status_handler(
     let level = crate::server::api::pair::caller_level(&headers);
     let owner = crate::server::person::owners_only(level).is_none();
     let config = state.manager.get_config_snapshot().await;
-    // Linggen Cloud's lessons need a known subscription (a cached read, two seconds at most).
+    // Linggen Cloud's lessons need an account the site lets spend (a cached read, two seconds at most).
     if owner {
         crate::account::learn_entitlement().await;
     }
@@ -85,7 +85,7 @@ pub(crate) async fn status_handler(
                     why["ready"] = json!(false);
                     why
                 }
-                // `via`: who pays (the person's own key, or Linggen Cloud's subscription).
+                // `via`: who pays (the person's own key, or Linggen Cloud's allowance).
                 None => json!({"id": p.id, "ready": true, "via": source.as_ref().map(live::Source::as_str)}),
             }
         })
