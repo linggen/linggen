@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp, X } from 'lucide-react';
 import type { NotReady, UseEdit, UseOption, Uses } from '../../lib/modelUses';
 import { W, say } from '../../lib/modelsWords.mts';
 import { translate } from '../../lib/i18n';
-import { modelName, nativeModelLabel } from './UseOptionLabel';
+import { ModelSourceTag, modelName, nativeModelLabel, sourceText } from './UseOptionLabel';
 import { hintCls, inputCls, linkBtn } from './shell';
 
 const reasons: Record<NotReady, string> = {
@@ -17,10 +17,18 @@ const reasons: Record<NotReady, string> = {
   provider_failing: W.providerFailing,
 };
 
-function FallbackName({ id, option }: { id: string; option?: UseOption }) {
-  if (option?.state === 'ready') return <span title={option.model_id} className="font-medium text-slate-600 dark:text-slate-300">{modelName(option)}</span>;
+/** Where the model comes from, beside its name: two models can share a name (DeepSeek through Linggen Cloud, through
+ *  one's own Qwen Cloud key, through DeepSeek itself). The list rows draw the same tag the default's row has; the one-line
+ *  summary says it in words. */
+function FallbackSource({ option, tag }: { option: UseOption; tag: boolean }) {
+  if (tag) return <span className="ml-1.5 inline-flex align-middle"><ModelSourceTag option={option} /></span>;
+  return <span data-no-i18n className="text-slate-400 dark:text-slate-500"> ({sourceText(option)})</span>;
+}
+
+function FallbackName({ id, option, tag = false }: { id: string; option?: UseOption; tag?: boolean }) {
+  if (option?.state === 'ready') return <><span title={option.model_id} className="font-medium text-slate-600 dark:text-slate-300">{modelName(option)}</span><FallbackSource option={option} tag={tag} /></>;
   const reason = option ? (option.reason ? reasons[option.reason] : W.notReady) : W.modelMissing;
-  return <span title={option?.model_id ?? (option ? undefined : id)} className="text-slate-500 dark:text-slate-400">{option && <>{modelName(option)} <span aria-hidden>· </span></>}<span>{reason}</span></span>;
+  return <span title={option?.model_id ?? (option ? undefined : id)} className="text-slate-500 dark:text-slate-400">{option && <>{modelName(option)}<FallbackSource option={option} tag={tag} /> <span aria-hidden>· </span></>}<span>{reason}</span></span>;
 }
 
 const actionCls = 'rounded p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-800 disabled:opacity-35 dark:text-slate-400 dark:hover:bg-white/10 dark:hover:text-slate-200';
@@ -49,7 +57,7 @@ export function ChatFallbacks({ view, busy, pick }: { view: Uses; busy: boolean;
     <div id="chat-fallback-editor" hidden={!open} className="mt-1.5 space-y-1 rounded-lg border border-slate-100 px-2 py-1.5 dark:border-white/10">
       {ids.length > 0 && <ol className="divide-y divide-slate-100 dark:divide-white/5">
         {ids.map((id, index) => <li key={id} data-testid="chat-fallback" data-model={id} className="flex items-center justify-between gap-2 py-0.5">
-          <span className="min-w-0 break-words"><FallbackName id={id} option={options.get(id)} /></span>
+          <span className="min-w-0 break-words"><FallbackName id={id} option={options.get(id)} tag /></span>
           <span className="flex shrink-0 items-center">
             <button type="button" className={actionCls} aria-label={actionLabel(W.moveUp, id)} disabled={busy || index === 0} onClick={() => move(index, index - 1)}><ArrowUp size={13} /></button>
             <button type="button" className={actionCls} aria-label={actionLabel(W.moveDown, id)} disabled={busy || index === ids.length - 1} onClick={() => move(index, index + 1)}><ArrowDown size={13} /></button>
