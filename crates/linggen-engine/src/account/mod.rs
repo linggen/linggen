@@ -444,7 +444,7 @@ fn cloud_verdict_of(ent: &serde_json::Value, now: i64) -> CloudVerdict {
             CloudVerdict::NoPlan
         };
     };
-    if may_spend {
+    if may_spend || reset_has_passed(cloud, now) {
         return CloudVerdict::Usable;
     }
     match cloud.get("purse").and_then(|p| p.as_str()) {
@@ -452,6 +452,19 @@ fn cloud_verdict_of(ent: &serde_json::Value, now: i64) -> CloudVerdict {
         Some("plan") => CloudVerdict::AllowanceUsed,
         _ => CloudVerdict::NoPlan,
     }
+}
+
+/// Whether the time the site gave for a spent allowance to come back
+/// (`cloud.resets_at`, an ISO time) is behind us. This verdict is read from a
+/// kept answer of any age; once the reset has passed, "spent" is no longer
+/// known, so the use goes to the site, which decides. No time given (a trial
+/// has none) is not a reset.
+fn reset_has_passed(cloud: &serde_json::Value, now: i64) -> bool {
+    cloud
+        .get("resets_at")
+        .and_then(|at| at.as_str())
+        .and_then(|at| chrono::DateTime::parse_from_rfc3339(at).ok())
+        .is_some_and(|at| at.timestamp() <= now)
 }
 
 /// The signed-in account's entitlement as this machine last learned it (memory,
@@ -772,6 +785,34 @@ mod voice_entitlement_tests {
         let lesson_used =
             json!({"cloud": {"purse": "trial", "may_spend": true, "trial_lessons_left": 0}});
         assert_eq!(cloud_verdict_of(&lesson_used, NOW), CloudVerdict::Usable);
+    }
+
+    /// A kept "spent" answer stops holding once its reset time has passed: the
+    /// site is asked again. Before the reset, or with no time (a trial), it holds.
+    #[test]
+    fn a_spent_allowance_is_not_known_spent_after_its_reset() {
+        let iso = |secs: i64| {
+            chrono::DateTime::from_timestamp(secs, 0)
+                .expect("a valid time")
+                .to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+        };
+        let spent = |purse: &str, resets_at: serde_json::Value| json!({"cloud": {"purse": purse, "may_spend": false, "resets_at": resets_at}});
+        assert_eq!(
+            cloud_verdict_of(&spent("plan", json!(iso(NOW + 60))), NOW),
+            CloudVerdict::AllowanceUsed
+        );
+        assert_eq!(
+            cloud_verdict_of(&spent("plan", json!(iso(NOW - 60))), NOW),
+            CloudVerdict::Usable
+        );
+        assert_eq!(
+            cloud_verdict_of(&spent("trial", json!(null)), NOW),
+            CloudVerdict::TrialUsed
+        );
+        assert_eq!(
+            cloud_verdict_of(&spent("plan", json!("not a time")), NOW),
+            CloudVerdict::AllowanceUsed
+        );
     }
 
     /// A `cloud` that cannot be read is no `cloud`: today's rule decides.
