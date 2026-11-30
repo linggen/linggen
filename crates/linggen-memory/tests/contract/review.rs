@@ -208,3 +208,189 @@ async fn a_row_moved_down_is_judged_and_not_handed_out_again() {
         .await;
     assert!(page["rows"].as_array().unwrap().is_empty(), "{page}");
 }
+
+// ── The dream and the owner's own words ─────────────────────────────────────
+
+/// One of his statements, long-term, as the person's "remember this" puts it.
+async fn his(m: &Mem, content: &str, extra: Value) -> Value {
+    let mut body =
+        json!({"content": content, "from": "user", "tier": "semantic", "user_directed": true});
+    for (k, v) in extra.as_object().unwrap() {
+        body[k] = v.clone();
+    }
+    m.add(body).await
+}
+
+fn error_of(got: &(u16, Value)) -> String {
+    assert_eq!(got.0, 400, "{:?}", got.1);
+    got.1["error"].as_str().unwrap().to_string()
+}
+
+/// The dream replaces one of his plain long-term rows with a newer truth;
+/// the old row is archived and recoverable, never deleted.
+#[tokio::test]
+async fn the_dream_replaces_a_plain_row_of_his_and_archives_it() {
+    let m = Mem::start().await;
+    let old = his(&m, "Ship 3.0 in December", json!({})).await;
+    let said = m
+        .ok(
+            "add",
+            json!({
+                "content": "3.0 shipped on 2026-12-02 (was, 2026-11-20: ship 3.0 in December)",
+                "from": "derived", "tier": "semantic", "dream": true,
+                "replace_ids": [id(&old)],
+            }),
+        )
+        .await;
+    assert_eq!(said["replaced"], json!([id(&old)]), "{said}");
+    let kept = m.ok("get", json!({"id": id(&old)})).await;
+    assert_eq!(kept["superseded_by"], said["fact"]["id"], "{kept}");
+    assert!(kept["expired_at"].is_string(), "{kept}");
+    assert_eq!(kept["content"], "Ship 3.0 in December");
+    // Out of every default read.
+    let live = m.ok("list", json!({"tier": "semantic"})).await;
+    assert_eq!(live.as_array().unwrap().len(), 1, "{live}");
+
+    // A newer statement of his overtakes the older one: the same words as
+    // the newer row, replacing the older — its content is not rewritten.
+    let older = his(&m, "Price is $9 a month", json!({})).await;
+    let newer = m
+        .ok(
+            "add",
+            json!({
+                "content": "Price is $12 a month", "from": "user", "tier": "semantic",
+                "dream": true, "replace_ids": [id(&older)],
+            }),
+        )
+        .await;
+    assert_eq!(newer["fact"]["from"], "user");
+    assert_eq!(newer["replaced"], json!([id(&older)]));
+}
+
+/// If nothing is true in its place, the replacement is a note in staging;
+/// his row is archived pointing at it.
+#[tokio::test]
+async fn an_expired_row_of_his_is_archived_behind_a_staged_note() {
+    let m = Mem::start().await;
+    let old = his(&m, "Offer ends on the 30th", json!({})).await;
+    let note = m
+        .ok(
+            "add",
+            json!({
+                "content": "The offer ended on the 30th (was, 2026-11-01: offer ends on the 30th)",
+                "from": "derived", "tier": "episodic", "dream": true,
+                "replace_ids": [id(&old)],
+            }),
+        )
+        .await;
+    assert_eq!(note["fact"]["tier"], "episodic");
+    let kept = m.ok("get", json!({"id": id(&old)})).await;
+    assert_eq!(kept["superseded_by"], note["fact"]["id"], "{kept}");
+    assert!(kept["expired_at"].is_string());
+}
+
+/// What the dream may not do to his words is refused, said as such, and
+/// nothing changes: a core row, an indexed row (a standing rule), a staged
+/// row, a rewrite in place, a move down.
+#[tokio::test]
+async fn the_dream_is_refused_what_it_may_not_do_to_his_words() {
+    let m = Mem::start().await;
+    let core = his(&m, "Alex lives in Lisbon", json!({"tier": "core"})).await;
+    let rule = his(
+        &m,
+        "Always run the tests first",
+        json!({"indexed": true, "summary": "tests first"}),
+    )
+    .await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    let staged = m
+        .add(json!({"content": "Maybe ship Friday", "from": "user", "tier": "episodic"}))
+        .await;
+
+    for victim in [&core, &rule, &staged] {
+        let got = m
+            .call(
+                "add",
+                json!({"content": "something newer", "from": "derived", "tier": "semantic",
+                    "dream": true, "replace_ids": [id(victim)]}),
+            )
+            .await;
+        let text = error_of(&got);
+        assert!(text.starts_with("NOT FOR THE DREAM"), "{text}");
+        assert!(text.contains("kind=review"), "{text}");
+        assert!(
+            !text.contains("user_directed"),
+            "teaches no retry flag: {text}"
+        );
+    }
+    let rewrite = m
+        .call(
+            "update",
+            json!({"id": id(&plain), "content": "Ship 3.0 in January", "dream": true}),
+        )
+        .await;
+    assert!(error_of(&rewrite).starts_with("NOT FOR THE DREAM"));
+    let down = m
+        .call(
+            "update",
+            json!({"id": id(&plain), "tier": "episodic", "dream": true}),
+        )
+        .await;
+    assert!(error_of(&down).starts_with("NOT FOR THE DREAM"));
+
+    // Nothing moved: all four rows are as they were.
+    for (row, tier, text) in [
+        (&core, "core", "Alex lives in Lisbon"),
+        (&rule, "semantic", "Always run the tests first"),
+        (&plain, "semantic", "Ship 3.0 in December"),
+        (&staged, "episodic", "Maybe ship Friday"),
+    ] {
+        let got = m.ok("get", json!({"id": id(row)})).await;
+        assert_eq!(
+            (got["tier"].as_str(), got["content"].as_str()),
+            (Some(tier), Some(text))
+        );
+        assert!(got.get("expired_at").is_none(), "{got}");
+    }
+}
+
+/// Only the dream, or the person, may touch his words: a caller with no
+/// warrant cannot replace them or move them down; the person can do all
+/// three (and outranks the dream stamp the memory agent's calls carry).
+#[tokio::test]
+async fn only_the_dream_or_the_person_may_change_his_words() {
+    let m = Mem::start().await;
+    let plain = his(&m, "Ship 3.0 in December", json!({})).await;
+    let replace =
+        json!({"content": "Ship 3.0 in January", "from": "derived", "replace_ids": [id(&plain)]});
+    let got = m.call("add", replace.clone()).await;
+    assert!(error_of(&got).starts_with("BLOCKED by the user-voice merge guard"));
+    let down = m
+        .call("update", json!({"id": id(&plain), "tier": "episodic"}))
+        .await;
+    assert!(error_of(&down).starts_with("BLOCKED by the user-voice merge guard"));
+    assert_eq!(
+        m.ok("get", json!({"id": id(&plain)})).await["tier"],
+        "semantic"
+    );
+
+    // The person: move down, rewrite, replace.
+    let moved = m
+        .ok(
+            "update",
+            json!({"id": id(&plain), "tier": "episodic", "user_directed": true}),
+        )
+        .await;
+    assert_eq!(moved["tier"], "episodic");
+    let rule = his(&m, "Always run the tests first", json!({"indexed": true})).await;
+    let rewritten = m
+        .ok("update", json!({"id": id(&rule), "content": "Always run the tests twice", "user_directed": true}))
+        .await;
+    assert_eq!(rewritten["content"], "Always run the tests twice");
+    let mut person_and_dream = replace;
+    person_and_dream["replace_ids"] = json!([id(&rule)]);
+    person_and_dream["user_directed"] = json!(true);
+    person_and_dream["dream"] = json!(true);
+    let data = m.ok("add", person_and_dream).await;
+    assert_eq!(data["replaced"], json!([id(&rule)]));
+}

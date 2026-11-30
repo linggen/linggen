@@ -21,10 +21,13 @@ pub(super) enum Warrant {
 }
 
 impl Warrant {
+    /// The person outranks the dream: the stamp is on every call of the
+    /// memory agent, and an attended solve's fix, once the person has
+    /// answered, carries `user_directed` as well.
     pub(super) fn of(user_directed: bool, dream: bool) -> Self {
-        match (dream, user_directed) {
-            (true, _) => Self::Dream,
-            (false, true) => Self::Person,
+        match (user_directed, dream) {
+            (true, _) => Self::Person,
+            (false, true) => Self::Dream,
             (false, false) => Self::None,
         }
     }
@@ -289,7 +292,7 @@ mod tests {
         assert_eq!(Warrant::of(false, false), Warrant::None);
         assert_eq!(Warrant::of(true, false), Warrant::Person);
         assert_eq!(Warrant::of(false, true), Warrant::Dream);
-        assert_eq!(Warrant::of(true, true), Warrant::Dream);
+        assert_eq!(Warrant::of(true, true), Warrant::Person);
     }
 
     #[test]

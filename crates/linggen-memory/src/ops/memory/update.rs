@@ -11,7 +11,7 @@ use crate::ops::memory::place::{
     check_cap, clean_summary, lock_tier, scope_patch, tier_rank, Warrant,
 };
 use crate::ops::memory::stores_for_read;
-use crate::ops::memory::write::guard_user_voice;
+use crate::ops::memory::voice::{self, guard_user_voice, VoiceAction};
 use chrono::{SubsecRound, Utc};
 use serde_json::Value;
 use std::sync::Arc;
@@ -20,6 +20,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if req.bump_recalled > 0 || req.bump_used > 0 {
         return bump_heat(state, req).await;
     }
+    let warrant = Warrant::of(req.user_directed, req.dream);
     let rewrites = req.content.is_some();
     let outcome_patch = match (req.outcome, req.clear_outcome) {
         (Some(o), _) => Some(Some(o)),
@@ -94,7 +95,13 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     // Checked after the account, so the guard never quotes another
     // person's row.
     if rewrites {
-        guard_user_voice(state, std::slice::from_ref(&req.id), req.user_directed).await?;
+        guard_user_voice(
+            state,
+            std::slice::from_ref(&req.id),
+            VoiceAction::Rewrite,
+            warrant,
+        )
+        .await?;
     }
     // New words get a new vector in this same update, by the same warm-up
     // rule as a write; the same words again (or no content) embed nothing.
@@ -119,7 +126,6 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if tier_rank(target_tier) > tier_rank(existing.tier) {
         // A raise is the same decision an add makes (`lock_tier`): without
         // a warrant the row stays where it is and the call says so.
-        let warrant = Warrant::of(req.user_directed, req.dream);
         let ty = patch.r#type.unwrap_or(existing.r#type);
         let (_, placed) = lock_tier(target_tier, existing.tier, ty, from, content, warrant)?;
         if let Some(line) = placed {
@@ -128,6 +134,11 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     } else if patch.content.is_some() || target_tier != existing.tier {
         // Metadata-only patches leave an old long row alone.
         check_cap(target_tier, from, content)?;
+    }
+    if tier_rank(target_tier) < tier_rank(existing.tier) {
+        // Down from long-term: for the user's own words the sweep would
+        // delete them, so only the person may do it (`voice`).
+        voice::check(std::slice::from_ref(&existing), VoiceAction::MoveDown, warrant)?;
     }
     let target_is_episodic = matches!(target_tier, Tier::Episodic);
     let current_is_episodic = Arc::ptr_eq(&current_store, &state.episodic);

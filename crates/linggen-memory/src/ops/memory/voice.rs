@@ -1,0 +1,161 @@
+//! The merge law's floor, in one place: who may replace, rewrite or move
+//! down a row in the user's voice (`from=user`). `add` with `replace_ids`
+//! and `update` both ask [`guard_user_voice`]; the rule itself is
+//! [`allowed`], a table over a closed set of actions, so a new way to
+//! change such a row is a compile error here, not a gap.
+//!
+//! - **The person** (`user_directed`) may do all three.
+//! - **The dream** may do one: replace a long-term row that is not a
+//!   standing rule (`semantic`, not `indexed`) with a newer truth. The
+//!   replaced row is archived (`expired_at` + `superseded_by`), never
+//!   deleted. Anything else of his — a core row, an indexed row, a
+//!   short-term row (replacing deletes it), rewriting his text in place,
+//!   moving it down (the sweep would then delete his words) — it queues
+//!   for the solve instead.
+//! - **Anyone else** may do none.
+
+use crate::error::MemError;
+use crate::handle::Memory;
+use crate::memory::Memory as Row;
+use crate::memory::{Origin, Tier};
+use crate::ops::memory::place::Warrant;
+use std::sync::Arc;
+
+/// The ways a write changes a row that already exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum VoiceAction {
+    /// `add` with `replace_ids`: the row is retired for a successor.
+    Replace,
+    /// `update` with new `content`: the row's own words change in place.
+    Rewrite,
+    /// `update` with a lower `tier`: the row leaves long-term.
+    MoveDown,
+}
+
+/// May this warrant do this to this row? Rows not in the user's voice are
+/// not the guard's concern.
+pub(super) fn allowed(warrant: Warrant, action: VoiceAction, row: &Row) -> bool {
+    if row.origin != Origin::User {
+        return true;
+    }
+    match warrant {
+        Warrant::Person => true,
+        Warrant::None => false,
+        Warrant::Dream => match action {
+            VoiceAction::Replace => row.tier == Tier::Semantic && !row.indexed,
+            VoiceAction::Rewrite | VoiceAction::MoveDown => false,
+        },
+    }
+}
+
+/// Refuse the write when it would change one of `rows` without the warrant
+/// to. The rows are the ones the write names, already read.
+pub(super) fn check(rows: &[Row], action: VoiceAction, warrant: Warrant) -> Result<(), MemError> {
+    let offending: Vec<String> = rows
+        .iter()
+        .filter(|row| !allowed(warrant, action, row))
+        .map(|row| {
+            let gist: String = row.content.chars().take(60).collect();
+            format!("{} \"{gist}\"", row.id)
+        })
+        .collect();
+    if offending.is_empty() {
+        return Ok(());
+    }
+    let rows = offending.join(", ");
+    Err(MemError::bad_request(match warrant {
+        Warrant::Dream => dream_refusal(&rows),
+        _ => person_needed(&rows),
+    }))
+}
+
+/// [`check`] for the rows `ids` name, wherever they live. A missing id is
+/// not the guard's problem — the real call reports it.
+pub(super) async fn guard_user_voice(
+    state: &Memory,
+    ids: &[String],
+    action: VoiceAction,
+    warrant: Warrant,
+) -> Result<(), MemError> {
+    if warrant == Warrant::Person || ids.is_empty() {
+        return Ok(());
+    }
+    let mut rows = Vec::new();
+    for id in ids {
+        for store in [Arc::clone(&state.store), Arc::clone(&state.episodic)] {
+            if let Some(row) = store.get(id).await? {
+                rows.push(row);
+                break;
+            }
+        }
+    }
+    check(&rows, action, warrant)
+}
+
+/// What a caller with no warrant reads: how to get the person's word.
+fn person_needed(rows: &str) -> String {
+    format!(
+        "BLOCKED by the user-voice merge guard: this write replaces/rewrites rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
+    )
+}
+
+/// What the dream reads: it may not retry its way past this, it queues.
+fn dream_refusal(rows: &str) -> String {
+    format!(
+        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, not indexed), with a newer truth — never a core row, an indexed row or a short-term row, never rewrite his text in place, never move it down. Do not retry: queue it for the solve with memory_upkeep op=issue_add kind=review, row_ids, and a note holding the question and your recommendation."
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::memory::MemoryType;
+
+    fn row(from: Origin, tier: Tier, indexed: bool) -> Row {
+        let mut r = Row::new("Alex keeps bees", MemoryType::Fact, from);
+        r.tier = tier;
+        r.indexed = indexed;
+        r
+    }
+
+    /// The whole table. A third warrant or a fourth action fails to
+    /// compile in [`allowed`]; a changed answer fails here.
+    #[test]
+    fn who_may_change_a_row_in_the_users_voice() {
+        use VoiceAction::*;
+        let plain = row(Origin::User, Tier::Semantic, false);
+        let rule = row(Origin::User, Tier::Semantic, true);
+        let core = row(Origin::User, Tier::Core, false);
+        let staged = row(Origin::User, Tier::Episodic, false);
+        for action in [Replace, Rewrite, MoveDown] {
+            for r in [&plain, &rule, &core, &staged] {
+                assert!(allowed(Warrant::Person, action, r), "{action:?}");
+                assert!(!allowed(Warrant::None, action, r), "{action:?}");
+            }
+        }
+        assert!(allowed(Warrant::Dream, Replace, &plain));
+        for r in [&rule, &core, &staged] {
+            assert!(!allowed(Warrant::Dream, Replace, r));
+        }
+        for r in [&plain, &rule, &core, &staged] {
+            assert!(!allowed(Warrant::Dream, Rewrite, r));
+            assert!(!allowed(Warrant::Dream, MoveDown, r));
+        }
+        // Not the user's voice: nobody's concern.
+        let note = row(Origin::Derived, Tier::Core, true);
+        for w in [Warrant::None, Warrant::Dream, Warrant::Person] {
+            for action in [Replace, Rewrite, MoveDown] {
+                assert!(allowed(w, action, &note));
+            }
+        }
+    }
+
+    #[test]
+    fn the_dreams_refusal_sends_it_to_the_solve_queue_and_teaches_no_flag() {
+        let rule = row(Origin::User, Tier::Semantic, true);
+        let err = check(&[rule], VoiceAction::Replace, Warrant::Dream).unwrap_err();
+        let text = err.message;
+        assert!(text.contains("kind=review"), "{text}");
+        assert!(!text.contains("user_directed"), "{text}");
+    }
+}

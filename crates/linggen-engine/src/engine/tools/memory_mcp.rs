@@ -505,6 +505,14 @@ async fn guard_user_voice_in(
         obj.insert("user_directed".to_string(), Value::Bool(true));
         return Ok(());
     }
+    // The dream's stamp is on the call (`stamp_dream`, which runs first): the
+    // store's warrant decides which of the user's rows the dream may replace
+    // (`ops::memory::voice`), and says so when it may not. No second rule
+    // here — a pre-flight would block the dream's replace before the store
+    // saw it.
+    if obj.get("dream").and_then(Value::as_bool) == Some(true) {
+        return Ok(());
+    }
 
     // Resolve each target's voice: `memory_search` op=get, one row by id.
     // A fetch miss is not the guard's problem — the daemon reports a missing
@@ -1036,5 +1044,97 @@ mod tests {
         told["user_directed"] = json!(true);
         let told = write("ling", told).await;
         assert_eq!(told["fact"]["tier"], "semantic", "{told}");
+    }
+
+    /// End to end through the engine's own pre-flight and a real store: the
+    /// dream replaces one of the person's plain long-term rows (the engine
+    /// adds no rule of its own; the store's warrant decides), is refused a
+    /// standing rule with the line that sends it to the solve queue, and an
+    /// ordinary agent is still stopped by the engine's guard. This is the
+    /// test that fails if the pre-flight blocks the dream before the store
+    /// sees it.
+    #[tokio::test]
+    async fn the_dream_replaces_his_plain_rows_and_is_refused_his_rules() {
+        let dir = tempfile::tempdir().unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let base = format!("http://{}", listener.local_addr().unwrap());
+        let state = ling_mem::hosted::open_quiet_fake(dir.path(), base.clone())
+            .await
+            .unwrap();
+        let app = ling_mem::hosted::router(state)
+            .into_make_service_with_connect_info::<std::net::SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let reg = McpRegistry::empty();
+        let mut cfgs = std::collections::BTreeMap::new();
+        cfgs.insert(
+            BUILTIN_MEMORY.to_string(),
+            crate::mcp_client::McpServerConfig {
+                url: Some(format!("{base}/mcp")),
+                gated: false,
+                ..Default::default()
+            },
+        );
+        reg.connect_all(&cfgs).await;
+        let add = qualify(BUILTIN_MEMORY, "memory_add");
+        let as_agent = |id: &str| {
+            let mut tools = Tools::new(std::env::temp_dir()).unwrap();
+            tools.agent_id = Some(id.to_string());
+            tools
+        };
+        let write = |agent: &'static str, args: Value| {
+            let (reg, add) = (&reg, &add);
+            async move {
+                let sent = augment_in(reg, &as_agent(agent), add, args).await?;
+                let text = match reg.call(add, sent).await {
+                    Ok(text) => text,
+                    Err(e) => return Ok(json!({"refused": format!("{e:#}")})),
+                };
+                Ok::<Value, anyhow::Error>(
+                    serde_json::from_str::<Value>(&text).unwrap_or_else(|_| json!({"refused": text})),
+                )
+            }
+        };
+        let dream = crate::agent_ids::MEMORY_AGENT_ID;
+        let his = |content: &str, extra: Value| {
+            let mut args = json!({"content": content, "from": "user", "tier": "semantic", "user_directed": true});
+            for (k, v) in extra.as_object().unwrap() {
+                args[k] = v.clone();
+            }
+            args
+        };
+        let plain = write("ling", his("Ship 3.0 in December", json!({}))).await.unwrap();
+        let rule = write("ling", his("Always run the tests first", json!({"indexed": true}))).await.unwrap();
+        let (plain, rule) = (plain["fact"]["id"].clone(), rule["fact"]["id"].clone());
+        assert_eq!(plain.is_string() && rule.is_string(), true);
+
+        // Any other agent: the engine's guard stops the replace.
+        let blocked = write(
+            "ling",
+            json!({"content": "Ship 3.0 in January", "from": "derived", "replace_ids": [plain]}),
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        assert!(blocked.contains("BLOCKED by the user-voice merge guard"), "{blocked}");
+
+        // The standing rule: refused by the store, in the dream's own words.
+        let refused = write(
+            dream,
+            json!({"content": "Run the tests second", "from": "derived", "tier": "semantic", "replace_ids": [rule]}),
+        )
+        .await
+        .unwrap();
+        let text = refused.to_string();
+        assert!(text.contains("NOT FOR THE DREAM"), "{text}");
+
+        // The plain row: replaced, his row archived.
+        let replaced = write(
+            dream,
+            json!({"content": "3.0 shipped on 2026-12-02 (was, 2026-11-20: ship 3.0 in December)",
+                "from": "derived", "tier": "semantic", "replace_ids": [plain]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(replaced["replaced"], json!([plain]), "{replaced}");
     }
 }

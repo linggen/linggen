@@ -11,6 +11,7 @@ use crate::ops::memory::place::{
     clean_summary, floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
     Warrant,
 };
+use crate::ops::memory::voice::{guard_user_voice, VoiceAction};
 use crate::ops::memory::{pick_store, stores_for_read};
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -24,14 +25,14 @@ pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value
     // person may name only their own rows; that is settled before the
     // user-voice guard reads any row, and before anything is written.
     let losers = locate_rows(state, &req.replace_ids, account_id.as_deref()).await?;
-    guard_user_voice(state, &req.replace_ids, req.user_directed).await?;
+    let warrant = Warrant::of(req.user_directed, req.dream);
+    guard_user_voice(state, &req.replace_ids, VoiceAction::Replace, warrant).await?;
 
     let skip_dedup = req.skip_dedup;
     let replace_ids = req.replace_ids.clone();
     let asked = resolve_tier(req.tier, req.episodic, &losers);
     let ty = req.r#type.unwrap_or(MemoryType::Fact);
     let from = req.from.unwrap_or_default();
-    let warrant = Warrant::of(req.user_directed, req.dream);
     let (tier, placed) = lock_tier(asked, floor_of(&losers), ty, from, &req.content, warrant)?;
     let scope = resolve_scope(&req, &losers, tier);
     let mut fact = Row::new(req.content, ty, from);
@@ -238,46 +239,6 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     fact.account_id = r.account_id.filter(|a| !a.trim().is_empty());
     fact.account_name = r.account_name.filter(|a| !a.trim().is_empty());
     Ok(Some(fact))
-}
-
-/// The merge law's floor, enforced at the store: a write that replaces
-/// (`add` + `replace_ids`) or rewrites (`update` + `content`) rows in the
-/// USER'S VOICE (`from=user`) is refused unless the caller asserts
-/// `user_directed: true` — the user's current message states the change
-/// as settled, or the host resolved the conflict with the user via an
-/// ask. Hosts justify the flag; the daemon guarantees no silent
-/// user-voice rewrite reaches the store regardless of which frontend
-/// wrote it (the Linggen engine has its own pre-flight guard and
-/// forwards the flag; CLI/MCP hosts pass it directly). Derived rows
-/// pass free. A missing id is not the guard's problem — the real call
-/// reports it.
-pub(super) async fn guard_user_voice(
-    state: &Memory,
-    target_ids: &[String],
-    user_directed: bool,
-) -> Result<(), MemError> {
-    if user_directed || target_ids.is_empty() {
-        return Ok(());
-    }
-    let mut offending = Vec::new();
-    for id in target_ids {
-        for store in [Arc::clone(&state.store), Arc::clone(&state.episodic)] {
-            if let Some(fact) = store.get(id).await? {
-                if fact.origin == crate::memory::Origin::User {
-                    let gist: String = fact.content.chars().take(60).collect();
-                    offending.push(format!("{id} \"{gist}\""));
-                }
-                break;
-            }
-        }
-    }
-    if offending.is_empty() {
-        return Ok(());
-    }
-    Err(MemError::bad_request(format!(
-        "BLOCKED by the user-voice merge guard: this write replaces/rewrites rows in the USER'S VOICE (from=user): {}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent.",
-        offending.join(", ")
-    )))
 }
 
 /// Apply the caller's `replace_ids` deletion sweep across both tables and

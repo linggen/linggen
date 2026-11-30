@@ -10,6 +10,7 @@ pub mod dto;
 mod place;
 pub mod read;
 pub mod update;
+mod voice;
 pub mod write;
 
 /// Pick the semantic or episodic store based on the request's `episodic`
