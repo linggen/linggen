@@ -146,7 +146,11 @@ async fn hear(
         }),
     ));
     match s.verdict {
-        Verdict::Refuse(code, why) => (StatusCode::from_u16(code).unwrap(), axum::Json(json!({"error": why}))).into_response(),
+        Verdict::Refuse(code, why) => (
+            StatusCode::from_u16(code).unwrap(),
+            axum::Json(json!({"error": why})),
+        )
+            .into_response(),
         Verdict::Allow => axum::Json(json!({"text": "I want speak more English."})).into_response(),
     }
 }
@@ -311,7 +315,10 @@ async fn a_subscribers_default_voice_is_linggen_clouds_serena() {
         .iter()
         .find(|o| o["id"] == "linggen-cloud")
         .expect("the picker lists it");
-    assert_eq!(cloud["name"], "qwen3-tts-flash", "named by its model; the voice is ours to choose");
+    assert_eq!(
+        cloud["name"], "qwen3-tts-flash",
+        "named by its model; the voice is ours to choose"
+    );
     assert_eq!(
         cloud["source"],
         json!({"way": "account", "provider": "Linggen Cloud"})
@@ -431,7 +438,10 @@ async fn a_refusal_hands_back_to_this_mac_and_the_site_is_not_asked_again() {
 /// Two seconds of a loud tone as a 16 kHz mono 16-bit WAV: sound enough to be a clip worth writing down.
 fn spoken_clip() -> Vec<u8> {
     let data: Vec<u8> = (0..32_000)
-        .flat_map(|i| (((i as f32 * 220.0 * std::f32::consts::TAU / 16_000.0).sin() * 8_000.0) as i16).to_le_bytes())
+        .flat_map(|i| {
+            (((i as f32 * 220.0 * std::f32::consts::TAU / 16_000.0).sin() * 8_000.0) as i16)
+                .to_le_bytes()
+        })
         .collect();
     let mut out = b"RIFF".to_vec();
     out.extend((36 + data.len() as u32).to_le_bytes());
@@ -473,11 +483,18 @@ async fn a_subscribers_verbatim_clip_is_written_down_by_linggen_cloud() {
         (Some("I want speak more English."), Some("cloud_verbatim")),
         "{got}"
     );
-    let asked: Vec<_> = site.requests().into_iter().filter(|(p, ..)| p == "/api/hear").collect();
+    let asked: Vec<_> = site
+        .requests()
+        .into_iter()
+        .filter(|(p, ..)| p == "/api/hear")
+        .collect();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(asked[0].1, format!("Bearer {ACCOUNT_KEY}"));
     assert_eq!(asked[0].2["content_type"], "audio/wav");
-    assert_eq!((asked[0].2["riff"].clone(), asked[0].2["language"].clone()), (json!(true), json!("en")));
+    assert_eq!(
+        (asked[0].2["riff"].clone(), asked[0].2["language"].clone()),
+        (json!(true), json!("en"))
+    );
     assert_eq!(asked[0].2["bytes"], spoken_clip().len());
 
     // Neither the key nor the words are in the log.
@@ -490,25 +507,43 @@ async fn a_subscribers_verbatim_clip_is_written_down_by_linggen_cloud() {
 /// Without a subscription, or signed out, no sound is sent: the page gets a fixed word and keeps the line as it was.
 #[tokio::test]
 async fn a_verbatim_clip_is_not_sent_for_a_person_who_is_not_a_subscriber() {
-    for (plan, signed_in, why) in [(Plan::Subscriber, false, "signed_out"), (Plan::Free, true, "not_subscribed")] {
+    for (plan, signed_in, why) in [
+        (Plan::Subscriber, false, "signed_out"),
+        (Plan::Free, true, "not_subscribed"),
+    ] {
         let site = Site::start(plan, Verdict::Allow).await;
         let w = world(&site, signed_in).await;
         w.api.get("/api/uses").await;
         let (status, got) = w.api.post_with_status("/api/stt", verbatim_request()).await;
-        assert_eq!((status, got["error"].as_str(), got["why"].as_str()), (503, Some("unavailable"), Some(why)), "{got}");
+        assert_eq!(
+            (status, got["error"].as_str(), got["why"].as_str()),
+            (503, Some("unavailable"), Some(why)),
+            "{got}"
+        );
         assert!(got.get("text").is_none(), "{got}");
-        assert!(site.requests().iter().all(|(p, ..)| p != "/api/hear"), "a clip was sent for someone who may not have it written down");
+        assert!(
+            site.requests().iter().all(|(p, ..)| p != "/api/hear"),
+            "a clip was sent for someone who may not have it written down"
+        );
     }
 }
 
 /// The site's refusals reach the page as fixed words, and the clip is not kept to be sent again.
 #[tokio::test]
 async fn the_sites_hearing_refusals_reach_the_page_as_fixed_words() {
-    for (code, why, want) in [(429, "monthly_cap_exceeded", "cap_reached"), (402, "not_subscribed", "not_subscribed"), (503, "not_configured", "down")] {
+    for (code, why, want) in [
+        (429, "monthly_cap_exceeded", "cap_reached"),
+        (402, "not_subscribed", "not_subscribed"),
+        (503, "not_configured", "down"),
+    ] {
         let site = Site::start(Plan::Subscriber, Verdict::Refuse(code, why)).await;
         let w = world(&site, true).await;
         w.api.get("/api/uses").await;
         let (status, got) = w.api.post_with_status("/api/stt", verbatim_request()).await;
-        assert_eq!((status, got["why"].as_str()), (503, Some(want)), "{why}: {got}");
+        assert_eq!(
+            (status, got["why"].as_str()),
+            (503, Some(want)),
+            "{why}: {got}"
+        );
     }
 }
