@@ -42,7 +42,7 @@ export interface Account {
   offline?: boolean;
   /** What linggen.dev says this account holds (its own shape; the meter
    *  reads `usage` and `apps`). */
-  entitlement?: { usage?: UsageState; apps?: Record<string, unknown>; developer?: boolean } | null;
+  entitlement?: { usage?: UsageState; apps?: Record<string, unknown>; developer?: boolean; cloud?: CloudState } | null;
   /** Present when asked with `?app=`: may this app run. */
   gate?: {
     app?: string | null;
@@ -51,6 +51,19 @@ export interface Account {
     trial?: TrialState | null;
     allowed?: boolean;
   };
+}
+
+/** What the site says of Linggen Cloud's one allowance (`entitlement.cloud`, absent from an older site):
+ *  whose allowance it is, whether it may be spent, how much of it is used, when it comes back. */
+export interface CloudState {
+  purse: 'developer' | 'plan' | 'trial' | 'none';
+  may_spend: boolean;
+  /** 0–100 of the allowance used; null when the site has no figure. */
+  percent: number | null;
+  /** ISO time the allowance comes back; null when it does not. */
+  resets_at: string | null;
+  /** The trial's live lessons still open; null when not counted. Never shown as a count. */
+  trial_lessons_left: number | null;
 }
 
 /** Monthly allowance on a plan. */

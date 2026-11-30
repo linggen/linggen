@@ -31,3 +31,35 @@ test('no token count or price is ever in the line', () => {
   const acc = signedIn({ entitlement: { usage: { used: 1_200_000, allowance: 10_000_000, warn: false, over: false, percent: 12 } }, gate: { entitled: true } });
   assert.doesNotMatch(cloudUsage(acc as never)!.text, /[0-9]M|\$|token/i);
 });
+
+// The site's one allowance (`entitlement.cloud`): a plan and a trial read the same way, as a percentage.
+const withCloud = (cloud: object, extra: object = {}) => signedIn({ entitlement: { apps: {}, cloud }, ...extra });
+const sent = (purse: string, may_spend: boolean, percent: number | null) => ({ purse, may_spend, percent, resets_at: null, trial_lessons_left: null });
+
+test('a trial reads its percent from the one allowance, as a plan does', () => {
+  assert.deepEqual(cloudUsage(withCloud(sent('trial', true, 40)) as never), { text: 'Trial used: 40%', tone: 'ok', metered: true });
+  assert.deepEqual(cloudUsage(withCloud(sent('plan', true, 23.4)) as never), { text: 'Used this month: 23%', tone: 'ok', metered: true });
+  assert.equal(cloudUsage(withCloud(sent('trial', true, 85)) as never)?.tone, 'warn');
+});
+
+test('an allowance that may not be spent is spent, with or without a figure', () => {
+  assert.equal(cloudUsage(withCloud(sent('trial', false, 100)) as never)?.tone, 'spent');
+  assert.deepEqual(cloudUsage(withCloud(sent('plan', false, null)) as never), { text: 'Used this month: 100%', tone: 'spent', metered: true });
+});
+
+test('the developer purse is not metered and no purse says nothing', () => {
+  assert.deepEqual(cloudUsage(withCloud(sent('developer', true, null)) as never), { text: 'Developer account, not metered', tone: 'ok', metered: false });
+  assert.equal(cloudUsage(withCloud(sent('none', false, null)) as never), null);
+});
+
+test('with no figure and nothing spent the older fields still read; a cloud with no may_spend is no cloud', () => {
+  const acc = signedIn({ entitlement: { cloud: sent('trial', true, null) }, gate: { entitled: false, trial: { tokens: 0, budget: 1, percent: 40, active: true } } });
+  assert.deepEqual(cloudUsage(acc as never), { text: 'Trial used: 40%', tone: 'ok', metered: true });
+  const odd = signedIn({ entitlement: { cloud: { purse: 'trial' } }, gate: { entitled: false, trial: { tokens: 0, budget: 1, percent: 10, active: true } } });
+  assert.equal(cloudUsage(odd as never)?.text, 'Trial used: 10%');
+});
+
+test('no token count, price or lesson count is in a trial line either', () => {
+  const line = cloudUsage(withCloud({ ...sent('trial', true, 12), trial_lessons_left: 1 }) as never)!.text;
+  assert.doesNotMatch(line, /[0-9]M|\$|token|lesson/i);
+});

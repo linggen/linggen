@@ -3,8 +3,8 @@
  * keeps the last answer). A tick files an ordinary model row; 首选/备选 stay
  * on the 聊天 card. Unticking the first default is refused by the engine
  * until another default is picked there (「Pick another default model first.」).
- * Live voice and read-aloud follow, ticked and fixed: every subscription has
- * them, so they cannot be unticked.
+ * Live voice and read-aloud follow, ticked and fixed: every account has
+ * them (a trial too), so they cannot be unticked.
  */
 import React from 'react';
 import { providersApi } from '../../lib/endpoints';

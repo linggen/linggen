@@ -99,7 +99,7 @@ export const W = {
   noKeyYet: 'No key yet',
   models: 'Models',
   noModelsYet: 'No models yet.',
-  includedAlways: 'Included with the subscription; always on.',
+  includedAlways: 'Included with your account; always on.',
   noModelsAdded: 'No models added',
   keyFirst: 'Paste a key, then add models.',
   modelInput: 'Type a model name to search',

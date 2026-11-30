@@ -9,8 +9,8 @@ const SHOWN_KEY = 'linggen.trialLowShown';
 /** Fixed words, zh and en — a state notice beside the top bar's meter, not a
  *  turn: the page shows the account's fact itself, no model words it. */
 const WORDS = {
-  en: 'About a fifth of your free tokens left.',
-  zh: '免费额度还剩约两成。',
+  en: 'About a fifth of your free trial left.',
+  zh: '免费试用还剩约两成。',
 };
 
 function shownBefore(): boolean {
@@ -23,6 +23,11 @@ function markShown(): void {
 /** Whether the account is on its trial with ≥80% of it spent and some left. */
 async function trialLow(): Promise<boolean> {
   const acc = await account.get('linggen').catch(() => null);
+  // The site's one allowance (`entitlement.cloud`), when it sends it: a trial's percentage.
+  const cloud = acc?.entitlement?.cloud;
+  if (acc?.signed_in && cloud?.purse === 'trial' && typeof cloud.percent === 'number') {
+    return cloud.may_spend && cloud.percent >= LOW_AT * 100;
+  }
   const gate = acc?.gate;
   if (!acc?.signed_in || !gate || gate.developer || gate.entitled) return false;
   const t = gate.trial;
@@ -30,7 +35,7 @@ async function trialLow(): Promise<boolean> {
   return t.tokens / t.budget >= LOW_AT;
 }
 
-/** The one-time "free tokens running low" line above the chat input
+/** The one-time "free trial running low" line above the chat input
  *  (Hanli 2026-11-03: trial 5M tokens; agent's pick: once per browser). */
 export const TrialLowNotice: React.FC<{ busy: boolean }> = ({ busy }) => {
   const [show, setShow] = React.useState(false);

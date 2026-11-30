@@ -8,15 +8,15 @@ import type { ChatMessage } from '../../types';
  *  the allowance is spent, so no model can speak this line. */
 const WORDS = {
   en: {
-    trial: 'Your free tokens are used up.',
-    monthly: 'This month’s tokens are used up.',
+    trial: 'Your free trial is used up.',
+    monthly: 'This month’s allowance is used up.',
     how: 'Subscribe, or use your own model.',
     subscribe: 'Subscribe',
     own: 'Use your own model',
     waiting: 'Add a model in Settings — this message sends again on it.',
   },
   zh: {
-    trial: '免费额度用完了。',
+    trial: '免费试用用完了。',
     monthly: '本月额度用完了。',
     how: '订阅，或者用自己的模型。',
     subscribe: '订阅',
