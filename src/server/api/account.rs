@@ -152,7 +152,9 @@ async fn accept_callback(params: HashMap<String, String>) -> Result<(), Html<Str
         matches
     };
     if !state_ok {
-        return Err(fail_page("Security check failed (state mismatch or expired). Please try again."));
+        return Err(fail_page(
+            "Security check failed (state mismatch or expired). Please try again.",
+        ));
     }
     let token = match params.get("token") {
         Some(t) if t.starts_with("usr_") => t.clone(),
