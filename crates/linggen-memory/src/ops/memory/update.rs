@@ -68,6 +68,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         scope: scope_patch,
         host: host_patch,
         occurred_at: occurred_patch,
+        review_at: req.review_at.map(Some),
         ..Default::default()
     };
 

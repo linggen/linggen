@@ -168,6 +168,10 @@ pub struct AddRequest {
     pub global: bool,
     #[serde(default, deserialize_with = "deserialize_optional_datetime")]
     pub occurred_at: Option<DateTime<Utc>>,
+    /// The date the dream looks at this row again: set on a row that is true
+    /// only for a period, carried forward when the dream promotes one.
+    #[serde(default, deserialize_with = "deserialize_optional_datetime")]
+    pub review_at: Option<DateTime<Utc>>,
     pub source_session: Option<String>,
     /// Writing host identifier (`linggen`, `claude-code`, `codex`, …).
     /// Distinct from `from` (which captures whether the content came
@@ -541,6 +545,10 @@ pub struct UpdateRequest {
     pub occurred_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub clear_occurred_at: bool,
+    /// The next date the dream looks at the row again (a "still true" ruling
+    /// moves it forward). Never cleared: a row either has a date or none.
+    #[serde(default, deserialize_with = "deserialize_optional_datetime")]
+    pub review_at: Option<DateTime<Utc>>,
     /// `Some(true)` = episodic only, `Some(false)` = semantic only,
     /// **`None` (default) = locate the id in whichever table holds it**
     /// before applying the patch.

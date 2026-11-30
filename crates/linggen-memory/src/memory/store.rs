@@ -475,6 +475,7 @@ pub struct MemoryPatch {
     pub vector: Option<Option<Vec<f32>>>,
     pub account_id: Option<Option<String>>,
     pub account_name: Option<Option<String>>,
+    pub review_at: Option<Option<DateTime<Utc>>>,
 }
 
 impl MemoryPatch {
@@ -523,6 +524,9 @@ impl MemoryPatch {
         if let Some(v) = &self.account_name {
             f.account_name = v.clone();
         }
+        if let Some(v) = &self.review_at {
+            f.review_at = *v;
+        }
     }
 }
 
@@ -543,7 +547,8 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
         .context("reading existing memory table schema")?;
     // Every column added after the initial schema, in add order:
     // `host` (2026-05-20), the archive pair (2026-08-17), the account pair
-    // (2026-09-08), the scope pair (2026-10-04), the heat pair (2026-11-25).
+    // (2026-09-08), the scope pair (2026-10-04), the heat pair (2026-11-25),
+    // the review date (2026-11-30).
     let late: &[(&str, DataType)] = &[
         ("host", DataType::Utf8),
         (
@@ -557,6 +562,10 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
         ("indexed", DataType::Boolean),
         ("recalled", DataType::UInt32),
         ("used", DataType::UInt32),
+        (
+            "review_at",
+            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
+        ),
     ];
     // A v1 table may carry a renamed column under its v1 name (`hook` for
     // `summary`); the 1→2 step renames it, so it is not added twice.
@@ -759,6 +768,9 @@ fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     }
     if candidate.host.is_some() {
         merged.host = candidate.host.clone();
+    }
+    if candidate.review_at.is_some() {
+        merged.review_at = candidate.review_at;
     }
 
     merged
@@ -3256,7 +3268,7 @@ mod tests {
 
     /// Every column added after the first schema, in the order
     /// `ensure_late_schema_additions` adds them.
-    const LATE_COLUMNS: [&str; 9] = [
+    const LATE_COLUMNS: [&str; 10] = [
         "host",
         "expired_at",
         "superseded_by",
@@ -3266,10 +3278,11 @@ mod tests {
         "indexed",
         "recalled",
         "used",
+        "review_at",
     ];
 
     /// A table from before every late column (the first schema, v2 names):
-    /// opening it adds all nine through lancedb's `add_columns`, the old
+    /// opening it adds all ten through lancedb's `add_columns`, the old
     /// rows read back as they were written, and the table takes writes that
     /// fill the new columns — on both tables, and again after a reopen.
     #[tokio::test]
@@ -3352,6 +3365,7 @@ mod tests {
         fresh.account_name = Some("Alex".into());
         fresh.summary = Some("a summary".into());
         fresh.indexed = true;
+        fresh.review_at = Some(fresh.created_at + chrono::Duration::days(30));
         semantic.insert(std::slice::from_ref(&fresh)).await.unwrap();
         drop(semantic);
         drop(episodic);
@@ -3361,6 +3375,54 @@ mod tests {
         for row in &old {
             assert_eq!(&reopened.get(&row.id).await.unwrap().unwrap(), row);
         }
+    }
+
+    /// A build older than this one, opening a store a later build has added
+    /// a column to: its rows read, list and take inserts and updates; the
+    /// column it does not know stays null for what it writes (the field is
+    /// lost on that row, never the row).
+    #[tokio::test]
+    async fn a_column_from_a_later_build_does_not_stop_reads_or_writes() {
+        use arrow_schema::{DataType, Field, Schema as ArrowSchema};
+        let (store, _dir) = fresh_store().await;
+        let mut before = with_vector(make_fact("before the column", MemoryType::Fact), 1.0);
+        before.review_at = Some(before.created_at + chrono::Duration::days(3));
+        store.insert(std::slice::from_ref(&before)).await.unwrap();
+        let ahead = Arc::new(ArrowSchema::new(vec![Field::new(
+            "from_a_later_build",
+            DataType::Utf8,
+            true,
+        )]));
+        store
+            .table
+            .add_columns()
+            .transform(NewColumnTransform::AllNulls(ahead))
+            .execute()
+            .await
+            .unwrap();
+        assert!(column_names(&store)
+            .await
+            .contains(&"from_a_later_build".to_string()));
+
+        let got = store
+            .get(&before.id)
+            .await
+            .unwrap()
+            .expect("row still reads");
+        assert_eq!(got, before);
+        let after = with_vector(make_fact("after the column", MemoryType::Fact), 2.0);
+        store.insert(std::slice::from_ref(&after)).await.unwrap();
+        let patch = MemoryPatch {
+            content: Some("edited".into()),
+            ..Default::default()
+        };
+        store
+            .update(&before.id, &patch)
+            .await
+            .unwrap()
+            .expect("updates");
+        assert_eq!(store.count().await.unwrap(), 2);
+        assert_eq!(store.get(&after.id).await.unwrap().unwrap(), after);
     }
 
     // ── core_facts tests ───────────────────────────────────────────────────

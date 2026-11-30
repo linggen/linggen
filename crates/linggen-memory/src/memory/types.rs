@@ -154,6 +154,12 @@ pub struct Memory {
     /// line). Rows recalled often and never used stop being pushed.
     #[serde(skip_serializing_if = "is_zero", default)]
     pub used: u32,
+
+    /// The date a row that is true only for a period (a plan, a price, a
+    /// version, an event) is looked at again: the nightly dream reads the
+    /// rows whose date has come (`ops::chains`, kind `due`). Null = no date.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub review_at: Option<DateTime<Utc>>,
 }
 
 impl Memory {
@@ -186,6 +192,7 @@ impl Memory {
             account_name: None,
             recalled: 0,
             used: 0,
+            review_at: None,
         }
     }
 
@@ -567,5 +574,28 @@ mod tests {
         assert!(!json.contains("\"updated_at\""));
         assert!(!json.contains("\"occurred_at\""));
         assert!(!json.contains("\"source_session\""));
+        assert!(
+            !json.contains("\"review_at\""),
+            "a row with no date reads as before"
+        );
+    }
+
+    /// A replica or the CLI on another build reads a row with a key it does
+    /// not know (the sync page carries whole rows): the key is ignored, the
+    /// row is kept.
+    #[test]
+    fn a_row_with_a_key_from_a_later_build_still_parses() {
+        let mut f = Memory::new("x", MemoryType::Fact, Origin::User);
+        f.review_at = Some(Utc::now().trunc_subsecs(6));
+        let mut json = serde_json::to_value(&f).unwrap();
+        assert!(json.get("review_at").is_some());
+        json["from_a_later_build"] = serde_json::json!("y");
+        assert_eq!(serde_json::from_value::<Memory>(json.clone()).unwrap(), f);
+        // And the reverse: a row without the key (an older build's) parses.
+        json.as_object_mut().unwrap().remove("review_at");
+        assert_eq!(
+            serde_json::from_value::<Memory>(json).unwrap().review_at,
+            None
+        );
     }
 }

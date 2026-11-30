@@ -41,6 +41,7 @@ pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value
     fact.summary = clean_summary(req.summary);
     fact.indexed = req.indexed && tier != Tier::Core;
     fact.occurred_at = req.occurred_at;
+    fact.review_at = req.review_at;
     fact.source_session = req.source_session;
     fact.host = req.host;
     fact.account_id = account_id;
@@ -231,6 +232,7 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     fact.summary = clean_summary(r.summary);
     fact.indexed = r.indexed && tier != Tier::Core;
     fact.occurred_at = r.occurred_at;
+    fact.review_at = r.review_at;
     fact.source_session = r.source_session;
     fact.host = r.host;
     fact.account_id = r.account_id.filter(|a| !a.trim().is_empty());
@@ -363,6 +365,9 @@ fn merge_with_existing(
     }
     if candidate.host.is_some() {
         merged.host = candidate.host.clone();
+    }
+    if candidate.review_at.is_some() {
+        merged.review_at = candidate.review_at;
     }
     merged
 }

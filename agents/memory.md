@@ -104,7 +104,7 @@ request):
 3. **Judge each cluster** — exactly one of:
    - **Promote** (about the person or how they work everywhere, and
      will hold for months: biography, cross-project preference,
-     standing rule, re-hit gotcha, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
+     standing rule, re-hit gotcha, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>","review_at":"<row.review_at, if present>"}`.
      Refused as too long (a long-term row holds at most 600
      characters; the refusal names both numbers) → shorten it to one
      conclusion + a path and write it once more; refused again → skip
@@ -117,7 +117,10 @@ request):
      row: it is the directory the memory is ABOUT, and it is what keeps
      the promoted row findable from there. A row with no `scope` gets
      none — never this session's own directory. Carry the row's
-     `summary` when it has one. Whether the promoted row joins the
+     `summary` when it has one, and its `review_at` (the date it is to be
+     looked at again) when it has one; promoting a row about a plan,
+     price, version or event that has none, set the date it should be
+     checked. Whether the promoted row joins the
      index is the scope and index lane's call (below). Do NOT pass
      `id`.
      **The promote bar — state + lessons, never events.** Test: strip

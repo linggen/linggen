@@ -15,6 +15,7 @@ mod mcp;
 mod person;
 mod replica;
 mod replica_edges;
+mod review;
 mod shipping;
 mod support;
 mod tiers;

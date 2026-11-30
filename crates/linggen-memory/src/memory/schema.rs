@@ -96,6 +96,11 @@ pub fn build_schema() -> Arc<Schema> {
         // a reply. NULL reads as 0.
         Field::new("recalled", DataType::UInt32, true),
         Field::new("used", DataType::UInt32, true),
+        Field::new(
+            "review_at",
+            DataType::Timestamp(TimeUnit::Microsecond, Some(TZ_UTC.into())),
+            true,
+        ),
     ]))
 }
 
@@ -250,6 +255,12 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let superseded_bys = StringArray::from_iter(facts.iter().map(|f| f.superseded_by.clone()));
     let account_ids = StringArray::from_iter(facts.iter().map(|f| f.account_id.clone()));
     let account_names = StringArray::from_iter(facts.iter().map(|f| f.account_name.clone()));
+    let review_at = TimestampMicrosecondArray::from_iter(
+        facts
+            .iter()
+            .map(|f| f.review_at.map(|t| t.timestamp_micros())),
+    )
+    .with_timezone(TZ_UTC);
 
     RecordBatch::try_new(
         schema,
@@ -275,6 +286,7 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(indexed),
             Arc::new(recalled),
             Arc::new(used),
+            Arc::new(review_at),
         ],
     )
     .context("building facts RecordBatch")
@@ -320,6 +332,8 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
     let indexed = col_bool_missing_ok(batch, "indexed");
     let recalled = col_u32_missing_ok(batch, "recalled");
     let used = col_u32_missing_ok(batch, "used");
+    // Review date — added 2026-11-30; same leniency.
+    let review_at = col_timestamp_opt_missing_ok(batch, "review_at");
 
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -367,6 +381,7 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
             account_name: account_names.get(i).cloned().flatten(),
             recalled: recalled[i],
             used: used[i],
+            review_at: review_at.get(i).copied().flatten(),
         });
     }
     Ok(out)
@@ -629,6 +644,7 @@ mod tests {
         f2.source_session = Some("sess-abc".into());
         f2.recalled = 4;
         f2.used = 2;
+        f2.review_at = Some(f2.created_at + Duration::days(30));
 
         // f3 leaves updated_at None — proves the null path round-trips too.
         let f3 = Memory::new("", MemoryType::Learned, Origin::Derived);
@@ -637,9 +653,9 @@ mod tests {
     }
 
     #[test]
-    fn schema_has_twentyone_fields() {
+    fn schema_has_twentytwo_fields() {
         let schema = build_schema();
-        assert_eq!(schema.fields().len(), 21);
+        assert_eq!(schema.fields().len(), 22);
         assert!(schema.field_with_name("contexts").is_err());
         assert!(schema.field_with_name("tags").is_err());
     }
@@ -672,6 +688,7 @@ mod tests {
                 "indexed",
                 "recalled",
                 "used",
+                "review_at",
             ]
         );
     }
@@ -813,6 +830,48 @@ mod tests {
         let pruned = batch.project(&keep).unwrap();
         let err = record_batch_to_memories(&pruned).unwrap_err();
         assert!(err.to_string().contains("tier"));
+    }
+
+    /// An older build's table has no `review_at`: its rows read back with no
+    /// date, and nothing else about them changes.
+    #[test]
+    fn a_table_without_the_review_date_still_decodes() {
+        let facts = sample_facts();
+        let batch = memories_to_record_batch(&facts).unwrap();
+        let schema = batch.schema();
+        let keep: Vec<usize> = (0..schema.fields().len())
+            .filter(|&i| schema.field(i).name() != "review_at")
+            .collect();
+        let decoded = record_batch_to_memories(&batch.project(&keep).unwrap()).unwrap();
+        assert!(decoded.iter().all(|m| m.review_at.is_none()));
+        assert_eq!(decoded[1].content, facts[1].content);
+        assert_eq!(decoded[1].used, facts[1].used);
+    }
+
+    /// The other direction, for a build older than this one reading a newer
+    /// store: a column it has never heard of is ignored by name, and a batch
+    /// built without it is filled with nulls for it (`conform_to`).
+    #[test]
+    fn a_table_with_a_column_this_build_does_not_know_still_decodes_and_takes_writes() {
+        let facts = sample_facts();
+        let batch = memories_to_record_batch(&facts).unwrap();
+        let mut fields: Vec<Field> = batch
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.as_ref().clone())
+            .collect();
+        fields.push(Field::new("from_a_later_build", DataType::Utf8, true));
+        let table = Schema::new(fields);
+        let mut cols: Vec<Arc<dyn Array>> = batch.columns().to_vec();
+        cols.push(Arc::new(StringArray::from(vec![Some("x"); facts.len()])));
+        let ahead = RecordBatch::try_new(Arc::new(table.clone()), cols).unwrap();
+        assert_eq!(record_batch_to_memories(&ahead).unwrap(), facts);
+
+        let written = conform_to(batch, &table).unwrap();
+        let extra = written.column_by_name("from_a_later_build").unwrap();
+        assert_eq!(extra.null_count(), facts.len());
+        assert_eq!(record_batch_to_memories(&written).unwrap(), facts);
     }
 
     #[test]

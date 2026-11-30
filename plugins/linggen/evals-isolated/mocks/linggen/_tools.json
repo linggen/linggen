@@ -171,6 +171,10 @@
           "occurred_at": {
             "type": "string",
             "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."
+          },
+          "review_at": {
+            "type": "string",
+            "description": "YYYY-MM-DD: when the nightly dream looks at this row again. Set it on a plan, price, version or event that is true only for a period; leave it out on what holds for good."
           }
         },
         "additionalProperties": false,
@@ -228,6 +232,10 @@
           "global": {
             "type": "boolean",
             "description": "true = clear the row's stored scope so it applies everywhere."
+          },
+          "review_at": {
+            "type": "string",
+            "description": "YYYY-MM-DD: the next date the dream looks at this row again; set it after a check that the row still holds."
           },
           "user_directed": {
             "type": "boolean",

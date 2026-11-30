@@ -310,6 +310,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "summary":  {"type": "string", "description": "New one-line summary (≤ 80 chars) — what the index shows for an indexed row."},
                     "indexed":  {"type": "boolean", "description": "Put the row in (true) or take it out of (false) its scope's index."},
                     "global":   {"type": "boolean", "description": "true = clear the row's stored scope so it applies everywhere."},
+                    "review_at": {"type": "string", "description": "YYYY-MM-DD: the next date the dream looks at this row again; set it after a check that the row still holds."},
                     "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."}
                 },
                 "required": ["id"]
@@ -554,7 +555,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
 /// Fields only the folded `memory_add` advertises.
 fn add_extra() -> Value {
     json!({
-        "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."}
+        "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."},
+        "review_at": {"type": "string", "description": "YYYY-MM-DD: when the nightly dream looks at this row again. Set it on a plan, price, version or event that is true only for a period; leave it out on what holds for good."}
     })
 }
 
