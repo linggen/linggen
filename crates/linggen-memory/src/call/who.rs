@@ -75,8 +75,15 @@ fn stampable(verb: &str, args: &Value) -> bool {
         .is_some_and(|facts| facts.iter().all(Value::is_object))
 }
 
-/// What a body may say about accounts; the stamp takes it all off.
-const CLAIMS: &[&str] = &["account", "account_id", "account_name", "all_accounts"];
+/// What a body may say about accounts, and the dream's warrant (the owner's
+/// machinery, never a person's to claim); the stamp takes it all off.
+const CLAIMS: &[&str] = &[
+    "account",
+    "account_id",
+    "account_name",
+    "all_accounts",
+    "dream",
+];
 
 fn strip(obj: &mut Map<String, Value>) {
     for k in CLAIMS {

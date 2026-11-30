@@ -43,7 +43,7 @@ fn outbox(m: &Mem) -> Value {
 async fn a_refusal_from_the_primary_comes_back_as_it_came() {
     let (a, b, _front) = pair().await;
     let voice = a
-        .add(json!({"content": "Alex prefers tea", "from": "user", "tier": "semantic"}))
+        .add(json!({"content": "Alex prefers tea", "from": "user", "tier": "semantic", "user_directed": true}))
         .await;
     let replace = json!({"content": "Alex now prefers coffee", "replace_ids": [voice["id"]]});
     let on_a = a.call("add", replace.clone()).await;
@@ -67,6 +67,7 @@ async fn a_queued_write_keeps_fields_this_store_does_not_know() {
     let body = json!({
         "content": "Alex keeps bees",
         "tier": "semantic",
+        "user_directed": true,
         "mood": "sunny",
         "extra": {"nested": [1, 2.5, null]},
     });

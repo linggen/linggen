@@ -55,7 +55,7 @@ async fn the_tools_answer_and_write_as_the_routes() {
     let d3 = days_ago(3);
 
     // Each step: (verb, args, tool, args).
-    let voice = json!({"content": "Alex prefers green tea", "type": "preference", "from": "user", "tier": "semantic"});
+    let voice = json!({"content": "Alex prefers green tea", "type": "preference", "from": "user", "tier": "semantic", "user_directed": true});
     let a = route(&old, "add", voice.clone()).await.unwrap();
     let b = folded(&new, "memory_add", voice).await.unwrap();
     old_ids.push(id_of(&a, "/fact/id"));
@@ -256,7 +256,7 @@ async fn refusals_come_from_the_store_or_before_it() {
     let voice = folded(
         &m,
         "memory_add",
-        json!({"content": "Alex prefers tea", "from": "user", "tier": "semantic"}),
+        json!({"content": "Alex prefers tea", "from": "user", "tier": "semantic", "user_directed": true}),
     )
     .await
     .unwrap();
@@ -320,7 +320,7 @@ async fn a_soft_empty_search_needs_no_op_either() {
     folded(
         &m,
         "memory_add",
-        json!({"content": "Alex keeps bees", "tier": "semantic"}),
+        json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}),
     )
     .await
     .unwrap();

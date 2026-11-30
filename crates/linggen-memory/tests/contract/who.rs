@@ -34,7 +34,7 @@ fn id(row: &Value) -> String {
 #[tokio::test]
 async fn a_person_writes_their_own_rows_whatever_the_args_claim() {
     let m = Mem::start().await;
-    let claim = json!({"content": "likes tea", "tier": "semantic", "account_id": "u-other", "account_name": "Other", "account": "u-other", "all_accounts": true});
+    let claim = json!({"content": "likes tea", "tier": "semantic", "user_directed": true, "account_id": "u-other", "account_name": "Other", "account": "u-other", "all_accounts": true});
     let row = data(&m, &guest(), "add", claim).await;
     assert_eq!(
         (
@@ -53,7 +53,7 @@ async fn a_person_writes_their_own_rows_whatever_the_args_claim() {
         &m,
         &Who::Owner,
         "add",
-        json!({"content": "Alex likes chess", "tier": "semantic", "account_id": "u-alex"}),
+        json!({"content": "Alex likes chess", "tier": "semantic", "user_directed": true, "account_id": "u-alex"}),
     )
     .await;
     assert_eq!(named["fact"]["account_id"], "u-alex");
@@ -72,7 +72,7 @@ async fn another_persons_row_answers_like_a_missing_one() {
         &m,
         &Who::Owner,
         "add",
-        json!({"content": "the owner likes folk", "tier": "semantic"}),
+        json!({"content": "the owner likes folk", "tier": "semantic", "user_directed": true}),
     )
     .await;
     let theirs = id(&owners);
@@ -119,14 +119,14 @@ async fn a_persons_dedup_search_and_forget_stay_inside_the_person() {
         &m,
         owner,
         "add",
-        json!({"content": "tried oat milk", "type": "learned", "tier": "semantic"}),
+        json!({"content": "tried oat milk", "type": "learned", "tier": "semantic", "user_directed": true}),
     )
     .await;
     let first = data(
         &m,
         &guest(),
         "add",
-        json!({"content": "tried oat milk", "type": "learned", "tier": "semantic"}),
+        json!({"content": "tried oat milk", "type": "learned", "tier": "semantic", "user_directed": true}),
     )
     .await;
     assert_eq!(first["action"], "added", "no merge into the owner's row");
@@ -197,14 +197,14 @@ async fn the_user_voice_guard_meets_only_the_persons_own_rows() {
         &m,
         &Who::Owner,
         "add",
-        json!({"content": "the owner prefers tea", "type": "preference", "from": "user", "tier": "semantic"}),
+        json!({"content": "the owner prefers tea", "type": "preference", "from": "user", "tier": "semantic", "user_directed": true}),
     )
     .await;
     let guests = data(
         &m,
         &guest(),
         "add",
-        json!({"content": "the guest prefers cocoa", "type": "preference", "from": "user", "tier": "semantic"}),
+        json!({"content": "the guest prefers cocoa", "type": "preference", "from": "user", "tier": "semantic", "user_directed": true}),
     )
     .await;
     let rewrite = |row: &Value| json!({"id": id(row), "content": "prefers water"});
@@ -236,14 +236,14 @@ async fn a_persons_list_and_session_start_are_their_own() {
         &m,
         &Who::Owner,
         "add",
-        json!({"content": "Alex lives in Lisbon", "tier": "core"}),
+        json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true}),
     )
     .await;
     data(
         &m,
         &guest(),
         "add",
-        json!({"content": "the guest lives in Porto", "tier": "core"}),
+        json!({"content": "the guest lives in Porto", "tier": "core", "user_directed": true}),
     )
     .await;
     let contents = |rows: &Value| -> Vec<Value> {
@@ -286,7 +286,7 @@ async fn cross_table_dedup_keeps_to_the_person() {
         &m,
         &guest(),
         "add",
-        json!({"content": words, "tier": "semantic"}),
+        json!({"content": words, "tier": "semantic", "user_directed": true}),
     )
     .await;
     let owners = data(&m, &Who::Owner, "count", json!({"episodic": true})).await;

@@ -7,7 +7,9 @@ use crate::handle::Memory;
 use crate::memory::Memory as Row;
 use crate::memory::{MemoryPatch, MemoryStore, Tier};
 use crate::ops::memory::dto::{fact_public, UpdateRequest};
-use crate::ops::memory::place::{check_cap, clean_summary, scope_patch};
+use crate::ops::memory::place::{
+    check_cap, clean_summary, lock_tier, scope_patch, tier_rank, Warrant,
+};
 use crate::ops::memory::stores_for_read;
 use crate::ops::memory::write::guard_user_voice;
 use chrono::{SubsecRound, Utc};
@@ -111,14 +113,20 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         patch.scope = Some(None);
         patch.indexed = Some(false);
     }
-    // A promotion by update may reach semantic, but within the cap.
-    // Metadata-only patches leave an old long row alone.
-    if patch.content.is_some() || target_tier != existing.tier {
-        check_cap(
-            target_tier,
-            patch.origin.unwrap_or(existing.origin),
-            patch.content.as_deref().unwrap_or(&existing.content),
-        )?;
+    let from = patch.origin.unwrap_or(existing.origin);
+    let content = patch.content.as_deref().unwrap_or(&existing.content);
+    if tier_rank(target_tier) > tier_rank(existing.tier) {
+        // A raise is the same decision an add makes (`lock_tier`): without
+        // a warrant the row stays where it is and the call says so.
+        let warrant = Warrant::of(req.user_directed, req.dream);
+        let ty = patch.r#type.unwrap_or(existing.r#type);
+        let (_, placed) = lock_tier(target_tier, existing.tier, ty, from, content, warrant)?;
+        if let Some(line) = placed {
+            return Err(MemError::bad_request(format!("not moved up — {line}")));
+        }
+    } else if patch.content.is_some() || target_tier != existing.tier {
+        // Metadata-only patches leave an old long row alone.
+        check_cap(target_tier, from, content)?;
     }
     let target_is_episodic = matches!(target_tier, Tier::Episodic);
     let current_is_episodic = Arc::ptr_eq(&current_store, &state.episodic);
@@ -212,7 +220,7 @@ mod tests {
         let target = crate::memory::maintenance::db_dir(dir.path()).join("semantic.lance");
         set_mode(&target, 0o555);
         let req: UpdateRequest =
-            serde_json::from_value(serde_json::json!({"id": staged.id, "tier": "semantic"}))
+            serde_json::from_value(serde_json::json!({"id": staged.id, "tier": "semantic", "dream": true}))
                 .unwrap();
         let moved = update(&state, req).await;
         set_mode(&target, 0o755);
@@ -239,12 +247,12 @@ mod tests {
             .unwrap();
         let embedder = state.embedder().await.unwrap();
         for (tier, to) in [("semantic", "semantic"), ("episodic", "semantic")] {
-            let added = call(&state, "add", serde_json::json!({"content": "Alex keeps bees", "tier": tier}))
+            let added = call(&state, "add", serde_json::json!({"content": "Alex keeps bees", "tier": tier, "dream": true}))
                 .await
                 .unwrap();
             let id = added["fact"]["id"].as_str().unwrap().to_string();
             let new = format!("Alex races sailboats ({tier} to {to})");
-            call(&state, "update", serde_json::json!({"id": id, "content": new, "tier": to}))
+            call(&state, "update", serde_json::json!({"id": id, "content": new, "tier": to, "dream": true}))
                 .await
                 .unwrap();
             let row = state.store.get(&id).await.unwrap().unwrap();

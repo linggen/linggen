@@ -17,6 +17,7 @@ mod replica;
 mod replica_edges;
 mod shipping;
 mod support;
+mod tiers;
 mod upkeep;
 mod verbs;
 mod who;

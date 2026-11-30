@@ -86,7 +86,7 @@ async fn a_replica_forwards_pulls_and_replays_its_outbox() {
     let (status, headers, env) = b
         .post_with_headers(
             "/api/memory/add",
-            json!({"content": "Alex keeps bees", "tier": "semantic"}),
+            json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}),
         )
         .await;
     assert_eq!(status, 200, "{env}");
@@ -109,7 +109,7 @@ async fn a_replica_forwards_pulls_and_replays_its_outbox() {
 
     // A row written on A reaches B on B's next sync.
     let on_a = a
-        .add(json!({"content": "Alex sells honey", "tier": "semantic"}))
+        .add(json!({"content": "Alex sells honey", "tier": "semantic", "user_directed": true}))
         .await;
     ling_mem::replica::sync_once(&b.state).await;
     assert_eq!(b.ok("get", json!({"id": on_a["id"]})).await, on_a);
@@ -120,7 +120,7 @@ async fn a_replica_forwards_pulls_and_replays_its_outbox() {
     let (status, headers, env) = b
         .post_with_headers(
             "/api/memory/add",
-            json!({"content": "Alex bought a smoker", "tier": "semantic"}),
+            json!({"content": "Alex bought a smoker", "tier": "semantic", "user_directed": true}),
         )
         .await;
     assert_eq!(status, 200, "{env}");
@@ -176,7 +176,7 @@ async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
     let row = b
         .post(
             "/api/memory/add",
-            json!({"content": "Alex keeps two hives", "tier": "semantic"}),
+            json!({"content": "Alex keeps two hives", "tier": "semantic", "user_directed": true}),
         )
         .await
         .1["data"]["fact"]

@@ -36,7 +36,7 @@ async fn a_write_on_a_primary_runs_here() {
     let reply = call(
         &m,
         "add",
-        json!({"content": "Alex keeps bees", "tier": "semantic"}),
+        json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}),
     )
     .await
     .unwrap();
@@ -70,7 +70,7 @@ async fn a_replicas_write_is_the_primarys_and_is_pulled() {
     let reply = call(
         &b,
         "add",
-        json!({"content": "Alex sells honey", "tier": "semantic"}),
+        json!({"content": "Alex sells honey", "tier": "semantic", "user_directed": true}),
     )
     .await
     .unwrap();
@@ -98,7 +98,7 @@ async fn the_primarys_refusal_is_a_mem_error() {
     let a = Mem::start_under("/mem").await;
     let b = replica_of(&a.addr().to_string()).await;
     let voice = a
-        .add(json!({"content": "Alex prefers tea", "from": "user", "tier": "semantic"}))
+        .add(json!({"content": "Alex prefers tea", "from": "user", "tier": "semantic", "user_directed": true}))
         .await;
     let replace = json!({"content": "Alex now prefers coffee", "replace_ids": [voice["id"]]});
     let (status, direct) = a.call("add", replace.clone()).await;
@@ -127,7 +127,7 @@ async fn the_primarys_refusal_is_a_mem_error() {
 async fn an_offline_write_is_queued_as_the_route_queues_it() {
     let by_call = replica_of("127.0.0.1:1").await;
     let by_route = replica_of("127.0.0.1:1").await;
-    let body = json!({"content": "Alex keeps bees", "tier": "semantic", "mood": "sunny"});
+    let body = json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true, "mood": "sunny"});
 
     let reply = call(&by_call, "add", body.clone()).await.unwrap();
     let Reply::Queued(data) = reply else {

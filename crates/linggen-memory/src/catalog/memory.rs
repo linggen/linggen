@@ -35,7 +35,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. Progress, status, what was built / fixed / tried / released → episodic (the default; built/fixed/tried are placed there whatever tier is asked). Semantic holds the user's own words (preferences, decisions with why), measured results and gotchas, each one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic or core row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
         implicit_op: None,
     },
     ToolDoc {
@@ -243,7 +243,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "content":  {"type": "string", "description": "The fact text the model will see when this row is recalled."},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "from":     {"type": "string", "enum": ["user", "agent", "derived"], "description": "Whose words: user = the user stated it (a preference, a decision, a fact about them); agent = you did or observed it; derived (default) = your inference."},
-                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Destination tier: episodic = per-turn staging (the default when omitted, no search-first); semantic = only what lasts: the user's words, standing rules, product decisions, never anything time-bound (search-first); core = tiny always-injected universals (search-first). Doctrine in the server instructions."},
+                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"))},
                     "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."},
                     "summary":  {"type": "string", "description": "One line, ≤ 80 chars: what this row is for — what the index shows in its place. Matters on indexed rows; without one the index shows the row's opening."},
                     "indexed":  {"type": "boolean", "description": "true = put the row in its scope's index: its summary loads at every session start in that directory or below. For standing rules the user states (\"always…\", \"from now on…\")."},
@@ -253,13 +253,15 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "root":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root that `scope` resolves against."},
                     "global":   {"type": "boolean", "description": "true = the row is about the person, not a directory: stored with no scope, recalled everywhere."},
                     "replace_ids": {"type": "array", "items": {"type": "string"}, "description": "Row ids this row replaces — inserted and deleted atomically. For merges and resolved conflicts; never separate add + delete calls."},
-                    "user_directed": {"type": "boolean", "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask). Required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."}
+                    "user_directed": {"type": "boolean", "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask): their \"remember this\", the only way a row goes straight to semantic or core; and required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."}
                 },
                 "required": ["content"]
             })
         },
         extra: Some(add_extra),
-        hidden: &["outcome", "skip_dedup", "force"],
+        // `dream` is the engine's stamp for its `memory` agent — accepted,
+        // never shown to a model (`place::Warrant`).
+        hidden: &["outcome", "skip_dedup", "force", "dream"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -303,18 +305,18 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "id":       {"type": "string"},
                     "content":  {"type": "string", "description": "Replacement fact text."},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
-                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved."},
+                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."},
                     "scope":    {"type": "string", "description": "Move the row: its stored scope, the absolute directory it is about (~/… allowed)."},
                     "summary":  {"type": "string", "description": "New one-line summary (≤ 80 chars) — what the index shows for an indexed row."},
                     "indexed":  {"type": "boolean", "description": "Put the row in (true) or take it out of (false) its scope's index."},
                     "global":   {"type": "boolean", "description": "true = clear the row's stored scope so it applies everywhere."},
-                    "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row — see memory_add.user_directed."}
+                    "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."}
                 },
                 "required": ["id"]
             })
         },
         extra: None,
-        hidden: &["bump_recalled", "bump_used"],
+        hidden: &["bump_recalled", "bump_used", "dream"],
         stamps: &[],
         fixed: &[],
         check: None,

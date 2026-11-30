@@ -34,7 +34,7 @@ async fn replacing_or_rewriting_the_users_voice_needs_user_directed() {
     let m = Mem::start().await;
     let long = "Alex prefers tea over coffee, always loose leaf, never bagged, and never after six";
     let voice = m
-        .add(json!({"content": long, "from": "user", "tier": "semantic"}))
+        .add(json!({"content": long, "from": "user", "tier": "semantic", "user_directed": true}))
         .await;
     let gist: String = long.chars().take(60).collect();
     let listing = format!("{} \"{gist}\"", id(&voice));
@@ -76,7 +76,7 @@ async fn replacing_or_rewriting_the_users_voice_needs_user_directed() {
 async fn replace_ids_expires_semantic_rows_and_deletes_staged_ones() {
     let m = Mem::start().await;
     let kept = m
-        .add(json!({"content": "Alex uses vim", "tier": "semantic"}))
+        .add(json!({"content": "Alex uses vim", "tier": "semantic", "user_directed": true}))
         .await;
     let staged = m.add(json!({"content": "Alex tried helix once"})).await;
     let data = m
@@ -137,7 +137,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
     let promoted = m
         .ok(
             "add",
-            json!({"content": "Alex bakes sourdough", "tier": "semantic", "host": "codex"}),
+            json!({"content": "Alex bakes sourdough", "tier": "semantic", "user_directed": true, "host": "codex"}),
         )
         .await;
     assert_eq!(promoted["action"], "added");
@@ -174,7 +174,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
     let same = m
         .ok(
             "add",
-            json!({"content": "Alex bakes sourdough", "tier": "semantic"}),
+            json!({"content": "Alex bakes sourdough", "tier": "semantic", "user_directed": true}),
         )
         .await;
     assert_eq!(same["action"], "merged");
@@ -183,7 +183,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
     let forced = m
         .ok(
             "add",
-            json!({"content": "Alex bakes sourdough", "tier": "semantic", "force": true}),
+            json!({"content": "Alex bakes sourdough", "tier": "semantic", "user_directed": true, "force": true}),
         )
         .await;
     assert_eq!(forced["action"], "added");
@@ -194,7 +194,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
 async fn a_core_row_has_no_scope_and_no_index() {
     let m = Mem::start().await;
     let core = m
-        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "cwd": "/opt/alex/notes", "scope": "/opt/alex", "indexed": true, "summary": "Lisbon"}))
+        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "cwd": "/opt/alex/notes", "scope": "/opt/alex", "indexed": true, "summary": "Lisbon"}))
         .await;
     assert_eq!(
         scrub(&core),
@@ -207,15 +207,15 @@ async fn a_core_row_has_no_scope_and_no_index() {
         )
     );
     let scoped = m
-        .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "indexed": true}))
+        .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "indexed": true, "tier": "semantic", "user_directed": true}))
         .await;
     assert_eq!(scoped["scope"], "/opt/alex/go");
     assert_eq!(scoped["indexed"], true);
-    assert_eq!(scoped["tier"], "semantic", "an indexed row is long-term");
+    assert_eq!(scoped["tier"], "semantic");
     let raised = m
         .ok(
             "update",
-            json!({"id": id(&scoped), "tier": "core", "scope": "/opt/alex/go", "indexed": true}),
+            json!({"id": id(&scoped), "tier": "core", "scope": "/opt/alex/go", "indexed": true, "user_directed": true}),
         )
         .await;
     assert!(raised.get("scope").is_none(), "{raised}");
@@ -225,7 +225,7 @@ async fn a_core_row_has_no_scope_and_no_index() {
 #[tokio::test]
 async fn forget_refuses_an_empty_filter() {
     let m = Mem::start().await;
-    m.add(json!({"content": "Alex keeps bees", "tier": "semantic"}))
+    m.add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
     let why = "forget refuses an empty filter — supply at least one of apps, type, tier, from, outcome, since, until, source_session";
     for body in [
@@ -297,7 +297,7 @@ async fn list_past_ttl_is_staged_rows_older_than_the_ttl() {
         .add(json!({"content": "Alex fed the cat", "occurred_at": old}))
         .await;
     m.add(json!({"content": "Alex fed the dog"})).await;
-    m.add(json!({"content": "Alex adopted a cat", "tier": "semantic", "occurred_at": old}))
+    m.add(json!({"content": "Alex adopted a cat", "tier": "semantic", "user_directed": true, "occurred_at": old}))
         .await;
     let past = m.ok("list", json!({"past_ttl": true})).await;
     assert_eq!(

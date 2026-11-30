@@ -16,6 +16,7 @@ async fn add_answers_the_row_it_wrote() {
                 "type": "preference",
                 "from": "user",
                 "tier": "semantic",
+                "user_directed": true,
                 "outcome": "positive",
                 "cwd": NOTES,
                 "summary": "  tea   in the\nmorning ",
@@ -73,11 +74,11 @@ async fn add_batch_writes_every_non_blank_row_as_given() {
         .ok(
             "add_batch",
             json!({"facts": [
-                {"content": "Alex keeps bees", "tier": "semantic", "scope": "/opt/alex/bees"},
+                {"content": "Alex keeps bees", "tier": "semantic", "user_directed": true, "scope": "/opt/alex/bees"},
                 {"content": "   "},
                 {"content": "Alex checked the hive today"},
-                {"content": "Alex is a beekeeper", "tier": "core", "scope": "/opt/alex/bees", "indexed": true},
-                {"content": "Alex sells honey", "tier": "semantic", "cwd": "/opt/alex/shop", "global": true},
+                {"content": "Alex is a beekeeper", "tier": "core", "user_directed": true, "scope": "/opt/alex/bees", "indexed": true},
+                {"content": "Alex sells honey", "tier": "semantic", "user_directed": true, "cwd": "/opt/alex/shop", "global": true},
             ]}),
         )
         .await;
@@ -100,7 +101,7 @@ async fn add_batch_writes_every_non_blank_row_as_given() {
 #[tokio::test]
 async fn add_batch_does_not_dedup() {
     let m = Mem::start().await;
-    let one = json!({"content": "Alex keeps bees", "tier": "semantic"});
+    let one = json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true});
     let data = m.ok("add_batch", json!({"facts": [one, one]})).await;
     assert_eq!(data["count"], 2);
     assert_eq!(m.ok("count", json!({})).await["count"], 2);
@@ -110,7 +111,7 @@ async fn add_batch_does_not_dedup() {
 async fn get_finds_a_row_in_either_table_unless_told_which() {
     let m = Mem::start().await;
     let sem = m
-        .add(json!({"content": "Alex plays chess", "tier": "semantic"}))
+        .add(json!({"content": "Alex plays chess", "tier": "semantic", "user_directed": true}))
         .await;
     let epi = m.add(json!({"content": "Alex lost a chess game"})).await;
     for row in [&sem, &epi] {
@@ -137,9 +138,9 @@ async fn get_finds_a_row_in_either_table_unless_told_which() {
 async fn search_finds_the_row_and_never_returns_its_vector() {
     let m = Mem::start().await;
     let tea = m
-        .add(json!({"content": "Alex prefers green tea in the morning", "tier": "semantic"}))
+        .add(json!({"content": "Alex prefers green tea in the morning", "tier": "semantic", "user_directed": true}))
         .await;
-    m.add(json!({"content": "the deploy script needs port 4100", "tier": "semantic"}))
+    m.add(json!({"content": "the deploy script needs port 4100", "tier": "semantic", "user_directed": true}))
         .await;
 
     // The row's own words: cosine 1.0, keyword boost 0.3, shown clamped.
@@ -209,10 +210,10 @@ async fn list_filters_sorts_and_pages() {
     let (day3, at3) = noon(3);
     let (_, at1) = noon(1);
     let a = m
-        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "from": "user"}))
+        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "from": "user"}))
         .await;
     let b = m
-        .add(json!({"content": "Alex chose Rust for the tool", "type": "decision", "tier": "semantic", "occurred_at": at3}))
+        .add(json!({"content": "Alex chose Rust for the tool", "type": "decision", "tier": "semantic", "user_directed": true, "occurred_at": at3}))
         .await;
     let c = m
         .add(json!({"content": "Alex tried a new bread recipe", "type": "tried", "occurred_at": at1}))
@@ -299,7 +300,7 @@ async fn count_answers_rows_and_the_latest_activity() {
         m.ok("count", json!({})).await,
         json!({"count": 0, "latest_created_at": null})
     );
-    m.add(json!({"content": "Alex plays chess", "tier": "semantic"}))
+    m.add(json!({"content": "Alex plays chess", "tier": "semantic", "user_directed": true}))
         .await;
     let last = m.add(json!({"content": "Alex lost a chess game"})).await;
     let data = m.ok("count", json!({})).await;
@@ -313,7 +314,7 @@ async fn count_answers_rows_and_the_latest_activity() {
 async fn update_sets_and_clears_each_field() {
     let m = Mem::start().await;
     let id = m
-        .add(json!({"content": "Alex runs on Sundays", "tier": "semantic"}))
+        .add(json!({"content": "Alex runs on Sundays", "tier": "semantic", "user_directed": true}))
         .await["id"]
         .clone();
     let set = m
@@ -399,7 +400,12 @@ async fn update_moves_a_row_across_tables_keeping_its_id() {
         .add(json!({"content": "Alex learned to splice rope"}))
         .await;
     let id = staged["id"].clone();
-    let moved = m.ok("update", json!({"id": id, "tier": "semantic"})).await;
+    let moved = m
+        .ok(
+            "update",
+            json!({"id": id, "tier": "semantic", "user_directed": true}),
+        )
+        .await;
     assert_eq!(moved["id"], id);
     assert_eq!(moved["tier"], "semantic");
     assert_eq!(m.ok("count", json!({"episodic": true})).await["count"], 0);
@@ -439,11 +445,11 @@ async fn delete_answers_removed_and_a_second_delete_answers_false() {
 #[tokio::test]
 async fn forget_removes_what_the_filter_names_in_one_table() {
     let m = Mem::start().await;
-    m.add(json!({"content": "Alex tried oat milk", "type": "learned", "tier": "semantic"}))
+    m.add(json!({"content": "Alex tried oat milk", "type": "learned", "tier": "semantic", "user_directed": true}))
         .await;
     m.add(json!({"content": "Alex tried soy milk", "type": "learned"}))
         .await;
-    m.add(json!({"content": "Alex likes rye bread", "tier": "semantic"}))
+    m.add(json!({"content": "Alex likes rye bread", "tier": "semantic", "user_directed": true}))
         .await;
     assert_eq!(
         m.ok("forget", json!({"type": "learned"})).await,

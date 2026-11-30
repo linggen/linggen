@@ -16,7 +16,7 @@ async fn days_reports_each_day_and_the_first_undone_ones() {
         .await;
     m.add(json!({"content": "Alex swam", "occurred_at": local_noon(&d2)}))
         .await;
-    m.add(json!({"content": "Alex rested", "tier": "semantic", "occurred_at": local_noon(&d2)}))
+    m.add(json!({"content": "Alex rested", "tier": "semantic", "user_directed": true, "occurred_at": local_noon(&d2)}))
         .await;
     let harvested = m.ok("harvest_day", json!({"date": d3})).await;
     assert_eq!(
@@ -89,7 +89,7 @@ async fn sweep_removes_judged_rows_past_the_ttl() {
         .await;
     m.add(json!({"content": "Alex swam", "occurred_at": local_noon(&days_ago(41))}))
         .await;
-    m.add(json!({"content": "Alex kept a diary", "tier": "semantic", "occurred_at": local_noon(&old)})).await;
+    m.add(json!({"content": "Alex kept a diary", "tier": "semantic", "user_directed": true, "occurred_at": local_noon(&old)})).await;
     assert_eq!(
         m.ok("sweep", json!({"dry_run": true})).await,
         json!({"removed": 1, "renewed": [], "dry_run": true, "days": {old.clone(): 1}})
@@ -171,10 +171,10 @@ async fn chains_finds_rows_that_cite_each_other() {
         json!({"chains": [], "kind": "cited", "offset": 0, "scanned": 0, "total": 0})
     );
     let first = m
-        .add(json!({"content": "OPEN: the backup job fails on Sundays", "tier": "semantic"}))
+        .add(json!({"content": "OPEN: the backup job fails on Sundays", "tier": "semantic", "user_directed": true}))
         .await;
     let second = m
-        .add(json!({"content": format!("fixed the backup job (closes {})", id(&first)), "tier": "semantic"}))
+        .add(json!({"content": format!("fixed the backup job (closes {})", id(&first)), "tier": "semantic", "user_directed": true}))
         .await;
     let data = m.ok("chains", json!({"kind": "cited"})).await;
     assert_eq!(data["total"], 1, "{data}");
@@ -288,11 +288,11 @@ async fn session_start_answers_core_memory_as_a_block() {
         })
     );
     let core = m
-        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "from": "user"}))
+        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "from": "user"}))
         .await;
-    m.add(json!({"content": "the guest lives in Porto", "tier": "core", "account_id": "u-guest"}))
+    m.add(json!({"content": "the guest lives in Porto", "tier": "core", "user_directed": true, "account_id": "u-guest"}))
         .await;
-    m.add(json!({"content": "Alex keeps bees", "tier": "semantic"}))
+    m.add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
     let block = format!(
         "## Core memory — who the user is\n\n- Alex lives in Lisbon (id={})",
@@ -316,10 +316,10 @@ async fn session_start_answers_core_memory_as_a_block() {
 #[tokio::test]
 async fn stats_counts_each_tier() {
     let m = Mem::start().await;
-    m.add(json!({"content": "Alex lives in Lisbon", "tier": "core"}))
+    m.add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true}))
         .await;
     let kept = m
-        .add(json!({"content": "Alex uses vim", "tier": "semantic"}))
+        .add(json!({"content": "Alex uses vim", "tier": "semantic", "user_directed": true}))
         .await;
     m.add(json!({"content": "Alex uses helix", "replace_ids": [id(&kept)]}))
         .await;
@@ -406,7 +406,7 @@ async fn sync_serves_changes_rows_and_role() {
     assert_eq!(m.ok("role", json!({})).await, primary);
 
     let a = m
-        .add(json!({"content": "Alex keeps bees", "tier": "semantic"}))
+        .add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
     let b = m.add(json!({"content": "Alex checked the hive"})).await;
     m.ok("delete", json!({"id": id(&b)})).await;
@@ -455,7 +455,7 @@ async fn sync_serves_changes_rows_and_role() {
 #[tokio::test]
 async fn the_schema_step_runs_on_a_scratch_store_and_backs_it_up() {
     let m = Mem::start().await;
-    m.add(json!({"content": "Alex keeps bees", "tier": "semantic"}))
+    m.add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
     assert_refused(
         &m.post("/api/schema/apply", json!({})).await,

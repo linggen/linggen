@@ -58,7 +58,7 @@ async fn add_search_list_and_delete_through_tools_call() {
     let added = call(
         &m,
         "memory_add",
-        json!({"content": "Alex prefers green tea", "tier": "semantic", "indexed": "false"}),
+        json!({"content": "Alex prefers green tea", "tier": "semantic", "user_directed": true, "indexed": "false"}),
     )
     .await;
     assert_eq!(
@@ -132,7 +132,7 @@ async fn an_update_to_episodic_finds_a_semantic_row_and_moves_it() {
     let added = call(
         &m,
         "memory_add",
-        json!({"content": "Alex keeps bees", "tier": "semantic", "scope": "/opt/alex/bees"}),
+        json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true, "scope": "/opt/alex/bees"}),
     )
     .await;
     let id = added["fact"]["id"].clone();
@@ -149,7 +149,7 @@ async fn a_soft_empty_search_is_a_plain_search() {
     call(
         &m,
         "memory_add",
-        json!({"content": "Alex keeps bees", "tier": "semantic"}),
+        json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}),
     )
     .await;
     let hits = call(
@@ -235,7 +235,7 @@ async fn the_folded_surface_is_five_tools_and_memory_alone() {
         ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
     );
 
-    let added = folded(&m, "memory_add", json!({"content": "Alex keeps bees", "tier": "semantic"}))
+    let added = folded(&m, "memory_add", json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await
         .unwrap();
     let id = added["fact"]["id"].clone();

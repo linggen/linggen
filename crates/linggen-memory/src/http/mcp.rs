@@ -44,28 +44,32 @@ const SERVER_NAME: &str = "memory";
 /// core, search first, the merge law) never arrived. Only rules that decide
 /// a save live here; the long form, with examples and the cleanup taxonomy,
 /// is the memory skill. `instructions_fit_claude_codes_cap` holds the line.
-const INSTRUCTIONS: &str = r#"This is the user's memory, shared by Claude Code, Codex, OpenClaw and Linggen. Save what makes a future session predict the user better — the person, not the task.
+const INSTRUCTIONS: &str = concat!(
+    r#"The user's memory, shared by Claude Code, Codex, OpenClaw and Linggen. Save what makes a future session predict the user better — the person, not the task.
 
 # Tiers
-- core — who they are, always loaded: name, role/job, location, timezone, languages, family/pets. One short fact per row.
-- semantic — the user's own words (preferences "always X / never Y" → type=preference, from=user; never core; decisions with why), measured results and gotchas: each one conclusion + a file path, short (max 600 chars).
-- episodic — the default (omit tier). Progress, status, what was built / fixed / tried / released → episodic. No search first; the nightly dream promotes what lasts.
+- core — who they are, always loaded: name, role/job, location, timezone, languages, family/pets.
+- semantic — long-term: preferences (type=preference, from=user; never core), measured results, gotchas; one conclusion + a file path, max 600 chars.
+"#,
+    include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"),
+    r#"
 
 # Saving
-- Before a core/semantic add, memory_search the subject. Same subject or claim in other words = conflict; when unsure, treat it as one.
+- Before a core/semantic add, memory_search the subject; same claim in other words = conflict.
 - Your own rows (from=derived): merge into one current-truth row via memory_add + replace_ids, never add then delete.
 - The user's rows (from=user): ask first, showing each row's full text and date; then replace_ids + user_directed:true. Never from your own inference.
 - What the user said is from=user. A status row goes to episodic, even when it replaces a semantic one.
 - "remember / forget / update X", in any language: search, act, user_directed:true.
-- Anchor relative time to dates ("last month" → "2026-08"). occurred_at dates days and TTL; it never ranks.
-- A row's scope is the directory it is about (default: the host's cwd). Pass scope (one of "Memory scopes here") when it isn't where you stand; global:true when it is about the person.
-- A standing rule the user states ("always…", "以后都…") gets indexed:true and a summary (one line ≤ 80 chars) — the index loads it at session start under its scope.
+- Anchor relative time to dates ("last month" → "2026-08").
+- A row's scope is the directory it is about (default: the host's cwd); pass scope (one of "Memory scopes here") otherwise, global:true when it is about the person.
+- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true, indexed:true and a one-line summary (≤ 80 chars); the index loads it at session start.
 - Never save secrets or file bodies you can re-read.
 
 # Recall
 Search when the question may touch past preferences, decisions or gotchas. Show each fact you use: "From memory (3 months ago): …". Never pass type, from or outcome to memory_search unless asked.
 
-Full rules and examples: the memory skill."#;
+Full rules and examples: the memory skill."#,
+);
 
 pub fn router() -> Router<SharedState> {
     Router::new().route("/mcp", post(handler))
@@ -516,6 +520,18 @@ mod tests {
         );
     }
 
+    /// The tier rule is one file in the plugin (`memory-rule.txt`), read by
+    /// this server's text and by the `tier` field a model fills; the repo
+    /// check in the engine holds the rest of the surfaces to the same file.
+    #[test]
+    fn the_tier_rule_is_the_plugins_one_file() {
+        let rule = include_str!("../../../../plugins/linggen/hooks/memory-rule.txt");
+        assert!(INSTRUCTIONS.contains(rule));
+        let add = tool_defs().into_iter().find(|t| t["name"] == json!("memory_add")).unwrap();
+        let tier = add["inputSchema"]["properties"]["tier"]["description"].as_str().unwrap().to_string();
+        assert!(tier.contains(rule), "{tier}");
+    }
+
     /// `from` was missing from the add schema, so every row a model wrote
     /// defaulted to derived — the user's own words included.
     #[test]
@@ -587,8 +603,8 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "3961fa2c6c739601"),
-            ("memory_add", "ad689a3aa77ac9e4"),
-            ("memory_update", "21da0a4313b7b843"),
+            ("memory_add", "c61c5824ccdc8488"),
+            ("memory_update", "712c5a41807e714c"),
             ("memory_delete", "bbc85f7c3b3268e1"),
             ("memory_upkeep", "4bb17014e790de75"),
         ];
@@ -602,7 +618,7 @@ mod tests {
             .collect();
         assert_eq!(actual, want, "actual:\n{}", shown.join("\n"));
         let text = fingerprint(&Value::String(INSTRUCTIONS.to_string()));
-        assert_eq!(text, "8d8e90cfbe199ff0", "instructions changed: {text}");
+        assert_eq!(text, "83463f64481acb26", "instructions changed: {text}");
     }
 
     /// `/mcp` publishes memory's five tools and nothing of the engine: no

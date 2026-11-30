@@ -225,8 +225,9 @@ pub struct AddArgs {
 
     /// Storage tier. `core` is the small always-loaded identity set;
     /// `semantic` the long-term pool; `episodic` the staging tier. Omitted:
-    /// the daemon decides — episodic, unless `--replace` (the losers' tier)
-    /// or `--indexed` (semantic).
+    /// the daemon decides — episodic, unless `--replace` (the losers' tier).
+    /// The daemon puts a row in `core` or `semantic` only for `--user-directed`
+    /// (the person's own "remember this").
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
 
@@ -297,8 +298,10 @@ pub struct AddArgs {
     #[arg(long = "replace", value_name = "ID")]
     pub replace_ids: Vec<String>,
 
-    /// Assert the user directed this change (required when --replace
-    /// targets rows in the user's voice; see the merge law).
+    /// Assert the user directed this change: their own "remember this"
+    /// (the only way a row is put in `core` or `semantic` directly), and
+    /// required when --replace targets rows in the user's voice (the merge
+    /// law). With --stdin it marks every row of the import.
     #[arg(long)]
     pub user_directed: bool,
 }
@@ -609,7 +612,8 @@ pub struct UpdateArgs {
     /// Assert the user directed this change (their current message
     /// states it as settled, or they just answered an ask). Required
     /// when rewriting `--content` on a `from=user` row — the daemon
-    /// refuses such edits otherwise (the merge law's floor).
+    /// refuses such edits otherwise (the merge law's floor) — and to
+    /// raise a row to a higher tier (`--tier`).
     #[arg(long)]
     pub user_directed: bool,
 }
@@ -797,15 +801,15 @@ pub async fn run_data(cli: Cli, base: Option<String>) -> Result<()> {
 
 /// Does a direct write belong in the staging table without `--episodic`?
 /// The same answer the engine gives (`ops::memory::place::resolve_tier`): one add
-/// that names no tier, or names episodic, is staged — unless it is indexed
-/// (long-term) or replaces rows (their tier). A `--stdin` batch carries its
-/// own tiers and stays as it was.
+/// that names no tier, or names episodic, is staged — unless it replaces
+/// rows (their tier). A `--stdin` batch carries its own tiers and stays as
+/// it was.
 fn lands_staged(cmd: &Command) -> bool {
     let Command::Add(a) = cmd else {
         return false;
     };
     let unpinned = matches!(a.tier, None | Some(CliTier::Episodic));
-    unpinned && !a.stdin && !a.indexed && a.replace_ids.is_empty()
+    unpinned && !a.stdin && a.replace_ids.is_empty()
 }
 
 /// Verbs the HTTP handlers implement and the direct store path does not
@@ -1494,7 +1498,7 @@ mod tests {
         assert!(staged(&["add", "a note", "--tier", "episodic"]));
         assert!(!staged(&["add", "a rule", "--tier", "semantic"]));
         assert!(!staged(&["add", "who they are", "--tier", "core"]));
-        assert!(!staged(&["add", "a standing rule", "--indexed"]));
+        assert!(staged(&["add", "a standing rule", "--indexed"]));
         assert!(!staged(&["add", "a merge", "--replace", "abc"]));
         assert!(!staged(&["add", "--stdin"]));
         assert!(!staged(&["list"]));

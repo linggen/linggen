@@ -8,7 +8,8 @@ use crate::memory::Memory as Row;
 use crate::memory::{AccountScope, InsertOutcome, MemoryType, Tier};
 use crate::ops::memory::dto::{fact_public, AddBatchRequest, AddRequest};
 use crate::ops::memory::place::{
-    clean_summary, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
+    clean_summary, floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
+    Warrant,
 };
 use crate::ops::memory::{pick_store, stores_for_read};
 use serde_json::{json, Value};
@@ -27,10 +28,11 @@ pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value
 
     let skip_dedup = req.skip_dedup;
     let replace_ids = req.replace_ids.clone();
-    let asked = resolve_tier(req.tier, req.episodic, &losers, req.indexed);
+    let asked = resolve_tier(req.tier, req.episodic, &losers);
     let ty = req.r#type.unwrap_or(MemoryType::Fact);
     let from = req.from.unwrap_or_default();
-    let (tier, moved) = lock_tier(asked, ty, from, &req.content)?;
+    let warrant = Warrant::of(req.user_directed, req.dream);
+    let (tier, placed) = lock_tier(asked, floor_of(&losers), ty, from, &req.content, warrant)?;
     let scope = resolve_scope(&req, &losers, tier);
     let mut fact = Row::new(req.content, ty, from);
     fact.tier = tier;
@@ -55,8 +57,8 @@ pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value
     fact.vector = Some(vector);
 
     let mut data = write_row(state, fact, &replace_ids, skip_dedup).await?;
-    if moved {
-        data["placed"] = json!("episodic: progress, status and built/fixed/tried rows are staged there");
+    if let Some(line) = placed {
+        data["placed"] = json!(line);
     }
     Ok(data)
 }
@@ -219,8 +221,9 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     }
     let ty = r.r#type.unwrap_or(MemoryType::Fact);
     let from = r.from.unwrap_or_default();
-    let asked = resolve_tier(r.tier, r.episodic, &[], r.indexed);
-    let (tier, _) = lock_tier(asked, ty, from, &r.content)?;
+    let asked = resolve_tier(r.tier, r.episodic, &[]);
+    let warrant = Warrant::of(r.user_directed, r.dream);
+    let (tier, _) = lock_tier(asked, Tier::Episodic, ty, from, &r.content, warrant)?;
     let mut fact = Row::new(r.content, ty, from);
     fact.tier = tier;
     fact.outcome = r.outcome;
@@ -587,31 +590,39 @@ mod tests {
         assert!(r["facts"].as_array().unwrap().iter().all(|f| f["tier"] == "episodic"));
         assert_eq!(state.store.count().await.unwrap(), 0);
         // A replacement of a semantic status row also stays episodic.
-        let old = call_add(&state, "add", json!({"content": "old status", "tier": "semantic"})).await.unwrap();
+        let old = call_add(&state, "add", json!({"content": "old status", "tier": "semantic", "dream": true})).await.unwrap();
         let id = old["fact"]["id"].as_str().unwrap().to_string();
         let r = call_add(&state, "add", json!({"content": "new status", "type": "built", "replace_ids": [id]})).await.unwrap();
         assert_eq!(r["fact"]["tier"], "episodic");
-        // The user's words keep their tier.
-        let r = call_add(&state, "add", json!({"content": "I shipped it", "type": "built", "tier": "semantic", "from": "user"})).await.unwrap();
+        // The person's own "remember this" keeps its tier, built or not.
+        let r = call_add(&state, "add", json!({"content": "I shipped it", "type": "built", "tier": "semantic", "from": "user", "user_directed": true})).await.unwrap();
         assert_eq!(r["fact"]["tier"], "semantic");
+        // Without it, even their words stage.
+        let r = call_add(&state, "add", json!({"content": "I shipped it too", "type": "built", "tier": "semantic", "from": "user"})).await.unwrap();
+        assert_eq!(r["fact"]["tier"], "episodic");
     }
 
-    /// Semantic and core refuse content over 600 characters (not the user's).
+    /// Semantic and core refuse content over 600 characters (not the user's)
+    /// once the write has a warrant to reach them; without one it stages.
     #[tokio::test]
     async fn semantic_and_core_are_capped_at_600_chars() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let long = "x".repeat(601);
         for tier in ["semantic", "core"] {
-            let e = call_add(&state, "add", json!({"content": long, "tier": tier})).await.unwrap_err();
+            let e = call_add(&state, "add", json!({"content": long, "tier": tier, "user_directed": true})).await.unwrap_err();
             assert!(e.message.contains("too long for semantic: 601 characters, the limit is 600."), "{e:?}");
             assert!(!e.message.contains('\n'), "one line: {e:?}");
         }
-        let e = call_add(&state, "add_batch", json!({"facts": [{"content": long, "tier": "semantic"}]})).await;
+        let e = call_add(&state, "add_batch", json!({"facts": [{"content": long, "tier": "semantic", "dream": true}]})).await;
         assert!(e.is_err());
-        assert!(call_add(&state, "add", json!({"content": "x".repeat(600), "tier": "semantic"})).await.is_ok());
+        let ok = call_add(&state, "add", json!({"content": "x".repeat(600), "tier": "semantic", "dream": true})).await.unwrap();
+        assert_eq!(ok["fact"]["tier"], "semantic");
         assert!(call_add(&state, "add", json!({"content": long, "tier": "episodic"})).await.is_ok());
-        assert!(call_add(&state, "add", json!({"content": long, "tier": "semantic", "from": "user"})).await.is_ok());
+        assert!(call_add(&state, "add", json!({"content": long, "tier": "semantic", "from": "user", "user_directed": true})).await.is_ok());
+        // No warrant: staged, so nothing to cap.
+        let staged = call_add(&state, "add", json!({"content": "y".repeat(601), "tier": "semantic"})).await.unwrap();
+        assert_eq!(staged["fact"]["tier"], "episodic");
     }
 
     /// A log row (built/fixed/tried) never reaches semantic by any path:
@@ -634,9 +645,9 @@ mod tests {
                 assert_eq!(r["fact"]["tier"], "episodic", "{r}");
             }
         }
-        let b = call_add(&state, "add_batch", json!({"facts": [{"content": "batch fixed", "type": "fixed", "tier": "semantic"}]})).await.unwrap();
+        let b = call_add(&state, "add_batch", json!({"facts": [{"content": "batch fixed", "type": "fixed", "tier": "semantic", "dream": true}]})).await.unwrap();
         assert!(!b.to_string().contains("\"semantic\""), "{b}");
-        let r = call_add(&state, "add", json!({"content": "user fixed", "type": "fixed", "from": "user", "tier": "semantic"})).await.unwrap();
+        let r = call_add(&state, "add", json!({"content": "user fixed", "type": "fixed", "from": "user", "tier": "semantic", "user_directed": true})).await.unwrap();
         assert_eq!(r["fact"]["tier"], "semantic", "{r}");
     }
 }

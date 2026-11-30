@@ -125,3 +125,22 @@ fn the_stamp_marks_writes_and_scopes_reads() {
     stamp("search", &mut owners, None);
     assert_eq!(owners, json!({"query": "x"}));
 }
+
+/// The dream's warrant is the owner's machinery: a phone's body that says
+/// `dream` has it taken off, in `add`, `update` and every row of a batch.
+#[test]
+fn a_person_never_carries_the_dreams_warrant() {
+    let mut add = json!({"content": "x", "tier": "semantic", "dream": true});
+    mei().scope("add", &mut add).unwrap();
+    assert!(add.get("dream").is_none(), "{add}");
+    let mut update = json!({"id": "a", "tier": "semantic", "dream": true});
+    mei().scope("update", &mut update).unwrap();
+    assert!(update.get("dream").is_none(), "{update}");
+    let mut batch = json!({"facts": [{"content": "a", "dream": true}]});
+    mei().scope("add_batch", &mut batch).unwrap();
+    assert!(batch["facts"][0].get("dream").is_none(), "{batch}");
+    // The owner's own call keeps it.
+    let mut own = json!({"content": "x", "dream": true});
+    Who::Owner.scope("add", &mut own).unwrap();
+    assert_eq!(own["dream"], true);
+}

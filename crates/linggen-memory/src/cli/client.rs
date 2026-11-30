@@ -86,7 +86,7 @@ async fn post_with_timeout(
 
 pub(crate) async fn add(base: &str, args: AddArgs, format: OutputFormat) -> Result<()> {
     if args.stdin {
-        return add_stdin(base, format).await;
+        return add_stdin(base, args.user_directed, format).await;
     }
     let content = args
         .content
@@ -106,7 +106,7 @@ pub(crate) async fn add(base: &str, args: AddArgs, format: OutputFormat) -> Resu
     emit_add_outcome(&data, format)
 }
 
-async fn add_stdin(base: &str, format: OutputFormat) -> Result<()> {
+async fn add_stdin(base: &str, user_directed: bool, format: OutputFormat) -> Result<()> {
     let stdin = std::io::stdin();
     let mut facts: Vec<Value> = Vec::new();
     for (i, line) in stdin.lines().enumerate() {
@@ -125,6 +125,11 @@ async fn add_stdin(base: &str, format: OutputFormat) -> Result<()> {
             obj.remove("created_at");
             // Bulk imports always skip dedup (matches direct-mode semantics).
             obj.insert("skip_dedup".into(), Value::Bool(true));
+            // The person's own import (`--user-directed`) keeps its tiers;
+            // without it the daemon stages every row.
+            if user_directed {
+                obj.insert("user_directed".into(), Value::Bool(true));
+            }
         }
         facts.push(fact);
     }

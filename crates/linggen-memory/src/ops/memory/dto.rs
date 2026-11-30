@@ -209,9 +209,17 @@ pub struct AddRequest {
     /// `replace_ids` targets rows in the user's voice (`from=user`); the
     /// daemon refuses such writes otherwise (the merge law's floor,
     /// enforced at the store so no frontend can silently rewrite the
-    /// user's voice). Derived-row replaces never need it.
+    /// user's voice). Derived-row replaces never need it. It is also the
+    /// person's own "remember this": without it (or `dream`) a write that
+    /// asks for `core` or `semantic` lands episodic.
     #[serde(default)]
     pub user_directed: bool,
+    /// HOST-FILLED, never the caller's: the write is the nightly dream's.
+    /// The engine stamps it for its `memory` agent alone and removes it
+    /// from every other caller's call. Together with `user_directed` it is
+    /// what lets a row land in `core` or `semantic` (`place::Warrant`).
+    #[serde(default)]
+    pub dream: bool,
     /// Whose memory this is. Absent = the store owner's. Set by the
     /// engine for a row arriving from another person's paired phone —
     /// Mac-minted from the pairing record, never taken from the phone's
@@ -539,10 +547,13 @@ pub struct UpdateRequest {
     #[serde(default)]
     pub episodic: Option<bool>,
     /// See [`AddRequest::user_directed`]. Required when this update
-    /// rewrites `content` on a `from=user` row; metadata-only patches
-    /// (tier, scope, summary, indexed) stay unguarded.
+    /// rewrites `content` on a `from=user` row, and to raise `tier`;
+    /// other metadata-only patches (scope, summary, indexed) stay unguarded.
     #[serde(default)]
     pub user_directed: bool,
+    /// See [`AddRequest::dream`].
+    #[serde(default)]
+    pub dream: bool,
     #[serde(flatten)]
     pub scope: AccountScopeDTO,
 }

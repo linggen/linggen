@@ -28,7 +28,7 @@ fn outbox(m: &Mem) -> Value {
 #[tokio::test]
 async fn a_write_with_the_primary_unreachable_is_queued_in_the_outbox() {
     let m = replica_of_nobody().await;
-    let body = json!({"content": "Alex keeps bees", "tier": "semantic"});
+    let body = json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true});
     let (status, headers, env) = m.post_with_headers("/api/memory/add", body.clone()).await;
     assert_eq!(status, 200, "{env}");
     assert_eq!(env["data"]["action"], "added");
@@ -138,7 +138,7 @@ async fn a_request_stamps_the_activity_clock() {
 async fn every_write_route_and_only_those_is_queued() {
     let m = replica_of_nobody().await;
     let row = m
-        .add(json!({"content": "Alex keeps bees", "tier": "semantic"}))
+        .add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
     let issue = m
         .ok("issue_add", json!({"kind": "chain", "note": "n"}))

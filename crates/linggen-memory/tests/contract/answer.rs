@@ -33,7 +33,7 @@ async fn every_answer_is_the_routes() {
     let added = answered(
         &m,
         "add",
-        json!({"content": "Alex keeps bees", "tier": "semantic"}),
+        json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}),
     )
     .await;
     assert_eq!(

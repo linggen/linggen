@@ -6,57 +6,101 @@ use crate::memory::Memory as Row;
 use crate::memory::{MemoryType, Origin, Tier};
 use crate::ops::memory::dto::AddRequest;
 
-/// The tier a write lands in. Asked-for wins (`episodic: true` or `tier`);
-/// a replacement keeps its losers' highest tier; an indexed row is
-/// long-term by nature; anything else is episodic — the protocol's default
-/// per-turn capture, which the nightly dream promotes from.
-pub(super) fn resolve_tier(
-    asked: Option<Tier>,
-    episodic: bool,
-    losers: &[Row],
-    indexed: bool,
-) -> Tier {
+/// Who stands behind a write that asks for long-term memory. Built in one
+/// place ([`Warrant::of`]) from the two request fields; read in one place
+/// ([`lock_tier`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Warrant {
+    /// Nobody: an agent's own call. It lands in the staging tier.
+    None,
+    /// The person said "remember this" (`user_directed`).
+    Person,
+    /// The nightly dream (`dream`, which the engine stamps for its `memory`
+    /// agent alone and removes from every other caller's call).
+    Dream,
+}
+
+impl Warrant {
+    pub(super) fn of(user_directed: bool, dream: bool) -> Self {
+        match (dream, user_directed) {
+            (true, _) => Self::Dream,
+            (false, true) => Self::Person,
+            (false, false) => Self::None,
+        }
+    }
+
+    fn lets_a_row_rise(self) -> bool {
+        self != Self::None
+    }
+}
+
+/// The tier a write asks for. Asked-for wins (`episodic: true` or `tier`);
+/// a replacement keeps its losers' highest tier; anything else is episodic —
+/// the protocol's default per-turn capture, which the nightly dream promotes
+/// from. `indexed` does not raise a tier: the index reads both tables.
+pub(super) fn resolve_tier(asked: Option<Tier>, episodic: bool, losers: &[Row]) -> Tier {
     if episodic {
         return Tier::Episodic;
     }
-    if let Some(t) = asked {
-        return t;
-    }
-    if let Some(t) = losers.iter().map(|l| l.tier).max_by_key(|t| tier_rank(*t)) {
-        return t;
-    }
-    if indexed {
-        return Tier::Semantic;
-    }
-    Tier::Episodic
+    asked.unwrap_or_else(|| floor_of(losers))
+}
+
+/// The tier a write may always land in: its losers' highest, else episodic.
+pub(super) fn floor_of(losers: &[Row]) -> Tier {
+    losers
+        .iter()
+        .map(|l| l.tier)
+        .max_by_key(|t| tier_rank(*t))
+        .unwrap_or(Tier::Episodic)
 }
 
 /// The longest content a semantic or core row may have, in characters.
 pub(super) const SEMANTIC_MAX_CHARS: usize = 600;
 
+/// What the answer says when a row lands episodic though long-term was
+/// asked: one plain line, no flag to retry with.
+fn placed_no_warrant(at: Tier) -> String {
+    format!("{at}: the nightly dream decides what becomes long-term")
+}
+const PLACED_LOG_ROW: &str =
+    "episodic: progress, status and built/fixed/tried rows are staged there";
+
 /// The tier-lock: THE one place that decides where a write may land (see
-/// doc/memory-spec.md "Where a row goes"). Progress, status, what was built /
-/// fixed / tried → episodic whatever tier was asked, by every path (add,
-/// batch, replacement, the dream, the heat sweep); semantic and core hold one
-/// short conclusion. `from=user` rows are never moved or refused.
-/// Returns the tier and whether the lock moved the row to episodic.
+/// doc/memory-spec.md "Where a row goes"), for every path — add, batch,
+/// replacement, the dream, an update that raises a row.
+///
+/// In order: an episodic ask stays episodic; built / fixed / tried rows are
+/// staged (the person's own words excepted); a write that raises a row
+/// above `floor` (its losers' tier, or its current one) needs a [`Warrant`]
+/// and without one stays at `floor`, whoever's words it carries; semantic
+/// and core hold one short conclusion (the cap).
+///
+/// Returns the tier and, when the lock moved the row, the line the answer
+/// says it with.
 pub(super) fn lock_tier(
-    tier: Tier,
+    asked: Tier,
+    floor: Tier,
     ty: MemoryType,
     from: Origin,
     content: &str,
-) -> Result<(Tier, bool), MemError> {
-    if from == Origin::User || tier == Tier::Episodic {
-        return Ok((tier, false));
+    warrant: Warrant,
+) -> Result<(Tier, Option<String>), MemError> {
+    if asked == Tier::Episodic {
+        return Ok((asked, None));
     }
-    if matches!(
+    let is_log_row = matches!(
         ty,
         MemoryType::Built | MemoryType::Fixed | MemoryType::Tried
-    ) {
-        return Ok((Tier::Episodic, true));
+    );
+    if is_log_row && from != Origin::User {
+        return Ok((Tier::Episodic, Some(PLACED_LOG_ROW.to_string())));
     }
-    check_cap(tier, from, content)?;
-    Ok((tier, false))
+    if tier_rank(asked) > tier_rank(floor) && !warrant.lets_a_row_rise() {
+        check_cap(floor, from, content)?;
+        return Ok((floor, Some(placed_no_warrant(floor))));
+    }
+    check_cap(asked, from, content)?;
+    Ok((asked, None))
 }
 
 /// The cap alone, for a write that is already at its tier (an update).
@@ -193,20 +237,78 @@ mod tests {
 
     #[test]
     fn an_omitted_tier_is_episodic_unless_something_says_otherwise() {
-        assert_eq!(resolve_tier(None, false, &[], false), Tier::Episodic);
-        assert_eq!(
-            resolve_tier(Some(Tier::Core), false, &[], false),
-            Tier::Core
-        );
-        assert_eq!(
-            resolve_tier(Some(Tier::Core), true, &[], false),
-            Tier::Episodic
-        );
+        assert_eq!(resolve_tier(None, false, &[]), Tier::Episodic);
+        assert_eq!(resolve_tier(Some(Tier::Core), false, &[]), Tier::Core);
+        assert_eq!(resolve_tier(Some(Tier::Core), true, &[]), Tier::Episodic);
         // A replacement keeps its losers' highest tier.
         let losers = [row(Tier::Semantic, None), row(Tier::Core, None)];
-        assert_eq!(resolve_tier(None, false, &losers, false), Tier::Core);
-        // An indexed row is long-term.
-        assert_eq!(resolve_tier(None, false, &[], true), Tier::Semantic);
+        assert_eq!(resolve_tier(None, false, &losers), Tier::Core);
+    }
+
+    fn lock(asked: Tier, floor: Tier, from: Origin, warrant: Warrant) -> (Tier, bool) {
+        let (tier, note) = lock_tier(
+            asked,
+            floor,
+            MemoryType::Fact,
+            from,
+            "one conclusion",
+            warrant,
+        )
+        .unwrap();
+        (tier, note.is_some())
+    }
+
+    /// The one rule: a write above its floor needs a warrant, whoever's
+    /// words it carries; with one it is kept; asking for no more than the
+    /// floor (a merge into long-term rows) never needs one.
+    #[test]
+    fn a_row_rises_above_its_floor_only_with_a_warrant() {
+        use Tier::*;
+        for from in [Origin::Derived, Origin::Agent, Origin::User] {
+            assert_eq!(
+                lock(Semantic, Episodic, from, Warrant::None),
+                (Episodic, true)
+            );
+            assert_eq!(lock(Core, Episodic, from, Warrant::None), (Episodic, true));
+            assert_eq!(lock(Core, Semantic, from, Warrant::None), (Semantic, true));
+            for warrant in [Warrant::Person, Warrant::Dream] {
+                assert_eq!(lock(Semantic, Episodic, from, warrant), (Semantic, false));
+                assert_eq!(lock(Core, Episodic, from, warrant), (Core, false));
+            }
+            // Not a rise: kept as asked, no note.
+            assert_eq!(
+                lock(Semantic, Semantic, from, Warrant::None),
+                (Semantic, false)
+            );
+            assert_eq!(lock(Episodic, Core, from, Warrant::None), (Episodic, false));
+        }
+    }
+
+    #[test]
+    fn a_warrant_is_one_of_three_and_the_dream_outranks_a_claim() {
+        assert_eq!(Warrant::of(false, false), Warrant::None);
+        assert_eq!(Warrant::of(true, false), Warrant::Person);
+        assert_eq!(Warrant::of(false, true), Warrant::Dream);
+        assert_eq!(Warrant::of(true, true), Warrant::Dream);
+    }
+
+    #[test]
+    fn the_answer_to_an_unwarranted_write_names_no_flag() {
+        let (_, note) = lock_tier(
+            Tier::Semantic,
+            Tier::Episodic,
+            MemoryType::Fact,
+            Origin::User,
+            "x",
+            Warrant::None,
+        )
+        .unwrap();
+        let note = note.unwrap();
+        assert!(
+            !note.contains("user_directed") && !note.contains("dream:"),
+            "{note}"
+        );
+        assert!(!note.contains('\n'));
     }
 
     fn add_req(v: Value) -> AddRequest {

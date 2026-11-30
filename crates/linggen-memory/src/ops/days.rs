@@ -1196,11 +1196,11 @@ mod tests {
         };
         let when = staged.created_at.to_rfc3339();
         // The staged words verbatim, and a shortened rewrite of a long row.
-        add(json!({"content": &staged.content, "tier": "semantic", "occurred_at": when})).await;
-        add(json!({"content": "a shortened conclusion — see doc/x.md", "tier": "semantic", "occurred_at": when})).await;
+        add(json!({"content": &staged.content, "tier": "semantic", "occurred_at": when, "dream": true})).await;
+        add(json!({"content": "a shortened conclusion — see doc/x.md", "tier": "semantic", "occurred_at": when, "dream": true})).await;
         // Not promotions: a long-term row about today, and one written live
         // on the day itself.
-        add(json!({"content": "about today", "tier": "semantic"})).await;
+        add(json!({"content": "about today", "tier": "semantic", "dream": true})).await;
         let mut live = Row::new(
             "written that day",
             crate::memory::MemoryType::Fact,

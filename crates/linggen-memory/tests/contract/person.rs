@@ -22,10 +22,10 @@ async fn answer(m: &Mem, verb: &str, body: Value, row_id: &str) -> (u16, String)
 async fn another_persons_row_answers_like_a_missing_one() {
     let m = Mem::start().await;
     let guests = m
-        .add(json!({"content": "the guest collects stamps", "tier": "semantic", "account_id": GUEST, "account_name": "Guest"}))
+        .add(json!({"content": "the guest collects stamps", "tier": "semantic", "user_directed": true, "account_id": GUEST, "account_name": "Guest"}))
         .await;
     let owners = m
-        .add(json!({"content": "the owner collects coins", "tier": "semantic"}))
+        .add(json!({"content": "the owner collects coins", "tier": "semantic", "user_directed": true}))
         .await;
     let missing = "no-such-row";
 
@@ -91,10 +91,10 @@ async fn another_persons_row_answers_like_a_missing_one() {
 async fn a_persons_replace_may_name_only_their_own_rows() {
     let m = Mem::start().await;
     let guests = m
-        .add(json!({"content": "the guest likes tea", "from": "user", "tier": "semantic", "account_id": GUEST}))
+        .add(json!({"content": "the guest likes tea", "from": "user", "tier": "semantic", "user_directed": true, "account_id": GUEST}))
         .await;
     let alexs = m
-        .add(json!({"content": "Alex likes tea", "tier": "semantic", "account_id": ALEX}))
+        .add(json!({"content": "Alex likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}))
         .await;
     let write = |ids: Value| json!({"content": "Alex likes coffee", "account_id": ALEX, "replace_ids": ids});
     let missing = "no-such-row";
@@ -133,7 +133,7 @@ async fn add_batch_stamps_each_row_with_its_person() {
         .ok(
             "add_batch",
             json!({"facts": [
-                {"content": "Alex likes jazz", "tier": "semantic", "account_id": ALEX, "account_name": "Alex"},
+                {"content": "Alex likes jazz", "tier": "semantic", "user_directed": true, "account_id": ALEX, "account_name": "Alex"},
                 {"content": "Alex went to a gig", "account_id": ALEX, "account_name": " "},
                 {"content": "the owner likes folk", "account_id": ""},
             ]}),
@@ -187,19 +187,19 @@ async fn add_batch_stamps_each_row_with_its_person() {
 #[tokio::test]
 async fn dedup_never_merges_across_people() {
     let m = Mem::start().await;
-    m.add(json!({"content": "likes tea", "tier": "semantic"}))
+    m.add(json!({"content": "likes tea", "tier": "semantic", "user_directed": true}))
         .await;
     let theirs = m
         .ok(
             "add",
-            json!({"content": "likes tea", "tier": "semantic", "account_id": ALEX}),
+            json!({"content": "likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}),
         )
         .await;
     assert_eq!(theirs["action"], "added");
     let again = m
         .ok(
             "add",
-            json!({"content": "likes tea", "tier": "semantic", "account_id": ALEX}),
+            json!({"content": "likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}),
         )
         .await;
     assert_eq!(again["action"], "merged");
