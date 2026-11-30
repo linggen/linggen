@@ -148,7 +148,8 @@ request):
      write ONE current-truth row with `replace_ids` listing those
      semantic losers — one atomic call; the daemon retires them for
      you. Never list a user-voice row (`from=user`) or an episodic id
-     in `replace_ids`.
+     in `replace_ids` here (only the Review stage below replaces one of
+     his).
    - **Skip** (already in semantic, or noise: activity logs,
      file-derivable facts, single-mention chatter): do nothing — the
      row ages out on its own. Before promoting, a quick
@@ -239,8 +240,8 @@ than deleting it — every merge is reversible. Drafting rules:
   the daemon files the survivor under the members' common directory
   (none when any member has none), never this session's own; when a
   member was indexed, `"indexed":true` and a `summary`.
-- **`replace_ids` may list only rows that are `from=derived,
-  tier=semantic`.** Never a user-voice row, never a core row, never an
+- **In a condense or audit merge, `replace_ids` may list only rows that
+  are `from=derived, tier=semantic`.** Never a user-voice row, never a core row, never an
   episodic id — if one appears in a cluster, skip the whole cluster
   (the merge law: the user's voice changes only with the user).
 
@@ -392,8 +393,8 @@ a writer dated. The review stage is ONE
 hands out at most 10 rows a night: first the rows whose `review_at` has
 come (oldest first), then — only if room is left — long-term rows nobody
 ever looked at (`"why":"never reviewed"`; rows that read as plans,
-prices or versions first). Core rows, and rows an open `review` item
-names, are never served. Take each row through these steps:
+prices or versions first). Core rows nobody dated are not served, and
+neither are rows an open `review` item names. Take each row through these steps:
 
 1. **Read the evidence you can reach — look only.** `memory_search`
    op=get the row in full; then, as in the audit's "Settle from

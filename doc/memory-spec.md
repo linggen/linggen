@@ -138,6 +138,16 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - Anything else it settles from evidence (rows, files, git; read-only) and
   records as a closed review item. It queues an open item only when a user-voice
   row would change, the user must choose, or the evidence is out of reach.
+- **Review** (its own stage, ten rows a night): a long-term row true only for a
+  period carries a `review_at` date; the dream looks again at the rows whose
+  date has come (then at rows nobody ever reviewed), reads the evidence it can
+  reach, and rules one of: still true (a new date), finished or no longer true
+  (what is true now, or moved down), cannot tell (a `review` item for the
+  solve). It may replace one of the user's own long-term rows that is not a
+  standing rule with a newer truth — the old row is archived, recoverable
+  (`ops::memory::voice` decides who may do what to such a row); a core row, an
+  indexed row, rewriting his words in place and moving them down are the
+  person's, or the solve's with the person's answer.
 - Runs only on the primary's engine, once a day.
 
 ## Expiry (episodic) — built 2026-11-26

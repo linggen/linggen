@@ -413,7 +413,12 @@ pub(crate) async fn chains(
                 .into_iter()
                 .flatten()
             {
-                let marker = cand.get("marker").and_then(|v| v.as_str()).unwrap_or("?");
+                // A marker candidate says which marker; a due row says why.
+                let marker = cand
+                    .get("marker")
+                    .or_else(|| cand.get("why"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("?");
                 let derived = cand
                     .get("derived_only")
                     .and_then(|v| v.as_bool())

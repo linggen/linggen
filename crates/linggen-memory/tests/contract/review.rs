@@ -9,6 +9,25 @@ fn id(v: &Value) -> String {
     v["id"].as_str().unwrap().to_string()
 }
 
+/// A write carrying a key this build does not know is taken, the key
+/// ignored: how an older primary answers a replica that forwards `review_at`
+/// (the row is written, the date is not) — never a refusal. The MCP door is
+/// the strict one, and a host only sends what its tool list showed it.
+#[tokio::test]
+async fn a_write_with_a_key_from_a_later_build_is_taken() {
+    let m = Mem::start().await;
+    let row = m
+        .add(json!({"content": "Alex keeps bees", "from_a_later_build": "x"}))
+        .await;
+    let edited = m
+        .ok(
+            "update",
+            json!({"id": id(&row), "summary": "bees", "from_a_later_build": "y"}),
+        )
+        .await;
+    assert_eq!(edited["summary"], "bees");
+}
+
 /// A date alone is a date: the writer says it the way a model does, the
 /// row keeps it as that day's start, an update moves it, and a row with no
 /// date reads exactly as it did before the field existed.
