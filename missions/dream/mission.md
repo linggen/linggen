@@ -27,7 +27,7 @@ cwd: ~/.linggen
 # opener cover an 8-day backlog per run; a longer backlog continues
 # the next night (oldest-first, so progress is monotone).
 # kickoff-stop: a reply ending on DONE (finish-up complete) or STALLED
-# (a LOCKED day) ends the run; the engine discards the leftover items
+# (a LOCKED day: this machine is a replica) ends the run; the engine discards the leftover items
 # instead of burning a no-op turn on each. Whether a page made progress
 # is the engine's check on the store (engine/dream_progress.rs), not a
 # reply word.
@@ -232,10 +232,9 @@ agent). This mission adds only the nightly run protocol:
 - **One page per turn.** Fetch the undreamed-days worklist and take the
   oldest day (or use the requested day). Open, judge and checkpoint one
   page, then stop. The next kickoff continues from the store's checkpoint.
-- **One executor per day.** The procedure locks each day first
-  (`memory_upkeep` op=dream_lease). A day another executor holds, or a machine
-  that is a replica (memory is dreamed on the primary) → report the
-  `LOCKED …` line and reply `STALLED`.
+- **Only on the primary.** Memory is dreamed on the primary; on a
+  replica `remember_day` is refused → report the `LOCKED …` line and
+  reply `STALLED`. No lock is taken: two runs on one day are safe.
 - **Stop conditions.** Empty worklist → reply `CLEAR`; the engine
   then runs the finish-up (below) as its own turns. The engine stops
   after two turns without checkpoint progress on the same pending day.

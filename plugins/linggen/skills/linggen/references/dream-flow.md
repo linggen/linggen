@@ -22,7 +22,7 @@ Every host — Linggen's own memory agent included — reaches the same five
 memory tools: `memory_search` (`op:"list"` for a day's worklist,
 `op:"get"` for one row, a bare `query` to search), `memory_add`,
 `memory_update`, `memory_delete`, and `memory_upkeep`, whose `op` is the
-step: `days`, `dream_lease`, `remember_day`, `sweep`, `chains`, `issues`,
+step: `days`, `remember_day`, `sweep`, `chains`, `issues`,
 `issue_add`, `issue_resolve`, `role`, `dream_status`. Each call below is
 written as `<tool> {arguments}`.
 The CLI is 1:1: `ling mem days [--undreamed]`,
@@ -102,13 +102,13 @@ has one.
 
 ## Remember one day
 
-0. **Lock the day.** `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"claude-code@<host>","action":"acquire"}`
-   before reading anything — one executor per
-   day. Refused → report the reason verbatim and skip the day.
-1. **Open one page.** `memory_upkeep {"op":"remember_day","date":"<date>","holder":"claude-code@<host>","page":"open"}`
-   hands out at most one page of the day's unjudged `rows` (already
-   judged rows are left out; an unfinished page comes back as it was).
-   `done:true` → the day is already judged: release the lock, stop.
+1. **Open one page.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"open"}`
+   hands out at most one page of the day's unjudged `rows` and its
+   `page_no` (already judged rows are left out; an unfinished page
+   comes back as it was). No lock is taken, however long the page
+   takes. `done:true` → the day is already judged: stop. Refused (this
+   machine is not the primary) → report the reason verbatim and skip
+   the day.
 2. **Judge exactly these rows** (steps 3–4), nothing beyond the page.
 3. **Cluster.** Group near-duplicate rows on the same subject (per-turn
    capture restates facts across turns). Judge clusters, not
@@ -120,7 +120,8 @@ has one.
      like a shipped milestone, run learning): `memory_add` with the row's
      content **verbatim**, its `type`/`from`, `tier=semantic`
      (always explicit — an omitted tier lands episodic), `occurred_at`
-     carried forward (else `created_at`), `source_session` if present,
+     carried forward (else `created_at`; it is how the store counts the
+     row as that day's promotion), `source_session` if present,
      the row's stored `scope` as the request's `cwd` if present, and its
      `summary` if present. `scope` is the directory the memory is
      ABOUT — carrying it is what keeps the promoted row findable from
@@ -133,7 +134,9 @@ has one.
      + lessons, never events.** Test: strip the date and the commit
      hash — still useful in three months? Per-event rows ("committed
      X", "pushed Y") fail: skip, or fold into the state row they
-     evidence.
+     evidence. Refused as too long (a long-term row holds at most 600
+     characters; the refusal names both numbers) → shorten it to one
+     conclusion + a path and add it once more; refused again → skip it.
    - **Merge (own notes only).** If the pre-promote search surfaced
      older `semantic` rows on the same subject that are agent notes
      (`from=derived` — built/fixed/tried/learned) and the new row
@@ -150,12 +153,13 @@ has one.
      the contradicting row alongside the old one; recall-time
      reconciliation (user present) picks winners. Your own derived
      notes are the exception (Merge above).
-5. **Page done.** `memory_upkeep {"op":"remember_day","date":"<date>","holder":"claude-code@<host>","page":"done","promoted":<adds>}`
+5. **Page done.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
    once every row of the page is judged, even with zero promotions.
-   `done:true` → the day is stamped (`DAY <date> done …`); otherwise
-   say `DAY <date> page done, <remaining> left` and go back to step 1
-   for the next page. Then release the lock:
-   `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"claude-code@<host>","action":"release"}`.
+   `done:true` → the day is stamped (`DAY <date> done judged=<n>
+   promoted=<k>`, both copied from this reply — the store counts
+   promotions); otherwise say `DAY <date> page done, <remaining> left`
+   and go back to step 1 for the next page. `closed:false` → another
+   run already closed that page: go back to step 1.
 
 ## Forget (the sweep)
 

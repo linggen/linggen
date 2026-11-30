@@ -92,6 +92,16 @@ Rule for every host: semantic/core hold only what lasts; anything time-bound (go
   without progress end the run, and a run that leaves a day unjudged is
   failed with `Day <date>: judged a of b; will continue.` in the run record,
   `dream_status` and the mission report (`engine/dream_progress.rs`).
+- No lock (the dream lease was dropped 2026-11-30). `done` names the
+  `page_no` its `open` returned and closes only that page; the day is
+  stamped only by a call whose own read found every row judged
+  (`remember_page`). So two runs on one day never fail, and a row filed
+  after its page was handed out is never marked judged by it; a row two
+  runs promote twice is left to add-time dedup and the audit's merge.
+- The promoted count is the store's: long-term rows about the day
+  (`occurred_at`) written after it (`promoted_for`), never the model's.
+- A long-term row holds at most 600 characters; the refusal names the
+  row's length and the limit, and the dream shortens once and retries.
 - **Never deletes a row of a day it has not judged.**
 - **Audit / condense** (last stage, capped per night, store snapshot first):
   collapses cited chains of its own notes, and provisional-state notes already

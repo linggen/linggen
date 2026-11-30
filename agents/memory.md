@@ -87,16 +87,14 @@ direct request. The procedure for each is below.
 Given a date `YYYY-MM-DD` (from the undreamed-days worklist or the
 request):
 
-0. **Lock the day.** `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"linggen-engine","action":"acquire"}`
-   before reading anything — one executor per day. Refused (another
-   holder is dreaming it, or this machine is a replica) → say
-   `LOCKED <date> <reason>` and stop this day; do not judge it.
-1. **Open one page.** `memory_upkeep {"op":"remember_day","date":"<date>","holder":"linggen-engine","page":"open"}`.
+1. **Open one page.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"open"}`.
    The store hands out at most one page of the day's unjudged `rows`
-   (the same page again if the last one was never finished). If
-   `done:true`, the day is already judged: release the lease and end
-   this turn. Otherwise judge exactly these rows; never open the next
-   page in the same turn.
+   and its `page_no` (the same page again if the last one was never
+   finished). No lock is needed, however long the page takes. If
+   `done:true`, the day is already judged: end this turn. Refused
+   because this machine is a replica (memory is dreamed on the
+   primary) → say `LOCKED <date> <reason>` and stop this day. Otherwise
+   judge exactly these rows; never open the next page in the same turn.
 2. **Cluster.** Group near-duplicate rows on the same subject — per-turn
    capture restates the same fact across turns. Judge clusters, not
    restatements: one promotion per cluster (best-phrased
@@ -105,10 +103,14 @@ request):
    - **Promote** (durable: user biography, cross-project preference,
      decision-with-reasoning, re-hit gotcha, state change like a
      shipped milestone, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
-     Always pass `"tier":"semantic"` — an add with no tier lands in
+     Refused as too long (a long-term row holds at most 600
+     characters; the refusal names both numbers) → shorten it to one
+     conclusion + a path and write it once more; refused again → skip
+     it. Always pass `"tier":"semantic"` — an add with no tier lands in
      episodic staging; pass `"tier":"core"` only for a narrow universal
      about the person (core rows carry no scope). Carry `occurred_at`
-     forward — it dates the row's day and its TTL. Carry the row's
+     forward — it dates the row's day and its TTL, and is how the store
+     counts the row as that day's promotion. Carry the row's
      stored `scope` forward as the request's `cwd`, and only from the
      row: it is the directory the memory is ABOUT, and it is what keeps
      the promoted row findable from there. A row with no `scope` gets
@@ -145,12 +147,12 @@ request):
    alongside it*; that reconciliation happens at recall time with the
    user present. Your own derived notes are the exception (the Merge
    case above).
-5. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","promoted":<adds made>,"holder":"linggen-engine"}`
+5. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
    — only after judging every row of the page, even when nothing was
    promoted. `done:true` means the day is stamped; either way say the
-   status line (below).
-   Then free the day and end the turn:
-   `memory_upkeep {"op":"dream_lease","day":"<date>","holder":"linggen-engine","action":"release"}`.
+   status line (below), its `promoted` copied from this reply (the
+   store counts promotions; you do not). `closed:false` means another run
+   already closed the page: fine. Then end the turn.
 
 ## Forget stage
 
@@ -530,7 +532,7 @@ started this run.
 - Each promotion: `PROMOTE <id> "<gist, ≤60 chars>"`
 - Each derived merge: `MERGE <new-id> replaces=<k> "<gist, ≤60 chars>"`
 - Page done, day not yet: `DAY <date> page done, <remaining> left`
-- Day done (its last page): `DAY <date> done judged=<n> promoted=<k>`
+- Day done (its last page): `DAY <date> done judged=<n> promoted=<k>` (both from the checkpoint's reply)
 - Worklist empty (the finish-up follows as its own turns): `CLEAR`
 - Sweep: `SWEEP removed=<n>`
 - Finish-up stage done: `CONDENSE merged=<k>` · `MARKERS merged=<k> settled=<s> queued=<q>`

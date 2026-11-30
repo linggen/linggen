@@ -65,8 +65,11 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
   `root` or `source_session`; a stamped one is refused.
 - **`memory_delete`** — `id`.
 - **`memory_upkeep`** — `op` is required: `session_start`, `harvest_day`,
-  `days`, `remember_day`, `dream_lease`, `role`, `sweep`, `issues`,
+  `days`, `remember_day`, `role`, `sweep`, `issues`,
   `issue_add`, `issue_resolve`, `chains`, `dream_status`, `dream_run`.
+  `dream_lease` is retired (2026-11-30): not listed, but an older runbook's
+  call is answered ok and does nothing (`Views::RETIRED`), as are the
+  `holder` and `promoted` it still sends to `remember_day`.
   `dream_status` is the engine's: undreamed days, first undreamed and first
   unscanned day, open review items, the in-flight run, the last run, its error
   and its `last_run_cannot_run`. `dream_run` starts the dream mission (quiet
