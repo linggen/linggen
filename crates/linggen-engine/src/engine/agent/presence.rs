@@ -9,6 +9,7 @@
 //! "away", and Yinyue heralded a reply to someone watching it arrive.
 
 use crate::front::Front;
+use crate::host_plugins::Host;
 use std::collections::HashMap;
 
 /// Live user-presence signal fed by the clients' throttled beat. Only recency,
@@ -101,10 +102,6 @@ pub struct PresenceBoard {
     host_turns: HashMap<&'static str, Vec<u64>>,
 }
 
-/// The coding tools whose turns reach the engine through the plugin's recall
-/// hook (`plugins/linggen/hooks/recall.sh` sends `x-linggen-turn`). A closed
-/// list: a name off it is not recorded.
-pub const TURN_HOSTS: &[&str] = &["claude-code", "codex", "antigravity"];
 /// How far back "busy elsewhere" looks.
 pub const ELSEWHERE_WINDOW_SECS: u64 = 30 * 60;
 
@@ -202,10 +199,11 @@ impl PresenceBoard {
             .any(|(_, p)| p.app.as_deref() == app && p.state(now) != "away")
     }
 
-    /// A turn the person sent in `host` at `now`. False for a host off
-    /// [`TURN_HOSTS`].
+    /// A turn the person sent in `host` at `now`. The coding tools whose turns
+    /// reach the engine are the plugin's hosts (`plugins/linggen/hooks/recall.sh`
+    /// sends `x-linggen-turn`): a closed set, [`Host`]; False for a name off it.
     pub fn record_host_turn(&mut self, host: &str, now: u64) -> bool {
-        let Some(host) = TURN_HOSTS.iter().copied().find(|h| *h == host) else {
+        let Some(host) = Host::from_sighting_key(host).map(Host::sighting_key) else {
             return false;
         };
         let turns = self.host_turns.entry(host).or_default();

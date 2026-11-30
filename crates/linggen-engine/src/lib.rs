@@ -12,6 +12,7 @@ pub mod extensions;
 mod front;
 pub mod hf_fetch;
 pub mod hf_mirror;
+pub mod host_plugins;
 pub mod js_runtime;
 pub mod language;
 pub mod live;

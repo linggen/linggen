@@ -1469,12 +1469,7 @@ fn elsewhere_line(now: &tools::RightNow) -> String {
         .elsewhere
         .iter()
         .map(|a| {
-            let name = match a.host {
-                "claude-code" => "Claude Code",
-                "codex" => "Codex",
-                "antigravity" => "Antigravity",
-                other => other,
-            };
+            let name = crate::host_plugins::Host::from_sighting_key(a.host).map_or(a.host, |h| h.name());
             format!("{name}: {} turns in 30m, last {} ago", a.turns, humanize_secs(a.last_turn_seconds_ago))
         })
         .collect();

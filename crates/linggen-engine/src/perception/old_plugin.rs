@@ -13,6 +13,9 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::LazyLock;
+
+use crate::host_plugins::{install_command, names_of, Host};
 
 /// The problem's key: what a skill could declare offers under.
 pub const OLD_PLUGIN: &str = "old-plugin";
@@ -36,37 +39,40 @@ pub struct Sighting {
 pub type Sightings = BTreeMap<String, Sighting>;
 
 /// Which host a request came from, by its client's own name (the MCP
-/// `clientInfo.name` or the User-Agent): `claude-code`, `codex`, or
-/// `unknown` (an old hook calls with curl, which names no host).
+/// `clientInfo.name` or the User-Agent): the host's sighting key
+/// ([`Host::sighting_key`]), or `unknown` (an old hook calls with curl,
+/// which names no host).
 pub fn host_of(client: Option<&str>) -> &'static str {
-    let said = client.unwrap_or_default().to_ascii_lowercase();
-    if said.contains("claude") {
-        "claude-code"
-    } else if said.contains("codex") {
-        "codex"
-    } else {
-        "unknown"
-    }
+    Host::from_client(client.unwrap_or_default()).map_or("unknown", Host::sighting_key)
 }
 
-/// The host's name as the person knows it.
-pub fn host_name(host: &str) -> &'static str {
-    match host {
-        "claude-code" => "Claude Code",
-        "codex" => "Codex",
-        _ => "A host on this Mac (Claude Code or Codex)",
+/// The host's name as the person knows it; `unknown` is every host there is.
+pub fn host_name(host: &str) -> String {
+    match Host::from_sighting_key(host) {
+        Some(host) => host.name().to_string(),
+        None => format!("A host on this Mac ({})", names_of(&Host::ALL, "or")),
     }
 }
 
 /// What the person runs to update the plugin in `host`, then restarts it —
-/// said where they can act, since nothing updates a host's
-/// plugin by itself.
+/// said where they can act, since `ling update` is not there when this is
+/// read (Linggen.app updates itself, and the engine cannot run it).
 pub fn update_commands(host: &str) -> &'static str {
-    match host {
-        "claude-code" => "nothing updates a host's plugin by itself; in a terminal: curl -fsSL https://linggen.dev/install-plugin.sh | bash, then restart Claude Code",
-        "codex" => "nothing updates a host's plugin by itself; in a terminal: curl -fsSL https://linggen.dev/install-plugin.sh | bash, then restart Codex",
-        _ => "nothing updates a host's plugin by itself; in a terminal: curl -fsSL https://linggen.dev/install-plugin.sh | bash, then restart Claude Code and Codex",
-    }
+    static FIXES: LazyLock<Vec<(Option<Host>, String)>> = LazyLock::new(|| {
+        let say = |hosts: &[Host]| {
+            format!(
+                "nothing updates a host's plugin by itself; in a terminal: {}, then restart {}",
+                install_command(&[]),
+                names_of(hosts, "and")
+            )
+        };
+        let mut all: Vec<(Option<Host>, String)> =
+            Host::ALL.iter().map(|h| (Some(*h), say(&[*h]))).collect();
+        all.push((None, say(&Host::ALL)));
+        all
+    });
+    let host = Host::from_sighting_key(host);
+    FIXES.iter().find(|(h, _)| *h == host).map_or("", |(_, text)| text.as_str())
 }
 
 /// A host called `called` with an old plugin: noted, unless it was noted
@@ -115,7 +121,7 @@ fn standing(seen: &Sightings, now: i64) -> Vec<(String, Sighting)> {
 /// on an old plugin; `None` when none does.
 pub fn situation(hosts: &[(String, Sighting)]) -> Option<(String, &'static str)> {
     let (host, last) = hosts.last()?;
-    let names: Vec<&str> = hosts.iter().map(|(h, _)| host_name(h)).collect();
+    let names: Vec<String> = hosts.iter().map(|(h, _)| host_name(h)).collect();
     let situation = format!(
         "{} on this Mac still runs an old Linggen plugin — it called the retired {} — so Linggen's memory and tools are off there until the plugin is updated",
         names.join(" and "),
@@ -190,6 +196,9 @@ mod tests {
         let (said, fix) = situation(&hosts).unwrap();
         assert!(said.starts_with("Codex on this Mac"), "{said}");
         assert!(fix.contains("install-plugin.sh") && fix.ends_with("restart Codex"), "{fix}");
+        assert_eq!(update_commands("claude-code").split("restart ").last(), Some("Claude Code"));
+        assert!(update_commands("unknown").ends_with("restart Claude Code, Codex and Antigravity"));
+        assert_eq!(host_name("unknown"), "A host on this Mac (Claude Code, Codex or Antigravity)");
         assert!(situation(&[]).is_none());
     }
 }

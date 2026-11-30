@@ -38,6 +38,14 @@
 //!   every way an app comes up (the Mac window, `/api/apps/launch`, `RunApp`)
 //!   ends there, so a second counting site would count an open twice.
 //!
+//! - Which coding hosts Linggen has a plugin for, where each keeps its record
+//!   of the plugin, and how the installer is addressed are written once, in
+//!   `host_plugins.rs`: no other production code holds a host's record path
+//!   (`installed_plugins.json`, `.gemini/config`, `plugins/cache`), the installer's address
+//!   or the plugin's id as a literal, and none keeps a second list of host
+//!   words (a `match` arm or an array of `claude-code` / `codex` /
+//!   `antigravity` / `claude`).
+//!
 //! The module walk is the same as `permission_lock_tests.rs`'s; new locks of
 //! this kind are added to this walker, not a third one.
 
@@ -66,6 +74,8 @@ const HEARD_WRITERS: [&str; 2] = [
     "src/server/chat/helpers.rs::persist_and_emit_with_images <- heard_mark",
     "src/server/chat/helpers.rs::persist_user_line <- heard_mark",
 ];
+/// The one place the coding hosts, their records and the installer are named.
+const HOSTS_DECIDER: &str = "crates/linggen-engine/src/host_plugins.rs";
 /// The one place a host's permission-mode words are written.
 const HOST_WORDS_DECIDER: &str = "src/server/mcp_agent.rs::word";
 
@@ -115,6 +125,36 @@ struct Found {
     app_opens: Vec<String>,
     /// The `.used(app, "open", ..)` calls whose app is not `app_label(..)`.
     unlabelled_opens: Vec<String>,
+    /// `file::fn` of every production literal holding a host's plugin record
+    /// path, the installer's address or the plugin's id.
+    plugin_records: Vec<String>,
+    /// `file::fn` of every production `match` arm or array naming hosts by
+    /// their words.
+    host_lists: Vec<String>,
+}
+
+/// Where hosts keep their record of Linggen's plugin, the installer, the id.
+const PLUGIN_RECORD_WORDS: [&str; 5] =
+    ["installed_plugins.json", "install-plugin.sh", ".gemini/config", "plugins/cache", "linggen@linggen"];
+
+/// The words a host goes by: its sighting key, its installer word.
+const HOST_WORDS: [&str; 4] = ["claude-code", "claude", "codex", "antigravity"];
+
+fn holds_plugin_record(text: &str) -> bool {
+    PLUGIN_RECORD_WORDS.iter().any(|w| text.contains(w))
+}
+
+fn is_host_word(lit: &Lit) -> bool {
+    matches!(lit, Lit::Str(s) if HOST_WORDS.contains(&s.value().as_str()))
+}
+
+fn has_host_word(pat: &syn::Pat) -> bool {
+    match pat {
+        syn::Pat::Lit(lit) => is_host_word(&lit.lit),
+        syn::Pat::Or(or) => or.cases.iter().any(has_host_word),
+        syn::Pat::Tuple(t) => t.elems.iter().any(has_host_word),
+        _ => false,
+    }
 }
 
 /// The permission-mode words, the `write` alias with them.
@@ -336,6 +376,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
 
     fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+        if has_host_word(&arm.pat) {
+            let here = self.here();
+            self.found.host_lists.push(here);
+        }
         if has_mode_word(&arm.pat) && mentions_mode(&arm.body) {
             let here = self.here();
             self.found.mode_parses.push(here);
@@ -353,6 +397,15 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             let here = self.here();
             self.found.mode_parses.push(here);
         }
+        let hosts = array
+            .elems
+            .iter()
+            .filter(|e| matches!(e, Expr::Lit(l) if is_host_word(&l.lit)))
+            .count();
+        if hosts >= 2 {
+            let here = self.here();
+            self.found.host_lists.push(here);
+        }
         visit::visit_expr_array(self, array);
     }
 
@@ -360,6 +413,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if holds_host_word(&lit.value()) {
             let here = self.here();
             self.found.host_words.push(here);
+        }
+        if holds_plugin_record(&lit.value()) {
+            let here = self.here();
+            self.found.plugin_records.push(here);
         }
     }
 
@@ -369,6 +426,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if holds_host_word(&mac.tokens.to_string()) {
             let here = self.here();
             self.found.host_words.push(here);
+        }
+        if holds_plugin_record(&mac.tokens.to_string()) {
+            let here = self.here();
+            self.found.plugin_records.push(here);
         }
         visit::visit_macro(self, mac);
     }
@@ -459,6 +520,24 @@ fn production() -> Found {
         scan_file(root, &file, file.parent().unwrap(), &mut found);
     }
     found
+}
+
+#[test]
+fn the_hosts_their_records_and_the_installer_are_named_in_one_place() {
+    let found = production();
+    let outside = |all: Vec<String>| -> Vec<String> {
+        all.into_iter().filter(|at| !at.starts_with(HOSTS_DECIDER)).collect()
+    };
+    let records = outside(found.plugin_records);
+    assert!(
+        records.is_empty(),
+        "ask `host_plugins::detect` / `install_command` instead of naming a host's record or the installer here: {records:#?}"
+    );
+    let lists = outside(found.host_lists);
+    assert!(
+        lists.is_empty(),
+        "use `host_plugins::Host` instead of a second list of host words: {lists:#?}"
+    );
 }
 
 #[test]

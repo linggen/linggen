@@ -397,7 +397,7 @@ pub(crate) async fn post_handler(
 /// The plugin's recall hook marks the call a person's turn sent with
 /// `x-linggen-turn: <host>` (`plugins/linggen/hooks/recall.sh`): the person is
 /// busy in that coding tool. Time and host only reach presence
-/// (`presence::TURN_HOSTS`), never the prompt.
+/// (`host_plugins::Host`), never the prompt.
 fn note_host_turn(state: &ServerState, headers: &HeaderMap) {
     if let Some(host) = headers.get("x-linggen-turn").and_then(|v| v.to_str().ok()) {
         state.manager.note_host_turn(host.trim());

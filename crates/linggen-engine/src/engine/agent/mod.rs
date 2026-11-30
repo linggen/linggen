@@ -558,7 +558,7 @@ impl AgentManager {
     }
 
     /// The person sent a turn in a coding tool outside Linggen (`host` from
-    /// the MCP door's `x-linggen-turn`, `presence::TURN_HOSTS`).
+    /// the MCP door's `x-linggen-turn`, `host_plugins::Host`).
     pub fn note_host_turn(&self, host: &str) -> bool {
         self.presence.lock_ok().record_host_turn(host, crate::util::now_ts_secs())
     }
