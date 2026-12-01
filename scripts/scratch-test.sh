@@ -36,6 +36,11 @@ esac
 skipped="$scratch/skipped-tests.txt"
 : > "$skipped"
 cd "$here"
+# A fresh worktree has no compiled libraries, and its first build would compile
+# every one again (twenty minutes and more): take the main checkout's first.
+if [ -f "$here/.git" ] && [ ! -d "$here/target/debug" ]; then
+  "$here/scripts/worktree-setup.sh" || true
+fi
 status=0
 env HOME="$scratch" \
   CARGO_HOME="${CARGO_HOME:-$real_home/.cargo}" \
