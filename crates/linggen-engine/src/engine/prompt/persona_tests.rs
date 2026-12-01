@@ -382,3 +382,12 @@ fn a_chat_turn_after_her_moment_answers_in_the_language_its_message_names() {
     );
     at(&look, "Reply in English.");
 }
+
+/// The App Store age rating and review notes say the companions are not
+/// romance. That rests on these two lines: a soul edit that drops one fails here.
+#[test]
+fn neither_companion_is_a_romantic_partner() {
+    at(YINYUE, "You are their companion, never their lover.");
+    at(YINYUE, "romance or anything sexual");
+    at(LING, "You are not a romantic partner.");
+}
