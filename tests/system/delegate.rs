@@ -414,3 +414,91 @@ async fn a_hand_off_whose_default_cannot_run_names_a_ready_model() {
     assert!(said.contains(" is ready now; choose it as the model."), "{said}");
     assert!(ready.iter().any(|id| id == named), "named {named:?}, ready {ready:?}: {said}");
 }
+
+/// What the model was last told in call `i` (0-based).
+fn last_told(w: &World, i: usize) -> String {
+    let calls = w.model.calls_of(Agent::Ling);
+    calls[i].thread().last().map(|(_, text)| text.clone()).unwrap_or_default()
+}
+
+/// The text a tool call answered with.
+fn said(result: &Value) -> String {
+    result["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
+}
+
+async fn status_of(w: &World, sid: &str) -> Value {
+    let call = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call",
+        "params": {"name": "agent_status", "arguments": {"op": "session", "session_id": sid}}});
+    let status = w.api.post("/mcp", call).await;
+    serde_json::from_str(&said(&status)).unwrap_or_else(|_| panic!("{status}"))
+}
+
+/// A delegated run's FIRST turn gives its tools their session, as a
+/// continued turn does: a command that passes the foreground limit moves to
+/// the session's background, it is not killed for want of a session to keep
+/// it in. And the run is not finished for its caller while that task runs:
+/// `agent_status` says it runs, and the answer the caller gets is the reply
+/// of the turn the task's end opened — the run's last.
+#[tokio::test]
+async fn a_delegated_first_run_moves_a_command_past_its_limit_and_ends_with_it() {
+    let w = World::start(Setup::default().script(
+        Agent::Ling,
+        vec![
+            tool("Bash", json!({"cmd": "echo started; sleep 4; echo finished", "timeout_ms": 300})),
+            text("It is still running."),
+            text("It finished."),
+        ],
+    ))
+    .await;
+    let call = tokio::spawn({
+        let api = w.api.clone();
+        let args = agent_run(json!({"prompt": "Build it.", "write_dir": w.work()}));
+        async move { api.post("/mcp", args).await }
+    });
+
+    // The turn has ended and the command still runs: the run is not done.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let sid = loop {
+        assert!(std::time::Instant::now() < deadline, "the first reply never came");
+        if w.model.calls_of(Agent::Ling).len() >= 2 {
+            break delegate_session(&w);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    let moved = last_told(&w, 1);
+    assert!(moved.contains("Moved to the background as task sh-"), "{moved}");
+    tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+    let status = status_of(&w, &sid).await;
+    assert_eq!((status["running"].clone(), status["tasks"].clone()), (json!(true), json!(1)), "{status}");
+    assert_eq!(status["reply"], Value::Null, "no answer while the run goes on: {status}");
+
+    let ran = call.await.unwrap();
+    assert_eq!(said(&ran), "It finished.", "the last turn's reply: {ran}");
+    let notice = last_told(&w, 2);
+    assert!(notice.contains("ended: completed (exit code 0)"), "{notice}");
+    let status = status_of(&w, &sid).await;
+    assert_eq!((status["running"].clone(), status["tasks"].clone()), (json!(false), json!(0)), "{status}");
+    assert_eq!(status["reply"], "It finished.", "{status}");
+    w.assert_all_scripted();
+}
+
+/// `run_in_background` works in a delegated run's first turn too, and the
+/// call that started the run answers with the reply of the turn the task's
+/// end opened.
+#[tokio::test]
+async fn a_delegated_first_run_may_start_a_background_shell() {
+    let w = World::start(Setup::default().script(
+        Agent::Ling,
+        vec![
+            tool("Bash", json!({"cmd": "echo started; sleep 1; echo finished", "run_in_background": true})),
+            text("Started it."),
+            text("They passed."),
+        ],
+    ))
+    .await;
+    let ran = w.api.post("/mcp", agent_run(json!({"prompt": "Run the tests.", "write_dir": w.work()}))).await;
+    let started = last_told(&w, 1);
+    assert!(started.contains("Started in the background as task sh-"), "{started}");
+    assert_eq!(said(&ran), "They passed.", "{ran}");
+    w.assert_all_scripted();
+}

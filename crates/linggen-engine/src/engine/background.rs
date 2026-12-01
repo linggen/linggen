@@ -53,6 +53,15 @@ impl Background {
             .map(|e| e.task.clone())
     }
 
+    /// Every task of this session, whoever started it.
+    pub fn list_session(&self, session: &str) -> Vec<BackgroundTask> {
+        locked(&self.entries)
+            .values()
+            .filter(|e| e.session == session)
+            .map(|e| e.task.clone())
+            .collect()
+    }
+
     /// Agent tools see only work they started, even within the same session.
     pub fn list_owned(&self, session: &str, owner: Option<&str>) -> Vec<BackgroundTask> {
         let mut tasks: Vec<_> = locked(&self.entries)

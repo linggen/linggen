@@ -714,12 +714,31 @@ pub(crate) async fn running_work_api(
 pub(crate) async fn session_running_work(state: &ServerState, session: &str) -> RunningWork {
     let runs = state.manager.list_agent_runs(&std::path::PathBuf::new(), Some(session))
         .await.unwrap_or_default();
-    running_work(&runs, &state.tasks.list(session))
+    let tasks = heard_with_engine(state.tasks.list(session), state.manager.background.list_session(session));
+    running_work(&runs, &tasks)
+}
+
+/// The session's tasks as the server list has them, with any the engine's
+/// own list knows and the server list lacks added, and a running one read from
+/// the engine: the server list hears of a task
+/// through the event bus, which may not have caught up when the turn that
+/// started it has ended (`tasks::stop`) — and a run is finished for its
+/// caller only when its tasks have, so it must not miss one.
+fn heard_with_engine(mut listed: Vec<BackgroundTask>, engine: Vec<BackgroundTask>) -> Vec<BackgroundTask> {
+    for task in engine {
+        match listed.iter_mut().find(|t| t.id == task.id) {
+            Some(heard) if heard.is_running() => *heard = task,
+            // Ended there (an interrupted subagent included): it stays ended.
+            Some(_) => {}
+            None => listed.push(task),
+        }
+    }
+    listed
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{running_work, RunningWork};
+    use super::{heard_with_engine, running_work, RunningWork};
     use crate::engine::agent::{AgentRunRecord, AgentRunStatus};
     use crate::engine::events::BackgroundTask;
 
@@ -762,6 +781,20 @@ mod tests {
         ];
         let work = running_work(&runs, &tasks);
         assert_eq!(work, RunningWork { turn: true, tasks: 2, subagents: 2 });
+    }
+
+    /// A task the event bus has not told the server list of yet counts as
+    /// running work, and one the list still has as running that the engine
+    /// has ended does not.
+    #[test]
+    fn a_task_the_bus_has_not_told_of_still_counts() {
+        let mut ended = BackgroundTask::running("sh-1", "shell", "make");
+        ended.end("completed");
+        let heard = vec![BackgroundTask::running("sh-1", "shell", "make")];
+        let engine = vec![ended, BackgroundTask::running("sh-2", "shell", "sleep 60")];
+        let tasks = heard_with_engine(heard, engine);
+        assert_eq!(tasks.len(), 2);
+        assert_eq!(running_work(&[], &tasks), RunningWork { turn: false, tasks: 1, subagents: 0 });
     }
 
     use super::refuse_params;

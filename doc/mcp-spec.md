@@ -288,12 +288,16 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
     `error` says why a failed run failed; `model` is the model that answered
     the run's last call. `agent_status op=session` carries the same `status`, `error`
     and `model`.
-  - `reply` (in both) is the agent's last message in the turn that answered
-    the caller's latest prompt. A turn the engine starts on its own after it —
-    a background task's end — does not replace it; both `finished` and
-    `agent_status op=session` give that turn's last message as `followup` (`null` if none).
+  - A run is finished for its caller only when its turn has ended and its own
+    background work (shells, subagents) has ended; the turn a background
+    task's end opens is part of the run. Until then `agent_status op=session`
+    says `running: true` (with `tasks`/`subagents` counts) and has no `reply`,
+    and an `agent_run` call that waited for the run does not return its
+    turn's reply — it waits for the end (up to 45 s, then it hands back the
+    watch). `reply` (in both) is the agent's last message in the run's last
+    turn. `followup` is kept in both for older callers and is always `null`.
     A run an engine restart interrupted goes on in the restart's continue
-    turn, which still answers the prompt.
+    turn, which is part of the run.
 - An action beyond the grants (never the hardcoded deny floor) waits for the
   caller. Answer with `agent_permit {session_id, request_id, decision, scope?}`:
   `allow_once` runs that action; `allow_session` grants its `path` or its

@@ -86,12 +86,8 @@ fn workspace_root() -> PathBuf {
     crate::util::resolve_path(&cwd)
 }
 
-/// The reply to the caller's latest prompt (see [`turn_replies`]).
+/// What the run last said: the reply of its last turn (see [`run_reply`]).
 fn final_reply(store: &crate::state_fs::SessionStore, session_id: &str) -> Option<String> {
-    session_replies(store, session_id).reply
-}
-
-fn session_replies(store: &crate::state_fs::SessionStore, session_id: &str) -> TurnReplies {
     let host = store
         .get_session_meta(session_id)
         .ok()
@@ -100,60 +96,47 @@ fn session_replies(store: &crate::state_fs::SessionStore, session_id: &str) -> T
         .unwrap_or_else(|| DEFAULT_HOST.into());
     store
         .get_chat_history(session_id)
-        .map(|msgs| turn_replies(msgs, &host))
-        .unwrap_or_default()
+        .ok()
+        .and_then(|msgs| run_reply(msgs, &host))
 }
 
-/// What a session's agent last said, split by whose turn it answered.
-#[derive(Default, Debug, PartialEq)]
-struct TurnReplies {
-    /// The last agent message of the turn the latest caller prompt opened.
-    reply: Option<String>,
-    /// The last agent message of a later turn the engine told on its own
-    /// (a background task's end), when there was one.
-    followup: Option<String>,
+/// The answer a caller is given once its run is finished: the run's last
+/// reply, with what was denied.
+fn finished_reply(manager: &crate::engine::agent::AgentManager, session: &str) -> String {
+    with_denials(
+        session,
+        final_reply(manager.global_sessions, session).unwrap_or_else(|| NO_REPLY.to_string()),
+    )
 }
 
-/// A turn opens on a prompt (`user`, or the run's `host` — see [`run_host`])
-/// or on the engine's own
-/// notice (`system`, not an observation). A restart's continue notice goes
-/// on with the turn it interrupted; one sent only for background work
-/// opens a notice turn of its own. Tool
-/// results are observations; recall and compaction rows are no reply.
-fn turn_replies(msgs: Vec<crate::state_fs::sessions::ChatMsg>, host: &str) -> TurnReplies {
-    let mut out = TurnReplies::default();
-    let mut callers_turn = true;
+/// A run opens on a prompt (`user`, or the run's `host` — see [`run_host`])
+/// and goes on through every turn the engine opens on its own for it: a
+/// background task's end, a restart's continue notice. Its reply is the
+/// agent's last message in the last of those turns — a run is not finished
+/// before its background work has ended ([`wait_ready`]), so the turn that
+/// tells of a task's end is part of it. Tool results are observations;
+/// recall and compaction rows are no reply.
+fn run_reply(msgs: Vec<crate::state_fs::sessions::ChatMsg>, host: &str) -> Option<String> {
+    let mut reply = None;
     for m in msgs {
         if m.is_observation {
             continue;
         }
-        let continues = m
-            .client_id
-            .as_deref()
-            .is_some_and(super::restart::continues_a_turn);
         match m.author() {
-            RowAuthor::Person => {
-                out = TurnReplies::default();
-                callers_turn = true;
-            }
-            // A follow-up prompt, sent as the run's host; before the host was
-            // carried every follow-up was kept as Claude Code's.
-            RowAuthor::Agent(id) if id == host || id == DEFAULT_HOST => {
-                out = TurnReplies::default();
-                callers_turn = true;
-            }
-            RowAuthor::System if continues => {}
-            RowAuthor::System => callers_turn = false,
-            RowAuthor::MemoryRecall
+            // A prompt, or a follow-up sent as the run's host (before the
+            // host was carried every follow-up was kept as Claude Code's).
+            RowAuthor::Person => reply = None,
+            RowAuthor::Agent(id) if id == host || id == DEFAULT_HOST => reply = None,
+            RowAuthor::System
+            | RowAuthor::MemoryRecall
             | RowAuthor::MemoryStart
             | RowAuthor::Compaction
             | RowAuthor::World => {}
             RowAuthor::Agent(_) if m.content.trim().is_empty() => {}
-            RowAuthor::Agent(_) if callers_turn => out.reply = Some(m.content),
-            RowAuthor::Agent(_) => out.followup = Some(m.content),
+            RowAuthor::Agent(_) => reply = Some(m.content),
         }
     }
-    out
+    reply
 }
 
 /// Run one delegated agent turn. `Ok(text)` is the agent's final reply;
@@ -217,10 +200,7 @@ pub async fn run(
             if let Some(error) = failed_error(&manager, &sid) {
                 return Err(format!("agent run failed: {error}"));
             }
-            Ok(with_denials(
-                &sid,
-                final_reply(manager.global_sessions, &sid).unwrap_or_else(|| NO_REPLY.into()),
-            ))
+            Ok(finished_reply(&manager, &sid))
         });
         return await_run(state, session, task).await;
     }
@@ -478,7 +458,10 @@ const WAIT_SECS: u64 = 45;
 const NO_REPLY: &str = "(the agent finished without a textual reply)";
 
 /// Wait a while for the run; hand back its session sooner when it asks the
-/// caller for a permission (the caller can't answer while blocked here).
+/// caller for a permission (the caller can't answer while blocked here). A
+/// reply is the answer only when the run is finished by the one rule
+/// ([`wait_ready`]): a turn that ended with background work still running is
+/// not an answer — see [`settled`].
 async fn await_run(
     state: &Arc<ServerState>,
     session: &str,
@@ -493,11 +476,50 @@ async fn await_run(
             return Ok(still_running(state, session).await);
         }
         tokio::select! {
-            done = &mut run => return done.unwrap_or_else(|e| Err(format!("agent run failed: {e}"))),
+            done = &mut run => {
+                return match done.unwrap_or_else(|e| Err(format!("agent run failed: {e}"))) {
+                    Ok(reply) => settled(state, session, reply, deadline).await,
+                    failed => failed,
+                };
+            }
             _ = &mut deadline => return Ok(still_running(state, session).await),
             event = events.recv() => if matches!(event, Err(tokio::sync::broadcast::error::RecvError::Closed)) {
                 return Ok(still_running(state, session).await);
             },
+        }
+    }
+}
+
+/// A run's turn has ended with `reply`. If its work has ended too, that is
+/// the answer. If a background task or subagent still runs, the run is not
+/// finished: wait, as the wait stream does (`watch_session`, the same probe
+/// and grace), for its end and for the turn that tells of it, and answer
+/// with the run's last reply. Past the deadline, or when a permission request
+/// comes, the caller is handed the stream instead (`still_running`).
+async fn settled(
+    state: &Arc<ServerState>,
+    session: &str,
+    reply: String,
+    mut deadline: std::pin::Pin<&mut tokio::time::Sleep>,
+) -> Result<String, String> {
+    let (_, ready) = probe_session(state, session).await;
+    if ready {
+        return Ok(reply);
+    }
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let watch = watch_session(session, state.events_tx.listen(), tx, WAIT_TIMING, || {
+        probe_session(state, session)
+    });
+    tokio::pin!(watch);
+    let mut watching = true;
+    loop {
+        tokio::select! {
+            frame = rx.recv() => return match frame {
+                Some(WatchFrame::Finished) => Ok(finished_reply(&state.manager, session)),
+                Some(WatchFrame::Permission(_)) | None => Ok(still_running(state, session).await),
+            },
+            _ = &mut watch, if watching => watching = false,
+            _ = &mut deadline => return Ok(still_running(state, session).await),
         }
     }
 }
@@ -552,8 +574,9 @@ async fn drive(
     // in the session set, and puts back what it set when it ends. It reads
     // the machine's live state, chooses the model a caller named (a
     // delegated run never switches models, `model_choice::DELEGATED_RUN_MAY_SWITCH`)
-    // and applies the session's withheld tools. Its session is not bound on
-    // the tools, and `seat_delegate` seats it, below.
+    // and applies the session's withheld tools. Its session is bound on the
+    // tools, as a continued turn's is (a command past the foreground limit,
+    // `run_in_background`), and `seat_delegate` seats it, below.
     // The model a caller named, checked (or chosen by the agent's chain)
     // already; none named asks for none — the agent's default.
     let model_step = ModelStep::Chosen {
@@ -567,7 +590,7 @@ async fn drive(
             manager: &state.manager,
             session: Some(&session_id),
             settings: Default::default(),
-            session_on_tools: SessionOnTools::NotBound,
+            session_on_tools: SessionOnTools::Bound,
             live_state: LiveState::Read,
             model: model_step,
             seat: Seat::SeatedByTheDoor,
@@ -687,10 +710,7 @@ async fn drive(
         .events_tx
         .send(crate::server::ServerEvent::StateUpdated);
     match result {
-        Ok(_) => Ok(with_denials(
-            &session_id,
-            final_reply(state.manager.global_sessions, &session_id).unwrap_or_else(|| NO_REPLY.to_string()),
-        )),
+        Ok(_) => Ok(finished_reply(&state.manager, &session_id)),
         Err(e) => {
             let model = state
                 .manager
@@ -841,7 +861,7 @@ fn still_running_text(port: u16, session: &str) -> String {
         "Still running in the background in Linggen session {session}. Don't poll: \
         watch ws://127.0.0.1:{port}/api/agent/wait?session_id={session} with a background \
         watcher. It sends {{\"type\":\"permission_request\"}} (answer with agent_permit) and \
-        {{\"type\":\"finished\"}} (read reply and followup there). Start a new watch for every agent_run, including continued sessions. If it closes or expires without finished, call agent_status (op=session) once; if that still says running, start a new watch. Never poll."
+        {{\"type\":\"finished\"}} (read reply there: the run's last turn). Start a new watch for every agent_run, including continued sessions. If it closes or expires without finished, call agent_status (op=session) once; if that still says running, start a new watch. Never poll."
     )
 }
 
@@ -893,14 +913,15 @@ pub async fn status(state: &Arc<ServerState>, session: &str) -> Result<String, S
         .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
     let work = super::api::sessions::session_running_work(state, session).await;
     let last = last_run(&state.manager, session);
-    let replies = if work.turn {
-        TurnReplies::default()
-    } else {
-        session_replies(state.manager.global_sessions, session)
-    };
-    let mut out = serde_json::json!({"running": work.turn, "tasks": work.tasks,
+    // Running until the run is finished by the one rule: a turn that ended
+    // with a task still running is running, and has no answer yet.
+    let finished = wait_ready(&work, state.manager.has_pending_turn(session));
+    let reply = finished
+        .then(|| final_reply(state.manager.global_sessions, session))
+        .flatten();
+    let mut out = serde_json::json!({"running": !finished, "tasks": work.tasks,
         "subagents": work.subagents, "pending": pending_requests(state, session).await,
-        "denied": denials(session), "reply": replies.reply, "followup": replies.followup,
+        "denied": denials(session), "reply": reply, "followup": RETIRED_FOLLOWUP,
         "status": last.status, "error": last.error, "model": last.model,
         "cannot_run": last.cannot_run_fact()});
     // A run made with preset grants: what was granted and refused.
@@ -1093,8 +1114,22 @@ fn with_denials(session: &str, mut reply: String) -> String {
     reply
 }
 
+/// The one rule for "this run is finished for its caller": its turn has
+/// ended, its own background work (shells, subagents) has ended, and no turn
+/// waits to run — the turn that tells of a task's end is part of the run.
+/// `await_run` (through `settled`), the wait stream, `agent_status` and
+/// `close` all ask it; `a_runs_end_is_decided_in_wait_ready_alone` fails when
+/// a second reading of the running turn appears.
 fn wait_ready(work: &super::api::sessions::RunningWork, pending_turn: bool) -> bool {
     !work.turn && work.tasks == 0 && work.subagents == 0 && !pending_turn
+}
+
+/// What the session waits on for its caller now: the permission requests
+/// open, and whether the run is finished ([`wait_ready`]).
+async fn probe_session(state: &ServerState, session: &str) -> (Vec<serde_json::Value>, bool) {
+    let pending = pending_requests(state, session).await;
+    let work = super::api::sessions::session_running_work(state, session).await;
+    (pending, wait_ready(&work, state.manager.has_pending_turn(session)))
 }
 
 #[derive(serde::Deserialize)]
@@ -1123,15 +1158,7 @@ pub(crate) async fn wait_socket(
     ws.on_upgrade(move |mut socket| async move {
         let session = query.session_id.as_str();
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
-        let watch = watch_session(session, events, tx, WaitTiming {
-            tick: std::time::Duration::from_secs(2),
-            grace: std::time::Duration::from_secs(2),
-            resend: std::time::Duration::from_secs(60),
-        }, || async {
-            let pending = pending_requests(&state, session).await;
-            let work = super::api::sessions::session_running_work(&state, session).await;
-            (pending, wait_ready(&work, state.manager.has_pending_turn(session)))
-        });
+        let watch = watch_session(session, events, tx, WAIT_TIMING, || probe_session(&state, session));
         tokio::pin!(watch);
         let mut watching = true;
         let mut ping = tokio::time::interval_at(tokio::time::Instant::now() + std::time::Duration::from_secs(20), std::time::Duration::from_secs(20));
@@ -1141,7 +1168,7 @@ pub(crate) async fn wait_socket(
                 frame = rx.recv() => match frame {
                     Some(WatchFrame::Permission(frame)) => if socket.send(axum::extract::ws::Message::Text(frame.to_string().into())).await.is_err() { break; },
                     Some(WatchFrame::Finished) => {
-                        let frame = finished_frame(session, last_run(&state.manager, session), session_replies(state.manager.global_sessions, session), denials(session));
+                        let frame = finished_frame(session, last_run(&state.manager, session), final_reply(state.manager.global_sessions, session), denials(session));
                         let _ = socket.send(axum::extract::ws::Message::Text(frame.to_string().into())).await;
                         let _ = socket.send(axum::extract::ws::Message::Close(None)).await;
                         break;
@@ -1161,6 +1188,13 @@ struct WaitTiming {
     grace: std::time::Duration,
     resend: std::time::Duration,
 }
+
+/// How the wait stream, and a call that waits for a run's work, watch it.
+const WAIT_TIMING: WaitTiming = WaitTiming {
+    tick: std::time::Duration::from_secs(2),
+    grace: std::time::Duration::from_secs(2),
+    resend: std::time::Duration::from_secs(60),
+};
 
 enum WatchFrame {
     Permission(serde_json::Value),
@@ -1232,16 +1266,21 @@ fn new_requests(
         .collect()
 }
 
-/// The stream's last frame: how the work ended, the reply and any followup,
+/// What the `followup` field of `finished` and `agent_status` holds: nothing.
+/// The turn the engine opens for a task's end is part of the run, so its
+/// reply is `reply` (the run's last); the name stays for callers that read it.
+const RETIRED_FOLLOWUP: Option<String> = None;
+
+/// The stream's last frame: how the work ended, the run's last reply,
 /// what was denied, the last model, and the error if the run failed.
 fn finished_frame(
     session: &str,
     last: LastRun,
-    replies: TurnReplies,
+    reply: Option<String>,
     denied: Vec<crate::engine::tool_exec::DeniedAction>,
 ) -> serde_json::Value {
     serde_json::json!({"type": FINISHED_EVENT, "session_id": session, "status": last.status,
-        "reply": replies.reply, "followup": replies.followup, "denied": denied,
+        "reply": reply, "followup": RETIRED_FOLLOWUP, "denied": denied,
         "error": last.error, "model": last.model, "cannot_run": last.cannot_run_fact()})
 }
 
@@ -1573,7 +1612,7 @@ mod wait_ready_tests {
     /// the agent's answer to it, not an earlier one.
     #[test]
     fn a_follow_up_from_the_runs_host_opens_its_turn() {
-        let replies = turn_replies(
+        let reply = run_reply(
             vec![
                 row("user", "fix it", false),
                 row("ling", "Fixed.", false),
@@ -1582,8 +1621,7 @@ mod wait_ready_tests {
             ],
             "codex",
         );
-        assert_eq!(replies.reply.as_deref(), Some("Added."));
-        assert_eq!(replies.followup, None);
+        assert_eq!(reply.as_deref(), Some("Added."));
     }
 
     #[test]
@@ -1593,14 +1631,16 @@ mod wait_ready_tests {
             row("system", "Background task sh-1 ended: failed", false),
         ];
         assert_eq!(
-            turn_replies(messages, DEFAULT_HOST).reply.as_deref(),
+            run_reply(messages, DEFAULT_HOST).as_deref(),
             Some("agent answer")
         );
     }
 
+    /// The frame carries the run's last reply — the turn a task's end
+    /// opened, not the one before it — and `followup` stays, empty.
     #[test]
-    fn finished_frame_includes_reply_and_followup() {
-        let replies = turn_replies(
+    fn finished_frame_carries_the_last_turns_reply() {
+        let reply = run_reply(
             vec![
                 row("user", "fix it", false),
                 row("ling", "Fixed.", false),
@@ -1618,15 +1658,18 @@ mod wait_ready_tests {
                 cannot_run: None,
                 work_kept: false,
             },
-            replies,
+            reply,
             vec![],
         );
-        assert_eq!(frame["reply"], "Fixed.");
-        assert_eq!(frame["followup"], "The watcher ended.");
+        assert_eq!(frame["reply"], "The watcher ended.");
+        assert_eq!(frame["followup"], serde_json::Value::Null);
     }
 
+    /// A run's reply is its last turn's: the caller's prompt opens it, a
+    /// background task's end is told in a turn of it, and a new prompt
+    /// starts over.
     #[test]
-    fn the_reply_answers_the_callers_prompt_not_a_later_notice_turn() {
+    fn the_reply_is_the_last_turns_of_the_run() {
         let messages = vec![
             row("user", "first task", false),
             row("ling", "old answer", false),
@@ -1639,15 +1682,9 @@ mod wait_ready_tests {
             row("system", "Background task sh-2 ended: completed", false),
             row("ling", "", false),
         ];
-        assert_eq!(
-            turn_replies(messages, DEFAULT_HOST),
-            TurnReplies {
-                reply: Some("Fixed in abc123; tests pass.".into()),
-                followup: Some("The watcher ended.".into()),
-            }
-        );
-        // A restart's continue turn is still the caller's; recall and
-        // compaction rows are not replies.
+        assert_eq!(run_reply(messages, DEFAULT_HOST).as_deref(), Some("The watcher ended."));
+        // A restart's continue turn, recall and compaction rows are no reply
+        // of their own; the restart's turn goes on with the run.
         let mut restart = row("system", "The engine restarted (from 2.1.0 …", false);
         restart.client_id = Some("restart-1794602103-ling".into());
         let messages = vec![
@@ -1658,27 +1695,7 @@ mod wait_ready_tests {
             row("ling", "Done after the restart.", false),
             row("compaction", "Summary …", false),
         ];
-        assert_eq!(
-            turn_replies(messages, DEFAULT_HOST).reply.as_deref(),
-            Some("Done after the restart.")
-        );
-        // A restart that cut no turn — only background work was running —
-        // opens a notice turn: it does not replace the reply.
-        let mut tasks_only = row("system", "The engine restarted …", false);
-        tasks_only.client_id = Some("restart-tasks-1794602103-ling".into());
-        let messages = vec![
-            row("claude-code", "fix it", false),
-            row("ling", "Fixed.", false),
-            tasks_only,
-            row("ling", "The watcher was cut; restarting it.", false),
-        ];
-        assert_eq!(
-            turn_replies(messages, DEFAULT_HOST),
-            TurnReplies {
-                reply: Some("Fixed.".into()),
-                followup: Some("The watcher was cut; restarting it.".into()),
-            }
-        );
+        assert_eq!(run_reply(messages, DEFAULT_HOST).as_deref(), Some("Done after the restart."));
         // A new prompt starts over: nothing from before answers it.
         let messages = vec![
             row("ling", "old answer", false),
@@ -1686,7 +1703,17 @@ mod wait_ready_tests {
             row("ling", "notice answer", false),
             row("claude-code", "next", false),
         ];
-        assert_eq!(turn_replies(messages, DEFAULT_HOST), TurnReplies::default());
+        assert_eq!(run_reply(messages, DEFAULT_HOST), None);
+    }
+
+    /// Whether a run is finished for its caller is decided by `wait_ready`
+    /// alone: the running turn is read from `RunningWork` in that one
+    /// function, so `await_run`, the wait stream, `agent_status` and `close`
+    /// cannot each have their own rule again.
+    #[test]
+    fn a_runs_end_is_decided_in_wait_ready_alone() {
+        let reads = include_str!("mcp_agent.rs").matches(concat!("work", ".turn")).count();
+        assert_eq!(reads, 1, "a second reading of the running turn: ask wait_ready");
     }
 }
 
@@ -1863,7 +1890,7 @@ pub async fn close(
         return Ok(stopped);
     }
     let work = super::api::sessions::session_running_work(state, session).await;
-    if work.turn || work.tasks > 0 || work.subagents > 0 {
+    if !wait_ready(&work, state.manager.has_pending_turn(session)) {
         return Err("running check failed: work is still stopping; retry".into());
     }
     let given = given_worktree(&meta)?;
@@ -2357,10 +2384,7 @@ mod permit_tests {
                 cannot_run: None,
                 work_kept: false,
             },
-            TurnReplies {
-                reply: Some("ok".into()),
-                followup: None,
-            },
+            Some("ok".into()),
             vec![],
         );
         assert_eq!(
@@ -2543,7 +2567,7 @@ mod permit_tests {
                 }),
                 work_kept: true,
             },
-            TurnReplies::default(),
+            None,
             vec![],
         );
         assert_eq!(frame.get("followup"), Some(&serde_json::Value::Null));

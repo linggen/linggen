@@ -154,6 +154,9 @@ Each execution is an `AgentRunRecord`:
 - A child's run ends only once its own background work (shells, background
   subagents) has ended; each end is a turn of the child, and its last reply
   is its result (`background-tasks-spec.md`).
+  An `agent_run` run is finished for its caller by the same rule
+  (`mcp-spec.md`): its turn and its background work have ended, and its last
+  turn's reply is the result.
 - Depth tracked and limited by `agent.max_delegation_depth` (default 2).
 - Cancellation cascades from parent to children.
 
