@@ -141,6 +141,18 @@ fn a_door_that_starts_the_loop_opens_its_turn_through_the_entrance() {
     }
 }
 
+/// The session goes on the engine's tools at every door but a mission's:
+/// `agent_run`'s first run gives its tools their session as its continued
+/// turns do (a background shell, a command past the foreground limit). A door
+/// that leaves it off fails here until it is listed with its reason.
+#[test]
+fn only_a_mission_leaves_its_session_off_the_tools() {
+    assert_eq!(
+        files_with(&[concat!("SessionOn", "Tools::NotBound")]),
+        ["crates/linggen-engine/src/extensions/missions/scheduler.rs"]
+    );
+}
+
 /// Who chooses a session turn's model (`run_session_turn`'s `ModelBy`): a
 /// person's chat and her turn choose it themselves before the turn; a task's
 /// end (told to an agent that is not hers) and a delivered `agent_chat`

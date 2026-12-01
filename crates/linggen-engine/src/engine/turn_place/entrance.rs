@@ -37,10 +37,10 @@ use crate::engine::AgentEngine;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionOnTools {
     Bound,
-    /// Not bound: `agent_run`'s run and a mission have no person's chat to
-    /// continue — each runs in a session made for it, and every reader above
-    /// then sees no session (decided 2026-11: leave; see the R4 report's
-    /// findings before binding).
+    /// Not bound: a mission has no person's chat to continue — it runs in a
+    /// session made for it, and every reader above then sees no session
+    /// (decided 2026-11: leave). Every other door binds, `agent_run`'s first
+    /// run as its continued turns (lock: `server/chat/entrance_lock.rs`).
     NotBound,
 }
 

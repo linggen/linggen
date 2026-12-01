@@ -959,7 +959,7 @@ async fn tell_the_person(state: Arc<ServerState>, file: PathBuf, record: Value) 
 
 /// The mark a continue turn is kept under: one per plan and agent. One
 /// that only reports background work, no turn having been cut, is marked
-/// apart (see [`continues_a_turn`]).
+/// apart.
 fn delivery_mark(requested_at: u64, agent: &str, turn_interrupted: bool) -> String {
     if turn_interrupted {
         format!("restart-{requested_at}-{agent}")
@@ -977,12 +977,6 @@ fn marked_at(mark: String, place: Option<&str>) -> String {
         Some(place) => format!("{mark}@{place}"),
         None => mark,
     }
-}
-
-/// Whether a row kept under `client_id` is a continue turn that goes on
-/// with the turn a restart cut — it answers what that turn answered.
-pub(crate) fn continues_a_turn(client_id: &str) -> bool {
-    client_id.starts_with("restart-") && !client_id.starts_with(TASKS_ONLY_MARK)
 }
 
 /// Whether the session's transcript holds the continue turn marked `mark`.
