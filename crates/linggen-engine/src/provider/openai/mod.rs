@@ -363,6 +363,12 @@ impl OpenAiClient {
         base_url.contains("googleapis.com")
     }
 
+    /// DeepSeek's own API: the one place that decides a request goes to it,
+    /// by the address in the presets table.
+    pub(crate) fn deepseek_wire(base_url: &str) -> bool {
+        crate::provider::models::presets::at(base_url).is_some_and(|p| p.name == "deepseek")
+    }
+
     /// Check if a model supports reasoning effort control.
     pub(crate) const EFFORT_VALUES: [&'static str; 3] = ["low", "medium", "high"];
 
