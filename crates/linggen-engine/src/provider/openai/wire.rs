@@ -152,6 +152,10 @@ pub(super) struct OaiMessageWithTools {
     /// Gemini extra_content with thought_signature (must be echoed back for Gemini 3+).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) extra_content: Option<serde_json::Value>,
+    /// DeepSeek only: its thinking mode refuses an assistant tool-call message
+    /// made by another model unless this field is present (empty is accepted).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) reasoning_content: Option<String>,
 }
 
 impl OaiMessage {
@@ -190,7 +194,9 @@ impl OaiMessage {
 
 impl OaiMessageWithTools {
     /// Convert a ChatMessage to an OAI message with tool calling support.
-    pub(super) fn from_chat(msg: &crate::message::ChatMessage) -> Self {
+    /// `deepseek_wire` adds the `reasoning_content` field to assistant
+    /// tool-call messages (see the field's note).
+    pub(super) fn from_chat(msg: &crate::message::ChatMessage, deepseek_wire: bool) -> Self {
         // role="tool" messages are tool results
         if msg.role == "tool" {
             return Self {
@@ -200,6 +206,7 @@ impl OaiMessageWithTools {
                 tool_call_id: msg.tool_call_id.clone(),
                 name: msg.name.clone(),
                 extra_content: None,
+                reasoning_content: None,
             };
         }
 
@@ -264,6 +271,7 @@ impl OaiMessageWithTools {
                 tool_call_id: None,
                 name: None,
                 extra_content,
+                reasoning_content: deepseek_wire.then(|| msg.thinking.clone().unwrap_or_default()),
             };
         }
 
@@ -294,6 +302,7 @@ impl OaiMessageWithTools {
             tool_call_id: None,
             name: None,
             extra_content: None,
+            reasoning_content: None,
         }
     }
 }

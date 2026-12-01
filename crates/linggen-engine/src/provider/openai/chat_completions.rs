@@ -50,9 +50,10 @@ pub(super) fn tool_request(
     reasoning_effort: Option<&str>,
 ) -> reqwest::RequestBuilder {
     let url = format!("{}/chat/completions", client.base_url);
+    let deepseek = OpenAiClient::deepseek_wire(&client.base_url);
     let oai_messages: Vec<OaiMessageWithTools> = messages
         .iter()
-        .map(OaiMessageWithTools::from_chat)
+        .map(|m| OaiMessageWithTools::from_chat(m, deepseek))
         .collect();
     let mut req = serde_json::json!({
         "model": model,
@@ -370,5 +371,73 @@ mod cache_tests {
     fn deepseeks_cache_hit_tokens_are_the_cached_part() {
         let u = usage_of(r#"{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"total_tokens":1050,"prompt_cache_hit_tokens":900,"prompt_cache_miss_tokens":100}}"#);
         assert_eq!((u.prompt_tokens, u.cached_tokens), (Some(1000), Some(900)));
+    }
+}
+
+/// DeepSeek's thinking mode refuses a tool-call message another model made
+/// unless it carries `reasoning_content`; no other provider's body changes.
+#[cfg(test)]
+mod reasoning_content_tests {
+    use super::*;
+    use crate::message::{ToolCallFunction, ToolCallMessage};
+
+    fn history() -> Vec<ChatMessage> {
+        let mut calls = ChatMessage::new("assistant", "");
+        calls.tool_calls = vec![ToolCallMessage {
+            id: "c1".into(),
+            call_type: "function".into(),
+            function: ToolCallFunction {
+                name: "Read".into(),
+                arguments: serde_json::json!({}),
+            },
+            thought_signature: None,
+        }];
+        vec![
+            ChatMessage::new("user", "hi"),
+            calls,
+            ChatMessage::new("assistant", "plain"),
+        ]
+    }
+
+    fn messages_for(base: &str, history: &[ChatMessage]) -> Vec<Value> {
+        let client = OpenAiClient::new(base.into(), Some("k".into()));
+        let request = tool_request(&client, "m", history, vec![], None)
+            .build()
+            .unwrap();
+        let body: Value =
+            serde_json::from_slice(request.body().unwrap().as_bytes().unwrap()).unwrap();
+        body["messages"].as_array().unwrap().clone()
+    }
+
+    #[test]
+    fn deepseek_gets_an_empty_field_on_a_tool_call_message_without_thinking() {
+        let messages = messages_for("https://api.deepseek.com/v1", &history());
+        assert_eq!(messages[1]["reasoning_content"], "");
+        assert!(messages[0].get("reasoning_content").is_none());
+        assert!(messages[2].get("reasoning_content").is_none());
+    }
+
+    #[test]
+    fn deepseek_gets_the_thinking_the_engine_kept() {
+        let mut h = history();
+        h[1].thinking = Some("because".into());
+        assert_eq!(
+            messages_for("https://api.deepseek.com/v1", &h)[1]["reasoning_content"],
+            "because"
+        );
+    }
+
+    #[test]
+    fn other_providers_get_no_such_field() {
+        for base in [
+            "https://api.openai.com/v1",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        ] {
+            let mut h = history();
+            h[1].thinking = Some("because".into());
+            for m in messages_for(base, &h) {
+                assert!(m.get("reasoning_content").is_none(), "{base}");
+            }
+        }
     }
 }
