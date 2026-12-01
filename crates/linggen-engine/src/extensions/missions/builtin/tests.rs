@@ -25,6 +25,50 @@ fn a_fresh_home_gets_every_built_in_mission_once() {
 }
 
 #[test]
+fn retired_built_ins_are_set_aside_once_without_touching_personal_missions() {
+    let dir = tempfile::tempdir().unwrap();
+    let retired = dir.path().join("old-built-in");
+    let personal = dir.path().join("old-personal");
+    for folder in [&retired, &personal] {
+        fs::create_dir_all(folder).unwrap();
+        fs::write(folder.join("mission.md"), "definition").unwrap();
+        fs::write(folder.join("runs.jsonl"), "history\n").unwrap();
+    }
+    fs::write(dir.path().join(SEEDED), "old-built-in\n").unwrap();
+
+    sync(dir.path()).unwrap();
+    assert!(!retired.join("mission.md").exists());
+    assert_eq!(
+        fs::read_to_string(retired.join("mission.md.retired")).unwrap(),
+        "definition"
+    );
+    assert_eq!(
+        fs::read_to_string(retired.join("runs.jsonl")).unwrap(),
+        "history\n"
+    );
+    assert_eq!(
+        fs::read_to_string(personal.join("mission.md")).unwrap(),
+        "definition"
+    );
+    assert_eq!(
+        fs::read_to_string(personal.join("runs.jsonl")).unwrap(),
+        "history\n"
+    );
+    assert!(!seeded_in(dir.path()).contains(&"old-built-in".to_string()));
+    let loader = crate::extensions::missions::MissionLoader::with_dir(dir.path().to_path_buf());
+    assert!(!loader
+        .user_mission_ids()
+        .contains(&"old-built-in".to_string()));
+    let marker = fs::read(dir.path().join(SEEDED)).unwrap();
+    assert_eq!(sync(dir.path()).unwrap(), 0);
+    assert_eq!(fs::read(dir.path().join(SEEDED)).unwrap(), marker);
+    assert_eq!(
+        fs::read_to_string(retired.join("mission.md.retired")).unwrap(),
+        "definition"
+    );
+}
+
+#[test]
 fn an_old_install_gets_the_new_missions_and_not_a_deleted_dream() {
     let dir = tempfile::tempdir().unwrap();
     // What an older engine left: the empty sentinel, and the user had
@@ -59,7 +103,10 @@ fn refresh_replaces_engine_fields_but_keeps_personal_settings() {
         expected.insert(key.into(), serde_norway::from_str(value).unwrap());
     }
     assert_eq!(parse(&refreshed), expected);
-    assert_eq!(fs::read_to_string(path.with_extension("md.prev")).unwrap(), old);
+    assert_eq!(
+        fs::read_to_string(path.with_extension("md.prev")).unwrap(),
+        old
+    );
 
     // A later refresh keeps the first backup; a personal field the file
     // lacks takes the built-in's default (a dream installed before
@@ -76,7 +123,10 @@ fn refresh_replaces_engine_fields_but_keeps_personal_settings() {
         refreshed.get("catchup_hours"),
         Some(&serde_norway::Value::from(24))
     );
-    assert_eq!(fs::read_to_string(path.with_extension("md.prev")).unwrap(), old);
+    assert_eq!(
+        fs::read_to_string(path.with_extension("md.prev")).unwrap(),
+        old
+    );
 }
 
 /// A file that lacks only a personal field the built-in sets is refreshed
@@ -88,7 +138,10 @@ fn a_missing_personal_field_gets_the_built_ins_default() {
     let mut without = parse(&builtin);
     without.remove("catchup_hours");
     let body = crate::extensions::frontmatter::split(&builtin).1;
-    let installed = format!("---\n{}---{body}", serde_norway::to_string(&without).unwrap());
+    let installed = format!(
+        "---\n{}---{body}",
+        serde_norway::to_string(&without).unwrap()
+    );
     let merged = merge(&installed, &builtin).unwrap().expect("refreshed");
     assert!(!merged.instructions_replaced);
     assert_eq!(
@@ -96,7 +149,12 @@ fn a_missing_personal_field_gets_the_built_ins_default() {
         Some(&serde_norway::Value::from(24))
     );
     let edited = builtin.replacen("\n\n", "\n\nMy own words.\n\n", 1);
-    assert!(merge(&edited, &builtin).unwrap().unwrap().instructions_replaced);
+    assert!(
+        merge(&edited, &builtin)
+            .unwrap()
+            .unwrap()
+            .instructions_replaced
+    );
     assert!(merge(&builtin, &builtin).unwrap().is_none());
 }
 
@@ -143,8 +201,15 @@ fn a_users_own_file_is_never_overwritten() {
         crate::extensions::frontmatter::split(&shipped("memory-solve")).1,
         "refreshed to the built-in"
     );
-    assert_eq!(parse(&refreshed)["schedule"], "0 9 * * *", "its schedule kept");
-    assert_eq!(fs::read_to_string(theirs.with_extension("md.prev")).unwrap(), own);
+    assert_eq!(
+        parse(&refreshed)["schedule"],
+        "0 9 * * *",
+        "its schedule kept"
+    );
+    assert_eq!(
+        fs::read_to_string(theirs.with_extension("md.prev")).unwrap(),
+        own
+    );
 }
 
 /// A change to a built-in may touch only the person's fields; any other
@@ -159,7 +224,13 @@ fn a_built_ins_instructions_are_not_the_persons_to_change() {
     let rewritten = now.replacen("\n\n", "\n\nDo something else.\n\n", 1);
     let refused = check_change(dir.path(), "dream", Some(&now), &rewritten).unwrap_err();
     assert!(refused.downcast_ref::<BuiltInOwned>().is_some());
-    assert!(refused.to_string().contains("copy it under a new name"), "{refused}");
-    assert!(check_change(dir.path(), "dream", None, &now).is_err(), "a deleted built-in");
+    assert!(
+        refused.to_string().contains("copy it under a new name"),
+        "{refused}"
+    );
+    assert!(
+        check_change(dir.path(), "dream", None, &now).is_err(),
+        "a deleted built-in"
+    );
     assert!(check_change(dir.path(), "mine", None, "anything").is_ok());
 }

@@ -61,7 +61,12 @@ pub fn is_builtin(missions_dir: &Path, id: &str) -> bool {
 
 /// Refuse writing `after` over `before` (`None`: no file) for a built-in,
 /// unless only the person's fields differ. `Ok` for any other mission.
-pub fn check_change(missions_dir: &Path, id: &str, before: Option<&str>, after: &str) -> Result<()> {
+pub fn check_change(
+    missions_dir: &Path,
+    id: &str,
+    before: Option<&str>,
+    after: &str,
+) -> Result<()> {
     if !is_builtin(missions_dir, id) {
         return Ok(());
     }
@@ -97,7 +102,8 @@ pub fn sync(missions_dir: &Path) -> Result<usize> {
     let sentinel = missions_dir.join(SEEDED);
     let mut seeded = seeded(&sentinel)?;
     let mut count = 0;
-    for name in names() {
+    let shipped = names();
+    for name in &shipped {
         let dir = missions_dir.join(&name);
         match dir.symlink_metadata() {
             Ok(metadata) if !metadata.is_dir() => continue,
@@ -105,8 +111,8 @@ pub fn sync(missions_dir: &Path) -> Result<usize> {
             _ => {}
         }
         let path = dir.join("mission.md");
-        if seeded.contains(&name) {
-            match refresh(&path, &name) {
+        if seeded.contains(name) {
+            match refresh(&path, name) {
                 Ok(changed) => count += usize::from(changed),
                 Err(e) => tracing::warn!("Failed to refresh built-in mission {name}: {e:#}"),
             }
@@ -114,11 +120,49 @@ pub fn sync(missions_dir: &Path) -> Result<usize> {
         }
         // A pre-existing definition was not seeded by the engine. Do not
         // claim it, even if its directory has a built-in name.
-        if seed(&path, &name)? {
-            seeded.push(name);
+        if seed(&path, name)? {
+            seeded.push(name.clone());
             fs::write(&sentinel, seeded.join("\n") + "\n")?;
             count += 1;
         }
+    }
+    for name in seeded.clone() {
+        if shipped.contains(&name) {
+            continue;
+        }
+        // Marker entries are folder names, never paths outside missions_dir.
+        if Path::new(&name).components().count() != 1
+            || !matches!(
+                Path::new(&name).components().next(),
+                Some(std::path::Component::Normal(_))
+            )
+        {
+            anyhow::bail!("Invalid built-in mission name in marker: {name}");
+        }
+        let dir = missions_dir.join(&name);
+        match dir.symlink_metadata() {
+            Ok(metadata) if !metadata.is_dir() => {
+                anyhow::bail!("Invalid mission directory: {}", dir.display())
+            }
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+            _ => {
+                let path = dir.join("mission.md");
+                match path.symlink_metadata() {
+                    Ok(_) => {
+                        let backup = dir.join("mission.md.retired");
+                        // Never overwrite an earlier retired definition.
+                        fs::hard_link(&path, &backup)?;
+                        fs::remove_file(&path)?;
+                    }
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    Err(e) => return Err(e.into()),
+                }
+            }
+        }
+        seeded.retain(|entry| entry != &name);
+        fs::write(&sentinel, seeded.join("\n") + "\n")?;
+        tracing::info!("Retired built-in mission {name}");
     }
     Ok(count)
 }
@@ -150,10 +194,16 @@ fn refresh(path: &Path, name: &str) -> Result<bool> {
     }
     let mut replacement = tempfile::NamedTempFile::new_in(dir)?;
     replacement.write_all(merged.text.as_bytes())?;
-    replacement.as_file().set_permissions(metadata.permissions())?;
+    replacement
+        .as_file()
+        .set_permissions(metadata.permissions())?;
     replacement.persist(path)?;
     if merged.instructions_replaced {
-        let was = if kept { "kept at" } else { "not kept (the first one replaced is at" };
+        let was = if kept {
+            "kept at"
+        } else {
+            "not kept (the first one replaced is at"
+        };
         let close = if kept { "" } else { ")" };
         tracing::info!(
             "built-in mission {} replaced by this engine's; the file it replaced is {was} {}{close}",
