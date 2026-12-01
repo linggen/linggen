@@ -9,6 +9,9 @@
 //! name this binary ships. The marker cannot tell a person's own file under
 //! such a name from a built-in the person edited by hand, so both are
 //! refreshed, with the old file kept as `mission.md.prev`.
+//!
+//! A name the marker lists that this binary no longer ships is a withdrawn
+//! built-in: [`sync`] sets its definition aside and takes it off the marker.
 
 use anyhow::{Context, Result};
 use rust_embed::Embed;
@@ -126,45 +129,43 @@ pub fn sync(missions_dir: &Path) -> Result<usize> {
             count += 1;
         }
     }
+    // The marker lists it and this binary does not ship it: a built-in that
+    // was withdrawn. It stops here, or it would fail on every schedule.
     for name in seeded.clone() {
         if shipped.contains(&name) {
             continue;
         }
-        // Marker entries are folder names, never paths outside missions_dir.
-        if Path::new(&name).components().count() != 1
-            || !matches!(
-                Path::new(&name).components().next(),
-                Some(std::path::Component::Normal(_))
-            )
-        {
-            anyhow::bail!("Invalid built-in mission name in marker: {name}");
-        }
-        let dir = missions_dir.join(&name);
-        match dir.symlink_metadata() {
-            Ok(metadata) if !metadata.is_dir() => {
-                anyhow::bail!("Invalid mission directory: {}", dir.display())
-            }
-            Err(e) if e.kind() == ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-            _ => {
-                let path = dir.join("mission.md");
-                match path.symlink_metadata() {
-                    Ok(_) => {
-                        let backup = dir.join("mission.md.retired");
-                        // Never overwrite an earlier retired definition.
-                        fs::hard_link(&path, &backup)?;
-                        fs::remove_file(&path)?;
-                    }
-                    Err(e) if e.kind() == ErrorKind::NotFound => {}
-                    Err(e) => return Err(e.into()),
-                }
-            }
+        if let Err(e) = retire(missions_dir, &name) {
+            tracing::warn!("Failed to retire built-in mission {name}: {e:#}");
+            continue;
         }
         seeded.retain(|entry| entry != &name);
         fs::write(&sentinel, seeded.join("\n") + "\n")?;
-        tracing::info!("Retired built-in mission {name}");
+        tracing::info!("Retired built-in mission {name}: this version no longer ships it");
     }
     Ok(count)
+}
+
+/// Set aside the definition of a built-in this binary no longer ships, as
+/// `mission.md.retired` in its own folder: the mission is no longer listed
+/// or run, and its folder and run history stay where they were.
+fn retire(missions_dir: &Path, name: &str) -> Result<()> {
+    // A marker line is a folder name, never a path out of the missions folder.
+    let mut parts = Path::new(name).components();
+    if !matches!(
+        (parts.next(), parts.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    ) {
+        anyhow::bail!("the marker line is not a folder name");
+    }
+    let path = missions_dir.join(name).join("mission.md");
+    match path.symlink_metadata() {
+        Ok(_) => {}
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(()),
+        Err(e) => return Err(e.into()),
+    }
+    fs::rename(&path, path.with_extension("md.retired"))?;
+    Ok(())
 }
 
 fn refresh(path: &Path, name: &str) -> Result<bool> {
