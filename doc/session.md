@@ -1,0 +1,258 @@
+---
+type: spec
+reader: Coding agent and users
+guide: |
+  Product specification — describe what the system should do and why.
+  Keep it brief. Aim to guide design and implementation, not document code.
+  Avoid implementation details like function signatures, variable types, or code snippets.
+---
+
+# Session — where a talk happens
+
+- One kind of session: a row in the occasion table says how to assemble it.
+- A session is the table: one thread, its members and its permissions.
+- A turn stands in a place: its app or home. It borrows that place's context, then puts it back.
+- One person gets one daily session on the Mac. Each ordinary app chat is a stretch of it.
+- Work that needs its own thread or boundaries stays apart. `work: code` adds a discipline, not a new session type.
+- The world says what is true now; memory carries what should outlast the thread.
+- A page follows the engine's session, run and place labels; it does not infer them from the text.
+
+## The session spec
+
+One preset table decides the session's defaults. Metadata fills in the row;
+creation and turn entry use the same spec. To add an occasion, add a row,
+not a second turn path. The table is the design, including the app tool and
+memory decisions called out below. A listed tool still needs permission.
+
+| Occasion | Lead and tools | Memory in the prompt | Thread | Beyond the grants |
+| --- | --- | --- | --- | --- |
+| A person's chat | Ling; home tools, narrowed by place | Home recall, scoped by workspace | Own | Ask the person |
+| An app's chat | App's declared members, Ling by default; app-place tools | Core and app recall | The day's, or own if the day is off | Ask the person |
+| Linggen's daily session | Ling leads, Yinyue sits with Ling; tools follow speaker and place | Home recall at home; core and app recall in an app | One per person per day | Ask the person |
+| Companion's own thread | Yinyue; companion tools | Core and personal recall | Rolling when the day is off | Ask the person if interactive; otherwise refuse |
+| Hand-off | Ling continues at the receiving place; its tools | Home or app scope | The day's where eligible, otherwise own | Ask the person |
+| Mission | Ling in the mission's role; mission and declared skill tools, no app reach by default | No personal memory for unattended work | Own | Nobody on an unattended run |
+| Delegated run (`agent_run`) | Caller selects the worker, normally Ling; delegate tool set, no general app reach | Owner recall only where caller policy admits it | Own | Ask the caller |
+| App one-off, including NPC talk or a bound save | App's declared cast; only what the job declares, possibly no tools | Core and permitted app recall | Own | Ask only if interactive |
+| Private app (`private-talk: true`) | App's declared cast; app-only tools, no outward relay | Core and private app scope; no export of private facts | Own | Ask the person inside the app |
+| Old Claude sessions | No turn | None | Read-only record | Nobody |
+
+The table sets the baseline; it cannot widen a caller's standing. Path grants
+are checked under the current place. A device below owner level has a hard
+ceiling: it cannot ask past it or borrow the owner's memory. Session-wide
+withheld tools stay withheld in every place and in children. See
+[Effective tools and permissions](agent.md#effective-tools-and-permissions)
+and the [permission spec](permission-spec.md).
+
+### work: code
+
+A person or delegate caller can tag a chat, hand-off or delegated session
+`work: code`. It adds coding guidance and a larger step budget; `Task`
+children inherit it. It lets the session run programs in its own folder where
+it has edit access, not bypass the deny floor or checks on outward commands
+and other paths. It neither grants tools nor changes memory. New `agent_run`
+sessions default to this tag with a write folder. Removing the tag stops the
+extra allowance at the next permission check. See
+[Coding sessions](permission-spec.md#coding-sessions).
+
+## A turn's place
+
+An app page names its app; a plain chat or companion surface is home. Without
+an explicit place, a turn normally uses the session's own place (its app or
+home); a child of a running turn inherits that turn's place. Session
+parameters belong only to the app they were bound to, not to other places.
+
+### How a turn is set up
+
+The engine enters the place, applies its instructions, tools, folder, memory
+scope and grant slot, then restores the session baseline on exit. Starting
+another turn also clears anything an interrupted turn left behind. It is the
+app's context that ends, not the conversation. Explicitly taking up a skill
+with `Skill` is not changing the turn's place. See the
+[skill spec](skill-spec.md) for app instructions, member overrides and bound
+values, and [AppTool](agent.md#apptool) for the app-place tool design.
+
+### System prompt assembly
+
+Start with the answering member's persona and its place, then add the work
+tag, environment, applicable workspace instructions, memory and only the
+tools this turn can use. Keep discovery short: load an app's instructions
+when the turn enters it or takes it up, not on every turn at home.
+
+### Beside the turn
+
+One world, one memory. Each app may declare a **world line**, a short,
+non-private reading of what is true now. Every session a person is in reads
+that world rather than loading every app or its log. It rides as a dated
+system note, not in the stable prompt. The unattended and trust boundaries
+in the table still apply. The room and an agent's open notes, where offered,
+are live context, not thread history. See [perception](perception-spec.md)
+for the world, presence and the activity log.
+
+Core memory rides every owner's turn; recall follows the scope in the table
+and the place. **Decided 2026-12-01, not built:** both Ling and Yinyue can
+read and write memory in every conversational place, a lesson included,
+within its scope and privacy boundary. Apps report facts; agents decide
+what is worth keeping and what to say. Apps never write agent memory. See
+[memory](memory-spec.md) for capture, recall and scope.
+
+## Linggen's daily session
+
+The day's session (`sess-day-…`) starts at 04:00 local, is made on first use
+and is found again after restart. Ling leads; Yinyue is seated when she first
+speaks there. App pages share the same thread without sharing each other's
+live app context. The same rule admits app chats, companion talk and moments,
+and eligible hand-offs. `agent.daily_session` is on by default. With it off,
+apps keep their own chats and the companion uses her own rolling thread.
+
+One person, one day: the engine resolves the person behind the caller and
+allows only that person to enter their day. An unidentified peer gets no day.
+Missions, delegated runs, a person's New chat, coding sessions, app one-offs
+and private apps stay apart. An app that cannot be resolved does not join.
+The phone's own thread remains on the phone; see [The phone](agent.md#the-phone).
+
+### Private talk
+
+Use private talk only when the owner's data must not reach the companion
+outside the app (for example, financial amounts), not just because the app
+is a lesson. **Decided 2026-12-01, not built:** apply that classification
+alongside the memory rule above. A private app never becomes a place in the
+day; even a slash invocation from the day goes to the app's own chat. Its
+turns, including child turns, cannot carry private talk out through relay,
+notes, cross-app calls or wider memory writes. Its world line may remain,
+but must disclose nothing private. See [Private talk](skill-spec.md#private-talk).
+
+## Several members at one table
+
+The table owns its thread, grants and turn lock. One member speaks at a time;
+independent sessions can run concurrently. Each member keeps its persona
+and model. At home in the day each uses its own tools; at an app the place
+can name tools for a non-lead member. The model a page requests for one
+turn is not the day's saved member model. For dispatch see
+[Who answers](agent.md#who-answers).
+
+### The thread
+
+A member reads its own replies as assistant messages and another member's
+words as labelled dialogue. Its own calls replay as call/result pairs; another
+member's calls are short labelled facts, not native calls to replay. Use the
+tool's `others_read` fields where declared, otherwise an excerpt; only the
+most recent such calls are included. Recall, world and compaction read as
+system notes. App moments that speak in the session land in this thread.
+
+### Compaction
+
+One summary belongs to the whole table, not an app or a member. The smallest
+member's context window sets the trigger, using the configured threshold;
+the default responder's model writes the summary. Every member reads it and
+the verbatim tail; older rows remain as scrollback. A long run can trim old
+tool results and compact before its next model call. The day does not fold
+its model context by app, and uses the global threshold without a focus hint.
+
+## Working folder
+
+### Default workspace
+
+A new plain chat starts in `~/.linggen/workspace` (under `LINGGEN_HOME` when
+set), not in the settings or session storage folder. A session can start
+with a chosen folder; a skill normally uses its declared folder or its own
+location, a mission or delegate the folder it was given. Later chat requests
+do not move the session by sending a folder. `cd` changes the working folder
+of the current place only. A detected Git root supplies project context; it
+stays selected when the shell leaves it until another root is found.
+
+### Native project instructions
+
+Full native turns read applicable workspace and parent instruction files;
+Git is not required. Coding turns can also pick up personal and path-specific
+rules. Read gates apply to files and imports: a project cannot import an
+instruction from outside its workspace. A rule that applies to a file must
+reach the coding agent before it edits that file.
+
+## What a page is told
+
+### Event categories
+
+The engine sends message and token streams, status, tool and child-run
+activity, outcomes, plans, queue changes and questions. Status says what
+phase a turn is in; tool blocks say what it did. An answer to a shared
+question resolves that same question on all clients. See
+[WebRTC](webrtc-spec.md) for transport and [plans](plan-spec.md) for approvals.
+
+In the day, the engine labels the stream, saved rows, current run, queued
+messages and questions with their place. Chat may show other places;
+an app's scripts receive only their own place's streams and rows. A question
+names its place and the person can answer it from any page of their day.
+Clear affects only that place's rows, not the shared summary or the running
+turn; Stop stops the running turn wherever it stands.
+
+### Message model
+
+A row can carry user words, agent words, a tool observation or a system note.
+Keep who spoke, who was addressed, the place and any pictures. Save words
+between calls as well as the final reply. A hidden engine kickoff is not a
+user message on screen; `SILENT` is not spoken text. Pictures ride the turn
+that saw them; later model turns read a reference, not the pixels again.
+
+### Runs
+
+A turn can have more than one run, such as a plan and its execution. Bind
+live events and saved agent rows by `run_id`; bind a person's send to its
+saved row by `client_id`, never by the text. One run's outcome ends that
+run, after its last block and message. On reload or missed events, the saved
+rows win; an interrupted run does not leave calls looking live.
+
+### Sources and pictures in answers
+
+The model refers to numbered tool results. The session resolves those
+numbers to sources, pictures or videos; an unknown number resolves to
+nothing. Keep attachments with the session, not in the model's history.
+
+### Message queue
+
+Messages wait behind a busy table. In the same place, the default is to
+join at the next step; `queue: after-turn` waits unless explicitly steered.
+Steer takes an eligible message in now without ending the turn. A message
+from another place waits for its own turn and cannot steer. An open
+question is never cancelled by a new message or Steer. Edit or remove
+individual queued messages at their own place; a restart keeps their place.
+
+### Addressing an agent
+
+A leading `@name` or `@@name` uses the longest matching id or alias; CJK
+names need no space. It seats the agent if present and not already a member.
+Save the words without the address prefix, with the recipient recorded.
+An absent or unavailable addressee takes no turn.
+
+### Suggestions
+
+A skill or page may offer starters. Where the surface asks for a next-prompt
+hint, it belongs to the finished run, is never saved and does not run tools.
+Drop it when the conversation moves on.
+
+## Session lifecycle and storage
+
+A session is created explicitly or on first use, runs, goes idle and can be
+resumed or deleted. Deletion stops its running work. Taking over a mission
+run keeps its id and thread and makes the person's turn interactive.
+Kept sessions live under one global sessions directory, not one per project.
+See [storage](storage-spec.md) for metadata, messages, grants and attachments.
+
+### Old Claude sessions
+
+Old Claude Agent SDK sessions take no turns. Continue in Linggen starts a
+new native coding session with a carryover summary and leaves the record alone.
+
+## Implementation status
+
+- **Built (source read):** preset rows and the work tag in `session_spec`;
+  place entry/exit in `engine/turn_place`; daily routing and person checks in
+  `server/day_session`; shared replay and compaction in `server/chat/thread`
+  and `compact_rows`; run ids, queue and place-aware events in `run_scope`,
+  `server/chat/handler` and `server/ui_events/place`.
+- **Not built:** ordinary app places with Ling's core tools plus reach, and
+  the every-place memory and privacy policy above. Today app-place tools
+  are selected by `allowed-tools` (or a member override, with narrow engine
+  exceptions), and app recall is scoped. See [AppTool](agent.md#apptool).
+- **Not checked:** all restart and rollover edge cases, nightly scan
+  eligibility, and end-to-end delivery across surfaces.
