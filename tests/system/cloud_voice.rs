@@ -33,7 +33,9 @@ enum Plan {
 }
 
 /// The reset time the new site states for a spent plan.
-const RESETS_AT: &str = "2026-12-01T00:00:00Z";
+// Far ahead on purpose: a spent allowance whose reset time has passed is no longer
+// known spent, so a date the calendar reaches would turn these tests over that day.
+const RESETS_AT: &str = "2099-01-01T00:00:00Z";
 
 #[derive(Clone, Copy)]
 enum Verdict {
