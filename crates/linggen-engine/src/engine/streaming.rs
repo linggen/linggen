@@ -474,7 +474,9 @@ impl AgentEngine {
     /// backend cascades — a same-backend sibling that 429s too just moves
     /// the chain along. A successful fallback sticks for the rest of the
     /// run via `self.model_id`; `default_model_id` restores the preferred
-    /// model next turn.
+    /// model next turn. A bad request from a model switched to in this call
+    /// also moves on (`refusal_of_switched_model`); if none is left the call
+    /// ends on the first model's error.
     ///
     /// When `tools` is `Some`, uses native function calling via `stream_with_tool_calling()`.
     /// When `tools` is `None`, uses legacy JSON action format via `stream_with_thinking_model()`.
@@ -584,6 +586,9 @@ impl AgentEngine {
 
         // Models that already stalled once this call: a second stall moves on.
         let mut stalled: Vec<String> = Vec::new();
+        // The model and error that began the switch: what the call ends on if
+        // a model it switched to then refuses the request and none is left.
+        let mut switch_began_with: Option<(String, anyhow::Error)> = None;
 
         loop {
             // A fallback to a model of another family gets that family's
@@ -642,7 +647,9 @@ impl AgentEngine {
                     tried.push(model_id.clone());
                     self.note_run_model(&model_id);
                     let worthy = crate::provider::models::is_fallback_worthy_error(&e);
-                    if !may_switch || !worthy {
+                    let on_preferred = model_id == preferred;
+                    let refused = refusal_of_switched_model(&e, on_preferred);
+                    if !may_switch || !(worthy || refused) {
                         // The refusal another model would have answered: with
                         // the session's switch off, say which model failed and
                         // why, and that no other was tried.
@@ -653,14 +660,26 @@ impl AgentEngine {
                         });
                     }
                     let Some(next) = self.next_fallback_model(&tried) else {
+                        if refused {
+                            // The switch began with the first model's error;
+                            // the later refusal is only for the log.
+                            warn!("model '{model_id}' refused the request ({e}); no model left");
+                            if let Some((first_model, first_error)) = switch_began_with.take() {
+                                self.note_run_model(&first_model);
+                                return Err(first_error);
+                            }
+                        }
                         return Err(e);
                     };
-                    warn!(
-                        "model '{model_id}' failed with fallback-worthy error ({e}); \
-                         falling back to '{next}'"
-                    );
+                    let why = if refused {
+                        "refused the request"
+                    } else {
+                        "failed with fallback-worthy error"
+                    };
+                    warn!("model '{model_id}' {why} ({e}); falling back to '{next}'");
                     if fallback_reason.is_empty() {
                         fallback_reason = e.to_string();
+                        switch_began_with = Some((model_id.clone(), e));
                     }
                     model_id = next;
                 }
@@ -828,6 +847,15 @@ mod tests {
     }
 }
 
+/// A bad request from a model this call switched to: the conversation it was
+/// handed may be what that model cannot take (history another model made), so
+/// the chain goes on. On the preferred model the same refusal is the caller's
+/// own, and is returned at once.
+fn refusal_of_switched_model(err: &anyhow::Error, on_preferred: bool) -> bool {
+    use crate::provider::error::{kind_of, ProviderErrorKind};
+    !on_preferred && kind_of(err) == ProviderErrorKind::BadRequest
+}
+
 /// A first-event stall on a model that has not stalled yet in this call.
 fn stall_worth_retrying(err: &anyhow::Error, model_id: &str, stalled: &[String]) -> bool {
     use crate::provider::error::{kind_of, ProviderErrorKind};
@@ -903,6 +931,85 @@ mod fallback_window_tests {
             "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true,\"prompt_eval_count\":20,\"eval_count\":2}\n"
         ).into())
     }
+
+    async fn refusal_chat(
+        State(requests): State<Arc<Mutex<Vec<serde_json::Value>>>>,
+        Json(body): Json<serde_json::Value>,
+    ) -> (StatusCode, String) {
+        requests.lock().unwrap().push(body.clone());
+        match body["model"].as_str().unwrap() {
+            "primary" => (StatusCode::INTERNAL_SERVER_ERROR, "overloaded".into()),
+            "bad" => (StatusCode::BAD_REQUEST, "reasoning_content required".into()),
+            _ => (StatusCode::OK, concat!(
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},\"done\":false}\n",
+                "{\"message\":{\"role\":\"assistant\",\"content\":\"\"},\"done\":true}\n"
+            ).into()),
+        }
+    }
+
+    async fn refusal_case(preferred_bad: bool, third: bool) {
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let app = Router::new().route("/api/chat", post(refusal_chat)).with_state(requests.clone());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let root = tempfile::tempdir().unwrap();
+        let config = crate::config::Config::default();
+        let cfg = EngineConfig::from_app_config(&config, root.path().into(), InterfaceMode::Web);
+        let port = url.rsplit(':').next().unwrap();
+        let ids: Vec<_> = ["primary", "bad", "third"].iter().map(|name| format!("refusal-{name}-{port}")).collect();
+        let models: Vec<_> = ["primary", "bad", "third"].iter().zip(&ids).map(|(name, id)| {
+            let mut m = model(name, &url, Some(32_000));
+            m.id = id.clone();
+            m
+        }).collect();
+        let models = Arc::new(ModelManager::new_with_credentials(models, &crate::credentials::Credentials::default()));
+        let preferred = if preferred_bad { &ids[1] } else { &ids[0] };
+        let mut engine = AgentEngine::new(cfg, models, preferred.clone(), AgentRole::Lead).unwrap();
+        engine.agent_id = Some("ling".into());
+        engine.default_models = if preferred_bad { vec![ids[1].clone(), ids[2].clone()] } else if third { ids.clone() } else { ids[..2].to_vec() };
+        let (mut manager, mut events) = AgentManager::new(config, None, Arc::new(crate::engine::test_registries::Empty), Arc::new(crate::engine::test_registries::Empty), Arc::new(crate::engine::test_registries::Empty), InterfaceMode::Web);
+        Arc::get_mut(&mut manager).unwrap().global_sessions = crate::state_fs::SessionStore::leaked(root.path().join("sessions"));
+        let session = format!("s-refusal-{port}");
+        manager.global_sessions.add_session(&crate::state_fs::sessions::SessionMeta { id: session.clone(), agents: vec![crate::state_fs::sessions::SessionMember::new("ling")], ..Default::default() }).unwrap();
+        engine.set_manager_context(manager.clone());
+        engine.session_id = Some(session.clone());
+        // Hermetic: the always-injected Linggen Cloud model must not answer
+        // from this machine's own account when the chain runs out.
+        let cloud = crate::provider::models::LINGGEN_CLOUD_MODEL_ID;
+        crate::provider::models::note_unavailable(cloud, &anyhow::anyhow!("429 Too Many Requests: rate limit"));
+        let result = engine.stream_with_fallback(&[ChatMessage::new("user", "hello")], None).await;
+        crate::provider::models::note_healthy(cloud);
+        let pinned = manager.global_sessions.get_session_meta(&session).unwrap().unwrap().agents[0].model.clone();
+        let asked: Vec<_> = requests.lock().unwrap().iter().map(|r| r["model"].as_str().unwrap().to_string()).collect();
+        if preferred_bad {
+            assert!(result.err().unwrap().to_string().contains("reasoning_content"));
+            assert_eq!(asked, ["bad"]);
+            assert_eq!(engine.model_id, ids[1]);
+            assert_eq!(pinned, None);
+        } else if third {
+            assert_eq!(result.unwrap().full_text, "ok");
+            assert_eq!(asked, ["primary", "bad", "third"]);
+            assert_eq!(engine.model_id, ids[2]);
+            assert_eq!(pinned.as_deref(), Some(ids[2].as_str()));
+            assert!(std::iter::from_fn(|| events.try_recv().ok()).any(|(e, _)| matches!(e, AgentEvent::ModelFallback { actual_model, .. } if actual_model == ids[2])));
+        } else {
+            let error = result.err().unwrap().to_string();
+            assert!(error.contains("overloaded") && !error.contains("reasoning_content"), "{error}");
+            assert_eq!(asked, ["primary", "bad"]);
+            assert_eq!(engine.model_id, ids[0]);
+            assert_eq!(pinned, None);
+        }
+        assert!(!crate::provider::models::in_cooldown(&ids[1]));
+        server.abort();
+    }
+
+    #[tokio::test]
+    async fn fallback_bad_request_moves_on_to_third_model() { refusal_case(false, true).await; }
+    #[tokio::test]
+    async fn fallback_bad_request_without_next_returns_first_error() { refusal_case(false, false).await; }
+    #[tokio::test]
+    async fn preferred_bad_request_does_not_switch() { refusal_case(true, true).await; }
 
     async fn show(State(fake): State<Fake>) -> (StatusCode, &'static str) {
         if fake.window_fails {
