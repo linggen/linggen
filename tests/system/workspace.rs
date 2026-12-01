@@ -1,4 +1,4 @@
-//! Where a new session works (doc/session-spec.md § Working folder): a plain
+//! Where a new session works (doc/session.md § Working folder): a plain
 //! chat starts in the default workspace, a skill in its declared `cwd:`, a
 //! chosen folder wins — and nothing a surface sends later rebinds it.
 

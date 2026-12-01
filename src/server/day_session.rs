@@ -1,4 +1,4 @@
-//! The day's session, as the server resolves it (`doc/one-ling-spec.md`
+//! The day's session, as the server resolves it (`doc/session.md`
 //! § Linggen's daily session). With `agent.daily_session` on, the chats the
 //! person is in — an app's chat, Yinyue's own and unprompted turns, a
 //! hand-off from the phone — are the daily session; each turn stands in the

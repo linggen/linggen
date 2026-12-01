@@ -4,7 +4,7 @@
 //! row of strategies from what the session's meta holds; [`SessionSpec::apply`]
 //! writes the spec onto an engine. Each behaviour that varies between kinds
 //! of session is one strategy (an enum, one small function each), so a new
-//! kind of session is a new row in [`row`] (`doc/session-spec.md` § The
+//! kind of session is a new row in [`row`] (`doc/session.md` § The
 //! session spec).
 
 mod apply;
@@ -104,7 +104,7 @@ pub enum Seat {
     Nobody,
 }
 
-/// Where a session works when it is made (`doc/session-spec.md` § Default workspace).
+/// Where a session works when it is made (`doc/session.md` § Default workspace).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Folder {
     /// The default workspace, or a picked project.

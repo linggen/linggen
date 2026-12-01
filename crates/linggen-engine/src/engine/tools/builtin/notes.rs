@@ -3,7 +3,7 @@
 //! (`engine::prompt::notes`).
 //!
 //! Two tools, not one with an op: writing takes text and a time, finishing
-//! takes only an id (`doc/app-action-spec.md` — one tool per verb unless the
+//! takes only an id (`doc/agent-spec.md` — one tool per verb unless the
 //! params are the same).
 
 use super::super::{ToolCall, ToolResult, Tools};

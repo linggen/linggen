@@ -150,7 +150,7 @@ text = '''
 - This machine: the person's own computer, and the one you run on. Its live state — memory, disks, processes, network, settings — is a shell command away.'''
 
 [world_block]
-description = "Readings of the user's devices and apps (perception-spec §2), built when a turn starts and kept in the thread after its words — the same block in every session a person is in (session-spec § Beside the turn). Must begin with the line '# World'"
+description = "Readings of the user's devices and apps (perception-spec §2), built when a turn starts and kept in the thread after its words — the same block in every session a person is in (session.md § Beside the turn). Must begin with the line '# World'"
 vars = ["as_of", "lines"]
 text = '''
 

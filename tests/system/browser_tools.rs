@@ -1,7 +1,7 @@
 //! A session is offered the browser's three tools (`browser_open`,
 //! `browser_read`, `browser_act`), not the ten it used to be; an app that
 //! still names an old one in its `allowed-tools` gets the tool that now
-//! holds it (doc/tool-spec.md § Browser tools).
+//! holds it (doc/agent-spec.md § Built-in tools).
 //!
 //! Every app here is a made-up fixture installed by its test.
 

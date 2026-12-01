@@ -1,5 +1,5 @@
 //! Picture search: real pictures of a thing, each with the page it came
-//! from (`doc/chat-spec.md` § Sources and pictures in answers).
+//! from (`doc/session.md` § Sources and pictures in answers).
 //!
 //! One web search (the same own-key / Linggen Cloud path as `WebSearch`,
 //! text only, so it stays fast), then the top result pages are fetched at

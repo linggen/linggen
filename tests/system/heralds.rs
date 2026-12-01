@@ -1,5 +1,5 @@
-//! What Yinyue tells a person about Ling's work (doc/yinyue-spec.md
-//! § Herald): one notice per thing, told by voice only while the person is
+//! What Yinyue tells a person about Ling's work (doc/agent-spec.md
+//! § Herald — what she tells of Ling's work, decided in one place): one notice per thing, told by voice only while the person is
 //! away, never a row of its own; the thing it is about carries a folded mark;
 //! one telling per waiting turn; a run another tool started is never told;
 //! and a turn the engine started for her that ends without words leaves

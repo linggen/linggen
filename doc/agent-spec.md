@@ -7,184 +7,286 @@ guide: |
   Avoid implementation details like function signatures, variable types, or code snippets.
 ---
 
-# Agents
+# Agent — who is there and what they can do
 
-Process management: agent types, lifecycle, delegation, concurrency, and scheduling.
+- One Ling and one Yinyue on every device. A device is where a turn runs, not who answers.
+- Ling does the work. Yinyue is the companion: she talks, notices and leaves tasks to Ling.
+- A turn carries only the tools it needs. A short app index lets Ling reach further without loading every app.
+- The same action runs through one writer on its owning device, whether called by a button or a tool.
+- Yinyue chooses her own words from facts. She need not speak, and she never approves for the person.
+- The phone runs the same design in its own code: one Chat and a registry of tool packs, not a synced Mac thread.
 
-## Related docs
+## Two agents
 
-- `session-spec.md`: session/context model, effective tools, system prompt assembly.
-- `agentic-loop.md`: the loop each agent runs.
-- `perception-spec.md`: what every agent knows each turn without being told (world, room, activity log).
-- `yinyue-spec.md`: Yinyue — who she is, what she says and does, when she speaks unprompted.
-- `chat-spec.md`: events for agent status.
-- `product-spec.md`: mission system overview.
+Ling runs tasks, operates apps and owns results and safety. Skills give Ling
+specialized behavior without making a new identity. Yinyue is a peer,
+not a manager or another worker; she can make a read, respond to a direct
+request within her companion limits or carry the person's decision. Both
+share the [world and memory](session.md#beside-the-turn).
 
-## Agent types
+### Who answers
 
-Agents are discovered dynamically from `agents/*.md` markdown files. No hardcoded roster.
+An explicit address goes to that member. Otherwise Ling answers when seated,
+else the table's first member. No classifier chooses between them. Keep a
+visible, removable `@Yinyue` address when the conversation is with her; clearing
+it returns the next message to the default responder. A companion moment can
+wake her without waking Ling. See [Addressing an agent](session.md#addressing-an-agent)
+and [The thread](session.md#the-thread).
 
-- **Main agents**: long-lived, receive user tasks, can delegate.
-- **Subagents**: ephemeral child workers, spawned by delegation.
+### `agent_chat` — inter-agent messaging
 
-### Frontmatter fields
+An explicit forward hands words to the other agent in a separate turn, not a
+second answer in the current one. The recipient cannot forward again. Ling
+can pass companion talk to Yinyue; she can pass work to Ling. This is a
+local conversation, never the way to call a tool or hand work across devices.
 
-| Field | Required | Purpose |
-|:------|:---------|:--------|
-| `name` | yes | Agent identity |
-| `description` | yes | What the agent does (used for discovery and delegation) |
-| `tools` | yes | Tool declarations (used for prompt assembly). The session's effective path mode controls actual access — see `permission-spec.md`. |
-| `personality` | no | Response style guide — concise directive for HOW the agent communicates |
-| `aliases` | no | Other names a message may address it by at its start (`@银月 …`), beside its id |
-| `internal` | no | `true` = not addressable by a person: left out of the chat's `@` / `@@` lists and never the target of a leading `@name`. The engine still runs it (missions, delegation). |
-| `met_when` | no | `{skill, file, path}` — the agent appears only once met: absent from every surface the engine controls until the value at `path` in the skill's JSON `file` is set (same reading as a skill's `absent_until`, `skill-spec.md` § Place). Absent: always present. See *Appearing only once met* below. |
+### Persona
 
-Runtime configuration (model, effective tools, bound skill) is set at the session level. See `session-spec.md`.
-
-### Claude models
-
-A Claude model is a model like any other: it runs in a Linggen session through
-the native Anthropic provider, with an API key or the Claude subscription
-sign-in (`models.md`). The Claude Agent SDK session that ran up to 2.5.1 is
-gone; an old one is a read-only record (`session-spec.md` § Old Claude
-sessions).
+One soul per agent, used on both devices. Ling is calm, capable and honest;
+plain chat needs no imposed writing style. Yinyue is 银月, the proud fox
+妖王: dry, teasing and brief, direct when something hurts. A place says
+what is true here and what each can do; it does not change who they are.
+See [persona design](persona-design.md) for the soul and place rules.
 
 ### Appearing only once met
 
-An agent that declares `met_when` (Yinyue: Lingjing's `data/state.json`, `companion.joined`) is **absent until met, and met for good**. The engine names no agent and no skill — it reads the declaration and resolves the skill's folder through the skill registry.
+Yinyue appears once met in Lingjing. The declaration (`met_when`) supplies
+that trigger; the latch is permanent, not part of a save that can be reset.
+Existing history can establish that she was met. An app may still set its own
+in-world presence rule. Before she is met, ordinary chat and permission
+prompts work without her.
 
-- **The latch** is a one-way file, `~/.linggen/met/<agent>.json` (`{"at": RFC 3339, "reason": "trigger" | "history"}`; `storage-spec.md`). Written once, never cleared — a save forgotten, a game restarted or the skill removed leaves her met. It is not in the skill's folder, not in the save, not under `agents/` (rewritten on every start).
-- **Trigger.** The declared state read set latches it (`reason: trigger`): checked at startup, on a 3 s tick while the agent waits, and at once whenever a surface asks.
-- **Grandfather.** At startup, before the server binds, an agent that already has chat history with this person — a line it spoke itself in its own `sess-<agent>-…` thread or in any session that seats it — is latched (`reason: history`). An upgrade never makes her vanish; a fresh install follows the rule strictly.
-- **The gate** is `AgentManager::agent_present` (sync) / `agent_present_now` (reads the trigger first). Unmet, the agent is left out of the agent list, `/api/agent-files`, the `@` picker and leading-`@` resolution; a message to it by id is refused (`status: "absent"`); its own turns, heralds, ambient glances, app moments, speech cues, presenter registration and `/mute` do not run; Ling's prompt and `agent_chat` do not speak of her. Inside a skill that gates the agent itself (`absent_until`), the skill's gate stays authoritative; at any other skill's table the agent is there only once met.
-- **Exposed** as page_state `agents_met` (`[{id, present, met: {at, reason} | null}]`) and the retained `mac/agents` topic (`{agents: [...same], host, published_at}`) for the phone and the Mac shell. Only agents that declare `met_when` are listed.
-- Permission prompts, questions and run failures never routed through her: they are widgets and chat lines on the plain UI path, so a fresh install needs nothing of her. Her heralds (an away callback) are voice only and simply do not happen before she is met.
+## Tools
 
-### Voice: opt-in, not universal
+### Two-tier model
 
-A plain user session answers in the model's own default style; the engine
-injects no voice text (2026-10-04). `agents/shared/voice.md` — plain, human,
-no robot tells — stays as a fragment an agent, skill or app opts into with
-`{{#include shared/voice.md}}` when it wants that style. An agent with a
-deliberate voice (Yinyue) writes it in its own spec.
+Built-ins provide engine capabilities that need shared state or a common
+safety gate. Skills declare domain tools without adding engine code. MCP
+adds external capabilities through its own catalogue, including the memory
+store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 
-`agents/shared/humanize.md` is the long-form companion: the full catalog of
-AI-writing tells with before/after fixes. Not injected — skills that draft
-outward-facing text read it at drafting time from
-`~/.linggen/agents/shared/humanize.md`, where the installer guarantees it
-on every daemon start.
+### Built-in tools
 
-### Shared body includes
+| Tools | Purpose |
+| --- | --- |
+| `Read`, `Glob`, `Grep` | Read files, find paths, search text |
+| `Write`, `Edit`, `Bash` | Change files and run shell commands |
+| `Task`, `SendMessage`, `TaskList`, `TaskOutput`, `TaskStop` | Delegate, contact a running child or parent, inspect and stop background work |
+| `Skill`, `RunApp`, `AppTool` | Take up instructions, launch an app, reach a declared action |
+| `WebSearch`, `WebFetch`, `ImageSearch`, `VideoSearch`, `GenerateImage` | Find sources, show real media or draw new pictures |
+| `browser_open`, `browser_read`, `browser_act` | Navigate, inspect and act in the controlled browser; same catalogue as MCP |
+| `AskUser`, `EnterPlanMode`, `ExitPlanMode`, `UpdatePlan` | Ask a structured question and manage plan or progress state |
+| `sense`, `recent_activity`, `note_write`, `note_done` | Read the room and activity log; keep agent-owned notes |
+| `agent_chat`, `Express`, `Voice`, `answer_prompt` | Forward once, move the avatar, set mute, relay a person's answer |
+| `lock_paths`, `unlock_paths` | Internal file locks, not model-facing |
 
-A body line of exactly `{{#include path.md}}` (mdBook syntax) is replaced at
-load with that file's content, resolved relative to the including file.
-Includes nest, cycles are errors, and a missing file fails the spec loudly.
-Shared fragments live in `agents/shared/` — subdirectories are not scanned
-for agents, and the installer re-syncs them on every daemon start. This is a
-general facility; the built-in agents do not include `voice.md`, but any
-agent can include any shared fragment.
+### Effective tools and permissions
 
-### Ling: the general-purpose agent
+Offering a tool and permitting a call are separate decisions. The effective
+set comes from the [occasion](session.md#the-session-spec), the speaker and
+place, less restrictions and withheld tools. A wildcard does not grant
+authority or include listed-only tools such as `Express` and the note tools.
+A capability the machine cannot run is omitted; the prompt can say why.
+Dispatch checks the call, not just what was offered. Follow the session's
+path grants and the caller's ceiling; see [permissions](permission-spec.md).
 
-Ling is the primary agent — like Jarvis, one agent that adapts to any context. Skills shape ling's behavior:
+`AskUser` pauses the run for the person's answer; cancellation releases it.
+Only pure workspace reads may reuse a cached result. Actions and reads of
+live state run each time.
 
-- **Skill body** → injected into system prompt as domain instructions
-- **Skill `allowed-tools`** → narrows ling's `tools: ["*"]`
-- **Dynamic prompt** → engine only includes instructions for capabilities available
+### Call deadlines
 
-When a skill sets `allowed-tools: []`, tool-related prompt sections (schemas, usage guidelines, delegation, plan mode) are skipped. Ling becomes a pure conversational agent shaped by the skill's instructions.
+Built-in calls have a wall-clock backstop (usually 300 s; file searches 60 s).
+On expiry the turn gets a timeout error and can continue. Tools waiting on
+a person, child or shell use their own wait policies; declared app commands
+can set their own time limit. A foreground shell that outlasts its wait
+moves to a background task when the session can keep it; otherwise it stops.
 
-### Default agents
+### File and shell safety
 
-| Agent | Role | Key tools |
-|:------|:-----|:----------|
-| `ling` | The universal user-facing agent — adapts to any context via skills | `["*"]` |
+Check the actual target path, not just the working folder. Absolute paths
+can be valid; grants, protected-read rules and the caller's standing still
+apply. Read before changing an existing file; read it again if it changed.
+Shell checks classify the command and identifiable paths, with a deny floor
+and one-time asks for outward actions. They are **not** a filesystem sandbox.
+See [permissions](permission-spec.md) for exceptions and coding rules.
 
-Memory consolidation is **not** done by a separate subagent anymore. `ling`
-itself writes durable rows inline (driven by the system prompt's memory
-protocol + the per-turn auto-recall hint), matching how Claude Code and
-Codex operate. The user-triggered `dream` mission still handles bulk
-reprocessing — see [`memory-spec.md`](memory-spec.md) §2.
+## App actions
 
-Ling is the universal agent. Specialized behavior comes from skills:
-- **Game-table skill** — bound to game sessions, zero tools, pure conversation
-- **Linggen-guide skill** — documentation lookup and Q&A
-- **Apple Shifu skill** — system health analyst with web dashboard
+### One writer per mutation (Mac)
 
-Memory rows, days and the review queue are in Settings → Memory in Linggen's UI; run scans from the Claude Code / Codex plugin.
+Declare one typed tool per verb, with arguments that match that verb. A
+button and an agent call the same app writer. The page can show a proposal
+but does not apply a different version of the mutation. On the phone both
+call the same app service. See [Custom tools](skill-spec.md#custom-tools).
 
-Missions are a sibling subsystem to skills (cron-scheduled), not a skill type. See `mission-spec.md`.
+### Tiers and confirms
 
-### Dynamic system prompt
+`read` looks, `edit` changes, `destructive` needs a human yes; the Mac also
+has `admin`. Classify the actual effect, including a remote mutation. An
+agent's destructive call needs a one-time confirm on the executing side;
+an OS confirmation counts, so do not ask twice. A person's tap is not an
+agent decision: the app owns confirmation for its button, and the route
+still checks access. Yinyue never runs destructive actions herself; she can
+read what an app offers and make a permitted edit only when the person asks
+her. An offer she carries runs only on the person's tap. See
+[App actions](permission-spec.md#app-actions).
 
-The system prompt is assembled from layers:
+### AppTool
 
-1. **Personality** (from agent frontmatter) — always present, sets response style
-2. **Agent body** (from agent .md) — always present, sets identity and adaptation rules
-3. **Skill frame** (from active SKILL.md) — when skill is active
-4. **Environment** — platform, workspace
-5. **Project instructions** — native full turns read workspace and parent rules, including `CLAUDE.local.md` and permitted `@path` imports; see `session-spec.md` § Native project instructions
-6. **Tool schemas + guidelines** — only when effective tools is non-empty
-7. **Delegation targets** — only when Task tool is available
-8. **Memory** — only when Write tool is available
+Home stays light. Where `AppTool` is offered, **Apps you can reach** is one
+line per reachable app: what it is and which verbs it offers. `AppTool`
+lists an app's declared actions or runs one as a typed call. The gate judges
+the named action, not the wrapper. Only apps the person may use are listed;
+a private app is not reachable from the day. App schemas do not all load at
+home, and app instructions load only when taken up. See
+[Reach](skill-spec.md#reach-offered-anywhere) and the [MCP app tool](mcp-spec.md#the-app-tool).
 
-This means a game session (no tools) gets a minimal, focused prompt. A coding session gets the full tool-aware prompt. Same agent, different context.
+**Decided 2026-12-01, not built:** in an ordinary app place, Ling keeps a
+small core tool set and the index with `AppTool` for other apps, plus the
+current app's tools. The companion keeps her own role and the place's
+member restrictions. The [occasion table](session.md#the-session-spec)
+keeps missions, delegates, NPC one-offs and private apps narrow. Today
+`allowed-tools` (or a member override, with narrow engine exceptions)
+selects the app-place set, and the lead is not offered the reach tool there.
 
-## Lifecycle
+### The symmetry rule
 
-```
-created → running → completed | failed | cancelled
-```
+The side that owns the data or OS capability runs the action. The other
+side calls that tool with typed arguments, not a message to another agent.
+Ordinary shared data changes on its local copy and travels by the app's
+sync lane. Use cross-device calls for actions that need the other device.
+Show where the action ran and what it returned; never claim it ran on an
+unreachable device.
 
-Each execution is an `AgentRunRecord`:
-- `run_id`, `repo_path`, `session_id`, `agent_id`
-- `agent_kind` (main | subagent)
-- `parent_run_id` (for delegated runs)
-- `status`, `detail`, `started_at`, `ended_at`
+A judgment-shaped job needing the Mac is Ling continuing her own task in
+the receiving app's chat ([the day's session](session.md#linggens-daily-session)
+when eligible). If the Mac is unreachable, Ling says so and stops: no
+queued hand-off and no waking the Mac.
 
-**Implementation**: `engine/agent/mod.rs`
+### Tool names and packs
+
+Cross-device app tools use `<app>_<verb>`, with underscores. An explicit
+pairing of equivalent phone and Mac verbs exposes one tool with `where`
+when the Mac is reachable; distinct actions remain distinct. Never infer
+an equivalent from its name and never fall back to the local copy after
+a remote call fails.
+
+The phone's `ToolRegistry` serves both local turns and inbound typed calls;
+handlers live behind app services, not screens. Each turn gets common and
+agent tools plus selected app packs. Deterministic signals such as the last
+app screen guide selection, and `open_toolbox` discovers and loads another
+pack on demand. Catalogues (`mac/tools`, `phone/tools`) describe callable
+actions without sending the handlers.
 
 ## Delegation (fork)
 
-`Task` spawns a child agent loop — like `fork()`:
-
-- Parent collects consecutive delegations, spawns concurrently via `JoinSet`.
-- Each child gets its own isolated engine and tokio runtime.
-- Parent waits for all children, feeds results back into its context.
-- A child's run ends only once its own background work (shells, background
-  subagents) has ended; each end is a turn of the child, and its last reply
-  is its result (`background-tasks-spec.md`).
-  An `agent_run` run is finished for its caller by the same rule
-  (`mcp-spec.md`): its turn and its background work have ended, and its last
-  turn's reply is the result.
-- Depth tracked and limited by `agent.max_delegation_depth` (default 2).
-- Cancellation cascades from parent to children.
-
-**Delegation rules**:
-- `main → main` messaging: allowed.
-- `main → subagent` delegation: allowed.
-- `subagent → parent` return: allowed.
-- `subagent → subagent`: denied.
-- `subagent → spawn(*)`: denied.
-
-## Capabilities
-
-Capabilities are determined by which tools are available in the session — no separate policy system. See `session-spec.md` for the effective tools model.
-
-Tool access is hard-gated by the session's effective tool set. Wildcard `tools: ["*"]` means unrestricted.
+`Task` gives a helper a separate context and token budget under the parent
+turn's place and restrictions. Independent helpers can run in parallel.
+Their results return to the parent, not the whole working thread. Depth is
+bounded and cancellation cascades. `SendMessage` addresses a running child
+or its parent, not another device. A background task's end can open a turn;
+a delegated job is not finished until its own background work has ended.
+See [background tasks](background-tasks-spec.md). An external `agent_run`
+is instead a kept session that asks its caller through [MCP](mcp-spec.md#agents-agent_run-agent_status-agent_permit-agent_end).
 
 ## Mission system (scheduler)
 
-Cron-based scheduled agent work. A project can have **multiple active missions** — each with its own cron schedule, target agent, and prompt.
+A mission starts scheduled work under its own instructions, grants and
+thread. An unattended run records what could not run instead of widening
+access or waiting for an absent person. See [missions](mission-spec.md)
+for scheduling and run history. Yinyue may tell the person what went wrong;
+reporting a mission is not running it.
 
-- **No missions** → agents purely reactive.
-- **Active missions** → agents triggered on cron schedules.
+## Yinyue's behavior
 
-See [`mission-spec.md`](mission-spec.md) for full details: cron syntax, scheduling behavior, safety guards, run history, and API.
+### Surfaces
 
-## Concurrency model
+One companion appears in desktop pet or in-page stage, menubar, chat and
+phone. Her words and expression cues come from the same turn; one presenting
+surface carries them, not several voices at once. A stage attached to a
+chat can address her at that table. See
+[the day's session](session.md#linggens-daily-session) for where her turns run.
 
-- Each agent holds a lock during execution (`agent.try_lock()`).
-- Multiple agents can run concurrently (different locks).
-- Messages to a busy agent are queued (see `agentic-loop.md`).
-- Subagents spawned via delegation run on separate tokio runtimes.
+### Heard or read — her voice only where she can't be seen
+
+On the Mac, if the person can see the line where it lands, show text;
+otherwise the active stage may speak it. Asked aloud, answer aloud even at
+the page. Mute is absolute and local to the device; it leaves the words
+visible. On the phone her chat has cloud voice when enabled and available,
+not a local fallback. An app's own live-voice lesson uses a separate,
+short-lived session credential; it does not own the provider credential.
+
+### Herald — what she tells of Ling's work, decided in one place
+
+A reply is ready, a run waits for the person, or a run failed: one herald
+rule decides whether to tell it. Tell only while the person is away; not
+for her own turns, another person's work or an external delegate. A notice
+is a stage cue, not a second chat reply. Mark the item when it was told aloud;
+combine waits from the same turn and suppress stale waits and failure storms.
+A private wait only says that the app waits. She is the courier, never the
+approver: the person answers the original card, or speaks an exact available
+option for her to relay. Her own failures do not wake her again.
+
+An unattended mission fault is separate: keep the recorded facts for when
+the person is back, outside quiet hours. She may put them in her own words
+or stay silent; a clean or cancelled run is not news.
+
+### App moments — an app tells her, she speaks when it has gone quiet
+
+An app reports a fact, not the sentence she should say. Ordinary moments wait
+for a quiet pause; big moments settle sooner. A moment visibly happening now
+can be timely; an explicitly asked moment needs an answer, not a cooldown.
+Discard stale moments. She words the line herself or stays silent; engine
+kickoffs are hidden and event turns use the final `<say>` or `SILENT` contract.
+A moment belongs at the app's table when it names one, subject to presence
+and privacy. A conversation moment can give the lead one short, tool-free
+reply, never a loop. The moment cannot forward to another agent.
+
+### Notices
+
+Skill-declared **notices** to a closed phone are separate from live heralds
+and app moments. A mission or app supplies facts, Yinyue writes one line,
+and the Mac sends it sealed for that phone. See [phone push](phone-push-spec.md)
+for timing, eligibility and deduplication.
+
+### Notes — her own, in front of her next time
+
+Open notes belong to the agent who wrote them and ride beside that agent's
+turn where note tools are offered. `note_write` creates or revises;
+`note_done` closes. Keep at most eight short open notes. Only Yinyue can
+set a look-again time; it wakes her once, waits through quiet or busy time,
+and gives her only room, activity and note tools. Notes are not a second
+shared memory store.
+
+### Speaking unprompted
+
+Silence is the default. Glances, unasked app moments and woken notes obey
+quiet hours (default 23:00–07:00 local) and a rolling hourly ceiling (default
+six). The app in use may get its moment during quiet hours, not over the
+ceiling. Mission faults wait for presence and quiet hours but do not spend
+that ceiling. Replies, asked moments and live work notices have their own
+gates. An unprompted glance speaks or makes an offer; it does not act.
+See [perception](perception-spec.md) for conditions worth raising.
+
+## The phone
+
+Home is one Chat with Ling and, once met, Yinyue. The Dart loop keeps a
+local thread with both speakers, rebuilt for the answering member. Mac
+sessions can be viewed remotely, but each thread lives where it started.
+Across devices, continuity comes from shared facts and memory, not a merged
+transcript. The phone checks the Mac's current day when handing off and
+names the receiving app place; that does not move the phone's own thread.
+
+## Implementation status
+
+- **Built (source read):** engine tool registry, `AppTool` and its index,
+  the app action judge and Mac catalogue; companion moments, heralds,
+  speech gating, notes and push in the engine. Phone `screens/chat` and
+  `services/tools` show the two speakers, registry/packs and daily hand-off;
+  `services/yinyue/cloud_voice.dart` supplies conditional phone speech.
+- **Not built:** the ordinary app-place core-plus-reach tool set above;
+  every-place memory and private-talk classification are tracked in
+  [Session](session.md#implementation-status).
+- **Not checked:** full per-app action coverage or single-writer adoption,
+  deployed phone behavior and cross-device delivery end to end.

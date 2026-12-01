@@ -49,13 +49,11 @@ For background on why an AI app engine is needed, plus landscape and roadmap, se
 | Doc | OS Layer |
 |:----|:---------|
 | `agentic-loop.md` | Kernel — loop, interrupts, cancellation |
-| `agent-spec.md` | Process management — lifecycle, delegation, scheduling |
-| `session-spec.md` | Session/context — creators, effective tools, prompt assembly |
+| `agent-spec.md` | Agents and syscalls — responders, delegation, scheduling, tools and safety |
+| `session.md` | Session and chat — turn context, shared threads, events and messages |
 | `skill-spec.md` | Dynamic extensions — format, discovery, triggers, install hooks |
 | `mission-spec.md` | Cron jobs — agent / app / script, scope, scheduling |
-| `tool-spec.md` | Syscall interface — built-in tools, safety |
 | `permission-spec.md` | Privilege model — modes, layers, deny floor, remote trust |
-| `chat-spec.md` | Chat system — events, message model, rendering, APIs |
 | `plan-spec.md` | Plan mode — research-then-execute |
 | `memory-spec.md` | Memory — extraction, storage, two-tier loading |
 | `models.md` | Hardware abstraction — providers, routing |

@@ -1,6 +1,6 @@
 /**
  * A run's live bubble and its saved rows, bound by the run's id — never by
- * agent, words or time (chat-spec.md § Runs). Every event a run sends and
+ * agent, words or time (session.md § Runs). Every event a run sends and
  * every row it saves carries `run_id`; here the chat:
  *  - finds the bubble an event of a run lands in (`runBubbleIndex`), so a
  *    stopped run's late events never reach the next turn's bubble;

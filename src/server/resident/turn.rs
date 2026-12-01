@@ -39,7 +39,7 @@ pub(crate) async fn run_avatar_turn(
 /// SILENT. She reaches no other agent from it ([`Reach::Sealed`]). `table`:
 /// the app chat the moment names — her turn runs there, a member at its
 /// table, reading its whole thread, and her line is a row of it (a moment is
-/// a turn like any other, `doc/shared-session-spec.md`). `None`: on her own
+/// a turn like any other, `doc/session.md`). `None`: on her own
 /// thread. `language`: the app's own, when it named one — her line is in it.
 pub(crate) async fn run_moment_turn(
     state: &Arc<ServerState>,

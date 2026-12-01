@@ -1,7 +1,7 @@
 //! Compaction of a session's thread — one summary for every member.
 //!
 //! The thread is the session's (`chat::thread`), so its compaction is too
-//! (`doc/shared-session-spec.md` § Compaction): one summary row, written into
+//! (`doc/session.md` § Compaction): one summary row, written into
 //! the file under a pseudo-sender ([`COMPACTION_SENDER`]), that every member
 //! reads as a system note. The summary goes where the verbatim tail begins;
 //! the rows before it stay in the file for the person to scroll back to, but

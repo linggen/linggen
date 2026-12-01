@@ -7,7 +7,7 @@
 /// registry, relaying another agent's prompt) keys on this one id.
 pub const COMPANION_AGENT_ID: &str = "yinyue";
 /// The agent an ordinary session seats, and the one that answers on the Mac
-/// when a message names nobody (`doc/shared-session-spec.md` § Who answers).
+/// when a message names nobody (`doc/agent-spec.md` § Who answers).
 pub const LEAD_AGENT_ID: &str = "ling";
 /// The memory keeper: the one agent behind the dream, scan and solve
 /// missions, not addressable from a chat (`internal: true` in its spec).

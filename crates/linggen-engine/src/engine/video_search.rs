@@ -1,5 +1,5 @@
 //! Video search: videos about a thing, with title, channel, duration and a
-//! thumbnail (`doc/chat-spec.md` § Sources and pictures in answers).
+//! thumbnail (`doc/session.md` § Sources and pictures in answers).
 //!
 //! One web search on the same own-key / Linggen Cloud path as `WebSearch`,
 //! narrowed to YouTube by the query itself (`site:` — the cloud proxy

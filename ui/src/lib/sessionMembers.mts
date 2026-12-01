@@ -1,4 +1,4 @@
-// A session's members — the agents at its table (doc/shared-session-spec.md).
+// A session's members — the agents at its table (doc/session.md).
 // The server keeps them on the session (`agents`, the lead first) and decides
 // who answers; the surface mirrors the same rules to show who that is.
 

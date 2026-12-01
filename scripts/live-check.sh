@@ -743,7 +743,7 @@ PY
   check "(g) \"hi\" gets a short answer" $? "$CHARS chars (want 1–300): ${SAID:0:160}" "$CHARS chars"
 
   # ── (h) ──────────────────────────────────────────────────────────────────
-  # Sources and pictures in answers (doc/chat-spec.md): a shopping question
+  # Sources and pictures in answers (doc/session.md): a shopping question
   # and a how-to question each answer with real pictures, and every number
   # the answer writes resolves to a tool result in the session's table
   # (refs.jsonl) — a picture is never made up. Search is text only, so each

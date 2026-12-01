@@ -18,7 +18,7 @@ This is a deliberate scope expansion. The bridge was locked read-only by design 
 
 - `browser-bridge-spec.md` — the transport, broker, and frame protocol this reuses verbatim.
 - `permission-spec.md` — the tool-permission model this plugs a new action class into.
-- `tool-spec.md` — how built-in engine tools are defined and exposed to agents.
+- `agent-spec.md` — how built-in engine tools are defined and exposed to agents.
 - Reference: Claude in Chrome (extension holds the browser-control capability; a local process drives it; the agent runs the loop). We match its shape, not its code.
 
 ## Why not MCP

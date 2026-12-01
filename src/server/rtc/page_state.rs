@@ -191,7 +191,7 @@ fn queued_entries(
 /// One row of the session list. `updated_at` is #[serde(skip)] so it never
 /// lands in session.yaml — the derived value is put in by hand for the UI
 /// (grouping/sort key on last activity). The day's session is marked
-/// `day: true` (`doc/one-ling-spec.md` § Linggen's daily session), and a
+/// `day: true` (`doc/session.md` § Linggen's daily session), and a
 /// session of a kind that may carry a work tag `takes_work: true` — the
 /// rule is the spec's (`Preset::takes_work`), told to the page so it does
 /// not keep a copy.

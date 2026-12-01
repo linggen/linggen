@@ -55,7 +55,7 @@ fn own_tavily_key() -> Option<String> {
 /// (`linggensite/functions/api/_lib/search.ts`) passes `results` through.
 /// Search is text only: Tavily's image descriptions took a search from ~2 s
 /// to 10–12 s, past the 15 s timeout on a slow day. Pictures come from
-/// WebFetch (doc/chat-spec.md § Sources and pictures in answers).
+/// WebFetch (doc/session.md § Sources and pictures in answers).
 #[derive(Debug, Deserialize)]
 struct SearchResponse {
     #[serde(default)]

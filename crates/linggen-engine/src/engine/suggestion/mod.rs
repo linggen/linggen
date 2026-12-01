@@ -3,7 +3,7 @@
 //! after a turn ends, fork its last model request — same system prompt,
 //! tools and history, so the provider's prompt cache serves nearly all of it
 //! — with one more user message asking for the prediction. The fork never
-//! reaches the transcript and runs no tools. See `doc/chat-spec.md`
+//! reaches the transcript and runs no tools. See `doc/session.md`
 //! § Suggestions.
 
 mod filter;

@@ -1,4 +1,4 @@
-//! Rules written for one part of a project (`doc/session-spec.md` § Native
+//! Rules written for one part of a project (`doc/session.md` § Native
 //! project instructions): a sub-folder's rule file and a `.claude/rules/`
 //! rule scoped by `paths:` reach a coding session's model before its first
 //! change there — once — and never reach work elsewhere.

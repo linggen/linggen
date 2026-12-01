@@ -1,4 +1,4 @@
-//! Sources and pictures in answers (doc/chat-spec.md): pictures come from a
+//! Sources and pictures in answers (doc/session.md): pictures come from a
 //! fetched page or a picture search, never WebSearch (text only, so it stays
 //! fast); videos from a video search. A page fetched in a turn numbers its
 //! sources and pictures, the answer shows some by number, and the history

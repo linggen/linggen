@@ -109,7 +109,7 @@ pub struct SkillToolDef {
     #[serde(default)]
     pub page_only: bool,
     /// `others_read: [scene.place, …]` — what another member at a shared
-    /// table reads of this tool's JSON result (`doc/shared-session-spec.md`
+    /// table reads of this tool's JSON result (`doc/session.md`
     /// § The thread): the named fields, as dotted paths (through a list,
     /// each item's), instead of the head of the whole output. The rest —
     /// instructions to the caller, data for its own next move — stays the

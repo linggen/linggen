@@ -3,7 +3,7 @@
 Status: engine built and live (deployed 2026-09-25); simplified the same day —
 an app's own agent has no place block (its SKILL.md is its place), and a
 skill's `place:` speaks only to its other members (since 2026-10-04 shared
-sessions, `shared-session-spec.md`, replace guest seats). Place files for the engine's own
+sessions, `session.md`, replace guest seats). Place files for the engine's own
 surfaces under `agents/places/`:
 
 | File | Agent | Surface |
@@ -108,7 +108,7 @@ inside an app Ling kept only its `personality:` lines.)
 ## A soul that speaks of another agent
 
 Some agents appear only once met (`met_when` in the agent's own frontmatter;
-`doc/one-ling-plan.md` slice 10). Before she is met nothing the user's agent
+`doc/agent-spec.md` § Appearing only once met). Before she is met nothing the user's agent
 says may name her, so the soul file cannot. What a soul says of another agent
 lives in a **soul addition**: a file under `agents/places/` declared
 

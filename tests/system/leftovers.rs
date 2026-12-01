@@ -1,5 +1,5 @@
 //! What one turn sets for itself never reaches a later turn on the same
-//! engine (doc/session-spec.md § How a turn is set up).
+//! engine (doc/session.md § How a turn is set up).
 
 use crate::day_session::{day_world_at, turn_at};
 use crate::support::model::{Agent, Call};

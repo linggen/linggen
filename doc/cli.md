@@ -13,7 +13,7 @@ The `ling` binary — Linggen AI coding agent.
 
 ## Related docs
 
-- `doc/tool-spec.md`: tool contract, safety rules.
+- `doc/agent-spec.md`: tool contract, safety rules.
 - `doc/agentic-loop.md`: runtime design, loop behaviour.
 - `doc/product-spec.md`: product goals, interaction modes, UX.
 

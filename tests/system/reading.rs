@@ -1,4 +1,4 @@
-//! Reading a picture file (doc/tool-spec.md Read): a model that sees gets
+//! Reading a picture file (doc/agent-spec.md Read): a model that sees gets
 //! the picture once, scaled like a person's pasted one, in the turn that
 //! read it; a blind model gets the plain facts. Either way the picture is
 //! numbered, kept with the session, and shown by number in the answer —

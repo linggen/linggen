@@ -1,5 +1,5 @@
 //! What a page is told of the place the day's work stands in
-//! (doc/one-ling-spec.md § Linggen's daily session): with the daily session
+//! (doc/session.md § Linggen's daily session): with the daily session
 //! on, a page at one app sees work from another, so the engine names the
 //! place on what it sends — the running turn's events, a waiting message —
 //! and the page shows it. Anywhere else nothing names a place.

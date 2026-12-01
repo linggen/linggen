@@ -1,4 +1,4 @@
-//! Drawing a picture in a plain chat (doc/tool-spec.md GenerateImage): on
+//! Drawing a picture in a plain chat (doc/agent-spec.md GenerateImage): on
 //! the fixture's ChatGPT sign-in the tool is offered, the picture comes
 //! from ChatGPT's image generation (a loopback stand-in here), is kept with
 //! the session under a number the answer shows, and dies with the session.

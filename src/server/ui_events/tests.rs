@@ -122,7 +122,7 @@ fn a_new_session_notification_is_tagged_session_created() {
 }
 
 /// Every event a run sends reaches the surface with its run on it: the key
-/// the chat binds the event to that run's bubble by (chat-spec.md § Runs).
+/// the chat binds the event to that run's bubble by (session.md § Runs).
 #[test]
 fn every_run_event_carries_its_run_id() {
     let run = || Some("run-1".to_string());

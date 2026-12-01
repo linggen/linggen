@@ -270,7 +270,7 @@ fn join_sections(parts: impl IntoIterator<Item = String>) -> String {
 /// and status-line format) stripping it leaves the mission pointing at
 /// instructions the model never sees (the 2026-07-06 dream run failure).
 /// A turn the engine, an app or a page wrote rather than the person: it
-/// carries the hidden marker (`[HIDDEN]`, `doc/chat-spec.md` hidden rows).
+/// carries the hidden marker (`[HIDDEN]`, `doc/session.md` hidden rows).
 pub(crate) fn engine_authored(task: &str) -> bool {
     task.contains("[HIDDEN]")
 }

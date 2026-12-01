@@ -19,7 +19,7 @@ creator: string,
 /**
  * The agents at this session's table, the lead (the one whose tools
  * an ordinary session uses) first. Each keeps its own model override.
- * See `doc/shared-session-spec.md`.
+ * See `doc/session.md`.
  */
 agents?: Array<SessionMember>, 
 /**

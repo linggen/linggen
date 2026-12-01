@@ -2,7 +2,7 @@
 //!
 //! A session's `messages.jsonl` is its one thread: every member's words,
 //! tool use, recall and compaction. Each turn, the speaking member's
-//! context is built from it (`doc/shared-session-spec.md` § The thread):
+//! context is built from it (`doc/session.md` § The thread):
 //!
 //! - its own lines are its assistant turns; the user's are the user's; a
 //!   line of another member's is labeled dialogue (`[Yinyue]: …`), never

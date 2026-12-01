@@ -1,5 +1,5 @@
 # Added to the system prompt of a session whose work is `code`
-# (doc/session-spec.md § The session spec). One section for every model:
+# (doc/session.md § The session spec). One section for every model:
 # `core` always, then the one table below that names the model's family, if
 # any. Project files (AGENTS.md, CLAUDE.md) are appended after this and win.
 # A user may override any table from ~/.linggen/prompts/work-code.toml.

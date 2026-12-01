@@ -1,5 +1,5 @@
 //! The place a day's running turn stands in, on the events it sends to a
-//! page (`doc/one-ling-spec.md` § Linggen's daily session): a page at another
+//! page (`doc/session.md` § Linggen's daily session): a page at another
 //! app then says whose work it shows. Told by `turn_place::told_running`;
 //! outside a day no event names a place.
 

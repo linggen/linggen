@@ -1,4 +1,4 @@
-//! A session's members — the agents at its table (`doc/shared-session-spec.md`).
+//! A session's members — the agents at its table (`doc/session.md`).
 //!
 //! The session keeps them in its meta (`agents`, the lead first). A skill
 //! declares the members of its sessions in frontmatter (`members:`); an

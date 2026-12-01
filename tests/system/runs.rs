@@ -1,4 +1,4 @@
-//! Every run stamps itself on what it sends and saves (chat-spec.md § Runs):
+//! Every run stamps itself on what it sends and saves (session.md § Runs):
 //! a turn with words between its calls, a stopped turn, and the turn after
 //! it — each event a surface reads for a run and each row a run saves names
 //! that run, so the chat binds them by id instead of guessing.

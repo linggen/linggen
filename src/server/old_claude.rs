@@ -3,7 +3,7 @@
 //! is a read-only record — it opens, renames, clears and deletes as any
 //! session does, takes no turn, and offers one way on: a new Linggen session
 //! in the same folder that starts with its conversation
-//! (`doc/session-spec.md` § Old Claude sessions).
+//! (`doc/session.md` § Old Claude sessions).
 //!
 //! This module holds the reason every door gives and the continue. The one
 //! check every native turn passes is `refuse_foreign_runtime`
@@ -136,7 +136,7 @@ fn continued_meta(old: &SessionMeta, model: Option<String>) -> SessionMeta {
 }
 
 /// The carried conversation as one system note every member reads (a
-/// compaction row: the thread starts there, `doc/shared-session-spec.md`).
+/// compaction row: the thread starts there, `doc/session.md`).
 fn seed_row(meta: &SessionMeta, content: String) -> ChatMsg {
     ChatMsg {
         agent_id: meta

@@ -1,4 +1,4 @@
-//! Shared sessions (doc/shared-session-spec.md), ported from
+//! Shared sessions (doc/session.md), ported from
 //! scripts/live-check.sh's model cases (a) (b) (d) (e) (f) — on the fake
 //! model, so every reply is the one the test chose.
 

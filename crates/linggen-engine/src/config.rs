@@ -443,10 +443,10 @@ pub struct AgentConfig {
 
     /// Ask the model for follow-up buttons on the turns of a chat that shows
     /// them (the Mac chat). Off: no asking; a skill's starters and a page's
-    /// buttons still show. See `chat-spec.md` § Suggestions.
+    /// buttons still show. See `session.md` § Suggestions.
     #[serde(default = "default_true")]
     pub suggest_followups: bool,
-    /// Linggen's daily session (`doc/one-ling-spec.md` § Linggen's daily session): app
+    /// Linggen's daily session (`doc/session.md` § Linggen's daily session): app
     /// chats, Yinyue's unprompted moments and the phone's hand-offs are the daily session, Ling and Yinyue both seated, each turn in the place
     /// of the page it came from. Off: a session per app, as before.
     /// Absent means no choice was made; either explicit choice is saved.

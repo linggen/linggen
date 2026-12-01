@@ -1,5 +1,5 @@
 //! GET /api/notes?agent= — an agent's open notes, read-only, for another
-//! device (the phone shows them; `doc/one-ling-spec.md` § Linggen's daily session). Notes are written by their agent's own tools alone; nothing here
+//! device (the phone shows them; `doc/session.md` § Linggen's daily session). Notes are written by their agent's own tools alone; nothing here
 //! changes them. A private app's turn writes none (`tools::exit_gate`),
 //! so nothing of its talk is in them. With the daily session on they are
 //! the builder's: another person is given none (the channel and the LAN

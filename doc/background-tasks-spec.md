@@ -14,9 +14,8 @@ subagent. It runs beside the chat, never in front of it.
 
 ## Related docs
 
-- `chat-spec.md`: message queue, Steer, the subagent pane.
-- `agent-spec.md`: delegation (`Task`).
-- `tool-spec.md`: `Bash`.
+- `session.md` § Message queue: queued messages and Steer.
+- `agent-spec.md`: delegation (`Task`) and `Bash`.
 
 ## Rules
 
@@ -103,7 +102,7 @@ afterwards, not only the one that asked:
    background tasks the restart ended, addressed to the agent that started
    them. Child-owned tasks do not wake a session agent. Interrupted tasks
    remain in the session list marked interrupted. An old Claude session
-   (`session-spec.md` § Old Claude sessions) named in a plan is not
+   (`session.md` § Old Claude sessions) named in a plan is not
    continued. Idle sessions are not touched. Each plan runs
    once: it is removed only after every turn's message is in its chat, and a
    plan replayed after a crash skips the messages already there. A rolled-back
@@ -137,7 +136,7 @@ the move, use `TaskStop` or stop the task from the list.
 
 ### Moved by Steer
 
-Steer on a queued message (`chat-spec.md` § Message queue) moves the turn's
+Steer on a queued message (`session.md` § Message queue) moves the turn's
 running foreground work here, as Claude Code does. A
 foreground `Bash` that does not end within a second of the Steer is not
 killed: it becomes a shell task, its output from then on going to its task

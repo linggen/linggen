@@ -16,7 +16,7 @@ This is the contract both sides build against. The daemon side lives in this rep
 ## Related docs
 
 - `skill-spec.md`: how skills run and call local daemon endpoints.
-- `chat-spec.md`: the daemon's HTTP/event surface conventions.
+- `session.md` § Event categories: what pages receive from the engine.
 - Reference experience: superx.so (reads a logged-in X session without the paid API). We want its read-from-session mechanism, not its automation suite.
 
 ## Model

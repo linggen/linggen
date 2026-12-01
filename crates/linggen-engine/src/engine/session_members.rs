@@ -1,4 +1,4 @@
-//! A session's members — the agents at its table (`doc/shared-session-spec.md`):
+//! A session's members — the agents at its table (`doc/session.md`):
 //! who a new session seats, the members as they stand, and the one writer of
 //! the model the session keeps for a member. The server's `chat::members`
 //! builds on it; the engine's own mid-call fallback (`streaming.rs`) writes

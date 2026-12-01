@@ -14,9 +14,8 @@ The kernel of linggen. Every agent run — chat, idle prompt, delegation — is 
 ## Related docs
 
 - `product-spec.md`: vision, OS analogy.
-- `agent-spec.md`: process management, delegation.
-- `tool-spec.md`: syscall interface.
-- `chat-spec.md`: IPC, message queue.
+- `agent-spec.md`: delegation and the tool interface.
+- `session.md`: IPC, message queue.
 
 ## Loop iteration
 

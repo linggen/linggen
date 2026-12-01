@@ -18,7 +18,7 @@
 //! A moment that names the app's chat `session` wakes her AT that chat's
 //! table, a member of it: she reads its whole thread, and her line is a row
 //! of it, read by its lead (Ling) on his next turn
-//! (`doc/shared-session-spec.md` — a moment is a turn like any other). A
+//! (`doc/session.md` — a moment is a turn like any other). A
 //! `converse` moment then gives the lead ONE hidden kickoff to answer her in a
 //! line, or SILENT; never back to her, and at most once per
 //! [`CONVERSE_GAP_SECS`] per session.

@@ -1,5 +1,5 @@
-//! The Mac's tool catalog for the user's other devices (`doc/app-action-spec.md`
-//! § Cross-device calls): every installed skill's `remote: true` tools,
+//! The Mac's tool catalog for the user's other devices (`doc/agent-spec.md`
+//! § The symmetry rule): every installed skill's `remote: true` tools,
 //! published as the retained `mac/tools` topic — the mirror of the phone's
 //! `phone/tools`. A device's agent offers each as `<app>_<verb>` and calls it
 //! through `POST /api/skills/{app}/tools/{name}`.

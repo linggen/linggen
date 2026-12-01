@@ -1,4 +1,4 @@
-//! Sources and pictures in answers (`doc/chat-spec.md`).
+//! Sources and pictures in answers (`doc/session.md`).
 //!
 //! Every web result, picture and video a tool returns gets a number in the
 //! shape GPT models already write — `turn{N}search{i}` for a source,

@@ -8,7 +8,7 @@ use futures_util::StreamExt;
 //
 // The session file stays the scrollback. A compaction writes one summary row
 // into it; the next turn rebuilds its thread from that row. See
-// doc/session-spec.md.
+// doc/session.md.
 
 impl AgentEngine {
     pub(crate) async fn refresh_context_window(&mut self) {

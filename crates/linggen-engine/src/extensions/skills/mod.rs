@@ -400,7 +400,7 @@ struct SkillFrontmatter {
     #[serde(default)]
     place: Option<crate::engine::skill::record::Places>,
     /// The agents at the skill's sessions' table, the lead first — see
-    /// `doc/shared-session-spec.md`.
+    /// `doc/session.md`.
     #[serde(default)]
     members: Vec<String>,
     #[serde(default)]

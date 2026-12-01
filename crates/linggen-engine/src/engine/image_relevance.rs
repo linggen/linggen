@@ -1,5 +1,5 @@
 //! Whether a page or a picture `ImageSearch` found is about the query, by
-//! the words they share (`doc/chat-spec.md` § Sources and pictures in
+//! the words they share (`doc/session.md` § Sources and pictures in
 //! answers). Plain token overlap with stop-words: no model, no site names.
 //! A query in a script without spaces between words (Chinese, Japanese,
 //! Korean) is not split into words here, so it is not filtered at all.

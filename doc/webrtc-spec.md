@@ -15,8 +15,7 @@ The transport for linggen. WebRTC data channels carry all chat events bidirectio
 
 ## Related docs
 
-- `chat-spec.md`: event model, message types, rendering.
-- `session-spec.md`: session lifecycle, creators, isolation.
+- `session.md`: event and message model, session lifecycle and isolation.
 - `skill-spec.md`: skill communication model (interactive apps use sessions + events).
 
 ## Motivation

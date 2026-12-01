@@ -1,6 +1,6 @@
 //! The row-rewrite half of a session's compaction: where the one summary
 //! row goes in the session file, and how the live tail after it is
-//! shortened (`doc/shared-session-spec.md` § Compaction).
+//! shortened (`doc/session.md` § Compaction).
 //!
 //! The summary is written under a pseudo-sender ([`COMPACTION_SENDER`]) that
 //! every member reads as a system note. It goes where the verbatim tail

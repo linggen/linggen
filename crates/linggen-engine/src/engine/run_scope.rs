@@ -1,6 +1,6 @@
 //! What a run sends and saves carries the run: the one place an engine's
 //! events and rows get their `run_id`, so the chat binds each to that run's
-//! bubble instead of guessing by agent, words and time (chat-spec.md § Runs).
+//! bubble instead of guessing by agent, words and time (session.md § Runs).
 
 use super::AgentEngine;
 use crate::engine::agent::AgentEvent;
@@ -82,7 +82,7 @@ impl AgentEngine {
     }
 
     /// End the run's tool blocks still open: failed, as a call whose result
-    /// never came back is (chat-spec § Tool calls on reload). However the
+    /// never came back is (session.md § Runs). However the
     /// run ended — done, error, timeout, cancel — a block it opened ends
     /// with it, so the chat never shows a call running after its turn.
     pub(crate) async fn settle_open_calls(&self) {

@@ -846,7 +846,7 @@ pub struct UiEvent {
     pub project_root: Option<String>,
     /// The run the event belongs to: set on every event a run sends (its
     /// tokens, text, blocks, tool output, message, status, outcome, turn
-    /// end), so a surface binds each to that run's bubble (chat-spec.md §
+    /// end), so a surface binds each to that run's bubble (session.md §
     /// Runs). Absent on events no run sends.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,

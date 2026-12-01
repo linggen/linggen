@@ -1,4 +1,4 @@
-//! An `agent_run` delegate's session (`doc/session-spec.md` § The session
+//! An `agent_run` delegate's session (`doc/session.md` § The session
 //! spec): a person typing into it keeps the delegate's spec.
 
 use crate::support::model::Agent;

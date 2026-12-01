@@ -2,8 +2,8 @@
 
 **Status: plan, work started 2026-11-15** (Hanli: 「先开吧」). Agreed in talk, Hanli
 and Claude, 2026-11-15. Claude plans and keeps the whole in hand; the work itself
-goes to Linggen agents and Claude subagents. It replaces `merge-and-slim-draft.md` and `dynamic-session-draft.md` (kept for
-the measurements and the talk that led here).
+goes to Linggen agents and Claude subagents. It replaces `merge-and-slim-draft.md` (kept for
+the measurements) and the retired session discussion draft (kept in git history; see `session.md` for the current design).
 
 **Version numbers, changed 2026-11-18** (Hanli: 「2.4 要发布一版, 2.5 也要等安度发. 3.0
 是暂定的, 可能会到2.9以后才发, 到时候再说. 3.0是长期目标」): the work this plan

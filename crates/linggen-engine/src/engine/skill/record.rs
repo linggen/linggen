@@ -537,7 +537,7 @@ pub struct Skill {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub product: Option<String>,
     /// Starter prompts shown as buttons above the skill's chat — see
-    /// `doc/chat-spec.md` § Suggestions.
+    /// `doc/session.md` § Suggestions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub suggestions: Vec<String>,
     /// The skill's tools hand each turn its closing question (`ask` in their

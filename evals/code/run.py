@@ -295,8 +295,8 @@ def count_tool_calls(engine, session):
     """How many tool calls a delegated session made, or None when that cannot be read.
 
     `agent_status` carries no count. The session's record does: the history
-    view `GET /api/workspace/state?project_root=&session_id=` (doc/chat-spec.md
-    section Session lifecycle, "Tool calls on reload") returns the session's
+    view `GET /api/workspace/state?project_root=&session_id=` (doc/session.md
+    § Runs) returns the session's
     messages as [meta, text] rows, and a row that spoke after calls carries
     them as `meta.tools` (`[{tool, args, status}]`). The count is the sum over
     the rows. Any failure, or a session with no rows, gives None (shown as

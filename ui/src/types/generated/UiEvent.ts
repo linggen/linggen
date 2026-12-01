@@ -5,7 +5,7 @@ export type UiEvent = { id: string, seq: number, rev: number, ts_ms: number, kin
 /**
  * The run the event belongs to: set on every event a run sends (its
  * tokens, text, blocks, tool output, message, status, outcome, turn
- * end), so a surface binds each to that run's bubble (chat-spec.md §
+ * end), so a surface binds each to that run's bubble (session.md §
  * Runs). Absent on events no run sends.
  */
 run_id?: string | null, data?: JsonValue | null, 

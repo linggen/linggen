@@ -41,7 +41,7 @@ The table sets the baseline; it cannot widen a caller's standing. Path grants
 are checked under the current place. A device below owner level has a hard
 ceiling: it cannot ask past it or borrow the owner's memory. Session-wide
 withheld tools stay withheld in every place and in children. See
-[Effective tools and permissions](agent.md#effective-tools-and-permissions)
+[Effective tools and permissions](agent-spec.md#effective-tools-and-permissions)
 and the [permission spec](permission-spec.md).
 
 ### work: code
@@ -70,7 +70,7 @@ another turn also clears anything an interrupted turn left behind. It is the
 app's context that ends, not the conversation. Explicitly taking up a skill
 with `Skill` is not changing the turn's place. See the
 [skill spec](skill-spec.md) for app instructions, member overrides and bound
-values, and [AppTool](agent.md#apptool) for the app-place tool design.
+values, and [AppTool](agent-spec.md#apptool) for the app-place tool design.
 
 ### System prompt assembly
 
@@ -109,7 +109,7 @@ One person, one day: the engine resolves the person behind the caller and
 allows only that person to enter their day. An unidentified peer gets no day.
 Missions, delegated runs, a person's New chat, coding sessions, app one-offs
 and private apps stay apart. An app that cannot be resolved does not join.
-The phone's own thread remains on the phone; see [The phone](agent.md#the-phone).
+The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-phone).
 
 ### Private talk
 
@@ -129,7 +129,7 @@ independent sessions can run concurrently. Each member keeps its persona
 and model. At home in the day each uses its own tools; at an app the place
 can name tools for a non-lead member. The model a page requests for one
 turn is not the day's saved member model. For dispatch see
-[Who answers](agent.md#who-answers).
+[Who answers](agent-spec.md#who-answers).
 
 ### The thread
 
@@ -253,6 +253,6 @@ new native coding session with a carryover summary and leaves the record alone.
 - **Not built:** ordinary app places with Ling's core tools plus reach, and
   the every-place memory and privacy policy above. Today app-place tools
   are selected by `allowed-tools` (or a member override, with narrow engine
-  exceptions), and app recall is scoped. See [AppTool](agent.md#apptool).
+  exceptions), and app recall is scoped. See [AppTool](agent-spec.md#apptool).
 - **Not checked:** all restart and rollover edge cases, nightly scan
   eligibility, and end-to-end delivery across surfaces.

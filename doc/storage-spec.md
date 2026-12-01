@@ -16,7 +16,7 @@ Filesystem layout for all persistent state. No database — everything is files.
 - `agent-spec.md`: agent lifecycle, delegation.
 - `mission-spec.md`: cron-based mission system.
 - `agentic-loop.md`: plan persistence, context management.
-- `chat-spec.md`: API endpoints that read/write this state.
+- `session.md` § Session lifecycle and storage: how sessions are kept and resumed.
 - `skill-spec.md`: skill discovery paths.
 
 ## Root directories
@@ -28,7 +28,7 @@ Two-tier layout, aligned with Claude Code's `~/.claude/` + `{repo}/.claude/` con
 | `~/.linggen/` | Global home (override with `$LINGGEN_HOME`) |
 | `~/.linggen/sessions/` | All sessions (flat, creator/project tracked in metadata) |
 | `~/.linggen/runtimes/claude-agent-sdk/` | Left by 2.5.1: the retired Claude Agent SDK's install and the conversations of old Claude sessions, cleared and deleted ones too (about 280 MB). Nothing reads it; the engine has no clean-up for retired folders, so it stays until removed by hand |
-| `~/.linggen/workspace/` | Default working folder of a new chat (`session-spec.md` § Default workspace) |
+| `~/.linggen/workspace/` | Default working folder of a new chat (`session.md` § Default workspace) |
 | `~/.linggen/memory/` | Global memory |
 | `~/.linggen/missions/` | Mission definitions and run history |
 | `~/.linggen/skills/{name}/` | Per-skill state |
@@ -98,7 +98,7 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 ├── quests/
 │   └── {app}.json                    # Real-life quests an app publishes; linggen.json = setup milestones
 ├── notes/
-│   └── {agent}.json                  # An agent's own open notes, with their look-again times (yinyue-spec § Notes)
+│   └── {agent}.json                  # An agent's own open notes, with their look-again times (agent-spec.md § Notes — her own, in front of her next time)
 ├── met/
 │   └── {agent}.json                  # The one-way "met" latch of an agent that appears only once met (agent-spec.md)
 ├── senses/
@@ -196,7 +196,7 @@ Stored at `~/.linggen/credentials.json`. Keyed by model `id` from `linggen.toml`
 }
 ```
 
-Stored at `~/.linggen/sessions/{session_id}/permission.json`. Per-session, cleared on session end. `path_modes[]` is the grant table of the session's own place (its skill, or home); `places` (absent until used) holds every other place's table by its key, `{"zz-game": [{path, mode}]}` (`session-spec.md` § A turn's place). Only explicit user approvals, mission frontmatter, and skill frontmatter write to it. See `permission-spec.md` for the full model.
+Stored at `~/.linggen/sessions/{session_id}/permission.json`. Per-session, cleared on session end. `path_modes[]` is the grant table of the session's own place (its skill, or home); `places` (absent until used) holds every other place's table by its key, `{"zz-game": [{path, mode}]}` (`session.md` § A turn's place). Only explicit user approvals, mission frontmatter, and skill frontmatter write to it. See `permission-spec.md` for the full model.
 
 There is no `[permissions]` block in `linggen.toml` and no project-level `permissions.json`. The engine's hardcoded deny floor is baked into the binary, not user-configurable.
 
@@ -261,15 +261,15 @@ One JSON object per line, append-only.
 { "agent_id": "ling", "from_id": "user", "to_id": "ling", "content": "...", "timestamp": 1700000000, "is_observation": false }
 ```
 
-A person's row may carry `client_id` — the id the sending surface gave its bubble (see `chat-spec.md` § Addressing an agent).
+A person's row may carry `client_id` — the id the sending surface gave its bubble (see `session.md` § Addressing an agent).
 
-Every row a run writes (its calls, their results, its words and reply, its error line, its plan) carries `run_id` — the run that wrote it (see `chat-spec.md` § Runs). A person's row has none. Rows written before 2026-10-22 have none.
+Every row a run writes (its calls, their results, its words and reply, its error line, its plan) carries `run_id` — the run that wrote it (see `session.md` § Runs). A person's row has none. Rows written before 2026-10-22 have none.
 
-A row saved while a chat, Yinyue, light or relayed turn runs carries `place` — the turn's place, a skill's name or `:home` (`session-spec.md` § A turn's place). A row without one is the session's own place; today every turn of a session stands there.
+A row saved while a chat, Yinyue, light or relayed turn runs carries `place` — the turn's place, a skill's name or `:home` (`session.md` § A turn's place). A row without one is the session's own place; today every turn of a session stands there.
 
 A person's row that carried pictures names them: `"images": ["3f2a…9c.png"]`, files under the session's `images/` (named by content; PNG, JPEG, GIF, WebP; at most 8 a message, 8 MB each — anything else isn't kept). The state endpoints hand each as a URL, `GET /api/sessions/images?session_id=&name=`, fetched over the data channel. Rows before 2026-10-19 kept none.
 
-`refs.jsonl` is the session's table of numbered results (`chat-spec.md` § Sources and pictures in answers): one line per source or picture a tool returned — `{"id": "turn2image1", "kind": "picture", "url", "caption", "name"?, "price"?, "page"?}` (a source: `kind: "source"`, `url`, `title`; a video: `kind: "video"`, `url` its watch page, `title`, `thumb` its still, `embed`, `channel`?, `duration`?; a found picture also carries `page` and the page's `title`). A later line for the same id replaces the earlier, which is how a picture's (or a video's still's) cache state is written: `"file": "<sha256-16>.jpg"` once kept under `images/` (an answer showed it; scaled to ≤1000 px, named by the downloaded content, so one picture behind two addresses is one file), `"from_url": true` past the session's 30 MB cap (`LINGGEN_PICTURE_CACHE_CAP` overrides), `"failed": true` when the download failed. A screenshot, a drawn picture (`GenerateImage`) or a picture file `Read` opened (its copy as sent to the model, ≤1568 px; caption = file name) is written with its `file` at once and no `url`. A tool result's turn number is one past the highest in the file. The state endpoints hand out what an answer's numbers resolve to as `refs`; a picture's `src` is the kept copy's `GET /api/sessions/images` URL. All of it goes with the session folder.
+`refs.jsonl` is the session's table of numbered results (`session.md` § Sources and pictures in answers): one line per source or picture a tool returned — `{"id": "turn2image1", "kind": "picture", "url", "caption", "name"?, "price"?, "page"?}` (a source: `kind: "source"`, `url`, `title`; a video: `kind: "video"`, `url` its watch page, `title`, `thumb` its still, `embed`, `channel`?, `duration`?; a found picture also carries `page` and the page's `title`). A later line for the same id replaces the earlier, which is how a picture's (or a video's still's) cache state is written: `"file": "<sha256-16>.jpg"` once kept under `images/` (an answer showed it; scaled to ≤1000 px, named by the downloaded content, so one picture behind two addresses is one file), `"from_url": true` past the session's 30 MB cap (`LINGGEN_PICTURE_CACHE_CAP` overrides), `"failed": true` when the download failed. A screenshot, a drawn picture (`GenerateImage`) or a picture file `Read` opened (its copy as sent to the model, ≤1568 px; caption = file name) is written with its `file` at once and no `url`. A tool result's turn number is one past the highest in the file. The state endpoints hand out what an answer's numbers resolve to as `refs`; a picture's `src` is the kept copy's `GET /api/sessions/images` URL. All of it goes with the session folder.
 
 A tool's result row (`Tool <name>: …`, an observation) carries `"failed": true` when the call did not succeed — an error, a cancel, a refusal; absent otherwise. Rows written before 2026-10-06 have none: their status is read from the text — the engine's error forms and each refusal it saved (`run_calls.rs` `LEGACY_FAILED_OPENINGS`).
 

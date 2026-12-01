@@ -8,7 +8,7 @@ status: APPROVED 2026-09-24 (every recommendation in §7). Built: Mac side (engi
 
 The phone does real-life chores the Mac never hears about, so quests can't count them. This design gives the phone one general way to say **"this kind of thing happened, at this time"**. The engine turns that into quest stamps, and it never learns what any app means by it.
 
-Related: `perception-spec.md` (activity log, retained `perception`), `app-action-spec.md` (reads are published, actions are queued), `webrtc-spec.md`, `src/server/milestones.rs`, `src/server/quests_watch.rs`.
+Related: `perception-spec.md` (activity log, retained `perception`), `agent-spec.md` (reads are published, actions are queued), `webrtc-spec.md`, `src/server/milestones.rs`, `src/server/quests_watch.rs`.
 
 ## Why it's missing today
 

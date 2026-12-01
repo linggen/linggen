@@ -1,4 +1,4 @@
-// Sources and pictures in answers (doc/chat-spec.md). An answer refers to a
+// Sources and pictures in answers (doc/session.md). An answer refers to a
 // tool result by its number — `[turn2search1]` a source, `[turn2image1]` a
 // picture, `[turn2video1]` a video — and the session state hands out what each number resolves to
 // (`refs`). This remark plugin turns the numbers into nodes the chat draws:

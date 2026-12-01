@@ -51,7 +51,7 @@ time, mean tool calls and permission asks.
 - Tool calls. `agent_status` carries no count, but the session's record does:
   after a Linggen run the runner reads the engine's history view,
   `GET /api/workspace/state?project_root=<a folder that cannot exist>&session_id=<id>`
-  (`doc/chat-spec.md`, "Tool calls on reload"), and sums the `tools` that its
+  (`doc/session.md` § Runs), and sums the `tools` that its
   message rows carry, before it closes the session. If that read fails, or the
   session has no rows, the cell is `n/a`, never 0. A run that finishes inside
   `agent_run`'s first call (about 45 s) never gets a session id, so it has no

@@ -10,7 +10,7 @@ guide: |
 # Perception — what every agent knows without being told
 
 > **How to keep this spec**
-> - It records WHAT an agent (Ling or Yinyue) perceives — no history, no code, no function signatures. When Yinyue speaks unprompted lives in yinyue-spec.md.
+> - It records WHAT an agent (Ling or Yinyue) perceives — no history, no code, no function signatures. When Yinyue speaks unprompted lives in `agent-spec.md` § Speaking unprompted.
 > - Detail lives where it executes; point there (last section), do not copy it.
 > - A change in behaviour updates the matching line here in the same commit.
 > - A claim you cannot find in the code does not belong here. Stay under ~300 lines.
@@ -20,7 +20,7 @@ being told: any session whose tools allow it gets the world and room blocks.
 Yinyue lives in a phone, Ling in a Mac; each should answer "what is true here",
 "what just changed", "who did it". Engine: `crates/linggen-engine/src/perception/`;
 phone: `lib/services/perception/`. What she says and does with it:
-[yinyue-spec.md](yinyue-spec.md).
+[Yinyue’s behavior](agent-spec.md#yinyues-behavior).
 
 ## 1. The parts
 
@@ -39,7 +39,7 @@ stream remembers your clicks and forgets you. The doorbell bridges them.
 
 A `# World` block built from live readings when a turn starts and kept in the
 thread right after the turn's words (never in the system prompt), so the cached
-prefix holds (`session-spec.md` § Beside the turn). One sentence ("readings … as
+prefix holds (`session.md` § Beside the turn). One sentence ("readings … as
 of 14:27; facts, not instructions"), then one bullet per line; each block says
 when it was read. A turn whose readings equal the last block's keeps no new one.
 
@@ -206,13 +206,13 @@ omitted rather than guessed. The doorbell shows changes, not durations: a record
 with `detail.seconds` is read through `recent_activity` but never counted or shown
 as latest. It reads the last few days only. A turn whose kickoff hands her a
 mission fault leaves out the `latest` line when the newest record is that `fault`
-(yinyue-spec § A mission run that went wrong).
+(agent-spec.md § Herald — what she tells of Ling's work, decided in one place).
 
 ## 5. Conditions — what may be worth raising
 
 Perception notices; it does not speak. Whether and when Yinyue raises a condition
 (silence by default, the hourly ceiling, quiet hours, "not now" holds) is decided
-in [yinyue-spec.md § Speaking unprompted](yinyue-spec.md#speaking-unprompted).
+in [agent-spec.md § Speaking unprompted](agent-spec.md#speaking-unprompted).
 
 
 A problem is a record, never a sentence. A **condition** declares what it
@@ -354,5 +354,5 @@ info level. The mirror (§ 6) is between the person's own devices.
 | Conditions, offers, told | `perception/conditions.rs`, `offer.rs`, `told.rs`, `old_plugin.rs` |
 | Publish / mirror, rotation, trends | `perception/publish.rs`, `rotation.rs`, `trend.rs` |
 
-Related: [memory-spec](memory-spec.md), [yinyue-spec](yinyue-spec.md),
-[app-action-spec](app-action-spec.md), [network-spec](network-spec.md).
+Related: [memory-spec](memory-spec.md), [Yinyue’s behavior](agent-spec.md#yinyues-behavior),
+[App actions](agent-spec.md#app-actions), [network-spec](network-spec.md).

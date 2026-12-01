@@ -1,6 +1,6 @@
 /**
  * Suggestion buttons above the chat input — a tap sends the words as the
- * person's own message. See doc/chat-spec.md § Suggestions.
+ * person's own message. See doc/session.md § Suggestions.
  */
 import React from 'react';
 import { useSessionStore } from '../../stores/sessionStore';

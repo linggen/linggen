@@ -75,7 +75,7 @@ const OLD_CLAUDE_FILES: &[&str] = &[
 /// `ClaudeAgentSdk` is a session the Claude Agent SDK hosted up to 2.5.1:
 /// that runtime is gone, so such a session is a read-only record — it opens,
 /// renames, clears and deletes, takes no turn, and offers to continue in a
-/// new Linggen session (`doc/session-spec.md` § Old Claude sessions). The
+/// new Linggen session (`doc/session.md` § Old Claude sessions). The
 /// one check every native turn passes is `refuse_foreign_runtime`
 /// (`engine/agent/mod.rs`); the doors before it refuse early with a reason.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -124,7 +124,7 @@ pub struct SessionMeta {
     pub creator: String,
     /// The agents at this session's table, the lead (the one whose tools
     /// an ordinary session uses) first. Each keeps its own model override.
-    /// See `doc/shared-session-spec.md`.
+    /// See `doc/session.md`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub agents: Vec<SessionMember>,
     /// What a session recorded before `agents` existed — read once, moved
@@ -423,7 +423,7 @@ pub struct ChatMsg {
     pub images: Vec<String>,
     /// The run that wrote the row: every row a run saves (its calls, their
     /// results, its words, its final reply) carries it, and the chat binds
-    /// the row to that run's live bubble by it (chat-spec.md § Runs). A
+    /// the row to that run's live bubble by it (session.md § Runs). A
     /// person's message has none — it opens the turn before a run exists.
     /// Rows before 2026-10-22 have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]

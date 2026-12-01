@@ -1,7 +1,7 @@
 //! The contact sheet a model that sees gets with `ImageSearch`'s pictures:
 //! each candidate downloaded within a short budget and tiled, labelled by
 //! its number, so the model picks by what a picture shows rather than by a
-//! caption that can be wrong (doc/chat-spec.md § Sources and pictures in
+//! caption that can be wrong (doc/session.md § Sources and pictures in
 //! answers). A blind model never pays for it.
 
 use super::image_search::FoundPicture;

@@ -1,7 +1,7 @@
 /**
  * Suggestion buttons above the chat input, and the hint inside it.
  *
- * Three sources (doc/chat-spec.md § Suggestions): a skill's starters (read
+ * Three sources (doc/session.md § Suggestions): a skill's starters (read
  * from its frontmatter, not kept here), the page's buttons for what is on
  * screen, and the next-prompt hint forked after the last reply — the input's
  * grey text (Tab takes it); the row belongs to the page.

@@ -1,4 +1,4 @@
-//! Drawing pictures (`GenerateImage`, doc/tool-spec.md). Two sources, in
+//! Drawing pictures (`GenerateImage`, doc/agent-spec.md). Two sources, in
 //! order: ChatGPT's image generation on the person's ChatGPT sign-in
 //! ([`chatgpt`]), else the local FLUX lane on a Mac that can carry it
 //! ([`local`]). The tool is offered only when one of them can draw here.

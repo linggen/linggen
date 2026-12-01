@@ -22,7 +22,7 @@ Community model sharing. An owner opens a **room** to share their models with ot
 
 - `webrtc-spec.md` — transport, signaling, data channels.
 - `permission-spec.md` — permission modes, room ceiling, consumer enforcement.
-- `session-spec.md` — session lifecycle.
+- `session.md` — session lifecycle.
 
 ## Motivation
 

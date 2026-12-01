@@ -1,5 +1,5 @@
 //! Steer: the person wants a queued message in now, not at the turn's next
-//! step (`doc/chat-spec.md` § Message queue). The running turn's wait points
+//! step (`doc/session.md` § Message queue). The running turn's wait points
 //! poll this: a model call stops streaming and keeps what it said, a
 //! foreground Bash or Task moves to the background, and the step that takes
 //! the message in settles it. It means "hand off", never "kill" — that is

@@ -6,15 +6,13 @@ Read files under `doc/` and follow them. If you find wrong content in any doc fi
 
 - `doc/product-spec.md` — vision, OS analogy, product goals, UX surface
 - `doc/agentic-loop.md` — kernel: loop, interrupts, PTC, cancellation
-- `doc/agent-spec.md` — process management: lifecycle, delegation, scheduling
+- `doc/session.md` — where a talk happens: the one kind of session and its occasions, a turn's place, the day's session, members at one table, what a page is told
+- `doc/agent-spec.md` — who is there and what they can do: Ling and Yinyue, who answers, tools and app actions, delegation and missions, Yinyue's behaviour, the phone
 - `doc/skill-spec.md` — dynamic extensions: format, discovery, triggers
-- `doc/tool-spec.md` — syscall interface: built-in tools, safety
-- `doc/chat-spec.md` — chat system: events, message model, rendering, APIs
 - `doc/models.md` — hardware abstraction: providers, routing
 - `doc/storage-spec.md` — filesystem layout: all persistent state, data formats
 - `doc/cli.md` — CLI reference
 - `doc/code-style.md` — architecture principles (one place decides and a lock holds it there; open what varies, close what does not) and code style — read before any non-trivial change
-- `doc/session-spec.md` — session/context: creators, effective tools, prompt assembly
 - `doc/memory-spec.md` — Linggen memory (lean spec): tiers, write / read / fix-on-read rules, dream, episodic expiry, scan/solve, hosting
 - `doc/mission-spec.md` — cron mission system
 - `doc/plan-spec.md` — plan mode feature
@@ -27,17 +25,12 @@ Read files under `doc/` and follow them. If you find wrong content in any doc fi
 - `doc/mcp-client-spec.md` — ling as an MCP *client*: user-added servers, and memory as the built-in one (the engine's own `/mem/mcp`)
 - `doc/room-spec.md` — rooms: community model sharing, credits, auto-dispatch
 - `doc/permission-spec.md` — permission system: modes, layers, tool classification, remote trust
-- `doc/yinyue-spec.md` — Yinyue: two agents, persona, surfaces (pet, menubar), voice, her session + memory; what she says and does (herald, mission faults, loop-back, app moments, `AppTool`, notes, `agent_chat`, asked aloud) and when she speaks unprompted
-- `doc/shared-session-spec.md` — shared sessions: several agents at one table, one thread/tools/permissions, per-agent persona + model
-- `doc/one-ling-spec.md` — one Ling + one Yinyue on every device: who answers, Mac work continues in the app's latest Mac session as the same Ling, sessions stay per device
 - `doc/plan-3.0.md` — PLAN (2026-11-15, agreed; its Progress table says what is built and released): 2.3 structure, 2.4 one Ling and one Yinyue, 2.5 one MCP door, 2.6 the app shows the web UI, 2.7 (published 2026-11-25) models + household sharing, 2.8 (published 2026-11-27) install, memory rules, Models page without a list, Linggen Cloud in dollars; Later: an Antigravity plugin and live voice chat
 - `doc/architecture-review.md` — REVIEW (2026-11-15, read-only): the engine's layers and cycles, the target crates and split order, what the ling-mem merge touches and deletes, how a session is bound today; open questions for Hanli
 - `doc/asset-pack-spec.md` — asset packs (designed 2026-11-15; engine side built, phone/publish/packaging not): a skill lists its heavy files; missing ones are fetched after install by content hash and served at the same address; first user is 灵境 art, Mac and phone
-- `doc/dynamic-session-draft.md` — superseded by `plan-3.0.md` (2026-11-13 talk; the folding design was dropped)
 - `doc/merge-and-slim-draft.md` — superseded by `plan-3.0.md` (2026-11-13 talk; measured sizes)
-- `doc/perception-spec.md` — what every agent (Ling and Yinyue) knows without being told: presence, world state, activity log, conditions; when Yinyue speaks unprompted is in yinyue-spec.md
+- `doc/perception-spec.md` — what every agent (Ling and Yinyue) knows without being told: presence, world state, activity log, conditions; when Yinyue speaks unprompted is in `agent-spec.md` § Speaking unprompted
 - `doc/phone-push-spec.md` — Mac → closed phone: skill-declared lines, her words, sealed per phone, rung through the linggen.dev APNs relay
-- `doc/app-action-spec.md` — app actions as tools: one writer per mutation, phone tool registry, typed cross-device calls, destructive confirms
 - `doc/background-tasks-spec.md` — background tasks: never block the chat, end as a turn, one session task list in the subagent pane
 - `doc/test-design.md` — testing: unit, hermetic system tests on fixtures + fake model, plugin evals, the draft→publish release gate (clean Mac VM), real-data smoke
 
@@ -126,7 +119,7 @@ pieces are.
 
 - **Tool names are Claude Code-style**: `Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep` (capitalized).
 - **Workspace-scoped file operations**: all paths are sandboxed to workspace root; parent traversal (`..`) is rejected.
-- **Capability = tool list**: no separate policy system. If a session has Write/Edit tools, it can patch. If it has Task, it can delegate. See `session-spec.md`.
+- **Capability = tool list**: no separate policy system. If a session has Write/Edit tools, it can patch. If it has Task, it can delegate. See `session.md`.
 - **Real-time events**: server publishes events (`Token`, `Message`, `AgentStatus`, `SubagentSpawned`, `ToolStatus`, `PlanUpdate`, `AppLaunched`, etc.) over WebRTC data channels to the web UI.
 - **App skills**: skills with `app` frontmatter section run directly (no model). Launcher types: `web` (static files served at `/apps/{name}/`), `bash` (script execution), `url` (external link). Model can also call `RunApp` tool.
 - **Delegation depth**: configurable via `max_delegation_depth` (default 2). Any agent can delegate to any other agent.

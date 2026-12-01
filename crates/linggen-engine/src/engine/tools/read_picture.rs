@@ -1,4 +1,4 @@
-//! `Read` on a picture file (doc/tool-spec.md): a PNG, JPEG, GIF, WebP or
+//! `Read` on a picture file (doc/agent-spec.md): a PNG, JPEG, GIF, WebP or
 //! HEIC — known by its first bytes, never only by its name — comes back as
 //! a [`ToolResult::PictureFile`], readied like a person's pasted picture
 //! (`pictures::for_model`), never as text. The engine numbers it into the

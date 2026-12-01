@@ -30,7 +30,7 @@ pub(super) const SILENT_CLAUSE: &str = concat!(
 );
 
 /// The marker on a prompt the engine wrote: kept for the model, never shown
-/// as anyone's words (`doc/chat-spec.md`, hidden rows).
+/// as anyone's words (`doc/session.md`, hidden rows).
 const HIDDEN: &str = "[HIDDEN]";
 
 /// Where a turn of hers comes from, carried from where the turn starts. The

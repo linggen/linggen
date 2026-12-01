@@ -5,7 +5,7 @@
  * `ClaudeAgentSdk` is a session the Claude Agent SDK hosted up to 2.5.1:
  * that runtime is gone, so such a session is a read-only record — it opens,
  * renames, clears and deletes, takes no turn, and offers to continue in a
- * new Linggen session (`doc/session-spec.md` § Old Claude sessions). The
+ * new Linggen session (`doc/session.md` § Old Claude sessions). The
  * one check every native turn passes is `refuse_foreign_runtime`
  * (`engine/agent/mod.rs`); the doors before it refuse early with a reason.
  */

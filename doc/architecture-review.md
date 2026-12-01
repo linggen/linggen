@@ -235,7 +235,7 @@ never reach one model (`engine/tools/memory_mcp.rs` header) — keep that rule.
 
 | Binding | Stored | Applied | Lifetime |
 |---|---|---|---|
-| Skill (prompt + tools) | `SessionMeta.skill` (`state_fs/sessions.rs:67-143`); `ChatRequest.skill_name` (`server/chat/types.rs`) picks the store and the bind at creation | `server/chat/handler.rs` ~:740-783: `reload_one` → `prompt_profile.scope_to_app` → `SessionPermissions::load` → `activate_skill(…, SessionBound)` (`engine/skill_activation.rs`) sets `AgentEngine.active_skill`, `Tools.active_skill`, `skill_bound` | **fixed for the session** (`doc/session-spec.md` § What's fixed) |
+| Skill (prompt + tools) | `SessionMeta.skill` (`state_fs/sessions.rs:67-143`); `ChatRequest.skill_name` (`server/chat/types.rs`) picks the store and the bind at creation | `server/chat/handler.rs` ~:740-783: `reload_one` → `prompt_profile.scope_to_app` → `SessionPermissions::load` → `activate_skill(…, SessionBound)` (`engine/skill_activation.rs`) sets `AgentEngine.active_skill`, `Tools.active_skill`, `skill_bound` | **fixed for the session** (`doc/session.md` § A turn's place) |
 | Tools | skill `allowed-tools` → `tool_scope::compute_tool_scope`; `SessionPolicy` (`engine/session_policy.rs`: owner/consumer); per-turn `withheld_tools`, `turn_tool_allowlist` | on the cached engine | session, with per-turn narrowing |
 | Working directory | `SessionMeta.cwd`; `Tools.root`; engine cache key `(session_id, agent_id)` built once with `project_root` (`AgentManager::get_or_create_session_agent`, `engine/agent/mod.rs:497`) — missions/agents/external pin `meta.cwd` | at engine creation; `cd` changes `cwd` | session |
 | Permission | `{session_dir}/permission.json` (`engine/permission/store.rs`) → `AgentEngine.session_permissions`; path-scoped modes; skill grants written at activation | loaded per turn | session |
@@ -277,7 +277,7 @@ never reach one model (`engine/tools/memory_mcp.rs` header) — keep that rule.
 | | Option | For | Against |
 |---|---|---|---|
 | A | **Turn place overlay**: a `TurnPlace {skill, cwd, grants, tools}` resolved from the page on each request, applied by a generalised `ready_for_turn` and reset after the turn; permission keyed `(session, place)` | one engine, one thread; follows the existing per-turn knobs | every reader of `active_skill`/`meta.skill` must read the turn instead; reset must be total |
-| B | **Engine per place**: cache key `(session, agent, place)`; each place has its own engine, prompt prefix and `permission.json` under `sessions/<id>/places/<skill>/`; the thread comes from the shared `messages.jsonl` (already how members share a thread, `doc/shared-session-spec.md`) | least change to the turn core; grants cannot leak between places; prompt cache stays warm per place | more engines in memory; "one person" relies on the shared thread and world state |
+| B | **Engine per place**: cache key `(session, agent, place)`; each place has its own engine, prompt prefix and `permission.json` under `sessions/<id>/places/<skill>/`; the thread comes from the shared `messages.jsonl` (already how members share a thread, `doc/session.md`) | least change to the turn core; grants cannot leak between places; prompt cache stays warm per place | more engines in memory; "one person" relies on the shared thread and world state |
 | C | Keep per-app sessions, and make "the one session" a view that interleaves them | no engine change | is what the plan removes (per-app daily sessions go away) |
 
 **Recommendation: A, with permissions stored per place** (B's one strong

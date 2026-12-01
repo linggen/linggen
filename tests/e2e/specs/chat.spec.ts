@@ -254,7 +254,7 @@ test.describe('a stopped run, then a turn with a tool', () => {
   });
 });
 
-// A run binds to its own bubble by run id (chat-spec.md § Runs): away to
+// A run binds to its own bubble by run id (session.md § Runs): away to
 // another session while it works, back before it ends — its call and answer
 // stay under its own message, once, live and after a reload.
 test.describe('a mid-turn switch to another session and back', () => {

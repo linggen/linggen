@@ -1,5 +1,5 @@
 //! An app's actions are found through a short index in the prompt and run
-//! through the one `AppTool` (doc/tool-spec.md § AppTool): the tools a plain
+//! through the one `AppTool` (doc/agent-spec.md § AppTool): the tools a plain
 //! session is sent do not grow with the apps installed, and Yinyue runs an
 //! app's action in two model calls.
 //!

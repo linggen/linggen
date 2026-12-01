@@ -10,7 +10,7 @@
 //! as a second `impl TurnPlace`.
 //!
 //! Today every turn of a session has the session's own place: a page names
-//! the skill its session was made for. See `doc/session-spec.md` § A turn's
+//! the skill its session was made for. See `doc/session.md` § A turn's
 //! place.
 
 pub use crate::state_fs::turn_place::{TurnPlace, HOME_KEY};
@@ -88,7 +88,7 @@ fn kept_out(skill: &crate::engine::skill::Skill, session_id: Option<&str>, day_o
 }
 
 /// The place a page is told a turn of session `session_id` stands in — a
-/// running turn, a waiting message (`doc/one-ling-spec.md` § Linggen's daily
+/// running turn, a waiting message (`doc/session.md` § Linggen's daily
 /// session): the place's key, as its rows keep it, in a day's session with
 /// the daily session on (`day_on`); `None` anywhere else, so no payload of
 /// another session names one. A private app is never a place in a day (it

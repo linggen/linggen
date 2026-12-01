@@ -249,7 +249,7 @@ export function typedAddress(
   return agent && head ? { agent, rest: rest.slice(head[0].length) } : undefined;
 }
 
-// The composer's pre-fill (one-ling-spec § Who answers; the phone's
+// The composer's pre-fill (agent-spec.md § Who answers; the phone's
 // screens/chat/dispatch.dart is the reference): once the user addresses
 // Yinyue, or she replies, the box opens with her chip so the talk stays
 // with her. Clearing it hands the next line back to Ling. It clears after

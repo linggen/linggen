@@ -1,6 +1,6 @@
 //! A contact sheet: several pictures tiled into one small JPEG, each tile
 //! labelled by its number, so a model that sees can judge a search's
-//! pictures in one look (`ImageSearch`, doc/chat-spec.md § Sources and
+//! pictures in one look (`ImageSearch`, doc/session.md § Sources and
 //! pictures in answers). Pure: pictures in, bytes out.
 
 use image::{imageops, DynamicImage, Rgb, RgbImage};

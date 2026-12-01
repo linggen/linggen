@@ -71,9 +71,8 @@ Test before writing engine code: *would a second, unrelated skill use this?* If 
 
 ## Related docs
 
-- `session-spec.md` — session-bound skills, effective tools.
-- `tool-spec.md` — built-in tools (the kernel API).
-- `agent-spec.md` — how agents use skills.
+- `session.md` § A turn's place — where skill context applies.
+- `agent-spec.md` § Tools — built-ins and skill-declared tools.
 - `permission-spec.md` — what `permission:` does at activation.
 - `memory-spec.md` — how memory itself works.
 
@@ -132,7 +131,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `tools` | Custom tools the skill exposes to the agent (see "Custom tools") |
 | `permission` | Permission request, prompted at activation |
 | `cwd` | Starting cwd for sessions invoking this skill |
-| `suggestions` | Starter prompts shown as buttons above the skill's chat (see `chat-spec.md` § Suggestions) |
+| `suggestions` | Starter prompts shown as buttons above the skill's chat (see `session.md` § Suggestions) |
 | `install` | Script that runs once on installation |
 | `sync` | Declares a directory the engine serves to paired devices (see "Device sync") |
 | `cloud` | A save and/or a token meter kept on linggen.dev for the account (see "Cloud") |
@@ -269,7 +268,7 @@ An agent outside Linggen reaches the same `anywhere` actions through the MCP doo
 
 ### What others read
 
-At a shared table (`shared-session-spec.md`) another member reads a tool's call as labelled text, with the head of its result. A tool whose JSON result opens with words for its caller — instructions, a guide — names the facts others read instead: `others_read: [scene.place, scene.setup, scene.people.name]`. Each entry is a dotted path (through a list, each item's); the reader gets `{"scene.place": …}` with the paths present, in order. Output with none of them (a refusal) falls back to the head.
+At a shared table (`session.md`) another member reads a tool's call as labelled text, with the head of its result. A tool whose JSON result opens with words for its caller — instructions, a guide — names the facts others read instead: `others_read: [scene.place, scene.setup, scene.people.name]`. Each entry is a dotted path (through a list, each item's); the reader gets `{"scene.place": …}` with the paths present, in order. Output with none of them (a refusal) falls back to the head.
 
 ### Output budget
 
@@ -371,13 +370,13 @@ closing-ask: true
 A message sent while a session's agent is mid-turn is queued. What happens to the running turn:
 
 - **`steer`** (default) — the turn stops at its next step and the message is taken up next (ordinary chat: the user redirects the agent).
-- **`after-turn`** — the turn plays out: its tools, its words, its question. The message runs when the run ends, unless the person presses Steer on it (`chat-spec.md` § Message queue).
+- **`after-turn`** — the turn plays out: its tools, its words, its question. The message runs when the run ends, unless the person presses Steer on it (`session.md` § Message queue).
 - Either way, **a message never cancels an open question**: an AskUser (or a permission prompt) stays on screen until it is answered or skipped, and the message waits behind it.
-- The rule is the skill's of the place both stand in. A message from another app's page than the running turn's waits for that turn to end, whatever either skill declares (`session-spec.md` § A turn's place).
+- The rule is the skill's of the place both stand in. A message from another app's page than the running turn's waits for that turn to end, whatever either skill declares (`session.md` § A turn's place).
 
 ## Private talk
 
-`private-talk: true` declares that what is said in the app's turns is the app's alone. It is read with the rest of the frontmatter (a value that is not `true` or `false` is refused like any wrong frontmatter type) and kept on the skill. It acts with the daily session on (`one-ling-spec.md` § Linggen's daily session):
+`private-talk: true` declares that what is said in the app's turns is the app's alone. It is read with the rest of the frontmatter (a value that is not `true` or `false` is refused like any wrong frontmatter type) and kept on the skill. It acts with the daily session on (`session.md` § Linggen's daily session):
 
 - **A session of its own.** The app's chat never joins the day's session, by any way in — a new chat, its list, the day's lookup, a hand-off, her moments, a message delivered to an agent in the app. An app that does not resolve (removed, its SKILL.md unreadable) stays apart the same way. In the day it is never the place nor the active skill of a turn: `/<app> …` or its trigger typed there is carried to the app's own chat, and the Skill tool is refused it with a reason the model reads.
 - **Nothing carried out.** From its turns — the person's, hers, a turn the engine starts there (a task's end, an approved plan), a subagent of one — a tool that carries words out is refused with a plain reason: a message to another agent, a note, another turn's question, the memory review queue or a day record, a memory write asking for `global`, `cwd` or `scope`, and `AppTool` or `RunApp` naming another app. Bash, web search and fetch, and other configured servers are the skill's own `allowed-tools` to grant.
@@ -421,7 +420,7 @@ not have, is logged and left out. See
 
 ## Place
 
-An agent's soul is the same everywhere (`doc/persona-design.md`). A skill's sessions seat the agents it declares (`members: [ling, yinyue]`, the lead first; absent → the lead agent alone — `doc/shared-session-spec.md`). For the lead, the SKILL.md body already is its place. `place:` is for the other members at the skill's table, keyed by agent id:
+An agent's soul is the same everywhere (`doc/persona-design.md`). A skill's sessions seat the agents it declares (`members: [ling, yinyue]`, the lead first; absent → the lead agent alone — `doc/session.md`). For the lead, the SKILL.md body already is its place. `place:` is for the other members at the skill's table, keyed by agent id:
 
 ```yaml
 members: [ling, yinyue]
@@ -548,7 +547,7 @@ default responder. A member who isn't the lead uses the tools the skill names
 for it (`place.<agent>.tools`). A page's own ask box sends its text into the
 chat as `@银月 …` through the chat bridge. An app moment for her can carry
 `session` (and `converse`) so her turn runs at this table —
-`doc/yinyue-spec.md` § App moments.
+`doc/agent-spec.md` § App moments — an app tells her, she speaks when it has gone quiet.
 
 Every app skill receives a built-in `PageUpdate` data tool — the agent calls it whenever state the user should see changes, and the iframe re-renders. Each app defines its own page layout schema in its SKILL.md.
 
@@ -567,7 +566,7 @@ The shell never reaches into skill DOM; it only posts these messages. Reference:
 
 The page may tell the host one thing back, by `window.parent.postMessage(msg, location.origin)` (same origin only):
 
-- `{ type: "linggen:companion", companion: "hidden" | "shown" }` — whether the app's companion body (the desktop corner's 3D figure) may show while this page is open. A page whose story has no place for her yet says `hidden`. The launcher honours it only while that page is the active tab; switching tabs, the page reloading or navigating away, or `shown` brings her back. Default is `shown`, so a page that never says it changes nothing. Say it on every change. Her voice is untouched; only the body steps aside (`doc/yinyue-spec.md` § presenter).
+- `{ type: "linggen:companion", companion: "hidden" | "shown" }` — whether the app's companion body (the desktop corner's 3D figure) may show while this page is open. A page whose story has no place for her yet says `hidden`. The launcher honours it only while that page is the active tab; switching tabs, the page reloading or navigating away, or `shown` brings her back. Default is `shown`, so a page that never says it changes nothing. Say it on every change. Her voice is untouched; only the body steps aside (`doc/agent-spec.md` § Surfaces).
 
 ### Persisted UI prefs (`<skill>:ui`)
 
@@ -639,7 +638,7 @@ Skill tools are available only while the skill is active (transient invocation o
 | Mode | Trigger | Scope |
 | :--- | :------ | :---- |
 | **Transient** | `/skill-name` in chat | Single invocation, then restored |
-| **Session-bound** | Session created with `skill:` field | Each turn whose place is the skill — today every turn of the session (`session-spec.md` § A turn's place) |
+| **Session-bound** | Session created with `skill:` field | Each turn whose place is the skill — today every turn of the session (`session.md` § A turn's place) |
 
 Session-bound effective tools are `intersection(agent.tools, skill.allowed-tools)`. When that intersection is empty, tool-related prompt sections (schemas, delegation, plan mode) are skipped — the agent runs as a pure conversational skill.
 

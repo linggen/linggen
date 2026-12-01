@@ -2,7 +2,7 @@
 //!
 //! One block, the same in every session a person is in — Ling's chats, an
 //! app's chat, Yinyue's thread, Yinyue at an app's table — whatever the
-//! session's tool list says (`doc/session-spec.md` § Beside the turn).
+//! session's tool list says (`doc/session.md` § Beside the turn).
 //!
 //! It is built once when a turn starts and kept in the thread right after the
 //! turn's words ([`keep`]): every model request of the turn sends the same

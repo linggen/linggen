@@ -18,8 +18,8 @@ Redesign of the plan feature, aligned with Claude Code. Separates planning (read
 ## Related docs
 
 - `agentic-loop.md`: kernel loop, termination.
-- `tool-spec.md`: syscall interface, permissions.
-- `chat-spec.md`: events, APIs.
+- `agent-spec.md`: syscall interface, permissions.
+- `session.md` § Event categories: how the engine reports turn activity.
 - `storage-spec.md`: session message persistence.
 
 ## Design principles

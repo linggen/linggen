@@ -1,6 +1,6 @@
 //! A person's messages sent while an agent's turn runs join that turn at its
 //! next step, as Claude Code folds what is typed while it works into the
-//! running turn (`doc/chat-spec.md` § Message queue). Until a step takes a
+//! running turn (`doc/session.md` § Message queue). Until a step takes a
 //! message in it stays in the queue, editable and removable.
 //!
 //! Each queued message waits here beside its own turn task, which holds what
