@@ -14,8 +14,8 @@ Mac and on the iPhone, with headphones, is still to be heard by a person.
   the plan works), then she gets to know you and proposes a plan you agree
   to. Lessons follow that plan and what you need that day; you can always
   just talk.
-- **Live spoken lessons**, in Linggen Cloud's live voice, for subscribers
-  where it applies: talk, interrupt, and she answers in her own voice. A
+- **Live spoken lessons**, in Linggen Cloud's live voice, with an eligible
+  plan or free trial: talk, interrupt, and she answers in her own voice. A
   lesson stops at its time limit and the page says how many lessons are left.
   Mistakes are not pointed out during the talk; Ling says it better in her
   next line.
@@ -32,8 +32,35 @@ Mac and on the iPhone, with headphones, is still to be heard by a person.
 - **`/api/stt` can ask for the verbatim record** (`verbatim: true`), written
   down by Linggen Cloud; no sound leaves the Mac unless asked.
 
+### Linggen Cloud
+
+- **The free trial includes voice, hearing and spoken lessons.** Trial usage is
+  shown as a percentage, like a plan, and is called a free trial.
+- **Cloud states have a status line.** An exhausted allowance is no longer
+  treated as known to be exhausted after its reset time has passed.
+
+### Models
+
+- **Backup models show their provider.** The Models page also says when a
+  typed model has already been added.
+- **A refused backup no longer ends the run prematurely.** If a model switched
+  to mid-turn refuses the request, Linggen tries the next model.
+- **DeepSeek can continue another model's tool-call conversation in thinking
+  mode.** Its own API receives the reasoning field it requires.
+- **Cloud models offer their published thinking levels**, including off where
+  available.
+
+### Install and network
+
+- **`ling init` says when it is downloading skills.**
+- **`ling open-lan on`, `off` and `show` control access from the local network.**
+  Off by default; when on, unpaired local callers enter as the owner. Changes
+  take effect without a restart.
+
 ### Plugins
 
+- **`ling update` updates older installed host plugins.** `ling status` and
+  `ling doctor` show their versions and warn when they are behind.
 - **Linggen for Google Antigravity.** `plugins/linggen/scripts/antigravity.sh
   install` registers Linggen's one MCP server in Antigravity's
   `~/.gemini/config/mcp_config.json` (your other servers stay; a backup is
@@ -43,12 +70,39 @@ Mac and on the iPhone, with headphones, is still to be heard by a person.
 
 ### Memory
 
+- **Long-term memory needs your instruction or the nightly dream.** Without
+  either, a new memory stays short-term; oversized long-term entries report
+  their length and the limit.
+- **Time-limited memories can carry a review date.** The dream revisits due
+  entries, may move long-term entries down, and queues what it cannot judge.
+- **The dream may replace an ordinary long-term memory in your words with newer truth.**
+  The old entry is archived; your core memories and indexed standing rules
+  remain protected, as do your words from in-place rewrites or demotion.
 - **The dream judges a big day page by page.** A day of hundreds of rows used
   to stall the model with nothing stamped and be recorded as done. Now each
   page of 25 rows is judged and stamped in turn, a stopped run resumes where
   it left off, and a run that leaves a day unjudged is reported as failed
   ("judged a of b; will continue"), never as completed. The Claude Code and
   Codex runbook and the attended kickoff page follow the same rule.
+
+### Missions
+
+- **Withdrawn built-in missions are retired at startup.** Their definition is
+  kept as `mission.md.retired` and their history is kept, preventing an old
+  monthly mission from continuing to fail after an upgrade.
+
+### Agents and MCP
+
+- **Delegated commands can continue in the background from the first turn.**
+  A command reaching its foreground limit moves to the background, and
+  `run_in_background` works there too.
+- **`agent_run` waits for its background work before finishing.** Its `reply`
+  is the last turn's reply; `followup` remains in the payload but is always
+  `null`. Callers reading `followup` must read `reply` instead.
+
+### Companions
+
+- **Ling and Yinyue each say they are not a romantic partner.**
 
 ### Yinyue
 
