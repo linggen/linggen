@@ -106,7 +106,9 @@ and eligible hand-offs. `agent.daily_session` is on by default. With it off,
 apps keep their own chats and the companion uses her own rolling thread.
 
 One person, one day: the engine resolves the person behind the caller and
-allows only that person to enter their day. An unidentified peer gets no day.
+allows only that person to enter their day. This Mac's own day is the
+account it stands as now: the home account's plain day, or another
+account's own (see § Whose a session is). An unidentified peer gets no day.
 Missions, delegated runs, a person's New chat, coding sessions, app one-offs
 and private apps stay apart. An app that cannot be resolved does not join.
 The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-phone).
@@ -237,6 +239,20 @@ resumed or deleted. Deletion stops its running work. Taking over a mission
 run keeps its id and thread and makes the person's turn interactive.
 Kept sessions live under one global sessions directory, not one per project.
 See [storage](storage-spec.md) for metadata, messages, grants and attachments.
+
+### Whose a session is
+
+A session belongs to one account, as all data does (product-spec principle
+9). One made for a person is theirs. One made for this Mac's own use (the
+page, the CLI, a mission, a delegated run, the day, an app's chat) is the
+account this Mac was signed in to when it was made; sessions from before
+this was kept are the home account's. This Mac's use lists, opens, searches,
+continues and deletes only the sessions of the account it stands as now, and
+has a day of its own per account: after a switch the other account's chats
+are not shown, and switching back finds them as they were. Nothing is moved,
+merged or deleted by a switch; a run under way finishes in its own session.
+One rule decides it, `server::day_session::may_enter`
+([permission spec](permission-spec.md#a-paired-devices-standing-follows-its-account)).
 
 ### Old Claude sessions
 

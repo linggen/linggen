@@ -265,6 +265,8 @@ async fn ensure_session(
         agents: members.to_vec(),
         legacy: Default::default(),
         user_id: req.user_id.clone(),
+        // Stamped by the store as the session is made.
+        mac_account: None,
         compact_threshold: None,
         compact_focus: None,
         // The title here is already derived from the user message via
@@ -1243,7 +1245,7 @@ async fn route_chat_session(
             return Err(Refused::NotYourApp(name.to_string()));
         }
         let already_there = !named_day && meta.as_ref().is_some_and(|m| {
-            m.skill.as_deref() == Some(name) && Person::from_wire(m.user_id.as_deref()) == person
+            m.skill.as_deref() == Some(name) && day::may_enter_kept(m, &person)
         });
         if !already_there {
             req.session_id = day::own_chat(&state.manager, name, &person);
@@ -1308,7 +1310,13 @@ pub(crate) async fn start_turn(
         // watching it arrive.
         state.manager.mark_user_turn_presence();
     }
-    let req = match route_chat_session(&state, req).await {
+    // A message sent again from a restart's plan was routed when it came: it
+    // goes to that session, whoever this Mac stands as now.
+    let routed = match origin {
+        TurnOrigin::Resumed => Ok(req),
+        _ => route_chat_session(&state, req).await,
+    };
+    let req = match routed {
         Ok(req) => req,
         Err(why) => return (StatusCode::FORBIDDEN, Json(why.body())).into_response(),
     };

@@ -254,7 +254,10 @@ pub async fn build_page_state(
     let include_global = (dirty & DIRTY_GLOBAL) != 0;
     let include_scoped = (dirty & DIRTY_SCOPED) != 0;
     let is_admin = whose.is_none() && user.permission == crate::engine::permission::PermissionMode::Admin;
-    let user_id = &whose.unwrap_or(&user.user_id).to_string();
+    // The owner is named as this Mac's account is now, not as it was when
+    // the channel opened: its list follows a switch of account.
+    let owner_now = (whose.is_none() && person.is_owner()).then(|| person.wire());
+    let user_id = &whose.map(str::to_string).or(owner_now).unwrap_or_else(|| user.user_id.clone());
 
     // Load room config — needed for consumer filtering and owner room_enabled status.
     let room_cfg = super::room_config::load_room_config();
@@ -294,12 +297,14 @@ pub async fn build_page_state(
         files: None,
     };
 
-    // Collect user's session IDs for filtering busy_sessions and pending_ask_user
+    // Collect user's session IDs for filtering busy_sessions and pending_ask_user:
+    // only those the person may enter (`day_session::may_enter`).
     let user_session_ids: std::collections::HashSet<String> =
         if let Ok(sessions) = state.manager.global_sessions.list_sessions() {
             sessions
                 .iter()
                 .filter(|s| listed_for(s.user_id.as_deref(), user_id, is_admin))
+                .filter(|s| crate::server::day_session::may_enter_kept(s, person))
                 .map(|s| s.id.clone())
                 .collect()
         } else {
@@ -322,7 +327,7 @@ pub async fn build_page_state(
             ps.all_sessions = Some(
                 sessions
                     .into_iter()
-                    .filter(|s| user_session_ids.contains(&s.id) && theirs(&s.id))
+                    .filter(|s| user_session_ids.contains(&s.id))
                     .filter_map(session_row)
                     .collect(),
             );
@@ -470,7 +475,7 @@ pub async fn build_page_state(
                 let project_sessions: Vec<_> = all
                     .into_iter()
                     .filter(|s| s.project.as_deref() == Some(root.as_str()) || s.cwd == *root)
-                    .filter(|s| theirs(&s.id))
+                    .filter(|s| crate::server::day_session::may_enter_kept(s, person))
                     .take(50)
                     .filter_map(|s| serde_json::to_value(s).ok())
                     .collect();

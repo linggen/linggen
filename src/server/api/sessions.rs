@@ -155,6 +155,8 @@ pub(crate) async fn create_session(
         agents: crate::server::chat::members::default_members(skill.as_ref()),
         legacy: Default::default(),
         user_id: req.user_id,
+        // Stamped by the store as the session is made.
+        mac_account: None,
         compact_threshold: None,
         compact_focus: None,
         // Skill sessions carry the skill name as canonical title; lock it.

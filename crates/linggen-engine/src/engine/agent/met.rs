@@ -455,6 +455,7 @@ mod tests {
             project_name: None,
             mission_id: None,
             user_id: None,
+            mac_account: None,
             compact_threshold: None,
             compact_focus: None,
             title_locked: false,

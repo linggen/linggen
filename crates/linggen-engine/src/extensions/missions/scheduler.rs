@@ -385,6 +385,8 @@ pub(crate) fn mission_session_meta(
         }],
         legacy: Default::default(),
         user_id: None,
+        // Stamped by the store as the session is made.
+        mac_account: None,
         compact_threshold: None,
         compact_focus: None,
         // Mission sessions carry the mission name as canonical title.

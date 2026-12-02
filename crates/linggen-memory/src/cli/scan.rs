@@ -72,11 +72,15 @@ impl std::fmt::Display for ScanExit {
 
 impl std::error::Error for ScanExit {}
 
+/// `readable`: a file naming, one per line, the Linggen sessions the account
+/// the scan runs for may read (the engine's rule, asked by its caller); the
+/// scan reads no other of Linggen's own sessions.
 pub fn run(
     args: ScanArgs,
     owner_account: Option<&str>,
     local_owner: &str,
     linggen_home: &std::path::Path,
+    readable: &std::path::Path,
 ) -> anyhow::Result<()> {
     let (script, script_args) = select_script(args)?;
     if let Some(tool) = TOOLS.iter().find(|t| !on_path(t)) {
@@ -97,6 +101,7 @@ pub fn run(
         .args(script_args)
         .env("LINGGEN_SCAN_OWNER_ID", owner_account.unwrap_or_default())
         .env("LINGGEN_SCAN_LOCAL_ID", local_owner)
+        .env("LINGGEN_SCAN_SESSIONS", readable)
         .env("LINGGEN_HOME", linggen_home)
         .status()?;
     match status.code() {

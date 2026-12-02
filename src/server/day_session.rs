@@ -69,45 +69,81 @@ pub(crate) async fn private_app_named(manager: &AgentManager, words: &str) -> Op
 pub(crate) fn own_chat(manager: &AgentManager, app: &str, asker: &Person) -> Option<String> {
     let mut sessions: Vec<SessionMeta> = manager.global_sessions.list_sessions().ok()?;
     sessions.retain(|m| m.skill.as_deref() == Some(app) && !kept_apart(m) && !is_day(&m.id));
-    sessions.retain(|m| !asker.is_no_one() && &Person::from_wire(m.user_id.as_deref()) == asker);
+    sessions.retain(|m| may_enter_kept(m, asker));
     sessions.into_iter().max_by_key(|m| m.created_at).map(|m| m.id)
 }
 
 /// Whether the person `user_id` names may read and write session
-/// `session_id` — chat into it, read its state or images, steer, cancel or
-/// clear its runs, answer its questions. The builder enters every session.
-/// Anyone else: a day is its own person's alone, and any other session is
-/// the person it was made for (its meta's `user_id`, [`Person::from_wire`]); a
-/// session not kept yet is theirs to make. No one (a peer that named no
-/// device) enters no kept session. The one rule every check point asks.
+/// `session_id` — list it, chat into it, read its state or images, steer,
+/// cancel or clear its runs, answer its questions, rename or delete it. A
+/// day is its own person's alone, and the owner's day is the account this
+/// Mac stands as now (`Person::day_key`). Any other session: this Mac's own
+/// use (the owner) enters only the sessions of the account it stands as now
+/// — a session made for it is the account this Mac stood as then (its
+/// meta's `mac_account`; none, as on every session from before, is the home
+/// account); anyone else enters the sessions made for them (its meta's
+/// `user_id`, [`Person::from_wire`]). A session not kept yet is the asker's
+/// to make; one named in a way no session is, or kept but unreadable, is
+/// read as the home account's. No one (a peer that named no device) enters
+/// no kept session. The one rule every check point and every list asks.
 pub(crate) fn may_enter(session_id: &str, asker: &Person) -> bool {
-    may_enter_in(crate::state_fs::SessionStore::global(), session_id, asker)
+    let store = crate::state_fs::SessionStore::global();
+    may_enter_in(store, session_id, asker, crate::account::data::this_mac())
 }
 
-/// [`may_enter`] against the sessions kept in `store`.
-fn may_enter_in(store: &crate::state_fs::SessionStore, session_id: &str, asker: &Person) -> bool {
-    if let Some(day) = day_session::day_in(session_id) {
-        let Some(person) = asker.day_key() else {
-            return false;
-        };
-        return day_session::id_for(day, person.as_deref()) == session_id;
+/// [`may_enter`] for this Mac's own use standing as `account`, whatever is
+/// signed in now: for a use that acts for an account of its own choosing
+/// (memory's scan, for the account memory is kept for).
+pub(crate) fn may_enter_as(session_id: &str, account: crate::account::data::DataAccount) -> bool {
+    let store = crate::state_fs::SessionStore::global();
+    may_enter_in(store, session_id, &crate::server::person::owner(), account)
+}
+
+/// [`may_enter`] for a session whose meta is at hand (a list).
+pub(crate) fn may_enter_kept(meta: &SessionMeta, asker: &Person) -> bool {
+    kept_may_enter(meta, asker, crate::account::data::this_mac())
+}
+
+/// [`may_enter_kept`] with this Mac standing as `mac`.
+fn kept_may_enter(meta: &SessionMeta, asker: &Person, mac: crate::account::data::DataAccount) -> bool {
+    match day_session::day_in(&meta.id) {
+        Some(day) => is_their_day(day, &meta.id, asker, mac),
+        None => asker.enters_kept_at((meta.user_id.as_deref(), meta.mac_account.as_ref()), mac),
     }
-    if asker.is_owner() {
-        return true;
+}
+
+/// [`may_enter`] against the sessions kept in `store`, with this Mac
+/// standing as `mac`.
+fn may_enter_in(
+    store: &crate::state_fs::SessionStore,
+    session_id: &str,
+    asker: &Person,
+    mac: crate::account::data::DataAccount,
+) -> bool {
+    if let Some(day) = day_session::day_in(session_id) {
+        return is_their_day(day, session_id, asker, mac);
     }
     match kept_for(store, session_id) {
         Kept::No => true,
-        Kept::For(whose) => !asker.is_no_one() && &whose == asker,
-        Kept::Unreadable => false,
+        Kept::For(meta) => kept_may_enter(&meta, asker, mac),
+        Kept::Unreadable => asker.enters_kept_at((None, None), mac),
     }
 }
 
-/// Whether a session is kept, and for whom.
+/// Whether day `day`'s session `session_id` is `asker`'s own day, with this
+/// Mac standing as `mac`.
+fn is_their_day(day: chrono::NaiveDate, session_id: &str, asker: &Person, mac: crate::account::data::DataAccount) -> bool {
+    let Some(person) = asker.day_key_at(mac) else {
+        return false;
+    };
+    day_session::id_for(day, person.as_deref()) == session_id
+}
+
+/// Whether a session is kept, and its meta.
 enum Kept {
     No,
-    For(Person),
-    /// Named in a way no session is, or kept but not readable: no one's but
-    /// the builder's.
+    For(Box<SessionMeta>),
+    /// Named in a way no session is, or kept but not readable.
     Unreadable,
 }
 
@@ -121,7 +157,7 @@ fn kept_for(store: &crate::state_fs::SessionStore, session_id: &str) -> Kept {
     }
     match store.get_session_meta(session_id) {
         Ok(None) => Kept::No,
-        Ok(Some(meta)) => Kept::For(Person::from_wire(meta.user_id.as_deref())),
+        Ok(Some(meta)) => Kept::For(Box::new(meta)),
         Err(_) => Kept::Unreadable,
     }
 }
@@ -140,29 +176,35 @@ pub(crate) async fn shares_builders(manager: &AgentManager, asker: &Person) -> b
 }
 
 /// Whether session `session_id` is the builder's: their day, or — with the
-/// setting on — any session not made for another person. With the setting
-/// off every session is, as before days.
+/// setting on — any session this Mac's own use may enter now ([`may_enter`]:
+/// not made for another person, nor for another account at this Mac). With
+/// the setting off every session is, as before days.
 pub(crate) async fn is_builders(manager: &AgentManager, session_id: Option<&str>) -> bool {
     let Some(sid) = session_id else {
         return true;
     };
-    if day_session::day_in(sid).is_some() {
-        return may_enter(sid, &crate::server::person::owner());
-    }
-    if !enabled(manager).await {
+    if day_session::day_in(sid).is_none() && !enabled(manager).await {
         return true;
     }
-    let meta = manager.global_sessions.get_session_meta(sid).ok().flatten();
-    Person::from_wire(meta.and_then(|m| m.user_id).as_deref()).is_owner()
+    may_enter(sid, &crate::server::person::owner())
 }
 
 /// Whose session `session_id` is, as its meta keeps it: a day its own
 /// person's, any other session the person it was made for. `None` (her own
 /// thread, what the engine starts itself) and a session not kept are the
-/// builder's.
+/// builder's. A session made for this Mac's own use while it stood as
+/// another account than it does now is no one's here ([`may_enter`]): its
+/// run, still going, is told to no surface of the account here now.
 pub(crate) fn whose_session(manager: &AgentManager, session_id: Option<&str>) -> Person {
     let meta = session_id.and_then(|sid| manager.global_sessions.get_session_meta(sid).ok().flatten());
-    Person::from_wire(meta.and_then(|m| m.user_id).as_deref())
+    let Some(meta) = meta else {
+        return crate::server::person::owner();
+    };
+    let person = Person::from_wire(meta.user_id.as_deref());
+    match person.is_owner() && !may_enter_kept(&meta, &person) {
+        true => crate::server::person::no_one(),
+        false => person,
+    }
 }
 
 /// Today's session id for `person` (`state_fs::day_session::today`), made
@@ -307,7 +349,8 @@ mod tests {
 
     /// A session is its person's: another person may not name it — nor no
     /// one, nor by an id no session has; a session not kept yet is theirs
-    /// to make; the builder enters every one.
+    /// to make; the builder (this Mac, never signed in: it is home) enters
+    /// every one made for this Mac's own use, and none made for another.
     #[test]
     fn a_session_is_its_persons() {
         let dir = tempfile::tempdir().unwrap();
@@ -321,19 +364,21 @@ mod tests {
         made_for("sess-1-builder", None);
         made_for("sess-2-friend", Some("u-friend"));
         made_for("sess-3-local", Some("__local__"));
-        let enters = |sid: &str, who: Option<&str>| may_enter_in(&store, sid, &Person::from_wire(who));
+        let mac = crate::account::data::this_mac();
+        let enters = |sid: &str, who: Option<&str>| may_enter_in(&store, sid, &Person::from_wire(who), mac.clone());
         assert!(!enters("sess-1-builder", Some("u-friend")));
         assert!(!enters("sess-3-local", Some("u-friend")));
         assert!(enters("sess-2-friend", Some("u-friend")));
         assert!(!enters("sess-2-friend", Some("u-other")));
-        assert!(!may_enter_in(&store, "sess-2-friend", &Person::test_no_one()));
+        assert!(!may_enter_in(&store, "sess-2-friend", &Person::test_no_one(), mac.clone()));
         assert!(enters("sess-9-new", Some("u-friend")), "a session not kept yet");
         assert!(!enters("../sess-2-friend", Some("u-friend")));
         assert!(!enters("", Some("u-friend")), "no session named: a run of no session");
-        for sid in ["sess-1-builder", "sess-2-friend", "sess-3-local", ""] {
+        for sid in ["sess-1-builder", "sess-3-local", ""] {
             assert!(enters(sid, None), "the builder: {sid}");
             assert!(enters(sid, Some("__local__")), "this machine: {sid}");
         }
+        assert!(!enters("sess-2-friend", None), "another account's session is not the builder's");
     }
 
     #[test]
@@ -394,6 +439,32 @@ mod tests {
         2,
         "fixtures: the daily preset's row in the spec's table test",
     )];
+
+    /// Every list of the kept sessions outside the store, and whether it
+    /// shows or hands on sessions (`true`: the file asks [`may_enter`] /
+    /// [`may_enter_kept`], the one rule) or only reads something that is no
+    /// session's content (`false`, with the reason). A new list fails here
+    /// until it is looked at and listed.
+    const LISTS: &[(&str, usize, bool, &str)] = &[
+        ("src/server/rtc/page_state.rs", 3, true, "the page's sessions, its project's, and their runs and questions"),
+        ("src/server/api/sessions.rs", 1, true, "an app's sessions"),
+        ("src/server/resident/triggers.rs", 1, true, "where an agent's message to an app is delivered"),
+        ("src/server/resident/session_roll.rs", 1, true, "her thread's last line, carried into the next"),
+        ("src/server/rtc/peer/mod.rs", 1, true, "a peer's own sessions, streamed only as the rule admits"),
+        ("src/server/api/workspace.rs", 1, false, "the folders the file browser may open; no session is shown"),
+        ("crates/linggen-engine/src/engine/agent/met.rs", 1, false, "whether an agent has spoken yet; no session is shown"),
+    ];
+
+    #[test]
+    fn every_list_of_sessions_asks_the_one_rule() {
+        let listed: Vec<(&str, usize, &str)> = LISTS.iter().map(|(f, n, _, why)| (*f, *n, *why)).collect();
+        check(&[concat!("list_", "sessions("), concat!("list_", "sessions_paginated(")], &listed, "lists the kept sessions");
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        for (file, _, asks, why) in LISTS {
+            let text = std::fs::read_to_string(root.join(file)).unwrap();
+            assert!(!asks || text.contains(concat!("may_", "enter")), "{file} ({why}) shows sessions: ask may_enter");
+        }
+    }
 
     #[test]
     fn every_way_into_the_day_asks_the_one_rule() {

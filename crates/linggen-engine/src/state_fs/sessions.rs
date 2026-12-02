@@ -156,6 +156,15 @@ pub struct SessionMeta {
         alias = "consumer_user_id"
     )]
     pub user_id: Option<String>,
+    /// The account this Mac's own use stood as when the session was made
+    /// (`account::data::named_account`): none for the home account, as on
+    /// every session kept before it was written. Stamped once, by the store,
+    /// as the session is made ([`SessionStore::add_session`]), and never
+    /// changed. Whose a session is — this and `user_id` read together — is
+    /// decided in one place, `server::day_session::may_enter`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
+    pub mac_account: Option<crate::account::data::DataAccount>,
     /// Per-session override of the auto-compaction trigger fraction of
     /// `context_window_tokens`. None = use engine default (0.95). Set via
     /// POST /api/chat/compact_config; persisted so it survives engine restart.
@@ -385,6 +394,24 @@ fn meta_yaml(meta: &SessionMeta) -> Result<String> {
     Ok(serde_norway::to_string(&settled)?)
 }
 
+/// `meta` as it is kept at `kept` (its `session.yaml`): the one place a
+/// session is stamped with the account this Mac's own use stands as
+/// (`SessionMeta::mac_account`). A new session is stamped now; a session
+/// already kept keeps the stamp it has — none, for one kept before stamps —
+/// whatever `meta` says, so writing a session again never moves it to
+/// another account.
+fn stamped(meta: &SessionMeta, kept: &std::path::Path) -> SessionMeta {
+    let mut meta = meta.clone();
+    meta.mac_account = match fs::read_to_string(kept) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            crate::account::data::named_account(&crate::account::data::this_mac())
+        }
+        Ok(text) => parse_meta(&text).ok().and_then(|kept| kept.mac_account),
+        Err(_) => None,
+    };
+    meta
+}
+
 /// The agents that answered in `rows`, in the order they first spoke.
 pub fn answering_agents(rows: &[ChatMsg]) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -507,7 +534,9 @@ impl SessionStore {
         Self::validate_id(&meta.id)?;
         let dir = self.session_dir(&meta.id);
         fs::create_dir_all(&dir)?;
-        fs::write(dir.join("session.yaml"), meta_yaml(meta)?)?;
+        let yaml_path = dir.join("session.yaml");
+        let meta = stamped(meta, &yaml_path);
+        fs::write(yaml_path, meta_yaml(&meta)?)?;
         // Create empty messages file
         let msgs_path = dir.join("messages.jsonl");
         if !msgs_path.exists() {
@@ -523,7 +552,7 @@ impl SessionStore {
         Self::validate_id(&meta.id)?;
         let dir = self.session_dir(&meta.id);
         fs::create_dir_all(&dir)?;
-        let yaml = meta_yaml(meta)?;
+        let yaml = meta_yaml(&stamped(meta, &dir.join("session.yaml")))?;
         // Written whole beside it, then put in place only if none is there
         // yet: a reader never sees a half-made file, and a failed write
         // leaves no file to block the next maker.
@@ -1274,6 +1303,7 @@ mod tests {
             agents: Vec::new(),
             legacy: Default::default(),
             user_id: None,
+            mac_account: None,
             compact_threshold: None,
             compact_focus: None,
             title_locked: false,
@@ -1364,6 +1394,7 @@ mod tests {
                     agents: Vec::new(),
                     legacy: Default::default(),
                     user_id: None,
+                    mac_account: None,
                     compact_threshold: None,
                     compact_focus: None,
                     title_locked: false,
@@ -1405,6 +1436,7 @@ mod tests {
             agents: Vec::new(),
             legacy: Default::default(),
             user_id: None,
+            mac_account: None,
             compact_threshold: None,
             compact_focus: None,
             title_locked: false,
@@ -1509,6 +1541,7 @@ mod tests {
                 agents: Vec::new(),
                 legacy: Default::default(),
                 user_id: None,
+                mac_account: None,
                 compact_threshold: None,
                 compact_focus: None,
                 title_locked: false,
@@ -1590,6 +1623,7 @@ mod tests {
                 agents: Vec::new(),
                 legacy: Default::default(),
                 user_id: None,
+                mac_account: None,
                 compact_threshold: None,
                 compact_focus: None,
                 title_locked: false,
@@ -1647,6 +1681,7 @@ mod tests {
                 agents: Vec::new(),
                 legacy: Default::default(),
                 user_id: None,
+                mac_account: None,
                 compact_threshold: None,
                 compact_focus: None,
                 title_locked: false,
@@ -1704,6 +1739,7 @@ mod tests {
                 agents: Vec::new(),
                 legacy: Default::default(),
                 user_id: None,
+                mac_account: None,
                 compact_threshold: None,
                 compact_focus: None,
                 title_locked: false,
@@ -1731,6 +1767,7 @@ mod tests {
                 agents: Vec::new(),
                 legacy: Default::default(),
                 user_id: None,
+                mac_account: None,
                 compact_threshold: None,
                 compact_focus: None,
                 title_locked: false,
@@ -1758,6 +1795,7 @@ mod tests {
                 agents: Vec::new(),
                 legacy: Default::default(),
                 user_id: None,
+                mac_account: None,
                 compact_threshold: None,
                 compact_focus: None,
                 title_locked: false,
