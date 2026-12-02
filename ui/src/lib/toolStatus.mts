@@ -9,6 +9,14 @@ import type { ContentBlock } from '../types.ts';
 
 export type ToolStatus = NonNullable<ContentBlock['status']>;
 
+export const toolFailed = (block: ContentBlock): boolean => block.status === 'failed' || !!block.isError;
+
+/** A running non-Bash tool's latest status can be a prompt to approve something in the browser. */
+export function toolStatusLine(block: ContentBlock): string | undefined {
+  if (block.tool === 'Bash' || block.status !== 'running') return;
+  return block.output?.at(-1);
+}
+
 /** One call as a history row carries it (`args` is JSON text). */
 export interface SavedTool {
   tool: string;

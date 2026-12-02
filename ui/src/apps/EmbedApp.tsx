@@ -15,6 +15,7 @@ import { pageImages, pageSender } from '../lib/chatImage.mts';
 import { chatAgentOf, defaultResponder, memberModel, type SessionMember } from '../lib/sessionMembers.mts';
 import { Plus } from 'lucide-react';
 import { ChatWidget } from '../components/chat';
+import { AppToolFolds } from '../components/chat/appToolFolds';
 import { ToastContainer } from '../components/ToastContainer';
 import { useSessionStore } from '../stores/sessionStore';
 import { useServerStore, isSessionBusy } from '../stores/serverStore';
@@ -88,6 +89,26 @@ export const EmbedApp: React.FC = () => {
   const agentStore = useServerStore.getState();
 
   const isRunning = useServerStore((s) => isSessionBusy(s, activeSessionId));
+
+  // Only this surface opts in. A skill session opened in MainApp still shows every tool row.
+  const foldAppTools = useSessionStore((s) => {
+    if (!pinnedSession || !pinnedSkill || vscProject || !s.activeSessionId || s.isMissionSession) return false;
+    if (!s.isSkillSession || s.activeSkillName !== pinnedSkill) return false;
+    const session = s.allSessions.find((item) => item.id === s.activeSessionId)
+      ?? s.appSessions.find((item) => item.id === s.activeSessionId);
+    return session?.work !== 'code' && session?.creator !== 'mission' && session?.creator !== 'external';
+  });
+  const [opened, setOpened] = React.useState<Set<string>>(() => new Set());
+  const toolFolds = useMemo(() => foldAppTools ? {
+    opened,
+    sessionId: activeSessionId,
+    toggle: (key: string) => setOpened((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    }),
+  } : null, [foldAppTools, opened, activeSessionId]);
 
   // An app's chat lists its skill's sessions bound exactly as this one.
   const boundParams = useSessionStore((s) => s.boundParams);
@@ -370,11 +391,13 @@ export const EmbedApp: React.FC = () => {
         )}
 
         <div className="flex-1 min-h-0">
-          <ChatWidget
-            sessionId={activeSessionId}
-            projectRoot={useSessionStore.getState().selectedProjectRoot}
-            mode="compact"
-          />
+          <AppToolFolds.Provider value={toolFolds}>
+            <ChatWidget
+              sessionId={activeSessionId}
+              projectRoot={useSessionStore.getState().selectedProjectRoot}
+              mode="compact"
+            />
+          </AppToolFolds.Provider>
         </div>
       </div>
 

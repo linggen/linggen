@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../../lib/cn';
 import DiffView from '../DiffView';
 import { diffStats } from '../../lib/diffStats.mts';
+import { toolFailed, toolStatusLine } from '../../lib/toolStatus.mts';
 import type { ChatMessage, ContentBlock } from '../../types';
 import { truncateDetail, contentBlockSummary, contentBlockCommand, buildInlineDiff } from './utils/content-block';
 
@@ -44,7 +45,7 @@ export const ContentBlockView: React.FC<{
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
   const isRunning = block.status === 'running';
-  const isFailed = block.status === 'failed' || block.isError;
+  const isFailed = toolFailed(block);
   const isDone = block.status === 'done';
 
   const icon = isRunning ? '⏺' : isFailed ? '✗' : '✓';
@@ -72,12 +73,7 @@ export const ContentBlockView: React.FC<{
 
   const isBash = block.tool === 'Bash';
   const hasOutput = isBash && block.output && block.output.length > 0;
-  // A non-Bash tool's output lines are status, not a transcript — the latest
-  // one says what it is waiting on ("Waiting for your OK in the browser…"),
-  // shown only while it runs.
-  const statusLine = !isBash && isRunning && block.output?.length
-    ? block.output[block.output.length - 1]
-    : null;
+  const statusLine = toolStatusLine(block);
   const hasDiff = !!block.diffData;
   const hasWidget = hasOutput || hasDiff;
 
