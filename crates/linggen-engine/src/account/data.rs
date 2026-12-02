@@ -268,7 +268,7 @@ fn root_in(
     home: Option<&DataAccount>,
     declared: bool,
 ) -> Option<AppRoot> {
-    if home == Some(who) {
+    if is_home(who, home) {
         return Some(AppRoot::Existing);
     }
     if !declared || !is_one_name(skill) {
@@ -277,6 +277,56 @@ fn root_in(
     Some(AppRoot::Own(
         accounts.join(who.folder()).join("apps").join(skill),
     ))
+}
+
+/// Whether `who` is the home account `home` (`None`: no account is home).
+/// The one compare [`app_root`] and [`store`] make.
+fn is_home(who: &DataAccount, home: Option<&DataAccount>) -> bool {
+    home == Some(who)
+}
+
+// ---- the engine's own stores ------------------------------------------------
+
+/// The engine's own stores that carry a person's data and name no app's
+/// folder: each belongs to an account like an app's data does. A closed set:
+/// a door into one asks [`store`] with the asker's account.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Store {
+    /// The activity log (`~/.linggen/activity/`).
+    Activity,
+    /// Each app's quest facts (`~/.linggen/quests/`).
+    Quests,
+    /// The phones' Photos backup, its records and the backup folder.
+    Media,
+    /// The files a skill's `sync` serves and its per-device ledger
+    /// (`~/.linggen/sync/`).
+    SkillSync,
+    /// A phone's facts and the quest stamps they make (`~/.linggen/facts/`).
+    Facts,
+    /// Retained device topics (`~/.linggen/topics/`) and their live delivery.
+    Topics,
+    /// The lines waiting to ring a closed phone (`~/.linggen/push/`).
+    Push,
+}
+
+/// Where an account's part of one of the engine's own stores lives.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StoreRoot {
+    /// The home account: the store where it is.
+    Existing,
+}
+
+/// Where `who`'s part of the engine's own store `kind` lives: the existing
+/// place for the home account; `None` for any other account — every store is
+/// the home account's until each account has its own. Creates nothing.
+pub fn store(kind: Store, who: &DataAccount) -> Option<StoreRoot> {
+    store_with_home(kind, who, home().as_ref())
+}
+
+/// [`store`] with the home account `home` (`None`: no account is home): its
+/// pure core, for a test that sets who is home.
+pub fn store_with_home(_kind: Store, who: &DataAccount, home: Option<&DataAccount>) -> Option<StoreRoot> {
+    is_home(who, home).then_some(StoreRoot::Existing)
 }
 
 #[cfg(test)]

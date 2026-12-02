@@ -84,6 +84,47 @@ pub(crate) enum Refused {
     /// can be filled from an array by position, naming a session where the
     /// seam does not look.
     BadBody,
+    /// It reaches one of the engine's own stores its person's account does
+    /// not (`routes::classes::store_named`, [`Person::store`]).
+    Account(AccountRefused),
+}
+
+/// Why a request may not reach an account's data: answered 403
+/// `{"refused": …}`, with these words alone (a skill's save, the engine's
+/// own stores).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AccountRefused {
+    /// This Mac is signed in to no account.
+    MacSignedOut,
+    /// The asker carries no account: a signed-out phone, a peer that named
+    /// no device.
+    NotIdentified,
+    /// The asker's account is not the one the data belongs to.
+    OtherAccount,
+    /// The asker claims an account the relay has not vouched for.
+    Unverified,
+}
+
+impl AccountRefused {
+    pub(crate) fn word(&self) -> &'static str {
+        match self {
+            AccountRefused::MacSignedOut => "mac-signed-out",
+            AccountRefused::NotIdentified => "not-identified",
+            AccountRefused::OtherAccount => "other-account",
+            AccountRefused::Unverified => "unverified",
+        }
+    }
+
+    /// The refusal as JSON.
+    pub(crate) fn body(&self) -> serde_json::Value {
+        serde_json::json!({ "refused": self.word() })
+    }
+
+    /// The refusal as a handler answers it: 403 with [`Self::body`].
+    pub(crate) fn response(&self) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        (axum::http::StatusCode::FORBIDDEN, axum::Json(self.body())).into_response()
+    }
 }
 
 impl Refused {
@@ -97,6 +138,7 @@ impl Refused {
             Refused::BadPath => serde_json::json!({ "error": "Invalid URL path" }),
             Refused::Unnamed => serde_json::json!({ "error": "unnamed" }),
             Refused::BadBody => serde_json::json!({ "error": "a JSON request body must be an object" }),
+            Refused::Account(why) => why.body(),
             Refused::BeyondLevel { level, needs } => serde_json::json!({
                 "error": "beyond_level",
                 "level": level.to_string(),
@@ -136,6 +178,19 @@ pub(crate) fn send_judged(
         judge_app(&crate::server::people::current(), (method, url_path), body, standing.person())?;
     }
     send_as(method, url_path, body, (standing.person(), user_type))
+}
+
+/// A request into one of the engine's own stores
+/// (`routes::classes::store_named`) from `person`: refused
+/// ([`Refused::Account`]) when their account does not reach it
+/// ([`Person::store`]). Asked in [`send_as`], which a device's request and
+/// a room guest's both pass — after the app a device's request names, so an
+/// app another account may not use is refused as that.
+fn judge_store(method: &str, url_path: &str, person: &Person) -> Result<(), Refused> {
+    match crate::server::routes::classes::store_named(method, url_path) {
+        Some(kind) => person.store(kind).map(|_| ()).map_err(Refused::Account),
+        None => Ok(()),
+    }
 }
 
 /// A request for an app (`routes::classes::app_named`) from `person`:
@@ -221,6 +276,7 @@ fn send_as(
     if body.is_array() || body.is_number() || body.is_boolean() {
         return Err(Refused::BadBody);
     }
+    judge_store(method, url_path, person)?;
     let (path, query) = url_path.split_once('?').unwrap_or((url_path, ""));
     if let Some(day) = named_sessions(query, body).find(|sid| !crate::server::day_session::may_enter(sid, person)) {
         return Err(Refused::NotTheirs(NotTheirs(day)));
@@ -608,17 +664,30 @@ pub(crate) async fn lan_request_as(
 /// is judged here for the app it names (`routes::classes::app_named`) by the
 /// same question ([`judge_app`]), for the person its headers name
 /// ([`of_headers`]: the owner, whose use follows the account this Mac is
-/// signed in to). Refused 403 `not_your_app`. A request the seam already
+/// signed in to). Refused 403 `not_your_app`; then, for a route into one of
+/// the engine's own stores, by [`judge_store`] (403 `other-account`: this Mac
+/// is signed in to an account that is not home). A request the seam already
 /// judged carries its level and goes on as it is. A body that names the app
 /// is read (under the LAN gate's limit) and sent on unchanged.
 pub(crate) async fn judge_at_this_mac(
     req: axum::extract::Request,
 ) -> Result<axum::extract::Request, axum::response::Response> {
-    use crate::server::routes::classes::{app_named, names_app_in_body};
-    use axum::response::IntoResponse;
     if req.headers().contains_key(crate::server::api::pair::LEVEL_HEADER) {
         return Ok(req);
     }
+    let req = judge_app_at_this_mac(req).await?;
+    let person = of_headers(req.headers());
+    let url = req.uri().path_and_query().map_or("/", |pq| pq.as_str());
+    judge_store(req.method().as_str(), url, &person).map_err(refused)?;
+    Ok(req)
+}
+
+/// [`judge_at_this_mac`]'s question of the app a request names.
+async fn judge_app_at_this_mac(
+    req: axum::extract::Request,
+) -> Result<axum::extract::Request, axum::response::Response> {
+    use crate::server::routes::classes::{app_named, names_app_in_body};
+    use axum::response::IntoResponse;
     let method = req.method().as_str().to_string();
     let url = req.uri().path_and_query().map_or("/", |pq| pq.as_str()).to_string();
     let no_body = serde_json::Value::Null;
@@ -1123,7 +1192,12 @@ mod tests {
         for frame_route in ["/api/chat/clear", "/api/plan/approve", "/api/plan/reject", "/api/plan/edit"] {
             assert!(judged("POST", frame_route, Read).is_err(), "{frame_route}");
         }
-        assert!(judged("POST", "/api/media/backup", Edit).is_ok());
+        // At edit the route's level is met; the Photos backup is the home
+        // account's, so another account is refused as that.
+        assert_eq!(
+            judged("POST", "/api/media/backup", Edit),
+            Err(super::Refused::Account(super::AccountRefused::OtherAccount))
+        );
         assert!(judged("POST", "/api/bash", Edit).is_err());
         assert!(judged("POST", "/api/memory/add", Chat).is_ok(), "its own records at any level");
         assert!(judged("GET", "/api/topic/latest", Chat).is_err());

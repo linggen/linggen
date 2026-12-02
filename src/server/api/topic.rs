@@ -36,6 +36,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::account::data::Store;
 use crate::server::person::Person;
 use crate::server::{mac_tools, ServerEvent, ServerState};
 
@@ -51,11 +52,14 @@ fn receiver_view(topic: &str, op: &str) -> Option<ReceiverView> {
 }
 
 /// The only place a topic payload becomes a wire payload, on both the
-/// retained reply and the live event. All other topics pass through intact.
-pub(crate) fn payload_for(topic: &str, op: &str, payload: Value, receiver: &Person) -> Value {
+/// retained reply and the live event: a topic with a receiver view is each
+/// person's own view of it; any other is the home account's devices', given
+/// intact to a receiver whose account reaches the topics store
+/// (`Person::store`) and to no one else (`None`).
+pub(crate) fn payload_for(topic: &str, op: &str, payload: Value, receiver: &Person) -> Option<Value> {
     match receiver_view(topic, op) {
-        Some(view) => view(payload, receiver),
-        None => payload,
+        Some(view) => Some(view(payload, receiver)),
+        None => receiver.store(Store::Topics).is_ok().then_some(payload),
     }
 }
 
@@ -206,8 +210,9 @@ pub(crate) struct PublishBody {
 }
 
 /// POST /api/topic/publish — relay one control message to the user's devices.
-/// With the daily session on, another person's is taken and dropped: it
-/// neither replaces a kept reading nor reaches the builder's surfaces.
+/// Only the home account's is kept and relayed (`Person::store`); another
+/// account's, and a device's that carries none, is taken and dropped: it
+/// neither replaces a kept reading nor reaches anyone's surfaces.
 pub(crate) async fn publish(
     State(state): State<Arc<ServerState>>,
     Json(body): Json<PublishBody>,
@@ -218,7 +223,7 @@ pub(crate) async fn publish(
             Json(serde_json::json!({ "error": "topic and op are required" })),
         );
     }
-    if !crate::server::day_session::shares_builders(&state.manager, &crate::server::person::Person::from_wire(body.user_id.as_deref())).await {
+    if Person::from_wire(body.user_id.as_deref()).store(Store::Topics).is_err() {
         return (
             axum::http::StatusCode::OK,
             Json(serde_json::json!({ "ok": true })),
@@ -253,24 +258,16 @@ pub(crate) struct LatestQuery {
 ///
 /// 404 when nothing has been retained, which is a real answer and not an
 /// error: it means nobody has published this yet. Callers must show that as
-/// "no reading" rather than inventing one. Read by the same person rule as
-/// [`publish`] for shared topics. A topic with a receiver view is instead
-/// read by each person under that view.
-pub(crate) async fn latest(
-    State(state): State<Arc<ServerState>>,
-    Query(q): Query<LatestQuery>,
-) -> impl IntoResponse {
+/// "no reading" rather than inventing one. Given as [`payload_for`] gives it:
+/// a topic with a receiver view to each person under that view, any other
+/// to the home account alone (404 to anyone else).
+pub(crate) async fn latest(Query(q): Query<LatestQuery>) -> impl IntoResponse {
     let missing = (
         axum::http::StatusCode::NOT_FOUND,
         Json(serde_json::json!({ "error": "nothing retained on this topic" })),
     );
     // The RTC and LAN request seams stamp this query with the receiver's person.
     let asker = Person::from_wire(q.user_id.as_deref());
-    if receiver_view(&q.topic, &q.op).is_none()
-        && !crate::server::day_session::shares_builders(&state.manager, &asker).await
-    {
-        return missing;
-    }
     let Some(path) = retained_path(&q.topic, &q.op) else {
         return missing;
     };
@@ -280,7 +277,9 @@ pub(crate) async fn latest(
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(&text) else {
         return missing;
     };
-    let payload = payload_for(&q.topic, &q.op, payload, &asker);
+    let Some(payload) = payload_for(&q.topic, &q.op, payload, &asker) else {
+        return missing;
+    };
     let retained_at = std::fs::metadata(&path)
         .and_then(|m| m.modified())
         .map(|t| {
@@ -323,6 +322,22 @@ mod tests {
         assert!(!retained_path("cap-test", "big").unwrap().exists());
         retain("cap-test", "small", &serde_json::json!({ "ok": true }));
         assert!(retained_path("cap-test", "small").unwrap().exists());
+    }
+
+    /// A topic without a receiver view is given to the home account (the
+    /// test home: this Mac signed out, home itself) and to no one else —
+    /// another account, a signed-out phone, no one — on the retained reply
+    /// and the live event alike.
+    #[test]
+    fn a_topic_is_given_to_the_home_account_alone() {
+        let reading = serde_json::json!({"free_gb": 12});
+        let owner = Person::test_owner();
+        assert_eq!(payload_for("shifu", "readout", reading.clone(), &owner), Some(reading.clone()));
+        let friend = Person::for_test(Some("u-friend"));
+        let phone = Person::for_test(Some(&crate::server::person::stamp_of("dev-1")));
+        for other in [&friend, &phone, &Person::test_no_one()] {
+            assert_eq!(payload_for("shifu", "readout", reading.clone(), other), None, "{other:?}");
+        }
     }
 
     #[test]

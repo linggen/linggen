@@ -76,27 +76,43 @@ pub(crate) async fn run(state: Arc<ServerState>) {
 
 async fn tick(state: &Arc<ServerState>) {
     let now = crate::util::now_ts_secs();
-    let paired: BTreeSet<String> = crate::server::api::pair::load_devices()
-        .into_iter()
-        .map(|d| d.id)
-        .collect();
+    let devices = crate::server::api::pair::load_devices();
+    let paired: BTreeSet<String> = devices.iter().map(|d| d.id.clone()).collect();
+    let home = accounts_phones(&devices);
     let snapshot = store::modify(|s| {
         s.queue.retain(|p| p.until > now);
         // An unpaired phone takes its registration with it.
         s.phones.retain(|id, _| paired.contains(id));
         s.clone()
     });
-    send_due(&snapshot, now, |p, device, phone| async move {
+    send_due(&snapshot, &home, now, |p, device, phone| async move {
         ring(state, &p, &device, &phone, now).await
     })
     .await;
 }
 
-/// Ring each line due in `snapshot` to each phone it should reach; `ring`
-/// answers whether that line was delivered. A delivered line is counted on
-/// the phone at once, so the next line in the same tick sees the day's
-/// budget as it now stands.
-async fn send_due<F, Fut>(snapshot: &store::PushState, now: u64, mut ring: F)
+/// The paired devices a waiting line may ring: those whose account reaches
+/// the push store (`Person::store`). Every line waiting here is the home
+/// account's, so a phone of another account, or one signed out, is rung for
+/// none of them.
+fn accounts_phones(devices: &[crate::server::api::pair::PairedDevice]) -> BTreeSet<String> {
+    devices
+        .iter()
+        .filter(|d| {
+            crate::server::person::of_row(d)
+                .store(crate::account::data::Store::Push)
+                .is_ok()
+        })
+        .map(|d| d.id.clone())
+        .collect()
+}
+
+/// Ring each line due in `snapshot` to each phone of `rung` (the phones of
+/// the account the lines belong to, [`accounts_phones`]) it should reach;
+/// `ring` answers whether that line was delivered. A delivered line is
+/// counted on the phone at once, so the next line in the same tick sees the
+/// day's budget as it now stands.
+async fn send_due<F, Fut>(snapshot: &store::PushState, rung: &BTreeSet<String>, now: u64, mut ring: F)
 where
     F: FnMut(Pending, String, Phone) -> Fut,
     Fut: std::future::Future<Output = bool>,
@@ -104,7 +120,7 @@ where
     let mut phones = snapshot.phones.clone();
     for p in &snapshot.queue {
         for (device, phone) in phones.iter_mut() {
-            if step(p, phone, device, now) != Step::Go {
+            if !rung.contains(device) || step(p, phone, device, now) != Step::Go {
                 continue;
             }
             if ring(p.clone(), device.clone(), phone.clone()).await {
@@ -371,11 +387,54 @@ mod tests {
         snapshot.queue = vec![first, second];
         snapshot.phones.insert("d".into(), p);
         let rung = std::cell::RefCell::new(Vec::new());
-        send_due(&snapshot, now, |line, _, _| {
+        let home = BTreeSet::from(["d".to_string()]);
+        send_due(&snapshot, &home, now, |line, _, _| {
             rung.borrow_mut().push(line.key.clone());
             async { true }
         })
         .await;
         assert_eq!(rung.into_inner(), vec!["one".to_string()]);
+    }
+
+    /// A line waiting here is the home account's: it rings the home
+    /// account's phone, and never another account's phone or a signed-out
+    /// phone that registered on this Mac.
+    #[tokio::test]
+    async fn a_line_rings_only_the_phones_of_its_account() {
+        use crate::state_fs::devices::{AccountRef, DeviceKind, PairedDevice};
+        let now = RAISED + 121;
+        let row = |id: &str, kind, account: Option<&str>| PairedDevice {
+            id: id.into(),
+            kind: Some(kind),
+            account: account.map(|a| AccountRef {
+                id: a.into(),
+                email: None,
+                name: None,
+                at: None,
+            }),
+            verified_account: account.map(str::to_string),
+            ..PairedDevice::default()
+        };
+        // The test home is this Mac signed out, home itself: its own
+        // machine is the home account's device.
+        let devices = vec![
+            row("home", DeviceKind::Machine, None),
+            row("friend", DeviceKind::Phone, Some("u-friend")),
+            row("signed-out", DeviceKind::Phone, None),
+        ];
+        let home = accounts_phones(&devices);
+        assert_eq!(home, BTreeSet::from(["home".to_string()]));
+        let mut snapshot = store::PushState::default();
+        snapshot.queue = vec![pending(NoticeTier::Hand, RAISED)];
+        for d in &devices {
+            snapshot.phones.insert(d.id.clone(), phone());
+        }
+        let rung = std::cell::RefCell::new(Vec::new());
+        send_due(&snapshot, &home, now, |_, device, _| {
+            rung.borrow_mut().push(device);
+            async { true }
+        })
+        .await;
+        assert_eq!(rung.into_inner(), vec!["home".to_string()]);
     }
 }

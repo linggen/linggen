@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 use str0m::Rtc;
 
+use crate::account::data::Store;
 use crate::server::ServerState;
 
 use super::ControlRequest;
@@ -159,10 +160,10 @@ pub(super) fn handle_control_message(
         // A paired device saying a kind of thing happened, at a time. The
         // device is this channel's bound identity, never the payload.
         "fact" => {
-            // With the daily session on, another person's facts stamp
-            // nothing of the builder's; below read, a peer's facts are not
-            // taken at all.
-            if !shares_builders(state, user_ctx, actor) || !reads(user_ctx, actor) {
+            // A fact counts only from a device of the home account: any
+            // other's is dropped, whatever the daily session; below read,
+            // a peer's facts are not taken at all.
+            if !counts_for(Store::Facts, user_ctx, actor) || !reads(user_ctx, actor) {
                 return None;
             }
             let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
@@ -250,10 +251,10 @@ pub(super) fn handle_control_message(
             if topic.is_empty() || op.is_empty() {
                 return None;
             }
-            // With the daily session on, a topic is the builder's devices':
-            // another person's neither replaces a kept reading nor reaches
-            // the builder's surfaces. Below read, it is not taken.
-            if !shares_builders(state, user_ctx, actor) || !reads(user_ctx, actor) {
+            // A topic is the home account's devices': another account's,
+            // whatever the daily session, neither replaces a kept reading
+            // nor reaches anyone's surfaces. Below read, it is not taken.
+            if !counts_for(Store::Topics, user_ctx, actor) || !reads(user_ctx, actor) {
                 return None;
             }
             tracing::info!("[topic] {topic}/{op} published by a device");
@@ -355,19 +356,17 @@ pub(super) fn person_for(user_ctx: &crate::server::rtc::UserContext, device: Opt
     standing_for(user_ctx, device).person().clone()
 }
 
-/// Whether this peer is given what is the builder's alone
-/// (`day_session::shares_builders`): any peer with the daily session off;
-/// with it on, a peer whose person is the builder.
-fn shares_builders(
-    state: &Arc<ServerState>,
+/// Whether what this peer publishes counts for the engine's store `kind`:
+/// only when its person's account reaches it (`Person::store` — the home
+/// account's devices). Asked by the frames that write a store (a fact, a
+/// topic); a peer that named no device carries no account.
+fn counts_for(
+    kind: Store,
     user_ctx: &crate::server::rtc::UserContext,
     actor: &super::PeerActor,
 ) -> bool {
-    if !state.manager.daily_session() {
-        return true;
-    }
     let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
-    crate::server::day_session::is_builder(&person_for(user_ctx, device.as_deref()))
+    person_for(user_ctx, device.as_deref()).store(kind).is_ok()
 }
 
 /// Whether this peer stands at read or above, as the frames that publish
@@ -702,6 +701,36 @@ mod tests {
         };
         assert!(super::person_for(&here, None).is_owner());
         assert!(super::person_for(&here, Some("nobody-paired")).is_no_one());
+    }
+
+    /// A phone's fact or topic counts for the Mac's stores only from the
+    /// home account (the test home: this Mac signed out, home itself):
+    /// another account's and a peer's that named no device are dropped. The
+    /// question takes no setting: the daily session has no say in it.
+    #[test]
+    fn a_fact_or_topic_counts_only_from_the_home_account() {
+        use crate::account::data::Store;
+        let actor: super::super::PeerActor = Arc::new(Mutex::new(None));
+        let here = UserContext {
+            reached_by: crate::server::rtc::Reach::ThisMachine,
+            ..UserContext::owner(Some("u-owner".into()))
+        };
+        let friend = UserContext::consumer(
+            "u-friend".into(),
+            "linggen".into(),
+            crate::engine::permission::PermissionMode::Edit,
+            None,
+            None,
+        );
+        let nobody = UserContext::paired();
+        for kind in [Store::Facts, Store::Topics] {
+            assert!(super::counts_for(kind, &here, &actor), "{kind:?}");
+            assert!(!super::counts_for(kind, &friend, &actor), "{kind:?}");
+            assert!(!super::counts_for(kind, &nobody, &actor), "{kind:?}");
+        }
+        // A device that is not paired is no one: its fact is dropped too.
+        *actor.lock().unwrap() = Some(phone());
+        assert!(!super::counts_for(Store::Facts, &nobody, &actor));
     }
 
     use super::{is_text, named_device, reply_data, wrap_endpoint_response, IDENTIFY_GRACE};

@@ -458,6 +458,47 @@ pub(crate) fn names_app_in_body(method: &str, path: &str) -> bool {
     APP_IN_BODY.iter().any(|(m, p, _)| *m == method && *p == path)
 }
 
+use crate::account::data::Store;
+
+/// The routes into the engine's own stores that carry a person's data
+/// (`account::data::Store`), refused at the seam (`person::send_as`: a
+/// device's request and a room guest's) and
+/// at this Mac (`person::judge_at_this_mac`) for a person whose account does
+/// not reach the store (`Person::store`): `(method, path as routed, store)`.
+/// Retained topics are not here: another account's reading is dropped, not
+/// refused (`api::topic`). A route under one of [`STORE_PREFIXES`] that is
+/// not listed fails `every_route_into_a_store_is_listed`.
+const STORE_ROUTES: &[(&str, &str, Store)] = &[
+    ("GET", "/api/activity", Store::Activity),
+    ("POST", "/api/activity", Store::Activity),
+    ("GET", "/api/quests/{app}", Store::Quests),
+    ("POST", "/api/media/manifest", Store::Media),
+    ("POST", "/api/media/verify", Store::Media),
+    ("POST", "/api/media/reconcile", Store::Media),
+    ("POST", "/api/media/backup", Store::Media),
+    ("POST", "/api/media/request-delete", Store::Media),
+    ("GET", "/api/media/pending-deletes", Store::Media),
+    ("GET", "/api/skill-sync/{skill}/items", Store::SkillSync),
+    ("GET", "/api/skill-sync/{skill}/file", Store::SkillSync),
+    ("GET", "/api/skill-sync/{skill}/devices", Store::SkillSync),
+    ("POST", "/api/skill-sync/{skill}/have", Store::SkillSync),
+];
+
+/// The paths every route of the stores above lies under.
+#[cfg(test)]
+const STORE_PREFIXES: &[&str] = &["/api/activity", "/api/quests/", "/api/media/", "/api/skill-sync/"];
+
+/// The engine's own store a request reaches, when its route is one of
+/// [`STORE_ROUTES`]. The one place a route says which store it is.
+pub(crate) fn store_named(method: &str, url: &str) -> Option<Store> {
+    let path = url.split('?').next().unwrap_or(url);
+    let (_, pattern, _) = best_route(method, path)?;
+    STORE_ROUTES
+        .iter()
+        .find(|(m, p, _)| *m == method && p == pattern)
+        .map(|(_, _, store)| *store)
+}
+
 /// Whether `url` (a path with its query, as a caller gave it) is sent to
 /// loopback as the same path: parsing it as a URL — dot segments, `%2e`,
 /// tabs and line breaks stripped — must not make it another path, or what
@@ -888,6 +929,66 @@ mod tests {
             }
             let got = crate::server::person::send_judged(method, url, &mut body.clone(), &home, "owner");
             assert!(got.is_ok(), "the home account: {method} {url}: {got:?}");
+        }
+    }
+
+    /// Every declared route under a store's path is listed with its store,
+    /// and every listed route is declared: a new route into one of the
+    /// engine's own stores is asked whose it is as soon as it exists.
+    #[test]
+    fn every_route_into_a_store_is_listed() {
+        for (method, pattern, _) in CLASSES {
+            if !STORE_PREFIXES.iter().any(|p| pattern.starts_with(p)) {
+                continue;
+            }
+            let url = filled(pattern, "x-app");
+            assert!(store_named(method, &url).is_some(), "{method} {pattern} is not in STORE_ROUTES");
+        }
+        for (method, pattern, store) in STORE_ROUTES {
+            assert!(
+                CLASSES.iter().any(|(m, p, _)| m == method && p == pattern),
+                "{method} {pattern} is not a declared route"
+            );
+            assert_eq!(store_named(method, &filled(pattern, "x-app")), Some(*store));
+        }
+    }
+
+    /// Every door into the engine's own stores, asked by another account
+    /// (for an app that keeps its data per account, so the app's own rule
+    /// lets it by) or by a signed-out phone, is refused at the seam
+    /// (`other-account`, `not-identified`, 403) at any level the route
+    /// allows; the home account (the test home: this Mac signed out, home
+    /// itself) passes the same doors.
+    #[test]
+    fn every_store_door_refuses_an_account_that_is_not_home() {
+        use crate::engine::permission::PermissionMode::Admin;
+        let app = "store-door-app";
+        crate::account::data::declare_for_test(app);
+        let another = crate::server::person::for_test("u-friend", Edit);
+        let phone = crate::server::person::for_test(&crate::server::person::stamp_of("dev-1"), Edit);
+        let home = crate::server::person::for_test("", Admin);
+        let body = serde_json::json!({"app": app});
+        assert_eq!(STORE_ROUTES.len(), 13);
+        for (method, pattern, _) in STORE_ROUTES {
+            let url = filled(pattern, app);
+            let got = crate::server::person::send_judged(method, &url, &mut body.clone(), &another, "paired");
+            let refused = serde_json::json!({"refused": "other-account"});
+            assert_eq!(got.map_err(|r| r.body()), Err(refused), "{method} {url}");
+            // A signed-out phone reaches no app, so a door that names one
+            // refuses it as that first.
+            let got = crate::server::person::send_judged(method, &url, &mut body.clone(), &phone, "paired");
+            let refused = match app_named(method, &url, &body) {
+                Some(_) => serde_json::json!({"error": "not_your_app", "app": app}),
+                None => serde_json::json!({"refused": "not-identified"}),
+            };
+            assert_eq!(got.map_err(|r| r.body()), Err(refused), "{method} {url}");
+            let got = crate::server::person::send_judged(method, &url, &mut body.clone(), &home, "owner");
+            assert!(got.is_ok(), "the home account: {method} {url}: {got:?}");
+            // A room guest is its own account: refused the same, by the one
+            // path a guest's request is sent on.
+            let guest = crate::server::person::consumer("u-guest");
+            let got = crate::server::person::send_as_guest(method, &url, &mut body.clone(), &guest, "consumer");
+            assert_eq!(got.map_err(|r| r.body()), Err(serde_json::json!({"refused": "other-account"})), "{method} {url}");
         }
     }
 }

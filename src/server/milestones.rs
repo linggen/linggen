@@ -387,10 +387,26 @@ fn note_event(ev: &ServerEvent, now: &str) {
     }
 }
 
+/// Whether `ev` happened for a person whose account reaches the quests store
+/// (`Person::store`): the setup quests are the home account's, so another
+/// account's message or tool, in a session made for them, is not seen.
+fn counts_for_quests(state: &ServerState, ev: &ServerEvent) -> bool {
+    let session = match ev {
+        ServerEvent::Message { session_id, .. } | ServerEvent::ContentBlockStart { session_id, .. } => {
+            session_id.as_deref()
+        }
+        _ => return true,
+    };
+    crate::server::day_session::whose_session(&state.manager, session)
+        .store(crate::account::data::Store::Quests)
+        .is_ok()
+}
+
 async fn watch_events(state: Arc<ServerState>) {
     let mut rx = state.events_tx.listen();
     loop {
         match rx.recv().await {
+            Ok(ev) if !counts_for_quests(&state, &ev) => {}
             Ok(ev) => {
                 let now = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
                 note_event(&ev, &now);

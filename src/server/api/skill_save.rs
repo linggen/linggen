@@ -30,25 +30,9 @@ use crate::account::cloud_save::peer::{self, PeerWrite};
 use crate::account::cloud_save::{target, SaveTarget};
 use crate::server::{ServerEvent, ServerState};
 
-/// Why a peer may not reach the save.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Refused {
-    MacSignedOut,
-    NotIdentified,
-    OtherAccount,
-    Unverified,
-}
-
-impl Refused {
-    fn word(&self) -> &'static str {
-        match self {
-            Refused::MacSignedOut => "mac-signed-out",
-            Refused::NotIdentified => "not-identified",
-            Refused::OtherAccount => "other-account",
-            Refused::Unverified => "unverified",
-        }
-    }
-}
+/// Why a peer may not reach the save: the words every account refusal is
+/// answered with (`person::AccountRefused`).
+pub(crate) use crate::server::person::AccountRefused as Refused;
 
 /// The same-account rule: this Mac's account, and the one the device says it is signed in to.
 pub(crate) fn same_account(mac: Option<&str>, device: Option<&str>) -> Result<(), Refused> {
@@ -83,13 +67,7 @@ fn gate(headers: &HeaderMap) -> Result<(), Response> {
         .and_then(|a| devices.iter().find(|d| d.id == a.device));
     verified_account_of(device)
         .and_then(|account| same_account(mac.as_deref(), account))
-        .map_err(|r| {
-            (
-                StatusCode::FORBIDDEN,
-                Json(serde_json::json!({ "refused": r.word() })),
-            )
-                .into_response()
-        })
+        .map_err(|r| r.response())
 }
 
 async fn save_of(state: &Arc<ServerState>, name: &str) -> Result<SaveTarget, Response> {

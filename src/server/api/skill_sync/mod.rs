@@ -348,7 +348,9 @@ pub(crate) async fn post_have(
 
 /// GET /api/skill-sync/{skill}/devices — paired devices joined with their sync
 /// ledger. The skill's own UI compares `files` against `/items` to render
-/// per-device coverage.
+/// per-device coverage. Only the devices of the account the ledger is
+/// (the home account's: `Person::store`, which the asker also passed at
+/// the door) are listed.
 pub(crate) async fn get_devices(
     State(state): State<Arc<ServerState>>,
     Path(skill): Path<String>,
@@ -366,6 +368,7 @@ pub(crate) async fn get_devices(
     let present = crate::perception::devices::present_ids();
     let devices: Vec<serde_json::Value> = super::pair::load_devices()
         .iter()
+        .filter(|d| syncs_here(&crate::server::person::of_row(d)))
         .map(|d| {
             let row = ledger.get(&d.id).cloned().unwrap_or_default();
             serde_json::json!({
@@ -378,6 +381,12 @@ pub(crate) async fn get_devices(
         })
         .collect();
     Json(serde_json::json!({ "devices": devices })).into_response()
+}
+
+/// Whether a device of `person` is one the sync ledger here is kept for:
+/// its account reaches the store (`Person::store`).
+fn syncs_here(person: &crate::server::person::Person) -> bool {
+    person.store(crate::account::data::Store::SkillSync).is_ok()
 }
 
 /// Start a change-watcher for every installed skill that declared a sync

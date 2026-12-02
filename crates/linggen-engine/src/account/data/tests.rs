@@ -142,6 +142,33 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
+/// Every one of the engine's own stores is the home account's alone: the
+/// home account reaches it where it is (a signed-out Mac too, while it is
+/// home); another account — a signed-out Mac once a home is set included —
+/// reaches none, nor does anyone while no account is home.
+#[test]
+fn an_engine_store_is_the_home_accounts() {
+    let a = account("u-a");
+    let b = account("u-b");
+    let local = DataAccount::Local;
+    for kind in [
+        Store::Activity,
+        Store::Quests,
+        Store::Media,
+        Store::SkillSync,
+        Store::Facts,
+        Store::Topics,
+        Store::Push,
+    ] {
+        assert_eq!(store_with_home(kind, &a, Some(&a)), Some(StoreRoot::Existing), "{kind:?}");
+        assert_eq!(store_with_home(kind, &local, Some(&local)), Some(StoreRoot::Existing), "{kind:?}");
+        assert_eq!(store_with_home(kind, &b, Some(&a)), None, "{kind:?}");
+        assert_eq!(store_with_home(kind, &local, Some(&a)), None, "{kind:?}");
+        assert_eq!(store_with_home(kind, &a, Some(&local)), None, "{kind:?}");
+        assert_eq!(store_with_home(kind, &a, None), None, "{kind:?}");
+    }
+}
+
 /// The data and sync folders of a root: the existing ones at home; under the
 /// account's own root for another; no sync for an app that declares none.
 #[test]
@@ -256,6 +283,72 @@ fn app_data_is_reached_only_through_the_resolver() {
     assert!(
         wrong.is_empty(),
         "reach app data through account::data::app_root, or look at it and list it:\n{}",
+        wrong.join("\n")
+    );
+}
+
+// ---- the lock: the engine's own stores are asked whose they are ------------
+
+/// Every place that asks whose one of the engine's own stores is
+/// ([`store`], through `server::person::Person::store`): by file, how many
+/// times it names a [`Store`], and what it asks for. A route asks at the
+/// seam, through its row in `routes::classes::STORE_ROUTES` (locked there by
+/// `every_route_into_a_store_is_listed`); every other door — a frame, the
+/// media channel, a page, the push tick, a list of devices — asks here.
+/// A door removed or a new one added fails until this list says so.
+const STORE_ASKERS: &[(&str, usize, &str)] = &[
+    ("src/server/routes/classes.rs", 13, "each route into a store, asked at the seam"),
+    ("src/server/rtc/peer/control.rs", 2, "a phone's fact; a phone's topic"),
+    ("src/server/api/topic.rs", 2, "a topic given to its receiver; a topic published over HTTP"),
+    ("src/server/rtc/peer/mod.rs", 1, "an upload on the media channel"),
+    ("src/server/push/tick.rs", 1, "the phones a line rings"),
+    ("src/server/api/skill_sync/mod.rs", 1, "the devices a sync ledger lists"),
+    ("src/server/milestones.rs", 1, "a moment the setup quests see"),
+    ("src/server/app_pages.rs", 1, "an app page the setup quests see"),
+];
+
+/// The forms that decide by who the builder is, not by account: none of the
+/// doors above may decide with them.
+const BUILDER_RULES: &[&str] = &["shares_builders(", "is_builder("];
+
+#[test]
+fn every_engine_store_door_asks_whose_it_is() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = engine.parent().and_then(Path::parent).unwrap();
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let asks: Vec<String> = [
+        "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Push",
+    ]
+    .iter()
+    .map(|v| format!("Store::{v}"))
+    .collect();
+    let mut wrong = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if rel.starts_with("crates/linggen-engine/src/account/data") || name.ends_with("tests.rs") {
+            continue;
+        }
+        let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
+        let found: usize = asks.iter().map(|a| code.matches(a.as_str()).count()).sum();
+        let listed = STORE_ASKERS.iter().find(|(f, _, _)| *f == rel);
+        if found != listed.map_or(0, |e| e.1) {
+            wrong.push(format!("{rel}: asks {found} times (listed {})", listed.map_or(0, |e| e.1)));
+        }
+        if listed.is_some() && BUILDER_RULES.iter().any(|r| code.contains(r)) {
+            wrong.push(format!("{rel}: a store's door decides by the builder, not the account"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a door into the engine's own stores asks Person::store (account::data::store), and is listed:\n{}",
         wrong.join("\n")
     );
 }

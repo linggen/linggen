@@ -131,23 +131,22 @@ pub(super) fn map(
                 ))
                 .data(AllowanceSpentData { reason }),
         ),
-        // User-level: each surface gets its receiver view over the control channel.
+        // User-level: each surface gets its receiver view over the control
+        // channel, and only a receiver the topic is given (`topic::payload_for`).
         ServerEvent::DeviceTopic {
             topic,
             op,
             payload,
             from_device,
-        } => Some(
-            ui.event(format!("device-topic-{seq}"), UI_KIND_DEVICE_TOPIC)
-                .global()
-                .data(DeviceTopicData::for_receiver(
-                    topic,
-                    op,
-                    payload,
-                    from_device,
-                    receiver,
-                )),
-        ),
+        } => {
+            // A receiver the topic is not given hears nothing of it.
+            let data = DeviceTopicData::for_receiver(topic, op, payload, from_device, receiver)?;
+            Some(
+                ui.event(format!("device-topic-{seq}"), UI_KIND_DEVICE_TOPIC)
+                    .global()
+                    .data(data),
+            )
+        }
         _ => None,
     }
 }

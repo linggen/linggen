@@ -231,7 +231,14 @@ async fn send_file(
     canonical_full: std::path::PathBuf,
     req: axum::extract::Request,
 ) -> Response {
-    note_served(skill_name, file_path_clean, &app.entry);
+    // The setup quests are the home account's: a page another account
+    // opens is not counted there (`Person::store`).
+    let counts = crate::server::person::of_headers(req.headers())
+        .store(crate::account::data::Store::Quests)
+        .is_ok();
+    if counts {
+        note_served(skill_name, file_path_clean, &app.entry);
+    }
 
     // Delegate to tower-http's ServeFile: it speaks Range/206 (video seeking
     // in skill pages needs partial content), conditional requests, and HEAD.

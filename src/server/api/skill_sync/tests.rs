@@ -73,3 +73,27 @@ async fn file_streams_whole_and_in_order() {
     assert_eq!(got, data);
     assert!(open_file(d.path()).await.is_none(), "a dir is not a file");
 }
+
+/// `/devices` lists the devices of the account the ledger is kept for (the
+/// test home: this Mac signed out, home itself): this Mac's own machines;
+/// never another account's phone or a signed-out phone.
+#[test]
+fn the_device_list_is_the_home_accounts() {
+    use crate::state_fs::devices::{AccountRef, DeviceKind, PairedDevice};
+    let row = |kind, account: Option<&str>| PairedDevice {
+        id: "d".into(),
+        kind: Some(kind),
+        account: account.map(|id| AccountRef {
+            id: id.into(),
+            email: None,
+            name: None,
+            at: None,
+        }),
+        verified_account: account.map(str::to_string),
+        ..PairedDevice::default()
+    };
+    let of = |d: &PairedDevice| syncs_here(&crate::server::person::of_row(d));
+    assert!(of(&row(DeviceKind::Machine, None)), "this Mac's own machine");
+    assert!(!of(&row(DeviceKind::Phone, Some("u-friend"))), "another account's phone");
+    assert!(!of(&row(DeviceKind::Phone, None)), "a signed-out phone");
+}
