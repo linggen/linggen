@@ -105,11 +105,29 @@ const STAMPS: &[(&str, &str)] = &[
     ),
 ];
 
+/// The struct literals that name a row's account, and why each may.
+const LITERALS: &[(&str, &str)] = &[
+    // A new row has none until a write stamps it.
+    ("memory/types.rs", "account_id: None,"),
+    // A row read back from the table, as stored.
+    (
+        "memory/schema.rs",
+        "account_id: account_ids.get(i).cloned().flatten(),",
+    ),
+];
+
 #[test]
 fn one_place_stamps_a_rows_account() {
     for (file, line) in lines() {
         let sets = line.contains(".account_id =") && !line.contains(".account_id ==");
         let inserts = line.contains("\"account_id\"") && line.contains("insert(");
+        let literal = line.starts_with("account_id:");
+        if literal {
+            assert!(
+                LITERALS.contains(&(file.as_str(), line.as_str())),
+                "a second place sets a row's account — {file}: {line}"
+            );
+        }
         if sets || inserts {
             assert!(
                 STAMPS.contains(&(file.as_str(), line.as_str())),
@@ -251,5 +269,76 @@ fn only_a_fitted_body_runs_as_given() {
                 "a body run as given outside the fitting"
             );
         }
+    }
+}
+
+/// Every verb kept per account, run as another account signed in here on a
+/// store that holds one row of the home account's: none of them reads,
+/// changes or removes it. A verb kept per account that has no body here
+/// fails, so a new one is read against the scope before it ships.
+#[tokio::test]
+async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
+    use crate::call::{Home, Machine, Person, Who};
+    use crate::ops::verbs::{Reach, VERBS};
+    use serde_json::json;
+
+    let dir = tempfile::tempdir().unwrap();
+    let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+        .await
+        .unwrap();
+    let homes = state
+        .call(
+            &Who::Owner,
+            "add",
+            json!({"content": "home keeps bees", "type": "learned", "tier": "core", "user_directed": true}),
+        )
+        .await
+        .unwrap()
+        .into_result()
+        .unwrap()["fact"]
+        .clone();
+    let id = homes["id"].as_str().unwrap().to_string();
+    state.set_machine(std::sync::Arc::new(|| Machine {
+        signed_in: Some(Person {
+            id: "u-b".into(),
+            name: None,
+        }),
+        home: Home::Account("u-home".into()),
+    }));
+    let body = |verb: &str| match verb {
+        "search" => Some(json!({"query": "home keeps bees"})),
+        "list" | "count" | "session_start" | "stats" => Some(json!({})),
+        "get" | "delete" => Some(json!({"id": id})),
+        "update" => Some(json!({"id": id, "content": "b keeps bees", "tier": "core"})),
+        "add" => Some(json!({"content": "b keeps wasps", "type": "learned", "replace_ids": [id]})),
+        "add_batch" => Some(json!({"facts": [{"content": "b keeps ants", "type": "learned"}]})),
+        "forget" => Some(json!({"type": "learned", "tier": "core"})),
+        _ => None,
+    };
+    for verb in VERBS.iter().filter(|v| v.reach == Reach::Person) {
+        let args = body(verb.name).unwrap_or_else(|| panic!("{} has no body here", verb.name));
+        // An answer never shows the row; a refusal is a missing row's.
+        match state.call(&Who::Owner, verb.name, args).await {
+            Ok(reply) => {
+                let shown = reply
+                    .into_result()
+                    .map(|v| v.to_string())
+                    .unwrap_or_default();
+                assert!(!shown.contains("home keeps bees"), "{}: {shown}", verb.name);
+            }
+            Err(e) => assert_eq!(e.code.code(), "NOT_FOUND", "{}: {}", verb.name, e.message),
+        }
+        let row = state
+            .store
+            .get(&id)
+            .await
+            .unwrap()
+            .expect("home's row is there");
+        assert_eq!(
+            (row.content.as_str(), row.expired_at),
+            ("home keeps bees", None),
+            "{}",
+            verb.name
+        );
     }
 }

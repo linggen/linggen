@@ -883,10 +883,16 @@ mod tests {
         };
         for (path, code) in files.iter().filter(|(path, _)| !is_tests(path)) {
             for line in code.lines().map(str::trim) {
-                let built = line.contains("ling_mem::Machine {") && !line.contains("fn ");
-                let answers = built || line.contains("ling_mem::Home::");
-                if answers {
-                    assert!(at(path, "account/data.rs"), "{}: {line}", path.display());
+                let named = ["ling_mem::Machine", "ling_mem::Home", "call::Machine", "call::Home"]
+                    .iter()
+                    .any(|w| line.contains(w));
+                let imported = line.starts_with("use ling_mem")
+                    && (line.contains("Machine") || line.contains("Home"));
+                if named || imported {
+                    let says = at(path, "account/data.rs");
+                    let hands_on = at(path, "memory_host/call.rs")
+                        && line == "pub fn machine() -> ling_mem::Machine {";
+                    assert!(says || hands_on, "{}: {line}", path.display());
                 }
                 if line.contains(".set_machine(") {
                     assert!(at(path, "memory_host/mod.rs"), "{}: {line}", path.display());

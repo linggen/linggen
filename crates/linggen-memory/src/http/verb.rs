@@ -45,17 +45,24 @@ pub(crate) fn probe<T: DeserializeOwned>(bytes: &[u8]) -> Result<(), JsonRejecti
 /// verb at, the body check's rejection, or the verb's answer.
 pub async fn answer(state: SharedState, who: Who, verb: &str, args: Value) -> Response {
     // Refused first; the body is then checked as the caller sent it, as
-    // its route checks it before anything else reads it.
+    // its route checks it before anything else reads it. A verb that reads
+    // no body is fitted from an empty one.
+    let path = format!("/api/memory/{verb}");
+    let args = match verbs::at_path(&path).is_some_and(|v| v.probe.is_none()) {
+        true => object_or_empty(args),
+        false => args,
+    };
     let mut fit = args.clone();
     if let Err(refused) = state.fit(&who, verb, &mut fit) {
         return refused.into_response();
     }
-    let Some(v) = verbs::at_path(&format!("/api/memory/{verb}")) else {
+    let Some(v) = verbs::at_path(&path) else {
         state.mark_request();
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(probe) = v.probe else {
-        return fitted(state, v.name, Value::Null).await;
+        // A verb that reads no body is handed its fitted scope alone.
+        return fitted(state, v.name, fit).await;
     };
     match route_of(&state, v.name) {
         Route::Refuse => fitted(state, v.name, Value::Null).await,
@@ -64,6 +71,14 @@ pub async fn answer(state: SharedState, who: Who, verb: &str, args: Value) -> Re
             Err(rejection) => rejection.into_response(),
         },
         Route::Forward => forward_args(state, v.name, v.path, probe, &args, fit).await,
+    }
+}
+
+/// `args` when it is a JSON object, else `{}`.
+fn object_or_empty(args: Value) -> Value {
+    match args {
+        Value::Object(_) => args,
+        _ => Value::Object(Default::default()),
     }
 }
 
@@ -177,7 +192,7 @@ fn too_large() -> Response {
 /// A verb that takes no arguments: its body is never read. Reached from
 /// this machine only (an approved machine reaches no bare verb).
 pub(crate) async fn bare(state: SharedState, verb: &str) -> Response {
-    as_route(state, Who::Owner, verb, Value::Null).await
+    answer(state, Who::Owner, verb, Value::Null).await
 }
 
 fn respond(answer: Result<Reply, MemError>) -> Response {

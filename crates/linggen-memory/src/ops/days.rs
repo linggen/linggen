@@ -906,6 +906,48 @@ mod tests {
         .unwrap();
     }
 
+    /// The sweep, run as the home account, looks only at the home account's
+    /// rows: another account's aged row on a judged day stays.
+    #[tokio::test]
+    async fn the_sweep_never_reaches_another_accounts_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let homes = staged_aged(&state, 40, 0).await;
+        let mut theirs = Row::new(
+            "their row",
+            crate::memory::MemoryType::Fact,
+            crate::memory::Origin::Derived,
+        );
+        theirs.tier = crate::memory::Tier::Episodic;
+        theirs.created_at = homes.created_at;
+        theirs.account_id = Some("u-b".into());
+        state
+            .episodic
+            .insert(std::slice::from_ref(&theirs))
+            .await
+            .unwrap();
+        judge(&state, &homes).await;
+        let home = AccountScopeDTO {
+            account: Some("u-home".into()),
+            home: true,
+            all_accounts: false,
+        };
+        let out = sweep(
+            &state,
+            SweepRequest {
+                dry_run: false,
+                scope: home,
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(out["removed"], 1, "{out}");
+        assert!(state.episodic.get(&homes.id).await.unwrap().is_none());
+        assert!(state.episodic.get(&theirs.id).await.unwrap().is_some());
+    }
+
     #[tokio::test]
     async fn the_sweep_gives_a_used_row_one_more_period_then_deletes_it() {
         let dir = tempfile::tempdir().unwrap();

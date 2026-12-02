@@ -188,7 +188,7 @@ async fn a_verb_without_arguments_ignores_its_body() {
     let (_a, b, front) = pair().await;
     front.set_up(false);
     for m in [&primary, &b] {
-        for verb in ["accounts", "role"] {
+        for verb in ["accounts", "stats", "role"] {
             let path = format!("/api/memory/{verb}");
             let (status, env) = m.post_raw(&path, "{not json", "text/plain").await;
             assert_eq!(status, 200, "{verb}: {env}");

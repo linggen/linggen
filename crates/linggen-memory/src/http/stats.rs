@@ -15,6 +15,8 @@ pub fn router() -> Router<SharedState> {
     Router::new().route("/api/memory/stats", post(stats))
 }
 
-async fn stats(State(state): State<SharedState>, req: axum::extract::Request) -> Response {
-    verb::serve::<crate::ops::stats::StatsRequest>(state, "stats", req).await
+/// Any body, or none: its body is never read — the scope is the caller's,
+/// fitted.
+async fn stats(State(state): State<SharedState>) -> Response {
+    verb::bare(state, "stats").await
 }

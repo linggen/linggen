@@ -272,14 +272,24 @@ pub(crate) const VERBS: &[Verb] = &[
         chains::chains,
         ChainsRequest
     ),
-    verb!(
-        "stats",
-        "/api/memory/stats",
-        Read,
-        Person,
-        stats::stats,
-        StatsRequest
-    ),
+    // Any body or none, as its route has always taken it: a body that is
+    // not a `StatsRequest` reads as the empty one (the scope is the fitted
+    // call's, never the body's).
+    Verb {
+        name: "stats",
+        path: "/api/memory/stats",
+        kind: Kind::Read,
+        reach: Reach::Person,
+        run: |state, args| {
+            Box::pin(async move {
+                let req: StatsRequest = serde_json::from_value(args).unwrap_or_default();
+                ops::stats::stats(&state, req).await
+            })
+        },
+        probe: None,
+        #[cfg(test)]
+        op: "stats :: stats",
+    },
     verb!(
         "session_start",
         "/api/memory/session_start",

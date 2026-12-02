@@ -172,6 +172,9 @@ async fn another_account_and_home_never_see_each_others_rows() {
             .await;
         assert_eq!(status, 404);
     }
+    // Nor may B's forget reach home's rows.
+    let forgot = m.ok("forget", json!({"tier": "semantic"})).await;
+    assert_eq!(forgot["removed"], 0, "{forgot}");
     // A self-claimed scope is taken off.
     let claimed = m
         .ok(
@@ -207,6 +210,11 @@ async fn another_account_and_home_never_see_each_others_rows() {
             false
         );
     }
+    // Home's forget never reaches B's rows.
+    let forgot = m
+        .ok("forget", json!({"type": "fact", "episodic": true}))
+        .await;
+    assert_eq!(forgot["removed"], 0, "home has no staged rows: {forgot}");
     // The same words from home never merge into B's row.
     let again = m
         .ok(
