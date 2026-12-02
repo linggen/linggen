@@ -378,6 +378,9 @@ struct PeerLoop {
     /// Populated from session store on connect and again when the peer's
     /// person changes, updated on SessionCreated events.
     user_session_ids: HashSet<String>,
+    /// The one rule's recent answers for the sessions this peer is sent
+    /// events of (`forward::EventFilter::may_enter`).
+    entered_sessions: HashMap<String, (bool, Instant)>,
     /// The standing this peer is judged by (`standing::PeerStanding`).
     standing: standing::PeerStanding,
     // -- Page state push (replaces HTTP polling storm) --
@@ -586,8 +589,9 @@ fn put_place(
     standing.person().store(crate::account::data::Store::Media).ok()
 }
 
-/// Whether a peer may be streamed a session: the owner (`whose` is none)
-/// any; another only its own person's (`owns`: the session is among its
+/// Whether a peer may be streamed a session, before the one rule is asked
+/// (`may_stream_session`): the owner (`whose` is none) any; another only its
+/// own person's (`owns`: the session is among its
 /// known ones; `owner_of`: the session's owner, from the store).
 fn may_stream(whose: Option<&str>, owns: bool, owner_of: Option<&str>) -> bool {
     match whose {
@@ -668,6 +672,7 @@ impl PeerLoop {
             born: Instant::now(),
             first_request: None,
             user_session_ids,
+            entered_sessions: HashMap::new(),
             standing,
             view_ctx: super::page_state::ViewContext::default(),
             dirty_flags: 0,
@@ -803,13 +808,12 @@ impl PeerLoop {
         }
     }
 
-    /// Whether this peer's person may be streamed session `session_id`: a
-    /// day only to its own person, resolved from the device the peer named
-    /// (`control::person_for`); any other session as before.
-    fn may_stream_day(&mut self, session_id: &str) -> bool {
-        if !crate::server::day_session::is_day(session_id) {
-            return true;
-        }
+    /// Whether this peer's person may be streamed session `session_id`, by
+    /// the one rule (`day_session::may_enter`): a day only to its own
+    /// person, resolved from the device the peer named
+    /// (`control::person_for`); this Mac's own use only the sessions of the
+    /// account it stands as now.
+    fn may_stream_session(&mut self, session_id: &str) -> bool {
         let person = self.standing().person().clone();
         crate::server::day_session::may_enter(session_id, &person)
     }
@@ -845,8 +849,8 @@ impl PeerLoop {
             );
             return;
         }
-        if !self.may_stream_day(session_id) {
-            tracing::warn!("Rejected session channel for {session_id} — another person's day");
+        if !self.may_stream_session(session_id) {
+            tracing::warn!("Rejected session channel for {session_id} — not this person's");
             return;
         }
         self.session_channels.insert(session_id.to_string(), id);
@@ -1294,6 +1298,7 @@ impl PeerLoop {
                 None
             },
             peer_id: self.peer_id,
+            entered: &mut self.entered_sessions,
         };
         forward_event_to_channels(
             event,

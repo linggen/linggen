@@ -17,7 +17,8 @@ use super::{DcWrite, MAX_DC_WRITE_QUEUE};
 pub(super) const MAX_PENDING_EVENTS: usize = 2000;
 
 /// Event filter context — passed to forward_event_to_channels for all peers.
-/// Admin peers skip session filtering; non-admin peers only see their own sessions.
+/// Admin peers see the sessions of the account this Mac stands as; non-admin
+/// peers only their own sessions.
 /// The `view` and `pinned_session_id` fields further scope broadcasts for embed
 /// peers so a skill iframe can't observe activity from the user's other sessions.
 pub(super) struct EventFilter<'a> {
@@ -32,6 +33,32 @@ pub(super) struct EventFilter<'a> {
     /// This peer's id in the Yinyue presenter registry — used to decide whether
     /// THIS surface is the singleton holder (gets her voice/expression) or not.
     pub(super) peer_id: u64,
+    /// What the one rule (`day_session::may_enter`) last answered for a
+    /// session an admin peer is sent events of, and when ([`ENTERED_FOR`]).
+    pub(super) entered: &'a mut HashMap<String, (bool, Instant)>,
+}
+
+/// How long an answer of [`EventFilter::may_enter`] is kept: a switch of
+/// account at this Mac is seen within it.
+const ENTERED_FOR: Duration = Duration::from_secs(2);
+
+impl EventFilter<'_> {
+    /// Whether this peer's person may be sent session `sid`'s events: the
+    /// one rule, asked at most once per [`ENTERED_FOR`] for a session.
+    fn may_enter(&mut self, sid: &str) -> bool {
+        let now = Instant::now();
+        if let Some((ok, at)) = self.entered.get(sid) {
+            if now.duration_since(*at) < ENTERED_FOR {
+                return *ok;
+            }
+        }
+        if self.entered.len() > 512 {
+            self.entered.clear();
+        }
+        let ok = crate::server::day_session::may_enter(sid, self.person);
+        self.entered.insert(sid.to_string(), (ok, now));
+        ok
+    }
 }
 
 pub(super) fn forward_event_to_channels(
@@ -123,8 +150,16 @@ pub(super) fn forward_event_to_channels(
     let dbg_pinned = filter.pinned_session_id.unwrap_or("-");
     let dbg_user = filter.user_id;
 
-    // Session isolation: non-admin peers only see their own sessions.
-    // Admin peers skip filtering entirely.
+    // Session isolation: non-admin peers only see their own sessions. An
+    // admin peer — this Mac's own use — is sent the sessions of the account
+    // it stands as now (`day_session::may_enter`).
+    if filter.is_admin {
+        if let Some(sid) = ui_msg.session_id.as_deref().filter(|sid| *sid != "global") {
+            if !filter.may_enter(sid) {
+                return;
+            }
+        }
+    }
     if !filter.is_admin {
         match ui_msg.session_id.as_deref() {
             Some("global") | None => {

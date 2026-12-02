@@ -751,9 +751,10 @@ async fn judge_sessions_at_this_mac(
     };
     let path = req.uri().path().to_string();
     let query = req.uri().query().unwrap_or("");
-    // A way into the day by URL that names its person answers for them
+    // A way into the day by URL that names another person answers for them
     // itself, by the same rule (`day_session::rows_for_page`, the app's list).
-    let answers_itself = PERSON_PATHS.contains(&path.as_str()) && user_in_query(query).is_some();
+    let names_another = user_in_query(query).is_some_and(|id| !Person::from_wire(Some(&id)).is_owner());
+    let answers_itself = PERSON_PATHS.contains(&path.as_str()) && names_another;
     if !answers_itself {
         theirs(query, &serde_json::Value::Null, person)?;
     }

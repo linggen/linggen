@@ -93,6 +93,18 @@ async fn app_list(w: &World) -> Vec<String> {
     rows.iter().filter_map(|r| r["id"].as_str().map(str::to_string)).collect()
 }
 
+/// A new plain chat made from this Mac's page, over its channel (the seam
+/// names this Mac's account as its person): its id.
+async fn page_chat(w: &World, title: &str) -> String {
+    let mut peer = Peer::connect(&w.engine.base_url(), None).await;
+    let body = json!({"title": title});
+    peer.send(json!({"type": "http_request", "request_id": "make", "method": "POST", "url": "/api/sessions", "body": body}));
+    let reply = peer.message(|msg| msg["request_id"] == "make").await;
+    assert_eq!(reply["data"]["status"], 200, "{reply}");
+    let made: Value = serde_json::from_str(reply["data"]["body"].as_str().unwrap()).unwrap();
+    made["id"].as_str().expect("a session id").to_string()
+}
+
 /// A session opened directly from the page's channel: the status.
 async fn page_opens(w: &World, sid: &str) -> u16 {
     let mut peer = Peer::connect(&w.engine.base_url(), None).await;
@@ -105,7 +117,7 @@ async fn page_opens(w: &World, sid: &str) -> u16 {
 /// What this Mac's own use is shown and may open, as the account it stands
 /// as now: `own` all listed and opened, `others` none of them.
 async fn sees(w: &World, own: &[&String], others: &[&String], state: &str) {
-    let listed = page_list(w).await;
+    let listed = Box::pin(page_list(w)).await;
     for sid in own {
         assert!(listed.contains(sid), "{state}: {sid} is listed: {listed:?}");
         let (status, _) = at_mac(w, "GET", &format!("/api/workspace/state?session_id={sid}&project_root="), Value::Null).await;
@@ -116,7 +128,7 @@ async fn sees(w: &World, own: &[&String], others: &[&String], state: &str) {
         let (status, answer) = at_mac(w, "GET", &format!("/api/workspace/state?session_id={sid}&project_root="), Value::Null).await;
         assert_eq!(status, 403, "{state}: {sid} is refused: {answer}");
         assert_eq!(answer["error"], "that session is another person's", "{state}");
-        assert_eq!(page_opens(w, sid).await, 403, "{state}: {sid} from the page");
+        assert_eq!(Box::pin(page_opens(w, sid)).await, 403, "{state}: {sid} from the page");
     }
 }
 
@@ -135,6 +147,11 @@ async fn phone_as_ever(w: &World, (chat, day): (&String, &String), mac_chats: &[
 
 #[tokio::test]
 async fn a_chat_at_this_mac_is_the_account_signed_in_when_it_was_made() {
+    // On the heap: the whole walk is one large future.
+    Box::pin(switch_and_back()).await;
+}
+
+async fn switch_and_back() {
     let w = World::start_with_home(
         Setup {
             daily_session: Some(true),
@@ -179,46 +196,58 @@ async fn a_chat_at_this_mac_is_the_account_signed_in_when_it_was_made() {
         at_mac(&w, "POST", "/api/sessions", json!({"title": "diary", "skill": "diary", "withheld_tools": ["Write"]})).await,
     )
     .await;
-    assert!(app_list(&w).await.contains(&home_app));
+    assert!(Box::pin(app_list(&w)).await.contains(&home_app));
     // The friend's phone: its own chat and day.
     let phone_chat = new_chat(at_phone(&w, "POST", "/api/sessions", json!({"title": "phone chat"})).await).await;
     let phone_day = day_of(&today, Some("u-friend"));
     let phone = (&phone_chat, &phone_day);
-    let homes = [&home_chat, &home_day, &home_app, &legacy];
-    sees(&w, &homes, &[&phone_chat], "home").await;
-    phone_as_ever(&w, phone, &homes, "home").await;
+    let home_page_chat = Box::pin(page_chat(&w, "home page chat")).await;
+    let homes = [&home_chat, &home_page_chat, &home_day, &home_app, &legacy];
+    Box::pin(sees(&w, &homes, &[&phone_chat], "home")).await;
+    Box::pin(phone_as_ever(&w, phone, &homes, "home")).await;
 
     // Another account signs in at this Mac: none of home's, its own day.
     sign_in(&w, OTHER);
     let other_day = day_of(&today, Some(OTHER));
     let (_, day) = at_mac(&w, "GET", "/api/sessions/day", Value::Null).await;
     assert_eq!(day["id"].as_str(), Some(other_day.as_str()), "its own day");
-    let apps = app_list(&w).await;
+    let apps = Box::pin(app_list(&w)).await;
     assert!(!apps.contains(&home_app) && !apps.contains(&home_day), "{apps:?}");
     let other_chat = new_chat(at_mac(&w, "POST", "/api/sessions", json!({"title": "other chat"})).await).await;
-    let others = [&other_chat, &other_day];
-    sees(&w, &others, &homes, "another account").await;
+    let other_page_chat = Box::pin(page_chat(&w, "other page chat")).await;
+    let others = [&other_chat, &other_page_chat, &other_day];
+    Box::pin(sees(&w, &others, &homes, "another account")).await;
     let (status, _) = at_mac(&w, "DELETE", "/api/sessions/all", json!({"session_id": home_chat})).await;
     assert_eq!(status, 403, "home's chat is not deleted by another account");
     let (status, _) = at_mac(&w, "PATCH", "/api/sessions", json!({"session_id": home_chat, "title": "renamed"})).await;
     assert_eq!(status, 403, "nor renamed");
-    phone_as_ever(&w, phone, &[&home_chat, &other_chat], "another account").await;
+    Box::pin(phone_as_ever(&w, phone, &[&home_chat, &other_chat], "another account")).await;
 
     // Signed out between the two: neither account's.
     sign_out(&w);
     let mut neither: Vec<&String> = homes.to_vec();
     neither.extend(others);
-    sees(&w, &[], &neither, "signed out").await;
+    Box::pin(sees(&w, &[], &neither, "signed out")).await;
     let (_, day) = at_mac(&w, "GET", "/api/sessions/day", Value::Null).await;
-    assert_eq!(day["id"].as_str(), Some(day_of(&today, Some("__local__")).as_str()), "a signed-out day of its own");
-    phone_as_ever(&w, phone, &neither, "signed out").await;
+    let local_day = day_of(&today, Some("__local__"));
+    assert_eq!(day["id"].as_str(), Some(local_day.as_str()), "a signed-out day of its own");
+    let local_page_chat = Box::pin(page_chat(&w, "signed-out page chat")).await;
+    let locals = [&local_page_chat, &local_day];
+    Box::pin(sees(&w, &locals, &neither, "signed out, its own")).await;
+    Box::pin(phone_as_ever(&w, phone, &neither, "signed out")).await;
 
     // Home signs back in: its chats as they were, the other's not listed.
     sign_in(&w, HOME);
-    sees(&w, &homes, &others, "home again").await;
+    let mut not_homes: Vec<&String> = others.to_vec();
+    not_homes.extend(locals);
+    Box::pin(sees(&w, &homes, &not_homes, "home again")).await;
     let (_, day) = at_mac(&w, "GET", "/api/sessions/day", Value::Null).await;
     assert_eq!(day["id"].as_str(), Some(home_day.as_str()), "home's own day again");
-    phone_as_ever(&w, phone, &homes, "home again").await;
-    let yaml = std::fs::read_to_string(w.home.linggen_home().join(format!("sessions/{other_chat}/session.yaml"))).unwrap();
-    assert!(yaml.contains(OTHER), "the other account's chat is kept, stamped as its own: {yaml}");
+    Box::pin(phone_as_ever(&w, phone, &homes, "home again")).await;
+    let yaml = |sid: &str| std::fs::read_to_string(w.home.linggen_home().join(format!("sessions/{sid}/session.yaml"))).unwrap();
+    assert!(yaml(&other_chat).contains(OTHER), "the other account's chat is kept, stamped as its own");
+    // The page's chats named this Mac's account (or `__local__`) as their person.
+    assert!(yaml(&home_page_chat).contains(&format!("user_id: {HOME}")), "{}", yaml(&home_page_chat));
+    assert!(yaml(&other_page_chat).contains(&format!("user_id: {OTHER}")), "{}", yaml(&other_page_chat));
+    assert!(yaml(&local_page_chat).contains("__local__"), "{}", yaml(&local_page_chat));
 }

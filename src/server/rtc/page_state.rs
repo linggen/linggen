@@ -240,7 +240,8 @@ fn room_facts(rooms_on: bool, is_consumer: bool, enabled: bool) -> (Option<bool>
 /// `person`: the person behind the peer (`peer::control::person_for`) — a
 /// day is shown only to its own person. `whose`: whose sessions a peer below
 /// the owner's standing is shown (`peer::standing::seen_as`); `None` for the
-/// owner, who is shown all.
+/// owner, who is shown the sessions of the account this Mac stands as now
+/// (`day_session::may_enter`).
 pub async fn build_page_state(
     state: &Arc<ServerState>,
     ctx: &ViewContext,
