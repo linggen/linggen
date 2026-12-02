@@ -184,24 +184,19 @@ pub(super) async fn serve_app_file(
         return build_err(403, "Path traversal not allowed");
     }
     // A file of the app's data, not its page: served only as the asker's
-    // use reaches the data (`person::app_reach`, 403 `not_your_app`), and
-    // from that account's own data folder (`AppReach::data_dir`).
+    // use reaches the data (`person::app_reach`, 403 `not_your_app`). The
+    // home account's data is in the app's folder, served as its other files
+    // are; another account's from its own root (`AppReach::data_dir`).
     let asker = crate::server::person::of_headers(req.headers());
     if let Some(rest) = data_part(file_path_clean) {
         let reach = match crate::server::person::app_reach(&asker, &skill_name) {
             Ok(reach) => reach,
             Err(refused) => return refused,
         };
-        return send_data(
-            &skill_name,
-            app,
-            skill_dir,
-            &reach,
-            file_path_clean,
-            &rest,
-            req,
-        )
-        .await;
+        if let crate::account::data::AppRoot::Own(_) = reach.root() {
+            let own = reach.data_dir(skill_dir);
+            return send_own_data(&skill_name, app, &own, file_path_clean, &rest, req).await;
+        }
     }
 
     // The app's page being opened — the one place it is counted. Every way an
@@ -271,20 +266,18 @@ fn data_part(file: &str) -> Option<std::path::PathBuf> {
     }
 }
 
-/// Answer with `rest` of the app's data as `reach` has it: the home
-/// account's in the app's folder, another account's in its own root. A file
-/// that is not there is not found; nothing else is looked in.
-async fn send_data(
+/// Answer with `rest` of another account's data of the app, in its own
+/// data folder `dir`. A file that is not there is not found; nothing else
+/// is looked in.
+async fn send_own_data(
     skill_name: &str,
     app: &AppConfig,
-    skill_dir: &std::path::Path,
-    reach: &crate::account::data::AppReach,
+    dir: &std::path::Path,
     file_path_clean: &str,
     rest: &std::path::Path,
     req: axum::extract::Request,
 ) -> Response {
     let not_found = || build_err(404, &format!("File not found: {}", file_path_clean));
-    let dir = reach.data_dir(skill_dir);
     let (Ok(canonical_dir), Ok(canonical_full)) = (
         tokio::fs::canonicalize(&dir).await,
         tokio::fs::canonicalize(dir.join(rest)).await,

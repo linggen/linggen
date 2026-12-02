@@ -279,3 +279,31 @@ async fn each_account_keeps_its_own_data_of_a_per_account_app() {
     assert_eq!(told_at_dice(&w).await, home_told);
     assert_eq!(snapshot(&skill_data), kept);
 }
+
+/// A turn's tool of an app that keeps its data per account runs on the
+/// account's own root: this Mac signed in to another account, Ling's Roll
+/// at the dice table writes that account's table, and the home account's
+/// is untouched.
+#[tokio::test]
+async fn a_turns_tool_runs_on_the_accounts_own_root() {
+    let mut setup = Setup::default()
+        .setting_off()
+        .script(Agent::Ling, vec![tool("Roll", json!({"faces": 9})), text("Five.")]);
+    setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
+    let w = World::start(setup).await;
+    let home = w.home.linggen_home();
+    sign_in(&w, "u-home");
+    let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
+    assert_eq!(status, 200, "the home account is latched");
+    let skill_data = home.join("skills/dice/data");
+    let kept = snapshot(&skill_data);
+
+    sign_in(&w, "u-friend");
+    let sid = w.api.create_session(json!({"title": "table", "skill": "dice"})).await;
+    w.turn(&sid, "", "Roll a nine-sided die.", Agent::Ling).await;
+    let own = home.join("accounts/u-friend/apps/dice/data/table.json");
+    let table = std::fs::read_to_string(&own).expect("the friend's table");
+    assert!(table.contains(r#""last_roll":{"faces":9,"value":5}"#), "{table}");
+    assert_eq!(snapshot(&skill_data), kept, "the home account's data is untouched");
+    w.assert_all_scripted();
+}

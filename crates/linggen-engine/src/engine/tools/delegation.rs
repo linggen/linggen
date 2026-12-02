@@ -637,6 +637,22 @@ mod run_app_tests {
         assert!(!survived, "the app's script outlived its call");
     }
 
+    /// A `bash` app's entry is told where its account's data is, as every
+    /// command of an app is (`AppReach::apply_command_env`); no sync
+    /// folder for an app that declares none.
+    #[tokio::test]
+    async fn a_bash_apps_entry_is_told_its_data_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let script = "printf '%s|%s' \"$LINGGEN_APP_DATA\" \"${LINGGEN_SYNC_DIR-none}\"\n";
+        let tools = tools_with(dir.path(), vec![bash_app(dir.path(), "teller", "", script)]);
+        let ToolResult::CommandOutput { stdout, .. } = tools.execute(run_app("teller")).await.unwrap() else {
+            panic!("a command's output");
+        };
+        let (data, sync) = stdout.trim().split_once('|').expect("two values");
+        assert!(data.ends_with("/data") && data.len() > "/data".len(), "{stdout}");
+        assert_eq!(sync, "none", "{stdout}");
+    }
+
     /// A user-only skill is refused to the model through RunApp as through
     /// Skill: one rule decides whether a model may start a skill.
     #[tokio::test]
