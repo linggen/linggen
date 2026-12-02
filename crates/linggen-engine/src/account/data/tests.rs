@@ -444,11 +444,11 @@ fn an_accounts_folders_are_named_only_here() {
 /// removed or a new one added fails until this list says so.
 const STORE_ASKERS: &[(&str, usize, &str)] = &[
     ("src/server/routes/classes.rs", 13, "each route into a store, asked at the seam"),
-    ("src/server/rtc/peer/control.rs", 1, "a phone's fact (its topic asks topic::may_publish)"),
+    ("src/server/rtc/peer/control.rs", 1, "a phone's fact (its topic asks topic::taken_from)"),
     (
         "src/server/api/topic.rs",
         3,
-        "a topic published, on either door (may_publish); a reading kept in its account's place, or this Mac's with a view",
+        "a topic published, on either door (taken_from); a reading kept in its account's place, or this Mac's with a view",
     ),
     ("src/server/rtc/peer/mod.rs", 1, "an upload on the media channel, landing in its account's place"),
     ("src/server/api/skill_sync/mod.rs", 1, "the sync ledger of the asker, and of a fetching device"),
