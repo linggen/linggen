@@ -182,6 +182,7 @@ export const ZH: Record<string, string> = {
   'Stop agent': '停止智能体',
   'Show available commands': '显示可用命令',
   'Clear chat context': '清除对话上下文',
+  'Start a new chat (this one stays in the list)': '新对话（当前这段留在列表里）',
   'Compact context (summarize old messages)': '压缩上下文（总结旧消息）',
   'Show project status': '显示项目状态',
   'Switch default model': '切换默认模型',

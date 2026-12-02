@@ -18,6 +18,8 @@ import type { AskUserAnswer, ChatMessage, ContentBlock } from '../types';
 import { sessionApi, usesApi, workspaceApi } from '../lib/endpoints';
 import { ApiError, apiErrorMessage, apiPost } from '../lib/api';
 import { isRestartCommand, requestRestart } from '../lib/restartCommand.mts';
+import { isNewChatCommand, newChatSuggestion } from '../lib/newChatCommand.mts';
+import { startNewChat } from '../lib/newChat';
 import { postToParent } from '../lib/parentFrame';
 import { agentMentionLabel, leadingAgentMention, mentionLanguage } from '../lib/chatMentions.mts';
 import { turnlessReply } from '../lib/agentTurns.mts';
@@ -103,6 +105,10 @@ export function useChatActions(
 
   const sendChatMessage = useCallback(async (userMessage: string, targetAgent?: string, images?: string[], opts?: { resend?: boolean; clientId?: string; heard?: boolean }) => {
     if (!userMessage.trim() && !(images && images.length > 0)) return;
+    if (isNewChatCommand(userMessage, images)) {
+      await startNewChat();
+      return;
+    }
     if (isRestartCommand(userMessage, images)) {
       const ui = useUiStore.getState();
       try {
@@ -206,6 +212,7 @@ export function useChatActions(
     if (trimmed === '/help') {
       ui.setOverlay([
         '**Commands:**', '- `/help` — Show available commands', '- `/clear` — Clear chat context',
+        `- \`${newChatSuggestion.label}\` — ${newChatSuggestion.description}`,
         '- `/restart` — Restart the engine and reconnect',
         '- `/compact [focus]` — Compact context (summarize old messages)',
         '- `/status` — Show project status', '- `/model` — List models; `/model <id>` — Switch default model',

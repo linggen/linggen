@@ -110,8 +110,13 @@ export const EmbedApp: React.FC = () => {
   }, []);
   const newChat = useCallback(() => {
     if (!pinnedSkill) return projectStore.createSession();
-    return startNewChat().then(() => loadSkillSessions());
-  }, [projectStore, loadSkillSessions]);
+    return startNewChat();
+  }, [projectStore]);
+
+  // Both the toolbar and /new change the active id through startNewChat.
+  useEffect(() => {
+    if (pinnedSkill && activeSessionId) void loadSkillSessions();
+  }, [activeSessionId, loadSkillSessions]);
 
   // An app's chat beats as that app: typing here never reaches the app page's
   // own beat, and the engine keeps the time each app is in use from both.
