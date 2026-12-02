@@ -118,6 +118,77 @@ async fn a_person_typing_into_a_delegated_session_keeps_its_toolset() {
     w.assert_all_scripted();
 }
 
+/// The delegate's effort is a session choice, not a change to the chat default.
+#[tokio::test]
+async fn agent_run_session_effort() {
+    const CONFIG: &str = r#"
+[[models]]
+id = "reasoning"
+provider = "openai"
+url = "{{MODEL_URL}}/v1"
+model = "gpt-5.4"
+api_key = "test-not-a-key"
+supports_tools = true
+
+[uses.model_effort]
+reasoning = "low"
+"#;
+    let w = World::start(
+        Setup {
+            config_append: Some(CONFIG),
+            default_model: Some("reasoning"),
+            ..Setup::default()
+        }
+        .script(Agent::Ling, vec![text("Done."), text("Again."), text("Inherited.")]),
+    )
+    .await;
+    let run = |args| w.api.post("/mcp", agent_run(args));
+    let sessions = w.home.linggen_home().join("sessions");
+    let session_count = || std::fs::read_dir(&sessions).map_or(0, |entries| entries.count());
+    let before = session_count();
+    let refused = run(json!({"prompt": "Say done.", "model": "reasoning", "effort": "xhigh"})).await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert_eq!(said(&refused), "Model 'reasoning' does not offer effort 'xhigh'. Available: low, medium, high");
+    assert_eq!(session_count(), before);
+    assert!(w.model.calls_of(Agent::Ling).is_empty());
+
+    let ran = run(json!({"prompt": "Say done.", "effort": "high", "model_fallback": true})).await;
+    assert_eq!(said(&ran), "Done.", "{ran}");
+    let sid = delegate_session(&w);
+    let path = sessions.join(&sid).join("session.yaml");
+    let meta = || -> Value { serde_norway::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
+    assert_eq!(meta()["effort"], "high");
+    assert_eq!(status_of(&w, &sid).await["effort"], "high");
+
+    let refused = run(json!({"prompt": "Again.", "session_id": sid, "effort": "medium"})).await;
+    assert_eq!(refused["result"]["isError"], true, "{refused}");
+    assert_eq!(said(&refused), "effort cannot be used with session_id");
+    assert_eq!(w.model.calls_of(Agent::Ling).len(), 1);
+    let continued = run(json!({"prompt": "Again.", "session_id": sid})).await;
+    assert_eq!(said(&continued), "Again.", "{continued}");
+    assert_eq!(meta()["effort"], "high");
+
+    let inherited = run(json!({"prompt": "Inherit.", "model": "reasoning"})).await;
+    assert_eq!(said(&inherited), "Inherited.", "{inherited}");
+    let unset: Vec<_> = std::fs::read_dir(&sessions)
+        .unwrap()
+        .filter_map(Result::ok)
+        .filter(|entry| entry.file_name() != sid.as_str())
+        .filter(|entry| {
+            std::fs::read_to_string(entry.path().join("session.yaml"))
+                .is_ok_and(|meta| meta.lines().any(|l| l.trim() == "creator: external"))
+        })
+        .collect();
+    assert_eq!(unset.len(), 1);
+    let unset_id = unset[0].file_name();
+    assert_eq!(status_of(&w, unset_id.to_str().unwrap()).await.get("effort"), Some(&Value::Null));
+    let calls = w.model.calls_of(Agent::Ling);
+    let sent: Vec<_> = calls.iter().map(|c| c.body["reasoning_effort"].as_str()).collect();
+    assert_eq!(sent, [Some("high"), Some("high"), Some("low")]);
+    assert_eq!(w.api.get("/api/uses").await["effort"]["reasoning"]["choice"], "low");
+    w.assert_all_scripted();
+}
+
 /// An `agent_run` tool call, as a host sends it.
 fn agent_run(args: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "agent_run", "arguments": args}})

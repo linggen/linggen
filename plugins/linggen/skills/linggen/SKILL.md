@@ -519,12 +519,15 @@ Use the Linggen engine's MCP agent tools for delegated coding work:
    requests) and, if still running, watch again — never poll.
 5. Read `denied` for refused actions and why; do the step yourself, or start
    a new run with a wider `write_dir`. Follow up with `agent_run(session_id=…)`;
-   it keeps context. Omit `write_dir` and `permission_mode` on follow-ups.
+   it keeps context. Omit `write_dir`, `permission_mode`, `model`, and `effort` on follow-ups.
 6. Review the diff before merging. Finish with `agent_end {op:"close",
    session_id, remove_worktree:true}`; it removes the worktree only if clean
    and its HEAD is on a remote. `agent_end {op:"stop", session_id}` cancels a
    running turn. `agent_status {op:"models"}` lists every model and whether
-   it is ready; `model` selects one for a new session.
+   it is ready; `model` selects one for a new session. `model_fallback` defaults
+   to false. Optional `effort` sets the new session's thinking level; a refusal
+   lists the model's offered levels. `agent_status {op:"session", session_id}`
+   reports the stored `effort` (`null` when unset).
 7. A run that cannot go on says why in `cannot_run` (`reason`, `model`,
    `resets_at`, `line`). On a usage limit, read the reset time, then pick a
    ready model (`agent_status {op:"models"}`) or come back after it — never

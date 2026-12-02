@@ -495,11 +495,30 @@ async fn model_asked_about_effort(state: &ServerState, req: &RenameSessionReques
 /// written. "" (inherit) fits every model; a stored "auto" reads as the model's default.
 async fn effort_refusal(state: &ServerState, req: &RenameSessionRequest) -> Option<axum::response::Response> {
     let effort = req.effort.as_deref().filter(|e| !e.is_empty() && *e != "auto")?;
-    let offered = match model_asked_about_effort(state, req).await {
-        Some(model) => state.manager.models.read().await.effort_choices(&model),
-        None => Vec::new(),
+    let model = model_asked_about_effort(state, req).await;
+    check_effort(state, model.as_deref(), effort)
+        .await
+        .err()
+        .map(|_| (StatusCode::BAD_REQUEST, "that model does not offer this effort").into_response())
+}
+
+/// Check a level against the model's offered choices, for PATCH and agent_run.
+pub(in crate::server) async fn check_effort(
+    state: &ServerState,
+    model: Option<&str>,
+    effort: &str,
+) -> Result<(), String> {
+    let model = model.ok_or("No model selected; no effort levels available")?;
+    let offered = state.manager.models.read().await.effort_choices(model);
+    if offered.contains(&effort) {
+        return Ok(());
+    }
+    let levels = if offered.is_empty() {
+        "none".into()
+    } else {
+        offered.join(", ")
     };
-    (!offered.contains(&effort)).then(|| (StatusCode::BAD_REQUEST, "that model does not offer this effort").into_response())
+    Err(format!("Model '{model}' does not offer effort '{effort}'. Available: {levels}"))
 }
 
 pub(crate) async fn rename_session_api(

@@ -308,6 +308,11 @@ impl SessionMeta {
         true
     }
 
+    /// Keep the session's own effort; `None` returns it to the inherited choice.
+    pub fn set_effort(&mut self, effort: Option<String>) {
+        self.effort = effort;
+    }
+
     /// Whether a failed model call may move to another model in this session.
     pub fn allows_model_fallback(&self) -> bool {
         self.model_fallback.unwrap_or(true)
@@ -746,7 +751,7 @@ impl SessionStore {
         if !self.session_dir(session_id).join("session.yaml").exists() {
             return Ok(false);
         }
-        self.edit(session_id, |meta| meta.effort = effort)?;
+        self.edit(session_id, |meta| meta.set_effort(effort))?;
         Ok(true)
     }
 

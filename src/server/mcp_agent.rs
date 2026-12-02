@@ -151,6 +151,7 @@ pub async fn run(
     permission_mode: Option<&str>,
     host: Option<&str>,
     model_fallback: Option<bool>,
+    effort: Option<&str>,
     work: Option<&str>,
     grants: Option<&serde_json::Value>,
     read_origin: crate::engine::permission::ReadOrigin,
@@ -165,6 +166,9 @@ pub async fn run(
     super::mcp_grants::validate(session, grants.as_ref())?;
     if session.is_some() && permission_mode.is_some() {
         return Err("permission_mode cannot be used with session_id".into());
+    }
+    if session.is_some() && effort.is_some() {
+        return Err("effort cannot be used with session_id".into());
     }
     let mode = permission_mapping(permission_mode, write_dir.is_some())?;
     if let Some(session) = session {
@@ -266,6 +270,17 @@ pub async fn run(
         }
         chosen => chosen,
     };
+    if let Some(effort) = effort {
+        // An unpinned run starts on the agent's default in the run's folder.
+        let chosen = match &model {
+            Some(model) => Some(model.clone()),
+            None => state
+                .manager
+                .agent_model_id(write.as_ref().unwrap_or(&root), &agent_id)
+                .await,
+        };
+        super::api::sessions::check_effort(state, chosen.as_deref(), effort).await?;
+    }
 
     // Fresh, visible session (creator "agent" → shows in the session list with
     // an agent badge). Titled from the prompt.
@@ -291,6 +306,7 @@ pub async fn run(
         mode.is_some(),
         model_fallback,
     );
+    meta.set_effort(effort.map(str::to_string));
     // A run given a folder to write is a coding session unless its caller
     // says otherwise.
     if let Some(word) = work.or(write.is_some().then_some("code")) {
@@ -922,7 +938,7 @@ pub async fn status(state: &Arc<ServerState>, session: &str) -> Result<String, S
     let mut out = serde_json::json!({"running": !finished, "tasks": work.tasks,
         "subagents": work.subagents, "pending": pending_requests(state, session).await,
         "denied": denials(session), "reply": reply, "followup": RETIRED_FOLLOWUP,
-        "status": last.status, "error": last.error, "model": last.model,
+        "status": last.status, "error": last.error, "model": last.model, "effort": meta.effort,
         "cannot_run": last.cannot_run_fact()});
     // A run made with preset grants: what was granted and refused.
     if let Some(grants) = grants {

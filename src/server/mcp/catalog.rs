@@ -122,12 +122,12 @@ fn published_tools() -> &'static [ToolDoc] {
 const AGENT_TOOLS: &[ToolDoc] = &[
     ToolDoc {
         name: "agent_run",
-        description: "Delegate to a local Linggen agent; only its final reply returns, its steps show in the web UI. For code changes create a git worktree and pass its absolute path as write_dir with your permission_mode ({host_modes} there; other paths stay read-only). grants adds read/write folders, screened per folder. Continue with session_id, omitting write_dir, permission_mode and model. model_fallback defaults false: a failing model ends the run naming the model and reason. Watch the returned ws://…/api/agent/wait URL: permission_request (answer with agent_permit) and finished (reply, followup, error, model, and cannot_run when the run could not go on: reason, model, resets_at, line, work_kept).",
+        description: "Delegate to a local Linggen agent; only its final reply returns, its steps show in the web UI. For code changes create a git worktree and pass its absolute path as write_dir with your permission_mode ({host_modes} there; other paths stay read-only). grants adds read/write folders, screened per folder. Continue with session_id, omitting write_dir, permission_mode, model and effort. model_fallback defaults false: a failing model ends the run naming the model and reason. Watch the returned ws://…/api/agent/wait URL: permission_request (answer with agent_permit) and finished (reply, followup, error, model, and cannot_run when the run could not go on: reason, model, resets_at, line, work_kept).",
         implicit_op: None,
     },
     ToolDoc {
         name: "agent_status",
-        description: "op=session: one session's running work, pending permission requests, status, error, the model that answered, reply, followup, denied actions, grants and cannot_run (why it stopped: a usage limit carries resets_at) — once when a watch ends without finished; never poll. It also carries usage, what the session's model calls used and cost: per-model tokens, cost_usd only for a model with a known price, the total, and unpriced (models whose tokens the total leaves out). op=models: every model and whether it can be used now (ready, or why not and what to do); pick a ready one for agent_run's model.",
+        description: "op=session: one session's running work, pending permission requests, status, error, the model that answered, session effort, reply, followup, denied actions, grants and cannot_run (why it stopped: a usage limit carries resets_at) — once when a watch ends without finished; never poll. It also carries usage, what the session's model calls used and cost: per-model tokens, cost_usd only for a model with a known price, the total, and unpriced (models whose tokens the total leaves out). op=models: every model and whether it can be used now (ready, or why not and what to do); pick a ready one for agent_run's model.",
         implicit_op: None,
     },
     ToolDoc {
@@ -298,10 +298,11 @@ const OWN_BRANCHES: &[Branch<Dispatch>] = &[
             "type": "object",
             "properties": {
                 "prompt": {"type": "string", "description": "Self-contained brief: files, cause, tests to run, and ask for a short reply"},
-                "session_id": {"type": "string", "description": "Continue an existing session with its context; omit write_dir, permission_mode and model"},
+                "session_id": {"type": "string", "description": "Continue an existing session with its context; omit write_dir, permission_mode, model and effort"},
                 "model": {"type": "string", "description": "Model for a new session; agent_status op=models lists which are ready"},
                 "agent": {"type": "string", "description": "Agent to run (default: ling). Unknown names return the available list."},
                 "model_fallback": {"type": "boolean", "description": "Default false: if the model fails the run ends naming the model and the reason, rather than switching to another model; true allows the automatic switch."},
+                "effort": {"type": "string", "description": "Model-supported thinking level for a new session (e.g. low, medium, high)"},
                 "host": {"type": "string", "description": "Calling host, e.g. claude-code, codex or cursor (default claude-code)"},
                 "permission_mode": {"type": "string", "enum": host_mode_words(), "description": host_mode_schema_text()},
                 "work": {"type": "string", "enum": ["code", "none"], "description": "New sessions: code adds coding guidance and lets the run run programs where it may edit without asking (outward commands still ask you); defaults to code with write_dir, otherwise none; ignored on continuation."},

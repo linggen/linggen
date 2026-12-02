@@ -315,9 +315,14 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
   the run ends `failed`, `error` naming the model and the provider's reason, and
   the caller decides. The web UI's model switch 「出错时自动换模型」 shows and sets
   the same per-session value.
-- Follow up with `agent_run(session_id=…)` to retain context; omit `write_dir`,
-  `permission_mode`, and `model`. The session keeps its first grants, its
-  session grants, and its toolset; continuing never widens them. `agent_status op=models` lists models for new sessions;
+- `effort` sets the new session's thinking level (such as `medium`). An
+  unsupported level is refused before creation, with the model and its offered
+  levels. Omit it to inherit as usual. `agent_status op=session` reports the
+  stored `effort` next to `model` (`null` when unset).
+- Follow up with `agent_run(session_id=…)` to retain context; `write_dir`,
+  `permission_mode`, `model`, and `effort` are refused on continuation. The
+  session keeps its first grants, its session grants, and its toolset;
+  continuing never widens them. `agent_status op=models` lists models for new sessions;
   `agent_end op=stop` cancels a running turn and its subagents.
 - Review the diff before merging. When done, call
   `agent_end op=close` with `session_id` and `remove_worktree=true`; removal requires a
