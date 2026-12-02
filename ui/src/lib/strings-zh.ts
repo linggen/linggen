@@ -226,6 +226,7 @@ export const ZH: Record<string, string> = {
   'Mission': '任务',
   'Skill': '技能',
   'External agent': '外部代理',
+  'Made by Linggen': '系统自建',
   'All folders': '全部文件夹',
   'This folder only': '仅这个文件夹',
   'Chat only': '只聊天',

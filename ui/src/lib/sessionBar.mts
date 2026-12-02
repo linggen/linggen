@@ -26,7 +26,8 @@ export const BAR = {
   originMission: 'Mission',
   originSkill: 'Skill',
   originExternal: 'External agent',
-  originAgent: 'Agent',
+  /** A session the engine made itself — the day's session (the builder: 「系统自建每日会话」). */
+  originAgent: 'Made by Linggen',
   permissionMode: 'Permission mode',
   scope: 'Scope',
   allFolders: 'All folders',

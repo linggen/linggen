@@ -139,8 +139,8 @@ const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
       </Row>
       {where.sessionId && (
         <Row label={BAR.session}>
-          <button type="button" onClick={copy} title={where.sessionId} className="inline-flex items-center gap-1 font-mono text-[11px] hover:text-blue-600">
-            <span data-no-i18n>…{where.sessionId.slice(-6)}</span>
+          <button type="button" onClick={copy} title={where.sessionId} className="inline-flex items-start gap-1 text-right font-mono text-[11px] hover:text-blue-600">
+            <span className="break-all" data-no-i18n>{where.sessionId}</span>
             {copied ? <><Check size={11} /><span className="font-sans">{BAR.copied}</span></> : <Copy size={11} aria-label={BAR.copy} />}
           </button>
         </Row>
