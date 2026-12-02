@@ -281,6 +281,13 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
                 <span>{model.thinking.word}</span>
               </span>
             )}
+            {model.usage.length > 0 && (
+              <span className="shrink-0 font-mono text-[11px]" data-testid="session-usage" data-no-i18n>
+                {model.usage.map((figure, index) => (
+                  <span key={figure.text} className={figure.low ? 'font-semibold text-red-600 dark:text-red-400' : DIM}>{index > 0 ? ' ' : ''}{figure.text}</span>
+                ))}
+              </span>
+            )}
             {model.low && <span className="shrink-0 font-semibold text-red-600 dark:text-red-400" data-testid="session-low">{model.low.text}</span>}
             <ChevronDown size={10} className="shrink-0 text-slate-400" />
           </button>

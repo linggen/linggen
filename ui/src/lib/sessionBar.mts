@@ -3,7 +3,7 @@
 //   where   — the folder (or, in an app's panel, the app), its origin and coding tags;
 //   permission — the mode, and the scope beside it when there is room;
 //   model   — the model's short name, then "Thinking <level>", and a short red
-//             note when a usage window the bar already knows is nearly used up.
+//             the allowance figures ("5h 6%", share left) and a note when the context is nearly full.
 // Pure: the facts come in, a view goes out. Every word is English and is put
 // into the person's language by the page (lib/i18n.ts, strings-zh.ts), one
 // text node at a time — so a view hands over parts, never a composed sentence.
@@ -155,6 +155,9 @@ export interface BarView {
     thinking: null | { level: string; word: string; prefixed: boolean };
     /** Levels the model offers, for the slider (empty: no thinking part). */
     levels: string[];
+    /** The allowance windows, "5h 6%" each (share left); empty when the model has none or, narrow, when none is low. */
+    usage: { text: string; low: boolean }[];
+    /** The context nearly full, else null. */
     low: null | { text: string };
     choices: ModelChoice[];
     fallbackOn: boolean;
@@ -191,17 +194,23 @@ export function contextPercent(tokens: number, limit: number): number {
   return limit > 0 ? Math.round((tokens / limit) * 100) : 0;
 }
 
-/** The note for the window with the least left, when it is under LOW_BELOW; else null. Narrow keeps the figure only. */
-export function lowNote(windows: readonly UsageWindow[], context: BarFacts['context'], narrow: boolean): { text: string } | null {
-  const candidates: { left: number; wide: string }[] = windows.map((w) => ({
-    left: windowLeft(w.usedPercent), wide: `${windowLabel(w.seconds)} allowance {left}% left`,
-  }));
-  if (context && context.limit > 0 && context.tokens > 0) {
-    candidates.push({ left: Math.max(0, 100 - contextPercent(context.tokens, context.limit)), wide: 'Context {left}% left' });
-  }
-  const low = candidates.filter((c) => c.left < LOW_BELOW).sort((a, b) => a.left - b.left)[0];
-  if (!low) return null;
-  return { text: (narrow ? '{left}% left' : low.wide).replace('{left}', String(low.left)) };
+/** The ChatGPT allowance as the bar writes it, one figure a window: "5h 6%" is the share still LEFT of the five-hour
+ *  window (the builder, 2026-12-02: 「改成现在的 5h 6%, 7d 93%」). A window under LOW_BELOW is marked low (drawn red).
+ *  Wide shows every window; narrow has no room, so it shows only the low ones. */
+export function usageFigures(windows: readonly UsageWindow[], narrow: boolean): { text: string; low: boolean }[] {
+  const all = windows.map((w) => {
+    const left = Math.round(windowLeft(w.usedPercent));
+    return { text: `${windowLabel(w.seconds)} ${left}%`, low: left < LOW_BELOW };
+  });
+  return narrow ? all.filter((figure) => figure.low) : all;
+}
+
+/** The note that the context is nearly full (under LOW_BELOW left); else null. Narrow keeps the figure only. */
+export function lowNote(context: BarFacts['context'], narrow: boolean): { text: string } | null {
+  if (!context || context.limit <= 0 || context.tokens <= 0) return null;
+  const left = Math.max(0, 100 - contextPercent(context.tokens, context.limit));
+  if (left >= LOW_BELOW) return null;
+  return { text: (narrow ? '{left}% left' : 'Context {left}% left').replace('{left}', String(left)) };
 }
 
 function whereOf(f: BarFacts, narrow: boolean): BarView['where'] {
@@ -254,7 +263,8 @@ function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
     fullName,
     thinking: level ? { level, word: effortWord(level), prefixed: level !== 'off' } : null,
     levels: s && inUse?.effort ? [...inUse.effort] : [],
-    low: lowNote(f.windows, f.context, narrow),
+    usage: usageFigures(f.windows, narrow),
+    low: lowNote(f.context, narrow),
     choices: choicesOf(f, defaultId),
     fallbackOn: s?.model_fallback !== false,
   };

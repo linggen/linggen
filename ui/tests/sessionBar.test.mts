@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { BAR, LOW_BELOW, NARROW_BELOW, barView, lowNote, shortModelName, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
+import { BAR, LOW_BELOW, NARROW_BELOW, barView, lowNote, shortModelName, usageFigures, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
 const ZH: Record<string, string> = new Function(
@@ -32,7 +32,7 @@ test('wide: where, a permission pill and a model pill, the level right after the
   assert.deepEqual([v.permission?.mode, v.permission?.scope], ['admin', BAR.allFolders]);
   assert.equal(v.model?.name, 'gpt-6.1-terra');
   assert.deepEqual(v.model?.thinking, { level: 'medium', word: 'Medium effort', prefixed: true });
-  assert.equal(v.model?.low, null, 'plenty left: no usage in the bar');
+  assert.equal(v.model?.low, null, 'the context is not nearly full');
 });
 
 test('narrow: the same three things, names shortened, tags and scope left to the panels', () => {
@@ -90,26 +90,28 @@ test('"off" is said as its word alone', () => {
   assert.deepEqual([t?.level, t?.prefixed], ['off', false]);
 });
 
-test('usage shows only when a window is under 15% left, the lowest one', () => {
-  const windows = [{ seconds: 18000, usedPercent: 94 }, { seconds: 604800, usedPercent: 15 }];
-  assert.equal(barView(facts({ windows })).model?.low?.text, '5h allowance 6% left');
-  assert.equal(barView(facts({ windows, width: NARROW })).model?.low?.text, '6% left');
-  assert.equal(barView(facts({ windows: [{ seconds: 18000, usedPercent: 100 - LOW_BELOW }] })).model?.low, null, 'exactly 15% left is not low');
-  assert.equal(barView(facts({ windows: [{ seconds: 18000, usedPercent: 100 - LOW_BELOW + 1 }] })).model?.low?.text, '5h allowance 14% left');
-  assert.equal(barView(facts({ windows: [{ seconds: 604800, usedPercent: 99 }] })).model?.low?.text, '7d allowance 1% left');
+test('the allowance is written as "5h 6%" figures (share left): every window when wide, only the low ones when narrow', () => {
+  const windows = [{ seconds: 18000, usedPercent: 94 }, { seconds: 604800, usedPercent: 7 }];
+  assert.deepEqual(barView(facts({ windows })).model?.usage, [{ text: '5h 6%', low: true }, { text: '7d 93%', low: false }]);
+  assert.deepEqual(barView(facts({ windows, width: NARROW })).model?.usage, [{ text: '5h 6%', low: true }], 'narrow: no room for a window that is fine');
+  assert.deepEqual(barView(facts({ windows: [{ seconds: 604800, usedPercent: 7 }], width: NARROW })).model?.usage, []);
+  assert.deepEqual(usageFigures([{ seconds: 18000, usedPercent: 100 - LOW_BELOW }], false), [{ text: '5h 15%', low: false }], 'exactly 15% left is not low');
+  assert.deepEqual(usageFigures([{ seconds: 18000, usedPercent: 100 - LOW_BELOW + 1 }], false), [{ text: '5h 14%', low: true }]);
+  assert.deepEqual(usageFigures([{ seconds: 43200, usedPercent: 97.4 }], false), [{ text: '12h 3%', low: true }], 'another span is named in hours; a whole number');
+  assert.deepEqual(usageFigures([], false), [], 'a model with no allowance shows none');
 });
 
-test('a full context is a low window too; no limit known says nothing', () => {
-  assert.equal(lowNote([], { tokens: 93_000, limit: 100_000 }, false)?.text, 'Context 7% left');
-  assert.equal(lowNote([], { tokens: 93_000, limit: 0 }, false), null);
-  assert.equal(lowNote([], { tokens: 20_000, limit: 100_000 }, false), null);
+test('a context nearly full is called out; no limit known says nothing', () => {
+  assert.equal(lowNote({ tokens: 93_000, limit: 100_000 }, false)?.text, 'Context 7% left');
+  assert.equal(lowNote({ tokens: 93_000, limit: 100_000 }, true)?.text, '7% left');
+  assert.equal(lowNote({ tokens: 93_000, limit: 0 }, false), null);
+  assert.equal(lowNote({ tokens: 20_000, limit: 100_000 }, false), null);
 });
 
 test('every note is put into Chinese by the page\'s own table', () => {
-  for (const text of ['5h allowance 6% left', '7d allowance 1% left', '12h allowance 3% left', 'Context 7% left', '6% left']) {
+  for (const text of ['Context 7% left', '6% left']) {
     assert.ok(translateFrom(ZH, text), text);
   }
-  assert.equal(translateFrom(ZH, '5h allowance 6% left'), '5 小时额度剩 6%');
 });
 
 test('an old Claude session has no permission and no model control, only where', () => {
