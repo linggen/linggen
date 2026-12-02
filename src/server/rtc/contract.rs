@@ -10,8 +10,11 @@
 //! The phone keeps the same two numbers in `lib/services/rtc/contract.dart`;
 //! a test there reads this file and fails when they differ.
 
-/// The contract this Mac speaks.
-pub(crate) const CONTRACT: u32 = 1;
+/// The contract this Mac speaks. 2: a request a phone sends on the channel
+/// may name the account it is signed in to (`account`), judged in
+/// `person::judge_frame_account`; a phone at 1 names none and is judged as
+/// before.
+pub(crate) const CONTRACT: u32 = 2;
 
 /// The oldest phone contract this Mac still works with.
 pub(crate) const OLDEST_PEER: u32 = 1;
@@ -47,10 +50,11 @@ mod tests {
         assert!(behind(told(&serde_json::json!({"type": "identify"}))));
         assert_eq!(told(&serde_json::json!({"contract": CONTRACT})), CONTRACT);
         assert!(!behind(CONTRACT));
+        assert!(!behind(1), "a phone at contract 1 still works");
         assert_eq!(told(&serde_json::json!({"contract": "1"})), 0);
         assert_eq!(
             numbers(),
-            serde_json::json!({"contract": 1, "oldest_peer": 1})
+            serde_json::json!({"contract": 2, "oldest_peer": 1})
         );
     }
 }

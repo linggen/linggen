@@ -26,6 +26,7 @@ mod event_speech;
 mod event_speech_people;
 mod drawing;
 mod fixtures;
+mod frame_account;
 mod heralds;
 mod hearing;
 mod mac_tools;

@@ -1,123 +1,15 @@
 //! The phone's catalog on subscription (retained read) and on live topic updates.
 
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde_json::{json, Value};
-use str0m::change::SdpAnswer;
-use str0m::channel::ChannelId;
-use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, Input, Output, Rtc};
-use tokio::net::UdpSocket;
 
+use crate::support::peer::Peer;
 use crate::support::{Setup, World};
 
 const LATEST: &str = "/api/topic/latest?topic=mac&op=tools";
 
-struct Peer {
-    rtc: Rtc,
-    udp: UdpSocket,
-    control: ChannelId,
-}
-
 impl Peer {
-    async fn connect(base: &str, token: Option<&str>) -> Self {
-        let http = reqwest::Client::new();
-        let device = |req: reqwest::RequestBuilder| match token {
-            Some(token) => req.header("x-linggen-device", token),
-            None => req,
-        };
-        let grant: Value = device(http.get(format!("{base}/api/rtc/token")))
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        let udp = UdpSocket::bind("127.0.0.1:0").await.unwrap();
-        let mut rtc = Rtc::new(Instant::now());
-        rtc.add_local_candidate(Candidate::host(udp.local_addr().unwrap(), "udp").unwrap())
-            .unwrap();
-        let mut sdp = rtc.sdp_api();
-        let control = sdp.add_channel("control".into());
-        let (offer, pending) = sdp.apply().unwrap();
-        let answer = device(http.post(format!("{base}/api/rtc/whip")))
-            .bearer_auth(grant["token"].as_str().unwrap())
-            .body(offer.to_sdp_string())
-            .send()
-            .await
-            .unwrap()
-            .error_for_status()
-            .unwrap()
-            .text()
-            .await
-            .unwrap();
-        rtc.sdp_api()
-            .accept_answer(pending, SdpAnswer::from_sdp_string(&answer).unwrap())
-            .unwrap();
-        let mut peer = Self { rtc, udp, control };
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            peer.until(|e| {
-                matches!(e, Event::ChannelOpen(_, label) if label == "control").then_some(())
-            }),
-        )
-        .await
-        .expect("control channel opened");
-        peer
-    }
-
-    async fn until<T>(&mut self, mut read: impl FnMut(Event) -> Option<T>) -> T {
-        let mut buf = [0; 65536];
-        loop {
-            match self.rtc.poll_output().unwrap() {
-                Output::Transmit(t) => {
-                    self.udp.send_to(&t.contents, t.destination).await.unwrap();
-                }
-                Output::Timeout(at) => tokio::select! {
-                    packet = self.udp.recv_from(&mut buf) => {
-                        let (n, source) = packet.unwrap();
-                        let input = Receive::new(Protocol::Udp, source, self.udp.local_addr().unwrap(), &buf[..n]).unwrap();
-                        self.rtc.handle_input(Input::Receive(Instant::now(), input)).unwrap();
-                    }
-                    _ = tokio::time::sleep(at.saturating_duration_since(Instant::now())) => {
-                        self.rtc.handle_input(Input::Timeout(Instant::now())).unwrap();
-                    }
-                },
-                Output::Event(e) => {
-                    if let Some(value) = read(e) {
-                        return value;
-                    }
-                }
-            }
-        }
-    }
-
-    async fn message(&mut self, matching: impl Fn(&Value) -> bool) -> Value {
-        tokio::time::timeout(
-            Duration::from_secs(10),
-            self.until(|e| {
-                let Event::ChannelData(data) = e else {
-                    return None;
-                };
-                let value = serde_json::from_slice(&data.data).ok()?;
-                matching(&value).then_some(value)
-            }),
-        )
-        .await
-        .expect("matching control message")
-    }
-
-    fn send(&mut self, msg: Value) {
-        assert!(self
-            .rtc
-            .channel(self.control)
-            .unwrap()
-            .write(false, msg.to_string().as_bytes())
-            .unwrap());
-    }
-
     async fn replay(&mut self) -> Value {
         self.send(json!({"type":"http_request", "request_id":"latest", "method":"GET", "url":LATEST}));
         let reply = self.message(|msg| msg["request_id"] == "latest").await;

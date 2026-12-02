@@ -9,7 +9,12 @@
 //! the top of a JSON body, any method) is refused there. [`send_as`] is
 //! private: a device's request enters through [`send_judged`], a room
 //! guest's through [`send_as_guest`], and no other way sends a request as
-//! its person.
+//! its person. Before any of that, a frame a peer sends on the channel is
+//! judged as its own account ([`judge_frame_account`]).
+
+#[cfg(test)]
+#[path = "person/frame_lock.rs"]
+mod frame_lock;
 
 /// The ways into the day a page reads by URL, a person's notes and the
 /// retained readings: each is answered for the person on this channel, never
@@ -145,6 +150,39 @@ impl Refused {
                 "needs": needs.to_string(),
             }),
         }
+    }
+}
+
+/// A device's request is judged as its own account. A frame a peer sends on
+/// the channel may name the linggen.dev account its sender is signed in to
+/// (`account`, contract 2): it must be the account the peer's standing
+/// carries ([`Person::data_account`] — for a phone, the one the relay vouched
+/// for on its device row). Refused `not-identified` when that person carries
+/// no account (signed out, a claim not vouched for, no device named) and
+/// `other-account` when it carries another; then nothing of the frame runs.
+/// A frame that names none (`account` absent or null: contract 1) is judged
+/// by its standing alone, as before. `identify` is where a phone states its
+/// account record (`api::pair::set_device_account`), not a request. The one
+/// place a frame's account is read and compared (`person/frame_lock.rs`).
+/// `standing` is resolved only for a frame that names an account.
+pub(crate) fn judge_frame_account(
+    frame: &serde_json::Value,
+    standing: impl FnOnce() -> Standing,
+) -> Result<(), AccountRefused> {
+    if frame.get("type").and_then(serde_json::Value::as_str) == Some("identify") {
+        return Ok(());
+    }
+    let named = match frame.get("account") {
+        None | Some(serde_json::Value::Null) => return Ok(()),
+        Some(named) => named.as_str(),
+    };
+    let carried = standing()
+        .person()
+        .data_account()
+        .ok_or(AccountRefused::NotIdentified)?;
+    match carried {
+        crate::account::data::DataAccount::Account(own) if named == Some(own.as_str()) => Ok(()),
+        _ => Err(AccountRefused::OtherAccount),
     }
 }
 
@@ -1269,6 +1307,54 @@ mod tests {
         for ok in [serde_json::json!({"session_id": "sess-9-new"}), serde_json::Value::Null, serde_json::json!("text")] {
             assert!(super::send_as_guest("DELETE", "/api/sessions/all", &mut ok.clone(), &guest, "consumer").is_ok(), "{ok}");
         }
+    }
+
+    /// A frame that names an account passes only for the account its
+    /// standing carries; one that names none (contract 1) or `null` passes as
+    /// before; a person who carries no account is refused `not-identified`,
+    /// any other account or a malformed one `other-account`; `identify`
+    /// states its record and is not judged here.
+    #[test]
+    fn a_frame_is_judged_as_its_own_account() {
+        use super::AccountRefused::{NotIdentified, OtherAccount};
+        use crate::engine::permission::PermissionMode::Read;
+        use serde_json::json;
+        let friend = super::for_test("u-friend", Read);
+        let judged = |frame: serde_json::Value, standing: &super::Standing| {
+            super::judge_frame_account(&frame, || standing.clone())
+        };
+        let http = |account: serde_json::Value| json!({"type": "http_request", "request_id": "r", "account": account});
+        assert_eq!(
+            judged(json!({"type": "http_request", "request_id": "r"}), &friend),
+            Ok(())
+        );
+        assert_eq!(judged(http(json!(null)), &friend), Ok(()));
+        assert_eq!(judged(http(json!("u-friend")), &friend), Ok(()));
+        for other in [
+            json!("u-pal"),
+            json!(""),
+            json!(" u-friend"),
+            json!(3),
+            json!({"id": "u-friend"}),
+        ] {
+            assert_eq!(
+                judged(http(other.clone()), &friend),
+                Err(OtherAccount),
+                "{other}"
+            );
+        }
+        let media = json!({"type": "put_begin", "id": "m", "account": "u-pal"});
+        assert_eq!(judged(media, &friend), Err(OtherAccount));
+        for nobody in [super::for_test(&super::stamp_of("dev-1"), Read), super::unnamed(false)] {
+            assert_eq!(
+                judged(http(json!("u-friend")), &nobody),
+                Err(NotIdentified),
+                "{nobody:?}"
+            );
+            assert_eq!(judged(json!({"type": "fact"}), &nobody), Ok(()));
+        }
+        let identify = json!({"type": "identify", "account": {"id": "u-pal"}});
+        assert_eq!(judged(identify, &super::unnamed(false)), Ok(()));
     }
 
     /// The day rule still holds under the level.

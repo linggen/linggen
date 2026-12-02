@@ -381,7 +381,7 @@ fn reads(user_ctx: &crate::server::rtc::UserContext, actor: &super::PeerActor) -
 
 /// The `http_request` answer for a request refused at the seam
 /// (`person::send_judged`): a 403, as the LAN gate answers it.
-fn refused_reply(refused: &crate::server::person::Refused) -> serde_json::Value {
+pub(super) fn refused_reply(refused: &crate::server::person::Refused) -> serde_json::Value {
     let body = refused.body().to_string();
     serde_json::json!({ "data": reply_data(403, "application/json", body.as_bytes()) })
 }

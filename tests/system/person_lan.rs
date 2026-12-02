@@ -538,7 +538,7 @@ fn pair_friends_phone_with(w: &World, extra: Value) {
 /// the raw shell are refused with its level and what they need; raised to
 /// edit at this Mac, the edit route passes and the shell is still refused.
 /// The level is set only at this Mac, never from the phone. `/api/health`
-/// says the contract numbers.
+/// says the contract numbers: this Mac speaks 2 and still works with 1.
 #[tokio::test]
 async fn a_phone_over_the_lan_stands_at_its_level() {
     let w = World::start(Setup {
@@ -565,7 +565,7 @@ async fn a_phone_over_the_lan_stands_at_its_level() {
     };
     let mut wrong = Vec::new();
     let health = lan.get("/api/health").await;
-    if health["contract"] != json!(1) || health["oldest_peer"] != json!(1) {
+    if health["contract"] != json!(2) || health["oldest_peer"] != json!(1) {
         wrong.push(format!("health does not say the contract: {health}"));
     }
 
