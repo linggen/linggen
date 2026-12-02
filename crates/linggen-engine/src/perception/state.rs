@@ -645,4 +645,42 @@ mod tests {
             None => assert!(lines.is_empty()),
         }
     }
+
+    /// What a reader of one account is given — the doorbell, the other
+    /// device's lines, `recent_activity` — is read from that account's own
+    /// log and topics, never another's (the test home: this Mac signed out,
+    /// home itself; `u-e6-reader` another account).
+    #[test]
+    fn a_reader_is_given_its_own_accounts_log_and_other_device() {
+        let theirs = DataAccount::Account("u-e6-reader".into());
+        let home = DataAccount::Local;
+        let log = super::super::activity::log_of(&theirs).expect("its own log");
+        let marker = format!("E6-READER-{}", std::process::id());
+        super::super::activity::record_into(log, None, "user", "dj", "delete", Some(marker.clone()), None);
+        let topics = crate::account::data::store(Store::Topics, &theirs).unwrap();
+        let peer = topics.dir().join(super::super::publish::TOPIC);
+        std::fs::create_dir_all(&peer).unwrap();
+        let peer_file = peer.join(format!("{}.json", super::super::publish::FROM_PHONE));
+        let reading = serde_json::json!({"host": "PEER-OF-READER", "lines": ["battery 80%"], "recent": ["played a song"]});
+        std::fs::write(&peer_file, reading.to_string()).unwrap();
+
+        let rung = doorbell(None, (false, true, false), Some(&theirs)).join("\n");
+        assert!(rung.contains(&marker), "{rung}");
+        let home_rung = doorbell(None, (false, true, false), Some(&home)).join("\n");
+        assert!(!home_rung.contains(&marker), "{home_rung}");
+        assert!(doorbell(None, (false, true, false), None).is_empty(), "no account: no doorbell");
+
+        assert!(peer_lines(Some(&theirs)).join("\n").contains("PEER-OF-READER"));
+        assert!(!peer_lines(Some(&home)).join("\n").contains("PEER-OF-READER"));
+        assert!(peer_lines(None).is_empty());
+
+        // A plain call: its rows, and the other device's lines.
+        let args: crate::perception::query::Args = serde_json::from_value(serde_json::json!({})).unwrap();
+        let read = crate::perception::query::read(&args, Some(&theirs)).to_string();
+        assert!(read.contains(&marker) && read.contains("PEER-OF-READER"), "{read}");
+        let home_read = crate::perception::query::read(&args, Some(&home)).to_string();
+        assert!(!home_read.contains(&marker) && !home_read.contains("PEER-OF-READER"), "{home_read}");
+        assert!(crate::perception::query::read(&args, None)["error"].is_string());
+        let _ = std::fs::remove_dir_all(topics.dir().parent().unwrap());
+    }
 }

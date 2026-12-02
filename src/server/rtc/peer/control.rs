@@ -253,13 +253,15 @@ pub(super) fn handle_control_message(
                 return None;
             }
             // A topic is its publisher's account's: kept in that account's
-            // place and told only to its surfaces. One from a peer that
-            // carries no account is dropped; below read, it is not taken.
-            if !counts_for(Store::Topics, user_ctx, actor) || !reads(user_ctx, actor) {
+            // place and told only to its surfaces (`topic::may_publish`).
+            // One from a peer that carries no account is dropped; below
+            // read, it is not taken.
+            let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
+            let publisher = person_for(user_ctx, device.as_deref());
+            if !crate::server::api::topic::may_publish(&publisher, topic, op) || !reads(user_ctx, actor) {
                 return None;
             }
-            let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
-            let about = person_for(user_ctx, device.as_deref()).data_account();
+            let about = publisher.data_account();
             tracing::info!("[topic] {topic}/{op} published by a device");
             // A phone publishing what it is — rather than that something
             // changed — asks for the value to be kept, because the surfaces
@@ -362,9 +364,9 @@ pub(super) fn person_for(user_ctx: &crate::server::rtc::UserContext, device: Opt
 
 /// Whether what this peer publishes counts for the engine's store `kind`:
 /// only when its person carries an account with a place there
-/// (`Person::store`), where it is then kept. Asked by the frames that write
-/// a store (a fact, a topic); a peer that named no device carries no
-/// account.
+/// (`Person::store`), where it is then kept. Asked by a fact's frame (a
+/// topic's asks `topic::may_publish`); a peer that named no device carries
+/// no account.
 fn counts_for(
     kind: Store,
     user_ctx: &crate::server::rtc::UserContext,

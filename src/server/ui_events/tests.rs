@@ -262,3 +262,34 @@ fn room_chat_reaches_a_page_only_when_rooms_are_on() {
     let on = super::map_event(chat(), 1, true, &owner).expect("on: mapped");
     assert_eq!(on.kind, "room_chat");
 }
+
+/// A quests change is told to the surfaces of the account whose quests
+/// changed, and to no other (the test home: this Mac signed out, home
+/// itself); a topic to its own account's.
+#[test]
+fn a_quests_change_and_a_topic_reach_their_own_account_alone() {
+    use crate::account::data::{DataAccount, Store};
+    use crate::server::person::Person;
+    let owner = Person::test_owner();
+    let friend = Person::for_test(Some("u-friend"));
+    let quests_of = |p: &Person| p.store(Store::Quests).unwrap().dir().to_path_buf();
+    let changed = |place: std::path::PathBuf| ServerEvent::QuestsChanged { app: "diary".into(), place };
+    let told = |event: ServerEvent, to: &Person| super::map_event(event, 1, false, to).is_some();
+    assert!(told(changed(quests_of(&owner)), &owner));
+    assert!(!told(changed(quests_of(&owner)), &friend));
+    assert!(told(changed(quests_of(&friend)), &friend));
+    assert!(!told(changed(quests_of(&friend)), &owner));
+    let topic = |about: Option<DataAccount>| ServerEvent::DeviceTopic {
+        topic: "probe".into(),
+        op: "reading".into(),
+        payload: json!({"v": 1}),
+        from_device: None,
+        about,
+    };
+    let friends = Some(DataAccount::Account("u-friend".into()));
+    assert!(told(topic(Some(DataAccount::Local)), &owner));
+    assert!(!told(topic(Some(DataAccount::Local)), &friend));
+    assert!(told(topic(friends.clone()), &friend));
+    assert!(!told(topic(friends), &owner));
+    assert!(!told(topic(None), &owner), "no account's topic reaches no one");
+}

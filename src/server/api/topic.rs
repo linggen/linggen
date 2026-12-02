@@ -75,6 +75,19 @@ pub(crate) fn payload_for(
     }
 }
 
+/// Whether a publish of `topic`/`op` by `publisher` is taken — kept when
+/// asked and relayed — on either door (`POST /api/topic/publish`, a
+/// `topic_publish` frame): from a publisher who carries an account, as that
+/// account's (`Person::store`); a topic with a receiver view is this Mac's
+/// own reading, taken only from the home account. Anything else is answered
+/// as taken and dropped.
+pub(crate) fn may_publish(publisher: &Person, topic: &str, op: &str) -> bool {
+    match publisher.store(Store::Topics) {
+        Ok(place) => receiver_view(topic, op).is_none() || place.is_home(),
+        Err(_) => false,
+    }
+}
+
 /// Whose this Mac's own readings are: the account it is signed in to now
 /// (the owner's), for a publisher on this Mac that is no person's.
 pub(crate) fn this_macs() -> Option<DataAccount> {
@@ -249,7 +262,7 @@ pub(crate) async fn publish(
         );
     }
     let publisher = Person::from_wire(body.user_id.as_deref());
-    if publisher.store(Store::Topics).is_err() {
+    if !may_publish(&publisher, &body.topic, &body.op) {
         return (
             axum::http::StatusCode::OK,
             Json(serde_json::json!({ "ok": true })),
@@ -379,6 +392,26 @@ mod tests {
             assert_eq!(payload_for("shifu", "readout", reading.clone(), Some(&friends), other), None, "{other:?}");
         }
         assert_eq!(payload_for("shifu", "readout", reading, None, &owner), None);
+    }
+
+    /// A publish is taken from a publisher with an account, as theirs; this
+    /// Mac's own reading with a receiver view only from the home account
+    /// (the test home: this Mac signed out, home itself), however its name
+    /// is written; nothing from a person with no account.
+    #[test]
+    fn a_publish_is_taken_from_an_account_and_a_view_topic_from_home_alone() {
+        let owner = Person::test_owner();
+        let friend = Person::for_test(Some("u-friend"));
+        let phone = Person::for_test(Some(&crate::server::person::stamp_of("dev-1")));
+        assert!(may_publish(&owner, "probe", "reading"));
+        assert!(may_publish(&friend, "probe", "reading"));
+        assert!(!may_publish(&phone, "probe", "reading"));
+        assert!(!may_publish(&Person::test_no_one(), "probe", "reading"));
+        assert!(may_publish(&owner, mac_tools::TOPIC, mac_tools::OP));
+        let shouted = (mac_tools::TOPIC.to_uppercase(), mac_tools::OP.to_uppercase());
+        for (topic, op) in [(mac_tools::TOPIC, mac_tools::OP), (shouted.0.as_str(), shouted.1.as_str())] {
+            assert!(!may_publish(&friend, topic, op), "{topic}/{op}");
+        }
     }
 
     /// The home account's readings are kept where topics always were;

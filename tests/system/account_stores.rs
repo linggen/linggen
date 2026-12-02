@@ -58,20 +58,12 @@ fn pair_three_phones(w: &World, home: &str) {
         phone("phone-friend", FRIENDS_PHONE, Some("u-friend")),
         phone("phone-out", SIGNED_OUT_PHONE, None),
     ]);
-    std::fs::write(
-        w.home.linggen_home().join("paired-devices.json"),
-        rows.to_string(),
-    )
-    .unwrap();
+    std::fs::write(w.home.linggen_home().join("paired-devices.json"), rows.to_string()).unwrap();
     let people = json!({"version": 1, "owner": {"mine_only": []}, "people": {
         "u-friend": {"level": "edit"},
         "device:phone-out": {"level": "edit"},
     }});
-    std::fs::write(
-        w.home.linggen_home().join("people.json"),
-        people.to_string(),
-    )
-    .unwrap();
+    std::fs::write(w.home.linggen_home().join("people.json"), people.to_string()).unwrap();
 }
 
 /// The engine as a paired phone reaches it over the LAN.
@@ -107,13 +99,10 @@ impl Lan {
 
     /// Wait until the engine knows the phone holding `token`.
     async fn known(&self, token: &str) {
-        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
         while self.call(token, "GET", "/api/pair/me", Value::Null).await.0 != 200 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the phone is not known"
-            );
-            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(std::time::Instant::now() < deadline, "the phone is not known");
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
     }
 }
@@ -376,6 +365,28 @@ async fn each_reads_its_own(lan: &Lan, ats: (&str, &str)) -> Vec<String> {
     wrong
 }
 
+/// This Mac's own reading with a receiver view is taken from no other
+/// account, however its name is written: neither kept nor heard.
+async fn a_view_topic_is_this_macs_own(w: &World, lan: &Lan, home: &mut Peer) -> Vec<String> {
+    let mut wrong = Vec::new();
+    let mac_tools = "/api/topic/latest?topic=mac&op=tools";
+    let before = w.api.call("GET", mac_tools).await;
+    for (topic, op) in [("mac", "tools"), ("MAC", "TOOLS")] {
+        let forged = json!({"topic": topic, "op": op, "retain": true, "payload": {"v": "FRIEND-TOOLS"}});
+        let said = lan.call(FRIENDS_PHONE, "POST", "/api/topic/publish", forged).await;
+        assert_eq!(said, (200, json!({"ok": true})), "answered as taken");
+    }
+    let forged = |msg: &Value| msg["data"]["payload"]["v"] == "FRIEND-TOOLS";
+    if home.heard_within(Duration::from_secs(2), forged).await {
+        wrong.push("the home account's peer heard another account's view topic".into());
+    }
+    let after = w.api.call("GET", mac_tools).await;
+    if after != before || after.1.to_string().contains("FRIEND-TOOLS") {
+        wrong.push(format!("this Mac's own reading was written by another account: {after:?}"));
+    }
+    wrong
+}
+
 /// A retained topic of one account is not replayed to the other's peer,
 /// and a live publish reaches its own account's peers alone.
 async fn topics_reach_their_own_account(
@@ -617,6 +628,7 @@ async fn each_account_keeps_its_own_part_of_every_store() {
         wrong.push("the friend's fact stamped the home account's setup quests".into());
     }
     wrong.extend(Box::pin(each_reads_its_own(&lan, (&home_at, &friend_at))).await);
+    wrong.extend(Box::pin(a_view_topic_is_this_macs_own(&w, &lan, &mut home)).await);
     wrong.extend(Box::pin(topics_reach_their_own_account(&lan, &mut home, &mut friend)).await);
     wrong.extend(Box::pin(a_signed_out_phone_is_refused(&lan, &root)).await);
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -723,22 +735,12 @@ async fn a_mac_never_signed_in_is_home_and_a_signed_out_phone_is_not() {
     pair_three_phones(&w, "u-home");
     let manifest = json!({"assets": []});
     assert_eq!(w.api.call("GET", "/api/activity").await.0, 200);
-    assert_eq!(
-        w.api
-            .post_with_status("/api/media/manifest", manifest.clone())
-            .await
-            .0,
-        200
-    );
+    assert_eq!(w.api.post_with_status("/api/media/manifest", manifest.clone()).await.0, 200);
     let lan = Lan::new(&w);
     lan.known(SIGNED_OUT_PHONE).await;
-    let got = lan
-        .call(SIGNED_OUT_PHONE, "POST", "/api/media/manifest", manifest)
-        .await;
+    let got = lan.call(SIGNED_OUT_PHONE, "POST", "/api/media/manifest", manifest).await;
     assert_eq!(got, (403, refused("not-identified")));
-    let got = lan
-        .call(SIGNED_OUT_PHONE, "GET", "/api/activity", Value::Null)
-        .await;
+    let got = lan.call(SIGNED_OUT_PHONE, "GET", "/api/activity", Value::Null).await;
     assert_eq!(got, (403, refused("not-identified")));
     assert!(
         !w.home.linggen_home().join("accounts/home.json").exists(),

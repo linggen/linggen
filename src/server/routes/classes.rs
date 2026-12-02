@@ -462,11 +462,12 @@ use crate::account::data::Store;
 
 /// The routes into the engine's own stores that carry a person's data
 /// (`account::data::Store`), refused at the seam (`person::send_as`: a
-/// device's request and a room guest's) and
-/// at this Mac (`person::judge_at_this_mac`) for a person whose account does
-/// not reach the store (`Person::store`): `(method, path as routed, store)`.
-/// Retained topics are not here: another account's reading is dropped, not
-/// refused (`api::topic`). A route under one of [`STORE_PREFIXES`] that is
+/// device's request and a room guest's) and at this Mac
+/// (`person::judge_at_this_mac`) for a person who carries no account with a
+/// place there (`Person::store`); the handler then answers from the asker's
+/// own place: `(method, path as routed, store)`. Retained topics are not
+/// here: a reading of no account's is dropped, not refused, and each is kept
+/// and read as its own account's (`api::topic`). A route under one of [`STORE_PREFIXES`] that is
 /// not listed fails `every_route_into_a_store_is_listed`.
 const STORE_ROUTES: &[(&str, &str, Store)] = &[
     ("GET", "/api/activity", Store::Activity),
