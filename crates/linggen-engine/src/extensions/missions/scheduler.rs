@@ -642,6 +642,22 @@ async fn dispatch_mission_prompt(
         }
     }
 
+    // Memory's upkeep (the `memory` agent's missions) is the home account's:
+    // its day records and review queue are kept once, so it is held while
+    // another account is signed in at this Mac (`memory_host::is_home_use`).
+    if agent_id == crate::agent_ids::MEMORY_AGENT_ID && !crate::memory_host::is_home_use() {
+        info!(
+            "Mission '{}': memory upkeep runs for this Mac's home account only; held",
+            mission.id
+        );
+        if let Some(sid) = pre_session_id.as_deref() {
+            let _ = state.manager.global_sessions.remove_session(sid);
+            let _ = state.events_tx.send(ServerEvent::StateUpdated);
+        }
+        record_account_hold(&state, mission);
+        return;
+    }
+
     // The precondition, before any session or model call.
     if !passes_run_if(&state, mission, &root, &trigger).await {
         return;
@@ -1289,7 +1305,7 @@ fn record_running(
 }
 
 /// A trigger held because the account signed in does not reach the
-/// mission's app.
+/// mission's app, or is not this Mac's home account (memory's upkeep).
 fn record_account_hold(state: &Arc<SchedulerHost>, mission: &Mission) {
     let entry = MissionRunEntry {
         run_id: new_run_id(),

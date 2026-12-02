@@ -31,6 +31,9 @@ struct Page {
     days: Value,
     #[serde(default)]
     issues: Value,
+    /// The primary's home account; absent from a primary that names none.
+    #[serde(default)]
+    home: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +72,7 @@ pub async fn pull_all(state: &SharedState) {
             f.last_sync = Some(Utc::now());
             f.online = true;
             f.error = None;
+            f.primary_home = page.home.clone();
         });
         if !page.more {
             return;

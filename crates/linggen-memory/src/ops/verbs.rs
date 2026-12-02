@@ -19,6 +19,7 @@ use crate::ops::memory::dto::{
 };
 use crate::ops::migration::ApplySchemaRequest;
 use crate::ops::session::SessionStartRequest;
+use crate::ops::stats::StatsRequest;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -271,7 +272,14 @@ pub(crate) const VERBS: &[Verb] = &[
         chains::chains,
         ChainsRequest
     ),
-    verb!("stats", "/api/memory/stats", Read, Owner, stats::stats),
+    verb!(
+        "stats",
+        "/api/memory/stats",
+        Read,
+        Person,
+        stats::stats,
+        StatsRequest
+    ),
     verb!(
         "session_start",
         "/api/memory/session_start",

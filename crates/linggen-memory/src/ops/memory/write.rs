@@ -16,15 +16,17 @@ use crate::ops::memory::{pick_store, stores_for_read};
 use serde_json::{json, Value};
 use std::sync::Arc;
 
-pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value, MemError> {
+pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<Value, MemError> {
     if req.content.trim().is_empty() {
         return Err(MemError::bad_request("content must not be empty"));
     }
     let account_id = req.account_id.clone().filter(|a| !a.trim().is_empty());
+    let whose = req.writers_scope();
     // The rows this one replaces: their tier and scope carry over. A
-    // person may name only their own rows; that is settled before the
-    // user-voice guard reads any row, and before anything is written.
-    let losers = locate_rows(state, &req.replace_ids, account_id.as_deref()).await?;
+    // writer may name only their own account's rows; that is settled
+    // before the user-voice guard reads any row, and before anything is
+    // written.
+    let losers = locate_rows(state, &req.replace_ids, &whose).await?;
     let warrant = Warrant::of(req.user_directed, req.dream);
     guard_user_voice(state, &req.replace_ids, VoiceAction::Replace, warrant).await?;
 
@@ -58,7 +60,7 @@ pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value
         .map_err(MemError::internal)?;
     fact.vector = Some(vector);
 
-    let mut data = write_row(state, fact, &replace_ids, skip_dedup).await?;
+    let mut data = write_row(state, fact, &replace_ids, skip_dedup, &whose).await?;
     if let Some(line) = placed {
         data["placed"] = json!(line);
     }
@@ -66,13 +68,14 @@ pub(in crate::ops) async fn add(state: &Memory, req: AddRequest) -> Result<Value
 }
 
 /// Write an embedded row: as given (`skip_dedup`), or merged into an exact
-/// duplicate of the same person (the other table first, then its own);
-/// then retire `replace_ids`. Returns the add verb's `data`.
+/// duplicate of the writer's own account (`whose`; the other table first,
+/// then its own); then retire `replace_ids`. Returns the add verb's `data`.
 async fn write_row(
     state: &Memory,
     fact: Row,
     replace_ids: &[String],
     skip_dedup: bool,
+    whose: &AccountScope,
 ) -> Result<Value, MemError> {
     let episodic = fact.tier == Tier::Episodic;
     let store = pick_store(state, episodic);
@@ -91,15 +94,14 @@ async fn write_row(
     // would coexist. Tier rank: Core > Semantic > Episodic. The higher-
     // tier row wins; on equal rank (e.g. both semantic) the in-table
     // dedup handles it. See linggen `agents/ling-mem.md` tier-discipline.
-    // A person's write meets only that person's rows, here and in-table.
-    let whose = AccountScope::for_dedup(fact.account_id.as_deref());
+    // A write meets only its own account's rows, here and in-table.
     let other = if episodic {
         Arc::clone(&state.store)
     } else {
         Arc::clone(&state.episodic)
     };
     let lower_copy = other
-        .find_exact_content_public(&fact.content, fact.r#type, replace_ids, &whose)
+        .find_exact_content_public(&fact.content, fact.r#type, replace_ids, whose)
         .await?;
     if let Some(existing) = &lower_copy {
         let new_rank = tier_rank(fact.tier);
@@ -123,7 +125,7 @@ async fn write_row(
     }
 
     // Never into a row this call replaces: that row is about to be retired.
-    let outcome = store.insert_with_dedup_except(fact, replace_ids).await?;
+    let outcome = store.insert_with_dedup_except(fact, replace_ids, whose).await?;
     if let Some(lower) = lower_copy {
         let _ = other.delete(&lower.id).await?;
     }
@@ -134,23 +136,22 @@ async fn write_row(
     Ok(apply_replace_ids(state, replace_ids, &survivor, outcome_public(&outcome)).await)
 }
 
-/// The rows `replace_ids` names, wherever they live. The owner's write
-/// (`person` absent) skips missing ids. A person's write must name only
-/// their own rows: any other id — missing, or another person's — refuses
-/// the whole call, with the same answer either way.
+/// The rows `replace_ids` names, wherever they live. A write names only
+/// rows of its own account (`whose`): another account's row refuses the
+/// whole call. The home account's write skips a missing id; any other
+/// account's write is refused for it too, with the same answer as for a
+/// row that is not theirs.
 async fn locate_rows(
     state: &Memory,
     ids: &[String],
-    person: Option<&str>,
+    whose: &AccountScope,
 ) -> Result<Vec<Row>, MemError> {
     let mut found = Vec::new();
     for id in ids {
-        let row = locate_row(state, id).await?;
-        match (row, person) {
-            (Some(row), None) => found.push(row),
-            (None, None) => {}
-            (Some(row), Some(p)) if AccountScope::Id(p.to_string()).admits(&row) => found.push(row),
-            (_, Some(_)) => return Err(MemError::not_found(format!("no fact with id {id}"))),
+        match locate_row(state, id).await? {
+            Some(row) if whose.admits(&row) => found.push(row),
+            None if whose.is_home() => {}
+            _ => return Err(MemError::not_found(format!("no fact with id {id}"))),
         }
     }
     Ok(found)
@@ -176,7 +177,9 @@ pub(in crate::ops) async fn add_batch(state: &Memory, req: AddBatchRequest) -> R
     let mut episodic: Vec<Row> = Vec::new();
     // Blanks are skipped; one doesn't abort the whole import.
     let mut rows = Vec::new();
-    for r in req.facts {
+    for mut r in req.facts {
+        // A batch row neither replaces nor merges: its scope names nothing.
+        let _ = r.writers_scope();
         rows.extend(batch_row(r)?);
     }
     for fact in rows {
@@ -410,15 +413,16 @@ mod tests {
             ..alex
         };
         state.store.insert(&[alex.clone()]).await.unwrap();
-        let losers = locate_rows(&state, &[alex.id.clone()], Some("u-alex"))
-            .await
-            .unwrap();
+        let alexs = AccountScope::Id("u-alex".into());
+        let losers = locate_rows(&state, &[alex.id.clone()], &alexs).await.unwrap();
         assert_eq!(losers.len(), 1);
-        // The owner's write: a missing id is skipped, any row is found.
-        let losers = locate_rows(&state, &[alex.id.clone(), "nope".into()], None)
-            .await
-            .unwrap();
-        assert_eq!(losers.len(), 1);
+        // The home account's write: a missing id is skipped; another
+        // account's row is not its to replace.
+        let home = AccountScope::Home(Some("u-home".into()));
+        let losers = locate_rows(&state, &["nope".into()], &home).await.unwrap();
+        assert!(losers.is_empty());
+        assert!(locate_rows(&state, &[alex.id.clone()], &home).await.is_err());
+        assert!(locate_rows(&state, &["nope".into()], &alexs).await.is_err());
     }
 
     /// Exact duplicates of another person's row, in the same table and
@@ -441,8 +445,10 @@ mod tests {
         ];
         // A writer per case: each one's first copy is a row of its own.
         for (i, (content, tier)) in cases.into_iter().enumerate() {
-            let mine = row_of(content, Some(&format!("u-other-{i}")), tier);
-            let data = write_row(&state, mine.clone(), &[], false).await.unwrap();
+            let writer = format!("u-other-{i}");
+            let mine = row_of(content, Some(&writer), tier);
+            let whose = AccountScope::Id(writer.clone());
+            let data = write_row(&state, mine.clone(), &[], false, &whose).await.unwrap();
             assert_eq!(data["action"], "added", "{content} {tier:?}: {data}");
             assert_eq!(data["fact"]["id"], mine.id.as_str());
         }
@@ -478,7 +484,7 @@ mod tests {
         state.episodic.insert(&[staged.clone()]).await.unwrap();
 
         let again = row_of("owner words", None, Tier::Semantic);
-        let data = write_row(&state, again, &[loser.id.clone()], false)
+        let data = write_row(&state, again, &[loser.id.clone()], false, &AccountScope::Home(None))
             .await
             .unwrap();
         assert_eq!(data["action"], "merged", "{data}");
@@ -487,7 +493,7 @@ mod tests {
 
         // Cross tier: a long-term copy promotes over the staged one.
         let promoted = row_of("staged words", None, Tier::Semantic);
-        let data = write_row(&state, promoted, &[], false).await.unwrap();
+        let data = write_row(&state, promoted, &[], false, &AccountScope::Home(None)).await.unwrap();
         assert_eq!(data["action"], "added", "{data}");
         assert!(state.episodic.get(&staged.id).await.unwrap().is_none());
     }
@@ -506,7 +512,7 @@ mod tests {
         promoted.origin = Origin::Derived;
         // Not the table's vector width: the long-term write fails.
         promoted.vector = Some(vec![0.5; 3]);
-        assert!(write_row(&state, promoted, &[], false).await.is_err());
+        assert!(write_row(&state, promoted, &[], false, &AccountScope::Home(None)).await.is_err());
         assert!(state.episodic.get(&staged.id).await.unwrap().is_some());
     }
 

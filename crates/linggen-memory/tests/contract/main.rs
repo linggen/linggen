@@ -6,6 +6,7 @@
 //!
 //! One binary, one module per area (each test binary links all of LanceDB).
 
+mod accounts;
 mod answer;
 mod call;
 mod catalog;

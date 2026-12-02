@@ -223,3 +223,32 @@ async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
         ))
     );
 }
+
+/// The primary names its home account on every pull; a replica that was
+/// never signed in reads the rows the primary's home account wrote —
+/// stamped or not — as that home's, and another account's rows never.
+#[tokio::test]
+async fn a_replica_learns_its_primarys_home_on_the_pull() {
+    use ling_mem::{Home, Machine, Person};
+    let (a, b, _front) = paired().await;
+    let home = Machine {
+        signed_in: Some(Person {
+            id: "u-home".into(),
+            name: None,
+        }),
+        home: Home::Account("u-home".into()),
+    };
+    a.state
+        .set_machine(std::sync::Arc::new(move || home.clone()));
+    let stamped = a
+        .add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
+        .await;
+    assert_eq!(stamped["account_id"], "u-home");
+    a.add_given(json!({"content": "a guest's row", "tier": "semantic", "user_directed": true, "account_id": "u-guest"})).await;
+    ling_mem::replica::sync_once(&b.state).await;
+    assert_eq!(
+        b.state.replica.snapshot().primary_home.as_deref(),
+        Some("u-home")
+    );
+    assert_eq!(contents(&b).await, ["Alex keeps bees"]);
+}

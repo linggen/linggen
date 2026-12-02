@@ -13,8 +13,10 @@
 //! - **Add**: auto-embeds content for any inserted fact that doesn't already
 //!   carry a vector, so the row is immediately searchable.
 
+use crate::call::{Machine, Person};
 use crate::memory::{
-    Filters, MemoryPatch, MemoryStore, MemoryType, Origin, Outcome, Recall, SortOrder, Tier,
+    AccountScope, Filters, MemoryPatch, MemoryStore, MemoryType, Origin, Outcome, Recall,
+    SortOrder, Tier,
 };
 use anyhow::{anyhow, Context, Result};
 use chrono::{DateTime, Utc};
@@ -729,7 +731,7 @@ impl From<CliSort> for SortOrder {
 }
 
 impl FilterArgs {
-    fn into_filters(self) -> Result<Filters> {
+    fn into_filters(self, account: &AccountScope) -> Result<Filters> {
         // `--older-than 30d` is sugar for `--until <now-30d>`. If both
         // are passed, pick the stricter (older) cutoff so the result
         // is the intersection of both predicates.
@@ -760,9 +762,7 @@ impl FilterArgs {
             scope_root: self.scope_root,
             include_expired: self.include_expired,
             superseded_by: self.superseded_by,
-            // The CLI runs on the owner's machine; owner scope is the default
-            // and the store's rows from other people are the daemon's business.
-            ..Filters::default()
+            ..Filters::of(account.clone())
         })
     }
 }
@@ -794,11 +794,44 @@ async fn open_store(data_dir: &std::path::Path, episodic: bool) -> Result<Memory
 /// given, else on the store under the data dir, opened directly. For a host
 /// that runs memory itself (the Linggen engine's `ling mem`): it finds memory
 /// its own way and holds the store's lock, so this never looks for or starts
-/// a daemon.
-pub async fn run_data(cli: Cli, base: Option<String>) -> Result<()> {
+/// a daemon. `machine` is whose this machine's own use is, as the host
+/// says; the store opened here reads and writes as it.
+pub async fn run_data(cli: Cli, base: Option<String>, machine: Machine) -> Result<()> {
     let format = cli.format;
     let data_dir = resolve_data_dir(cli.data_dir)?;
-    run_data_at(cli.cmd, cli.episodic, format, &data_dir, base).await
+    run_data_at(cli.cmd, cli.episodic, format, &data_dir, base, machine).await
+}
+
+/// This machine's own use on the store opened directly: the home
+/// account's rows and the account a row is stamped with
+/// (`call::home_use`). Another account signed in here reaches memory
+/// through its host alone.
+struct Own {
+    rows: AccountScope,
+    stamp: Option<Person>,
+}
+
+impl Own {
+    fn of(machine: &Machine) -> Result<Self> {
+        let (rows, stamp) = crate::call::home_use(machine).ok_or_else(|| {
+            anyhow!(
+                "this machine is signed in to an account that is not its home account: \
+                 start Linggen to reach its memory"
+            )
+        })?;
+        Ok(Self { rows, stamp })
+    }
+
+    /// Stamp a row this machine writes.
+    fn mark(&self, fact: &mut crate::memory::Memory) {
+        fact.account_id = self.stamp.as_ref().map(|p| p.id.clone());
+        fact.account_name = self.stamp.as_ref().and_then(|p| p.name.clone());
+    }
+
+    /// The row `id` when it is this machine's to read.
+    async fn row(&self, store: &MemoryStore, id: &str) -> Result<Option<crate::memory::Memory>> {
+        Ok(store.get(id).await?.filter(|f| self.rows.admits(f)))
+    }
 }
 
 /// Does a direct write belong in the staging table without `--episodic`?
@@ -839,6 +872,7 @@ async fn run_data_at(
     format: OutputFormat,
     data_dir: &std::path::Path,
     base: Option<String>,
+    machine: Machine,
 ) -> Result<()> {
     // Scan is dispatched by the host, which supplies the local owner identity.
     if matches!(&cmd, Command::Scan(_)) {
@@ -849,11 +883,12 @@ async fn run_data_at(
     // Handled here so they bypass both the daemon branch and the store match.
     match &cmd {
         Command::Export { .. } | Command::Import { .. } => {
+            let own = Own::of(&machine)?;
             let store = open_store(data_dir, episodic)
                 .await
                 .with_context(|| format!("opening store at {}", data_dir.display()))?;
             return match cmd {
-                Command::Export { file } => cmd_export(&store, &file, format).await,
+                Command::Export { file } => cmd_export(&store, &file, format, &own).await,
                 Command::Import { file } => cmd_import(&store, &file, format, episodic).await,
                 _ => unreachable!("matched Export/Import above"),
             };
@@ -865,7 +900,7 @@ async fn run_data_at(
     // the store this process opened, when no engine was given.
     let base = match base {
         None if !episodic && only_over_http(&cmd) => {
-            Some(crate::hosted::serve_here(data_dir).await?)
+            Some(crate::hosted::serve_here(data_dir, machine.clone()).await?)
         }
         base => base,
     };
@@ -897,14 +932,15 @@ async fn run_data_at(
         }
     }
 
+    let own = Own::of(&machine)?;
     let episodic = episodic || lands_staged(&cmd);
     let store = open_store(data_dir, episodic)
         .await
         .with_context(|| format!("opening store at {}", data_dir.display()))?;
 
     match cmd {
-        Command::Add(args) => cmd_add(&store, args, format, episodic).await,
-        Command::Get { id } => cmd_get(&store, &id, format).await,
+        Command::Add(args) => cmd_add(&store, args, format, episodic, &own).await,
+        Command::Get { id } => cmd_get(&store, &id, format, &own).await,
         // Default search spans both tables (recall). `store` is the semantic
         // handle here (`!episodic`); reuse it and open episodic alongside.
         Command::Search(args) if !episodic => {
@@ -912,14 +948,14 @@ async fn run_data_at(
                 .await
                 .with_context(|| format!("opening episodic store at {}", data_dir.display()))?;
             let recall = Recall::new(Arc::new(store), Arc::new(episodic));
-            cmd_search_recall(&recall, args, format).await
+            cmd_search_recall(&recall, args, format, &own).await
         }
         // `--episodic`: single-table escape hatch (consolidator / debugging).
-        Command::Search(args) => cmd_search(&store, args, format).await,
-        Command::List(args) => cmd_list(&store, args, format).await,
-        Command::Edit(args) => cmd_update(&store, args, format).await,
-        Command::Delete { id, yes } => cmd_delete(&store, &id, yes, format).await,
-        Command::Forget(args) => cmd_forget(&store, args, format).await,
+        Command::Search(args) => cmd_search(&store, args, format, &own).await,
+        Command::List(args) => cmd_list(&store, args, format, &own).await,
+        Command::Edit(args) => cmd_update(&store, args, format, &own).await,
+        Command::Delete { id, yes } => cmd_delete(&store, &id, yes, format, &own).await,
+        Command::Forget(args) => cmd_forget(&store, args, format, &own).await,
         // Over HTTP above; `--episodic` has no form of these.
         Command::Days(_)
         | Command::SessionStart(_)
@@ -967,6 +1003,7 @@ async fn cmd_add(
     args: AddArgs,
     format: OutputFormat,
     episodic: bool,
+    own: &Own,
 ) -> Result<()> {
     // Bulk stdin path: always plain insert. Dedup against hundreds of incoming
     // rows would be O(N) searches per call; callers who want dedup for bulk
@@ -988,6 +1025,7 @@ async fn cmd_add(
             if tier_absent[i] || episodic {
                 f.tier = default_tier;
             }
+            own.mark(f);
         }
         embed_missing(&mut facts)?;
         store.insert(&facts).await?;
@@ -1020,6 +1058,7 @@ async fn cmd_add(
     fact.occurred_at = args.occurred_at;
     fact.source_session = args.source_session;
     fact.host = args.host.or_else(detect_host);
+    own.mark(&mut fact);
 
     let mut batch = [fact];
     embed_missing(&mut batch)?;
@@ -1030,7 +1069,7 @@ async fn cmd_add(
         return emit_added(std::slice::from_ref(&fact), format);
     }
 
-    let outcome = store.insert_with_dedup(fact).await?;
+    let outcome = store.insert_with_dedup(fact, &own.rows).await?;
     emit_outcome(&outcome, format)
 }
 
@@ -1079,14 +1118,19 @@ fn emit_outcome(outcome: &crate::memory::InsertOutcome, format: OutputFormat) ->
     }
 }
 
-async fn cmd_get(store: &MemoryStore, id: &str, format: OutputFormat) -> Result<()> {
-    match store.get(id).await? {
+async fn cmd_get(store: &MemoryStore, id: &str, format: OutputFormat, own: &Own) -> Result<()> {
+    match own.row(store, id).await? {
         Some(f) => emit_fact(&f, format),
         None => Err(not_found("no fact with that id")),
     }
 }
 
-async fn cmd_search(store: &MemoryStore, args: SearchArgs, format: OutputFormat) -> Result<()> {
+async fn cmd_search(
+    store: &MemoryStore,
+    args: SearchArgs,
+    format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     let embedder =
         crate::embed::Embedder::new().context("initializing embedder for search query")?;
     let vec = embedder.embed_query(&args.query)?;
@@ -1094,7 +1138,7 @@ async fn cmd_search(store: &MemoryStore, args: SearchArgs, format: OutputFormat)
         .hybrid_scored(
             &vec,
             &args.query,
-            &args.filters.into_filters()?,
+            &args.filters.into_filters(&own.rows)?,
             args.limit,
             args.min_score,
         )
@@ -1104,7 +1148,12 @@ async fn cmd_search(store: &MemoryStore, args: SearchArgs, format: OutputFormat)
 
 /// Default search: dual-table recall (semantic + episodic). Mirrors
 /// [`cmd_search`] but routes through [`Recall`] instead of one store.
-async fn cmd_search_recall(recall: &Recall, args: SearchArgs, format: OutputFormat) -> Result<()> {
+async fn cmd_search_recall(
+    recall: &Recall,
+    args: SearchArgs,
+    format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     let embedder =
         crate::embed::Embedder::new().context("initializing embedder for search query")?;
     let vec = embedder.embed_query(&args.query)?;
@@ -1112,7 +1161,7 @@ async fn cmd_search_recall(recall: &Recall, args: SearchArgs, format: OutputForm
         .query(
             &vec,
             &args.query,
-            &args.filters.into_filters()?,
+            &args.filters.into_filters(&own.rows)?,
             args.limit,
             args.min_score,
         )
@@ -1185,20 +1234,23 @@ fn embed_missing(facts: &mut [crate::memory::Memory]) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_list(store: &MemoryStore, args: ListArgs, format: OutputFormat) -> Result<()> {
+async fn cmd_list(store: &MemoryStore, args: ListArgs, format: OutputFormat, own: &Own) -> Result<()> {
     if args.unjudged {
         return Err(anyhow!(
             "--unjudged has no --episodic form: it reads the day records"
         ));
     }
-    let filters = args.filters.into_filters()?;
+    let filters = args.filters.into_filters(&own.rows)?;
     let results = store
         .list(&filters, args.sort.into(), args.limit, args.offset)
         .await?;
     emit_facts(&results, format)
 }
 
-async fn cmd_update(store: &MemoryStore, args: UpdateArgs, format: OutputFormat) -> Result<()> {
+async fn cmd_update(store: &MemoryStore, args: UpdateArgs, format: OutputFormat, own: &Own) -> Result<()> {
+    if own.row(store, &args.id).await?.is_none() {
+        return Err(not_found("no fact with that id"));
+    }
     let outcome_patch = match (args.outcome, args.clear_outcome) {
         (Some(o), _) => Some(Some(o.into())),
         (None, true) => Some(None),
@@ -1233,13 +1285,19 @@ async fn cmd_update(store: &MemoryStore, args: UpdateArgs, format: OutputFormat)
     }
 }
 
-async fn cmd_delete(store: &MemoryStore, id: &str, yes: bool, format: OutputFormat) -> Result<()> {
+async fn cmd_delete(
+    store: &MemoryStore,
+    id: &str,
+    yes: bool,
+    format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     if !yes {
         return Err(anyhow!(
             "refusing to delete without --yes (scripted calls must pass the flag)"
         ));
     }
-    let removed = store.delete(id).await?;
+    let removed = own.row(store, id).await?.is_some() && store.delete(id).await?;
     match format {
         OutputFormat::Json => writeln_ndjson(&serde_json::json!({
             "id": id,
@@ -1252,13 +1310,13 @@ async fn cmd_delete(store: &MemoryStore, id: &str, yes: bool, format: OutputForm
     }
 }
 
-async fn cmd_forget(store: &MemoryStore, args: ForgetArgs, format: OutputFormat) -> Result<()> {
+async fn cmd_forget(store: &MemoryStore, args: ForgetArgs, format: OutputFormat, own: &Own) -> Result<()> {
     if !args.yes {
         return Err(anyhow!(
             "refusing to forget without --yes (bulk delete requires explicit confirmation)"
         ));
     }
-    let filters = args.filters.into_filters()?;
+    let filters = args.filters.into_filters(&own.rows)?;
     let removed = store.forget(&filters).await?;
     match format {
         OutputFormat::Json => writeln_ndjson(&serde_json::json!({ "removed": removed })),
@@ -1313,11 +1371,12 @@ fn read_facts<R: BufRead>(reader: R, src: &str) -> Result<(Vec<crate::memory::Me
     Ok((out, tier_absent))
 }
 
-async fn cmd_export(store: &MemoryStore, file: &str, _format: OutputFormat) -> Result<()> {
-    // No filter, no limit cap: dump every row. `list` fetches all matching
-    // rows before sorting, so usize::MAX returns the whole table.
+async fn cmd_export(store: &MemoryStore, file: &str, _format: OutputFormat, own: &Own) -> Result<()> {
+    // No filter, no limit cap: dump every row of this machine's home
+    // account. `list` fetches all matching rows before sorting, so
+    // usize::MAX returns them all.
     let mut facts = store
-        .list(&Filters::default(), SortOrder::Newest, usize::MAX, 0)
+        .list(&Filters::of(own.rows.clone()), SortOrder::Newest, usize::MAX, 0)
         .await?;
     // Strip embeddings — they bloat the dump ~1024 floats/row and are
     // re-derived from `content` on import.
@@ -1530,7 +1589,7 @@ mod tests {
             include_expired: false,
             superseded_by: None,
         };
-        let filters = fa.into_filters().unwrap();
+        let filters = fa.into_filters(&AccountScope::Home(None)).unwrap();
         assert_eq!(filters.apps, vec!["dj".to_string()]);
         assert_eq!(filters.indexed, Some(true));
         assert_eq!(filters.source_session.as_deref(), Some("sess-1"));
@@ -1552,7 +1611,7 @@ mod tests {
     fn filter_args_default_tier_is_none() {
         // Omitting `--tier` leaves the filter unconstrained — `into_filters`
         // must not coerce a default tier (that would hide semantic rows).
-        let filters = FilterArgs::default().into_filters().unwrap();
+        let filters = FilterArgs::default().into_filters(&AccountScope::Home(None)).unwrap();
         assert_eq!(filters.tier, None);
     }
 
@@ -1565,7 +1624,9 @@ mod tests {
         let data_dir = dir.path().to_string_lossy().to_string();
         for verb in ["stats", "days", "issues"] {
             let cli = Cli::parse_from(["ling mem", "--data-dir", &data_dir, verb]);
-            run_data(cli, None).await.unwrap_or_else(|e| panic!("{verb}: {e:#}"));
+            run_data(cli, None, Machine::default())
+                .await
+                .unwrap_or_else(|e| panic!("{verb}: {e:#}"));
         }
     }
 }

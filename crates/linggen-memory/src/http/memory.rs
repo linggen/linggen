@@ -156,17 +156,16 @@ mod tests {
         m
     }
 
+    /// A body an approved machine forwarded (a phone's write it fitted):
+    /// it runs as given.
     async fn post(state: &SharedState, path: &str, body: Value) -> (u16, Value) {
         let app = router().with_state(Arc::clone(state));
-        let res = tower::ServiceExt::oneshot(
-            app,
-            axum::http::Request::post(path)
-                .header("content-type", "application/json")
-                .body(axum::body::Body::from(body.to_string()))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
+        let mut req = axum::http::Request::post(path)
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body.to_string()))
+            .unwrap();
+        req.extensions_mut().insert(verb::Forwarded);
+        let res = tower::ServiceExt::oneshot(app, req).await.unwrap();
         let status = res.status().as_u16();
         let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
             .await
@@ -177,8 +176,8 @@ mod tests {
         )
     }
 
-    /// Alex's row, in the user's voice. Another person naming it in
-    /// `replace_ids` — or rewriting it — is refused before anything is
+    /// Alex's row, in the user's voice. Another person's forwarded write
+    /// naming it in `replace_ids` — or rewriting it — is refused before anything is
     /// written (the test state has no model, so nothing could be embedded
     /// either), with the same answer as an id that does not exist, and the
     /// user-voice guard never gets to quote it.

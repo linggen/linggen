@@ -71,6 +71,9 @@ pub struct ChainsRequest {
     /// pollute its worklist pages across runs.
     #[serde(default)]
     derived_only: bool,
+    /// The rows looked at: the fitted scope (the home account's).
+    #[serde(flatten)]
+    scope: crate::ops::memory::dto::AccountScopeDTO,
 }
 
 pub(in crate::ops) async fn chains(state: &Memory, req: ChainsRequest) -> Result<Value, MemError> {
@@ -80,7 +83,12 @@ pub(in crate::ops) async fn chains(state: &Memory, req: ChainsRequest) -> Result
 
     let rows = state
         .store
-        .list(&Filters::default(), SortOrder::Oldest, SCAN_FETCH_LIMIT, 0)
+        .list(
+            &Filters::of(req.scope.scope()),
+            SortOrder::Oldest,
+            SCAN_FETCH_LIMIT,
+            0,
+        )
         .await
         .map_err(|e| MemError::internal(e.context("listing semantic rows")))?;
 

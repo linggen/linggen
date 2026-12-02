@@ -48,7 +48,22 @@ fn exit_with(err: &anyhow::Error) -> ! {
 }
 
 async fn dispatch(mut cli: Cli) -> Result<()> {
+    // Whose this Mac's own use of memory is: the store opened here reads and
+    // writes as it (`account::data::memory_machine`).
+    let machine = crate::account::data::memory_machine();
     if let Command::Scan(args) = cli.cmd {
+        // The session logs a scan reads carry no account: they are staged
+        // only as the home account's.
+        if ling_mem::call::home_use(&machine).is_none() {
+            return Err(ScanExit {
+                code: 1,
+                line: Some(
+                    "ling mem scan runs for this Mac's home account only: sign in to it first"
+                        .to_string(),
+                ),
+            }
+            .into());
+        }
         let (account, local) = crate::server::person::scan_owner_ids().map_err(|err| ScanExit {
             code: 1,
             line: Some(format!("ling mem scan cannot resolve owner identity: {err}")),
@@ -61,11 +76,11 @@ async fn dispatch(mut cli: Cli) -> Result<()> {
         .clone();
     match StoreLock::acquire(&data_dir, None) {
         // No engine holds the store: open it here, under the lock.
-        Ok(_lock) => ling_mem::cli::run_data(cli, None).await,
+        Ok(_lock) => ling_mem::cli::run_data(cli, None, machine).await,
         Err(busy) => {
             let base = engine_base(&data_dir).await.ok_or(busy)?;
             let base = (!needs_the_store(&cli)).then_some(base);
-            ling_mem::cli::run_data(cli, base).await
+            ling_mem::cli::run_data(cli, base, machine).await
         }
     }
 }

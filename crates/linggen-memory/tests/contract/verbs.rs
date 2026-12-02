@@ -468,10 +468,11 @@ async fn restamp_moves_a_devices_rows_and_accounts_lists_people() {
     let m = Mem::start().await;
     let stamp =
         |c: &str| json!({"content": c, "account_id": "device:d1", "account_name": "Alex's phone"});
-    m.add(stamp("Alex likes jazz")).await;
-    m.ok("add_batch", json!({"facts": [stamp("Alex likes blues")]}))
+    m.add_given(stamp("Alex likes jazz")).await;
+    m.ok_given("add_batch", json!({"facts": [stamp("Alex likes blues")]}))
         .await;
-    m.add(json!({"content": "the owner likes folk"})).await;
+    m.add_given(json!({"content": "the owner likes folk"}))
+        .await;
     assert_eq!(
         m.ok("accounts", json!({})).await,
         json!([{"account_id": "device:d1", "account_name": "Alex's phone", "rows": 2}])

@@ -727,3 +727,96 @@ fn no_built_in_tool_of_a_session_is_a_name_at_the_door() {
         assert!(builtin_tier(file_or_shell).is_some(), "{file_or_shell}: the lock reads built-in names");
     }
 }
+
+/// The plugin hosts' door writes and reads as this Mac's own use: signed in
+/// to the home account, a row is stamped with it; signed out, with none;
+/// another account signed in here writes its own rows and finds none of
+/// the home account's. Whatever the call claims is taken off.
+#[tokio::test]
+async fn the_host_door_writes_as_the_account_signed_in() {
+    use crate::memory_host::{TestHost, TEST_HOST};
+    use ling_mem::{Home, Machine, Person};
+    use std::sync::{Arc, Mutex};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = ling_mem::hosted::open_quiet_fake(dir.path(), String::new())
+        .await
+        .unwrap();
+    let now = Arc::new(Mutex::new(Machine::default()));
+    let answer = Arc::clone(&now);
+    store.set_machine(Arc::new(move || answer.lock().unwrap().clone()));
+    let sign_in = |id: Option<&str>| {
+        *now.lock().unwrap() = Machine {
+            signed_in: id.map(|id| Person {
+                id: id.into(),
+                name: None,
+            }),
+            home: Home::Account("u-home".into()),
+        };
+    };
+    let fact = |res: &Value| -> Value {
+        assert_eq!(res["result"]["isError"], false, "{res}");
+        serde_json::from_str::<Value>(text(res)).unwrap()["fact"].clone()
+    };
+    TEST_HOST
+        .scope(TestHost::Store(store.clone()), async {
+            sign_in(Some("u-home"));
+            let homes = fact(
+                &call(
+                    View::Local,
+                    "memory_add",
+                    json!({"content": "home keeps bees"}),
+                )
+                .await,
+            );
+            assert_eq!(homes["account_id"], "u-home");
+            sign_in(None);
+            let out = fact(
+                &call(
+                    View::Local,
+                    "memory_add",
+                    json!({"content": "written signed out"}),
+                )
+                .await,
+            );
+            assert!(out.get("account_id").is_none(), "{out}");
+
+            sign_in(Some("u-b"));
+            let theirs = fact(
+                &call(
+                    View::Local,
+                    "memory_add",
+                    json!({"content": "b keeps bees"}),
+                )
+                .await,
+            );
+            assert_eq!(theirs["account_id"], "u-b");
+            let hits = call(
+                View::Local,
+                "memory_search",
+                json!({"query": "home keeps bees"}),
+            )
+            .await;
+            assert!(!text(&hits).contains("home keeps bees"), "{hits}");
+            let got = call(
+                View::Local,
+                "memory_search",
+                json!({"op": "get", "id": homes["id"]}),
+            )
+            .await;
+            assert!(!text(&got).contains("home keeps bees"), "{got}");
+
+            sign_in(Some("u-home"));
+            let hits = call(
+                View::Local,
+                "memory_search",
+                json!({"query": "b keeps bees"}),
+            )
+            .await;
+            assert!(!text(&hits).contains("b keeps bees"), "{hits}");
+            let listed = call(View::Local, "memory_search", json!({"op": "list"})).await;
+            assert!(text(&listed).contains("written signed out"), "{listed}");
+            assert!(text(&listed).contains("home keeps bees"), "{listed}");
+        })
+        .await;
+}

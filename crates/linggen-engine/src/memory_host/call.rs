@@ -68,6 +68,33 @@ pub fn post_verb_blocking(
     }
 }
 
+/// Fit `args` for `verb` to `who` as the store this process hosts decides
+/// (`ling_mem::Memory::fit`), for a caller that runs clean-ups of its own on
+/// the fitted body and then sends it as [`Who::Fitted`]. No store here:
+/// nothing to fit — the call that follows answers that memory is not there.
+pub fn fit(who: &Who, verb: &str, args: &mut Value) -> Result<(), ling_mem::MemError> {
+    match target() {
+        Ok(Target::Store(state, _)) => state.fit(who, verb, args),
+        _ => Ok(()),
+    }
+}
+
+/// Whose this Mac's own use of memory is now, as the store this process
+/// hosts sees it (a replica's home is its primary's); the account files'
+/// answer when no store is open here.
+pub fn machine() -> ling_mem::Machine {
+    match target() {
+        Ok(Target::Store(state, _)) => state.machine(),
+        _ => crate::account::data::memory_machine(),
+    }
+}
+
+/// Whether this Mac's own use of memory is the home account's now — the
+/// account memory's upkeep (scan, dream, solve) runs for.
+pub fn is_home_use() -> bool {
+    ling_mem::call::home_use(&machine()).is_some()
+}
+
 /// A memory that did not answer in time — typed, so a caller tells it from
 /// one that is not there: the verb may still finish on memory's runtime.
 #[derive(Debug)]

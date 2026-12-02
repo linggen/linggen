@@ -8,15 +8,16 @@
 //!
 //! [`answer`] is the same for a caller whose args are JSON already (memory's
 //! MCP server, the engine's door): the args fitted to the caller
-//! ([`Who::scope`]), the verb's route found by its path, its body checked as
+//! (`Memory::fit`), the verb's route found by its path, its body checked as
 //! the route's `Json` checks it, then the verb — every answer, refusals
 //! included, as the route gives it, with no request made.
 //!
 //! Who a route's call is for: memory's routes are reached only by callers
 //! the host has already admitted as this machine or a machine it approved
-//! (the engine's `memory_host::routes`), and a body that came through the
-//! host's own door is stamped already — so a route's call is the owner's
-//! ([`as_route`]).
+//! (the engine's `memory_host::routes`). This machine's call is its own use
+//! ([`Who::Owner`]); a request the host marks as an approved machine's
+//! ([`Forwarded`]) carries a body that machine's host fitted already, and
+//! runs as given.
 
 use super::state::SharedState;
 use crate::call::{route_of, Reply, Route, Who};
@@ -42,8 +43,11 @@ pub(crate) fn probe<T: DeserializeOwned>(bytes: &[u8]) -> Result<(), JsonRejecti
 /// `/api/memory/<verb>` as the router answers a JSON POST of `args` for
 /// `who`: the caller's refusal, an empty 404 for a path the router has no
 /// verb at, the body check's rejection, or the verb's answer.
-pub async fn answer(state: SharedState, who: Who, verb: &str, mut args: Value) -> Response {
-    if let Err(refused) = who.scope(verb, &mut args) {
+pub async fn answer(state: SharedState, who: Who, verb: &str, args: Value) -> Response {
+    // Refused first; the body is then checked as the caller sent it, as
+    // its route checks it before anything else reads it.
+    let mut fit = args.clone();
+    if let Err(refused) = state.fit(&who, verb, &mut fit) {
         return refused.into_response();
     }
     let Some(v) = verbs::at_path(&format!("/api/memory/{verb}")) else {
@@ -51,15 +55,30 @@ pub async fn answer(state: SharedState, who: Who, verb: &str, mut args: Value) -
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(probe) = v.probe else {
-        return bare(state, v.name).await;
+        return fitted(state, v.name, Value::Null).await;
     };
     match route_of(&state, v.name) {
-        Route::Refuse => bare(state, v.name).await,
+        Route::Refuse => fitted(state, v.name, Value::Null).await,
         Route::Here => match probe(&body_of(&args)) {
-            Ok(()) => as_route(state, v.name, args).await,
+            Ok(()) => fitted(state, v.name, fit).await,
             Err(rejection) => rejection.into_response(),
         },
-        Route::Forward => forward_args(state, v.name, v.path, probe, args).await,
+        Route::Forward => forward_args(state, v.name, v.path, probe, &args, fit).await,
+    }
+}
+
+/// The mark the host puts on a request from a machine it approved: its
+/// body was fitted by that machine's own host (a replica's forwarded
+/// write), so it runs as given ([`Who::Fitted`]). A request without it
+/// is this machine's own use.
+#[derive(Clone, Copy, Debug)]
+pub struct Forwarded;
+
+/// Whose a route's call is: the host's mark, else this machine's own use.
+fn route_caller(req: &Request) -> Who {
+    match req.extensions().get::<Forwarded>() {
+        Some(Forwarded) => Who::Fitted,
+        None => Who::Owner,
     }
 }
 
@@ -68,28 +87,34 @@ fn body_of(args: &Value) -> Vec<u8> {
     serde_json::to_vec(args).unwrap_or_default()
 }
 
-/// [`forward`] for args that are JSON already.
+/// [`forward`] for args that are JSON already: `sent` as the caller sent
+/// them, `fit` as fitted to it.
 async fn forward_args(
     state: SharedState,
     verb: &str,
     path: &str,
     probe: Probe,
-    args: Value,
+    sent: &Value,
+    fit: Value,
 ) -> Response {
-    let rejection = match probe(&body_of(&args)) {
-        Ok(()) => return as_route(state, verb, args).await,
+    let rejection = match probe(&body_of(sent)) {
+        Ok(()) => return fitted(state, verb, fit).await,
         Err(rejection) => rejection,
     };
-    match crate::replica::forward::forward_in_order(&state, path, &args).await {
+    match crate::replica::forward::forward_in_order(&state, path, &fit).await {
         Some(answer) => answer.into_response(),
         None => rejection.into_response(),
     }
 }
 
-/// The verb run for the owner — every route's call (see the module's
-/// head), and an [`answer`]'s once its args are fitted to their caller.
-async fn as_route(state: SharedState, verb: &str, args: Value) -> Response {
-    respond(state.call(&Who::Owner, verb, args).await)
+/// A route's call for `who`: fitted, then run.
+async fn as_route(state: SharedState, who: Who, verb: &str, args: Value) -> Response {
+    respond(state.call(&who, verb, args).await)
+}
+
+/// The verb run with args already fitted to their caller.
+async fn fitted(state: SharedState, verb: &str, args: Value) -> Response {
+    respond(state.run(verb, args).await)
 }
 
 /// The most a replica buffers of a write's body before it forwards it.
@@ -101,30 +126,40 @@ pub(crate) async fn serve<T: DeserializeOwned>(
     verb: &str,
     req: Request,
 ) -> Response {
+    let who = route_caller(&req);
     match route_of(&state, verb) {
-        Route::Forward => forward::<T>(state, verb, req).await,
+        Route::Forward => forward::<T>(state, who, verb, req).await,
         // Refused before the body is read.
-        Route::Refuse => bare(state, verb).await,
+        Route::Refuse => as_route(state, who, verb, Value::Null).await,
         Route::Here => match args::<T>(req).await {
-            Ok(args) => as_route(state, verb, args).await,
+            Ok(args) => as_route(state, who, verb, args).await,
             Err(rejection) => rejection.into_response(),
         },
     }
 }
 
 /// A replica's write: buffered, then through `call` when this store can
-/// read it; otherwise to the primary as sent (a body that is not JSON goes
-/// as `null`), and refused here only if the primary does not answer.
-async fn forward<T: DeserializeOwned>(state: SharedState, verb: &str, req: Request) -> Response {
+/// read it; otherwise to the primary as sent — fitted to its caller first
+/// (a body that is not JSON goes as `null`) — and refused here only if the
+/// primary does not answer.
+async fn forward<T: DeserializeOwned>(
+    state: SharedState,
+    who: Who,
+    verb: &str,
+    req: Request,
+) -> Response {
     let (parts, body) = req.into_parts();
     let Ok(bytes) = to_bytes(body, MAX_BODY).await else {
         return too_large();
     };
-    let raw: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    let mut raw: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
     let rejection = match args::<T>(Request::from_parts(parts, Body::from(bytes))).await {
-        Ok(args) => return as_route(state, verb, args).await,
+        Ok(args) => return as_route(state, who, verb, args).await,
         Err(rejection) => rejection,
     };
+    if let Err(refused) = state.fit(&who, verb, &mut raw) {
+        return refused.into_response();
+    }
     let Some(path) = verbs::find(verb).map(|v| v.path) else {
         return rejection.into_response();
     };
@@ -139,9 +174,10 @@ fn too_large() -> Response {
     (StatusCode::BAD_REQUEST, Json(body)).into_response()
 }
 
-/// A verb that takes no arguments: its body is never read.
+/// A verb that takes no arguments: its body is never read. Reached from
+/// this machine only (an approved machine reaches no bare verb).
 pub(crate) async fn bare(state: SharedState, verb: &str) -> Response {
-    as_route(state, verb, Value::Null).await
+    as_route(state, Who::Owner, verb, Value::Null).await
 }
 
 fn respond(answer: Result<Reply, MemError>) -> Response {

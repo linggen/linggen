@@ -290,7 +290,7 @@ async fn session_start_answers_core_memory_as_a_block() {
     let core = m
         .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "from": "user"}))
         .await;
-    m.add(json!({"content": "the guest lives in Porto", "tier": "core", "user_directed": true, "account_id": "u-guest"}))
+    m.add_given(json!({"content": "the guest lives in Porto", "tier": "core", "user_directed": true, "account_id": "u-guest"}))
         .await;
     m.add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
@@ -305,7 +305,9 @@ async fn session_start_answers_core_memory_as_a_block() {
             "core": [core], "core_block": block, "index": [], "index_block": "", "index_skipped": 0,
         })
     );
-    let guests = m.ok("session_start", json!({"account": "u-guest"})).await;
+    let guests = m
+        .ok_given("session_start", json!({"account": "u-guest"}))
+        .await;
     assert_eq!(guests["core"][0]["content"], "the guest lives in Porto");
     assert_eq!(
         m.ok("session_start", json!({"core": false})).await["core"],

@@ -220,12 +220,15 @@ async fn open_with(
 /// long as the process runs; returns their base URL. How `ling mem` runs a
 /// verb that only the HTTP handlers implement (days, stats, …) with no
 /// engine up: the same handlers, on the store this process holds the lock of.
-pub async fn serve_here(data_dir: &Path) -> Result<String> {
+/// `machine` is whose this machine's own use is, as the host said.
+pub async fn serve_here(data_dir: &Path, machine: crate::call::Machine) -> Result<String> {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .context("binding a loopback port")?;
     let base = format!("http://127.0.0.1:{}", listener.local_addr()?.port());
-    let app = router(open_quiet(data_dir, base.clone()).await?);
+    let state = open_quiet(data_dir, base.clone()).await?;
+    state.set_machine(Arc::new(move || machine.clone()));
+    let app = router(state);
     tokio::spawn(async move {
         let _ = axum::serve(
             listener,
@@ -323,11 +326,17 @@ pub fn router(state: SharedState) -> axum::Router {
     crate::http::build_hosted_router(state)
 }
 
-/// Every curated row, vectors stripped, as NDJSON at `path` — what
-/// `ling-mem export <file>` writes.
+/// Every curated row of every account, vectors stripped, as NDJSON at
+/// `path`: the host's copy of the whole store before it takes it over — a
+/// backup of the machine's store, never an account's read.
 pub async fn export(store: &MemoryStore, path: &Path) -> Result<()> {
     let mut facts = store
-        .list(&Filters::default(), SortOrder::Newest, usize::MAX, 0)
+        .list(
+            &Filters::of(crate::memory::AccountScope::Any),
+            SortOrder::Newest,
+            usize::MAX,
+            0,
+        )
         .await?;
     let mut out = std::io::BufWriter::new(
         File::create(path).with_context(|| format!("creating {}", path.display()))?,

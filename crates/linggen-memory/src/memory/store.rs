@@ -35,37 +35,41 @@ use std::sync::Arc;
 /// always written. Existing tables keep the format they were made with.
 const NEW_TABLE_FILE_FORMAT: (&str, &str) = ("new_table_data_storage_version", "2.1");
 
-/// Whose rows a query sees. One person at a time, always: the store holds
-/// the owner's memory and, once a phone with another account has paired,
-/// that person's too — and a recall that mixed them would hand one person
-/// the other's life.
-#[derive(Debug, Clone, Default, PartialEq)]
+/// Whose rows a query sees. One account at a time, always: the store holds
+/// the home account's memory and every other account's that wrote here —
+/// a phone's person, or another account signed in at this machine — and a
+/// recall that mixed them would hand one person the other's life.
+///
+/// Which scope a caller gets is decided once, when its call is fitted
+/// (`call::who`); this type only renders it.
+#[derive(Debug, Clone, PartialEq)]
 pub enum AccountScope {
-    /// The store owner's rows — `account_id IS NULL`. The default, so
-    /// every caller that never heard of accounts keeps seeing exactly
-    /// what it saw before the field existed.
-    #[default]
-    Owner,
-    /// One other person's rows.
+    /// The home account's rows: every row with no account, and the rows
+    /// stamped with its id (`None`: a home with no account yet — the
+    /// unstamped rows alone).
+    Home(Option<String>),
+    /// One other account's rows, and only those.
     Id(String),
-    /// Everyone's. For maintenance that walks the whole store — the
-    /// per-account dream picks its person from `distinct_accounts`.
+    /// Everyone's. For maintenance that walks the whole store (a backup, a
+    /// device's re-stamp), never a person's read.
     Any,
 }
 
 impl AccountScope {
-    /// The scope a request names: `all_accounts` beats `account`, and an
-    /// absent `account` is the owner.
-    pub fn from_args(account: Option<String>, all_accounts: bool) -> Self {
+    /// The scope a fitted request names: `all_accounts` beats the rest;
+    /// `home` with an `account` is that home account, `home` alone a home
+    /// with no account yet; an `account` alone is that account. A request
+    /// that names none is the unstamped rows alone.
+    pub fn from_args(account: Option<String>, home: bool, all_accounts: bool) -> Self {
         if all_accounts {
             return Self::Any;
         }
-        match account
+        let account = account
             .map(|a| a.trim().to_string())
-            .filter(|a| !a.is_empty())
-        {
-            Some(id) => Self::Id(id),
-            None => Self::Owner,
+            .filter(|a| !a.is_empty());
+        match (account, home) {
+            (Some(id), false) => Self::Id(id),
+            (id, _) => Self::Home(id),
         }
     }
 
@@ -73,29 +77,31 @@ impl AccountScope {
     /// clause, for the by-id verbs (`get` / `update` / `delete`) that
     /// fetch first and must not touch another person's row.
     pub fn admits(&self, fact: &Memory) -> bool {
-        match self {
-            Self::Owner => fact.account_id.is_none(),
-            Self::Id(id) => fact.account_id.as_deref() == Some(id.as_str()),
-            Self::Any => true,
+        match (self, fact.account_id.as_deref()) {
+            (Self::Any, _) => true,
+            (Self::Home(_), None) => true,
+            (Self::Home(home), Some(id)) => home.as_deref() == Some(id),
+            (Self::Id(mine), Some(id)) => mine == id,
+            (Self::Id(_), None) => false,
         }
+    }
+
+    /// Is this the home account's scope (the one that holds the unstamped
+    /// rows)?
+    pub fn is_home(&self) -> bool {
+        matches!(self, Self::Home(_))
     }
 
     /// The SQL twin of [`Self::admits`]; `None` = no clause (everyone's).
     fn sql(&self) -> Option<String> {
         match self {
-            Self::Owner => Some("account_id IS NULL".to_string()),
+            Self::Home(None) => Some("account_id IS NULL".to_string()),
+            Self::Home(Some(id)) => Some(format!(
+                "(account_id IS NULL OR account_id = '{}')",
+                escape_sql(id)
+            )),
             Self::Id(id) => Some(format!("account_id = '{}'", escape_sql(id))),
             Self::Any => None,
-        }
-    }
-
-    /// The rows a new row of `account_id` may be deduplicated into: a
-    /// person's write meets only that person's rows; the owner's
-    /// (unstamped) write meets every row, as it always has.
-    pub fn for_dedup(account_id: Option<&str>) -> Self {
-        match account_id {
-            Some(id) => Self::Id(id.to_string()),
-            None => Self::Any,
         }
     }
 }
@@ -103,8 +109,10 @@ impl AccountScope {
 /// Filter criteria shared by [`MemoryStore::search`] and [`MemoryStore::list`].
 ///
 /// All filter fields combine with AND. Within `types` and `apps`, any one
-/// entry matches (OR). An empty filter matches every row of the owner's.
-#[derive(Debug, Clone, Default)]
+/// entry matches (OR). Every filter names whose rows it reads: outside
+/// tests it is made only by [`Filters::of`] (or with every field named), so
+/// no query can leave the account out.
+#[derive(Debug, Clone)]
 pub struct Filters {
     /// Rows scoped to any of these skills' dirs (`~/.linggen/skills/<name>`
     /// and below). The phone's pull: "the rows of any app I run".
@@ -124,7 +132,7 @@ pub struct Filters {
     /// Set by the store, never by callers: the table still names the scope
     /// column `cwd` (the v1 name), so the SQL says `cwd`.
     pub(crate) legacy_cwd: bool,
-    /// Whose rows. Defaults to the owner's; see [`AccountScope`].
+    /// Whose rows; see [`AccountScope`].
     pub account: AccountScope,
     pub types: Vec<MemoryType>,
     /// Rows of none of these types. Per-turn recall skips `preference`
@@ -165,7 +173,44 @@ pub struct Filters {
     pub superseded_by: Option<String>,
 }
 
+/// Tests read the rows they wrote, which carry no account: the unstamped
+/// rows alone. Only tests have a default — production code names whose
+/// rows it reads ([`Filters::of`]).
+#[cfg(test)]
+impl Default for Filters {
+    fn default() -> Self {
+        Self::of(AccountScope::Home(None))
+    }
+}
+
 impl Filters {
+    /// Every row of `account`, no other criterion — the base every query
+    /// outside tests starts from.
+    pub fn of(account: AccountScope) -> Self {
+        Self {
+            apps: Vec::new(),
+            indexed: None,
+            scope_in: Vec::new(),
+            no_skills: false,
+            legacy_contexts: false,
+            legacy_cwd: false,
+            account,
+            types: Vec::new(),
+            exclude_types: Vec::new(),
+            origin: None,
+            outcome: None,
+            tier: None,
+            since: None,
+            until: None,
+            life_before: None,
+            created_since: None,
+            source_session: None,
+            scope_root: None,
+            include_expired: false,
+            superseded_by: None,
+        }
+    }
+
     /// No selective criterion set. `include_expired` alone doesn't count —
     /// it widens rather than narrows. The `forget` guard keys on this
     /// (NOT on `to_sql()` returning `None`, which the always-on archive
@@ -473,8 +518,6 @@ pub struct MemoryPatch {
     pub source_session: Option<Option<String>>,
     pub host: Option<Option<String>>,
     pub vector: Option<Option<Vec<f32>>>,
-    pub account_id: Option<Option<String>>,
-    pub account_name: Option<Option<String>>,
     pub review_at: Option<Option<DateTime<Utc>>>,
 }
 
@@ -517,12 +560,6 @@ impl MemoryPatch {
         }
         if let Some(v) = &self.vector {
             f.vector = v.clone();
-        }
-        if let Some(v) = &self.account_id {
-            f.account_id = v.clone();
-        }
-        if let Some(v) = &self.account_name {
-            f.account_name = v.clone();
         }
         if let Some(v) = &self.review_at {
             f.review_at = *v;
@@ -1154,8 +1191,9 @@ impl MemoryStore {
     /// Vector-less candidates take the same path: the exact-content lookup
     /// is pure SQL, and an exact match has equal-length content, so
     /// [`merge_fact`] never replaces the existing row's vector with `None`.
-    pub async fn insert_with_dedup(&self, fact: Memory) -> Result<InsertOutcome> {
-        self.insert_with_dedup_except(fact, &[]).await
+    /// Only rows of `whose` — the writer's own account — are a match.
+    pub async fn insert_with_dedup(&self, fact: Memory, whose: &AccountScope) -> Result<InsertOutcome> {
+        self.insert_with_dedup_except(fact, &[], whose).await
     }
 
     /// [`Self::insert_with_dedup`], never merging into a row in `except` —
@@ -1166,15 +1204,15 @@ impl MemoryStore {
         &self,
         fact: Memory,
         except: &[String],
+        whose: &AccountScope,
     ) -> Result<InsertOutcome> {
         // Serialize the find→merge→write sequence. Without the lock, two
         // concurrent adds of the same (content, type) could both miss the
         // existing row and each insert a fresh copy.
         let _guard = self.write_lock.lock().await;
 
-        let whose = AccountScope::for_dedup(fact.account_id.as_deref());
         if let Some(existing) = self
-            .find_exact_content(&fact.content, fact.r#type, except, &whose)
+            .find_exact_content(&fact.content, fact.r#type, except, whose)
             .await?
         {
             let previous_id = existing.id.clone();
@@ -1216,9 +1254,8 @@ impl MemoryStore {
         name: Option<&str>,
     ) -> Result<usize> {
         let filters = Filters {
-            account: AccountScope::Id(from.to_string()),
             include_expired: true,
-            ..Filters::default()
+            ..Filters::of(AccountScope::Id(from.to_string()))
         };
         let mut q = self.table.query();
         if let Some(sql) = self.sql(&filters) {
@@ -1683,9 +1720,13 @@ impl MemoryStore {
 
     /// Archived-row count (`expired_at IS NOT NULL`) — surfaced in stats
     /// so the archive is visible state, never hidden state.
-    pub async fn count_expired(&self) -> Result<usize> {
+    pub async fn count_expired(&self, whose: &AccountScope) -> Result<usize> {
+        let predicate = match whose.sql() {
+            Some(account) => format!("expired_at IS NOT NULL AND {account}"),
+            None => "expired_at IS NOT NULL".to_string(),
+        };
         self.table
-            .count_rows(Some("expired_at IS NOT NULL".to_string()))
+            .count_rows(Some(predicate))
             .await
             .context("counting expired rows in memory table")
     }
@@ -1819,10 +1860,10 @@ impl MemoryStore {
     /// than retrieved. Filters by `tier = 'core'` in SQL (no LanceDB row
     /// limit — `list`'s over-fetch math can't express "unbounded"), then
     /// sorts newest-first in process to match `list`'s default order.
-    pub async fn core_facts(&self) -> Result<Vec<Memory>> {
+    pub async fn core_facts(&self, account: AccountScope) -> Result<Vec<Memory>> {
         let filters = Filters {
             tier: Some(Tier::Core),
-            ..Filters::default()
+            ..Filters::of(account)
         };
         let mut q = self.table.query();
         if let Some(sql) = self.sql(&filters) {
@@ -2110,22 +2151,41 @@ mod tests {
             .unwrap()
             .contains("array_has(contexts, 'dj')"));
 
-        let mut owner_row = Memory::new("x", MemoryType::Fact, Origin::User);
-        let mut theirs = owner_row.clone();
+        let mut unstamped = Memory::new("x", MemoryType::Fact, Origin::User);
+        let mut theirs = unstamped.clone();
         theirs.account_id = Some("u1".into());
-        assert!(AccountScope::Owner.admits(&owner_row));
-        assert!(!AccountScope::Owner.admits(&theirs));
+        let mut homes = unstamped.clone();
+        homes.account_id = Some("u-home".into());
+        let home = AccountScope::Home(Some("u-home".into()));
+        assert!(home.admits(&unstamped) && home.admits(&homes));
+        assert!(!home.admits(&theirs));
+        assert!(AccountScope::Home(None).admits(&unstamped));
+        assert!(!AccountScope::Home(None).admits(&homes));
         assert!(AccountScope::Id("u1".into()).admits(&theirs));
-        assert!(!AccountScope::Id("u1".into()).admits(&owner_row));
+        assert!(!AccountScope::Id("u1".into()).admits(&unstamped));
+        assert!(!AccountScope::Id("u1".into()).admits(&homes));
         assert!(AccountScope::Any.admits(&theirs));
-        owner_row.account_id = Some("device:abc".into());
-        assert!(!AccountScope::Owner.admits(&owner_row));
+        unstamped.account_id = Some("device:abc".into());
+        assert!(!home.admits(&unstamped));
+        let home_sql = Filters::of(home.clone()).to_sql().unwrap();
         assert_eq!(
-            AccountScope::from_args(Some("  ".into()), false),
-            AccountScope::Owner
+            home_sql,
+            "(account_id IS NULL OR account_id = 'u-home') AND expired_at IS NULL"
         );
         assert_eq!(
-            AccountScope::from_args(Some("u1".into()), true),
+            AccountScope::from_args(Some("  ".into()), false, false),
+            AccountScope::Home(None)
+        );
+        assert_eq!(
+            AccountScope::from_args(Some("u-home".into()), true, false),
+            home
+        );
+        assert_eq!(
+            AccountScope::from_args(Some("u1".into()), false, false),
+            AccountScope::Id("u1".into())
+        );
+        assert_eq!(
+            AccountScope::from_args(Some("u1".into()), true, true),
             AccountScope::Any
         );
     }
@@ -2152,7 +2212,7 @@ mod tests {
             scope_root: None,
             include_expired: false,
             superseded_by: None,
-            account: AccountScope::Owner,
+            account: AccountScope::Home(None),
         };
         let sql = f.to_sql().unwrap();
         assert!(sql.contains("indexed = true"), "{sql}");
@@ -2883,7 +2943,7 @@ mod tests {
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].id, survivor_id);
         assert_eq!(store.count_filtered(&Filters::default()).await.unwrap(), 1);
-        assert_eq!(store.count_expired().await.unwrap(), 1);
+        assert_eq!(store.count_expired(&AccountScope::Home(None)).await.unwrap(), 1);
 
         // Direct get still returns the archived row, fields stamped,
         // original activity clock untouched.
@@ -3440,7 +3500,7 @@ mod tests {
 
         store.insert(&[core1, core2, semantic]).await.unwrap();
 
-        let core = store.core_facts().await.unwrap();
+        let core = store.core_facts(AccountScope::Home(None)).await.unwrap();
         assert_eq!(core.len(), 2);
         assert!(core.iter().all(|f| f.tier == Tier::Core));
     }
@@ -3460,7 +3520,7 @@ mod tests {
     async fn dedup_adds_when_store_is_empty() {
         let (store, _dir) = fresh_store().await;
         let f = with_vector(make_fact("first", MemoryType::Fact), 1.0);
-        let outcome = store.insert_with_dedup(f.clone()).await.unwrap();
+        let outcome = store.insert_with_dedup(f.clone(), &AccountScope::Home(None)).await.unwrap();
         match outcome {
             InsertOutcome::Added(got) => assert_eq!(got.id, f.id),
             InsertOutcome::Merged { .. } => panic!("empty store should never merge"),
@@ -3485,7 +3545,7 @@ mod tests {
         candidate.summary = Some("setup".into());
         candidate.indexed = true;
 
-        let outcome = store.insert_with_dedup(candidate).await.unwrap();
+        let outcome = store.insert_with_dedup(candidate, &AccountScope::Home(None)).await.unwrap();
         let (merged, similarity, previous_id) = match outcome {
             InsertOutcome::Merged {
                 fact,
@@ -3545,7 +3605,7 @@ mod tests {
         let mut candidate = make_fact("the cat is female", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
 
-        let outcome = store.insert_with_dedup(candidate.clone()).await.unwrap();
+        let outcome = store.insert_with_dedup(candidate.clone(), &AccountScope::Home(None)).await.unwrap();
         match outcome {
             InsertOutcome::Added(got) => assert_eq!(got.id, candidate.id),
             InsertOutcome::Merged { .. } => {
@@ -3568,7 +3628,7 @@ mod tests {
         let mut candidate = make_fact("shared meaning", MemoryType::Preference);
         candidate.vector = Some(unit_vec_at(0));
 
-        let outcome = store.insert_with_dedup(candidate).await.unwrap();
+        let outcome = store.insert_with_dedup(candidate, &AccountScope::Home(None)).await.unwrap();
         assert!(matches!(outcome, InsertOutcome::Added(_)));
         assert_eq!(store.count().await.unwrap(), 2);
     }
@@ -3586,7 +3646,7 @@ mod tests {
         // lookup is pure SQL) — and the merge keeps the existing row's
         // vector, since equal-length content never replaces it.
         let candidate = make_fact("anything", MemoryType::Fact);
-        let outcome = store.insert_with_dedup(candidate).await.unwrap();
+        let outcome = store.insert_with_dedup(candidate, &AccountScope::Home(None)).await.unwrap();
         let InsertOutcome::Merged { fact, .. } = outcome else {
             panic!("expected Merged, got {outcome:?}");
         };
@@ -3609,7 +3669,7 @@ mod tests {
         let mut candidate = make_fact("same words", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
         let outcome = store
-            .insert_with_dedup_except(candidate.clone(), &[loser_id.clone()])
+            .insert_with_dedup_except(candidate.clone(), &[loser_id.clone()], &AccountScope::Home(None))
             .await
             .unwrap();
         let InsertOutcome::Added(got) = outcome else {
@@ -3620,10 +3680,12 @@ mod tests {
         assert_eq!(store.count().await.unwrap(), 2);
     }
 
-    /// A person's write is never merged into another person's row, nor
-    /// into the owner's; the owner's write still meets every row.
+    /// A write is merged only into a row of the writer's own account: one
+    /// account's words never land in another's row, the home account's
+    /// write meets the unstamped rows and its own, and another account's
+    /// write never meets the unstamped rows.
     #[tokio::test]
-    async fn dedup_stays_inside_the_writers_person() {
+    async fn dedup_stays_inside_the_writers_account() {
         let (store, _dir) = fresh_store().await;
         let mut alex = make_fact("same words", MemoryType::Fact);
         alex.account_id = Some("u-alex".into());
@@ -3632,20 +3694,53 @@ mod tests {
 
         let mut other = make_fact("same words", MemoryType::Fact);
         other.account_id = Some("u-other".into());
-        let outcome = store.insert_with_dedup(other.clone()).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(other.clone(), &AccountScope::Id("u-other".into()))
+            .await
+            .unwrap();
         assert!(matches!(&outcome, InsertOutcome::Added(f) if f.id == other.id));
 
         let mut again = make_fact("same words", MemoryType::Fact);
         again.account_id = Some("u-alex".into());
-        let outcome = store.insert_with_dedup(again).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(again, &AccountScope::Id("u-alex".into()))
+            .await
+            .unwrap();
         assert!(
             matches!(&outcome, InsertOutcome::Merged { previous_id, .. } if *previous_id == alex_id)
         );
 
-        let owner = make_fact("same words", MemoryType::Fact);
-        let outcome = store.insert_with_dedup(owner).await.unwrap();
-        assert!(matches!(outcome, InsertOutcome::Merged { .. }));
-        assert_eq!(store.count().await.unwrap(), 2);
+        // Home (u-home) meets neither u-alex's nor u-other's row.
+        let mut home = make_fact("same words", MemoryType::Fact);
+        home.account_id = Some("u-home".into());
+        let home_scope = AccountScope::Home(Some("u-home".into()));
+        let outcome = store
+            .insert_with_dedup(home.clone(), &home_scope)
+            .await
+            .unwrap();
+        assert!(matches!(&outcome, InsertOutcome::Added(f) if f.id == home.id));
+        // An unstamped home row is met by home's stamped write…
+        let old = make_fact("older words", MemoryType::Fact);
+        let old_id = old.id.clone();
+        store.insert(&[old]).await.unwrap();
+        let mut restated = make_fact("older words", MemoryType::Fact);
+        restated.account_id = Some("u-home".into());
+        let outcome = store
+            .insert_with_dedup(restated, &home_scope)
+            .await
+            .unwrap();
+        assert!(
+            matches!(&outcome, InsertOutcome::Merged { previous_id, .. } if *previous_id == old_id)
+        );
+        // …and never by another account's.
+        let mut guest = make_fact("older words", MemoryType::Fact);
+        guest.account_id = Some("u-other".into());
+        let outcome = store
+            .insert_with_dedup(guest, &AccountScope::Id("u-other".into()))
+            .await
+            .unwrap();
+        assert!(matches!(outcome, InsertOutcome::Added(_)));
+        assert_eq!(store.count().await.unwrap(), 5);
     }
 
     /// An archived row is history: a re-add of its words is a new live row,
@@ -3661,7 +3756,7 @@ mod tests {
 
         let mut candidate = make_fact("archived words", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
-        let outcome = store.insert_with_dedup(candidate.clone()).await.unwrap();
+        let outcome = store.insert_with_dedup(candidate.clone(), &AccountScope::Home(None)).await.unwrap();
         assert!(matches!(outcome, InsertOutcome::Added(_)), "{outcome:?}");
         let live = store.get(&candidate.id).await.unwrap().unwrap();
         assert!(live.expired_at.is_none());

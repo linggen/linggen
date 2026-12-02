@@ -6,7 +6,8 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::expiry::{self, Verdict};
-use crate::memory::{Filters, Memory as Row, SortOrder};
+use crate::memory::{AccountScope, Filters, Memory as Row, SortOrder};
+use crate::ops::memory::dto::AccountScopeDTO;
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -89,10 +90,15 @@ fn promoted_for(row: &Row) -> Option<String> {
 }
 
 /// How many rows the store holds that were promoted for `day`.
-async fn promoted_on(state: &Memory, day: &str) -> Result<u32, MemError> {
+async fn promoted_on(state: &Memory, day: &str, whose: &AccountScope) -> Result<u32, MemError> {
     let rows = state
         .store
-        .list(&Filters::default(), SortOrder::Oldest, usize::MAX, 0)
+        .list(
+            &Filters::of(whose.clone()),
+            SortOrder::Oldest,
+            usize::MAX,
+            0,
+        )
         .await?;
     Ok(rows
         .iter()
@@ -214,13 +220,19 @@ pub(crate) fn local_day_bounds(day: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>)
     (to_utc(start_naive), to_utc(end_naive))
 }
 
-/// Pull every episodic row. Episodic is bounded by design (per-turn
-/// staging drained by the pipeline), so a full scan per rollup/sweep is
-/// cheap — same pattern `forget` uses for origin-filtered deletes.
-async fn all_episodic(state: &Memory) -> Result<Vec<Row>, MemError> {
+/// Pull every episodic row of `whose`. Episodic is bounded by design
+/// (per-turn staging drained by the pipeline), so a full scan per
+/// rollup/sweep is cheap — same pattern `forget` uses for origin-filtered
+/// deletes.
+async fn all_episodic(state: &Memory, whose: &AccountScope) -> Result<Vec<Row>, MemError> {
     Ok(state
         .episodic
-        .list(&Filters::default(), SortOrder::Oldest, usize::MAX, 0)
+        .list(
+            &Filters::of(whose.clone()),
+            SortOrder::Oldest,
+            usize::MAX,
+            0,
+        )
         .await?)
 }
 
@@ -239,6 +251,10 @@ pub struct DaysRequest {
     pub from: Option<String>,
     #[serde(default)]
     pub to: Option<String>,
+    /// The day records are the home account's upkeep: the fitted scope
+    /// is the home account's rows.
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
 }
 
 #[derive(Debug, Default)]
@@ -265,6 +281,7 @@ fn undreamed(date: &str, today: &str, live: &DayLive) -> bool {
 }
 
 pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Value, MemError> {
+    let whose = req.scope.scope();
     let from = req.from.as_deref().map(parse_day).transpose()?;
     let to = req.to.as_deref().map(parse_day).transpose()?;
 
@@ -282,7 +299,12 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
     let mut promoted: BTreeMap<String, u32> = BTreeMap::new();
     for row in state
         .store
-        .list(&Filters::default(), SortOrder::Oldest, usize::MAX, 0)
+        .list(
+            &Filters::of(whose.clone()),
+            SortOrder::Oldest,
+            usize::MAX,
+            0,
+        )
         .await?
     {
         *row_days
@@ -295,7 +317,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
 
     // Bucket live episodic rows per local day.
     let mut live: BTreeMap<String, DayLive> = BTreeMap::new();
-    for row in all_episodic(state).await? {
+    for row in all_episodic(state, &whose).await? {
         let day = local_day(row.effective_timestamp());
         *row_days.entry(day.clone()).or_default() += 1;
         let judged = days_state
@@ -416,12 +438,16 @@ pub struct RememberDayRequest {
     pub page_no: Option<u32>,
     // `promoted` and `holder` from older callers are read by no one: the
     // promoted count is the store's (`promoted_for`), and there is no lease.
+    /// The rows the pass judges: the fitted scope (the home account's).
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
 }
 
 pub(in crate::ops) async fn remember_day(
     state: &Memory,
     req: RememberDayRequest,
 ) -> Result<Value, MemError> {
+    let whose = req.scope.scope();
     let key = day_key(&req.date)?;
     let today = today_local();
     if key >= today {
@@ -431,13 +457,13 @@ pub(in crate::ops) async fn remember_day(
     }
 
     if let Some(step) = req.page {
-        return remember_page(state, &key, step, req.page_no).await;
+        return remember_page(state, &key, step, req.page_no, &whose).await;
     }
     // A whole-day stamp (a hand stamp that skips a day) does not know what
     // its caller read: it covers every row filed before this call. The
     // dream itself goes by pages, whose stamp covers only rows it read.
     let boundary = Utc::now();
-    let promoted = promoted_on(state, &key).await?;
+    let promoted = promoted_on(state, &key, &whose).await?;
     modify(&state.data_dir, |days_state| {
         let rec = days_state.days.entry(key.clone()).or_default();
         // It supersedes any unfinished pages. It never moves back.
@@ -481,6 +507,7 @@ async fn remember_page(
     key: &str,
     step: PageStep,
     page_no: Option<u32>,
+    whose: &AccountScope,
 ) -> Result<Value, MemError> {
     let _guard = lock().await;
     // Taken before the rows are read: a row filed after it is not among
@@ -488,7 +515,7 @@ async fn remember_page(
     let boundary = Utc::now();
     let mut days = load(&state.data_dir).await;
     let rec = days.days.entry(key.to_owned()).or_default();
-    let rows: Vec<_> = all_episodic(state)
+    let rows: Vec<_> = all_episodic(state, whose)
         .await?
         .into_iter()
         .filter(|row| local_day(row.effective_timestamp()) == key)
@@ -536,7 +563,7 @@ async fn remember_page(
     };
     let mut out = json!({
         "date": key, "done": done, "remaining": remaining, "judged": rec.judged,
-        "promoted": promoted_on(state, key).await?, "rows": page,
+        "promoted": promoted_on(state, key, whose).await?, "rows": page,
     });
     if step == PageStep::Open && rec.opened {
         out["page_no"] = json!(rec.page_no);
@@ -556,6 +583,9 @@ async fn remember_page(
 pub struct HarvestDayRequest {
     /// Local calendar day, `YYYY-MM-DD`.
     pub date: String,
+    /// The promoted count it answers with is the fitted scope's.
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
 }
 
 /// Stamp `harvested_at` only — a scan (session backfill) covered this
@@ -575,7 +605,7 @@ pub(in crate::ops) async fn harvest_day(
 
     // Both stamps answer with the day's whole record, the store's promoted
     // count included (`missions::report` reads either).
-    let promoted = promoted_on(state, &key).await?;
+    let promoted = promoted_on(state, &key, &req.scope.scope()).await?;
     modify(&state.data_dir, |days_state| {
         let rec = days_state.days.entry(key.clone()).or_default();
         rec.harvested_at = Some(Utc::now());
@@ -591,6 +621,9 @@ pub struct SweepRequest {
     /// Report what would be evicted without deleting anything.
     #[serde(default)]
     pub dry_run: bool,
+    /// The rows looked at: the fitted scope (the home account's).
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
 }
 
 pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<Value, MemError> {
@@ -604,7 +637,7 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
     // `memory::expiry::verdict`.
     let mut victims: Vec<(String, String)> = Vec::new(); // (id, day)
     let mut renewed: Vec<String> = Vec::new();
-    for row in all_episodic(state).await? {
+    for row in all_episodic(state, &req.scope.scope()).await? {
         let day = local_day(row.effective_timestamp());
         let Some(rec) = days_state.days.get(&day) else {
             continue;
@@ -719,9 +752,15 @@ mod tests {
                     };
                     remember_day(&state, req).await.map(drop)
                 } else {
-                    harvest_day(&state, HarvestDayRequest { date })
-                        .await
-                        .map(drop)
+                    harvest_day(
+                        &state,
+                        HarvestDayRequest {
+                            date,
+                            scope: Default::default(),
+                        },
+                    )
+                    .await
+                    .map(drop)
                 }
             })
         });
@@ -882,9 +921,15 @@ mod tests {
         // Unjudged: a row of a day no remember pass has seen.
         let unjudged = staged_aged(&state, 60, 0).await;
 
-        let out = sweep(&state, SweepRequest { dry_run: false })
-            .await
-            .unwrap();
+        let out = sweep(
+            &state,
+            SweepRequest {
+                dry_run: false,
+                scope: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(out["removed"], 1);
         assert!(
             state.episodic.get(&cold.id).await.unwrap().is_none(),
@@ -916,9 +961,15 @@ mod tests {
             .insert(std::slice::from_ref(&later))
             .await
             .unwrap();
-        sweep(&state, SweepRequest { dry_run: false })
-            .await
-            .unwrap();
+        sweep(
+            &state,
+            SweepRequest {
+                dry_run: false,
+                scope: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
         assert!(state.episodic.get(&warm.id).await.unwrap().is_none());
     }
 
@@ -968,9 +1019,15 @@ mod tests {
             .contains(&row.id));
 
         // Its one more period has not passed: kept. Then it has: gone.
-        sweep(&state, SweepRequest { dry_run: false })
-            .await
-            .unwrap();
+        sweep(
+            &state,
+            SweepRequest {
+                dry_run: false,
+                scope: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
         assert!(state.episodic.get(&row.id).await.unwrap().is_some());
         let mut aged = state.episodic.get(&row.id).await.unwrap().unwrap();
         aged.updated_at = Some(Utc::now() - chrono::Duration::days(60));
@@ -980,9 +1037,15 @@ mod tests {
             .insert(std::slice::from_ref(&aged))
             .await
             .unwrap();
-        let out = sweep(&state, SweepRequest { dry_run: false })
-            .await
-            .unwrap();
+        let out = sweep(
+            &state,
+            SweepRequest {
+                dry_run: false,
+                scope: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
         assert_eq!(out["removed"], 1, "{out}");
         assert!(state.episodic.get(&row.id).await.unwrap().is_none());
         assert!(load(dir.path()).await.days[&day].moved_ids.is_empty());
@@ -1111,9 +1174,15 @@ mod tests {
         assert!(!rec.has_judged(&late), "the late row is unjudged");
         assert!(rec.remembered_at.is_none(), "no stamp over an unjudged row");
         // The sweep leaves it, however old it looks.
-        sweep(&state, SweepRequest { dry_run: false })
-            .await
-            .unwrap();
+        sweep(
+            &state,
+            SweepRequest {
+                dry_run: false,
+                scope: Default::default(),
+            },
+        )
+        .await
+        .unwrap();
         assert!(state.episodic.get(&late.id).await.unwrap().is_some());
     }
 

@@ -224,15 +224,33 @@ pub struct AddRequest {
     /// what lets a row land in `core` or `semantic` (`place::Warrant`).
     #[serde(default)]
     pub dream: bool,
-    /// Whose memory this is. Absent = the store owner's. Set by the
-    /// engine for a row arriving from another person's paired phone —
-    /// Mac-minted from the pairing record, never taken from the phone's
-    /// own claim — as the account id, or `device:<id>` while that phone
-    /// is signed out. See `Memory::account_id`.
+    /// The account the row is stamped with: written by the fitting of the
+    /// call (`call::who`), never taken from the caller — the account signed
+    /// in at this machine, a phone's person (or `device:<id>` while that
+    /// phone is signed out), or none (signed out: the home account's). See
+    /// `Memory::account_id`.
     #[serde(default)]
     pub account_id: Option<String>,
     #[serde(default)]
     pub account_name: Option<String>,
+    /// The writer's own rows: the only rows `replace_ids` may name and a
+    /// duplicate may be merged into.
+    #[serde(flatten)]
+    pub writer: AccountScopeDTO,
+}
+
+impl AddRequest {
+    /// The writer's rows. A body fitted before the scope was carried names
+    /// only its stamp: that account's rows, or (unstamped) the unstamped
+    /// rows alone.
+    pub(crate) fn writers_scope(&mut self) -> AccountScope {
+        let named = std::mem::take(&mut self.writer);
+        if named.is_named() {
+            return named.scope();
+        }
+        let stamp = self.account_id.clone().filter(|a| !a.trim().is_empty());
+        AccountScope::from_args(stamp, false, false)
+    }
 }
 
 /// Bulk insert. Each element is a plain [`AddRequest`]; the whole batch is
@@ -263,21 +281,30 @@ pub struct GetRequest {
     pub scope: AccountScopeDTO,
 }
 
-/// Whose rows a by-id verb may touch. Absent = the store owner's, so a
-/// row that belongs to another person answers "not found" rather than
-/// being read, edited or deleted across the line. The engine fills it
-/// for a phone; local callers never need to.
+/// Whose rows a verb reads or touches, as the call was fitted to its
+/// caller (`call::who` writes these fields; a caller's own are taken off
+/// first). A row outside it answers "not found" rather than being read,
+/// edited or deleted across the line.
 #[derive(Debug, Default, Deserialize)]
 pub struct AccountScopeDTO {
     #[serde(default)]
     pub account: Option<String>,
+    /// The caller is the home account (`account` its id, if it has one):
+    /// the unstamped rows are its too.
+    #[serde(default)]
+    pub home: bool,
     #[serde(default)]
     pub all_accounts: bool,
 }
 
 impl AccountScopeDTO {
     pub(crate) fn scope(self) -> AccountScope {
-        AccountScope::from_args(self.account, self.all_accounts)
+        AccountScope::from_args(self.account, self.home, self.all_accounts)
+    }
+
+    /// Whether the call named a scope at all.
+    pub(crate) fn is_named(&self) -> bool {
+        self.home || self.all_accounts || self.account.is_some()
     }
 }
 
