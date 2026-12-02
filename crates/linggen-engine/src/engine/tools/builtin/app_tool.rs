@@ -166,16 +166,17 @@ impl Tools {
     /// session of its own out of the day — as the Skill tool refuses it.
     pub(crate) fn app_reachable(&self, skill: &Skill, offer: Offer) -> Result<(), Refusal> {
         self.app_present(skill)?;
+        let app = &skill.name;
+        let given = self.session_policy.as_ref().is_none_or(|p| p.is_skill_allowed(app));
+        if offer == Offer::Anywhere && !given {
+            return Err(Refusal::NotYours(format!("'{app}' is not one of the apps you may use")));
+        }
         // Whose use this is reaches the app's data, whatever it is offered as.
-        if self.reach_app(&skill.name).is_none() {
-            return Err(Refusal::NotYours(crate::account::data::not_your_app(&skill.name)));
+        if self.reach_app(app).is_none() {
+            return Err(Refusal::NotYours(crate::account::data::not_your_app(app)));
         }
         if offer != Offer::Anywhere {
             return Ok(());
-        }
-        let app = &skill.name;
-        if self.session_policy.as_ref().is_some_and(|p| !p.is_skill_allowed(app)) {
-            return Err(Refusal::NotYours(format!("'{app}' is not one of the apps you may use")));
         }
         model_may_start(skill)?;
         if self.kept_out_of_day(skill) {

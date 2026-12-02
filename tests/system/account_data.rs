@@ -154,9 +154,19 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     assert_eq!(w.api.post_with_status("/api/skill-cloud/diary/sync", json!({})).await, (403, mine.clone()));
     let page = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
     assert_eq!(page, (403, mine.clone()));
-    let shell = json!({"project_root": w.work(), "command": "mkdir -p data && touch data/written", "skill_name": "diary"});
-    assert_eq!(w.api.post_with_status("/api/bash", shell).await, (403, mine));
+    let shell = |app: &str| json!({"project_root": w.work(), "command": "mkdir -p data && touch data/written", "skill_name": app});
+    assert_eq!(w.api.post_with_status("/api/bash", shell("diary")).await, (403, mine.clone()));
+    let ledger = json!({"error": "not_your_app", "app": "ledger"});
+    assert_eq!(w.api.post_with_status("/api/bash", shell("ledger")).await, (403, ledger.clone()));
     assert!(!written("diary").exists(), "nothing ran in the diary's folder");
+    assert!(!written("ledger").exists(), "nothing ran in the ledger's folder");
+
+    // Signed out once a home is latched: another account like any other.
+    std::fs::remove_file(w.home.linggen_home().join("account.toml")).expect("sign out");
+    assert_eq!(w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await, (403, mine.clone()));
+    assert_eq!(w.api.post_with_status("/api/bash", shell("ledger")).await, (403, ledger));
+    assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (403, mine));
+    assert!(!written("diary").exists() && !written("ledger").exists(), "nothing ran signed out");
     let saves: Vec<String> = asked.lock().unwrap().iter().filter(|p| p.contains("ledger") || p.contains("diary")).cloned().collect();
     assert!(saves.is_empty(), "a save was asked of the site: {saves:?}");
 
@@ -164,5 +174,10 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     let (status, body) = w.api.post_with_status("/api/skills/ledger/tools/Write", json!({"what": "x"})).await;
     assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{body}");
     assert!(written("ledger").exists(), "the home account runs it as before");
+    // And its save is brought into step with the site, as before: the site
+    // was listening all along, so its silence above is a refusal.
+    w.api.post_with_status("/api/skill-cloud/ledger/sync", json!({})).await;
+    let asked_now = asked.lock().unwrap().clone();
+    assert!(asked_now.iter().any(|p| p == "/api/saves/ledger"), "the home account's sync: {asked_now:?}");
     w.assert_all_scripted();
 }

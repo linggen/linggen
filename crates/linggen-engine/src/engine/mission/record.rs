@@ -151,7 +151,7 @@ pub enum SkipKind {
     /// The mission's `prepare` step found no work (`missions::NOTHING_TO_DO`).
     Prepare,
     /// The account this Mac was signed in to does not reach the mission's
-    /// app (`account::data::reach_app`): held, its slot left for later.
+    /// app (`account::data::reach_app`): held for that slot.
     OtherAccount,
 }
 
@@ -223,12 +223,13 @@ impl MissionRunEntry {
 
     /// True when this entry handled its schedule slot, so catch-up leaves
     /// the slot alone: a run that started (and wasn't cut off by a dead
-    /// daemon), or a `run-if` or `prepare` skip — the check or the step
-    /// answered for that slot. A busy skip handled nothing.
+    /// daemon), or a `run-if`, `prepare` or account skip — the check, the
+    /// step or the account signed in answered for that slot, so catch-up
+    /// does not ask again every minute. A busy skip handled nothing.
     pub fn fills_slot(&self) -> bool {
         if self.status == "interrupted" {
             return false;
         }
-        !self.skipped || matches!(self.skip, Some(SkipKind::RunIf | SkipKind::Prepare))
+        !self.skipped || matches!(self.skip, Some(SkipKind::RunIf | SkipKind::Prepare | SkipKind::OtherAccount))
     }
 }

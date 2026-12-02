@@ -168,6 +168,9 @@ Tools come from `allowed-tools`, permission from `permission`. Everything else t
  busy-skip check (previous run still running?) ─── yes ──► record skipped
    │ no
    ▼
+ an app's mission: its app reached by the account signed in? ─── no ──► record skipped (skip: "other-account")
+   │ yes
+   ▼
  run-if check (scheduled only) ─── non-zero / no answer ──► record skipped + reason
    │ exit 0
    ▼
@@ -214,6 +217,7 @@ A mission with work only some people have — a weekly report on holdings someon
 - **Exit 0** — the run goes ahead as normal.
 - **Anything else** — a run is recorded `skipped` with `skip: "run-if"` and `reason`: the command's first stdout line, trimmed, capped near 120 characters ("no holdings"). A timeout or spawn failure skips too, with a reason saying the check failed: a run is never spent when the check couldn't answer.
 - **Catch-up** — a run-if skip handles its slot, so catch-up doesn't ask again every minute. Busy skips still leave the slot missed.
+- **Another account** — a mission a skill ships runs only while the account this Mac is signed in to reaches that skill's data (`account::data::reach_app`: the home account, `permission-spec.md` § An app's data follows the account). Otherwise every trigger, a person's included, is recorded `skipped` with `skip: "other-account"` before its `run-if`, its `prepare` step or any session; like a run-if skip it handles its slot.
 
 Keep checks fast and offline: read a file, never the network. The engine never names a skill; the mission declares the check.
 
