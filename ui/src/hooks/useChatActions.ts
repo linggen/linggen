@@ -19,6 +19,9 @@ import { sessionApi, usesApi, workspaceApi } from '../lib/endpoints';
 import { ApiError, apiErrorMessage, apiPost } from '../lib/api';
 import { isRestartCommand, requestRestart } from '../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../lib/newChatCommand.mts';
+import { effortSuggestion, parseEffortCommand, resolveEffort } from '../lib/effortCommand.mts';
+import { EFFORT_WORD } from '../lib/effortChip.mts';
+import { modelInUse } from '../lib/defaultModel.mts';
 import { startNewChat } from '../lib/newChat';
 import { postToParent } from '../lib/parentFrame';
 import { agentMentionLabel, leadingAgentMention, mentionLanguage } from '../lib/chatMentions.mts';
@@ -144,6 +147,30 @@ export function useChatActions(
     const ui = useUiStore.getState();
     const chat = useChatStore.getState();
 
+    const effortArg = parseEffortCommand(userMessage, images);
+    if (effortArg !== null) {
+      if (!sid) { ui.setOverlay('No active conversation.'); return; }
+      try {
+        const session = [...useSessionStore.getState().allSessions, ...useSessionStore.getState().appSessions].find((item) => item.id === sid);
+        const pickedModel = ui.sessionModel;
+        const engineDefault = pickedModel ? null : (await sessionApi.defaultModel(sid)).model;
+        if (!onSession(sid)) return;
+        const model = useServerStore.getState().models.find((item) => item.id === modelInUse(pickedModel, engineDefault));
+        const offered = model?.effort ?? [];
+        if (!offered.length) { ui.setOverlay('This model offers no thinking levels.'); return; }
+        const words = offered.map((value) => EFFORT_WORD[value] ?? value).join(', ');
+        const current = session?.effort && offered.includes(session.effort) ? session.effort : model?.remembered_effort ?? offered[0];
+        if (!effortArg) { ui.setOverlay(`Thinking: ${EFFORT_WORD[current] ?? current}. Available: ${words}.`); return; }
+        const value = resolveEffort(effortArg, offered);
+        if (!value) { ui.setOverlay(`Level unavailable. Available: ${words}.`); return; }
+        await sessionApi.setEffort(sid, value, agentToUse);
+        const update = (item: typeof session) => item?.id === sid ? { ...item, effort: value } : item!;
+        useSessionStore.setState((s) => ({ allSessions: s.allSessions.map(update), sessions: s.sessions.map(update), appSessions: s.appSessions.map(update) }));
+        if (onSession(sid)) ui.setOverlay(`Thinking: ${EFFORT_WORD[value] ?? value}.`);
+      } catch (error) { if (onSession(sid)) ui.setOverlay(`Could not change thinking: ${apiErrorMessage(error)}`); }
+      return;
+    }
+
     // A resend's bubble is already on screen from the first try.
     if (!opts?.resend && (trimmed !== '/help' && trimmed !== '/status' && trimmed !== '/clear' && trimmed !== '/compact' && !trimmed.startsWith('/compact ') && !trimmed.startsWith('/model') && !trimmed.startsWith('!'))) {
       chat.addMessage({
@@ -213,6 +240,7 @@ export function useChatActions(
       ui.setOverlay([
         '**Commands:**', '- `/help` — Show available commands', '- `/clear` — Clear chat context',
         `- \`${newChatSuggestion.label}\` — ${newChatSuggestion.description}`,
+        `- \`${effortSuggestion.label}\` — ${effortSuggestion.description}`,
         '- `/restart` — Restart the engine and reconnect',
         '- `/compact [focus]` — Compact context (summarize old messages)',
         '- `/status` — Show project status', '- `/model` — List models; `/model <id>` — Switch default model',

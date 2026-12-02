@@ -277,7 +277,6 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
     defaultModels, ollamaStatus, reloadingSkills,
     projectRoot: selectedProjectRoot,
     onToggleDefault: agentStore.toggleDefaultModel,
-    onChangeReasoningEffort: agentStore.setReasoningEffort,
     onReloadSkills: () => agentStore.reloadSkills(),
     onOpenSettings: openSettings,
     onClickSkill: handleClickSkill,

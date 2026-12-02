@@ -22,7 +22,6 @@ export interface InfoPanelProps {
   reloadingSkills: boolean;
   projectRoot: string;
   onToggleDefault: (id: string) => void;
-  onChangeReasoningEffort: (modelId: string, effort: string | null) => void;
   onReloadSkills: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
   onClickSkill: (skill: SkillInfo) => void;
@@ -31,7 +30,7 @@ export interface InfoPanelProps {
 export const InfoPanel: React.FC<InfoPanelProps> = ({
   models, skills, modelsLoaded, skillsLoaded, agents, activeModelId,
   defaultModels, ollamaStatus, reloadingSkills,
-  projectRoot, onToggleDefault, onChangeReasoningEffort, onReloadSkills,
+  projectRoot, onToggleDefault, onReloadSkills,
   onOpenSettings, onClickSkill,
 }) => (
   <>
@@ -44,7 +43,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
       }>
       <ModelsCard models={models} loaded={modelsLoaded} agents={agents} ollamaStatus={ollamaStatus}
         activeModelId={activeModelId}
-        defaultModels={defaultModels} onToggleDefault={onToggleDefault} onChangeReasoningEffort={onChangeReasoningEffort} />
+        defaultModels={defaultModels} onToggleDefault={onToggleDefault} onOpenModels={() => onOpenSettings('models')} />
     </CollapsibleCard>
     <CollapsibleCard title="SKILLS" icon={<Zap size={12} />} iconColor="text-amber-500" badge={skillsLoaded ? `${skills.length} loaded` : undefined} defaultOpen
       headerAction={

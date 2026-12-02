@@ -9,7 +9,7 @@ import { TOKEN_RATE_WINDOW_MS } from '../lib/messageUtils';
 import { dedupFetch } from '../lib/dedupFetch.mts';
 import { agentTracker } from '../lib/agentTracker';
 import { presentAgents, type AgentMet } from '../lib/agentsMet.mts';
-import { agentsApi, appConfig, skillsApi, usesApi } from '../lib/endpoints';
+import { agentsApi, skillsApi, usesApi } from '../lib/endpoints';
 
 export type AgentStatusValue = 'idle' | 'model_loading' | 'thinking' | 'calling_tool' | 'working';
 
@@ -101,7 +101,6 @@ interface ServerState {
   fetchModels: () => Promise<void>;
   fetchDefaultModels: () => Promise<void>;
   toggleDefaultModel: (modelId: string) => Promise<void>;
-  setReasoningEffort: (modelId: string, effort: string | null) => Promise<void>;
   fetchOllamaStatus: () => Promise<void>;
   fetchSkills: () => Promise<void>;
   reloadSkills: () => Promise<void>;
@@ -213,26 +212,6 @@ export const useServerStore = create<ServerState>((set, get) => ({
     try {
       const { chain } = await usesApi.put({ use: 'chat', choice: modelId });
       set({ defaultModels: chain });
-    } catch { /* ignore */ }
-  },
-
-  setReasoningEffort: async (modelId, effort) => {
-    try {
-      let found = false;
-      await appConfig.update((config) => {
-        const models = [...(config.models ?? [])];
-        const idx = models.findIndex((m) => m.id === modelId);
-        if (idx === -1) return config;
-        found = true;
-        models[idx] = { ...models[idx], reasoning_effort: effort || null };
-        return { ...config, models };
-      });
-      if (!found) return;
-      set((state) => ({
-        models: state.models.map((m) =>
-          m.id === modelId ? { ...m, reasoning_effort: effort || null } : m
-        ),
-      }));
     } catch { /* ignore */ }
   },
 

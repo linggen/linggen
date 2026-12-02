@@ -134,7 +134,7 @@ export const SessionEffortChip: React.FC = () => {
   const defaultModels = useServerStore((s) => s.defaultModels);
   const sessionModel = useUiStore((s) => s.sessionModel);
   const sessionId = useSessionStore((s) => s.activeSessionId);
-  const session = useSessionStore((s) => s.allSessions.find((item) => item.id === s.activeSessionId));
+  const session = useSessionStore((s) => s.allSessions.find((item) => item.id === s.activeSessionId) ?? s.appSessions.find((item) => item.id === s.activeSessionId));
   const engineDefault = useSessionDefaultModel(sessionId, engineDefaultChanged(defaultModels, models, session));
   if (!sessionId || !session || isOldClaude(session)) return null;
   const model = models.find((item) => item.id === modelInUse(sessionModel, engineDefault));
@@ -142,11 +142,11 @@ export const SessionEffortChip: React.FC = () => {
   const change = (value: string) => {
     const previous = session.effort ?? null;
     const set = (effort: string | null) => (item: SessionInfo) => (item.id === sessionId ? { ...item, effort } : item);
-    useSessionStore.setState((s) => ({ allSessions: s.allSessions.map(set(value || null)), sessions: s.sessions.map(set(value || null)) }));
+    useSessionStore.setState((s) => ({ allSessions: s.allSessions.map(set(value || null)), sessions: s.sessions.map(set(value || null)), appSessions: s.appSessions.map(set(value || null)) }));
     const ui = useUiStore.getState();
     const agent = chatAgentOf(useServerStore.getState().selectedAgent, ui.sessionMembers);
     sessionApi.setEffort(sessionId, value, agent).catch((error) => {
-      useSessionStore.setState((s) => ({ allSessions: s.allSessions.map(set(previous)), sessions: s.sessions.map(set(previous)) }));
+      useSessionStore.setState((s) => ({ allSessions: s.allSessions.map(set(previous)), sessions: s.sessions.map(set(previous)), appSessions: s.appSessions.map(set(previous)) }));
       useUiStore.getState().addToast({ variant: 'error', message: apiErrorMessage(error) });
     });
   };

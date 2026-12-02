@@ -32,6 +32,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { replyAddressee } from '../../lib/replyTo.mts';
 import { isRestartCommand, restartSuggestion } from '../../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../../lib/newChatCommand.mts';
+import { effortSuggestion, parseEffortCommand } from '../../lib/effortCommand.mts';
 import { chatAgentOf } from '../../lib/sessionMembers.mts';
 import { pagePlace, placeName, queuedHere, stopLabel, waitingFrom } from '../../lib/dayFold.mts';
 import {
@@ -269,7 +270,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     // default responder answers there.
     const shownAgent = mentionAgent || selectedAgent;
     const targetAgent = mentionAgent || useServerStore.getState().selectedAgent || undefined;
-    if (!isRestartCommand(chatInput, imagesToSend) && !isNewChatCommand(chatInput, imagesToSend) && openQuestion && onAnswerQuestion && userMessage && !imagesToSend
+    if (!isRestartCommand(chatInput, imagesToSend) && !isNewChatCommand(chatInput, imagesToSend) && parseEffortCommand(chatInput, imagesToSend) === null && openQuestion && onAnswerQuestion && userMessage && !imagesToSend
         && (!mentionAgent || chip === normalizeAgentKey(openQuestion.agentId))
         && normalizeAgentKey(openQuestion.agentId) === normalizeAgentKey(shownAgent)) {
       onAnswerQuestion(openQuestion.questionId, openQuestion.questions.map((_, i) => ({
@@ -418,7 +419,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       ['/image', 'Attach an image file'],
     ];
 
-    for (const suggestion of [restartSuggestion, newChatSuggestion]) {
+    for (const suggestion of [restartSuggestion, newChatSuggestion, effortSuggestion]) {
       if (!skillFilter || suggestion.label.slice(1).includes(skillFilter) || suggestion.description.toLowerCase().includes(skillFilter)) {
         suggestions.push(suggestion);
       }

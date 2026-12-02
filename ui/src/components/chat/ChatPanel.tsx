@@ -378,7 +378,8 @@ export const ChatPanel: React.FC<{
       <div className="session-bar-container flex-1 min-w-0 space-y-1">
         {sessionId && (
           <div data-testid="session-bar" className="session-bar rounded-md border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-black/20 px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1 whitespace-nowrap min-w-0">
-              <div className="flex flex-1 min-w-0 items-center gap-1 overflow-hidden">
+              <SessionEffortChip />
+              <div className="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto">
               {sessionId && (() => {
                 const sessionMeta = useSessionStore.getState().allSessions.find(s => s.id === sessionId);
                 return (
@@ -415,7 +416,6 @@ export const ChatPanel: React.FC<{
               })()}
               <SessionModeSelector />
               <SessionModelSelector />
-              <SessionEffortChip />
               <SessionFallbackToggle />
               <SessionCodingToggle />
               <SessionStats />

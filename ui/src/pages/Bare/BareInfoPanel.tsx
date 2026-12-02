@@ -38,7 +38,6 @@ export const BareInfoPanel: React.FC = () => {
         reloadingSkills={reloadingSkills}
         projectRoot={projectRoot}
         onToggleDefault={server.toggleDefaultModel}
-        onChangeReasoningEffort={server.setReasoningEffort}
         onReloadSkills={() => server.reloadSkills()}
         onOpenSettings={openSettings}
         onClickSkill={onClickSkill}

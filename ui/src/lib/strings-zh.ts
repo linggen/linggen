@@ -716,7 +716,7 @@ export const ZH: Record<string, string> = {
   'Every minute': '每分钟',
   'Analyze and report only — no Write, Edit, or Bash.': '只分析和报告 — 不写入、不编辑、不运行 Bash。',
   'Full access, no restrictions. Use with caution.': '完全访问，没有限制。请谨慎使用。',
-  'Reasoning:': '推理：',
+  'Show or change thinking for this chat': '查看或更改本次聊天的思考等级',
   // ── Usage, weather, storage ──
   'Plan ended': '套餐已结束',
   'Trial ended': '试用已结束',
