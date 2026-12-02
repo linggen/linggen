@@ -643,6 +643,15 @@ impl Tools {
         }
     }
 
+    /// Whether this run's use reaches app `app`'s data now, and the reach
+    /// that says so: whose use it is comes from the run's policy
+    /// (`session_policy::reach_app_under`; none: this Mac's own). Every way a
+    /// turn takes an app up, starts it, calls its actions or runs its
+    /// commands asks here.
+    pub fn reach_app(&self, app: &str) -> Option<crate::account::data::AppReach> {
+        crate::engine::session_policy::reach_app_under(self.session_policy.as_ref(), app)
+    }
+
     /// Where a call stands: the running turn's place, else — a call no turn
     /// made — the session's own (`TurnPlace::of_session`).
     pub fn place(&self) -> crate::engine::turn_place::TurnPlace {

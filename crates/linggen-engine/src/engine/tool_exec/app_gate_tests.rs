@@ -169,7 +169,7 @@ async fn an_app_the_person_was_not_given_is_refused_before_anyone_is_asked() {
     let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
     let pending: Pending = Default::default();
     let mut person = world(work.path(), &pending, "ling", true);
-    SessionPolicy::person(vec!["other".into()], vec![]).apply(&mut person);
+    SessionPolicy::person(vec!["other".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut person);
     for tool in ["List", "Delete"] {
         let told = gate(&mut person, tool).await.expect("closed to them");
         assert!(told.contains("is not one of the apps you may use"), "{told}");
@@ -185,7 +185,7 @@ async fn an_app_the_person_was_not_given_is_refused_before_anyone_is_asked() {
     assert!(listed.contains("No app offers you"), "{listed}");
     let why = person.tools.builtins.execute(ask(serde_json::json!({"app": "jukebox"}))).await.unwrap_err();
     assert_eq!(why.to_string(), "'jukebox' is not one of the apps you may use");
-    SessionPolicy::person(vec!["jukebox".into()], vec![]).apply(&mut person);
+    SessionPolicy::person(vec!["jukebox".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut person);
     assert_eq!(gate(&mut person, "List").await, None);
     let listed = text(person.tools.builtins.execute(ask(serde_json::json!({}))).await.unwrap());
     assert!(listed.contains("\"tool\":\"List\""), "{listed}");
@@ -202,10 +202,57 @@ async fn under_a_ceiling_an_app_in_linggens_own_folder_is_not_reached() {
     std::fs::create_dir_all(&dir).unwrap();
     let pending: Pending = Default::default();
     let mut person = world(&dir, &pending, "ling", true);
-    SessionPolicy::person(vec!["jukebox".into()], vec![]).apply(&mut person);
+    SessionPolicy::person(vec!["jukebox".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut person);
     assert_eq!(gate(&mut person, "List").await, None, "no ceiling: the owner's own folder is theirs");
     person.respec(|spec| spec.ceiling = Some(PermissionMode::Read));
     let told = gate(&mut person, "List").await.expect("refused under the ceiling");
     assert!(told.contains("Beyond this turn's level"), "{told}");
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A run whose account does not reach an app's data — a person of another
+/// account here; this Mac signed in to an account that is not home asks
+/// the same question (`session_policy::reach_app_under`) — takes none of
+/// the app: `AppTool` is refused at the gate before anyone is asked and is
+/// not listed, the Skill tool and `RunApp` refuse to start it, it is not
+/// taken up, and a tool of it held from before runs nothing. All say
+/// `not_your_app`.
+#[tokio::test]
+async fn an_account_that_does_not_reach_an_app_takes_none_of_it() {
+    use crate::engine::{ActivationMode, ActivationOutcome};
+    let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let pending: Pending = Default::default();
+    let mut other = world(work.path(), &pending, "ling", true);
+    let not_home = crate::account::data::DataAccount::Account("u-not-home".into());
+    SessionPolicy::person(vec!["jukebox".into()], vec![], Some(not_home)).apply(&mut other);
+
+    let told = gate(&mut other, "List").await.expect("not reached");
+    assert!(told.contains("not_your_app: jukebox"), "{told}");
+    assert!(no_question(&pending), "nobody is asked");
+    let call = |tool: &str, args: serde_json::Value| tools::ToolCall { tool: tool.into(), args, block_id: None };
+    let listed = other.tools.builtins.execute(call("AppTool", serde_json::json!({}))).await.unwrap();
+    assert!(format!("{listed:?}").contains("No app offers you"), "{listed:?}");
+    for tool in ["Skill", "RunApp"] {
+        let why = other.tools.builtins.execute(call(tool, serde_json::json!({"skill": "jukebox"}))).await.unwrap_err();
+        assert!(why.to_string().starts_with("not_your_app: jukebox"), "{tool}: {why}");
+    }
+
+    let app = jukebox(work.path(), "edit");
+    let outcome = other.activate_skill(app.clone(), ActivationMode::ToolInvocation).await;
+    assert!(matches!(outcome, ActivationOutcome::NotReached), "{outcome:?}");
+    assert!(!other.tools.skill_tools.contains_key("Play"), "nothing of it is taken up");
+
+    let mark = work.path().join("played");
+    let mut held = app.tool_defs.iter().find(|t| t.name == "Play").unwrap().clone();
+    held.cmd = format!("touch '{}'", mark.display());
+    held.skill_name = Some("jukebox".into());
+    other.tools.skill_tools.insert("Play".into(), held);
+    let why = other.tools.execute(call("Play", serde_json::json!({}))).await.unwrap_err();
+    assert!(why.to_string().starts_with("not_your_app: jukebox"), "{why}");
+    assert!(!mark.exists(), "nothing ran");
+
+    // This Mac's own account (home in a scratch home) reaches it.
+    SessionPolicy::person(vec!["jukebox".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut other);
+    other.tools.execute(call("Play", serde_json::json!({}))).await.expect("runs");
+    assert!(mark.exists());
 }

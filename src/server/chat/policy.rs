@@ -39,7 +39,7 @@ pub(crate) fn turn_policy(by: TurnBy<'_>) -> SessionPolicy {
     match by {
         TurnBy::Person { person, people, installed } if !person.is_owner() => {
             let ceiling = people.ceiling_of(person, installed);
-            SessionPolicy::person(ceiling.skills, ceiling.models)
+            SessionPolicy::person(ceiling.skills, ceiling.models, person.data_account())
         }
         TurnBy::Consumer => SessionPolicy::consumer(room_ceiling()),
         TurnBy::Person { .. } | TurnBy::Owner | TurnBy::Engine | TurnBy::Export => {

@@ -94,9 +94,11 @@ impl AgentEngine {
         mode: ActivationMode,
     ) -> ActivationOutcome {
         self.leave_place();
-        // A day keeps a private app out: the place is entered without it.
+        // A day keeps a private app out, and an account that does not reach
+        // an app's data stands in its place without it — not in its folder.
         let skill = match skill {
             Some(s) if self.tools.builtins.kept_out_of_day(&s) => None,
+            Some(s) if self.tools.builtins.reach_app(&s.name).is_none() => None,
             other => other,
         };
         let mut entered = Entered {

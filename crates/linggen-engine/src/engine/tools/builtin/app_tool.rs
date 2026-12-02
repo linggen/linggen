@@ -84,11 +84,14 @@ impl Tool for AppTool {
             anyhow::bail!("AppTool: `args` is the action's args, as an object");
         }
         let (skill, _, _) = tools.app_action(app, tool).await.map_err(|r| anyhow::anyhow!(r.to_string()))?;
+        let reach = tools
+            .reach_app(&skill.name)
+            .ok_or_else(|| anyhow::anyhow!(crate::account::data::not_your_app(&skill.name)))?;
         // Called from a session of this app: its bound values come along.
         let params = tools.session_params_for(Some(&skill.name));
         let ran = match tools.is_companion() {
-            true => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke).await,
-            false => run(&skill, tool, &tool_args, &params).await,
+            true => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke, &reach).await,
+            false => run(&skill, tool, &tool_args, &params, &reach).await,
         };
         ran.map_err(|r| anyhow::anyhow!(r.to_string()))
     }
@@ -163,12 +166,17 @@ impl Tools {
     /// session of its own out of the day — as the Skill tool refuses it.
     pub(crate) fn app_reachable(&self, skill: &Skill, offer: Offer) -> Result<(), Refusal> {
         self.app_present(skill)?;
+        let app = &skill.name;
+        let given = self.session_policy.as_ref().is_none_or(|p| p.is_skill_allowed(app));
+        if offer == Offer::Anywhere && !given {
+            return Err(Refusal::NotYours(format!("'{app}' is not one of the apps you may use")));
+        }
+        // Whose use this is reaches the app's data, whatever it is offered as.
+        if self.reach_app(app).is_none() {
+            return Err(Refusal::NotYours(crate::account::data::not_your_app(app)));
+        }
         if offer != Offer::Anywhere {
             return Ok(());
-        }
-        let app = &skill.name;
-        if self.session_policy.as_ref().is_some_and(|p| !p.is_skill_allowed(app)) {
-            return Err(Refusal::NotYours(format!("'{app}' is not one of the apps you may use")));
         }
         model_may_start(skill)?;
         if self.kept_out_of_day(skill) {

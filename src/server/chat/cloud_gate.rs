@@ -28,11 +28,17 @@ pub(super) async fn run_gated(
     result
 }
 
-/// `Some(save?)` when the active skill declares a cloud at all.
+/// `Some(save?)` when the active skill declares a cloud at all: the save as
+/// the turn's account reaches it (`Tools::reach_app`); one this account
+/// does not reach is not synced, and one line says so.
 fn cloud_save(engine: &AgentEngine) -> Option<Option<SaveTarget>> {
     let skill = engine.active_skill.as_ref()?;
     skill.cloud.as_ref()?;
-    Some(target(skill))
+    let Some(reach) = engine.tools.builtins.reach_app(&skill.name) else {
+        tracing::info!("save '{}' not synced: this account does not reach it", skill.name);
+        return Some(None);
+    };
+    Some(target(skill, &reach))
 }
 
 async fn sync_logged(

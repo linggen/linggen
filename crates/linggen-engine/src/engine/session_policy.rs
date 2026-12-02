@@ -15,6 +15,8 @@
 
 use std::collections::HashSet;
 
+use crate::account::data::{DataAccount, AppReach};
+
 /// What the owner lets a consumer use — the daemon reads it from its room
 /// config; the engine only applies it.
 #[derive(Debug, Clone, Default)]
@@ -43,6 +45,40 @@ pub struct SessionPolicy {
     pub locked: bool,
     /// Prompt profile — which system prompt sections to include.
     pub prompt_profile: super::prompt::profile::PromptProfile,
+    /// Whose data a run under this policy carries when it reaches an app.
+    pub whose: Whose,
+}
+
+/// Whose data a run carries when it reaches an app (`doc/product-spec.md`
+/// design principle 9): the account [`reach_app_under`] asks
+/// `account::data::app_root` about.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub enum Whose {
+    /// This Mac's own use: the account it is signed in to when an app is
+    /// reached (`account::data::this_mac`) — the owner's turns, the
+    /// engine's own, a room guest's on the owner's apps.
+    #[default]
+    ThisMac,
+    /// A person of the household: their own account
+    /// (`server::person::Person::data_account`).
+    Account(DataAccount),
+    /// A person who named no account: they reach no app.
+    NoAccount,
+}
+
+/// Whether a run under `policy` reaches app `app`'s data now, and the
+/// [`AppReach`] that says so (`account::data::reach_app`). `None` for policy is a
+/// run no person's policy claimed (a mission, an `agent_run` delegate):
+/// this Mac's own use. The one question a turn asks before it takes an app
+/// up, starts it, calls one of its actions or runs one of its commands;
+/// what the owner gave a person (`allowed_skills`) is asked beside it.
+pub fn reach_app_under(policy: Option<&SessionPolicy>, app: &str) -> Option<AppReach> {
+    let who = match policy.map_or(&Whose::ThisMac, |p| &p.whose) {
+        Whose::ThisMac => crate::account::data::this_mac(),
+        Whose::Account(account) => account.clone(),
+        Whose::NoAccount => return None,
+    };
+    crate::account::data::reach_app(app, &who)
 }
 
 impl SessionPolicy {
@@ -54,6 +90,7 @@ impl SessionPolicy {
             allowed_models: None,
             locked: false,
             prompt_profile: super::prompt::profile::PromptProfile::owner(),
+            whose: Whose::ThisMac,
         }
     }
 
@@ -65,19 +102,22 @@ impl SessionPolicy {
             allowed_models: Some(ceiling.models),
             locked: true,
             prompt_profile: super::prompt::profile::PromptProfile::consumer(),
+            whose: Whose::ThisMac,
         }
     }
 
     /// A household person's policy — the owner's session and prompt, held to
     /// the apps and the models the owner gave them. Their tools are decided by
     /// the level their turn stands at (`SessionSpec::typed`), not here.
-    pub fn person(skills: Vec<String>, models: Vec<String>) -> Self {
+    /// `account`: theirs (`None`: they named none, and reach no app).
+    pub fn person(skills: Vec<String>, models: Vec<String>, account: Option<DataAccount>) -> Self {
         Self {
             allowed_tools: None,
             allowed_skills: Some(skills.into_iter().collect()),
             allowed_models: Some(models),
             locked: false,
             prompt_profile: super::prompt::profile::PromptProfile::owner(),
+            whose: account.map_or(Whose::NoAccount, Whose::Account),
         }
     }
 

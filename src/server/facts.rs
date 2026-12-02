@@ -239,13 +239,13 @@ async fn receive(state: &Arc<ServerState>, device: &str, fact: &Fact) {
     let path = ledger_file(device);
     let mut ledger = load(&path);
     apply(&mut ledger, fact, &targets, |t, at| {
-        stamp_target(&skills, t, at)
+        stamp_target(&skills, device, t, at)
     })
     .await;
     save(&path, &ledger);
 }
 
-async fn stamp_target(skills: &[Skill], target: Target, at: String) -> Result<(), String> {
+async fn stamp_target(skills: &[Skill], device: &str, target: Target, at: String) -> Result<(), String> {
     match target {
         Target::Milestone(id) => {
             tokio::task::spawn_blocking(move || super::milestones::stamp_fact(id, &at))
@@ -257,7 +257,12 @@ async fn stamp_target(skills: &[Skill], target: Target, at: String) -> Result<()
             let Some(s) = skills.iter().find(|s| s.name == skill) else {
                 return Err(format!("no skill '{skill}'"));
             };
-            crate::engine::skill::tools::stamp_quest(s, &id, &at)
+            // Whose use a stamp is: the device's person's.
+            let person = crate::server::person::standing_of(device).person().clone();
+            let Some(reach) = person.reach_app(&skill) else {
+                return Err(crate::account::data::not_your_app(&skill));
+            };
+            crate::engine::skill::tools::stamp_quest(s, &id, &at, &reach)
                 .await
                 .map_err(|e| e.to_string())
         }

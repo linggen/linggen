@@ -145,7 +145,7 @@ mod tests {
         assert!(index.contains("jukebox") && !index.contains("diary") && !index.contains("tutor"), "{index}");
         e.tools.builtins.session_id = Some("sess-1790000009-chat".into());
         assert!(e.app_index(None).contains("diary"), "outside the day a private app is reached");
-        crate::engine::session_policy::SessionPolicy::person(vec!["diary".into()], vec![]).apply(&mut e);
+        crate::engine::session_policy::SessionPolicy::person(vec!["diary".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut e);
         let index = e.app_index(None);
         assert!(index.contains("diary") && !index.contains("jukebox"), "{index}");
     }

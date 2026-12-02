@@ -1192,10 +1192,9 @@ async fn a_phone_is_the_account_the_relay_vouched_for_and_nothing_more() {
 
 /// Another person's turn reaches an app's action through `AppTool` only
 /// when the owner gave them the app: one off their list is refused with the
-/// reason. One on it is still refused under their turn's ceiling — an app
-/// lives in Linggen's own folder, which is the owner's alone to any turn a
-/// ceiling holds, whatever the app's own grant (`permission::owners_alone`);
-/// the rule that was there first wins, and nothing runs.
+/// reason. One on it is refused too while their account has no root of its
+/// own wired (`account::data::reach_app`, until slice E4): `not_your_app`,
+/// before their turn's ceiling is asked. Nothing runs.
 #[tokio::test]
 async fn a_persons_turn_reaches_an_app_through_apptool_only_as_given_and_under_their_ceiling() {
     use reqwest::Method;
@@ -1231,7 +1230,7 @@ async fn a_persons_turn_reaches_an_app_through_apptool_only_as_given_and_under_t
     assert!(closed.contains("is not one of the apps you may use"), "{closed}");
     let given = turn(json!(["jukebox"])).await;
     assert!(!given.contains("is not one of the apps you may use"), "the app was given: {given}");
-    assert_eq!(given.matches("Beyond this turn's level").count(), 2, "both calls stop at the ceiling: {given}");
+    assert_eq!(given.matches("not_your_app: jukebox").count(), 2, "both calls stop at the account: {given}");
     for ran in ["listing", "playing"] {
         assert!(!closed.contains(ran) && !given.contains(ran), "an action ran: {ran}");
     }

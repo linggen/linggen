@@ -50,15 +50,16 @@ where
     true
 }
 
-/// The skill's `sync.on-list` command, in the background.
-pub(super) fn kick(state: &Arc<ServerState>, skill: &str) {
+/// The skill's `sync.on-list` command, in the background, for the asker
+/// whose use `reach` is.
+pub(super) fn kick(state: &Arc<ServerState>, skill: &str, reach: crate::account::data::AppReach) {
     let state = state.clone();
     let name = skill.to_string();
     spawn_once(skill, async move {
         let Some(s) = state.skills.get_skill(&name).await else {
             return;
         };
-        match crate::engine::skill::tools::run_on_list(&s).await {
+        match crate::engine::skill::tools::run_on_list(&s, &reach).await {
             Ok(()) => tracing::info!("[skill-sync] {name} on-list done"),
             Err(e) => tracing::warn!("[skill-sync] {name} on-list: {e}"),
         }

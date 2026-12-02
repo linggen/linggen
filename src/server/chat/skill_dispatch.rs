@@ -64,6 +64,11 @@ pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::eng
                 say_kept_apart(ctx, &name).await;
                 return;
             }
+            ActivationOutcome::NotReached => {
+                unwire_inbox(ctx, engine);
+                say_refused(ctx, &crate::account::data::not_your_app(&name)).await;
+                return;
+            }
         }
     }
 
@@ -172,6 +177,10 @@ fn user_may_start(
     }
     if !policy.is_skill_allowed(&skill.name) {
         return Err(format!("Skill '{}' is not available in this room.", skill.name));
+    }
+    // Before `--web` runs an app's entry script, as activation asks it.
+    if crate::engine::session_policy::reach_app_under(Some(policy), &skill.name).is_none() {
+        return Err(crate::account::data::not_your_app(&skill.name));
     }
     Ok(())
 }
@@ -380,9 +389,16 @@ pub(super) async fn run_trigger_dispatch(
             // the prompt. A day's session keeps a private app out.
             let name = skill.name.clone();
             let outcome = engine.activate_skill(skill, ActivationMode::Trigger).await;
-            if matches!(outcome, ActivationOutcome::Refused) {
-                say_kept_apart(ctx, &name).await;
-                return;
+            match outcome {
+                ActivationOutcome::Refused => {
+                    say_kept_apart(ctx, &name).await;
+                    return;
+                }
+                ActivationOutcome::NotReached => {
+                    say_refused(ctx, &crate::account::data::not_your_app(&name)).await;
+                    return;
+                }
+                ActivationOutcome::Activated { .. } => {}
             }
         }
     }
@@ -475,6 +491,22 @@ mod tests {
             assert!(kept.contains("not user-invocable"), "{kept}");
             let not_here = user_may_start(&skill(true), &room, how).unwrap_err();
             assert!(not_here.contains("not available in this room"), "{not_here}");
+        }
+    }
+
+    /// A skill this run's account does not reach — this Mac signed in to an
+    /// account that is not home, or a person of another account — is not
+    /// started by `/name`, `--web` or a trigger: `not_your_app`.
+    #[test]
+    fn a_skill_the_account_does_not_reach_is_not_started() {
+        let other = crate::account::data::DataAccount::Account("u-not-home".into());
+        let theirs = SessionPolicy::person(vec!["dice".into()], vec![], Some(other));
+        let no_account = SessionPolicy::person(vec!["dice".into()], vec![], None);
+        for how in [UserStart::Slash("dice"), UserStart::Trigger] {
+            for policy in [&theirs, &no_account] {
+                let refused = user_may_start(&skill(true), policy, how).unwrap_err();
+                assert!(refused.starts_with("not_your_app: dice"), "{refused}");
+            }
         }
     }
 

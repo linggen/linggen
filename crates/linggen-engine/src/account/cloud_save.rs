@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use super::cloud::{save_get, save_put, valid_cloud_name, CloudSave, Fetched, PutOutcome};
+use crate::account::data::AppReach;
 use crate::engine::skill::{Skill, SkillSource};
 
 mod files;
@@ -138,8 +139,15 @@ impl Synced {
 }
 
 /// The save an installed skill declares, if every path stays inside its
-/// directory and its name can stand in a URL.
-pub fn target(skill: &Skill) -> Option<SaveTarget> {
+/// directory and its name can stand in a URL — as `reach` reaches it: the
+/// one way to a save, so a sync, a push, a pull and a device's copy each
+/// first asked whose use it is (`account::data::reach_app`). A reach of
+/// another app is none.
+pub fn target(skill: &Skill, reach: &AppReach) -> Option<SaveTarget> {
+    if reach.app() != skill.name {
+        tracing::warn!("save '{}': asked with another app's reach; not synced", skill.name);
+        return None;
+    }
     let cloud = skill.cloud.as_ref()?;
     let paths = cloud.save.as_ref()?;
     if !matches!(skill.source, SkillSource::Global) || !valid_cloud_name(&skill.name) {
@@ -520,7 +528,7 @@ mod tests {
         let mut skill =
             crate::extensions::skills::parse_skill_text(md, SkillSource::Global).unwrap();
         skill.skill_dir = Some(root.clone());
-        let t = target(&skill).unwrap();
+        let t = target(&skill, &AppReach::for_test("g")).unwrap();
         let rule = t.further.as_ref().expect("the rule is read");
         let at = |tier: &str| {
             let mut f = Files::new();
@@ -542,8 +550,10 @@ mod tests {
         )
         .unwrap();
         skill.skill_dir = Some(PathBuf::from("/s/g"));
-        let t = target(&skill).unwrap();
+        let t = target(&skill, &AppReach::for_test("g")).unwrap();
         assert_eq!(t.file(), PathBuf::from("/s/g/data/state.json"));
+        // A save is had only as its own app's reach reaches it.
+        assert!(target(&skill, &AppReach::for_test("h")).is_none(), "another app's reach");
         assert_eq!(skill.cloud.as_ref().unwrap().meter.as_deref(), Some("g"));
         for bad in ["../x.json", "/etc/passwd", "data/../../x"] {
             skill.cloud = Some(crate::engine::skill::CloudConfig {
@@ -553,7 +563,7 @@ mod tests {
                 further: None,
                 ignore: Vec::new(),
             });
-            assert!(target(&skill).is_none(), "{bad}");
+            assert!(target(&skill, &AppReach::for_test("g")).is_none(), "{bad}");
         }
     }
 
@@ -566,7 +576,7 @@ mod tests {
         let mut skill =
             crate::extensions::skills::parse_skill_text(&md, SkillSource::Global).unwrap();
         skill.skill_dir = Some(root);
-        target(&skill).unwrap()
+        target(&skill, &AppReach::for_test("g")).unwrap()
     }
 
     const FURTHER: &str = "  further:\n    {\"file\": \"data/state.json\", \"by\": [{\"count\": \"done\"}, {\"time\": \"updated\"}]}\n";

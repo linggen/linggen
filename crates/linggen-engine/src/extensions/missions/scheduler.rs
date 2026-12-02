@@ -627,6 +627,21 @@ async fn dispatch_mission_prompt(
         return;
     };
 
+    // A mission runs as this Mac's own use: an app's mission only while the
+    // account signed in reaches the app — before its run-if, its prepare
+    // step or its session.
+    if let Some(app) = mission.skill.as_deref() {
+        if crate::engine::session_policy::reach_app_under(None, app).is_none() {
+            info!("Mission '{}': this account does not reach {app}; held", mission.id);
+            if let Some(sid) = pre_session_id.as_deref() {
+                let _ = state.manager.global_sessions.remove_session(sid);
+                let _ = state.events_tx.send(ServerEvent::StateUpdated);
+            }
+            record_account_hold(&state, mission);
+            return;
+        }
+    }
+
     // The precondition, before any session or model call.
     if !passes_run_if(&state, mission, &root, &trigger).await {
         return;
@@ -1268,6 +1283,20 @@ fn record_running(
         status: "running".into(),
         attended,
         catchup,
+        ..Default::default()
+    };
+    let _ = state.missions.append_mission_run(&mission.id, &entry);
+}
+
+/// A trigger held because the account signed in does not reach the
+/// mission's app.
+fn record_account_hold(state: &Arc<SchedulerHost>, mission: &Mission) {
+    let entry = MissionRunEntry {
+        run_id: new_run_id(),
+        triggered_at: crate::util::now_ts_secs(),
+        status: "skipped".into(),
+        skipped: true,
+        skip: Some(SkipKind::OtherAccount),
         ..Default::default()
     };
     let _ = state.missions.append_mission_run(&mission.id, &entry);

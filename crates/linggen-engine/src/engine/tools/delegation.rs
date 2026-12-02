@@ -226,9 +226,13 @@ impl Tools {
     }
 
     /// Whether the model may start `skill` — by Skill or by RunApp alike:
-    /// never a user-only skill, nor one that keeps a session of its own out
-    /// of the day's.
+    /// never a skill this run's account does not reach (`Tools::reach_app`),
+    /// a user-only skill, nor one that keeps a session of its own out of the
+    /// day's.
     async fn model_may_start(&self, skill: &crate::engine::skill::Skill) -> Result<()> {
+        if self.reach_app(&skill.name).is_none() {
+            anyhow::bail!("{}", crate::account::data::not_your_app(&skill.name));
+        }
         if skill.disable_model_invocation {
             anyhow::bail!(
                 "Skill '{}' is user-only (disable_model_invocation). It can only be invoked by the user via /{}.",

@@ -80,11 +80,12 @@ pub async fn run_for_host(
     tool_name: &str,
     args: &serde_json::Value,
     opened: &[String],
+    reach: &crate::account::data::AppReach,
 ) -> Result<ToolResult, Refusal> {
     open_to_host(skill, opened)?;
     let (def, offer) = resolve_offered(skill, tool_name, false, |_| Ok(()))?;
     judged(skill, def, offer)?;
-    run(skill, tool_name, args, &SessionParams::new()).await
+    run(skill, tool_name, args, &SessionParams::new(), reach).await
 }
 
 #[cfg(test)]

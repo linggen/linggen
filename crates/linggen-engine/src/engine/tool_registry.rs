@@ -55,14 +55,23 @@ impl ToolRegistry {
                     self.dispatch_via_skill_http(&skill_tool.name, &call.args)
                         .await
                 }
-                _ => skill_tool.execute_bound(
-                    &call.args,
-                    &self.builtins.cwd(),
-                    &self.builtins.tool_env(&skill_tool.senses),
-                    &self
-                        .builtins
-                        .session_params_for(skill_tool.skill_name.as_deref()),
-                ),
+                _ => {
+                    // A tool held from before the Mac's account changed is
+                    // asked again here, at each call.
+                    let reach = skill_tool
+                        .skill_name
+                        .as_deref()
+                        .and_then(|app| self.builtins.reach_app(app));
+                    skill_tool.execute_bound(
+                        &call.args,
+                        &self.builtins.cwd(),
+                        &self.builtins.tool_env(&skill_tool.senses),
+                        &self
+                            .builtins
+                            .session_params_for(skill_tool.skill_name.as_deref()),
+                        reach.as_ref(),
+                    )
+                }
             };
         }
 

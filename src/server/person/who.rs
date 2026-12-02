@@ -156,6 +156,15 @@ impl Person {
         self.data_account_with(crate::account::data::this_mac())
     }
 
+    /// This person's use of app `app`'s data now, when it reaches it
+    /// (`account::data::reach_app`); none for a person who carries no
+    /// account. What a handler holds before it runs, reads or syncs an
+    /// app's data for a request (`person::app_reach`).
+    pub(crate) fn reach_app(&self, app: &str) -> Option<crate::account::data::AppReach> {
+        let who = self.data_account()?;
+        crate::account::data::reach_app(app, &who)
+    }
+
     /// [`Self::data_account`] with this Mac at `mac`.
     fn data_account_with(&self, mac: DataAccount) -> Option<DataAccount> {
         match &self.0 {
