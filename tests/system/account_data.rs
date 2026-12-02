@@ -20,6 +20,18 @@ fn sign_in(w: &World, id: &str) {
     .expect("sign in");
 }
 
+/// The MCP door's `app` tool: its text, and whether it was an error.
+async fn app_tool(w: &World, args: Value) -> (String, bool) {
+    let rpc = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "app", "arguments": args}});
+    let res = w.api.post("/mcp", rpc).await;
+    let text = res["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
+    (text, res["result"]["isError"] == json!(true))
+}
+
+fn read_ledger() -> Value {
+    json!({"op": "call", "app": "ledger", "action": "Read", "args": {}})
+}
+
 /// The names `GET /api/skills` lists.
 async fn listed(w: &World) -> Vec<String> {
     let skills = w.api.get("/api/skills").await;
@@ -36,7 +48,7 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
     let w = World::start(setup).await;
     sign_in(&w, "u-home");
-    let read = action("Read", "read", false, "echo read");
+    let read = action("Read", "read", true, "echo read");
     install_app_with(&w, "diary", "Keeps a diary.", "data: per-account\n", &read).await;
     install_app_with(&w, "ledger", "Keeps the accounts.", "", &read).await;
 
@@ -60,6 +72,10 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     assert_ne!(body["error"], "not_your_app", "an app that keeps its data per account is theirs too");
     let names = listed(&w).await;
     assert!(!names.iter().any(|n| n == "ledger") && names.iter().any(|n| n == "diary"), "{names:?}");
+    let (text, error) = app_tool(&w, read_ledger()).await;
+    assert!(error && text.contains("not one of the apps you may use"), "{text}");
+    let (text, _) = app_tool(&w, json!({"op": "list"})).await;
+    assert!(!text.contains("ledger:") && text.contains("diary:"), "{text}");
     let latch_after = std::fs::read_to_string(w.home.linggen_home().join("accounts/home.json")).unwrap();
     assert_eq!(latch_after, latch, "a second account never adopts");
 
@@ -69,4 +85,6 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     assert_eq!(status, 200);
     let (_, body) = w.api.call("GET", "/api/skill-sync/ledger/items").await;
     assert_ne!(body["error"], "not_your_app");
+    let (text, error) = app_tool(&w, read_ledger()).await;
+    assert!(!error && text.contains("read"), "{text}");
 }

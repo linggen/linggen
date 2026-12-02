@@ -1179,6 +1179,7 @@ mod tests {
                 ("src/server/api/skills.rs", 1, "GET /api/skills"),
                 ("src/server/rtc/page_state.rs", 1, "the page state's apps"),
                 ("src/server/mac_tools.rs", 1, "the phone's tool catalog"),
+                ("src/server/mcp/app.rs", 1, "the MCP door's app tool, for the owner at this Mac"),
             ],
         );
         only_here_and(

@@ -52,7 +52,21 @@ pub(super) async fn run(deps: &McpDeps<'_>, op: AppOp, args: Value) -> Value {
 
 async fn skill_named(state: &Arc<crate::server::ServerState>, app: &str) -> Result<Skill, String> {
     let found = state.manager.skills.get_skill(app).await;
-    found.ok_or_else(|| crate::engine::skill::tools::Refusal::no_skill(app).to_string())
+    let skill = found.ok_or_else(|| crate::engine::skill::tools::Refusal::no_skill(app).to_string())?;
+    match owners_app(&skill.name) {
+        true => Ok(skill),
+        false => Err(crate::engine::skill::tools::Refusal::NotYours(format!(
+            "'{app}' is not one of the apps you may use"
+        ))
+        .to_string()),
+    }
+}
+
+/// Whether the owner at this Mac may use `app` now: its use follows the
+/// account this Mac is signed in to (`people::may_use_app`), as the seam
+/// asks of every other way in.
+fn owners_app(app: &str) -> bool {
+    crate::server::people::current().may_use_app(&crate::server::person::owner(), app)
 }
 
 /// One line per app that shows an outside agent an action: its name, what
@@ -61,6 +75,7 @@ async fn list_all(state: &Arc<crate::server::ServerState>, opened: &[String]) ->
     let skills = state.manager.skills.list_skills().await;
     let lines: Vec<String> = skills
         .iter()
+        .filter(|skill| owners_app(&skill.name))
         .filter_map(|skill| app_line(skill, host_tools(skill, opened).into_iter()))
         .map(
             |AppLine {
