@@ -70,10 +70,14 @@ fn gate(headers: &HeaderMap) -> Result<(), Response> {
         .map_err(|r| r.response())
 }
 
-async fn save_of(state: &Arc<ServerState>, name: &str) -> Result<SaveTarget, Response> {
+/// The save as the asking device's use reaches it (`person::app_reach`:
+/// 403 `not_your_app` when its account does not).
+async fn save_of(state: &Arc<ServerState>, name: &str, headers: &HeaderMap) -> Result<SaveTarget, Response> {
     let not_found = || (StatusCode::NOT_FOUND, "no save for that skill").into_response();
     let skill = state.skills.get_skill(name).await.ok_or_else(not_found)?;
-    target(&skill).ok_or_else(not_found)
+    let asker = crate::server::person::of_headers(headers);
+    let reach = crate::server::person::app_reach(&asker, name)?;
+    target(&skill, &reach).ok_or_else(not_found)
 }
 
 pub async fn get_save(
@@ -84,7 +88,7 @@ pub async fn get_save(
     if let Err(r) = gate(&headers) {
         return r;
     }
-    let save = match save_of(&state, &name).await {
+    let save = match save_of(&state, &name, &headers).await {
         Ok(s) => s,
         Err(r) => return r,
     };
@@ -113,7 +117,7 @@ pub async fn put_save(
     if let Err(r) = gate(&headers) {
         return r;
     }
-    let save = match save_of(&state, &name).await {
+    let save = match save_of(&state, &name, &headers).await {
         Ok(s) => s,
         Err(r) => return r,
     };

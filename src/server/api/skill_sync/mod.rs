@@ -91,17 +91,22 @@ fn stem(name: &str) -> &str {
 /// whichever declared companions actually exist on disk.
 pub(crate) async fn get_items(
     State(state): State<Arc<ServerState>>,
+    headers: axum::http::HeaderMap,
     Path(skill): Path<String>,
 ) -> Response {
     let s = match surface(&state, &skill).await {
         Ok(s) => s,
         Err(r) => return r,
     };
+    let asker = crate::server::person::of_headers(&headers);
     // A skill installed (or a dir created) after startup gets its watcher
     // the first time a device asks.
     arm_watcher(&state, &s.cfg);
     if s.cfg.on_list.is_some() {
-        on_list::kick(&state, &s.skill);
+        match crate::server::person::app_reach(&asker, &s.skill) {
+            Ok(reach) => on_list::kick(&state, &s.skill, reach),
+            Err(r) => return r,
+        }
     }
     let items = tokio::task::spawn_blocking(move || build_items(&s, listing::list))
         .await

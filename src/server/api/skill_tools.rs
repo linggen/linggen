@@ -110,7 +110,12 @@ pub async fn run_tool(
         Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };
     let caller = crate::server::api::pair::caller_level(&headers);
-    match tools::run_at(&skill, &tool_name, &args, &params, caller).await {
+    let asker = crate::server::person::of_headers(&headers);
+    let reach = match crate::server::person::app_reach(&asker, &skill_name) {
+        Ok(reach) => reach,
+        Err(r) => return r,
+    };
+    match tools::run_at(&skill, &tool_name, &args, &params, caller, &reach).await {
         Ok(result) => Json(tools::output(result)).into_response(),
         Err(refusal) => refused(&refusal),
     }

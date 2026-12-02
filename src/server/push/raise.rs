@@ -101,7 +101,12 @@ async fn raise_from_facts(skill: &Skill, decl: &NoticeDecl) {
     let Some(cmd) = decl.facts.as_deref() else {
         return;
     };
-    match crate::engine::skill::tools::notice_facts(skill, cmd).await {
+    // A line raised after a mission's end: this Mac's own use.
+    let Some(reach) = crate::server::person::owner().reach_app(&skill.name) else {
+        tracing::info!("[push] {}.{}: this account does not reach the app", skill.name, decl.line);
+        return;
+    };
+    match crate::engine::skill::tools::notice_facts(skill, cmd, &reach).await {
         Ok(out) => match parse(&out) {
             Some(r) => {
                 enqueue(&skill.name, decl, r, crate::util::now_ts_secs());

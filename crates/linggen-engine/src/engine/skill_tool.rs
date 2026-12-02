@@ -9,6 +9,7 @@ use tracing::info;
 
 use super::skill::params::{self, SessionParamDef, SessionParams};
 use super::tools::ToolResult;
+use crate::account::data::AppReach;
 
 /// Recursively detects no-op payloads. Returns true for `null`, empty
 /// strings, empty objects/arrays, and — crucially — arrays whose entries
@@ -151,6 +152,17 @@ pub struct SkillToolDef {
 }
 
 impl SkillToolDef {
+    /// Whether `reach` lets this tool run: an app's tool only with a reach
+    /// of that app; a tool of no app only with none.
+    fn reached_by(&self, reach: Option<&AppReach>) -> Result<()> {
+        match (self.skill_name.as_deref(), reach) {
+            (Some(app), Some(r)) if r.app() == app => Ok(()),
+            (None, None) => Ok(()),
+            (Some(app), _) => anyhow::bail!("{}", crate::account::data::not_your_app(app)),
+            (None, Some(r)) => anyhow::bail!("'{}' is no tool of {}", self.name, r.app()),
+        }
+    }
+
     /// Classify how this tool should be dispatched based on which fields
     /// the skill author filled in.
     pub fn kind(&self) -> SkillToolKind {
@@ -167,27 +179,37 @@ impl SkillToolDef {
 impl SkillToolDef {
     /// `env` is what the engine tells the command about where it runs — the
     /// session and how many turns the person has taken in it (see
-    /// `Tools::tool_env`); a script reads it or ignores it.
+    /// `Tools::tool_env`); a script reads it or ignores it. `reach`: whose
+    /// use this is reaches the owning app ([`Self::execute_bound`]).
     pub fn execute(
         &self,
         args: &Value,
         workspace_root: &Path,
         env: &[(String, String)],
+        reach: Option<&AppReach>,
     ) -> Result<ToolResult> {
-        self.execute_bound(args, workspace_root, env, &SessionParams::new())
+        self.execute_bound(args, workspace_root, env, &SessionParams::new(), reach)
     }
 
     /// [`Self::execute`] for a session bound to `session` values (the
     /// owning skill's session parameters): `{{session.<name>}}` takes the
     /// value, `''` when the session has none. A value its declaration now
     /// refuses fails the call — never rendered.
+    ///
+    /// The one place every command of an app runs — a model's call, the
+    /// page's door, `AppTool`, a quest stamp, a notice, `sync.on-list`, a
+    /// mission's `run-if` — so it runs only with `reach`, the app's data as
+    /// the use's account reaches it (`account::data::reach_app`). A tool of
+    /// no app (a mission's own check) takes none.
     pub fn execute_bound(
         &self,
         args: &Value,
         workspace_root: &Path,
         env: &[(String, String)],
         session: &SessionParams,
+        reach: Option<&AppReach>,
     ) -> Result<ToolResult> {
+        self.reached_by(reach)?;
         let obj = args.as_object();
 
         // Validate required args.
@@ -688,11 +710,34 @@ mod tests {
         }
     }
 
+    /// An app's command runs only with a reach of that app (whose use it is,
+    /// asked of `account::data::reach_app`); without one, or with another
+    /// app's, it is refused `not_your_app` before anything runs. A command of
+    /// no app takes none.
+    #[test]
+    fn an_apps_command_runs_only_with_a_reach_of_that_app() {
+        let dir = tempfile::tempdir().unwrap();
+        let mark = dir.path().join("ran");
+        let mut tool = shell_tool(&format!("touch '{}'", mark.display()), 1024);
+        tool.skill_name = Some("ledger".into());
+        let other = AppReach::for_test("diary");
+        for reach in [None, Some(&other)] {
+            let err = tool.execute(&serde_json::json!({}), Path::new("."), &[], reach).unwrap_err();
+            assert!(err.to_string().starts_with("not_your_app: ledger"), "{err}");
+            assert!(!mark.exists(), "nothing ran");
+        }
+        let ledger = AppReach::for_test("ledger");
+        tool.execute(&serde_json::json!({}), Path::new("."), &[], Some(&ledger)).unwrap();
+        assert!(mark.exists());
+        tool.skill_name = None;
+        assert!(tool.execute(&serde_json::json!({}), Path::new("."), &[], Some(&ledger)).is_err());
+    }
+
     #[test]
     fn a_spilling_shell_tool_comes_back_capped() {
         let tool = shell_tool("head -c 200000 /dev/zero | tr '\\0' 'x'", 64 * 1024);
         let result = tool
-            .execute(&serde_json::json!({}), Path::new("."), &[])
+            .execute(&serde_json::json!({}), Path::new("."), &[], None)
             .expect("tool runs");
         let ToolResult::CommandOutput { stdout, .. } = result else {
             panic!("expected CommandOutput");
@@ -710,7 +755,7 @@ mod tests {
     fn a_skill_can_declare_its_own_budget() {
         let tool = shell_tool("head -c 200000 /dev/zero | tr '\\0' 'x'", 4096);
         let result = tool
-            .execute(&serde_json::json!({}), Path::new("."), &[])
+            .execute(&serde_json::json!({}), Path::new("."), &[], None)
             .expect("tool runs");
         let ToolResult::CommandOutput { stdout, .. } = result else {
             panic!("expected CommandOutput");
@@ -728,7 +773,7 @@ mod tests {
         tool.timeout_ms = 300;
         let start = Instant::now();
         let result = tool
-            .execute(&serde_json::json!({}), Path::new("."), &[])
+            .execute(&serde_json::json!({}), Path::new("."), &[], None)
             .expect("tool returns");
         assert!(
             start.elapsed() < Duration::from_secs(5),
@@ -753,7 +798,7 @@ mod tests {
         tool.timeout_ms = 300;
         let start = Instant::now();
         let result = tool
-            .execute(&serde_json::json!({}), Path::new("."), &[])
+            .execute(&serde_json::json!({}), Path::new("."), &[], None)
             .expect("tool returns");
         assert!(
             start.elapsed() < Duration::from_secs(5),
@@ -803,13 +848,13 @@ mod tests {
         let args =
             serde_json::json!({ "verb": "look", "flags": ["--said=it's; rm -rf /", "--n=2", 3] });
         let ToolResult::CommandOutput { stdout, .. } =
-            tool.execute(&args, Path::new("."), &[]).expect("tool runs")
+            tool.execute(&args, Path::new("."), &[], None).expect("tool runs")
         else {
             panic!("expected CommandOutput");
         };
         assert_eq!(stdout, "look|--said=it's; rm -rf /|--n=2|3|");
         let nested = serde_json::json!({ "verb": "look", "flags": [["x"]] });
-        assert!(tool.execute(&nested, Path::new("."), &[]).is_err());
+        assert!(tool.execute(&nested, Path::new("."), &[], None).is_err());
     }
 
     #[test]
@@ -842,7 +887,7 @@ mod tests {
 
     fn stdout_of(tool: &SkillToolDef, args: Value) -> String {
         let ToolResult::CommandOutput { stdout, .. } =
-            tool.execute(&args, Path::new("."), &[]).expect("tool runs")
+            tool.execute(&args, Path::new("."), &[], None).expect("tool runs")
         else {
             panic!("expected CommandOutput");
         };
@@ -929,7 +974,7 @@ mod tests {
     }
 
     fn bound_stdout(tool: &SkillToolDef, args: Value, session: &SessionParams) -> Result<String> {
-        match tool.execute_bound(&args, Path::new("."), &[], session)? {
+        match tool.execute_bound(&args, Path::new("."), &[], session, None)? {
             ToolResult::CommandOutput { stdout, .. } => Ok(stdout),
             _ => panic!("expected CommandOutput"),
         }

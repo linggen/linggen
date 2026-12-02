@@ -50,6 +50,9 @@ pub enum ActivationOutcome {
     /// Not taken up: this private app keeps a session of its own.
     /// Nothing of it was set.
     Refused,
+    /// Not taken up: the account whose use this is does not reach the
+    /// app's data (`Tools::reach_app`). Nothing of it was set.
+    NotReached,
 }
 
 impl AgentEngine {
@@ -67,6 +70,13 @@ impl AgentEngine {
         skill: Skill,
         mode: ActivationMode,
     ) -> ActivationOutcome {
+        // Whose use this is must reach the app before anything of it — its
+        // tools, grants, folder or SKILL.md — is taken up. An export reads
+        // the prompt only.
+        if !matches!(mode, ActivationMode::Export) && self.tools.builtins.reach_app(&skill.name).is_none() {
+            tracing::info!("{}: this account does not reach it; not taken up", skill.name);
+            return ActivationOutcome::NotReached;
+        }
         // The chat entrance routes explicit calls. Refuse activation outside
         // the app's own place before changing tools, grants or active skill.
         let own_place = self.turn_place().is_some_and(|place| {
@@ -136,7 +146,13 @@ impl AgentEngine {
     /// they resolve against. No SKILL.md body (`active_skill` stays unset),
     /// no grants, no cwd seed: the mission body is the whole runbook and
     /// its dispatch applies grants itself.
+    /// Not lent when this run's account does not reach the skill
+    /// (`Tools::reach_app`).
     pub async fn lend_skill_tools(&mut self, skill: &Skill) {
+        if self.tools.builtins.reach_app(&skill.name).is_none() {
+            tracing::info!("{}: this account does not reach it; its tools are not lent", skill.name);
+            return;
+        }
         register_skill_tools(self, skill);
         self.lend_tools_dir(skill).await;
     }

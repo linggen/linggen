@@ -28,6 +28,7 @@ use crate::engine::skill::params::SessionParams;
 use crate::engine::skill::Skill;
 use crate::engine::skill_tool::{SkillToolDef, SkillToolKind};
 use crate::engine::tools::ToolResult;
+use crate::account::data::AppReach;
 
 /// What a skill tool call answers when the skill keeps a cloud and nobody is
 /// signed in — and what a skill turn answers in the same case.
@@ -107,14 +108,25 @@ fn skill_lock(skill: &str) -> SkillLock {
 
 /// Run `tool_name` of `skill` with `args` (an object), for a session bound
 /// to `params` (the skill's session parameters; empty: none), as this
-/// machine asks it.
+/// machine asks it. `reach`: the skill's data as the asker's account
+/// reaches it (`account::data::reach_app`), asked by the caller.
 pub async fn run(
     skill: &Skill,
     tool_name: &str,
     args: &Value,
     params: &SessionParams,
+    reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
-    run_at(skill, tool_name, args, params, PermissionMode::Admin).await
+    run_at(skill, tool_name, args, params, PermissionMode::Admin, reach).await
+}
+
+/// Whether `reach` is of `skill`: every runner here takes the reach its
+/// caller asked for, and runs nothing of another app's.
+fn reached(skill: &Skill, reach: &AppReach) -> Result<(), Refusal> {
+    match reach.app() == skill.name {
+        true => Ok(()),
+        false => Err(Refusal::NotYours(crate::account::data::not_your_app(&skill.name))),
+    }
 }
 
 /// [`run`] for a caller standing at `caller` (a device from off this
@@ -126,7 +138,9 @@ pub async fn run_at(
     args: &Value,
     params: &SessionParams,
     caller: PermissionMode,
+    reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
+    reached(skill, reach)?;
     let tool = shell_tool(skill, tool_name)?;
     if skill.cloud.is_some() && crate::account::resolve_token().is_none() {
         return Err(Refusal::SignedOut);
@@ -144,16 +158,18 @@ pub async fn run_at(
     let run_args = args.clone();
     let run_tool = tool.clone();
     let params = params.clone();
-    let ran =
-        tokio::task::spawn_blocking(move || run_tool.execute_bound(&run_args, &cwd, &[], &params))
-            .await;
+    let run_reach = reach.clone();
+    let ran = tokio::task::spawn_blocking(move || {
+        run_tool.execute_bound(&run_args, &cwd, &[], &params, Some(&run_reach))
+    })
+    .await;
     let result = match ran {
         Ok(Ok(r)) => r,
         Ok(Err(e)) => return Err(Refusal::BadCall(format!("{e:#}"))),
         Err(e) => return Err(Refusal::Crashed(format!("{e}"))),
     };
     if may_write(&tool) {
-        push_save(skill).await;
+        push_save(skill, reach).await;
     }
     Ok(result)
 }
@@ -162,14 +178,16 @@ pub async fn run_at(
 /// (`quests.stamp`) — the fact door. Runs like a page's tool: the skill's
 /// working folder, its lock, an edit tier its grant must cover. `id` and
 /// `at` are checked here and ride as quoted words. Ok only on exit 0.
-pub async fn stamp_quest(skill: &Skill, id: &str, at: &str) -> Result<(), Refusal> {
+pub async fn stamp_quest(skill: &Skill, id: &str, at: &str, reach: &AppReach) -> Result<(), Refusal> {
+    reached(skill, reach)?;
     let tool = stamp_tool(skill, id, at)?;
     let cwd = working_folder(skill);
     within_grant(skill, &tool, &cwd)?;
     let lock = skill_lock(&skill.name);
     let _one = lock.lock().await;
     let args = serde_json::json!({ "id": id, "at": at });
-    let ran = tokio::task::spawn_blocking(move || tool.execute(&args, &cwd, &[])).await;
+    let reach = reach.clone();
+    let ran = tokio::task::spawn_blocking(move || tool.execute(&args, &cwd, &[], Some(&reach))).await;
     match ran {
         Ok(Ok(ToolResult::CommandOutput {
             exit_code: Some(0), ..
@@ -187,7 +205,8 @@ pub async fn stamp_quest(skill: &Skill, id: &str, at: &str) -> Result<(), Refusa
 /// Run a skill's `notices[].facts` command in its working folder and hand
 /// back what it printed: the notice the line says, or nothing. A read: it
 /// may look at the skill's data, never change it.
-pub async fn notice_facts(skill: &Skill, cmd: &str) -> Result<String, Refusal> {
+pub async fn notice_facts(skill: &Skill, cmd: &str, reach: &AppReach) -> Result<String, Refusal> {
+    reached(skill, reach)?;
     let tool = SkillToolDef {
         name: "notices.facts".into(),
         description: "What a declared line would say.".into(),
@@ -213,8 +232,11 @@ pub async fn notice_facts(skill: &Skill, cmd: &str) -> Result<String, Refusal> {
     if let Some(dir) = &skill.skill_dir {
         env.push(("SKILL_DIR".into(), dir.to_string_lossy().into_owned()));
     }
-    let ran =
-        tokio::task::spawn_blocking(move || tool.execute(&serde_json::json!({}), &cwd, &env)).await;
+    let reach = reach.clone();
+    let ran = tokio::task::spawn_blocking(move || {
+        tool.execute(&serde_json::json!({}), &cwd, &env, Some(&reach))
+    })
+    .await;
     match ran {
         Ok(Ok(ToolResult::CommandOutput {
             exit_code: Some(0),
@@ -240,7 +262,8 @@ const ON_LIST_TIMEOUT_MS: u64 = 30 * 60 * 1000;
 /// tier its grant must cover, `$SKILL_DIR` set. Not under the skill lock — a
 /// run may take minutes, and pages and quest stamps must not wait on it; the
 /// command keeps its own lock if it writes. Ok only on exit 0.
-pub async fn run_on_list(skill: &Skill) -> Result<(), Refusal> {
+pub async fn run_on_list(skill: &Skill, reach: &AppReach) -> Result<(), Refusal> {
+    reached(skill, reach)?;
     let Some(cmd) = skill.sync.as_ref().and_then(|s| s.on_list.clone()) else {
         return Err(Refusal::NoTool(format!(
             "'{}' declares no sync.on-list",
@@ -254,8 +277,11 @@ pub async fn run_on_list(skill: &Skill) -> Result<(), Refusal> {
     if let Some(dir) = &skill.skill_dir {
         env.push(("SKILL_DIR".into(), dir.to_string_lossy().into_owned()));
     }
-    let ran =
-        tokio::task::spawn_blocking(move || tool.execute(&serde_json::json!({}), &cwd, &env)).await;
+    let reach = reach.clone();
+    let ran = tokio::task::spawn_blocking(move || {
+        tool.execute(&serde_json::json!({}), &cwd, &env, Some(&reach))
+    })
+    .await;
     match ran {
         Ok(Ok(ToolResult::CommandOutput {
             exit_code: Some(0), ..
@@ -366,9 +392,10 @@ pub async fn run_for_pet(
     args: &Value,
     params: &SessionParams,
     person_asked: bool,
+    reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
     pet_gate(skill, tool_name, person_asked)?;
-    run(skill, tool_name, args, params).await
+    run(skill, tool_name, args, params, reach).await
 }
 
 fn pet_gate(skill: &Skill, tool_name: &str, person_asked: bool) -> Result<(), Refusal> {
@@ -582,8 +609,8 @@ pub(super) fn granted_on(skill: &Skill, cwd: &Path) -> PermissionMode {
 
 /// A call changed the save: push it now, never pull (a pull happens at a
 /// turn's edges and on the page's own sync).
-async fn push_save(skill: &Skill) {
-    let Some(save) = crate::account::cloud_save::target(skill) else {
+async fn push_save(skill: &Skill, reach: &AppReach) {
+    let Some(save) = crate::account::cloud_save::target(skill, reach) else {
         return;
     };
     tokio::spawn(async move {
@@ -691,6 +718,27 @@ body
         serde_json::json!({ "who": "alex" })
     }
 
+    /// A reach of `s`, as a caller that asked whose use it is holds one.
+    fn of(s: &Skill) -> AppReach {
+        AppReach::for_test(&s.name)
+    }
+
+    /// A runner runs nothing of an app its caller's reach is not of: the
+    /// reach a caller asked for is the app's it names, or it is refused
+    /// `not_your_app` before anything runs.
+    #[tokio::test]
+    async fn a_runner_runs_only_the_app_its_reach_is_of() {
+        let dir = tempfile::tempdir().unwrap();
+        let s = skill(dir.path());
+        let other = AppReach::for_test("another-app");
+        let err = run(&s, "Write", &args(), &SessionParams::new(), &other).await.unwrap_err();
+        assert!(err.to_string().starts_with("not_your_app: zz-pet-test"), "{err}");
+        let stamp = stamper(dir.path(), "touch ran {id} {at}");
+        let err = stamp_quest(&stamp, "zz-quest", "2026-09-24T14:03:11Z", &other).await.unwrap_err();
+        assert!(matches!(err, Refusal::NotYours(_)), "{err}");
+        assert!(!dir.path().join("ran").exists(), "nothing ran");
+    }
+
     /// A page's call from a device is judged by the lower of the skill's
     /// grant and the caller's level: a read tool runs at read; an edit tool
     /// is refused at read, with the level and what it needs, and runs at
@@ -700,10 +748,10 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         let p = SessionParams::new();
-        assert!(run_at(&s, "Hidden", &args(), &p, PermissionMode::Read)
+        assert!(run_at(&s, "Hidden", &args(), &p, PermissionMode::Read, &of(&s))
             .await
             .is_ok());
-        let err = run_at(&s, "Write", &args(), &p, PermissionMode::Read)
+        let err = run_at(&s, "Write", &args(), &p, PermissionMode::Read, &of(&s))
             .await
             .unwrap_err();
         match err {
@@ -712,17 +760,17 @@ body
             }
             other => panic!("not refused by level: {other}"),
         }
-        assert!(run_at(&s, "Write", &args(), &p, PermissionMode::Edit)
+        assert!(run_at(&s, "Write", &args(), &p, PermissionMode::Edit, &of(&s))
             .await
             .is_ok());
-        assert!(run_at(&s, "Hidden", &args(), &p, PermissionMode::Chat)
+        assert!(run_at(&s, "Hidden", &args(), &p, PermissionMode::Chat, &of(&s))
             .await
             .is_err());
         assert!(
-            run(&s, "Write", &args(), &p).await.is_ok(),
+            run(&s, "Write", &args(), &p, &of(&s)).await.is_ok(),
             "this machine's call"
         );
-        let beyond = run_at(&s, "WipeAll", &args(), &p, PermissionMode::Admin)
+        let beyond = run_at(&s, "WipeAll", &args(), &p, PermissionMode::Admin, &of(&s))
             .await
             .unwrap_err();
         assert!(
@@ -735,7 +783,7 @@ body
     async fn a_pet_tool_runs() {
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
-        let result = run_for_pet(&s, "Progress", &args(), &SessionParams::new(), false)
+        let result = run_for_pet(&s, "Progress", &args(), &SessionParams::new(), false, &of(&s))
             .await
             .expect("runs");
         let out = output(result);
@@ -747,12 +795,12 @@ body
     async fn a_tool_not_offered_to_the_pet_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
-        let err = run_for_pet(&s, "Hidden", &args(), &SessionParams::new(), false)
+        let err = run_for_pet(&s, "Hidden", &args(), &SessionParams::new(), false, &of(&s))
             .await
             .unwrap_err();
         assert!(matches!(err, Refusal::NotForPet(_)), "{err}");
         // The page door still runs it.
-        assert!(run(&s, "Hidden", &args(), &SessionParams::new())
+        assert!(run(&s, "Hidden", &args(), &SessionParams::new(), &of(&s))
             .await
             .is_ok());
     }
@@ -762,7 +810,7 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         for name in ["Write", "Untiered"] {
-            let err = run_for_pet(&s, name, &args(), &SessionParams::new(), false)
+            let err = run_for_pet(&s, name, &args(), &SessionParams::new(), false, &of(&s))
                 .await
                 .unwrap_err();
             assert!(matches!(err, Refusal::NotForPet(_)), "{name}: {err}");
@@ -773,7 +821,7 @@ body
     async fn an_unknown_tool_is_refused() {
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
-        let err = run_for_pet(&s, "Nope", &args(), &SessionParams::new(), false)
+        let err = run_for_pet(&s, "Nope", &args(), &SessionParams::new(), false, &of(&s))
             .await
             .unwrap_err();
         assert!(matches!(err, Refusal::NoTool(_)), "{err}");
@@ -795,7 +843,7 @@ body
     async fn a_quest_stamp_runs_the_declared_writer_with_quoted_words() {
         let dir = tempfile::tempdir().unwrap();
         let s = stamper(dir.path(), "printf '%s|%s' {id} {at} > out.txt");
-        stamp_quest(&s, "zz-quest", "2026-09-24T14:03:11Z")
+        stamp_quest(&s, "zz-quest", "2026-09-24T14:03:11Z", &of(&s))
             .await
             .expect("stamped");
         let out = std::fs::read_to_string(dir.path().join("out.txt")).unwrap();
@@ -813,16 +861,16 @@ body
             ("zz-quest", "2026-09-24T14:03:11.000Z"),
             ("zz-quest", "2026-13-24T14:03:11Z"),
         ] {
-            assert!(stamp_quest(&s, id, at).await.is_err(), "{id} {at}");
+            assert!(stamp_quest(&s, id, at, &of(&s)).await.is_err(), "{id} {at}");
         }
         assert!(!dir.path().join("ran").exists(), "nothing ran");
-        let err = stamp_quest(&s, "zz-quest", "2026-09-24T14:03:11Z").await;
+        let err = stamp_quest(&s, "zz-quest", "2026-09-24T14:03:11Z", &of(&s)).await;
         assert!(err.is_err(), "exit 1 is a failed stamp");
         assert!(dir.path().join("ran").exists());
 
         let no_at = stamper(dir.path(), "true {id}");
         assert!(matches!(
-            stamp_quest(&no_at, "zz-quest", "2026-09-24T14:03:11Z").await,
+            stamp_quest(&no_at, "zz-quest", "2026-09-24T14:03:11Z", &of(&no_at)).await,
             Err(Refusal::NotRunnable(_))
         ));
     }
@@ -857,7 +905,7 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         let out = output(
-            run(&s, "RenameThing", &args(), &SessionParams::new())
+            run(&s, "RenameThing", &args(), &SessionParams::new(), &of(&s))
                 .await
                 .expect("runs"),
         );

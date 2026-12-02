@@ -1353,6 +1353,16 @@ pub(crate) async fn start_turn(
     if let Some(status) = refusal(&state, &target_id, (&sid, Some(&turn_place)), &req.user_type).await {
         return refused_reply(status, req.session_id.as_deref(), &target_id);
     }
+    // A turn standing in an app's place — a page's, or a session bound to
+    // the app continued — reaches its data only when the asker's account
+    // does (`Person::reach_app`); nothing is kept otherwise.
+    if let Some(app) = turn_place.skill.as_deref() {
+        let asker = crate::server::people::household_person(&req.user_type, req.user_id.as_deref())
+            .unwrap_or_else(crate::server::person::owner);
+        if asker.reach_app(app).is_none() {
+            return refused_reply("not_your_app", req.session_id.as_deref(), &target_id);
+        }
+    }
     if !state.manager.agent_exists(&root, &target_id).await {
         return StatusCode::NOT_FOUND.into_response();
     }

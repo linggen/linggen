@@ -525,6 +525,16 @@ async fn bash_place(state: &ServerState, sid: &str, req: &BashRequest) -> BashPl
     BashPlace { key, folder }
 }
 
+/// The app whose place a `!` command stands in, when it stands in one: the
+/// place a turn from the same page stands in (`TurnPlace::of_request`).
+fn bash_app(state: &ServerState, req: &BashRequest) -> Option<String> {
+    let meta = req
+        .session_id
+        .as_deref()
+        .and_then(|sid| state.manager.global_sessions.get_session_meta(sid).ok().flatten());
+    crate::engine::turn_place::TurnPlace::of_request(req.skill_name.as_deref(), meta.as_ref()).skill
+}
+
 /// Where a `!` command starts: where the last one at its place ended, else
 /// its place's own folder, else the session's own folder, else the
 /// request's, else the default workspace. The session's folder beats the
@@ -561,12 +571,23 @@ async fn bash_start_dir(state: &ServerState, req: &BashRequest, place: Option<&B
 /// `! cd /path` persists for subsequent `!` commands.
 pub(crate) async fn run_bash_api(
     State(state): State<Arc<ServerState>>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<BashRequest>,
 ) -> impl IntoResponse {
     use std::process::Stdio;
     use std::time::Duration;
 
     use crate::util::CWD_SENTINEL;
+
+    // A command at an app's place — the page's own (`skill_name`), or a
+    // session bound to the app — runs only when the asker's use reaches
+    // the app's data (`person::app_reach`): 403 `not_your_app` otherwise.
+    if let Some(app) = bash_app(&state, &req) {
+        let asker = crate::server::person::of_headers(&headers);
+        if let Err(refused) = crate::server::person::app_reach(&asker, &app) {
+            return refused;
+        }
+    }
 
     let place = match req.session_id.as_deref() {
         Some(sid) => Some(bash_place(&state, sid, &req).await),

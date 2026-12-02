@@ -183,6 +183,14 @@ pub(super) async fn serve_app_file(
     if file_path_clean.contains("..") {
         return build_err(403, "Path traversal not allowed");
     }
+    // A file of the app's data, not its page: served only as the asker's
+    // use reaches the data (`person::app_reach`, 403 `not_your_app`).
+    if file_path_clean.split('/').next() == Some("data") {
+        let asker = crate::server::person::of_headers(req.headers());
+        if let Err(refused) = crate::server::person::app_reach(&asker, &skill_name) {
+            return refused;
+        }
+    }
 
     // The app's page being opened — the one place it is counted. Every way an
     // app comes up (its window, `/api/apps/launch`, `RunApp`) ends in this

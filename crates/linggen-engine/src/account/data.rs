@@ -279,6 +279,61 @@ fn root_in(
     ))
 }
 
+// ---- a use inside the engine --------------------------------------------------
+
+/// An app's data as a use inside the engine may reach it now — a turn's way
+/// into the app (its tools, `AppTool`, `RunApp`, the Skill tool, a trigger,
+/// a session bound to it), a page's command, a mission, the cloud save. Made
+/// only by [`reach_app`]: every command the engine runs for an app takes one
+/// (`SkillToolDef::execute_bound`), and so does the app's cloud save
+/// (`cloud_save::target`), so nothing runs, reads or syncs an app's data
+/// without asking whose it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppReach {
+    app: String,
+}
+
+impl AppReach {
+    /// The app this reach is for.
+    pub fn app(&self) -> &str {
+        &self.app
+    }
+
+    /// A reach of `app` for a test that runs an app's command directly.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(app: &str) -> Self {
+        AppReach { app: app.to_string() }
+    }
+}
+
+/// Whether `who`'s use reaches app `skill`'s data now, and the [`AppReach`]
+/// that says so: asked of [`app_root`]. `None`: it does not — nothing of the
+/// app is run, read or synced for that use.
+pub fn reach_app(skill: &str, who: &DataAccount) -> Option<AppReach> {
+    reach_of(skill, app_root(skill, who))
+}
+
+/// [`reach_app`] from the root [`app_root`] answered. The home account
+/// reaches the app's existing places. An account with a root of its own
+/// ([`AppRoot::Own`]) is not handed it yet: until slice E4 gives each
+/// command, page and save the account's own root, it is refused as an
+/// account with no root is (pinned by `an_own_root_is_not_handed_out_yet`).
+fn reach_of(skill: &str, root: Option<AppRoot>) -> Option<AppReach> {
+    match root? {
+        AppRoot::Existing => Some(AppReach {
+            app: skill.to_string(),
+        }),
+        AppRoot::Own(_) => None,
+    }
+}
+
+/// What a use that does not reach an app is told, in the refusal fact the
+/// doors answer with (`not_your_app`): one line, for a turn's tool and a
+/// page alike.
+pub fn not_your_app(app: &str) -> String {
+    format!("not_your_app: {app}'s data belongs to another account on this Mac.")
+}
+
 /// Whether `who` is the home account `home` (`None`: no account is home).
 /// The one compare [`app_root`] and [`store`] make.
 fn is_home(who: &DataAccount, home: Option<&DataAccount>) -> bool {

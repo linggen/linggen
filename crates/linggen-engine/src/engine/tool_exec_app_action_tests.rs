@@ -159,7 +159,7 @@ async fn stored_interactivity_cannot_make_a_capped_turn_ask() {
     assert!(SessionPermissions::load(saved.path()).interactive);
     capped.respec(|spec| {
         *spec = spec.clone().typed(
-            SessionPolicy::person(vec![], vec![]),
+            SessionPolicy::person(vec![], vec![], Some(crate::account::data::this_mac())),
             Memory::None,
             Some(level),
         );
@@ -213,6 +213,7 @@ async fn stored_interactivity_cannot_make_a_capped_turn_ask() {
         &serde_json::json!({}),
         &Default::default(),
         level,
+        &crate::account::data::AppReach::for_test(&app.name),
     )
     .await
     .expect("an edit-level page caller can run the confirmed action");

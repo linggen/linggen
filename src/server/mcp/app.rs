@@ -123,7 +123,11 @@ async fn call(
     if !tool_args.is_object() {
         return Err("`args` is the action's arguments, as an object".to_string());
     }
-    match run_for_host(&skill, action, &tool_args, opened).await {
+    // The owner at this Mac: this Mac's own use.
+    let reach = crate::server::person::owner()
+        .reach_app(app)
+        .ok_or_else(|| crate::account::data::not_your_app(app))?;
+    match run_for_host(&skill, action, &tool_args, opened, &reach).await {
         Ok(ToolResult::CommandOutput {
             exit_code,
             stdout,

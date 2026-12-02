@@ -46,7 +46,13 @@ pub(crate) fn after_call(engine: &AgentEngine, usage: Option<&TokenUsage>) {
         Some(u) => tracing::debug!("meter: {tokens} tokens this call ({:?})", Tokens::of(u)),
         None => tracing::debug!("meter: the provider reported no usage for this call"),
     }
-    let save = target(skill);
+    let save = match engine.tools.builtins.reach_app(&skill.name) {
+        Some(reach) => target(skill, &reach),
+        None => {
+            tracing::info!("save '{}' not pushed: this account does not reach it", skill.name);
+            None
+        }
+    };
     tokio::spawn(async move {
         if let (Some(meter), true) = (meter.as_deref(), tokens > 0) {
             if let Err(e) = meter_report(meter, tokens).await {

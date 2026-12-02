@@ -84,11 +84,14 @@ impl Tool for AppTool {
             anyhow::bail!("AppTool: `args` is the action's args, as an object");
         }
         let (skill, _, _) = tools.app_action(app, tool).await.map_err(|r| anyhow::anyhow!(r.to_string()))?;
+        let reach = tools
+            .reach_app(&skill.name)
+            .ok_or_else(|| anyhow::anyhow!(crate::account::data::not_your_app(&skill.name)))?;
         // Called from a session of this app: its bound values come along.
         let params = tools.session_params_for(Some(&skill.name));
         let ran = match tools.is_companion() {
-            true => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke).await,
-            false => run(&skill, tool, &tool_args, &params).await,
+            true => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke, &reach).await,
+            false => run(&skill, tool, &tool_args, &params, &reach).await,
         };
         ran.map_err(|r| anyhow::anyhow!(r.to_string()))
     }
@@ -163,6 +166,10 @@ impl Tools {
     /// session of its own out of the day — as the Skill tool refuses it.
     pub(crate) fn app_reachable(&self, skill: &Skill, offer: Offer) -> Result<(), Refusal> {
         self.app_present(skill)?;
+        // Whose use this is reaches the app's data, whatever it is offered as.
+        if self.reach_app(&skill.name).is_none() {
+            return Err(Refusal::NotYours(crate::account::data::not_your_app(&skill.name)));
+        }
         if offer != Offer::Anywhere {
             return Ok(());
         }

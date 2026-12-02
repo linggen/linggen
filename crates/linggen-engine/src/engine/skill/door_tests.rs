@@ -61,7 +61,7 @@ async fn the_page_door_judges_every_class_by_the_grant_then_the_level() {
         let s = skill(dir.path(), grant_word);
         for (name, word, needs) in WORDS {
             for level in PermissionMode::ALL {
-                let got = run_at(&s, name, &args(), &SessionParams::new(), level).await;
+                let got = run_at(&s, name, &args(), &SessionParams::new(), level, &crate::account::data::AppReach::for_test(&s.name)).await;
                 let at = format!("{name} ({word:?}) grant {granted} caller {level}");
                 if needs > granted {
                     match got {
@@ -99,12 +99,12 @@ async fn this_machines_own_call_stands_at_admin() {
     let dir = tempfile::tempdir().unwrap();
     let s = skill(dir.path(), "admin");
     for (name, _, _) in WORDS {
-        assert!(super::tools::run(&s, name, &args(), &SessionParams::new()).await.is_ok(), "{name}");
+        assert!(super::tools::run(&s, name, &args(), &SessionParams::new(), &crate::account::data::AppReach::for_test(&s.name)).await.is_ok(), "{name}");
     }
     let s = skill(dir.path(), "edit");
-    assert!(super::tools::run(&s, "TEdit", &args(), &SessionParams::new()).await.is_ok());
+    assert!(super::tools::run(&s, "TEdit", &args(), &SessionParams::new(), &crate::account::data::AppReach::for_test(&s.name)).await.is_ok());
     assert!(matches!(
-        super::tools::run(&s, "TAdmin", &args(), &SessionParams::new()).await,
+        super::tools::run(&s, "TAdmin", &args(), &SessionParams::new(), &crate::account::data::AppReach::for_test(&s.name)).await,
         Err(Refusal::BeyondGrant(_))
     ));
 }
@@ -118,7 +118,7 @@ async fn the_companion_runs_only_offered_read_tools() {
     for (grant_word, _) in GRANTS {
         let s = skill(dir.path(), grant_word);
         for (name, word, needs) in WORDS {
-            let got = run_for_pet(&s, name, &args(), &SessionParams::new(), false).await;
+            let got = run_for_pet(&s, name, &args(), &SessionParams::new(), false, &crate::account::data::AppReach::for_test(&s.name)).await;
             let at = format!("{name} ({word:?}) grant {grant_word}");
             if needs > PermissionMode::Read {
                 match got {
@@ -132,18 +132,18 @@ async fn the_companion_runs_only_offered_read_tools() {
             }
         }
         // Not offered to her (no `pet: true`): refused before the class.
-        match run_for_pet(&s, "Note", &args(), &SessionParams::new(), false).await {
+        match run_for_pet(&s, "Note", &args(), &SessionParams::new(), false, &crate::account::data::AppReach::for_test(&s.name)).await {
             Err(Refusal::NotForPet(why)) => assert_eq!(why, "'zz-door' does not offer 'Note' to you"),
             other => panic!("{other:?}"),
         }
         // Unknown: no such tool, before anything about her.
-        match run_for_pet(&s, "Nope", &args(), &SessionParams::new(), false).await {
+        match run_for_pet(&s, "Nope", &args(), &SessionParams::new(), false, &crate::account::data::AppReach::for_test(&s.name)).await {
             Err(Refusal::NoTool(why)) => assert_eq!(why, "'zz-door' declares no tool 'Nope'"),
             other => panic!("{other:?}"),
         }
         // Offered, read, but it runs nothing: the offer and the class pass,
         // the door then says it is not runnable.
-        match run_for_pet(&s, "Shown", &args(), &SessionParams::new(), false).await {
+        match run_for_pet(&s, "Shown", &args(), &SessionParams::new(), false, &crate::account::data::AppReach::for_test(&s.name)).await {
             Err(Refusal::NotRunnable(why)) => assert_eq!(why, "'Shown' runs no command"),
             other => panic!("{other:?}"),
         }
@@ -174,18 +174,18 @@ async fn a_persons_own_call_of_a_destructive_action_runs_as_an_edit_one_does() {
     let dir = tempfile::tempdir().unwrap();
     let s = skill(dir.path(), "edit");
     for level in [PermissionMode::Edit, PermissionMode::Admin] {
-        assert!(run_at(&s, "TDestroy", &args(), &SessionParams::new(), level).await.is_ok(), "{level}");
+        assert!(run_at(&s, "TDestroy", &args(), &SessionParams::new(), level, &crate::account::data::AppReach::for_test(&s.name)).await.is_ok(), "{level}");
     }
     assert!(matches!(
-        run_at(&s, "TDestroy", &args(), &SessionParams::new(), PermissionMode::Read).await,
+        run_at(&s, "TDestroy", &args(), &SessionParams::new(), PermissionMode::Read, &crate::account::data::AppReach::for_test(&s.name)).await,
         Err(Refusal::BeyondLevel { needs: PermissionMode::Edit, .. })
     ));
     let read = skill(dir.path(), "read");
     assert!(matches!(
-        run_at(&read, "TDestroy", &args(), &SessionParams::new(), PermissionMode::Admin).await,
+        run_at(&read, "TDestroy", &args(), &SessionParams::new(), PermissionMode::Admin, &crate::account::data::AppReach::for_test(&read.name)).await,
         Err(Refusal::BeyondGrant(_))
     ));
-    assert!(super::tools::run(&s, "TDestroy", &args(), &SessionParams::new()).await.is_ok(), "this machine's own call");
+    assert!(super::tools::run(&s, "TDestroy", &args(), &SessionParams::new(), &crate::account::data::AppReach::for_test(&s.name)).await.is_ok(), "this machine's own call");
 }
 
 /// One tool per class, each offered `anywhere` and not `pet`, and one of
@@ -219,7 +219,7 @@ async fn the_companion_runs_an_anywhere_action_by_its_class_and_who_asked() {
     let s = anywhere_skill(dir.path());
     let run = |name: String, asked: bool| {
         let s = s.clone();
-        async move { run_for_pet(&s, &name, &args(), &SessionParams::new(), asked).await }
+        async move { run_for_pet(&s, &name, &args(), &SessionParams::new(), asked, &crate::account::data::AppReach::for_test(&s.name)).await }
     };
     for asked in [false, true] {
         for (name, word, needs) in WORDS {
@@ -282,7 +282,7 @@ async fn an_outside_host_runs_an_anywhere_action_by_its_class_and_the_apps_grant
     let s = anywhere_skill(dir.path());
     let run = |name: String| {
         let s = s.clone();
-        async move { run_for_host(&s, &name, &args(), &[]).await }
+        async move { run_for_host(&s, &name, &args(), &[], &crate::account::data::AppReach::for_test(&s.name)).await }
     };
     for (name, word, needs) in WORDS {
         let at = format!("A{name} ({word:?})");
@@ -332,7 +332,7 @@ async fn an_outside_host_never_runs_above_an_edit_even_where_the_app_grants_admi
         s
     };
     for name in ["Root", "Plain"] {
-        let got = run_for_host(&s, name, &args(), &[]).await;
+        let got = run_for_host(&s, name, &args(), &[], &crate::account::data::AppReach::for_test(&s.name)).await;
         assert!(
             matches!(got, Err(Refusal::BeyondLevel { level: PermissionMode::Edit, needs: PermissionMode::Admin })),
             "{name}: {got:?}"
@@ -349,14 +349,14 @@ async fn a_private_app_is_closed_to_an_outside_host_until_opened() {
     s.private_talk = true;
     assert!(host_tools(&s, &[]).is_empty());
     assert!(host_tools(&s, &["other".to_string()]).is_empty());
-    match run_for_host(&s, "ATRead", &args(), &[]).await {
+    match run_for_host(&s, "ATRead", &args(), &[], &crate::account::data::AppReach::for_test(&s.name)).await {
         Err(Refusal::NotYours(why)) => assert!(why.contains("Settings → Tools & MCP"), "{why}"),
         other => panic!("{other:?}"),
     }
     let open = ["zz-door".to_string()];
     assert!(!host_tools(&s, &open).is_empty());
-    assert!(run_for_host(&s, "ATRead", &args(), &open).await.is_ok());
+    assert!(run_for_host(&s, "ATRead", &args(), &open, &crate::account::data::AppReach::for_test(&s.name)).await.is_ok());
     // A user-only app is no app to a model, opened or not.
     s.disable_model_invocation = true;
-    assert!(matches!(run_for_host(&s, "ATRead", &args(), &open).await, Err(Refusal::NotYours(_))));
+    assert!(matches!(run_for_host(&s, "ATRead", &args(), &open, &crate::account::data::AppReach::for_test(&s.name)).await, Err(Refusal::NotYours(_))));
 }

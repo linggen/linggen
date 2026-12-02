@@ -9,7 +9,8 @@
 //! `dice`; the accounts are invented ids, and the site is a closed port.
 
 use crate::app_index::{action, install_app_with};
-use crate::support::{Setup, World};
+use crate::support::model::Agent;
+use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
 
 fn sign_in(w: &World, id: &str) {
@@ -90,4 +91,78 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     assert_ne!(body["error"], "not_your_app");
     let (text, error) = app_tool(&w, read_ledger()).await;
     assert!(!error && text.contains("read"), "{text}");
+}
+
+/// A made-up linggen.dev that keeps every path it is asked for.
+async fn recording_site() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let kept = asked.clone();
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let kept = kept.clone();
+        async move {
+            kept.lock().unwrap().push(req.uri().path().to_string());
+            (axum::http::StatusCode::NOT_FOUND, "nothing here")
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind site");
+    let url = format!("http://{}", listener.local_addr().expect("site addr"));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, asked)
+}
+
+/// What runs inside the engine for this Mac's own use follows the account
+/// signed in too. Signed in to another account, a turn's tool reaches no
+/// app the home account keeps — `AppTool`, the Skill tool and `RunApp` are
+/// refused `not_your_app`, and nothing is written in the app's folder — and
+/// an app that keeps its data per account is not handed its own root yet:
+/// its page's door, its shell command and its cloud save answer
+/// `not_your_app`, and no save is asked of the site. The home account
+/// signed in again runs the app's action as before.
+#[tokio::test]
+async fn inside_the_engine_an_app_follows_the_account_signed_in() {
+    let (site, asked) = recording_site().await;
+    let calls = vec![
+        tool("AppTool", json!({"app": "ledger", "tool": "Write", "args": {"what": "x"}})),
+        tool("Skill", json!({"skill": "ledger"})),
+        tool("RunApp", json!({"skill": "ledger"})),
+        text("Done."),
+    ];
+    let mut setup = Setup::default().script(Agent::Ling, calls);
+    setup.env = vec![("LINGGEN_SITE_URL", site)];
+    let w = World::start(setup).await;
+    sign_in(&w, "u-home");
+    let write = action("Write", "edit", true, "mkdir -p data && echo x > data/written");
+    let cloud = "cloud:\n  save: data/state.json\n";
+    install_app_with(&w, "ledger", "Keeps the accounts.", cloud, &write).await;
+    install_app_with(&w, "diary", "Keeps a diary.", &format!("data: per-account\n{cloud}"), &write).await;
+    let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
+    assert_eq!(status, 200, "the home account is latched");
+    let written = |app: &str| w.home.linggen_home().join(format!("skills/{app}/data/written"));
+
+    sign_in(&w, "u-other");
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    w.turn(&sid, &w.work(), "Write it down.", Agent::Ling).await;
+    let seen = w.model.calls_of(Agent::Ling);
+    assert_eq!(seen.len(), 4, "three refused calls and the answer");
+    for (i, call) in seen.iter().enumerate().skip(1) {
+        assert!(call.text().contains("not_your_app: ledger"), "call {i}: {}", call.text());
+    }
+    assert!(!written("ledger").exists(), "nothing ran in the ledger's folder");
+
+    let mine = json!({"error": "not_your_app", "app": "diary"});
+    assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (403, mine.clone()));
+    assert_eq!(w.api.post_with_status("/api/skill-cloud/diary/sync", json!({})).await, (403, mine.clone()));
+    let page = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
+    assert_eq!(page, (403, mine.clone()));
+    let shell = json!({"project_root": w.work(), "command": "mkdir -p data && touch data/written", "skill_name": "diary"});
+    assert_eq!(w.api.post_with_status("/api/bash", shell).await, (403, mine));
+    assert!(!written("diary").exists(), "nothing ran in the diary's folder");
+    let saves: Vec<String> = asked.lock().unwrap().iter().filter(|p| p.contains("ledger") || p.contains("diary")).cloned().collect();
+    assert!(saves.is_empty(), "a save was asked of the site: {saves:?}");
+
+    sign_in(&w, "u-home");
+    let (status, body) = w.api.post_with_status("/api/skills/ledger/tools/Write", json!({"what": "x"})).await;
+    assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{body}");
+    assert!(written("ledger").exists(), "the home account runs it as before");
+    w.assert_all_scripted();
 }

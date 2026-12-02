@@ -352,3 +352,103 @@ fn every_engine_store_door_asks_whose_it_is() {
         wrong.join("\n")
     );
 }
+
+// ---- a use inside the engine ---------------------------------------------------
+
+/// The home account reaches an app's existing places; an account with no
+/// root reaches nothing.
+#[test]
+fn a_reach_is_had_only_for_the_existing_places() {
+    assert_eq!(reach_of("dj", Some(AppRoot::Existing)).map(|r| r.app().to_string()), Some("dj".into()));
+    assert_eq!(reach_of("dj", None), None);
+}
+
+/// An account with a root of its own (a declared app, an account that is
+/// not home) is not handed it yet: it is refused like one with none. Slice
+/// E4 wires each command, page and save to that root, and changes this
+/// test on purpose when it does.
+#[test]
+fn an_own_root_is_not_handed_out_yet() {
+    let own = AppRoot::Own(PathBuf::from("/h/.linggen/accounts/u-b/apps/dj"));
+    assert_eq!(reach_of("dj", Some(own)), None);
+}
+
+/// Every place that asks whether a use reaches an app's data
+/// ([`reach_app`]; through `session_policy::reach_app_under`,
+/// `Tools::reach_app`, `Person::reach_app` and `person::app_reach`): by file,
+/// how many times, and what it is. A command of an app runs only with the
+/// reach one of them minted (`SkillToolDef::execute_bound`), and a cloud save
+/// is had only so (`cloud_save::target`), so a new way to run, read or sync
+/// an app's data either asks here — and this list says so — or does not
+/// compile. A door added or removed fails until the list says so.
+const APP_ASKERS: &[(&str, usize, &str)] = &[
+    // The one question, as each kind of asker reaches it.
+    ("crates/linggen-engine/src/engine/session_policy.rs", 2, "a run under a policy: the account it carries, else this Mac's"),
+    ("crates/linggen-engine/src/engine/tools/mod.rs", 2, "a turn's tools ask it of their run's policy"),
+    ("src/server/person/who.rs", 2, "a person: their account"),
+    ("src/server/person.rs", 2, "a door's answer: 403 not_your_app"),
+    // A turn's ways into an app.
+    ("crates/linggen-engine/src/engine/tool_registry.rs", 1, "a tool the turn holds, at each call"),
+    ("crates/linggen-engine/src/engine/tools/delegation.rs", 1, "the Skill tool and RunApp, as they run"),
+    ("crates/linggen-engine/src/engine/tool_exec.rs", 1, "the Skill tool and RunApp, before anyone is asked"),
+    ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 2, "AppTool: what it offers, and its run"),
+    ("crates/linggen-engine/src/engine/skill_activation.rs", 2, "a skill taken up; a mission's skill tools lent"),
+    ("crates/linggen-engine/src/engine/turn_place/bind.rs", 1, "a turn standing in an app's place"),
+    ("src/server/chat/skill_dispatch.rs", 1, "a person's /name, --web and trigger"),
+    ("src/server/chat/handler.rs", 1, "a chat turn at an app's place"),
+    // Missions: this Mac's own use.
+    ("crates/linggen-engine/src/extensions/missions/scheduler.rs", 1, "an app's mission, before anything of it runs"),
+    ("crates/linggen-engine/src/extensions/missions/run_if.rs", 1, "a mission's run-if"),
+    // The cloud save.
+    ("crates/linggen-engine/src/engine/cloud_meter.rs", 1, "the push after a model call"),
+    ("src/server/chat/cloud_gate.rs", 1, "the sync at a turn's edges"),
+    ("src/server/api/skill_cloud.rs", 2, "the save's facts and its sync: the asker's and this Mac's"),
+    ("src/server/api/skill_save.rs", 1, "a device's copy of the save"),
+    // Other doors that run or read an app's data.
+    ("src/server/api/skill_tools.rs", 1, "the page's door"),
+    ("src/server/api/workspace.rs", 1, "a page's shell command"),
+    ("src/server/app_pages.rs", 1, "a page's data files"),
+    ("src/server/mcp/app.rs", 1, "the MCP door's app tool"),
+    ("src/server/facts.rs", 1, "a quest stamp a phone's fact makes"),
+    ("src/server/push/raise.rs", 1, "a notice's facts after a mission"),
+    ("src/server/api/skill_sync/mod.rs", 1, "sync.on-list"),
+];
+
+/// The forms that ask whether a use reaches an app's data.
+const REACH_ASKS: &[&str] = &["reach_app(", "reach_app_under(", "app_reach("];
+
+#[test]
+fn every_use_of_an_apps_data_asks_whose_it_is() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = engine.parent().and_then(Path::parent).unwrap();
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let mut wrong = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if rel.starts_with("crates/linggen-engine/src/account/data") || name.ends_with("tests.rs") {
+            continue;
+        }
+        let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
+        if code.contains("AppReach::for_test(") {
+            wrong.push(format!("{rel}: mints a reach without asking (AppReach::for_test)"));
+        }
+        let found: usize = REACH_ASKS.iter().map(|a| code.matches(a).count()).sum();
+        let listed = APP_ASKERS.iter().find(|(f, _, _)| *f == rel).map_or(0, |e| e.1);
+        if found != listed {
+            wrong.push(format!("{rel}: asks {found} times (listed {listed})"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a use of an app's data asks account::data::reach_app (through its askers), and is listed:\n{}",
+        wrong.join("\n")
+    );
+}

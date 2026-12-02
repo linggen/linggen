@@ -121,7 +121,13 @@ fn check(tool: &SkillToolDef, cwd: &Path) -> Verdict {
     if let Some(dir) = &tool.skill_dir {
         env.push(("SKILL_DIR".into(), dir.to_string_lossy().into_owned()));
     }
-    match tool.execute(&serde_json::json!({}), cwd, &env) {
+    // A mission's check is this Mac's own use of its app (the dispatch held
+    // a mission whose app the account does not reach before asking).
+    let reach = tool
+        .skill_name
+        .as_deref()
+        .and_then(|app| crate::engine::session_policy::reach_app_under(None, app));
+    match tool.execute(&serde_json::json!({}), cwd, &env, reach.as_ref()) {
         Ok(ToolResult::CommandOutput {
             exit_code, stdout, ..
         }) => verdict_of(exit_code, &stdout),

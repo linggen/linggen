@@ -568,7 +568,8 @@ impl AgentEngine {
         let msg = self
             .config_restriction(t)
             .or_else(|| self.withheld_restriction(t))
-            .or_else(|| self.consumer_skill_restriction(t))?;
+            .or_else(|| self.consumer_skill_restriction(t))
+            .or_else(|| self.account_restriction(t))?;
         self.refuse_saved(t, messages, msg).await
     }
 
@@ -614,6 +615,17 @@ impl AgentEngine {
             .unwrap_or("");
         (!allowed_skills.contains(skill_name))
             .then(|| format!("Skill '{}' is not available to consumers.", skill_name))
+    }
+
+    /// A skill the Skill tool or `RunApp` would start, refused before anyone
+    /// is asked anything when this run's account does not reach it
+    /// (`Tools::reach_app`; the run asks again, `model_may_start`).
+    fn account_restriction(&self, t: &ToolTurn<'_>) -> Option<String> {
+        if !matches!(t.canonical, "Skill" | "RunApp") {
+            return None;
+        }
+        let app = t.args.get("skill").or_else(|| t.args.get("name")).and_then(|v| v.as_str())?;
+        self.tools.builtins.reach_app(app).is_none().then(|| crate::account::data::not_your_app(app))
     }
 
     pub(crate) fn read_origin(&self) -> permission::ReadOrigin {

@@ -56,12 +56,31 @@ async fn cloud_skill(state: &Arc<ServerState>, name: &str) -> Result<Skill, Resp
     Ok(skill)
 }
 
+/// The save as this request may reach it: the asker's use must reach the
+/// app, and so must this Mac's own — the account it is signed in to keeps
+/// the cloud copy a sync brings the save into step with
+/// (`account::data::reach_app`). Else 403 `not_your_app`.
+fn save_reach(
+    headers: &axum::http::HeaderMap,
+    name: &str,
+) -> Result<crate::account::data::AppReach, Response> {
+    use crate::server::person;
+    let asker = person::of_headers(headers);
+    person::app_reach(&asker, name)?;
+    person::app_reach(&person::owner(), name)
+}
+
 pub async fn get_cloud(
     State(state): State<Arc<ServerState>>,
+    headers: axum::http::HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
     let skill = match cloud_skill(&state, &name).await {
         Ok(s) => s,
+        Err(r) => return r,
+    };
+    let reach = match save_reach(&headers, &name) {
+        Ok(reach) => reach,
         Err(r) => return r,
     };
     let signed_in = crate::account::resolve_token().is_some();
@@ -70,23 +89,28 @@ pub async fn get_cloud(
         (Some(m), true) => meter_reading(m).await.ok().or_else(|| last_reading(m)),
         _ => None,
     };
-    let save = target(&skill).map(|t| state::read(&t.skill).view());
+    let save = target(&skill, &reach).map(|t| state::read(&t.skill).view());
     Json(serde_json::json!({ "signed_in": signed_in, "meter": meter, "save": save }))
         .into_response()
 }
 
 pub async fn post_sync(
     State(state): State<Arc<ServerState>>,
+    headers: axum::http::HeaderMap,
     Path(name): Path<String>,
 ) -> Response {
     let skill = match cloud_skill(&state, &name).await {
         Ok(s) => s,
         Err(r) => return r,
     };
+    let reach = match save_reach(&headers, &name) {
+        Ok(reach) => reach,
+        Err(r) => return r,
+    };
     if crate::account::resolve_token().is_none() {
         return (StatusCode::UNAUTHORIZED, "signed out").into_response();
     }
-    let Some(save) = target(&skill) else {
+    let Some(save) = target(&skill, &reach) else {
         return (StatusCode::NOT_FOUND, "that skill keeps no save").into_response();
     };
     match sync(&save).await {

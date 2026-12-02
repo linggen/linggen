@@ -150,6 +150,9 @@ pub enum SkipKind {
     RunIf,
     /// The mission's `prepare` step found no work (`missions::NOTHING_TO_DO`).
     Prepare,
+    /// The account this Mac was signed in to does not reach the mission's
+    /// app (`account::data::reach_app`): held, its slot left for later.
+    OtherAccount,
 }
 
 /// A single entry in a mission's run history (`<id>/runs.jsonl`).

@@ -767,6 +767,19 @@ pub(crate) fn owners_only(level: PermissionMode) -> Option<axum::response::Respo
 }
 
 /// A request refused at the seam, answered 403 as the channel answers it.
+/// App `app`'s data as `person`'s use reaches it now ([`Person::reach_app`]),
+/// or the door's answer, 403 `not_your_app`: what a handler that runs,
+/// reads or syncs an app's data for the request it answers holds first. The
+/// seam judged the request already; this asks again where the data is
+/// reached, and refuses an account whose own root is not wired yet
+/// (`account::data::reach_app`).
+pub(crate) fn app_reach(
+    person: &Person,
+    app: &str,
+) -> Result<crate::account::data::AppReach, axum::response::Response> {
+    person.reach_app(app).ok_or_else(|| refused(Refused::NotYourApp(app.to_string())))
+}
+
 fn refused(refused: Refused) -> axum::response::Response {
     use axum::response::IntoResponse;
     (axum::http::StatusCode::FORBIDDEN, axum::Json(refused.body())).into_response()
