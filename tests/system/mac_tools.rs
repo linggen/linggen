@@ -176,6 +176,15 @@ async fn world() -> World {
                 "people": {"u-given": {"apps": ["music"], "models": ["fake-ling", "voice-row"], "level": "read"}, "u-not-given": {"apps": []}},
             });
             std::fs::write(root.join("people.json"), people.to_string()).unwrap();
+            // An app that keeps its data per account, so another account may
+            // be given it (doc/permission-spec.md § An app's data follows the account).
+            let music = root.join("skills/music");
+            std::fs::create_dir_all(&music).unwrap();
+            std::fs::write(
+                music.join("SKILL.md"),
+                "---\nname: music\ndescription: Music tools.\ndata: per-account\n---\n\nYou run music.\n",
+            )
+            .unwrap();
             std::fs::write(
                 root.join("account.toml"),
                 "api_token = ''\nuser_id = 'u-owner'\n",
@@ -240,12 +249,14 @@ async fn catalogs(live: bool) {
             peer.replay().await
         });
     }
-    assert_eq!(observed, [full.clone(), music.clone(), empty, music, full]);
+    // The owner, the person given music, the person given nothing, a
+    // signed-out phone (no account: no app), this Mac.
+    assert_eq!(observed, [full.clone(), music, empty.clone(), empty, full]);
 
     if live {
         let given = &mut peers[1];
         let tools = "  - name: List\n    description: Lists.\n    cmd: echo ok\n    tier: read\n    remote: true\n";
-        crate::app_index::install_app(&w, "music", "Music tools.", tools).await;
+        crate::app_index::install_app_with(&w, "music", "Music tools.", "data: per-account\n", tools).await;
         given
             .live(|payload| payload["host"] != marker && payload["tools"][0]["app"] == "music")
             .await;

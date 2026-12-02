@@ -186,10 +186,9 @@ async fn a_signed_out_phone_can_only_read_and_write_its_own_day() {
     let phone = day["id"].as_str().unwrap();
     let device_hex: String = b"device:phone-signed-out".iter().map(|b| format!("{b:02x}")).collect();
     assert_eq!(phone, format!("{owner}-p-{device_hex}"));
+    // A signed-out phone carries no account's data: no app is theirs.
     let (status, list) = lan.send(Method::GET, "/api/skill-sessions?skill=dice", None).await;
-    assert_eq!(status, 200, "{list}");
-    assert_eq!(list["sessions"][0]["id"], phone);
-    assert!(!list.to_string().contains(&format!("\"{owner}\"")), "{list}");
+    assert_eq!((status, list), (403, json!({"error": "not_your_app", "app": "dice"})));
 
     let page = format!("/api/skill-sessions/state?skill=dice&session_id={owner}");
     let (status, body) = lan.send(Method::GET, &page, None).await;
@@ -199,7 +198,7 @@ async fn a_signed_out_phone_can_only_read_and_write_its_own_day() {
     assert_eq!(status, 403, "{body}");
 
     let mark = w.mark();
-    let chat = json!({"project_root": w.work(), "message": "PHONE-OWN", "skill_name": "dice"});
+    let chat = json!({"session_id": phone, "project_root": w.work(), "message": "PHONE-OWN"});
     let (status, body) = lan.send(Method::POST, "/api/chat", Some(chat)).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(body["session_id"], phone, "{body}");
@@ -1206,7 +1205,8 @@ async fn a_persons_turn_reaches_an_app_through_apptool_only_as_given_and_under_t
         vec![call("List"), text("Closed."), call("List"), call("Play"), text("Done.")],
     );
     let w = World::start(setup).await;
-    crate::app_index::install_jukebox(&w, "jukebox").await;
+    // Kept per account, so the owner may give it to another account.
+    crate::app_index::install_jukebox_with(&w, "jukebox", "data: per-account\n").await;
     pair_friends_phone_with(&w, json!({"contract": 1}));
     let lan = Lan::new(&w);
     wait_for_the_phone(&lan).await;

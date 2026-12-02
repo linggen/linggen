@@ -5,6 +5,9 @@ allowed-tools: [AskUser]
 user-invocable: true
 cwd: ~/.linggen/skills/dice
 members: [ling, yinyue]
+# Each account keeps its own data of the table, so a person of the
+# household may be given it (doc/skill-spec.md § Data per account).
+data: per-account
 # A web page at /apps/dice/ (tests/e2e loads it).
 app:
   launcher: web

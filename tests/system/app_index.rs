@@ -37,6 +37,11 @@ pub(crate) fn action(name: &str, class: &str, anywhere: bool, cmd: &str) -> Stri
 
 /// An app with a read, an edit and a destructive action, all `anywhere`.
 pub(crate) async fn install_jukebox(w: &World, name: &str) {
+    install_jukebox_with(w, name, "").await
+}
+
+/// [`install_jukebox`] with more frontmatter lines (`data: per-account\n`, say).
+pub(crate) async fn install_jukebox_with(w: &World, name: &str, front: &str) {
     let tools = [
         action("List", "read", true, "echo listing"),
         action("Play", "edit", true, "echo playing {{what}}"),
@@ -44,7 +49,7 @@ pub(crate) async fn install_jukebox(w: &World, name: &str) {
         action("Tune", "read", false, "echo tuned"),
     ]
     .concat();
-    install_app(w, name, "Plays music on this Mac.", &tools).await;
+    install_app_with(w, name, "Plays music on this Mac.", front, &tools).await;
 }
 
 /// The characters of tool schema a call carried.

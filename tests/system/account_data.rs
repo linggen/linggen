@@ -5,8 +5,8 @@
 //! account (`data: per-account`), and is refused `not_your_app` at every
 //! other app's door. The home account signed in again reaches them all.
 //!
-//! The apps here are the fixture's `dice` and a made-up one installed by the
-//! test; the accounts are invented ids, and the site is a closed port.
+//! The apps here are made up and installed by the test, beside the fixture's
+//! `dice`; the accounts are invented ids, and the site is a closed port.
 
 use crate::app_index::{action, install_app_with};
 use crate::support::{Setup, World};
@@ -38,6 +38,7 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     sign_in(&w, "u-home");
     let read = action("Read", "read", false, "echo read");
     install_app_with(&w, "diary", "Keeps a diary.", "data: per-account\n", &read).await;
+    install_app_with(&w, "ledger", "Keeps the accounts.", "", &read).await;
 
     // The home account, latched at its first use: every app.
     let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
@@ -46,18 +47,19 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
         .expect("the home account is latched");
     assert_eq!(serde_json::from_str::<Value>(&latch).unwrap(), json!({"account": "u-home"}));
     let names = listed(&w).await;
-    assert!(names.iter().any(|n| n == "dice") && names.iter().any(|n| n == "diary"), "{names:?}");
+    assert!(names.iter().any(|n| n == "ledger") && names.iter().any(|n| n == "diary"), "{names:?}");
 
-    // Another account at this Mac: dice is the home account's alone.
+    // Another account at this Mac: the ledger is the home account's alone.
     sign_in(&w, "u-other");
-    let refused = json!({"error": "not_your_app", "app": "dice"});
-    assert_eq!(w.api.call("GET", "/apps/dice/index.html").await, (403, refused.clone()));
-    let launch = w.api.post_with_status("/api/apps/launch", json!({"skill": "dice"})).await;
+    let refused = json!({"error": "not_your_app", "app": "ledger"});
+    assert_eq!(w.api.call("GET", "/api/skill-sync/ledger/items").await, (403, refused.clone()));
+    assert_eq!(w.api.call("GET", "/apps/ledger/index.html").await, (403, refused.clone()));
+    let launch = w.api.post_with_status("/api/apps/launch", json!({"skill": "ledger"})).await;
     assert_eq!(launch, (403, refused), "a door that names its app in the body");
     let (_, body) = w.api.call("GET", "/api/skill-sync/diary/items").await;
     assert_ne!(body["error"], "not_your_app", "an app that keeps its data per account is theirs too");
     let names = listed(&w).await;
-    assert!(!names.iter().any(|n| n == "dice") && names.iter().any(|n| n == "diary"), "{names:?}");
+    assert!(!names.iter().any(|n| n == "ledger") && names.iter().any(|n| n == "diary"), "{names:?}");
     let latch_after = std::fs::read_to_string(w.home.linggen_home().join("accounts/home.json")).unwrap();
     assert_eq!(latch_after, latch, "a second account never adopts");
 
@@ -65,4 +67,6 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     sign_in(&w, "u-home");
     let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
     assert_eq!(status, 200);
+    let (_, body) = w.api.call("GET", "/api/skill-sync/ledger/items").await;
+    assert_ne!(body["error"], "not_your_app");
 }
