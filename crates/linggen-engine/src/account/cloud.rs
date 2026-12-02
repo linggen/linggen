@@ -173,7 +173,12 @@ fn save_url(name: &str) -> Result<String> {
 /// linggen.dev as its own account, never under another's sign-in. A Mac
 /// signed in with no account id stands as [`DataAccount::Local`].
 fn token_as(who: &DataAccount) -> Result<String> {
-    let acc = super::load_account().context("signed out")?;
+    token_of(super::load_account(), who)
+}
+
+/// [`token_as`] with this Mac's account file read as `acc`.
+fn token_of(acc: Option<super::AccountConfig>, who: &DataAccount) -> Result<String> {
+    let acc = acc.context("signed out")?;
     let signed_in = match acc.user_id {
         Some(id) if !id.is_empty() => DataAccount::Account(id),
         _ => DataAccount::Local,
@@ -276,6 +281,31 @@ mod tests {
         )
         .is_none());
         assert!(refusal(StatusCode::FORBIDDEN, &body).is_none());
+    }
+
+    /// A save call carries this Mac's token only while this Mac is signed
+    /// in to the save's own account, read at the call.
+    #[test]
+    fn a_save_call_is_made_only_as_the_account_signed_in() {
+        use super::super::data::DataAccount;
+        use super::super::AccountConfig;
+        let signed_in = |id: Option<&str>| {
+            Some(AccountConfig {
+                api_token: "tok".into(),
+                user_id: id.map(String::from),
+                user_name: None,
+                avatar_url: None,
+            })
+        };
+        let a = DataAccount::Account("u-a".into());
+        let b = DataAccount::Account("u-b".into());
+        assert_eq!(super::token_of(signed_in(Some("u-a")), &a).unwrap(), "tok");
+        assert!(super::token_of(signed_in(Some("u-a")), &b).is_err(), "another account's save");
+        assert!(super::token_of(signed_in(None), &a).is_err(), "no id: no account's save");
+        assert_eq!(super::token_of(signed_in(None), &DataAccount::Local).unwrap(), "tok");
+        assert_eq!(super::token_of(signed_in(Some("")), &DataAccount::Local).unwrap(), "tok");
+        assert!(super::token_of(None, &a).is_err(), "signed out");
+        assert!(super::token_of(None, &DataAccount::Local).is_err(), "signed out");
     }
 
     #[test]

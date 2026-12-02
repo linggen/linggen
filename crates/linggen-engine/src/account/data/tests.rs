@@ -207,6 +207,7 @@ const MARKERS: &[&str] = &[
     "join(\"push\")",
     "join(\"sync\")",
     "\"iPhone Backup\"",
+    ".is_set(",
 ];
 
 /// The places that reach app data, or a store kept per account, without the
@@ -217,6 +218,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     // An app's data in its own folder.
     ("src/server/app_pages.rs", 1, "shared files in the skill folder"),
     ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture inside the app's folder"),
+    ("crates/linggen-engine/src/engine/agent/met.rs", 1, "an agent met on this Mac: the app's flag in its own folder"),
     (
         "crates/linggen-engine/src/extensions/skills/mod.rs",
         6,
@@ -434,6 +436,7 @@ const SAVE_MARKERS: &[&str] = &[
     "state::write(",
     "SaveTarget{",
     "SavePlace{",
+    "save_books_dir(",
 ];
 
 #[test]
@@ -469,12 +472,13 @@ fn a_cloud_save_is_had_only_through_its_target() {
             }
             continue;
         }
-        // The site's save calls themselves, named where they are defined.
-        let defined = rel == "crates/linggen-engine/src/account/cloud.rs";
+        // The site's save calls and the books' folder, named where they are
+        // defined.
         for marker in SAVE_MARKERS {
             let at = compact.matches(marker).count();
-            let allowed = match (*marker, defined) {
-                ("save_get(" | "save_put(", true) => 1,
+            let allowed = match (*marker, rel.as_str()) {
+                ("save_get(" | "save_put(", "crates/linggen-engine/src/account/cloud.rs") => 1,
+                ("save_books_dir(", "crates/linggen-engine/src/account/data.rs") => 1,
                 _ => 0,
             };
             if at != allowed {

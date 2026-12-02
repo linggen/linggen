@@ -265,3 +265,29 @@ fn a_file_too_large_to_be_a_reading_is_skipped() {
     let app = app_with(dir.path(), "big", &body.to_string(), &["n"], 0);
     assert!(read::read(&app, now(), &mut Cache::default()).is_none());
 }
+
+/// An app's line is its reader's account's data: another account is not
+/// shown the home account's reading, sees its own from its own root, and a
+/// reader who carries no account sees no line.
+#[test]
+fn a_line_is_read_in_the_readers_own_data() {
+    use crate::account::data::{declare_for_test, reach_app, DataAccount};
+    let dir = tempfile::tempdir().unwrap();
+    let name = "zz-world-e5";
+    let app = app_with(dir.path(), name, r#"{"notes": "home's page"}"#, &["notes"], 60);
+    let skill_dir = app.dir.clone();
+    declare_for_test(name);
+    super::declare_for_this_thread(vec![app]);
+    let other = DataAccount::Account("u-e5-world-reader".into());
+    let own = reach_app(name, &other).expect("a declared app").folder(&skill_dir);
+    assert_ne!(own, skill_dir, "another account's own root");
+    let _ = std::fs::remove_dir_all(&own);
+    assert!(super::lines(Some(&other)).is_empty(), "the home account's reading is not theirs");
+    std::fs::create_dir_all(own.join("data")).unwrap();
+    std::fs::write(own.join("data/world.json"), r#"{"notes": "their page"}"#).unwrap();
+    let lines = super::lines(Some(&other));
+    let _ = std::fs::remove_dir_all(&own);
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("their page") && !lines[0].contains("home's"), "{lines:?}");
+    assert!(super::lines(None).is_empty(), "no account: no line");
+}

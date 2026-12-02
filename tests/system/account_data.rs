@@ -388,6 +388,11 @@ fn sign_in_as(w: &World, id: &str, token: &str) {
 /// The diary: kept per account, with a cloud save of one file.
 const DIARY_CLOUD: &str = "data: per-account\ncloud:\n  save: data/state.json\n";
 
+/// The diary's one action: it prints what it is told of its cloud save.
+fn diary_tells() -> String {
+    action("Tell", "edit", true, "echo ${LINGGEN_CLOUD_SAVE-none}")
+}
+
 /// A sync the page asks for: what it did.
 async fn sync_now(w: &World) -> Value {
     let (status, body) = w.api.post_with_status("/api/skill-cloud/diary/sync", json!({})).await;
@@ -410,8 +415,7 @@ async fn a_cloud_save_follows_the_account_signed_in() {
     let w = World::start(setup).await;
     let home = w.home.linggen_home();
     sign_in_as(&w, "u-home", "tok-home");
-    let write = action("Write", "edit", true, "echo x");
-    install_app_with(&w, "diary", "Keeps a diary.", DIARY_CLOUD, &write).await;
+    install_app_with(&w, "diary", "Keeps a diary.", DIARY_CLOUD, &diary_tells()).await;
     let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
     assert_eq!(status, 200, "the home account is latched");
 
@@ -447,6 +451,11 @@ async fn a_cloud_save_follows_the_account_signed_in() {
     std::fs::write(own.join("data/state.json"), r#"{"who":"other","n":8}"#).unwrap();
     let done = sync_now(&w).await;
     assert_eq!((&done["done"]["action"], &done["version"]), (&json!("push"), &json!(5)), "{done}");
+    // Its command is told its own save's facts.
+    let (status, body) = w.api.post_with_status("/api/skills/diary/tools/Tell", json!({"what": "x"})).await;
+    assert_eq!(status, 200, "{body}");
+    let told: Value = serde_json::from_str(body["stdout"].as_str().unwrap_or_default().trim()).expect("facts told");
+    assert_eq!(told["cloud"], json!("on"), "{told}");
     assert_eq!(snapshot(&home_data), home_files, "the home account's files are untouched");
     assert_eq!(snapshot(&home.join("sync")), home_books, "the home account's ledger is untouched");
 
@@ -506,8 +515,7 @@ async fn another_accounts_phone_keeps_its_save_here_and_this_mac_syncs_none_of_i
     )
     .await;
     let home = w.home.linggen_home();
-    let write = action("Write", "edit", true, "echo x");
-    install_app_with(&w, "diary", "Keeps a diary.", DIARY_CLOUD, &write).await;
+    install_app_with(&w, "diary", "Keeps a diary.", DIARY_CLOUD, &diary_tells()).await;
     let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
     assert_eq!(status, 200, "the home account is latched");
     let home_data = home.join("skills/diary/data");
@@ -543,6 +551,10 @@ async fn another_accounts_phone_keeps_its_save_here_and_this_mac_syncs_none_of_i
     assert_eq!(std::fs::read_to_string(&own).unwrap(), mine, "written in the friend's own root");
     let (status, copy) = answer(&mut phone, ask("GET", "/api/skill-save/diary", Value::Null)).await;
     assert_eq!((status, &copy["body"]), (json!(200), &json!(mine)), "{copy}");
+
+    // Its command at the page's door is told no cloud facts: none are kept here.
+    let (status, ran) = answer(&mut phone, ask("POST", "/api/skills/diary/tools/Tell", json!({"what": "x"}))).await;
+    assert_eq!((status, ran["stdout"].as_str().map(str::trim)), (json!(200), Some("none")), "{ran}");
 
     assert_eq!(snapshot(&home_data), home_files, "the home account's save is untouched");
     let asked: Vec<Asked> = site.lock().unwrap().asked[asked_before..].to_vec();
