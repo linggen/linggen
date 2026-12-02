@@ -20,6 +20,7 @@ import { ApiError, apiErrorMessage, apiPost } from '../lib/api';
 import { isRestartCommand, requestRestart } from '../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../lib/newChatCommand.mts';
 import { effortSuggestion, parseEffortCommand, resolveEffort } from '../lib/effortCommand.mts';
+import { translate } from '../lib/i18n';
 import { EFFORT_WORD } from '../lib/effortChip.mts';
 import { modelInUse } from '../lib/defaultModel.mts';
 import { startNewChat } from '../lib/newChat';
@@ -161,7 +162,7 @@ export function useChatActions(
         const words = offered.map((value) => EFFORT_WORD[value] ?? value).join(', ');
         const current = session?.effort && offered.includes(session.effort) ? session.effort : model?.remembered_effort ?? offered[0];
         if (!effortArg) { ui.setOverlay(`Thinking: ${EFFORT_WORD[current] ?? current}. Available: ${words}.`); return; }
-        const value = resolveEffort(effortArg, offered);
+        const value = resolveEffort(effortArg, offered, (english) => translate(english) ?? english);
         if (!value) { ui.setOverlay(`Level unavailable. Available: ${words}.`); return; }
         await sessionApi.setEffort(sid, value, agentToUse);
         const update = (item: typeof session) => item?.id === sid ? { ...item, effort: value } : item!;

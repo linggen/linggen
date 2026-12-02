@@ -13,8 +13,12 @@ test('effort command parses alone and with a level', () => {
 test('effort accepts engine values and displayed English and Chinese words', () => {
   assert.equal(resolveEffort('medium', offered), 'medium');
   assert.equal(resolveEffort('High effort', offered), 'high');
-  assert.equal(resolveEffort('高', offered), 'high');
-  assert.equal(resolveEffort('超高', offered), 'xhigh');
+  // Chinese comes from the page's translator (strings-zh.ts through lib/i18n.ts), never from a table of this module.
+  const zh = readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8');
+  const shown = (english: string) => new RegExp(`'${english}': '([^']+)'`).exec(zh)?.[1] ?? english;
+  assert.equal(resolveEffort('高', offered, shown), 'high');
+  assert.equal(resolveEffort('超高', offered, shown), 'xhigh');
+  assert.equal(resolveEffort('高', offered), null, 'no translator, no Chinese');
   assert.equal(resolveEffort('unknown', offered), null);
   assert.equal(resolveEffort('max', offered), null);
 });
