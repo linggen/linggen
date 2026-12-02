@@ -87,6 +87,11 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 │   └── conditions.json               # What was told per problem, and the person's answer (perception::told)
 ├── credentials.json                  # API keys for model providers (JSON)
 ├── people.json                       # What each person of the household may use here: level, apps, models, daily tokens (permission-spec.md § People)
+├── accounts/                         # Whose app data is whose (permission-spec.md § An app's data follows the account)
+│   ├── home.json                     # This Mac's home account, latched once: {"account": "<id>"}
+│   └── {folder}/apps/{skill}/        # Another account's own root of an app that declares `data: per-account`
+│       ├── data/                     # …its data of the app
+│       └── sync/                     # …its sync folder, for an app that declares `sync`
 ├── permissions.json                  # (legacy, ignored — see permission-spec.md)
 ├── missions/
 │   ├── {mission_id}/
@@ -216,6 +221,12 @@ There is no `[permissions]` block in `linggen.toml` and no project-level `permis
 Stored at `~/.linggen/people.json`; read and written only by `server::people`, atomically, one writer. Keyed by person as `server::person::Person` writes one: another account's id, or a signed-out phone's stamp. A key is not a device: two phones of one account are one entry. `level` is chat, read or edit (read when absent; admin is the owner's alone); `apps` is a list, or absent for every app but those in `owner.mine_only`; `models` are ids of this machine's models their turns may run on (absent or empty: none); `daily_tokens` limits what their turns use on those models (absent: no limit; the count is `token_usage.json`'s, by person, the day turning at UTC midnight); `arrival` (`moved` or `kept`, set when a phone signed in, cleared by the owner) says what became of the phone's settings. The owner has no entry. A file that does not read is taken as nothing set — every person at read, no model — and is never written over.
 
 The file is made on its first read from the device rows of `paired-devices.json`: a person's `level` is the lowest any of their rows held (a row with none held read). The rows' old `permission` field is then cleared and read by nothing.
+
+### Accounts (`accounts/`)
+
+`home.json` names this Mac's home account: written once, when it is absent and the Mac is signed in (at engine start, at sign-in, or at the first question of whose data an app's is), and never changed after; a second account never replaces it. The home account's data of every app stays where the app keeps it (its folder's `data/`, its declared `sync.dir`); nothing moves when the latch is written. While no latch is kept, a signed-out Mac is home. A latch that does not read makes no account home and is never written over.
+
+Any other account — a signed-out Mac too, once a home is kept — has its own root of an app that declares `data: per-account` (`skill-spec.md` § Data per account): `accounts/{folder}/apps/{skill}/`, with `data/` and `sync/`. `{folder}` is the account's id when it is 1 to 64 of `[A-Za-z0-9_-]` and not `local` in any letter case, else `a-` and the first 16 lowercase hex digits of the SHA-256 of the id's UTF-8 bytes; a signed-out Mac's is `local`. Resolved only by `account::data::app_root`.
 
 ### Met latch (`met/{agent}.json`)
 

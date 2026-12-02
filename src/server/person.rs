@@ -603,6 +603,49 @@ pub(crate) async fn lan_request_as(
     Ok(axum::extract::Request::from_parts(parts, axum::body::Body::from(bytes)))
 }
 
+/// A request this Mac makes of itself — straight to loopback, or let in by
+/// the open-network switch as this machine — never passes the seam, so it
+/// is judged here for the app it names (`routes::classes::app_named`) by the
+/// same question ([`judge_app`]), for the person its headers name
+/// ([`of_headers`]: the owner, whose use follows the account this Mac is
+/// signed in to). Refused 403 `not_your_app`. A request the seam already
+/// judged carries its level and goes on as it is. A body that names the app
+/// is read (under the LAN gate's limit) and sent on unchanged.
+pub(crate) async fn judge_at_this_mac(
+    req: axum::extract::Request,
+) -> Result<axum::extract::Request, axum::response::Response> {
+    use crate::server::routes::classes::{app_named, names_app_in_body};
+    use axum::response::IntoResponse;
+    if req.headers().contains_key(crate::server::api::pair::LEVEL_HEADER) {
+        return Ok(req);
+    }
+    let method = req.method().as_str().to_string();
+    let url = req.uri().path_and_query().map_or("/", |pq| pq.as_str()).to_string();
+    let no_body = serde_json::Value::Null;
+    if app_named(&method, &url, &no_body).is_some() {
+        let person = of_headers(req.headers());
+        judge_app(&crate::server::people::current(), (&method, &url), &no_body, &person)
+            .map_err(refused)?;
+        return Ok(req);
+    }
+    let too_long = declared_length(req.headers()).is_some_and(|n| n > LAN_BODY_LIMIT);
+    if !names_app_in_body(&method, req.uri().path()) || too_long {
+        return Ok(req);
+    }
+    let (parts, body) = req.into_parts();
+    let bytes = axum::body::to_bytes(body, LAN_BODY_LIMIT)
+        .await
+        .map_err(|_| axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response())?;
+    let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    let person = of_headers(&parts.headers);
+    judge_app(&crate::server::people::current(), (&method, &url), &value, &person)
+        .map_err(refused)?;
+    Ok(axum::extract::Request::from_parts(
+        parts,
+        axum::body::Body::from(bytes),
+    ))
+}
+
 /// A LAN request's body as the gate may send it on (what a body may be is
 /// decided in [`send_as`]; this answers 400 before the body is sent): a JSON object, to be
 /// sent as its person (`Some`); bytes that are not JSON, passed through
@@ -1193,13 +1236,16 @@ mod tests {
     #[test]
     fn a_request_for_an_app_the_person_may_not_use_is_refused_at_the_seam() {
         use serde_json::json;
+        for app in ["pa-music", "pa-cfo", "pa-dj"] {
+            crate::account::data::declare_for_test(app);
+        }
         let mut people = crate::server::people::People::default();
-        people.keep_for_owner(vec!["cfo".into()]);
+        people.keep_for_owner(vec!["pa-cfo".into()]);
         let friend = super::Person::for_test(Some("u-friend"));
-        let patch = json!({"apps": ["music", "cfo"]});
+        let patch = json!({"apps": ["pa-music", "pa-cfo"]});
         people.set(&friend, patch.as_object().unwrap()).unwrap();
         let mut ways: Vec<(&str, &str, serde_json::Value)> = Vec::new();
-        for app in ["cfo", "dj"] {
+        for app in ["pa-cfo", "pa-dj"] {
             ways.push(("GET", Box::leak(format!("/apps/{app}/index.html").into_boxed_str()), json!(null)));
             ways.push(("POST", Box::leak(format!("/api/skills/{app}/tools/Snapshot").into_boxed_str()), json!({})));
             ways.push(("GET", Box::leak(format!("/api/skill-sync/{app}/items").into_boxed_str()), json!(null)));
@@ -1214,15 +1260,15 @@ mod tests {
             assert_eq!(super::judge_app(&people, (method, url), body, &super::Person::test_owner()), Ok(()), "{method} {url}");
         }
         for (method, url, body) in [
-            ("GET", "/apps/music/index.html", json!(null)),
-            ("POST", "/api/chat", json!({"skill_name": "music"})),
+            ("GET", "/apps/pa-music/index.html", json!(null)),
+            ("POST", "/api/chat", json!({"skill_name": "pa-music"})),
             ("POST", "/api/chat", json!({"message": "no app"})),
             ("GET", "/api/status", json!(null)),
         ] {
             assert_eq!(super::judge_app(&people, (method, url), &body, &friend), Ok(()), "{method} {url}");
         }
         // The path is read as the server reads it: an app written another way.
-        let escaped = super::judge_app(&people, ("GET", "/apps/%63fo/index.html"), &json!(null), &friend);
+        let escaped = super::judge_app(&people, ("GET", "/apps/pa-%63fo/index.html"), &json!(null), &friend);
         assert!(matches!(escaped, Err(super::Refused::NotYourApp(_))), "{escaped:?}");
     }
 }

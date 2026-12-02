@@ -389,6 +389,9 @@ struct SkillFrontmatter {
     /// § Private talk.
     #[serde(default, rename = "private-talk")]
     private_talk: bool,
+    /// Whose its data is (`data: per-account`) — see `Skill::data`.
+    #[serde(default)]
+    data: Option<crate::engine::skill::DataScope>,
     /// Phone facts → the skill's quests — see `doc/skill-spec.md` § Quests.
     #[serde(default)]
     quests: Option<crate::engine::skill::QuestsConfig>,
@@ -513,6 +516,7 @@ impl SkillLoader {
         }
         mirror_world_lines(&skills);
         mirror_offers(&skills);
+        mirror_per_account(&skills);
         self.announce();
 
         Ok(())
@@ -620,6 +624,7 @@ impl SkillLoader {
             skills.insert(parsed.name.clone(), parsed.clone());
             mirror_world_lines(&skills);
             mirror_offers(&skills);
+            mirror_per_account(&skills);
         }
         self.announce();
         Some(parsed)
@@ -666,6 +671,17 @@ fn mirror_offers(skills: &HashMap<String, Skill>) {
         .flat_map(|n| skills[n].offers.iter().cloned())
         .collect();
     crate::perception::offer::declare(offers);
+}
+
+/// Hand the resolver of whose data an app's is (`account::data`) the apps
+/// that keep theirs per account, so it answers without this loader's lock.
+fn mirror_per_account(skills: &HashMap<String, Skill>) {
+    let declaring = skills
+        .values()
+        .filter(|s| s.data.is_some())
+        .map(|s| s.name.clone())
+        .collect();
+    crate::account::data::declare(declaring);
 }
 
 /// `SkillRegistry` impl — the engine reaches `SkillLoader` only through
@@ -722,6 +738,12 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
     if frontmatter.app.is_some() {
         tool_defs.push(page_update_tool_def());
     }
+    let data = per_account_data(
+        frontmatter.data,
+        &frontmatter.name,
+        &source,
+        frontmatter.cloud.as_ref(),
+    )?;
     let cloud = cloud_if_allowed(frontmatter.cloud, &frontmatter.name, &source);
     let notices = usable_notices(frontmatter.notices, &frontmatter.name);
     let senses = known_senses(frontmatter.senses, &frontmatter.name);
@@ -799,6 +821,7 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         closing_ask: frontmatter.closing_ask,
         queue: frontmatter.queue,
         private_talk: frontmatter.private_talk,
+        data,
         quests: frontmatter.quests,
         notices,
         place: frontmatter.place,
@@ -875,6 +898,44 @@ fn usable_notices(
             ok
         })
         .collect()
+}
+
+/// A skill's `data: per-account`: each account keeps its own data of the
+/// app, so only an installed (Global) skill may declare it — a project or
+/// compat copy's is ignored, and that copy is the home account's alone. A
+/// declaring skill is refused when its name is not one plain folder name or
+/// a `cloud.save` path lies outside `data/`: an account's data is its
+/// `data/`, and nothing else of the app is kept per account.
+fn per_account_data(
+    data: Option<crate::engine::skill::DataScope>,
+    name: &str,
+    source: &SkillSource,
+    cloud: Option<&CloudConfig>,
+) -> Result<Option<crate::engine::skill::DataScope>> {
+    let Some(data) = data else {
+        return Ok(None);
+    };
+    if !matches!(source, SkillSource::Global) {
+        tracing::warn!("skill '{name}': data: per-account is for installed skills only; ignored here");
+        return Ok(None);
+    }
+    if !crate::account::cloud::valid_cloud_name(name) {
+        anyhow::bail!("skill '{name}': data: per-account needs a name of [a-z0-9-]");
+    }
+    let saved = cloud.and_then(|c| c.save.as_ref());
+    if let Some(outside) = saved.and_then(|s| s.paths().into_iter().find(|p| !under_data(p))) {
+        anyhow::bail!(
+            "skill '{name}': data: per-account keeps an account's data under data/, and cloud.save names '{outside}' outside it"
+        );
+    }
+    Ok(Some(data))
+}
+
+/// Whether `path` (relative to the skill folder) is `data/` or under it.
+fn under_data(path: &str) -> bool {
+    let mut parts = Path::new(path).components();
+    let first = parts.next() == Some(std::path::Component::Normal("data".as_ref()));
+    first && parts.all(|c| matches!(c, std::path::Component::Normal(_)))
 }
 
 /// A skill's `cloud:` speaks for the account on linggen.dev under the
@@ -1273,6 +1334,34 @@ This is the skill content."#;
         assert!(!bare.unwrap().private_talk);
         let wrong = "---\nname: diary\ndescription: Write\nprivate-talk: [yes]\n---\nBody";
         assert!(parse_skill_text(wrong, SkillSource::Global).is_err());
+    }
+
+    /// `data: per-account` is read; an installed skill that declares it with
+    /// a save outside `data/` is refused, saying why; a project copy's is
+    /// ignored; a word that is not `per-account` is refused.
+    #[test]
+    fn a_skill_declares_its_data_per_account() {
+        use crate::engine::skill::DataScope;
+        let skill = |extra: &str, source| {
+            parse_skill_text(&format!("---\nname: dj\ndescription: d\n{extra}---\nb\n"), source)
+        };
+        let declared = skill("data: per-account\n", SkillSource::Global).unwrap();
+        assert_eq!(declared.data, Some(DataScope::PerAccount));
+        assert_eq!(skill("", SkillSource::Global).unwrap().data, None);
+        for ok in ["data/state.json", "[data, data/worlds]"] {
+            let text = format!("data: per-account\ncloud:\n  save: {ok}\n");
+            assert!(skill(&text, SkillSource::Global).is_ok(), "{ok}");
+        }
+        for bad in ["state.json", "[data/a.json, b.json]", "data/../x.json", "database/x.json", "/data/x", "./data/x"] {
+            let text = format!("data: per-account\ncloud:\n  save: {bad}\n");
+            let err = skill(&text, SkillSource::Global).unwrap_err().to_string();
+            assert!(err.contains("outside it"), "{bad}: {err}");
+        }
+        let project = skill("data: per-account\ncloud:\n  save: x.json\n", SkillSource::Project).unwrap();
+        assert_eq!(project.data, None, "installed skills only");
+        assert!(skill("data: shared\n", SkillSource::Global).is_err());
+        let odd = parse_skill_text("---\nname: My App\ndescription: d\ndata: per-account\n---\nb\n", SkillSource::Global);
+        assert!(odd.unwrap_err().to_string().contains("[a-z0-9-]"));
     }
 
     #[test]

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 pub mod cloud;
 pub mod cloud_save;
 pub mod cloud_voice;
+pub mod data;
 
 pub const DEFAULT_SITE_URL: &str = "https://linggen.dev";
 
@@ -143,6 +144,8 @@ pub fn save_account(config: &AccountConfig) -> Result<()> {
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     }
     invalidate_entitlement_cache();
+    // The first account this Mac signs in to becomes its home (`data`).
+    data::adopt_home();
     Ok(())
 }
 

@@ -140,6 +140,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `closing-ask` | `true`: the skill's tools hand each turn its closing question; the engine asks it when the model doesn't (see "Closing question") |
 | `queue` | `steer` (default) or `after-turn`: whether a message sent mid-turn steers the turn or waits for it (see "Queue") |
 | `private-talk` | `true`: what is said in this app's turns is private to it (see "Private talk") |
+| `data` | `per-account`: each account that may use the app keeps its own data of it; absent, the app is the Mac's home account's alone (see "Data per account") |
 | `quests` | Which phone facts stamp which of the skill's quests, and the skill's own writer that stamps them (see "Quests") |
 | `place` | Where the skill's sessions stand for each agent, and whether an agent is there yet (see "Place") |
 | `senses` | Real-world facts the engine reads for the skill, e.g. `[weather]` (see "Senses") |
@@ -383,6 +384,14 @@ A message sent while a session's agent is mid-turn is queued. What happens to th
 - **Her heralds.** A question waiting there while the person is away reaches her only as that the app waits — never the question, its options or anything said — and her line is made of that alone. Spoken to at home while it waits, she is told the same and nothing more, and `answer_prompt` cannot answer it from outside the app's own chat. A trigger or `/<app>` said to her is carried to the app's own chat.
 
 Its world line stays. With the setting off nothing of this applies: every app's chat is its own session, as before.
+
+## Data per account
+
+All data follows the account (`product-spec.md` design principle 9). `data: per-account` declares that the app keeps each account's data apart: the Mac's home account keeps the app's existing places (its folder's `data/`, its declared `sync.dir`), and any other account that may use the app has a root of its own (`storage-spec.md` § Accounts). The engine decides whose root a request reaches (`account::data::app_root`); the app reads where its data is from what the engine hands it, and never decides it again.
+
+- **Undeclared, home alone.** An app that declares nothing is the home account's alone: reached at this Mac while the home account is signed in there, or from a device whose verified account is the home account. Every other account, a signed-out phone, and this Mac signed in to another account are refused at each of its doors (`not_your_app`, `permission-spec.md` § An app's data follows the account) and are not shown it.
+- **Installed skills only.** A project or compat copy's `data:` is ignored, and that copy is the home account's alone.
+- **What is kept per account is `data/`.** A declaring skill is refused at load, with the reason, when its name is not of `[a-z0-9-]` or a `cloud.save` path lies outside `data/`. Any word other than `per-account` is refused like any wrong frontmatter value.
 
 ## Quests
 

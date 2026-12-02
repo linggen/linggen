@@ -223,6 +223,16 @@ pub struct NoticeDecl {
     pub facts: Option<String>,
 }
 
+/// Whose an app's data is (`data:`): `per-account` — every account that may
+/// use the app keeps its own (`account::data::app_root`). An app that
+/// declares nothing is the Mac's home account's alone. See
+/// `doc/skill-spec.md` § Data per account.
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum DataScope {
+    PerAccount,
+}
+
 /// How much a line may interrupt: the herald's three tiers.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -554,6 +564,9 @@ pub struct Skill {
     /// words out (`TurnPlace::private_app`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private_talk: bool,
+    /// Whose its data is — see [`DataScope`]. Installed skills only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<DataScope>,
     /// Which phone facts stamp which of the skill's quests, and how.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quests: Option<QuestsConfig>,

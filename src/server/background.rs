@@ -58,6 +58,9 @@ pub(super) fn spawn_background_tasks(
     // One-time cleanup of the retired remote.toml (its token was a second copy
     // of the account credential and drifted; see account::migrate_remote_toml).
     crate::account::migrate_remote_toml();
+    // A Mac signed in with no home account yet latches it now
+    // (`account::data`): its data stays where it is, as that account's.
+    crate::account::data::adopt_home();
     rtc::relay::spawn_relay_tasks(state.clone());
     // A pairing QR is only good while someone is looking at it.
     api::pair::pair_window_watch();

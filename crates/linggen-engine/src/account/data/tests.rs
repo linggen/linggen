@@ -1,0 +1,261 @@
+use super::*;
+
+fn account(id: &str) -> DataAccount {
+    DataAccount::Account(id.to_string())
+}
+
+// ---- folder ---------------------------------------------------------------
+
+/// A plain id is its own folder; any other id is `a-` and 16 hex digits of
+/// its SHA-256; a signed-out Mac is `local`, and no account takes that name.
+#[test]
+fn an_account_folder_is_its_id_or_its_hash() {
+    assert_eq!(account("usr_Abc-123").folder(), "usr_Abc-123");
+    assert_eq!(DataAccount::Local.folder(), "local");
+    let long = "x".repeat(65);
+    for odd in [
+        "a/b",
+        "..",
+        "",
+        "名字",
+        "a b",
+        long.as_str(),
+        "local",
+        "LOCAL",
+    ] {
+        let folder = account(odd).folder();
+        assert!(
+            folder.starts_with("a-") && folder.len() == 18,
+            "{odd:?} → {folder}"
+        );
+        assert!(folder[2..]
+            .chars()
+            .all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase()));
+    }
+    // SHA-256("a/b") = c14cddc0…
+    assert_eq!(account("a/b").folder(), "a-c14cddc033f64b9d");
+    assert_ne!(account("a/b").folder(), account("a/c").folder());
+    assert_eq!(account(&"y".repeat(64)).folder(), "y".repeat(64));
+}
+
+// ---- the home latch ---------------------------------------------------------
+
+/// No latch and signed in: that account is adopted and latched, once.
+#[test]
+fn a_mac_signed_in_with_no_home_adopts_its_account() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(home_in(dir.path(), &account("u-a")), Some(account("u-a")));
+    let kept = std::fs::read_to_string(dir.path().join(HOME_FILE)).unwrap();
+    let kept: serde_json::Value = serde_json::from_str(&kept).unwrap();
+    assert_eq!(kept, serde_json::json!({"account": "u-a"}));
+    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten().collect();
+    assert_eq!(left.len(), 1, "nothing but the latch is left");
+}
+
+/// A second account signed in later never adopts; nor does signing out.
+#[test]
+fn a_second_account_never_adopts() {
+    let dir = tempfile::tempdir().unwrap();
+    home_in(dir.path(), &account("u-a"));
+    assert_eq!(home_in(dir.path(), &account("u-b")), Some(account("u-a")));
+    assert_eq!(
+        home_in(dir.path(), &DataAccount::Local),
+        Some(account("u-a"))
+    );
+    assert_eq!(
+        adopt_in(dir.path(), "u-b"),
+        Some(account("u-a")),
+        "the first writer wins"
+    );
+}
+
+/// Signed out with no latch: the Mac itself is home, and nothing is written.
+#[test]
+fn a_signed_out_mac_with_no_home_is_home_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(
+        home_in(dir.path(), &DataAccount::Local),
+        Some(DataAccount::Local)
+    );
+    assert!(!dir.path().join(HOME_FILE).exists());
+}
+
+/// A latch that does not read makes no account home, and is never written
+/// over by an adoption.
+#[test]
+fn a_latch_that_does_not_read_makes_no_one_home() {
+    let dir = tempfile::tempdir().unwrap();
+    for bad in ["{ not json", "{\"account\": \"\"}", "{}"] {
+        std::fs::write(dir.path().join(HOME_FILE), bad).unwrap();
+        assert_eq!(home_in(dir.path(), &account("u-b")), None, "{bad}");
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join(HOME_FILE)).unwrap(),
+            bad
+        );
+    }
+}
+
+// ---- the root ------------------------------------------------------------------
+
+/// The four cases of the design's table: the home account keeps every app's
+/// existing places; another account has its own root for a declared app
+/// and none for the rest; a signed-out Mac with no home is home; and once
+/// a home is set, a signed-out Mac is another account like any other.
+#[test]
+fn an_app_root_follows_the_account() {
+    let accounts = Path::new("/h/.linggen/accounts");
+    let a = account("u-a");
+    let b = account("u-b");
+    // The home account (A, signed in): every app where it is.
+    for declared in [true, false] {
+        assert_eq!(
+            root_in(accounts, "dj", &a, Some(&a), declared),
+            Some(AppRoot::Existing)
+        );
+    }
+    // Another account: its own root for a declared app, none otherwise.
+    assert_eq!(
+        root_in(accounts, "dj", &b, Some(&a), true),
+        Some(AppRoot::Own(PathBuf::from(
+            "/h/.linggen/accounts/u-b/apps/dj"
+        )))
+    );
+    assert_eq!(root_in(accounts, "pulse", &b, Some(&a), false), None);
+    // Signed out, no home kept: the Mac is home.
+    let local = DataAccount::Local;
+    assert_eq!(
+        root_in(accounts, "pulse", &local, Some(&local), false),
+        Some(AppRoot::Existing)
+    );
+    // A home is set and the Mac signs out: Local is another account.
+    assert_eq!(
+        root_in(accounts, "dj", &local, Some(&a), true),
+        Some(AppRoot::Own(PathBuf::from(
+            "/h/.linggen/accounts/local/apps/dj"
+        )))
+    );
+    assert_eq!(root_in(accounts, "pulse", &local, Some(&a), false), None);
+    // A latch that does not read: no one is home, a declared app still has roots.
+    assert_eq!(root_in(accounts, "pulse", &a, None, false), None);
+    assert!(root_in(accounts, "dj", &a, None, true).is_some());
+    // An app name that is not one folder has no own root.
+    assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
+}
+
+/// The data and sync folders of a root: the existing ones at home; under the
+/// account's own root for another; no sync for an app that declares none.
+#[test]
+fn a_root_names_its_data_and_sync() {
+    let skill = Path::new("/h/.linggen/skills/dj");
+    let music = Path::new("/h/Music/DJ");
+    let own = AppRoot::Own(PathBuf::from("/h/.linggen/accounts/u-b/apps/dj"));
+    assert_eq!(AppRoot::Existing.data_dir(skill), skill.join("data"));
+    assert_eq!(
+        AppRoot::Existing.sync_dir(Some(music)),
+        Some(music.to_path_buf())
+    );
+    assert_eq!(
+        own.data_dir(skill),
+        PathBuf::from("/h/.linggen/accounts/u-b/apps/dj/data")
+    );
+    assert_eq!(
+        own.sync_dir(Some(music)),
+        Some(PathBuf::from("/h/.linggen/accounts/u-b/apps/dj/sync"))
+    );
+    assert_eq!(own.sync_dir(None), None);
+}
+
+// ---- the lock: app data is reached only through the resolver -----------------
+
+/// The forms that compute where an app's data, or an account's store, lives.
+const MARKERS: &[&str] = &[
+    "skill_dir.join(",
+    "skill_dir.clone()?",
+    "join(\"data\")",
+    "join(\"data/",
+    "quests_dir()",
+    "topics_dir()",
+    "join(\"facts\")",
+    "join(\"activity\")",
+    "join(\"push\")",
+    "join(\"sync\")",
+    "\"iPhone Backup\"",
+];
+
+/// The places that reach app data, or a store kept per account, without the
+/// resolver today: by file, how many marker forms, and what they are. The
+/// list only shrinks (`doc/product-spec.md` design principle 9); a new site
+/// fails here until it goes through [`app_root`] or is looked at and listed.
+const ALLOWED: &[(&str, usize, &str)] = &[
+    // An app's data in its own folder.
+    ("src/server/app_pages.rs", 1, "a page's files, its data/ among them"),
+    ("crates/linggen-engine/src/engine/skill/record.rs", 1, "a state flag read from the app's folder"),
+    ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture inside the app's folder"),
+    (
+        "crates/linggen-engine/src/extensions/skills/mod.rs",
+        6,
+        "SKILL.md, the install script, a reload, the world-line mirror, a renamed app's data/ moved (2)",
+    ),
+    ("crates/linggen-engine/src/account/cloud_save.rs", 2, "the save's root; its ledger"),
+    ("crates/linggen-engine/src/account/cloud_save/state.rs", 1, "the save's state file"),
+    ("src/server/api/media.rs", 2, "photos: their records and the backup folder"),
+    // Stores kept under Linggen's home, one for the Mac today.
+    ("crates/linggen-engine/src/paths.rs", 2, "the quests and topics folders"),
+    ("src/server/api/quests.rs", 1, "an app's quests"),
+    ("src/server/milestones.rs", 4, "the setup quests"),
+    ("src/server/quests_watch.rs", 1, "quests written"),
+    ("src/server/api/topic.rs", 1, "a retained topic"),
+    ("crates/linggen-engine/src/perception/state.rs", 1, "a topic read for the world"),
+    ("crates/linggen-engine/src/perception/activity.rs", 1, "the activity log"),
+    ("src/server/facts.rs", 1, "a phone's facts ledger"),
+    ("src/server/push/store.rs", 1, "push state"),
+    ("src/server/api/skill_sync/ledger.rs", 1, "the sync ledger"),
+    // An app's shipped files, not its data.
+    ("crates/linggen-engine/src/extensions/skills/assets_link.rs", 1, "the asset manifest's folder"),
+    ("crates/linggen-engine/src/assets/manifest.rs", 1, "the asset manifest"),
+    ("crates/linggen-engine/src/extensions/marketplace.rs", 1, "an update's walk of the folder"),
+    ("crates/linggen-engine/src/engine/tools/delegation.rs", 1, "an app's entry script"),
+    ("src/server/chat/skill_dispatch.rs", 1, "an app's entry script"),
+];
+
+/// The source-scan reader the server's locks use, shared as one file.
+#[allow(dead_code)]
+#[path = "../../../../../src/server/lock_scan.rs"]
+mod lock_scan;
+
+#[test]
+fn app_data_is_reached_only_through_the_resolver() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = engine.parent().and_then(Path::parent).unwrap();
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let mut wrong = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        // The resolver itself, and files that are test modules whole.
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if rel.starts_with("crates/linggen-engine/src/account/data") || name.ends_with("tests.rs") {
+            continue;
+        }
+        let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
+        let found: usize = MARKERS.iter().map(|m| code.matches(m).count()).sum();
+        let want = ALLOWED
+            .iter()
+            .find(|(f, _, _)| *f == rel)
+            .map_or(0, |e| e.1);
+        if found != want {
+            wrong.push(format!("{rel}: {found} (listed {want})"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "reach app data through account::data::app_root, or look at it and list it:\n{}",
+        wrong.join("\n")
+    );
+}

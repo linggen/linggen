@@ -140,8 +140,13 @@ mod tests {
         })
     }
 
+    /// Three apps that keep their data per account, and one that is the
+    /// Mac's home account's alone.
     fn installed() -> Vec<String> {
-        vec!["music".into(), "cfo".into(), "game".into()]
+        for app in ["pa-music", "pa-cfo", "pa-game"] {
+            crate::account::data::declare_for_test(app);
+        }
+        vec!["pa-music".into(), "pa-cfo".into(), "pa-game".into(), "home-only".into()]
     }
 
     fn household() -> People {
@@ -149,9 +154,9 @@ mod tests {
         let person = crate::server::person::asking(Some("u-friend"));
         let set = |v: serde_json::Value| v.as_object().cloned().unwrap();
         people
-            .set(&person, &set(serde_json::json!({"apps": ["music", "game"], "models": ["deepseek-flash"]})))
+            .set(&person, &set(serde_json::json!({"apps": ["pa-music", "pa-game", "home-only"], "models": ["deepseek-flash"]})))
             .unwrap();
-        people.keep_for_owner(vec!["game".into()]);
+        people.keep_for_owner(vec!["pa-game".into()]);
         people
     }
 
@@ -177,9 +182,12 @@ mod tests {
         assert_eq!(friend.allowed_models, Some(vec!["deepseek-flash".to_string(), "deepseek-v4.1-flash".to_string()]));
         let skills = friend.allowed_skills.clone().expect("apps are held");
         assert_eq!(skills.len(), 1, "{skills:?}");
-        assert!(skills.contains("music"), "game is the owner's alone, cfo is not theirs");
+        assert!(
+            skills.contains("pa-music"),
+            "game is the owner's alone, cfo is not theirs, home-only keeps no data per account"
+        );
         assert!(friend.allowed_tools.is_none() && !friend.locked, "tools are the level's, not the policy's");
-        // Nobody set anything: every app but the owner's, no model.
+        // Nobody set anything: every app of theirs but the owner's, no model.
         let stranger = policy_for(Some("u-stranger"), &people);
         assert_eq!(stranger.allowed_models, Some(vec![]));
         assert_eq!(stranger.allowed_skills.map(|s| s.len()), Some(2));

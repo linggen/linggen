@@ -427,7 +427,10 @@ mod tests {
     fn tunnel_endpoint_access_matches_the_baseline() {
         use PermissionMode::{Admin, Chat, Edit, Read};
         // Raw tunnel URL: exact matches retain the query, as do the prefixes.
-        // The room gate and the named-device route seam are independent.
+        // The room gate and the named-device route seam are independent. The
+        // app page is of an app that keeps its data per account, so another
+        // account reaches it (`account::data`).
+        crate::account::data::declare_for_test("pa-cfo");
         let all = [true; 4];
         let admin = [false, false, false, true];
         let read = [false, true, true, true];
@@ -440,8 +443,8 @@ mod tests {
             ("HEAD", "/assets/app.js", admin, admin),
             ("GET", "/shared/chat-bridge.js", all, all),
             ("POST", "/shared/chat-bridge.js", admin, admin),
-            ("GET", "/apps/cfo/scripts/cfo.html", all, read),
-            ("POST", "/apps/cfo/capability/test", admin, admin),
+            ("GET", "/apps/pa-cfo/scripts/cfo.html", all, read),
+            ("POST", "/apps/pa-cfo/capability/test", admin, admin),
             ("POST", "/api/sessions", all, all),
             ("POST", "/api/sessions?x=1", admin, all),
             ("DELETE", "/api/sessions/all", all, admin),

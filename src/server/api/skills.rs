@@ -39,12 +39,11 @@ pub(crate) async fn list_skills(
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
     let mut skills: Vec<Skill> = state.skills.list_skills().await;
-    // A person is shown the apps they may use, and no others.
+    // A person is shown the apps they may use, and no others — the owner
+    // too, whose use follows the account this Mac is signed in to.
     let person = crate::server::person::of_headers(&headers);
-    if !person.is_owner() {
-        let people = crate::server::people::current();
-        skills.retain(|s| people.may_use_app(&person, &s.name));
-    }
+    let people = crate::server::people::current();
+    skills.retain(|s| people.may_use_app(&person, &s.name));
     if q.is_brief() {
         for skill in &mut skills {
             skill.content = String::new();

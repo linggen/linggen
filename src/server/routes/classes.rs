@@ -452,6 +452,12 @@ pub(crate) fn app_named(method: &str, url: &str, body: &serde_json::Value) -> Op
     })
 }
 
+/// Whether a request to `path` by `method` names its app in its body
+/// ([`APP_IN_BODY`]): the body must be read to judge it.
+pub(crate) fn names_app_in_body(method: &str, path: &str) -> bool {
+    APP_IN_BODY.iter().any(|(m, p, _)| *m == method && *p == path)
+}
+
 /// Whether `url` (a path with its query, as a caller gave it) is sent to
 /// loopback as the same path: parsing it as a URL — dot segments, `%2e`,
 /// tabs and line breaks stripped — must not make it another path, or what
@@ -761,6 +767,62 @@ mod tests {
         );
     }
 
+    /// `pattern` with each placeholder filled, its app's by `app`.
+    fn filled(pattern: &str, app: &str) -> String {
+        pattern
+            .replace("{skill_name}", app)
+            .replace("{skill}", app)
+            .replace("{app}", app)
+            .replace("{tool_name}", "t")
+            .replace("{tool}", "t")
+            .replace("{*file_path}", "f.js")
+            .replace("{id}", "i")
+            .replace("{file}", "f")
+            .replace("{verdict}", "v")
+            .replace("{person}", "p")
+            .replace("{*path}", "p")
+            .replace("{*rest}", "r")
+            .replace("{verb}", "v")
+    }
+
+    /// Every declared route that names its app by a placeholder, filled with
+    /// `app`, as `(method, url, route's class)`.
+    fn doors_by_placeholder(app: &str) -> Vec<(&'static str, String, RouteClass)> {
+        let mut doors = Vec::new();
+        for (method, pattern, class) in CLASSES {
+            if !pattern.split('/').any(|seg| APP_PLACEHOLDERS.contains(&seg)) {
+                continue;
+            }
+            let url = filled(pattern, app);
+            let method = if *method == "*" { "GET" } else { method };
+            if best_route(method, &url).is_some_and(|(_, p, _)| p == pattern) {
+                doors.push((method, url, *class));
+            }
+        }
+        doors
+    }
+
+    /// One example of each route that names its app in a query or a body
+    /// ([`APP_IN_QUERY`], [`APP_IN_BODY`]): serde extractors and handler
+    /// logic don't expose app names in the route declarations.
+    fn doors_by_query_or_body(app: &str) -> Vec<(&'static str, String, serde_json::Value)> {
+        use serde_json::json;
+        let padded = format!(" {app} ");
+        vec![
+            ("POST", "/api/sessions".into(), json!({"skill": app})),
+            ("GET", format!("/api/sessions/day?skill={app}"), json!(null)),
+            ("GET", format!("/api/skill-sessions?skill={app}"), json!(null)),
+            ("GET", format!("/api/skill-sessions/state?skill={app}"), json!(null)),
+            ("DELETE", "/api/skill-sessions".into(), json!({"skill": padded})),
+            ("POST", "/api/chat".into(), json!({"skill_name": padded})),
+            ("POST", "/api/chat/clear".into(), json!({"skill_name": padded})),
+            ("POST", "/api/apps/launch".into(), json!({"skill": app})),
+            ("GET", format!("/api/activity?app=+{app}+"), json!(null)),
+            ("POST", "/api/activity".into(), json!({"app": padded})),
+            ("POST", "/api/yinyue/event".into(), json!({"app": padded})),
+        ]
+    }
+
     /// Every route that names its app by a placeholder gives it back, and the
     /// routes that name one in a query or a body are listed: a new route for
     /// an app is judged by `people` as soon as it is declared with its
@@ -772,20 +834,7 @@ mod tests {
             let named = pattern
                 .split('/')
                 .any(|seg| APP_PLACEHOLDERS.contains(&seg));
-            let url = pattern
-                .replace("{skill_name}", "x-app")
-                .replace("{skill}", "x-app")
-                .replace("{app}", "x-app")
-                .replace("{tool_name}", "t")
-                .replace("{tool}", "t")
-                .replace("{*file_path}", "f.js")
-                .replace("{id}", "i")
-                .replace("{file}", "f")
-                .replace("{verdict}", "v")
-                .replace("{person}", "p")
-                .replace("{*path}", "p")
-                .replace("{*rest}", "r")
-                .replace("{verb}", "v");
+            let url = filled(pattern, "x-app");
             let method = if *method == "*" { "GET" } else { method };
             if best_route(method, &url).is_some_and(|(_, p, _)| p == pattern) {
                 assert_eq!(
@@ -795,31 +844,50 @@ mod tests {
                 );
             }
         }
-        // Serde extractors and handler logic don't expose app names in the
-        // route declarations. Keep one independent example per such route.
-        use serde_json::json;
-        for (method, url, body) in [
-            ("POST", "/api/sessions", json!({"skill": "x-app"})),
-            ("GET", "/api/sessions/day?skill=x-app", json!(null)),
-            ("GET", "/api/skill-sessions?skill=x-app", json!(null)),
-            ("GET", "/api/skill-sessions/state?skill=x-app", json!(null)),
-            ("DELETE", "/api/skill-sessions", json!({"skill": " x-app "})),
-            ("POST", "/api/chat", json!({"skill_name": " x-app "})),
-            ("POST", "/api/chat/clear", json!({"skill_name": " x-app "})),
-            ("POST", "/api/apps/launch", json!({"skill": "x-app"})),
-            ("GET", "/api/activity?app=+x-app+", json!(null)),
-            ("POST", "/api/activity", json!({"app": " x-app "})),
-            ("POST", "/api/yinyue/event", json!({"app": " x-app "})),
-        ] {
+        let examples = doors_by_query_or_body("x-app");
+        assert_eq!(examples.len(), APP_IN_QUERY.len() + APP_IN_BODY.len());
+        for (method, url, body) in examples {
             assert!(
                 best_route(method, url.split('?').next().unwrap()).is_some(),
                 "{method} {url} is not a route"
             );
             assert_eq!(
-                app_named(method, url, &body).as_deref(),
+                app_named(method, &url, &body).as_deref(),
                 Some("x-app"),
                 "{method} {url}"
             );
+        }
+    }
+
+    /// Every way into an app below admin, asked by another account for an
+    /// app that keeps no data per account (the Mac's home account's alone),
+    /// or by a signed-out phone, is refused `not_your_app` (403, at the
+    /// seam), whatever the people file says; the home account passes the
+    /// same doors. Another account reaches such an app by none of them.
+    #[test]
+    fn every_app_door_refuses_an_account_without_a_root() {
+        use crate::engine::permission::PermissionMode::Admin;
+        let app = "home-only-app";
+        let mut doors: Vec<(&str, String, serde_json::Value)> = doors_by_placeholder(app)
+            .into_iter()
+            .filter(|(_, _, class)| class.needs() <= Edit)
+            .map(|(method, url, _)| (method, url, serde_json::Value::Null))
+            .collect();
+        doors.extend(doors_by_query_or_body(app).into_iter().filter(|(method, url, _)| {
+            class_of(method, url.split('?').next().unwrap()).needs() <= Edit
+        }));
+        assert!(doors.len() >= 20, "the doors were not found: {}", doors.len());
+        let another = crate::server::person::for_test("u-friend", Edit);
+        let phone = crate::server::person::for_test(&crate::server::person::stamp_of("dev-1"), Edit);
+        let home = crate::server::person::for_test("", Admin);
+        let refused = serde_json::json!({"error": "not_your_app", "app": app});
+        for (method, url, body) in &doors {
+            for asker in [&another, &phone] {
+                let got = crate::server::person::send_judged(method, url, &mut body.clone(), asker, "paired");
+                assert_eq!(got.map_err(|r| r.body()), Err(refused.clone()), "{method} {url}");
+            }
+            let got = crate::server::person::send_judged(method, url, &mut body.clone(), &home, "owner");
+            assert!(got.is_ok(), "the home account: {method} {url}: {got:?}");
         }
     }
 }

@@ -17,8 +17,9 @@
 //!   against the day's tokens they have used.
 //!
 //! The owner has no row and no limit. A person nobody set anything for is
-//! at read, with every app the owner has not kept to themselves, and none
-//! of this Mac's models. A room's guest keeps the room's own config as its
+//! at read, with every app the owner has not kept to themselves that their
+//! account has a root for (`account::data::app_root`), and none of this
+//! Mac's models. A room's guest keeps the room's own config as its
 //! ceiling (`chat::policy`), the same type, built in the same place.
 
 use std::collections::BTreeMap;
@@ -154,10 +155,19 @@ impl People {
             .min(MOST_FOR_ANOTHER)
     }
 
-    /// Whether `person` may use app `app`: the owner any; anyone else every
-    /// app the owner has not kept, within their own list when they have one.
-    /// The one answer every way into an app and every list asks.
+    /// Whether `person` may use app `app`: only when their account has a
+    /// root for the app's data ([`has_root`]) — the Mac's home account for
+    /// every app, any other account for an app that keeps its data per
+    /// account — and then the owner any; anyone else every app the owner has
+    /// not kept, within their own list when they have one. The one answer
+    /// every way into an app and every list asks, the owner's included.
     pub(crate) fn may_use_app(&self, person: &Person, app: &str) -> bool {
+        has_root(person, app) && self.gives_app(person, app)
+    }
+
+    /// What the owner chose: the owner any app; anyone else every app the
+    /// owner has not kept, within their own list when they have one.
+    fn gives_app(&self, person: &Person, app: &str) -> bool {
         if person.is_owner() {
             return true;
         }
@@ -387,6 +397,15 @@ fn first_people(devices: &[PairedDevice], mac: Option<&str>) -> People {
             })
             .collect(),
     }
+}
+
+/// Whether `person`'s account has a root for app `app`'s data
+/// (`account::data::app_root`): a device that named no account, and no one,
+/// have none.
+fn has_root(person: &Person, app: &str) -> bool {
+    person
+        .data_account()
+        .is_some_and(|who| crate::account::data::app_root(app, &who).is_some())
 }
 
 // ---- the file ----------------------------------------------------------
@@ -668,6 +687,14 @@ mod tests {
         Person::for_test(Some("u-friend"))
     }
 
+    /// Apps that keep their data per account, declared for this test.
+    fn per_account(names: &[&str]) -> Vec<String> {
+        for name in names {
+            crate::account::data::declare_for_test(name);
+        }
+        names.iter().map(|n| n.to_string()).collect()
+    }
+
     fn settings(patch: serde_json::Value) -> serde_json::Map<String, serde_json::Value> {
         patch.as_object().cloned().unwrap()
     }
@@ -689,16 +716,18 @@ mod tests {
         }
     }
 
-    /// Nobody having set anything: read, every app, none of this Mac's models.
+    /// Nobody having set anything: read, every app their account has a root
+    /// for, none of this Mac's models.
     #[test]
-    fn a_person_nobody_set_anything_for_is_at_read_with_every_app_and_no_model() {
+    fn a_person_nobody_set_anything_for_is_at_read_with_every_app_of_theirs_and_no_model() {
         let people = People::default();
-        let installed = vec!["music".to_string(), "cfo".to_string()];
+        let theirs = per_account(&["pa-music", "pa-cfo"]);
+        let installed = [theirs.clone(), vec!["home-only".to_string()]].concat();
         assert_eq!(people.level_of(&friend()), PermissionMode::Read);
         assert_eq!(
             people.ceiling_of(&friend(), &installed),
             Ceiling {
-                skills: installed.clone(),
+                skills: theirs,
                 models: vec![]
             }
         );
@@ -743,32 +772,52 @@ mod tests {
     /// alone; the owner has every one.
     #[test]
     fn an_app_is_asked_in_one_place_and_the_owner_keeps_theirs() {
+        per_account(&["pa-music", "pa-cfo", "pa-dj"]);
         let mut people = People::default();
-        people.keep_for_owner(vec!["cfo".into()]);
+        people.keep_for_owner(vec!["pa-cfo".into()]);
         people
             .set(
                 &friend(),
-                &settings(serde_json::json!({"apps": ["music", "cfo"]})),
+                &settings(serde_json::json!({"apps": ["pa-music", "pa-cfo"]})),
             )
             .unwrap();
-        assert!(people.may_use_app(&friend(), "music"));
+        assert!(people.may_use_app(&friend(), "pa-music"));
         assert!(
-            !people.may_use_app(&friend(), "cfo"),
+            !people.may_use_app(&friend(), "pa-cfo"),
             "kept for the owner, though listed"
         );
-        assert!(!people.may_use_app(&friend(), "dj"), "not on their list");
-        assert!(people.may_use_app(&Person::test_owner(), "cfo"));
+        assert!(!people.may_use_app(&friend(), "pa-dj"), "not on their list");
+        assert!(people.may_use_app(&Person::test_owner(), "pa-cfo"));
         let stranger = Person::for_test(Some("u-stranger"));
         assert!(
-            people.may_use_app(&stranger, "dj"),
-            "no list: every app but the owner's"
+            people.may_use_app(&stranger, "pa-dj"),
+            "no list: every app of theirs but the owner's"
         );
-        assert!(!people.may_use_app(&stranger, "cfo"));
-        let installed = vec!["music".to_string(), "cfo".to_string(), "dj".to_string()];
+        assert!(!people.may_use_app(&stranger, "pa-cfo"));
+        let installed = vec!["pa-music".to_string(), "pa-cfo".to_string(), "pa-dj".to_string()];
         assert_eq!(
             people.ceiling_of(&friend(), &installed).skills,
-            vec!["music".to_string()]
+            vec!["pa-music".to_string()]
         );
+    }
+
+    /// Another account reaches an app only when the app keeps its data per
+    /// account, whatever the owner chose; a signed-out phone reaches none;
+    /// the owner at a Mac signed in to its home account reaches every app.
+    #[test]
+    fn an_app_is_another_accounts_only_when_it_keeps_its_data_per_account() {
+        per_account(&["pa-diary"]);
+        let mut people = People::default();
+        people
+            .set(&friend(), &settings(serde_json::json!({"apps": ["pa-diary", "home-only"]})))
+            .unwrap();
+        assert!(people.may_use_app(&friend(), "pa-diary"));
+        assert!(!people.may_use_app(&friend(), "home-only"), "listed, but kept by the home account");
+        let phone = Person::for_test(Some(&stamp_of("p1")));
+        assert!(!people.may_use_app(&phone, "pa-diary"), "a signed-out phone carries no account");
+        assert!(!people.may_use_app(&phone, "home-only"));
+        let owner = Person::test_owner();
+        assert!(people.may_use_app(&owner, "pa-diary") && people.may_use_app(&owner, "home-only"));
     }
 
     /// The turn's refusal: no model shared, then the day's tokens.
@@ -1048,17 +1097,18 @@ mod tests {
             )
             .unwrap()
         };
-        let list = super::installed_from(vec![skill("notes", false), skill("dice", true)]);
+        per_account(&["pa-notes", "pa-dice"]);
+        let list = super::installed_from(vec![skill("pa-notes", false), skill("pa-dice", true)]);
         assert_eq!(
             list,
             vec![
-                super::Installed { name: "dice".into(), app: true },
-                super::Installed { name: "notes".into(), app: false },
+                super::Installed { name: "pa-dice".into(), app: true },
+                super::Installed { name: "pa-notes".into(), app: false },
             ]
         );
         let names: Vec<String> = list.iter().map(|s| s.name.clone()).collect();
         let given = People::default().ceiling_of(&friend(), &names);
-        assert_eq!(given.skills, names, "a person nobody set anything for is offered, and may use, each one");
+        assert_eq!(given.skills, names, "a person nobody set anything for is offered, and may use, each one of theirs");
     }
 
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

@@ -1,7 +1,8 @@
 //! What the source-scan locks read with (`#[cfg(test)]` only): the engine's
 //! code as text, its test items cut out, literals and comments told apart
 //! from code. A file it cannot read to the end panics — a lock never
-//! silently skips production code.
+//! silently skips production code. The engine crate's lock on app data
+//! (`account::data::tests`) reads with this same file, by `#[path]`.
 
 /// For each char of `text`: true when it is code, false inside a comment,
 /// a string, a raw string or a char literal (the quotes included).

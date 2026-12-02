@@ -28,7 +28,7 @@ pub mod tools;
 mod door_tests;
 
 pub use record::{
-    AppConfig, CloudConfig, NoticeDecl, NoticeTier, QuestsConfig, QueueMode, Skill, SkillSource,
+    AppConfig, CloudConfig, DataScope, NoticeDecl, NoticeTier, QuestsConfig, QueueMode, Skill, SkillSource,
     SyncConfig,
 };
 pub use registry::SkillRegistry;

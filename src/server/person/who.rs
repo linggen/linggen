@@ -12,6 +12,8 @@
 //! turns a person into those strings and back, and only this file reads this
 //! Mac's account to say who the owner is ([`mac_account`]).
 
+use crate::account::data::DataAccount;
+
 /// The id the owner goes by while this Mac is signed out.
 const LOCAL: &str = "__local__";
 /// A peer that has not said which device it is.
@@ -40,9 +42,13 @@ enum Kind {
 }
 
 /// This Mac's account id, as its account file keeps it: the one read of the
-/// account that says who the owner is.
+/// account that says who the owner is (`account::data::this_mac`, which also
+/// says whose data this Mac's own use carries).
 pub(crate) fn mac_account() -> Option<String> {
-    crate::account::load_account().and_then(|a| a.user_id)
+    match crate::account::data::this_mac() {
+        DataAccount::Account(id) => Some(id),
+        DataAccount::Local => None,
+    }
 }
 
 /// The current account and the local owner stamp accepted by a memory
@@ -139,6 +145,24 @@ impl Person {
     /// that named none — the people `server::people` keeps settings for.
     pub(crate) fn is_another(&self) -> bool {
         matches!(self.0, Kind::Account(_) | Kind::Device(_))
+    }
+
+    /// Whose data this person's use of an app carries: the owner's is the
+    /// account this Mac is signed in to (or the Mac itself, signed out);
+    /// another account's is its own; a device that named no account, and no
+    /// one, carry no account's data (`None`: refused). The one resolver of a
+    /// person's account; `account::data::app_root` takes it from here.
+    pub(crate) fn data_account(&self) -> Option<DataAccount> {
+        self.data_account_with(crate::account::data::this_mac())
+    }
+
+    /// [`Self::data_account`] with this Mac at `mac`.
+    fn data_account_with(&self, mac: DataAccount) -> Option<DataAccount> {
+        match &self.0 {
+            Kind::Owner => Some(mac),
+            Kind::Account(id) => Some(DataAccount::Account(id.clone())),
+            Kind::Device(_) | Kind::NoOne => None,
+        }
     }
 
     /// The person a day is kept under (`None`: the owner's day); `None` for
@@ -260,6 +284,7 @@ mod tests {
     /// someone is ([`mac_account`] does, here).
     const ACCOUNT_READS: &[(&str, usize, &str)] = &[
         ("crates/linggen-engine/src/account/mod.rs", 4, "the account module itself"),
+        ("crates/linggen-engine/src/account/data.rs", 1, "this Mac's account, for whose data it carries"),
         ("src/server/rtc/mod.rs", 1, "the owner's name and face on its channel"),
         ("src/server/api/account.rs", 1, "the account's own status route"),
         ("src/server/api/pair/identity.rs", 1, "the account's name, told when pairing"),
@@ -290,6 +315,20 @@ mod tests {
         check(&kept, KEPT_STRINGS, "names a person's kept string");
         check(&[concat!("load_", "account(")], ACCOUNT_READS, "reads this Mac's account");
         check(&[concat!("mac_", "account()")], OWNERS_ACCOUNT, "takes this Mac's account");
+    }
+
+    /// Whose data a person carries: the owner this Mac's account (or the
+    /// Mac itself, signed out), another account its own, a device that
+    /// named no account and no one none.
+    #[test]
+    fn a_persons_data_account() {
+        let a = || DataAccount::Account("u-owner".into());
+        assert_eq!(Person::owner().data_account_with(a()), Some(a()));
+        assert_eq!(Person::owner().data_account_with(DataAccount::Local), Some(DataAccount::Local));
+        let friend = Person::account("u-friend").data_account_with(a());
+        assert_eq!(friend, Some(DataAccount::Account("u-friend".into())));
+        assert_eq!(Person::device("dev-1").data_account_with(a()), None);
+        assert_eq!(Person::no_one().data_account_with(a()), None);
     }
 
     /// The day a person is kept under: none for the owner, their string for

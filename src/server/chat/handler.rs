@@ -1236,7 +1236,7 @@ async fn route_chat_session(
         _ => None,
     };
     if let Some(name) = own_app {
-        if !person.is_owner() && !crate::server::people::current().may_use_app(&person, name) {
+        if !crate::server::people::current().may_use_app(&person, name) {
             return Err(Refused::NotYourApp(name.to_string()));
         }
         let already_there = !named_day && meta.as_ref().is_some_and(|m| {

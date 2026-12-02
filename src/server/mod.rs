@@ -216,7 +216,8 @@ fn loopback_rejection(
 }
 
 /// The LAN trust gate (see `api::pair`). Loopback callers — the local web UI,
-/// app shells, skills, the simulator — pass untouched. Anything arriving over
+/// app shells, skills, the simulator — pass, judged only for the app a
+/// request names (`person::judge_at_this_mac`). Anything arriving over
 /// the network must present a paired-device token; only the health check and
 /// the two pairing handshakes stay open (they are the bootstrap): a phone's
 /// code pairing, and a machine asking memory to connect
@@ -224,8 +225,8 @@ fn loopback_rejection(
 /// sent as the person behind that device (`person::lan_request_as`), as the
 /// channel sends a peer's. With the open-network switch on, any other caller
 /// from a private network is let in as a caller on this machine
-/// (`open_lan::Gate::let_in`) — the last thing asked, so a device's token
-/// always wins.
+/// (`open_lan::Gate::let_in`), judged for an app as loopback is — the last
+/// thing asked, so a device's token always wins.
 async fn lan_gate(
     axum::extract::State(open_lan): axum::extract::State<open_lan::Gate>,
     axum::extract::ConnectInfo(addr): axum::extract::ConnectInfo<std::net::SocketAddr>,
@@ -237,7 +238,11 @@ async fn lan_gate(
         let authority = req.uri().authority().map(|a| a.as_str().to_string());
         let route = (req.method().as_str(), req.uri().path());
         return match loopback_rejection(req.headers(), authority.as_deref(), route) {
-            None => next.run(req).await,
+            // This Mac's own request: judged for the app it names.
+            None => match person::judge_at_this_mac(req).await {
+                Ok(req) => next.run(req).await,
+                Err(answer) => answer,
+            },
             Some(why) => {
                 tracing::warn!(
                     "[gate] rejected loopback {} {}: {why}",
@@ -270,7 +275,12 @@ async fn lan_gate(
         };
     }
     let req = match open_lan.let_in(req, addr.ip()) {
-        Ok(req) => return next.run(req).await,
+        Ok(req) => {
+            return match person::judge_at_this_mac(req).await {
+                Ok(req) => next.run(req).await,
+                Err(answer) => answer,
+            }
+        }
         Err(req) => req,
     };
     tracing::info!("[gate] rejected {} {} from {}", req.method(), req.uri().path(), addr);
