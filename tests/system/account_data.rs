@@ -113,11 +113,12 @@ async fn recording_site() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String
 /// What runs inside the engine for this Mac's own use follows the account
 /// signed in too. Signed in to another account, a turn's tool reaches no
 /// app the home account keeps — `AppTool`, the Skill tool and `RunApp` are
-/// refused `not_your_app`, and nothing is written in the app's folder — and
-/// an app that keeps its data per account is not handed its own root yet:
-/// its page's door, its shell command and its cloud save answer
-/// `not_your_app`, and no save is asked of the site. The home account
-/// signed in again runs the app's action as before.
+/// refused `not_your_app`, and nothing is written in the app's folder. An
+/// app that keeps its data per account runs on that account's own root —
+/// its page's door and its shell command write there, never in the app's
+/// folder — while its cloud save stays the home account's alone until each
+/// account keeps its own (`not_your_app`), and no save is asked of the
+/// site. The home account signed in again runs the app's action as before.
 #[tokio::test]
 async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     let (site, asked) = recording_site().await;
@@ -131,13 +132,15 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     setup.env = vec![("LINGGEN_SITE_URL", site)];
     let w = World::start(setup).await;
     sign_in(&w, "u-home");
-    let write = action("Write", "edit", true, "mkdir -p data && echo x > data/written");
+    // Where the engine says this account's data is (`LINGGEN_APP_DATA`).
+    let write = action("Write", "edit", true, "mkdir -p $LINGGEN_APP_DATA && echo x > $LINGGEN_APP_DATA/written");
     let cloud = "cloud:\n  save: data/state.json\n";
     install_app_with(&w, "ledger", "Keeps the accounts.", cloud, &write).await;
     install_app_with(&w, "diary", "Keeps a diary.", &format!("data: per-account\n{cloud}"), &write).await;
     let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
     assert_eq!(status, 200, "the home account is latched");
     let written = |app: &str| w.home.linggen_home().join(format!("skills/{app}/data/written"));
+    let own = |folder: &str| w.home.linggen_home().join(format!("accounts/{folder}/apps/diary/data/written"));
 
     sign_in(&w, "u-other");
     let sid = w.api.create_session(json!({"title": "Chat"})).await;
@@ -152,21 +155,28 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     let mine = json!({"error": "not_your_app", "app": "diary"});
     assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (403, mine.clone()));
     assert_eq!(w.api.post_with_status("/api/skill-cloud/diary/sync", json!({})).await, (403, mine.clone()));
-    let page = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
-    assert_eq!(page, (403, mine.clone()));
-    let shell = |app: &str| json!({"project_root": w.work(), "command": "mkdir -p data && touch data/written", "skill_name": app});
-    assert_eq!(w.api.post_with_status("/api/bash", shell("diary")).await, (403, mine.clone()));
+    let (status, body) = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
+    assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{body}");
+    assert!(own("u-other").exists(), "the page's door wrote in the account's own root");
+    std::fs::remove_file(own("u-other")).unwrap();
+    let shell = |app: &str| json!({"project_root": w.work(), "command": "mkdir -p $LINGGEN_APP_DATA && touch $LINGGEN_APP_DATA/written", "skill_name": app});
+    let (status, body) = w.api.post_with_status("/api/bash", shell("diary")).await;
+    assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{body}");
+    assert!(own("u-other").exists(), "the shell command wrote in the account's own root");
     let ledger = json!({"error": "not_your_app", "app": "ledger"});
     assert_eq!(w.api.post_with_status("/api/bash", shell("ledger")).await, (403, ledger.clone()));
     assert!(!written("diary").exists(), "nothing ran in the diary's folder");
     assert!(!written("ledger").exists(), "nothing ran in the ledger's folder");
 
     // Signed out once a home is latched: another account like any other.
+    // The diary keeps a cloud, so its action asks for a sign-in first.
     std::fs::remove_file(w.home.linggen_home().join("account.toml")).expect("sign out");
-    assert_eq!(w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await, (403, mine.clone()));
+    let (status, _) = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
+    assert_eq!(status, 401);
     assert_eq!(w.api.post_with_status("/api/bash", shell("ledger")).await, (403, ledger));
     assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (403, mine));
     assert!(!written("diary").exists() && !written("ledger").exists(), "nothing ran signed out");
+    assert!(!own("local").exists(), "nothing ran in the signed-out Mac's root");
     let saves: Vec<String> = asked.lock().unwrap().iter().filter(|p| p.contains("ledger") || p.contains("diary")).cloned().collect();
     assert!(saves.is_empty(), "a save was asked of the site: {saves:?}");
 
@@ -179,5 +189,121 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     w.api.post_with_status("/api/skill-cloud/ledger/sync", json!({})).await;
     let asked_now = asked.lock().unwrap().clone();
     assert!(asked_now.iter().any(|p| p == "/api/saves/ledger"), "the home account's sync: {asked_now:?}");
+    w.assert_all_scripted();
+}
+
+/// Every file under `dir`, by its path inside it, with its bytes.
+fn snapshot(dir: &std::path::Path) -> std::collections::BTreeMap<String, Vec<u8>> {
+    let mut out = std::collections::BTreeMap::new();
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(at) = todo.pop() {
+        for entry in std::fs::read_dir(&at).expect("read dir").flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                todo.push(path);
+            } else {
+                let rel = path.strip_prefix(dir).unwrap().to_string_lossy().to_string();
+                out.insert(rel, std::fs::read(&path).expect("read file"));
+            }
+        }
+    }
+    out
+}
+
+/// A tool of dice run through its page's door: its output, parsed.
+async fn dice(w: &World, tool: &str, args: Value) -> Value {
+    let (status, body) = w.api.post_with_status(&format!("/api/skills/dice/tools/{tool}"), args).await;
+    assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{tool}: {body}");
+    serde_json::from_str(body["stdout"].as_str().unwrap_or_default()).expect("the table as JSON")
+}
+
+/// What a command at dice's place is told: its data, its quests, its sync.
+async fn told_at_dice(w: &World) -> String {
+    let command = "printf '%s|%s|%s' \"$LINGGEN_APP_DATA\" \"$LINGGEN_QUESTS_DIR\" \"${LINGGEN_SYNC_DIR-none}\"";
+    let body = json!({"project_root": w.work(), "command": command, "skill_name": "dice"});
+    let (status, body) = w.api.post_with_status("/api/bash", body).await;
+    assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{body}");
+    body["stdout"].as_str().unwrap_or_default().to_string()
+}
+
+/// Each account keeps its own data of an app that declares `data:
+/// per-account`: the home account in the app's folder, another account in
+/// its own root, made empty at its first use. Each runs the app's command
+/// and reads its page's data, and sees only its own; the home account's
+/// files are not touched by the other's use, whatever way the page names
+/// them. Dice declares no sync, so no command of it is told a sync folder.
+#[tokio::test]
+async fn each_account_keeps_its_own_data_of_a_per_account_app() {
+    let mut setup = Setup::default();
+    setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
+    let w = World::start(setup).await;
+    let home = w.home.linggen_home();
+    let shown = |p: std::path::PathBuf| p.to_string_lossy().to_string();
+    sign_in(&w, "u-home");
+
+    // The home account rolls: its table is in dice's own folder, as before.
+    let rolled = dice(&w, "Roll", json!({"faces": 6})).await;
+    assert_eq!(rolled["last_roll"]["value"], json!(3));
+    let (status, page) = w.api.call("GET", "/apps/dice/data/table.json").await;
+    assert_eq!((status, &page["last_roll"]["value"]), (200, &json!(3)), "{page}");
+    let skill_data = home.join("skills/dice/data");
+    let kept = snapshot(&skill_data);
+    assert!(kept.contains_key("table.json"));
+    let home_told = format!("{}|{}|none", shown(skill_data.clone()), shown(home.join("quests")));
+    assert_eq!(told_at_dice(&w).await, home_told);
+
+    // Another account: its own root, empty until its first roll.
+    sign_in(&w, "u-friend");
+    let (status, _) = w.api.call("GET", "/apps/dice/data/table.json").await;
+    assert_eq!(status, 404, "the friend's table is not there yet");
+    let looked = dice(&w, "Look", json!({})).await;
+    assert_eq!(looked["last_roll"], Value::Null, "the friend sees none of the home's table: {looked}");
+    let rolled = dice(&w, "Roll", json!({"faces": 20})).await;
+    assert_eq!(rolled["last_roll"]["value"], json!(10));
+    let own = home.join("accounts/u-friend/apps/dice/data");
+    let theirs: Value = serde_json::from_slice(&std::fs::read(own.join("table.json")).expect("the friend's table")).unwrap();
+    assert_eq!(theirs["last_roll"]["value"], json!(10));
+    for path in ["/apps/dice/data/table.json", "/apps/dice/Data/table.json", "/apps/dice/DATA/table.json"] {
+        let (status, page) = w.api.call("GET", path).await;
+        assert_eq!((status, &page["last_roll"]["value"]), (200, &json!(10)), "{path}: {page}");
+    }
+    let friend_told = format!("{}|{}|none", shown(own.clone()), shown(home.join("accounts/u-friend/quests")));
+    assert_eq!(told_at_dice(&w).await, friend_told);
+    assert_eq!(snapshot(&skill_data), kept, "the home account's data is untouched");
+
+    // The home account again: its own table, as it left it.
+    sign_in(&w, "u-home");
+    let (status, page) = w.api.call("GET", "/apps/dice/data/table.json").await;
+    assert_eq!((status, &page["last_roll"]["value"]), (200, &json!(3)), "{page}");
+    assert_eq!(dice(&w, "Look", json!({})).await["last_roll"]["value"], json!(3));
+    assert_eq!(told_at_dice(&w).await, home_told);
+    assert_eq!(snapshot(&skill_data), kept);
+}
+
+/// A turn's tool of an app that keeps its data per account runs on the
+/// account's own root: this Mac signed in to another account, Ling's Roll
+/// at the dice table writes that account's table, and the home account's
+/// is untouched.
+#[tokio::test]
+async fn a_turns_tool_runs_on_the_accounts_own_root() {
+    let mut setup = Setup::default()
+        .setting_off()
+        .script(Agent::Ling, vec![tool("Roll", json!({"faces": 9})), text("Five.")]);
+    setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
+    let w = World::start(setup).await;
+    let home = w.home.linggen_home();
+    sign_in(&w, "u-home");
+    let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
+    assert_eq!(status, 200, "the home account is latched");
+    let skill_data = home.join("skills/dice/data");
+    let kept = snapshot(&skill_data);
+
+    sign_in(&w, "u-friend");
+    let sid = w.api.create_session(json!({"title": "table", "skill": "dice"})).await;
+    w.turn(&sid, "", "Roll a nine-sided die.", Agent::Ling).await;
+    let own = home.join("accounts/u-friend/apps/dice/data/table.json");
+    let table = std::fs::read_to_string(&own).expect("the friend's table");
+    assert!(table.contains(r#""last_roll":{"faces":9,"value":5}"#), "{table}");
+    assert_eq!(snapshot(&skill_data), kept, "the home account's data is untouched");
     w.assert_all_scripted();
 }

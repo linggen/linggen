@@ -224,6 +224,7 @@ pub async fn notice_facts(skill: &Skill, cmd: &str, reach: &AppReach) -> Result<
         reach: Default::default(),
         skill_name: Some(skill.name.clone()),
         skill_dir: skill.skill_dir.clone(),
+        sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
         senses: skill.senses.clone(),
         session_params: Default::default(),
     };
@@ -315,6 +316,7 @@ fn on_list_tool(skill: &Skill, cmd: String) -> SkillToolDef {
         reach: Default::default(),
         skill_name: Some(skill.name.clone()),
         skill_dir: skill.skill_dir.clone(),
+        sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
         senses: skill.senses.clone(),
         session_params: Default::default(),
     }
@@ -364,6 +366,7 @@ fn stamp_tool(skill: &Skill, id: &str, at: &str) -> Result<SkillToolDef, Refusal
         reach: Default::default(),
         skill_name: Some(skill.name.clone()),
         skill_dir: skill.skill_dir.clone(),
+        sync_dir: skill.sync.as_ref().map(|s| s.dir.clone()),
         senses: skill.senses.clone(),
         session_params: Default::default(),
     })
@@ -548,6 +551,7 @@ fn shell_tool(skill: &Skill, name: &str) -> Result<SkillToolDef, Refusal> {
     if tool.skill_dir.is_none() {
         tool.skill_dir = skill.skill_dir.clone();
     }
+    tool.sync_dir = skill.sync.as_ref().map(|s| s.dir.clone());
     Ok(tool)
 }
 

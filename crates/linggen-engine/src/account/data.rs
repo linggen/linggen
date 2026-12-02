@@ -15,11 +15,17 @@
 //! ([`app_root`] answers `None`). The skill registry publishes which apps
 //! declare ([`declare`]); the engine names no app.
 //!
+//! A use that reaches an app carries its root ([`AppReach`]); a command run
+//! for the app is told where that root's folders are in three environment
+//! values, set only by [`AppReach::apply_command_env`].
+//!
 //! Who is asking is resolved elsewhere (`server::person::Person::data_account`);
 //! whether a person may use an app asks [`app_root`] (`server::people`).
 
 use std::collections::BTreeSet;
+use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::RwLock;
 
 use serde::{Deserialize, Serialize};
@@ -287,11 +293,26 @@ fn root_in(
 /// only by [`reach_app`]: every command the engine runs for an app takes one
 /// (`SkillToolDef::execute_bound`), and so does the app's cloud save
 /// (`cloud_save::target`), so nothing runs, reads or syncs an app's data
-/// without asking whose it is.
+/// without asking whose it is. It carries the root [`app_root`] answered:
+/// the existing places for the home account, an own root for another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppReach {
     app: String,
+    root: AppRoot,
 }
+
+// ---- what a command of an app is told -------------------------------------------
+
+/// The app's data folder as the command's account has it: the app's own
+/// `data/` for the home account, `<root>/data` for another.
+pub const APP_DATA_ENV: &str = "LINGGEN_APP_DATA";
+/// The quests folder of the command's account: the existing `quests/` for
+/// the home account, `accounts/<folder>/quests/` for another.
+pub const QUESTS_DIR_ENV: &str = "LINGGEN_QUESTS_DIR";
+/// The sync folder of the command's account, only for an app that declares
+/// `sync`: its declared `sync.dir` for the home account, `<root>/sync` for
+/// another.
+pub const SYNC_DIR_ENV: &str = "LINGGEN_SYNC_DIR";
 
 impl AppReach {
     /// The app this reach is for.
@@ -299,11 +320,86 @@ impl AppReach {
         &self.app
     }
 
-    /// A reach of `app` for a test that runs an app's command directly.
+    /// Where this use reaches the app's data.
+    pub fn root(&self) -> &AppRoot {
+        &self.root
+    }
+
+    /// The app's data folder as this use reaches it, for an app whose
+    /// folder is `skill_dir`. Creates nothing.
+    pub fn data_dir(&self, skill_dir: &Path) -> PathBuf {
+        self.root.data_dir(skill_dir)
+    }
+
+    /// The one place a command run for an app is told where its account's
+    /// data is: [`APP_DATA_ENV`], [`QUESTS_DIR_ENV`] and, for an app that
+    /// declares `sync` (`declared_sync`, as written), [`SYNC_DIR_ENV`]. A
+    /// value that does not apply is removed, never inherited. An own root's
+    /// folders are made here on first use, empty — nothing of the home
+    /// account's is copied in; the home account's places are only named.
+    /// The command's working folder and the app's shipped files do not
+    /// change with the account. `skill_dir`: the app's folder (`None`: the
+    /// home account is told no data folder).
+    pub fn apply_command_env(
+        &self,
+        command: &mut Command,
+        skill_dir: Option<&Path>,
+        declared_sync: Option<&str>,
+    ) -> io::Result<()> {
+        let declared = declared_sync.map(|dir| crate::util::resolve_path(Path::new(dir)));
+        let sync = self.root.sync_dir(declared.as_deref());
+        let (data, quests) = match &self.root {
+            AppRoot::Existing => (
+                skill_dir.map(|dir| self.root.data_dir(dir)),
+                crate::paths::quests_dir(),
+            ),
+            AppRoot::Own(root) => {
+                let data = self.root.data_dir(root);
+                let quests = own_quests_dir(root)?;
+                for dir in [Some(&data), Some(&quests), sync.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    std::fs::create_dir_all(dir)?;
+                }
+                (Some(data), quests)
+            }
+        };
+        set_or_remove(command, APP_DATA_ENV, data.as_deref());
+        set_or_remove(command, QUESTS_DIR_ENV, Some(&quests));
+        set_or_remove(command, SYNC_DIR_ENV, sync.as_deref());
+        Ok(())
+    }
+
+    /// A reach of `app` at the home account's existing places, for a test
+    /// that runs an app's command directly.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test(app: &str) -> Self {
-        AppReach { app: app.to_string() }
+        reach_of(app, Some(AppRoot::Existing)).unwrap()
     }
+
+    /// A reach of `app` at an own root `root`, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test_own(app: &str, root: PathBuf) -> Self {
+        reach_of(app, Some(AppRoot::Own(root))).unwrap()
+    }
+}
+
+fn set_or_remove(command: &mut Command, name: &str, value: Option<&Path>) {
+    match value {
+        Some(value) => command.env(name, value),
+        None => command.env_remove(name),
+    };
+}
+
+/// The quests folder of the account whose own root is `root`: an own root
+/// is always `accounts/<folder>/apps/<skill>` ([`root_in`]), and the
+/// account's quests are `accounts/<folder>/quests`, shared by its apps.
+fn own_quests_dir(root: &Path) -> io::Result<PathBuf> {
+    let account = root.parent().and_then(Path::parent).ok_or_else(|| {
+        io::Error::other(format!("{} is not an account's own root", root.display()))
+    })?;
+    Ok(account.join("quests"))
 }
 
 /// Whether `who`'s use reaches app `skill`'s data now, and the [`AppReach`]
@@ -313,18 +409,13 @@ pub fn reach_app(skill: &str, who: &DataAccount) -> Option<AppReach> {
     reach_of(skill, app_root(skill, who))
 }
 
-/// [`reach_app`] from the root [`app_root`] answered. The home account
-/// reaches the app's existing places. An account with a root of its own
-/// ([`AppRoot::Own`]) is not handed it yet: until slice E4 gives each
-/// command, page and save the account's own root, it is refused as an
-/// account with no root is (pinned by `an_own_root_is_not_handed_out_yet`).
+/// [`reach_app`] from the root [`app_root`] answered: the reach carries that
+/// root, the home account's existing places or another account's own.
 fn reach_of(skill: &str, root: Option<AppRoot>) -> Option<AppReach> {
-    match root? {
-        AppRoot::Existing => Some(AppReach {
-            app: skill.to_string(),
-        }),
-        AppRoot::Own(_) => None,
-    }
+    Some(AppReach {
+        app: skill.to_string(),
+        root: root?,
+    })
 }
 
 /// What a use that does not reach an app is told, in the refusal fact the

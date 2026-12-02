@@ -144,10 +144,15 @@ pub fn reached(skill: &str, now: u64) {
     write(skill, &s);
 }
 
-/// `LINGGEN_CLOUD_SAVE` for a skill's tool command: the facts, once the
-/// skill's save has been heard of at all.
-pub fn tool_env(skill: Option<&str>) -> Option<(String, String)> {
-    let skill = skill.filter(|s| crate::account::cloud::valid_cloud_name(s))?;
+/// `LINGGEN_CLOUD_SAVE` for a skill's tool command run with `reach`: the
+/// facts, once the skill's save has been heard of at all. Only the home
+/// account's existing root keeps a save until slice E5 keeps one per
+/// account (as `cloud_save::target`), so an own root is told none.
+pub fn tool_env(reach: &crate::account::data::AppReach) -> Option<(String, String)> {
+    if !matches!(reach.root(), crate::account::data::AppRoot::Existing) {
+        return None;
+    }
+    let skill = Some(reach.app()).filter(|s| crate::account::cloud::valid_cloud_name(s))?;
     let s = read(skill);
     if s.cloud == Cloud::Unknown {
         return None;

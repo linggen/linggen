@@ -89,9 +89,11 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 ├── people.json                       # What each person of the household may use here: level, apps, models, daily tokens (permission-spec.md § People)
 ├── accounts/                         # Whose app data is whose (permission-spec.md § An app's data follows the account)
 │   ├── home.json                     # This Mac's home account, latched once: {"account": "<id>"}
-│   └── {folder}/apps/{skill}/        # Another account's own root of an app that declares `data: per-account`
-│       ├── data/                     # …its data of the app
-│       └── sync/                     # …its sync folder, for an app that declares `sync`
+│   └── {folder}/                     # Another account's own folders, made empty at its first use
+│       ├── apps/{skill}/             # Its own root of an app that declares `data: per-account`
+│       │   ├── data/                 # …its data of the app (`LINGGEN_APP_DATA`)
+│       │   └── sync/                 # …its sync folder, for an app that declares `sync` (`LINGGEN_SYNC_DIR`)
+│       └── quests/                   # Its quests, written by its apps' commands (`LINGGEN_QUESTS_DIR`)
 ├── permissions.json                  # (legacy, ignored — see permission-spec.md)
 ├── missions/
 │   ├── {mission_id}/
@@ -226,7 +228,7 @@ The file is made on its first read from the device rows of `paired-devices.json`
 
 `home.json` names this Mac's home account: written once, when it is absent and the Mac is signed in (at engine start, at sign-in, or at the first question of whose data an app's is), and never changed after; a second account never replaces it. The home account's data of every app stays where the app keeps it (its folder's `data/`, its declared `sync.dir`); nothing moves when the latch is written. While no latch is kept, a signed-out Mac is home. A latch that does not read makes no account home and is never written over.
 
-Any other account — a signed-out Mac too, once a home is kept — has its own root of an app that declares `data: per-account` (`skill-spec.md` § Data per account): `accounts/{folder}/apps/{skill}/`, with `data/` and `sync/`. `{folder}` is the account's id when it is 1 to 64 of `[A-Za-z0-9_-]` and not `local` in any letter case, else `a-` and the first 16 lowercase hex digits of the SHA-256 of the id's UTF-8 bytes; a signed-out Mac's is `local`. Resolved only by `account::data::app_root`.
+Any other account — a signed-out Mac too, once a home is kept — has its own root of an app that declares `data: per-account` (`skill-spec.md` § Data per account): `accounts/{folder}/apps/{skill}/`, with `data/` and `sync/`. `{folder}` is the account's id when it is 1 to 64 of `[A-Za-z0-9_-]` and not `local` in any letter case, else `a-` and the first 16 lowercase hex digits of the SHA-256 of the id's UTF-8 bytes; a signed-out Mac's is `local`. Beside its app roots the account keeps `accounts/{folder}/quests/`, its apps' quests. Resolved only by `account::data`; each folder is made, empty, at the account's first use, and nothing of the home account's is copied in. A command run for an app is told its account's folders as `LINGGEN_APP_DATA`, `LINGGEN_QUESTS_DIR` and (an app that declares `sync`) `LINGGEN_SYNC_DIR` (`skill-spec.md` § Data per account); for the home account these name its existing places.
 
 The engine's own stores that carry a person's data — `activity/`, `quests/`, the Photos backup, `sync/`, `facts/`, `topics/`, `push/` — are the home account's: they stay where they are, and no other account reaches them yet (`account::data::store`, `permission-spec.md` § An app's data follows the account).
 

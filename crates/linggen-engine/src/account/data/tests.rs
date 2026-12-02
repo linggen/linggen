@@ -215,7 +215,7 @@ const MARKERS: &[&str] = &[
 /// fails here until it goes through [`app_root`] or is looked at and listed.
 const ALLOWED: &[(&str, usize, &str)] = &[
     // An app's data in its own folder.
-    ("src/server/app_pages.rs", 1, "a page's files, its data/ among them"),
+    ("src/server/app_pages.rs", 1, "shared files in the skill folder"),
     ("crates/linggen-engine/src/engine/skill/record.rs", 1, "a state flag read from the app's folder"),
     ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture inside the app's folder"),
     (
@@ -283,6 +283,73 @@ fn app_data_is_reached_only_through_the_resolver() {
     assert!(
         wrong.is_empty(),
         "reach app data through account::data::app_root, or look at it and list it:\n{}",
+        wrong.join("\n")
+    );
+}
+
+// ---- the lock: an account's folders are named here alone ----------------------
+
+/// The forms that build a path under `accounts/`, or name one of the values
+/// a command of an app is told: none of them is written outside this
+/// module — a command learns its account's folders only from
+/// [`AppReach::apply_command_env`].
+const LAYOUT_MARKERS: &[&str] = &[
+    "join(\"accounts\")",
+    "join(\"accounts/",
+    "join(\"apps\")",
+    "accounts/{",
+    "LINGGEN_APP_DATA",
+    "LINGGEN_QUESTS_DIR",
+    "LINGGEN_SYNC_DIR",
+];
+
+/// The places that start a command for an app and tell it its account's
+/// folders ([`AppReach::apply_command_env`]), once each: the command of an
+/// app's tool (every runner, page door, stamp, notice, on-list and run-if
+/// ends there), a `bash` app's entry the model starts (`RunApp`), the one a
+/// person starts (`/name --web`), and a page's shell command (`/api/bash`).
+const COMMAND_ENV_SITES: &[(&str, &str)] = &[
+    ("crates/linggen-engine/src/engine/skill_tool.rs", "an app's tool command"),
+    ("crates/linggen-engine/src/engine/tools/foreground_shell.rs", "RunApp's bash entry"),
+    ("src/server/chat/skill_dispatch.rs", "/name --web's bash entry"),
+    ("src/server/api/workspace.rs", "a page's shell command"),
+];
+
+#[test]
+fn an_accounts_folders_are_named_only_here() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = engine.parent().and_then(Path::parent).unwrap();
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let mut wrong = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if rel.starts_with("crates/linggen-engine/src/account/data") || name.ends_with("tests.rs") {
+            continue;
+        }
+        let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
+        let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        for marker in LAYOUT_MARKERS {
+            if compact.contains(marker) {
+                wrong.push(format!("{rel}: writes {marker}"));
+            }
+        }
+        let applied = code.matches("apply_command_env(").count();
+        let listed = usize::from(COMMAND_ENV_SITES.iter().any(|(f, _)| *f == rel));
+        if applied != listed {
+            wrong.push(format!("{rel}: tells an app's command its folders {applied} times (listed {listed})"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "an account's folders are named in account::data alone, and told a command only by AppReach::apply_command_env at a listed site:\n{}",
         wrong.join("\n")
     );
 }
@@ -355,22 +422,101 @@ fn every_engine_store_door_asks_whose_it_is() {
 
 // ---- a use inside the engine ---------------------------------------------------
 
-/// The home account reaches an app's existing places; an account with no
-/// root reaches nothing.
+/// A reach keeps the account's root; an account with no root reaches nothing.
 #[test]
-fn a_reach_is_had_only_for_the_existing_places() {
-    assert_eq!(reach_of("dj", Some(AppRoot::Existing)).map(|r| r.app().to_string()), Some("dj".into()));
+fn a_reach_carries_the_accounts_root() {
+    let own = AppRoot::Own(PathBuf::from("/h/.linggen/accounts/u-b/apps/dj"));
+    for root in [AppRoot::Existing, own] {
+        let reach = reach_of("dj", Some(root.clone())).unwrap();
+        assert_eq!(reach.app(), "dj");
+        assert_eq!(reach.root(), &root);
+    }
     assert_eq!(reach_of("dj", None), None);
 }
 
-/// An account with a root of its own (a declared app, an account that is
-/// not home) is not handed it yet: it is refused like one with none. Slice
-/// E4 wires each command, page and save to that root, and changes this
-/// test on purpose when it does.
+/// What `command` is told of the three values: set, removed (`None`), or
+/// absent from the map when nothing was said.
+fn told(command: &Command) -> std::collections::BTreeMap<&'static str, Option<PathBuf>> {
+    let mut out = std::collections::BTreeMap::new();
+    for name in [APP_DATA_ENV, QUESTS_DIR_ENV, SYNC_DIR_ENV] {
+        if let Some((_, value)) = command.get_envs().find(|(k, _)| *k == name) {
+            out.insert(name, value.map(PathBuf::from));
+        }
+    }
+    out
+}
+
+/// The home account's command is told the app's existing places — its own
+/// `data/`, the existing quests folder, its declared sync folder — and
+/// nothing is made there.
 #[test]
-fn an_own_root_is_not_handed_out_yet() {
-    let own = AppRoot::Own(PathBuf::from("/h/.linggen/accounts/u-b/apps/dj"));
-    assert_eq!(reach_of("dj", Some(own)), None);
+fn a_home_command_is_told_the_existing_places() {
+    let dir = tempfile::tempdir().unwrap();
+    let skill_dir = dir.path().join("skills/dj");
+    let music = dir.path().join("Music/DJ");
+    let reach = reach_of("dj", Some(AppRoot::Existing)).unwrap();
+    let mut command = Command::new("true");
+    reach
+        .apply_command_env(&mut command, Some(&skill_dir), Some(music.to_str().unwrap()))
+        .unwrap();
+    let seen = told(&command);
+    assert_eq!(seen[APP_DATA_ENV], Some(skill_dir.join("data")));
+    assert_eq!(seen[QUESTS_DIR_ENV], Some(crate::paths::quests_dir()));
+    assert_eq!(seen[SYNC_DIR_ENV], Some(music.clone()));
+    assert!(!skill_dir.exists() && !music.exists(), "nothing is made for the home account");
+
+    // An app that declares no sync is told none, never one inherited.
+    let mut command = Command::new("true");
+    command.env(SYNC_DIR_ENV, "/elsewhere");
+    reach.apply_command_env(&mut command, Some(&skill_dir), None).unwrap();
+    assert_eq!(told(&command)[SYNC_DIR_ENV], None);
+}
+
+/// Another account's command is told its own root's folders, made empty on
+/// first use: `data/`, the account's quests, and `sync/` only for an app
+/// that declares sync. The app's folder plays no part.
+#[test]
+fn an_own_command_is_told_its_own_roots_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let accounts = dir.path().join("accounts");
+    let b = account("u-b");
+    let Some(AppRoot::Own(root)) = root_in(&accounts, "dj", &b, Some(&account("u-a")), true) else {
+        panic!("an own root");
+    };
+    let reach = reach_of("dj", Some(AppRoot::Own(root.clone()))).unwrap();
+    let skill_dir = dir.path().join("skills/dj");
+
+    let mut command = Command::new("true");
+    command.env(SYNC_DIR_ENV, "/elsewhere");
+    reach.apply_command_env(&mut command, Some(&skill_dir), None).unwrap();
+    let told_now = told(&command);
+    assert_eq!(told_now[APP_DATA_ENV], Some(accounts.join("u-b/apps/dj/data")));
+    assert_eq!(told_now[QUESTS_DIR_ENV], Some(accounts.join("u-b/quests")));
+    assert_eq!(told_now[SYNC_DIR_ENV], None, "no sync declared: none told");
+    assert!(accounts.join("u-b/apps/dj/data").is_dir() && accounts.join("u-b/quests").is_dir());
+    assert!(!root.join("sync").exists(), "no sync folder for an app that declares none");
+    assert_eq!(std::fs::read_dir(root.join("data")).unwrap().count(), 0, "made empty");
+    assert!(!skill_dir.exists());
+
+    let mut command = Command::new("true");
+    reach.apply_command_env(&mut command, None, Some("~/Music/DJ")).unwrap();
+    assert_eq!(told(&command)[SYNC_DIR_ENV], Some(root.join("sync")));
+    assert!(root.join("sync").is_dir());
+}
+
+/// The values reach the command as it runs.
+#[test]
+fn a_command_runs_with_the_values_told() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("accounts/u-b/apps/dj");
+    let reach = reach_of("dj", Some(AppRoot::Own(root.clone()))).unwrap();
+    let mut command = Command::new("sh");
+    command
+        .arg("-c")
+        .arg(format!("printf %s \"${APP_DATA_ENV}\""));
+    reach.apply_command_env(&mut command, None, None).unwrap();
+    let out = command.output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&out.stdout), root.join("data").to_string_lossy());
 }
 
 /// Every place that asks whether a use reaches an app's data
@@ -407,7 +553,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     // Other doors that run or read an app's data.
     ("src/server/api/skill_tools.rs", 1, "the page's door"),
     ("src/server/api/workspace.rs", 1, "a page's shell command"),
-    ("src/server/app_pages.rs", 1, "a page's data files"),
+    ("src/server/app_pages.rs", 2, "a page's data files; the home account's data named by a link"),
     ("src/server/mcp/app.rs", 1, "the MCP door's app tool"),
     ("src/server/facts.rs", 1, "a quest stamp a phone's fact makes"),
     ("src/server/push/raise.rs", 1, "a notice's facts after a mission"),
@@ -437,8 +583,8 @@ fn every_use_of_an_apps_data_asks_whose_it_is() {
             continue;
         }
         let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
-        if code.contains("AppReach::for_test(") {
-            wrong.push(format!("{rel}: mints a reach without asking (AppReach::for_test)"));
+        if code.contains("AppReach::for_test") {
+            wrong.push(format!("{rel}: mints a reach without asking (AppReach::for_test*)"));
         }
         let found: usize = REACH_ASKS.iter().map(|a| code.matches(a).count()).sum();
         let listed = APP_ASKERS.iter().find(|(f, _, _)| *f == rel).map_or(0, |e| e.1);
