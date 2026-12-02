@@ -228,6 +228,8 @@ The file is made on its first read from the device rows of `paired-devices.json`
 
 Any other account — a signed-out Mac too, once a home is kept — has its own root of an app that declares `data: per-account` (`skill-spec.md` § Data per account): `accounts/{folder}/apps/{skill}/`, with `data/` and `sync/`. `{folder}` is the account's id when it is 1 to 64 of `[A-Za-z0-9_-]` and not `local` in any letter case, else `a-` and the first 16 lowercase hex digits of the SHA-256 of the id's UTF-8 bytes; a signed-out Mac's is `local`. Resolved only by `account::data::app_root`.
 
+The engine's own stores that carry a person's data — `activity/`, `quests/`, the Photos backup, `sync/`, `facts/`, `topics/`, `push/` — are the home account's: they stay where they are, and no other account reaches them yet (`account::data::store`, `permission-spec.md` § An app's data follows the account).
+
 ### Met latch (`met/{agent}.json`)
 
 ```json

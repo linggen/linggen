@@ -29,7 +29,7 @@ Related: `perception-spec.md` (activity log, retained `perception`), `agent-spec
 
 - `kind`: `<app>-<verb>`, `[a-z0-9-]{1,48}`, from a closed Dart enum (`PhoneFactKind`). The dash matches the retained/op charset.
 - `at`: when it happened on the phone, UTC. It is not the delivery time.
-- **The device comes from the channel, never the payload.** The engine takes it from the peer's bound `identify` actor. A fact from an anonymous peer is dropped.
+- **The device comes from the channel, never the payload.** The engine takes it from the peer's bound `identify` actor. A fact from an anonymous peer is dropped. A fact counts only from a device of the home account (`Person::store`, `permission-spec.md` § An app's data follows the account); another account's, or a signed-out phone's, is dropped.
 - Nothing else is sent: no count, title, amount, filename or text.
 
 ## 2. Transport: the latest value per kind, republished on connect
