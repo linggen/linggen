@@ -37,6 +37,7 @@ export const BAR = {
   thisChatOnly: 'This chat only',
   fallback: 'Switch model when this one fails',
   usage: 'Usage',
+  context: 'Context',
   default: 'Default',
   signInRequired: 'Sign-in required',
   model: 'Model',
@@ -157,6 +158,9 @@ export interface BarView {
     levels: string[];
     /** The allowance windows, "5h 6%" each (share left); empty when the model has none or, narrow, when none is low. */
     usage: { text: string; low: boolean }[];
+    /** The pill left a window out (narrow shows only the low ones): the panel lists them. When the pill shows every
+     *  window the panel does not say them again. */
+    usageInPanel: boolean;
     /** The context nearly full, else null. */
     low: null | { text: string };
     choices: ModelChoice[];
@@ -238,14 +242,22 @@ function permissionOf(f: BarFacts, narrow: boolean): BarView['permission'] {
   };
 }
 
+/** The session's pick, while this machine still has that model. A session
+ *  on a model that was removed follows the default — the engine's rule
+ *  (`follow_default_model`), so the bar names the default and marks it. */
+function standingPick(f: BarFacts): string | null {
+  return f.pickedModel && f.models.some((m) => m.id === f.pickedModel) ? f.pickedModel : null;
+}
+
 function choicesOf(f: BarFacts, defaultId: string | null): ModelChoice[] {
   const nameOf = (id: string) => f.models.find((m) => m.id === id)?.name ?? id;
+  const picked = standingPick(f);
   const own: ModelChoice[] = f.models.map((m) => ({
     value: m.id, name: m.name ?? m.id, source: m.provided_by ?? null, isDefault: f.engineDefault === m.id,
-    needsSignIn: m.auth_ok === false, picked: f.pickedModel === m.id,
+    needsSignIn: m.auth_ok === false, picked: picked === m.id,
   }));
   const follow: ModelChoice = {
-    value: '', name: defaultId ? nameOf(defaultId) : '', source: null, isDefault: false, needsSignIn: false, picked: !f.pickedModel,
+    value: '', name: defaultId ? nameOf(defaultId) : '', source: null, isDefault: false, needsSignIn: false, picked: !picked,
   };
   return [follow, ...own];
 }
@@ -255,7 +267,7 @@ function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
   if (isOldClaude(s)) return null;
   // A room's consumer cannot ask the engine: the first shared model is theirs.
   const defaultId = f.consumer ? (f.models[0]?.id ?? null) : f.engineDefault;
-  const inUse = f.models.find((m) => m.id === modelInUse(f.pickedModel, defaultId));
+  const inUse = f.models.find((m) => m.id === modelInUse(standingPick(f), defaultId));
   const fullName = inUse ? (inUse.name ?? inUse.id) : '';
   const level = s ? effortInForce(inUse, s.effort) : null;
   return {
@@ -264,6 +276,7 @@ function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
     thinking: level ? { level, word: effortWord(level), prefixed: level !== 'off' } : null,
     levels: s && inUse?.effort ? [...inUse.effort] : [],
     usage: usageFigures(f.windows, narrow),
+    usageInPanel: usageFigures(f.windows, narrow).length < f.windows.length,
     low: lowNote(f.context, narrow),
     choices: choicesOf(f, defaultId),
     fallbackOn: s?.model_fallback !== false,

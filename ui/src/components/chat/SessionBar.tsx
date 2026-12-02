@@ -17,7 +17,8 @@ import { useUserStore } from '../../stores/userStore';
 import { useSessionDefaultModel } from '../../hooks/useSessionDefaultModel';
 import { useCodexUsage } from '../../hooks/useCodexUsage';
 import { useOnChatGpt } from '../../hooks/useOnChatGpt';
-import { SessionStats } from './SessionStats';
+import { SessionContextUse } from './SessionStats';
+import { SessionSpend } from './SessionSpend';
 import { pickSessionEffort, pickSessionMode, pickSessionModel, setSessionCoding, setSessionFallback } from './sessionBarActions';
 import type { SessionInfo } from '../../types';
 
@@ -206,7 +207,10 @@ const ModelPanel: React.FC<{ model: NonNullable<BarView['model']>; sessionId: st
         <span>{BAR.fallback}</span>
         <Switch on={model.fallbackOn} label={BAR.fallback} onToggle={() => setSessionFallback(sessionId, !model.fallbackOn)} />
       </div>
-      <Row label={BAR.usage} className="has-[.session-bar-stats:empty]:hidden"><SessionStats /></Row>
+      <Row label={BAR.context} className="has-[.session-bar-stats:empty]:hidden"><SessionContextUse /></Row>
+      <Row label={BAR.usage} className="has-[.session-bar-spend:empty]:hidden">
+        <span className="session-bar-spend font-mono empty:hidden"><SessionSpend leading={false} allowance={model.usageInPanel} /></span>
+      </Row>
     </div>
   </>
 );

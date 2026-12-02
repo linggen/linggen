@@ -211,3 +211,18 @@ test('each control has one caller of its API call, and the bar draws no select o
   assert.doesNotMatch(bar, /<select|<option/);
   assert.doesNotMatch(src('components/chat/ChatPanel.tsx'), /overflow-x-auto/);
 });
+
+test('a session on a model this machine no longer has is shown on the default, by name', () => {
+  const v = barView(facts({ pickedModel: 'removed-model' }));
+  assert.equal(v.model?.fullName, barView(facts({ pickedModel: null })).model?.fullName);
+  assert.notEqual(v.model?.name, '');
+  assert.equal(v.model?.choices.find((c) => c.value === '')?.picked, true);
+  assert.equal(v.model?.choices.some((c) => c.value !== '' && c.picked), false);
+});
+
+test('the panel lists the allowance only when the pill left a window out', () => {
+  const windows = [{ seconds: 18000, usedPercent: 10 }, { seconds: 604800, usedPercent: 31 }];
+  assert.equal(barView(facts({ windows })).model?.usageInPanel, false, 'wide: the pill shows both');
+  assert.equal(barView(facts({ windows, width: NARROW })).model?.usageInPanel, true, 'narrow: neither is low, the pill shows none');
+  assert.equal(barView(facts({ windows: [] })).model?.usageInPanel, false, 'no windows, nothing to list');
+});

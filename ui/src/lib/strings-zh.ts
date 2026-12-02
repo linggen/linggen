@@ -235,6 +235,7 @@ export const ZH: Record<string, string> = {
   'This chat only': '只对这段对话',
   'Switch model when this one fails': '用不了时自动换模型',
   'Usage': '额度',
+  'Context': '上下文',
   'Sign-in required': '需要登录',
   'Context {left}% left': '上下文剩 {left}%',
   '{left}% left': '剩 {left}%',

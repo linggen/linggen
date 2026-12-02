@@ -12,7 +12,8 @@ import { CodexUsage } from '../CodexUsage';
 
 const TONE = 'text-[11px] text-slate-600 dark:text-slate-300';
 
-export const SessionSpend: React.FC<{ leading: boolean }> = ({ leading }) => {
+/** `allowance: false` leaves the ChatGPT windows out — the caller already shows them (the bar's pill). */
+export const SessionSpend: React.FC<{ leading: boolean; allowance?: boolean }> = ({ leading, allowance = true }) => {
   const sessionId = useSessionStore((s) => s.activeSessionId) || '';
   const state = useChatStore((s) => (s._sessionStateLoad?.sessionId === sessionId ? s.sessionState : undefined));
   const onChatGpt = useOnChatGpt();
@@ -34,7 +35,7 @@ export const SessionSpend: React.FC<{ leading: boolean }> = ({ leading }) => {
           {lead}{view.tokens.text}
         </span>
       )}
-      {view.allowance && <CodexUsage />}
+      {view.allowance && allowance && <CodexUsage />}
     </>
   );
 };
