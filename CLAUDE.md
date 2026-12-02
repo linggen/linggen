@@ -119,6 +119,7 @@ pieces are.
 
 - **Tool names are Claude Code-style**: `Read`, `Write`, `Edit`, `Bash`, `Glob`, `Grep` (capitalized).
 - **Workspace-scoped file operations**: all paths are sandboxed to workspace root; parent traversal (`..`) is rejected.
+- **All data follows the account**: a global constraint (`doc/product-spec.md` design principle 9). App data, saves, sync, push and logs are kept apart by linggen.dev account; another account's device sees only its own; closed by default; one place decides.
 - **Capability = tool list**: no separate policy system. If a session has Write/Edit tools, it can patch. If it has Task, it can delegate. See `session.md`.
 - **Real-time events**: server publishes events (`Token`, `Message`, `AgentStatus`, `SubagentSpawned`, `ToolStatus`, `PlanUpdate`, `AppLaunched`, etc.) over WebRTC data channels to the web UI.
 - **App skills**: skills with `app` frontmatter section run directly (no model). Launcher types: `web` (static files served at `/apps/{name}/`), `bash` (script execution), `url` (external link). Model can also call `RunApp` tool.

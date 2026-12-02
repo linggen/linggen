@@ -153,6 +153,15 @@ The agent remembers who the user is and how to work with them across sessions. S
 
 Owners can open rooms to share their models with others. Inference flows P2P over WebRTC — no cloud middleman. See `room-spec.md`.
 
+### 9. All data follows the account
+
+A global constraint, every app included (the builder, 2026-12-02: "所有app和手机的同步都要区分账号… 所有数据都跟账号走"). The common household is several phones paired with one Mac, each phone signed in to its own linggen.dev account.
+
+- A piece of data belongs to one account. App data, saves, sync, push, chores, logs and backups are kept apart and carried apart by account, on the Mac, on a phone and in the cloud.
+- A device of another account that reaches this Mac sees and writes only its own account's data. The Mac's own use belongs to the account signed in there. Signing another account in never merges or overwrites someone else's data.
+- Closed by default: a path that cannot say whose data it carries is refused. A new app, sync or route answers that question in its design.
+- One place decides (the engine's judgement of who is asking and what they may use), held by tests; an app never writes its own version of the rule.
+
 ---
 
 ## Product Goals
