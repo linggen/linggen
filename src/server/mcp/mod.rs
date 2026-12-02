@@ -273,6 +273,10 @@ async fn compose_dream_status(state: &Arc<ServerState>) -> anyhow::Result<Value>
             run.error.clone().map(Value::String)
         }
         Some(run) if run.status == "failed" => run.session_id.as_deref().and_then(|sid| {
+            // Only a run of the account this Mac stands as (`day_session::may_enter`).
+            if !crate::server::day_session::may_enter(sid, &crate::server::person::owner()) {
+                return None;
+            }
             let messages = state.manager.global_sessions.get_chat_history(sid).ok()?;
             let tail = messages
                 .iter()

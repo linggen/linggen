@@ -278,6 +278,11 @@ fi
 # Use only the identities the host supplied; an empty account means signed out.
 other_person() {
   local id
+  # Whose a session is, the engine decides (`day_session::may_enter`): a
+  # session not on its list of those this scan's account may read is skipped.
+  if [[ -n "${LINGGEN_SCAN_SESSIONS:-}" ]] && ! grep -qxF "$(basename "$(dirname "$1")")" "$LINGGEN_SCAN_SESSIONS"; then
+    return 0
+  fi
   id="$(yaml_field "$1" user_id || yaml_field "$1" consumer_user_id)"
   id="${id#"${id%%[![:space:]]*}"}"
   id="${id%"${id##*[![:space:]]}"}"

@@ -29,12 +29,16 @@ pub(super) async fn resolve_current_session(state: &Arc<ServerState>) -> String 
         } else {
             format!("{base}-{seg}")
         };
-        let full = state
-            .manager
-            .session_context_fraction(&sid)
-            .await
-            .map(|f| f >= ROLL_TOKEN_FRACTION)
-            .unwrap_or(false);
+        // A segment another account made at this Mac is not hers here: the
+        // next one is (`day_session::may_enter`).
+        let theirs = crate::server::day_session::may_enter(&sid, &crate::server::person::owner());
+        let full = !theirs
+            || state
+                .manager
+                .session_context_fraction(&sid)
+                .await
+                .map(|f| f >= ROLL_TOKEN_FRACTION)
+                .unwrap_or(false);
         if !full || seg >= 50 {
             return sid;
         }
@@ -113,6 +117,7 @@ pub(super) fn last_spoken_line(state: &Arc<ServerState>, current_sid: &str) -> O
     let mut sessions = store.list_sessions().ok()?;
     let kind = thread_kind(current_sid);
     sessions.retain(|m| thread_kind(&m.id) == kind && m.id != current_sid);
+    sessions.retain(|m| crate::server::day_session::may_enter_kept(m, &crate::server::person::owner()));
     sessions.sort_by_key(|m| std::cmp::Reverse(m.created_at));
     for meta in sessions {
         let Ok(history) = store.get_chat_history(&meta.id) else {

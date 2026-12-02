@@ -272,6 +272,8 @@ project: /Users/foo/workspace/myproject
 project_name: myproject
 ```
 
+A session made for another person keeps them in `user_id` (`consumer_user_id` on older files); none, or this machine's own id, is this machine's own use. `mac_account` is the account this machine stood as when the session was made — `{account: <id>}`, or `local` signed out — written by the store as the session is made and never changed; it is absent for the home account, and on every session kept before it existed, which are the home account's. Whose a session is, the two read together, is decided in `server::day_session::may_enter` (`permission-spec.md` § A session is its person's).
+
 All sessions live at `~/.linggen/sessions/{id}/` — no path reconstruction needed. `cwd` is always written (a file without one is read as its project, its skill's folder, or `~/.linggen/workspace`, and gains it on its next write). `cwd`, `project`, and `project_name` are updated dynamically as the agent changes directories. `project` and `project_name` are null when in home mode (no git repo detected).
 
 ### Chat messages (`messages.jsonl`)

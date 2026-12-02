@@ -797,6 +797,8 @@ fn delegate_meta(
         agents: vec![crate::state_fs::sessions::SessionMember::new(agent_id)],
         legacy: Default::default(),
         user_id: None,
+        // Stamped by the store as the session is made.
+        mac_account: None,
         compact_threshold: None,
         compact_focus: None,
         title_locked: true,
@@ -908,6 +910,11 @@ fn session_meta(
 ) -> Result<crate::state_fs::sessions::SessionMeta, String> {
     if crate::state_fs::day_session::is_day_session(session) {
         return Err(format!("'{session}' is the day's session, not a delegated run"));
+    }
+    // A host acts as this Mac's own use: a run of another account here is
+    // unknown to it (`day_session::may_enter`).
+    if !crate::server::day_session::may_enter(session, &crate::server::person::owner()) {
+        return require_session(session, None);
     }
     let meta = state
         .manager

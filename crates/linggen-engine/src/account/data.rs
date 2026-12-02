@@ -669,9 +669,10 @@ pub fn own_places(kind: Store) -> Vec<StoreRoot> {
 // ---- records kept in one file for every account --------------------------------
 
 /// How a record kept in one file for every account (a line waiting to ring
-/// a phone) names whose it is: none for the home account — as every record
-/// was kept before records named one — and the account for any other.
-/// Read back only with [`is_account_of`].
+/// a phone, a session's `mac_account`) names whose it is: none for the home
+/// account — as every record was kept before records named one — and the
+/// account for any other. Read back only with [`is_account_of`] or
+/// [`named_or_home`].
 pub fn named_account(who: &DataAccount) -> Option<DataAccount> {
     (!is_home(who, home().as_ref())).then(|| who.clone())
 }
@@ -680,13 +681,14 @@ pub fn named_account(who: &DataAccount) -> Option<DataAccount> {
 /// none named is the home account's; a person with no account (`None`)
 /// has none.
 pub fn is_account_of(named: Option<&DataAccount>, who: Option<&DataAccount>) -> bool {
-    let Some(who) = who else {
-        return false;
-    };
-    match named {
-        Some(named) => named == who,
-        None => is_home(who, home().as_ref()),
-    }
+    who.is_some_and(|who| named_or_home(named, home().as_ref()).as_ref() == Some(who))
+}
+
+/// The account a record that names `named` ([`named_account`]) is of, with
+/// the home account `home` (`None`: no account is home): the one it names,
+/// else the home account's.
+pub fn named_or_home(named: Option<&DataAccount>, home: Option<&DataAccount>) -> Option<DataAccount> {
+    named.or(home).cloned()
 }
 
 // ---- memory ------------------------------------------------------------------

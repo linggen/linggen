@@ -11,6 +11,7 @@
 
 mod account_data;
 mod account_memory;
+mod account_sessions;
 mod account_stores;
 mod app_door;
 mod app_index;

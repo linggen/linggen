@@ -197,13 +197,59 @@ impl Person {
         crate::account::data::store_with_home(kind, &who, home).ok_or(super::AccountRefused::OtherAccount)
     }
 
-    /// The person a day is kept under (`None`: the owner's day); `None` for
-    /// no one, who is given no day.
+    /// The person a day is kept under (`None`: the home account's own day,
+    /// the day this Mac's use has always had); `None` for no one, who is
+    /// given no day. The owner's day is the account this Mac stands as now:
+    /// the home account's own day, or — signed in to another account, or
+    /// signed out once a home is kept — that account's (`__local__`'s).
     pub(crate) fn day_key(&self) -> Option<Option<String>> {
+        self.day_key_at(crate::account::data::this_mac())
+    }
+
+    /// [`Self::day_key`] with this Mac standing as `mac`.
+    pub(crate) fn day_key_at(&self, mac: DataAccount) -> Option<Option<String>> {
+        let home = crate::account::data::home();
+        self.day_key_with(mac, home.as_ref())
+    }
+
+    /// [`Self::day_key`] with this Mac at `mac` and the home account `home`.
+    fn day_key_with(&self, mac: DataAccount, home: Option<&DataAccount>) -> Option<Option<String>> {
         match &self.0 {
-            Kind::Owner => Some(None),
+            Kind::Owner if home == Some(&mac) => Some(None),
+            Kind::Owner => Some(Some(self.wire_with(account_id(&mac)))),
             Kind::NoOne => None,
             _ => Some(Some(self.wire_with(None))),
+        }
+    }
+
+    /// Whether this person may enter a kept session that is not a day: the
+    /// person rule `day_session::may_enter` asks, with the session's meta
+    /// `user_id` (the person it was made for) and `mac_account` (the account
+    /// this Mac's use stood as when it was made, none for the home account).
+    /// The owner — this Mac's own use — enters only the sessions of the
+    /// account it stands as now ([`kept_account`]); anyone else the
+    /// sessions made for them; no one none.
+    pub(crate) fn enters_kept(&self, user_id: Option<&str>, mac_account: Option<&DataAccount>) -> bool {
+        self.enters_kept_at((user_id, mac_account), crate::account::data::this_mac())
+    }
+
+    /// [`Self::enters_kept`] with this Mac standing as `mac`.
+    pub(crate) fn enters_kept_at(&self, kept: (Option<&str>, Option<&DataAccount>), mac: DataAccount) -> bool {
+        let home = crate::account::data::home();
+        self.enters_kept_with(kept, mac, home.as_ref())
+    }
+
+    /// [`Self::enters_kept`] with this Mac at `mac` and the home account `home`.
+    fn enters_kept_with(
+        &self,
+        (user_id, mac_account): (Option<&str>, Option<&DataAccount>),
+        mac: DataAccount,
+        home: Option<&DataAccount>,
+    ) -> bool {
+        match &self.0 {
+            Kind::Owner => kept_account(user_id, mac_account, home) == Some(mac),
+            Kind::NoOne => false,
+            _ => &Self::from_wire_with(user_id, account_id(&mac)) == self,
         }
     }
 
@@ -224,6 +270,34 @@ impl Person {
     #[cfg(test)]
     pub(crate) fn test_no_one() -> Self {
         Self::no_one()
+    }
+}
+
+/// The id of account `mac` as a person's string has it: none for this Mac
+/// signed out.
+fn account_id(mac: &DataAccount) -> Option<&str> {
+    match mac {
+        DataAccount::Account(id) => Some(id),
+        DataAccount::Local => None,
+    }
+}
+
+/// The account a kept session is of, whatever this Mac stands as now: made
+/// for this Mac's own use (no person, or `__local__`), the account its
+/// `mac_account` names, else the home account (`home`; `None`: no account
+/// is home); made for an account (its id, the owner's of that time among
+/// them), that account; made for a device that named no account, or for no
+/// one, none.
+fn kept_account(
+    user_id: Option<&str>,
+    mac_account: Option<&DataAccount>,
+    home: Option<&DataAccount>,
+) -> Option<DataAccount> {
+    match user_id.map(str::trim).filter(|id| !id.is_empty()) {
+        None | Some(LOCAL) => crate::account::data::named_or_home(mac_account, home),
+        Some(NO_ONE | PAIRING) => None,
+        Some(id) if id.starts_with(DEVICE) => None,
+        Some(id) => Some(DataAccount::Account(id.to_string())),
     }
 }
 
@@ -425,5 +499,58 @@ mod tests {
         assert_eq!(Person::account("u-friend").day_key(), Some(Some("u-friend".into())));
         assert_eq!(Person::device("dev-1").day_key(), Some(Some("device:dev-1".into())));
         assert_eq!(Person::no_one().day_key(), None);
+    }
+
+    /// Whose a kept session is as this Mac signs in and out, with A the home
+    /// account: this Mac's own use enters only the sessions of the account
+    /// it stands as now — the unstamped ones (every session from before
+    /// stamps) when it stands as A, B's own when B is signed in here,
+    /// `local`'s own when signed out — and never a session made for another
+    /// person; another person enters the sessions made for them, as before;
+    /// no one none. The owner's day is A's own day only while the Mac stands
+    /// as A.
+    #[test]
+    fn a_kept_session_follows_the_account_this_mac_stands_as() {
+        let (a, b) = (DataAccount::Account("u-a".into()), DataAccount::Account("u-b".into()));
+        let local = DataAccount::Local;
+        let owner = Person::owner();
+        let enters = |p: &Person, kept: (Option<&str>, Option<&DataAccount>), mac: &DataAccount| {
+            p.enters_kept_with(kept, mac.clone(), Some(&a))
+        };
+        let home_made = (None, None);
+        let home_page = (Some("u-a"), None);
+        let b_made = (None, Some(&b));
+        let b_page = (Some("u-b"), Some(&b));
+        let local_made = (Some("__local__"), Some(&local));
+        let friends = (Some("u-friend"), None);
+        let devices = (Some("device:dev-1"), None);
+        for (mac, theirs) in [
+            (&a, vec![home_made, home_page]),
+            (&b, vec![b_made, b_page]),
+            (&local, vec![local_made]),
+        ] {
+            for kept in [home_made, home_page, b_made, b_page, local_made, friends, devices] {
+                assert_eq!(enters(&owner, kept, mac), theirs.contains(&kept), "{mac:?} {kept:?}");
+            }
+        }
+        // Before stamps, and while the latch was not there yet: the home
+        // account's, `__local__` too.
+        assert!(enters(&owner, (Some("__local__"), None), &a));
+        assert!(!enters(&owner, (Some("__local__"), None), &b));
+        // Another person: the sessions made for them, wherever this Mac stands.
+        let friend = Person::account("u-friend");
+        for mac in [&a, &b, &local] {
+            assert!(enters(&friend, friends, mac));
+            assert!(!enters(&friend, home_made, mac) && !enters(&friend, b_made, mac));
+            assert!(!enters(&Person::no_one(), friends, mac));
+        }
+        assert!(enters(&Person::device("dev-1"), devices, &a));
+        // A latch that does not read: no session of this Mac's own is anyone's.
+        assert!(!owner.enters_kept_with(home_made, a.clone(), None));
+        // Each account its own day; the home account's is the plain one.
+        assert_eq!(owner.day_key_with(a.clone(), Some(&a)), Some(None));
+        assert_eq!(owner.day_key_with(b.clone(), Some(&a)), Some(Some("u-b".into())));
+        assert_eq!(owner.day_key_with(local.clone(), Some(&a)), Some(Some("__local__".into())));
+        assert_eq!(owner.day_key_with(local.clone(), Some(&local)), Some(None), "never signed in");
     }
 }

@@ -957,7 +957,12 @@ async fn task_end_world(cold: bool, after: Vec<crate::support::model::Reply>) ->
     set_task_person(&w, json!({"level": "edit", "apps": ["jukebox"], "models": ["task-metered"]})).await;
     let session = lan.post("/api/sessions", json!({"title": "Background work", "project_root": w.work()})).await;
     let sid = session["id"].as_str().unwrap().to_string();
-    w.api.patch("/api/sessions/permission", json!({"session_id": sid, "path": "*", "mode": "edit"})).await;
+    // The phone's own session, granted edit as the session permission store
+    // keeps it (this Mac's own use does not enter another person's session).
+    let perms = w.home.linggen_home().join("sessions").join(&sid).join("permission.json");
+    let mut kept: Value = std::fs::read_to_string(&perms).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or(json!({}));
+    kept["path_modes"] = json!([{"path": "*", "mode": "edit"}]);
+    std::fs::write(&perms, kept.to_string()).unwrap();
     let mark = w.mark();
     assert_eq!(task_chat(&w, &lan, &sid, "Start the background task.").await["status"], "started");
     w.finish_run(&sid, Agent::Ling, mark).await;

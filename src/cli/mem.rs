@@ -68,7 +68,8 @@ async fn dispatch(mut cli: Cli) -> Result<()> {
             code: 1,
             line: Some(format!("ling mem scan cannot resolve owner identity: {err}")),
         })?;
-        return ling_mem::cli::scan::run(args, account.as_deref(), local, crate::paths::linggen_home());
+        let readable = readable_sessions()?;
+        return ling_mem::cli::scan::run(args, account.as_deref(), local, crate::paths::linggen_home(), readable.path());
     }
     let data_dir = cli
         .data_dir
@@ -83,6 +84,28 @@ async fn dispatch(mut cli: Cli) -> Result<()> {
             ling_mem::cli::run_data(cli, base, machine).await
         }
     }
+}
+
+/// The Linggen sessions memory's scan may read, one per line — the one
+/// rule's answer (`day_session::may_enter_as`) for each session folder it
+/// may walk, handed to it so it reads no other account's chats. The scan
+/// runs for the account memory is kept for: the account this Mac is signed
+/// in to; signed out, the home account, whose memory it then is.
+fn readable_sessions() -> Result<tempfile::NamedTempFile> {
+    use crate::account::data::{home, this_mac, DataAccount};
+    let account = match this_mac() {
+        DataAccount::Local => home().unwrap_or(DataAccount::Local),
+        signed_in => signed_in,
+    };
+    let mut file = tempfile::NamedTempFile::new()?;
+    let folders = std::fs::read_dir(crate::paths::global_sessions_dir()).into_iter().flatten();
+    for name in folders.flatten().filter_map(|e| e.file_name().into_string().ok()) {
+        if crate::server::day_session::may_enter_as(&name, account.clone()) {
+            writeln!(file, "{name}")?;
+        }
+    }
+    file.flush()?;
+    Ok(file)
 }
 
 /// The engine holding the store, from what its lock records, if it answers.

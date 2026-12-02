@@ -529,6 +529,7 @@ pub(super) async fn deliver_to_chat_agent(
             let mut sessions: Vec<_> = sessions
                 .into_iter()
                 .filter(|m| m.skill.as_deref() == Some(skill))
+                .filter(|m| crate::server::day_session::may_enter_kept(m, &crate::server::person::owner()))
                 .collect();
             sessions.sort_by_key(|m| std::cmp::Reverse(m.created_at));
             candidates.extend(
@@ -538,8 +539,12 @@ pub(super) async fn deliver_to_chat_agent(
             );
         }
     } else {
-        candidates.extend(focused_session(&state));
-        candidates.extend(latest_session_for_agent(&state, &to));
+        // This Mac's own use: only the sessions of the account it stands as now.
+        let theirs = |(sid, _): &(String, std::path::PathBuf)| {
+            crate::server::day_session::may_enter(sid, &crate::server::person::owner())
+        };
+        candidates.extend(focused_session(&state).filter(theirs));
+        candidates.extend(latest_session_for_agent(&state, &to).filter(theirs));
     }
     let selected = select_handoff(candidates, |sid| {
         if !handoff_eligible(&state, sid) {

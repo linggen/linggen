@@ -727,7 +727,69 @@ pub(crate) async fn judge_at_this_mac(
     let person = of_headers(req.headers());
     let url = req.uri().path_and_query().map_or("/", |pq| pq.as_str());
     judge_store(req.method().as_str(), url, &person).map_err(refused)?;
-    Ok(req)
+    judge_sessions_at_this_mac(req, &person).await
+}
+
+/// [`judge_at_this_mac`]'s question of the sessions a request names, the
+/// seam's own ([`named_sessions`], `day_session::may_enter`): in its query,
+/// and at the top of a JSON body (read under the LAN gate's limit, and sent
+/// on unchanged). Refused 403 as the seam refuses it ([`Refused::NotTheirs`]):
+/// this Mac's own use names only the sessions of the account it stands as.
+/// It is asked for `person` (its headers'), or, for a way in by body
+/// ([`takes_body`]), for the person the body names, as its route acts as
+/// them.
+async fn judge_sessions_at_this_mac(
+    req: axum::extract::Request,
+    person: &Person,
+) -> Result<axum::extract::Request, axum::response::Response> {
+    use axum::response::IntoResponse;
+    let theirs = |query: &str, body: &serde_json::Value, asker: &Person| match named_sessions(query, body)
+        .find(|sid| !crate::server::day_session::may_enter(sid, asker))
+    {
+        Some(sid) => Err(refused(Refused::NotTheirs(NotTheirs(sid)))),
+        None => Ok(()),
+    };
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("");
+    // A way into the day by URL that names another person answers for them
+    // itself, by the same rule (`day_session::rows_for_page`, the app's list).
+    let names_another = user_in_query(query).is_some_and(|id| !Person::from_wire(Some(&id)).is_owner());
+    let answers_itself = PERSON_PATHS.contains(&path.as_str()) && names_another;
+    if !answers_itself {
+        theirs(query, &serde_json::Value::Null, person)?;
+    }
+    let json = req
+        .headers()
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| v.starts_with("application/json"));
+    let too_long = declared_length(req.headers()).is_some_and(|n| n > LAN_BODY_LIMIT);
+    if req.method() == axum::http::Method::GET || !json || too_long {
+        return Ok(req);
+    }
+    // A chat naming a session its person may not enter is landed in their
+    // own day by its handler (`chat::handler::route_chat_session`).
+    if path == "/api/chat" {
+        return Ok(req);
+    }
+    let takes = takes_body(req.method().as_str(), &path);
+    let (parts, body) = req.into_parts();
+    let bytes = axum::body::to_bytes(body, LAN_BODY_LIMIT)
+        .await
+        .map_err(|_| axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response())?;
+    let value = serde_json::from_slice(&bytes).unwrap_or(serde_json::Value::Null);
+    let named_in_body = value.get("user_id").and_then(|v| v.as_str()).filter(|_| takes);
+    let asker = named_in_body.map_or_else(|| person.clone(), |id| Person::from_wire(Some(id)));
+    theirs("", &value, &asker)?;
+    Ok(axum::extract::Request::from_parts(parts, axum::body::Body::from(bytes)))
+}
+
+/// The `user_id` a query names, if any.
+fn user_in_query(query: &str) -> Option<String> {
+    query
+        .split('&')
+        .filter(|pair| names_user_id(pair))
+        .find_map(|pair| urlencoding::decode(pair.split_once('=')?.1).ok().map(|v| v.into_owned()))
 }
 
 /// [`judge_at_this_mac`]'s question of the app a request names.
@@ -919,6 +981,28 @@ mod tests {
     /// that names a session any other way, a route path with a session in
     /// it, or a header read for one fails here until it is brought under
     /// the seam (or, finding its session from another id, is listed above).
+    /// The sessions a request names are judged by the one rule
+    /// (`day_session::may_enter`) at both doors: the seam, for a device's
+    /// request ([`super::send_as`]), and this Mac's own requests
+    /// ([`super::judge_at_this_mac`]). A third reading of the sessions a
+    /// request names, or a door that stops asking, fails here.
+    #[test]
+    fn both_doors_ask_the_one_rule_of_a_requests_sessions() {
+        let text = include_str!("person.rs");
+        let code = text.split("#[cfg(test)]\nmod tests").next().unwrap();
+        let reads = concat!("named_", "sessions(");
+        assert_eq!(code.matches(reads).count(), 2, "the two doors read a request's sessions, no other");
+        let body_of = |head: &str| {
+            let at = &code[code.find(head).unwrap_or_else(|| panic!("{head}"))..];
+            at[..at.find("\n}\n").unwrap()].to_string()
+        };
+        for door in ["fn send_as(", "async fn judge_sessions_at_this_mac("] {
+            let body = body_of(door);
+            assert!(body.contains(reads) && body.contains(concat!("may_", "enter(")), "{door}");
+        }
+        assert!(body_of("pub(crate) async fn judge_at_this_mac(").contains("judge_sessions_at_this_mac("));
+    }
+
     #[test]
     fn a_session_id_reaches_a_route_only_where_the_seam_looks() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
