@@ -68,8 +68,11 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     assert_eq!(w.api.call("GET", "/apps/ledger/index.html").await, (403, refused.clone()));
     let launch = w.api.post_with_status("/api/apps/launch", json!({"skill": "ledger"})).await;
     assert_eq!(launch, (403, refused), "a door that names its app in the body");
-    let (_, body) = w.api.call("GET", "/api/skill-sync/diary/items").await;
-    assert_ne!(body["error"], "not_your_app", "an app that keeps its data per account is theirs too");
+    // An app that keeps its data per account is theirs too; its sync door
+    // reaches the engine's sync store, the home account's alone
+    // (`account_stores`), so that door answers as another account.
+    let sync = w.api.call("GET", "/api/skill-sync/diary/items").await;
+    assert_eq!(sync, (403, json!({"refused": "other-account"})));
     let names = listed(&w).await;
     assert!(!names.iter().any(|n| n == "ledger") && names.iter().any(|n| n == "diary"), "{names:?}");
     let (text, error) = app_tool(&w, read_ledger()).await;

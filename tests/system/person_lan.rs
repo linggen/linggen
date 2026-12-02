@@ -13,7 +13,7 @@ const TOKEN: &str = "tok-friend-phone";
 
 /// This machine's own address on its network: a request from it reaches
 /// the engine as from the LAN, not from loopback.
-fn lan_address() -> std::net::IpAddr {
+pub(crate) fn lan_address() -> std::net::IpAddr {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0").expect("udp socket");
     // A UDP connect sends nothing: it only picks the route's source address.
     socket
