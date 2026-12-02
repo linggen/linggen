@@ -104,6 +104,12 @@ done well — now and then she may say it is also time to think of their own lif
 memory and the date, and judges for herself when and how to speak (Hanli 2026-11-15: no tool or
 coded condition per scenario).
 
+**Who it is for — a family, not a crowd** (Hanli, 2026-12-02: 「我们本来也是定位家庭, 照顾家人, 一起娱乐, 生活」). Using
+Linggen together means the person's household and close circle: a few people who know each other, never strangers.
+The companion knows the person's family and cares for them; what passes between family members passes with their
+consent; play together is people who know each other at one table. Private to the outside, shared inside
+(principle 9 is its ground). Linggen is not an online game: no lobby, no strangers, no tradeable economy.
+
 **The test for every design:** if models were ten times stronger, would this still matter, and would it still make
 Linggen different? If not, build the thinnest version or none.
 
