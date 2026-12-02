@@ -158,16 +158,18 @@ export function useChatActions(
         if (!onSession(sid)) return;
         const model = useServerStore.getState().models.find((item) => item.id === modelInUse(pickedModel, engineDefault));
         const offered = model?.effort ?? [];
-        if (!offered.length) { ui.setOverlay('This model offers no thinking levels.'); return; }
-        const words = offered.map((value) => EFFORT_WORD[value] ?? value).join(', ');
+        if (!offered.length) { ui.setOverlay(translate('This model offers no thinking levels.') ?? 'This model offers no thinking levels.'); return; }
+        const tr = (english: string) => translate(english) ?? english;
+        const word = (value: string) => tr(EFFORT_WORD[value] ?? value);
+        const words = offered.map(word).join(' · ');
         const current = session?.effort && offered.includes(session.effort) ? session.effort : model?.remembered_effort ?? offered[0];
-        if (!effortArg) { ui.setOverlay(`Thinking: ${EFFORT_WORD[current] ?? current}. Available: ${words}.`); return; }
+        if (!effortArg) { ui.setOverlay(`${tr('Thinking')}: ${word(current)}. ${tr('Available')}: ${words}.`); return; }
         const value = resolveEffort(effortArg, offered, (english) => translate(english) ?? english);
-        if (!value) { ui.setOverlay(`Level unavailable. Available: ${words}.`); return; }
+        if (!value) { ui.setOverlay(`${tr('This model does not offer that level.')} ${tr('Available')}: ${words}.`); return; }
         await sessionApi.setEffort(sid, value, agentToUse);
         const update = (item: typeof session) => item?.id === sid ? { ...item, effort: value } : item!;
         useSessionStore.setState((s) => ({ allSessions: s.allSessions.map(update), sessions: s.sessions.map(update), appSessions: s.appSessions.map(update) }));
-        if (onSession(sid)) ui.setOverlay(`Thinking: ${EFFORT_WORD[value] ?? value}.`);
+        if (onSession(sid)) ui.setOverlay(`${tr('Thinking')}: ${word(value)}.`);
       } catch (error) { if (onSession(sid)) ui.setOverlay(`Could not change thinking: ${apiErrorMessage(error)}`); }
       return;
     }

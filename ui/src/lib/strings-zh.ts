@@ -465,6 +465,8 @@ export const ZH: Record<string, string> = {
   'Max effort': '最高',
   'Ultra effort': '极限',
   'Thinking': '思考',
+  'This model offers no thinking levels.': '这个模型没有思考档位。',
+  'This model does not offer that level.': '这个模型没有这个档位。',
   'Qwen3-TTS speaker': 'Qwen3-TTS 音色',
   'System voice': '系统语音',
   'macOS system voices': 'macOS 系统声音',
