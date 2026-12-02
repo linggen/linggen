@@ -142,8 +142,17 @@ async fn another_persons_phone_over_the_lan_gets_its_own_day_and_never_the_build
     if status != 403 {
         wrong.push(format!("a chat naming the builder's day was not refused: {status} {sent}"));
     }
+    // At the app's place the friend is told `not_your_app` and no turn runs:
+    // dice keeps its data per account, and an account's own root is not
+    // handed out until slice E4 (`account::data::reach_of`) — E4 turns this
+    // into a turn that runs on the friend's own data.
+    let body = json!({"project_root": w.work(), "message": "FRIEND-AT-APP", "skill_name": "dice"});
+    let at_app = lan.post("/api/chat", body).await;
+    if at_app["status"] != json!("not_your_app") {
+        wrong.push(format!("the friend's chat at the app's place was not refused: {at_app}"));
+    }
     let mark = w.mark();
-    let body = json!({"project_root": w.work(), "message": "FRIEND-OWN", "skill_name": "dice"});
+    let body = json!({"session_id": theirs, "project_root": w.work(), "message": "FRIEND-OWN"});
     let sent = lan.post("/api/chat", body).await;
     let landed = sent["session_id"].as_str().unwrap_or_default().to_string();
     if landed != theirs {
@@ -159,7 +168,7 @@ async fn another_persons_phone_over_the_lan_gets_its_own_day_and_never_the_build
         wrong.push("the builder's notes were read".into());
     }
     let rows = serde_json::to_string(&w.raw_rows(&mine)).unwrap();
-    if rows.contains("FRIEND-WORDS") {
+    if rows.contains("FRIEND-WORDS") || rows.contains("FRIEND-AT-APP") {
         wrong.push("the friend's words are in the builder's day".into());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -662,7 +671,7 @@ async fn another_persons_phone_over_the_lan_may_not_name_the_builders_session() 
         wrong.push(format!("the friend's own session: {own:?} then {cleared:?}"));
     }
     let rows = serde_json::to_string(&w.raw_rows(&mine)).unwrap();
-    if rows.contains("FRIEND-WORDS") {
+    if rows.contains("FRIEND-WORDS") || rows.contains("FRIEND-AT-APP") {
         wrong.push("the friend's words are in the builder's session".into());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
