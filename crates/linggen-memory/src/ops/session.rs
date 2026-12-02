@@ -16,7 +16,8 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::scope;
-use crate::memory::{AccountScope, Filters, Memory as Row, RecallScope, SortOrder, Tier};
+use crate::memory::{Filters, Memory as Row, RecallScope, SortOrder, Tier};
+use crate::ops::memory::dto::AccountScopeDTO;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -34,8 +35,9 @@ const INDEX_FETCH: usize = 500;
 
 #[derive(Debug, Deserialize)]
 pub struct SessionStartRequest {
-    #[serde(default)]
-    pub account: Option<String>,
+    /// Whose core and index: the call's fitted account.
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
     /// The session's working directory. Absent = core only.
     #[serde(default)]
     pub cwd: Option<String>,
@@ -56,7 +58,7 @@ fn yes() -> bool {
 impl Default for SessionStartRequest {
     fn default() -> Self {
         Self {
-            account: None,
+            scope: AccountScopeDTO::default(),
             cwd: None,
             root: None,
             core: true,
@@ -65,15 +67,14 @@ impl Default for SessionStartRequest {
 }
 
 pub(in crate::ops) async fn session_start(state: &Memory, req: SessionStartRequest) -> Result<Value, MemError> {
-    let account = AccountScope::from_args(req.account.clone(), false);
+    let account = req.scope.scope();
     let core = if req.core {
         state
             .store
             .list(
                 &Filters {
                     tier: Some(Tier::Core),
-                    account: account.clone(),
-                    ..Default::default()
+                    ..Filters::of(account.clone())
                 },
                 SortOrder::Newest,
                 CORE_LIMIT,
@@ -93,8 +94,7 @@ pub(in crate::ops) async fn session_start(state: &Memory, req: SessionStartReque
                 .iter()
                 .map(|d| d.to_string_lossy().to_string())
                 .collect(),
-            account,
-            ..Default::default()
+            ..Filters::of(account)
         };
         for store in [&state.store, &state.episodic] {
             index.extend(
@@ -335,7 +335,7 @@ mod tests {
     fn an_old_host_sending_cwd_and_budget_still_parses() {
         let req: SessionStartRequest =
             serde_json::from_value(json!({"cwd": "/u/w/p", "budget_chars": 6000})).unwrap();
-        assert!(req.account.is_none());
+        assert!(!req.scope.is_named());
         assert!(req.core);
     }
 

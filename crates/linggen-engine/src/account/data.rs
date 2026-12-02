@@ -75,13 +75,21 @@ fn is_one_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
 }
 
-/// The account this Mac is signed in to now, or [`DataAccount::Local`]: the
-/// one read of the account file for whose data this Mac's own use carries.
+/// The account this Mac is signed in to now, or [`DataAccount::Local`].
 pub fn this_mac() -> DataAccount {
-    match crate::account::load_account().and_then(|a| a.user_id) {
-        Some(id) if !id.is_empty() => DataAccount::Account(id),
-        _ => DataAccount::Local,
+    match signed_in() {
+        Some((id, _)) => DataAccount::Account(id),
+        None => DataAccount::Local,
     }
+}
+
+/// The one read of the account file for whose data this Mac's own use
+/// carries: the id signed in here and its display name; `None` signed out.
+fn signed_in() -> Option<(String, Option<String>)> {
+    let account = crate::account::load_account()?;
+    let id = account.user_id.filter(|id| !id.is_empty())?;
+    let name = account.user_name.filter(|n| !n.trim().is_empty());
+    Some((id, name))
 }
 
 // ---- the home latch ----------------------------------------------------
@@ -678,6 +686,59 @@ pub fn is_account_of(named: Option<&DataAccount>, who: Option<&DataAccount>) -> 
     match named {
         Some(named) => named == who,
         None => is_home(who, home().as_ref()),
+    }
+}
+
+// ---- memory ------------------------------------------------------------------
+
+/// Whose this Mac's own use of memory is now: the account signed in here
+/// (with its display name) and this Mac's home account. The one answer
+/// memory takes for every row this Mac hands it and every read this Mac
+/// asks of it — Linggen's own sessions, the plugin hosts, the CLI — asked
+/// at every call (`memory_host` installs it on the store it opens; memory
+/// decides from it whose a call is, `ling_mem::call::who`). A self-reported
+/// account from a caller is never taken.
+pub fn memory_machine() -> ling_mem::Machine {
+    let signed_in = signed_in();
+    let mac = match &signed_in {
+        Some((id, _)) => DataAccount::Account(id.clone()),
+        None => DataAccount::Local,
+    };
+    machine_of(signed_in, home_in(&accounts_dir(), &mac))
+}
+
+/// [`memory_machine`] from the account signed in and the home account
+/// (`None`: the latch does not read).
+fn machine_of(
+    signed_in: Option<(String, Option<String>)>,
+    home: Option<DataAccount>,
+) -> ling_mem::Machine {
+    ling_mem::Machine {
+        signed_in: signed_in.map(|(id, name)| ling_mem::Person { id, name }),
+        home: match home {
+            Some(DataAccount::Account(id)) => ling_mem::Home::Account(id),
+            Some(DataAccount::Local) => ling_mem::Home::NotYet,
+            None => ling_mem::Home::Unknown,
+        },
+    }
+}
+
+/// What a status says of whose memory this Mac writes now: the account's
+/// display name (its id when it has none), or that no account is signed in
+/// and rows are the home account's.
+pub fn memory_account_line(machine: &ling_mem::Machine) -> String {
+    match (&machine.signed_in, &machine.home) {
+        (Some(p), home) => {
+            let name = p.name.clone().unwrap_or_else(|| p.id.clone());
+            match home.id() == Some(p.id.as_str()) {
+                true => name,
+                false => format!("{name} (not this Mac's home account: its own rows only)"),
+            }
+        }
+        (None, ling_mem::Home::Unknown) => {
+            "no account signed in; this Mac's home account cannot be read".to_string()
+        }
+        (None, _) => "no account signed in; rows are this Mac's home account's".to_string(),
     }
 }
 

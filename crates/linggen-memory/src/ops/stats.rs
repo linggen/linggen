@@ -2,6 +2,7 @@
 //! mechanical — counts are LanceDB metadata reads, disk usage is a
 //! directory walk, the rest is config/constants.
 
+use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -9,33 +10,30 @@ use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::store::Filters;
 use crate::memory::types::Tier;
+use crate::ops::memory::dto::AccountScopeDTO;
 
-/// Counts per tier, the archive, disk bytes, dream progress, open issues
-/// and the store's constants, in one answer.
-pub(in crate::ops) async fn stats(state: &Memory) -> Result<Value, MemError> {
-    let core = state
-        .store
-        .count_filtered(&Filters {
-            tier: Some(Tier::Core),
-            ..Filters::default()
-        })
-        .await
-        .map_err(MemError::internal)?;
-    let semantic = state
-        .store
-        .count_filtered(&Filters {
-            tier: Some(Tier::Semantic),
-            ..Filters::default()
-        })
-        .await
-        .map_err(MemError::internal)?;
-    let episodic = state.episodic.count().await.map_err(MemError::internal)?;
+/// `stats`' body: whose rows are counted, as the call was fitted.
+#[derive(Debug, Default, Deserialize)]
+pub struct StatsRequest {
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
+}
+
+/// Counts per tier and the archive — the asker's own rows — disk bytes, and
+/// for the home account its upkeep (dream progress, open issues), with the
+/// store's constants, in one answer. Another account is told its counts
+/// alone: the upkeep records are the home account's.
+pub(in crate::ops) async fn stats(state: &Memory, req: StatsRequest) -> Result<Value, MemError> {
+    let whose = req.scope.scope();
+    let core = count(&state.store, &whose, Some(Tier::Core)).await?;
+    let semantic = count(&state.store, &whose, Some(Tier::Semantic)).await?;
+    let episodic = count(&state.episodic, &whose, None).await?;
     // The archive: rows a replace_ids merge / digest expired out of live
     // memory. Counted separately — never inside the tier counts — and
     // surfaced so archived state stays visible state.
     let expired = state
         .store
-        .count_expired()
+        .count_expired(&whose)
         .await
         .map_err(MemError::internal)?;
 
@@ -51,21 +49,15 @@ pub(in crate::ops) async fn stats(state: &Memory) -> Result<Value, MemError> {
     let total_bytes = dir_size(&mem_dir);
 
     // Last completed remember pass across all days — "last dream".
-    let days = crate::ops::days::load(&state.data_dir).await;
-    let last_remembered_at = days
-        .days
-        .values()
-        .filter_map(|r| r.remembered_at)
-        .max()
-        .map(|t| t.to_rfc3339());
-    let remembered_days = days
-        .days
-        .values()
-        .filter(|r| r.remembered_at.is_some())
-        .count();
-
+    let upkeep = match whose.is_home() {
+        true => Some(upkeep_of(state).await),
+        false => None,
+    };
     let config = crate::ops::config::load(&state.data_dir).await;
-    let open_issues = crate::ops::issues::open_count(&state.data_dir).await;
+    let (remembered_days, last_remembered_at, open_issues) = match upkeep {
+        Some((days, last, issues)) => (json!(days), json!(last), json!(issues)),
+        None => (Value::Null, Value::Null, Value::Null),
+    };
 
     Ok(json!({
         "total": core + semantic + episodic,
@@ -83,6 +75,41 @@ pub(in crate::ops) async fn stats(state: &Memory) -> Result<Value, MemError> {
         "schema_version": crate::memory::schema_version::STORE_SCHEMA_VERSION,
         "embedding_model": crate::embed::MODEL_REPO,
     }))
+}
+
+/// Live rows of `whose` in `store`, of `tier` when one is named.
+async fn count(
+    store: &crate::memory::MemoryStore,
+    whose: &crate::memory::AccountScope,
+    tier: Option<Tier>,
+) -> Result<usize, MemError> {
+    let filters = Filters {
+        tier,
+        ..Filters::of(whose.clone())
+    };
+    store
+        .count_filtered(&filters)
+        .await
+        .map_err(MemError::internal)
+}
+
+/// The home account's upkeep: days remembered, the last remember pass,
+/// open review items.
+async fn upkeep_of(state: &Memory) -> (usize, Option<String>, usize) {
+    let days = crate::ops::days::load(&state.data_dir).await;
+    let last_remembered_at = days
+        .days
+        .values()
+        .filter_map(|r| r.remembered_at)
+        .max()
+        .map(|t| t.to_rfc3339());
+    let remembered_days = days
+        .days
+        .values()
+        .filter(|r| r.remembered_at.is_some())
+        .count();
+    let open_issues = crate::ops::issues::open_count(&state.data_dir).await;
+    (remembered_days, last_remembered_at, open_issues)
 }
 
 /// Recursive on-disk size of a directory tree; 0 for a missing path.

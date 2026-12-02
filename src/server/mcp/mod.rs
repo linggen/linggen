@@ -226,6 +226,16 @@ fn old_shape(name: &str, why: &str) -> Value {
 /// dream failed (model not configured, sign-in expired, quota) instead
 /// of a silent dead pipeline.
 async fn compose_dream_status(state: &Arc<ServerState>) -> anyhow::Result<Value> {
+    // Whose memory this Mac writes now. Upkeep is the home account's: for
+    // another account signed in here, the status says whose and no more.
+    let machine = crate::memory_host::machine();
+    let account = crate::account::data::memory_account_line(&machine);
+    if ling_mem::call::home_use(&machine).is_none() {
+        return Ok(json!({
+            "account": account,
+            "upkeep": "scan, dream and solve run for this Mac's home account only",
+        }));
+    }
     let rollup = crate::engine::tools::memory_http::call_memory(
         ling_mem::Who::Owner,
         "memory_dream_status",
@@ -283,6 +293,7 @@ async fn compose_dream_status(state: &Arc<ServerState>) -> anyhow::Result<Value>
         .map(|why| why.dream_fact());
 
     Ok(json!({
+        "account": account,
         "in_flight": in_flight,
         "undreamed_days": undreamed,
         "first_undreamed": first_undreamed,

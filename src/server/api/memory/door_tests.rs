@@ -169,7 +169,7 @@ fn verbs() -> Vec<(&'static str, Value, u16)> {
 /// The verbs a phone may never run, and the only verbs another person's
 /// phone may run — written out, not read from the door's tables.
 const MAC_ONLY: [&str; 2] = ["restamp", "accounts"];
-const ONE_PERSON: [&str; 10] = [
+const ONE_PERSON: [&str; 11] = [
     "search",
     "list",
     "count",
@@ -180,6 +180,7 @@ const ONE_PERSON: [&str; 10] = [
     "delete",
     "forget",
     "session_start",
+    "stats",
 ];
 
 fn expected(who: Who, verb: &str, owner_status: u16) -> Result<u16, Value> {
@@ -189,7 +190,7 @@ fn expected(who: Who, verb: &str, owner_status: u16) -> Result<u16, Value> {
     });
     let not_per_person = json!({
         "ok": false, "code": "FORBIDDEN",
-        "error": format!("{verb} is not kept per person, so only the Mac's owner may run it"),
+        "error": format!("{verb} is not kept per account, so only the home account at this machine may run it"),
     });
     match who {
         Who::Owner => Ok(owner_status),
@@ -582,7 +583,7 @@ async fn every_asker_is_answered_through_the_call() {
         door_at(host(), guest.clone(), "apply_schema", json!({})).await,
         (
             403,
-            json!({"ok": false, "code": "FORBIDDEN", "error": "apply_schema is not kept per person, so only the Mac's owner may run it"})
+            json!({"ok": false, "code": "FORBIDDEN", "error": "apply_schema is not kept per account, so only the home account at this machine may run it"})
         )
     );
     let (_, env) = door_at(

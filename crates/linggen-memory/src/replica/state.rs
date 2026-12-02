@@ -38,6 +38,10 @@ pub struct ReplicaFile {
     /// A connect request waiting for the click on the primary.
     #[serde(default)]
     pub request_id: Option<String>,
+    /// The primary's home account, as its last pull named it: the account
+    /// the unstamped rows belong to here too (`Memory::machine`).
+    #[serde(default)]
+    pub primary_home: Option<String>,
 }
 
 /// Where a primary serves memory's routes on its engine's port; a replica

@@ -180,9 +180,10 @@ no tiers to pick between; those stay on the Mac console.
 
 ## Open
 
-- The Mac's dream still judges the owner's rows only. A second person's rows
-  land stamped and wait; the dream needs to walk the store's `accounts` and
-  run once per person.
+- The Mac's dream still judges the home account's rows only
+  (`memory-spec.md` § Accounts). A second person's rows land stamped and
+  wait; the dream needs day records per account, then to walk the store's
+  `accounts` and run once per person.
 - Whether a phone-only user's About them should seed the Mac's core tier at
   first pairing, or wait for the Mac's dream to judge it like any other row.
   Today it waits: the rows go up as short-term like any note.

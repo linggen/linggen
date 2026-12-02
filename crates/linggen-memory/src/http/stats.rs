@@ -15,6 +15,8 @@ pub fn router() -> Router<SharedState> {
     Router::new().route("/api/memory/stats", post(stats))
 }
 
+/// Any body, or none: its body is never read — the scope is the caller's,
+/// fitted.
 async fn stats(State(state): State<SharedState>) -> Response {
     verb::bare(state, "stats").await
 }

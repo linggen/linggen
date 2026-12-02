@@ -2,13 +2,16 @@
 //! args, for a caller ([`Who`]), run through the verb table (`ops::verbs`),
 //! with a replica's writes going to its primary.
 
+#[cfg(test)]
+#[path = "lock_tests.rs"]
+mod lock_tests;
 mod reply;
 mod route;
 mod who;
 
 pub use reply::Reply;
 pub(crate) use route::{route_of, Route};
-pub use who::{machine_only, stamp, Person, Who};
+pub use who::{home_use, machine_only, scope_of, strip_claims, Home, Machine, Person, Who};
 
 use crate::error::MemError;
 use crate::handle::Memory;
@@ -17,11 +20,22 @@ use crate::replica::forward;
 use serde_json::Value;
 use std::sync::Arc;
 
+/// [`who::fit`] on a machine that is `machine`, for a host's test.
+#[cfg(any(test, feature = "test-support"))]
+pub fn fit_for_test(
+    who: &Who,
+    verb: &str,
+    args: &mut Value,
+    machine: &Machine,
+) -> Result<(), MemError> {
+    who::fit(who, verb, args, machine)
+}
+
 impl Memory {
     /// Run the verb `verb` with `args` (the JSON body its route takes) for
-    /// `who`: fitted to the caller first ([`Who::scope`] — a person's call
-    /// refused, or stamped with the person), then as a request to its route
-    /// would run: the activity clock is stamped, and
+    /// `who`: fitted to the caller first ([`Memory::fit`] — refused, or
+    /// given the caller's account), then as a request to its route would
+    /// run: the activity clock is stamped, and
     ///
     /// - on a primary (or a store on its own) the verb runs here;
     /// - on a replica a read runs here, a primary-only verb is refused
@@ -35,8 +49,14 @@ impl Memory {
         verb: &str,
         mut args: Value,
     ) -> Result<Reply, MemError> {
-        who.scope(verb, &mut args)?;
+        self.fit(who, verb, &mut args)?;
         self.run(verb, args).await
+    }
+
+    /// Fit `args` for `verb` to `who` as this store's machine is now
+    /// (`who::fit`), or refuse.
+    pub fn fit(&self, who: &Who, verb: &str, args: &mut Value) -> Result<(), MemError> {
+        who::fit(who, verb, args, &self.machine())
     }
 
     /// [`call`](Self::call) for args already fitted to their caller.

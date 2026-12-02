@@ -32,7 +32,7 @@ mod routes;
 mod standin;
 mod takeover;
 
-pub use call::{post_verb, post_verb_blocking, Answer, NoAnswerInTime};
+pub use call::{fit, is_home_use, machine, post_verb, post_verb_blocking, Answer, NoAnswerInTime};
 #[cfg(any(test, feature = "test-support"))]
 pub use call::{TestHost, TEST_HOST};
 pub use routes::{is_open_path, routes};
@@ -132,6 +132,8 @@ async fn open(data_dir: &Path, port: u16) -> Result<Served, String> {
         .await
         .map_err(|e| format!("opening the memory store: {e}"))?
         .map_err(|e| format!("opening the memory store: {e:#}"))?;
+    // Whose this Mac's own use is: asked of the account files at every call.
+    state.set_machine(std::sync::Arc::new(crate::account::data::memory_machine));
     Ok(Served {
         router: ling_mem::hosted::router(state.clone()),
         state,

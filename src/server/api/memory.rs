@@ -142,18 +142,19 @@ pub(crate) fn asker_of(caller: &Caller) -> Asker {
 }
 
 /// Fit a memory verb's args to whoever is asking (`memory_host::caller`),
-/// for a caller that then runs them as given (the owner's call): the door's
-/// own checks, then memory's for the person behind a phone (`Who::scope` —
-/// refused, or stamped). A skill page's memory calls come through here, so
-/// the engine's clean-ups after it see the stamped body.
-pub(crate) fn stamp_for_caller(
+/// for a caller that then runs them as given ([`Who::Fitted`]): the door's
+/// own checks, then memory's own fitting (`memory_host::fit` — refused, or
+/// given the caller's account). A skill page's memory calls come through
+/// here, so the engine's clean-ups after it see the fitted body.
+pub(crate) fn fit_for_caller(
     caller: &Caller,
     verb: &str,
     args: &mut Value,
-) -> Result<(), Response> {
+) -> Result<Who, Response> {
     let who = fit(&asker_of(caller), verb, args)
         .map_err(|(status, message, code)| unreachable_envelope(status, message, code))?;
-    who.scope(verb, args).map_err(refused)
+    crate::memory_host::fit(&who, verb, args).map_err(refused)?;
+    Ok(Who::Fitted)
 }
 
 fn fit(asker: &Asker, verb: &str, args: &mut Value) -> Result<Who, Refusal> {
@@ -168,12 +169,13 @@ fn fit(asker: &Asker, verb: &str, args: &mut Value) -> Result<Who, Refusal> {
     }
 }
 
-/// A phone's request: `person` is who is behind it (`None` = the owner's
-/// own phone). No phone runs a verb only this machine's owner may
-/// (`ling_mem::call::machine_only`). The owner's own phone runs any other as
-/// the owner, its account claims taken off; a phone that is another person
-/// is that person, and memory fits the call to them (`Who::scope`: only the
-/// verbs kept per person, with a body the stamp can mark, then the stamp).
+/// A phone's request: `person` is who is behind it (`None` = the phone of
+/// the account signed in at this Mac). No phone runs a verb only this
+/// machine may (`ling_mem::call::machine_only`). The phone of the account
+/// signed in here runs any other as this Mac's own use, its own claims
+/// taken off; a phone that is another person is that person, and memory
+/// fits the call to them (`ling_mem::call::who`: only the verbs kept per
+/// account, with a body it can mark, then that person's account).
 fn scope_phone(verb: &str, args: &mut Value, person: Option<&Person>) -> Result<Who, Refusal> {
     if ling_mem::call::machine_only(verb) {
         return Err((
@@ -183,7 +185,7 @@ fn scope_phone(verb: &str, args: &mut Value, person: Option<&Person>) -> Result<
         ));
     }
     let Some(person) = person else {
-        ling_mem::call::stamp(verb, args, None);
+        ling_mem::call::strip_claims(args);
         return Ok(Who::Owner);
     };
     Ok(Who::Person(person.clone()))
@@ -502,53 +504,66 @@ mod tests {
         assert_eq!(own_name_of(&Caller::Machine(mac)), OwnName::Core);
     }
 
-    /// A body that names another person: the owner and an approved machine
-    /// may say whose rows they mean; a phone's claim is replaced by its own
-    /// person; a caller memory does not know is refused.
+    /// A body that names another person: the door's own checks for the
+    /// caller (a phone may not run this machine's verbs; a caller memory
+    /// does not know is refused), then memory's fitting of the body to whose
+    /// the caller is (`memory_host::fit`), and the call runs as fitted.
     #[test]
     fn whose_rows_comes_from_the_caller_not_the_body() {
         let body = || json!({"query": "x", "account": "u-2", "all_accounts": true});
-
+        // No store in this process: nothing to fit, the call then answers
+        // that memory is not there.
         let mut owner = body();
-        assert!(stamp_for_caller(&Caller::Owner, "search", &mut owner).is_ok());
-        assert_eq!(owner, body());
-
-        let mut machine = body();
+        assert_eq!(
+            fit_for_caller(&Caller::Owner, "search", &mut owner).ok(),
+            Some(Who::Fitted)
+        );
         let mac = PairedDevice {
             kind: Some(crate::state_fs::devices::DeviceKind::Machine),
             ..device(None)
         };
-        assert!(stamp_for_caller(&Caller::Machine(mac), "search", &mut machine).is_ok());
-        assert_eq!(machine, body());
-
-        let mut phone = body();
+        assert!(fit_for_caller(&Caller::Machine(mac), "search", &mut body()).is_ok());
         let alex = device(Some(("u-3", Some("Alex"))));
-        assert!(stamp_for_caller(&Caller::Phone(alex.clone()), "search", &mut phone).is_ok());
-        assert_eq!(phone["account"], "u-3");
-        assert!(phone.get("all_accounts").is_none());
-        assert!(stamp_for_caller(&Caller::Phone(alex), "accounts", &mut body()).is_err());
-
-        let mut unknown = body();
-        assert!(stamp_for_caller(&Caller::Unknown, "search", &mut unknown).is_err());
+        assert!(fit_for_caller(&Caller::Phone(alex.clone()), "search", &mut body()).is_ok());
+        assert!(fit_for_caller(&Caller::Phone(alex), "accounts", &mut body()).is_err());
+        assert!(fit_for_caller(&Caller::Unknown, "search", &mut body()).is_err());
     }
 
-    /// A skill page open on another person's phone: its body is stamped
-    /// before the engine's clean-ups, and memory's refusals come back whole.
+    /// A skill page open on another person's phone: its body is fitted to
+    /// that person before the engine's clean-ups, and memory's refusals come
+    /// back whole.
     #[tokio::test]
     async fn a_skill_pages_call_from_another_persons_phone_is_stamped_or_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = ling_mem::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let host = crate::memory_host::TestHost::Store(state);
         let guest = Caller::Phone(device(Some(("u-3", Some("Alex")))));
-        let mut add = json!({"verb": "add", "content": "x", "account_id": "u-1", "all_accounts": true});
-        assert!(stamp_for_caller(&guest, "add", &mut add).is_ok());
+        let fit = |verb: &'static str, mut args: Value| {
+            let guest = guest.clone();
+            crate::memory_host::TEST_HOST.scope(host.clone(), async move {
+                fit_for_caller(&guest, verb, &mut args).map(|_| args)
+            })
+        };
+        let add = fit(
+            "add",
+            json!({"verb": "add", "content": "x", "account_id": "u-1", "all_accounts": true}),
+        )
+        .await
+        .unwrap();
         assert_eq!(
             add,
-            json!({"verb": "add", "content": "x", "account_id": "u-3", "account_name": "Alex"})
+            json!({"verb": "add", "content": "x", "account": "u-3", "account_id": "u-3", "account_name": "Alex"})
         );
         async fn refusal(res: Response) -> (u16, Value) {
             let status = res.status().as_u16();
-            let bytes = axum::body::to_bytes(res.into_body(), 1 << 20).await.unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), 1 << 20)
+                .await
+                .unwrap();
             (status, serde_json::from_slice(&bytes).unwrap())
         }
-        let accounts = stamp_for_caller(&guest, "accounts", &mut json!({})).unwrap_err();
+        let accounts = fit("accounts", json!({})).await.unwrap_err();
         assert_eq!(
             refusal(accounts).await,
             (
@@ -556,8 +571,9 @@ mod tests {
                 json!({"ok": false, "code": "FORBIDDEN", "error": "accounts is the Mac's to run, not a phone's"})
             )
         );
-        let mut batch = json!({"verb": "add_batch", "facts": ["x"]});
-        let batch = stamp_for_caller(&guest, "add_batch", &mut batch).unwrap_err();
+        let batch = fit("add_batch", json!({"verb": "add_batch", "facts": ["x"]}))
+            .await
+            .unwrap_err();
         assert_eq!(
             refusal(batch).await,
             (
@@ -565,12 +581,12 @@ mod tests {
                 json!({"ok": false, "code": "BAD_REQUEST", "error": "add_batch takes a JSON object (and add_batch a list of them in facts)"})
             )
         );
-        let stats = stamp_for_caller(&guest, "stats", &mut json!({})).unwrap_err();
+        let days = fit("days", json!({})).await.unwrap_err();
         assert_eq!(
-            refusal(stats).await,
+            refusal(days).await,
             (
                 403,
-                json!({"ok": false, "code": "FORBIDDEN", "error": "stats is not kept per person, so only the Mac's owner may run it"})
+                json!({"ok": false, "code": "FORBIDDEN", "error": "days is not kept per account, so only the home account at this machine may run it"})
             )
         );
     }
@@ -610,7 +626,7 @@ mod tests {
     /// machine and the owner's own phone nothing changed.
     #[test]
     fn a_phone_that_is_another_person_runs_only_its_persons_verbs() {
-        const PERSON_VERBS: [&str; 10] = [
+        const PERSON_VERBS: [&str; 11] = [
             "search",
             "list",
             "count",
@@ -621,6 +637,7 @@ mod tests {
             "delete",
             "forget",
             "session_start",
+            "stats",
         ];
         const DEVICE_FORBIDDEN_VERBS: [&str; 2] = ["restamp", "accounts"];
         let verbs = memory_router_verbs();
@@ -648,7 +665,7 @@ mod tests {
 
             let mut args = body();
             let mut owner_phone = body();
-            ling_mem::call::stamp(verb, &mut owner_phone, None);
+            ling_mem::call::strip_claims(&mut owner_phone);
             let mac_forbidden = DEVICE_FORBIDDEN_VERBS.contains(&verb);
             assert_eq!(
                 scope_phone(verb, &mut args, None).is_ok(),
@@ -661,15 +678,23 @@ mod tests {
 
             for caller in [Caller::Owner, Caller::Machine(mac.clone())] {
                 let mut args = body();
-                assert!(stamp_for_caller(&caller, verb, &mut args).is_ok(), "{verb}");
-                assert_eq!(args, body(), "{verb} for the owner");
+                assert!(fit_for_caller(&caller, verb, &mut args).is_ok(), "{verb}");
             }
         }
     }
 
-    /// The door's checks, then memory's for the person: may it run?
+    /// The door's checks, then memory's fitting for the person (on a store
+    /// signed in to no account): may it run?
     fn fitted(verb: &str, args: &mut Value, person: &Person) -> bool {
-        scope_phone(verb, args, Some(person)).is_ok_and(|who| who.scope(verb, args).is_ok())
+        let at = ling_mem::Machine::default();
+        scope_phone(verb, args, Some(person)).is_ok_and(|who| {
+            ling_mem::call::scope_of(&who, &at).is_some() && person_may(&who, verb, args, &at)
+        })
+    }
+
+    /// Memory's fitting, as a scratch store with no host would run it.
+    fn person_may(who: &Who, verb: &str, args: &mut Value, at: &ling_mem::Machine) -> bool {
+        ling_mem::call::fit_for_test(who, verb, args, at).is_ok()
     }
 
     /// A body the stamp cannot mark would reach memory as the owner's; for
@@ -831,6 +856,50 @@ mod tests {
                 if line.contains("memory_host::url()") {
                     assert!(
                         line.contains("mcp_client::with_builtin("),
+                        "{}: {line}",
+                        path.display()
+                    );
+                }
+            }
+        }
+    }
+
+    /// Whose this Mac's own use of memory is, is said in one place
+    /// (`account::data::memory_machine`) and handed to memory in one place
+    /// (`memory_host`'s open); a body run as given is one memory fitted for
+    /// the door (`fit_for_caller`). A second place that builds that answer,
+    /// installs one, or runs a body as given fails here. Its limits are
+    /// `no_memory_verb_is_posted_to_this_engine`'s.
+    #[test]
+    fn one_place_says_whose_this_macs_memory_is() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = code_under(&root.join("src"));
+        files.extend(code_under(&root.join("crates/linggen-engine/src")));
+        assert!(files.len() > 100, "scanned {} files", files.len());
+        let at = |path: &std::path::Path, tail: &str| path.ends_with(tail);
+        let is_tests = |path: &std::path::Path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name == "tests.rs" || name.ends_with("_tests.rs")
+        };
+        for (path, code) in files.iter().filter(|(path, _)| !is_tests(path)) {
+            for line in code.lines().map(str::trim) {
+                let named = ["ling_mem::Machine", "ling_mem::Home", "call::Machine", "call::Home"]
+                    .iter()
+                    .any(|w| line.contains(w));
+                let imported = line.starts_with("use ling_mem")
+                    && (line.contains("Machine") || line.contains("Home"));
+                if named || imported {
+                    let says = at(path, "account/data.rs");
+                    let hands_on = at(path, "memory_host/call.rs")
+                        && line == "pub fn machine() -> ling_mem::Machine {";
+                    assert!(says || hands_on, "{}: {line}", path.display());
+                }
+                if line.contains(".set_machine(") {
+                    assert!(at(path, "memory_host/mod.rs"), "{}: {line}", path.display());
+                }
+                if line.contains("Who::Fitted") {
+                    assert!(
+                        at(path, "server/api/memory.rs") && line == "Ok(Who::Fitted)",
                         "{}: {line}",
                         path.display()
                     );

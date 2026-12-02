@@ -1,5 +1,7 @@
 //! Rows kept per person inside the store: a by-id verb scoped to one
 //! person answers another person's row exactly as it answers a missing one.
+//! The bodies here are fitted already (`Mem::given`): each names its person
+//! as the host's fitting would.
 
 use crate::support::*;
 use serde_json::{json, Value};
@@ -14,7 +16,7 @@ fn id(v: &Value) -> String {
 /// The answer for `id` with every id in it replaced, so another person's
 /// row and a missing row can be compared whole.
 async fn answer(m: &Mem, verb: &str, body: Value, row_id: &str) -> (u16, String) {
-    let (status, env) = m.call(verb, body).await;
+    let (status, env) = m.given(verb, body).await;
     (status, env.to_string().replace(row_id, "<ID>"))
 }
 
@@ -22,10 +24,10 @@ async fn answer(m: &Mem, verb: &str, body: Value, row_id: &str) -> (u16, String)
 async fn another_persons_row_answers_like_a_missing_one() {
     let m = Mem::start().await;
     let guests = m
-        .add(json!({"content": "the guest collects stamps", "tier": "semantic", "user_directed": true, "account_id": GUEST, "account_name": "Guest"}))
+        .add_given(json!({"content": "the guest collects stamps", "tier": "semantic", "user_directed": true, "account_id": GUEST, "account_name": "Guest"}))
         .await;
     let owners = m
-        .add(json!({"content": "the owner collects coins", "tier": "semantic", "user_directed": true}))
+        .add_given(json!({"content": "the owner collects coins", "tier": "semantic", "user_directed": true}))
         .await;
     let missing = "no-such-row";
 
@@ -51,37 +53,37 @@ async fn another_persons_row_answers_like_a_missing_one() {
     }
     // The answers themselves.
     assert_refused(
-        &m.call("get", json!({"id": id(&guests), "account": ALEX}))
+        &m.given("get", json!({"id": id(&guests), "account": ALEX}))
             .await,
         404,
         "NOT_FOUND",
         &format!("no fact with id {}", id(&guests)),
     );
     assert_eq!(
-        m.ok("delete", json!({"id": id(&guests), "account": ALEX}))
+        m.ok_given("delete", json!({"id": id(&guests), "account": ALEX}))
             .await,
         json!({"id": id(&guests), "removed": false})
     );
     // The owner (no account) does not see a person's row either.
     assert_refused(
-        &m.call("get", json!({"id": id(&guests)})).await,
+        &m.given("get", json!({"id": id(&guests)})).await,
         404,
         "NOT_FOUND",
         &format!("no fact with id {}", id(&guests)),
     );
     // ...unless asking for everyone's (maintenance).
     assert_eq!(
-        m.ok("get", json!({"id": id(&guests), "all_accounts": true}))
+        m.ok_given("get", json!({"id": id(&guests), "all_accounts": true}))
             .await["id"],
         json!(id(&guests))
     );
     // Nothing changed.
     assert_eq!(
-        m.ok("get", json!({"id": id(&guests), "account": GUEST}))
+        m.ok_given("get", json!({"id": id(&guests), "account": GUEST}))
             .await,
         guests
     );
-    assert_eq!(m.ok("get", json!({"id": id(&owners)})).await, owners);
+    assert_eq!(m.ok_given("get", json!({"id": id(&owners)})).await, owners);
 }
 
 /// `replace_ids` from a person may name only that person's rows: another
@@ -91,10 +93,10 @@ async fn another_persons_row_answers_like_a_missing_one() {
 async fn a_persons_replace_may_name_only_their_own_rows() {
     let m = Mem::start().await;
     let guests = m
-        .add(json!({"content": "the guest likes tea", "from": "user", "tier": "semantic", "user_directed": true, "account_id": GUEST}))
+        .add_given(json!({"content": "the guest likes tea", "from": "user", "tier": "semantic", "user_directed": true, "account_id": GUEST}))
         .await;
     let alexs = m
-        .add(json!({"content": "Alex likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}))
+        .add_given(json!({"content": "Alex likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}))
         .await;
     let write = |ids: Value| json!({"content": "Alex likes coffee", "account_id": ALEX, "replace_ids": ids});
     let missing = "no-such-row";
@@ -103,22 +105,23 @@ async fn a_persons_replace_may_name_only_their_own_rows() {
         answer(&m, "add", write(json!([missing])), missing).await
     );
     assert_refused(
-        &m.call("add", write(json!([id(&alexs), id(&guests)]))).await,
+        &m.given("add", write(json!([id(&alexs), id(&guests)])))
+            .await,
         404,
         "NOT_FOUND",
         &format!("no fact with id {}", id(&guests)),
     );
     assert_eq!(
-        m.ok("count", json!({"all_accounts": true})).await["count"],
+        m.ok_given("count", json!({"all_accounts": true})).await["count"],
         2
     );
     // Their own row: replaced, and the new row is theirs.
-    let data = m.ok("add", write(json!([id(&alexs)]))).await;
+    let data = m.ok_given("add", write(json!([id(&alexs)]))).await;
     assert_eq!(data["replaced"], json!([id(&alexs)]));
     assert_eq!(data["fact"]["account_id"], ALEX);
     // The owner's write skips a missing id rather than refusing.
     let owner = m
-        .ok(
+        .ok_given(
             "add",
             json!({"content": "the owner likes cocoa", "replace_ids": [missing]}),
         )
@@ -130,7 +133,7 @@ async fn a_persons_replace_may_name_only_their_own_rows() {
 async fn add_batch_stamps_each_row_with_its_person() {
     let m = Mem::start().await;
     let data = m
-        .ok(
+        .ok_given(
             "add_batch",
             json!({"facts": [
                 {"content": "Alex likes jazz", "tier": "semantic", "user_directed": true, "account_id": ALEX, "account_name": "Alex"},
@@ -167,10 +170,13 @@ async fn add_batch_stamps_each_row_with_its_person() {
         ])
     );
     // Reads are scoped the same way.
-    assert_eq!(m.ok("count", json!({"account": ALEX})).await["count"], 2);
-    assert_eq!(m.ok("count", json!({})).await["count"], 1);
+    assert_eq!(
+        m.ok_given("count", json!({"account": ALEX})).await["count"],
+        2
+    );
+    assert_eq!(m.ok_given("count", json!({})).await["count"], 1);
     let alexs: Vec<Value> = m
-        .ok("list", json!({"account": ALEX, "sort": "oldest"}))
+        .ok_given("list", json!({"account": ALEX, "sort": "oldest"}))
         .await
         .as_array()
         .unwrap()
@@ -187,17 +193,17 @@ async fn add_batch_stamps_each_row_with_its_person() {
 #[tokio::test]
 async fn dedup_never_merges_across_people() {
     let m = Mem::start().await;
-    m.add(json!({"content": "likes tea", "tier": "semantic", "user_directed": true}))
+    m.add_given(json!({"content": "likes tea", "tier": "semantic", "user_directed": true}))
         .await;
     let theirs = m
-        .ok(
+        .ok_given(
             "add",
             json!({"content": "likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}),
         )
         .await;
     assert_eq!(theirs["action"], "added");
     let again = m
-        .ok(
+        .ok_given(
             "add",
             json!({"content": "likes tea", "tier": "semantic", "user_directed": true, "account_id": ALEX}),
         )

@@ -184,13 +184,35 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - Scan, solve and dream are separate missions; one of each may run at once.
   Missions never prompt: a call outside their grants is refused.
 
+## Accounts
+
+Memory follows the account (`product-spec.md` design principle 9).
+
+- Every row belongs to one linggen.dev account. A row with no account
+  belongs to this Mac's **home** account (the first account signed in here,
+  latched; none yet: this Mac's own use signed out).
+- A row written while an account is signed in at this Mac is stamped with
+  that account — Linggen's sessions, Claude Code, Codex, any MCP caller and
+  the CLI alike; signed out, it carries none. The engine stamps it; a
+  caller's own claim is never taken. Old rows are not rewritten.
+- The home account (signed in, or this Mac signed out) reads and writes its
+  stamped rows and the unstamped ones; any other account signed in here, or
+  a phone's person, only its own. Every verb, session-start load, recall,
+  count and export goes through that one decision (`call::who`).
+- Upkeep (scan, dream, solve, the sweep, the review queue) is the home
+  account's: another account signed in here runs none of it, and no pass
+  promotes, merges or deletes across accounts.
+- The status (`dream_status`, `/linggen:status`) names the account rows are
+  written to.
+
 ## Hosting & who reaches memory
 
 - Since 2.3 the engine hosts the store (one writer, one port, `/mem/*` and the
   `/mcp` door; `ling mem` CLI). There is no separate daemon.
-- Caller decides whose rows: this machine and approved `machine` devices see
-  all the owner's memory; a `phone` sees only its person's rows and a limited
-  verb set; no token, nothing. Memory enforces the person on every write.
+- Caller decides whose rows: this machine (and the `/api/memory` door for an
+  approved `machine` device) as the account signed in here (above); a
+  `phone` sees only its person's rows and a limited verb set; no token,
+  nothing. Memory enforces the account on every write.
 - A call that embeds waits for model warm-up up to 20 s, then is refused
   (neither applied nor queued); calls that do not embed never wait.
 
@@ -200,6 +222,9 @@ a live file carries the old sentences or a fixture drifts from the server text.
   Memory. Reads come from the local copy; writes go to the primary, queued
   while it is away; the primary wins a conflict and files a review item.
 - A replica joins by asking; Allow/Deny happens only on the primary's machine.
+- A replica's writes reach the primary stamped and scoped by the replica's
+  own engine, and run there as sent. Each pull names the primary's home
+  account; a replica reads its unstamped rows as that home's.
 - Dream and solve run only on the primary; inline fixes and scan run anywhere.
 
 ## Rules

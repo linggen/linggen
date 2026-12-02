@@ -47,14 +47,19 @@ pub(in crate::ops) async fn restamp(state: &Memory, req: RestampRequest) -> Resu
     Ok(json!({"from": from, "account_id": to, "moved": moved}))
 }
 
-/// `POST /api/memory/accounts` — every person the store holds rows for
-/// besides the owner: `{account_id, account_name, rows}`. What a
+/// `POST /api/memory/accounts` — every account the store holds rows for
+/// besides the home account: `{account_id, account_name, rows}`. What a
 /// per-account maintenance pass iterates.
 pub(in crate::ops) async fn accounts(state: &Memory) -> Result<Value, MemError> {
+    let machine = state.machine();
+    let home = machine.home.id();
     let mut seen: std::collections::BTreeMap<String, (Option<String>, usize)> =
         std::collections::BTreeMap::new();
     for store in stores_for_read(state, None) {
         for (id, name, n) in store.distinct_accounts().await? {
+            if Some(id.as_str()) == home {
+                continue;
+            }
             let e = seen.entry(id).or_insert((None, 0));
             if e.0.is_none() {
                 e.0 = name;

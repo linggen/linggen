@@ -41,6 +41,9 @@ pub struct Memory {
     pub presence: crate::http::presence::Presence,
     /// Primary or replica, and a replica's sync state — see `crate::replica`.
     pub replica: crate::replica::Replica,
+    /// The host's answer to whose this machine's own use is now
+    /// ([`Memory::set_machine`]); none for a store no host told.
+    machine: std::sync::RwLock<Option<MachineAnswer>>,
 
     /// When the store was opened, and when it last served a request —
     /// milliseconds since `started`. Background storage maintenance waits
@@ -60,6 +63,10 @@ fn warmup_error(warming: &WarmingUp) -> MemError {
         message: warming.to_string(),
     }
 }
+
+/// The host's answer to whose this machine's own use is now: asked at
+/// every call, so a sign-in or sign-out holds from the next call on.
+pub type MachineAnswer = Arc<dyn Fn() -> crate::call::Machine + Send + Sync>;
 
 impl Memory {
     /// Build the handle. `started` is stamped here so "idle since" is
@@ -83,10 +90,37 @@ impl Memory {
             port: bound.port(),
             connect: Default::default(),
             presence: Default::default(),
+            machine: std::sync::RwLock::new(None),
 
             started: Instant::now(),
             last_request_ms: AtomicU64::new(0),
         }
+    }
+
+    /// Let the host say whose this machine's own use is (the account
+    /// signed in here, and the home account). Until it does, this machine's
+    /// use is a home with no account: the unstamped rows, nothing stamped.
+    pub fn set_machine(&self, answer: MachineAnswer) {
+        *self.machine.write().unwrap_or_else(|e| e.into_inner()) = Some(answer);
+    }
+
+    /// Whose this machine's own use is now: the host's answer, except that
+    /// a replica's home account is its primary's — the unstamped rows it
+    /// holds are that home's.
+    pub fn machine(&self) -> crate::call::Machine {
+        let answer = self
+            .machine
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let mut machine = answer.map(|f| f()).unwrap_or_default();
+        let file = self.replica.snapshot();
+        if file.role() == crate::replica::state::Role::Replica {
+            if let Some(home) = file.primary_home {
+                machine.home = crate::call::Home::Account(home);
+            }
+        }
+        machine
     }
 
     /// The hosted warm-up's refusal for a call that waits as `patience`

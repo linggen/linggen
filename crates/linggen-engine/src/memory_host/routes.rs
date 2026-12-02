@@ -142,14 +142,14 @@ async fn forward(peer: SocketAddr, mut req: Request, path: &str, door: Door) -> 
         Ok(served) => served,
         Err(why) => return unavailable(why),
     };
-    if let Some(id) = machine {
+    if let Some(id) = &machine {
         let now = std::time::Instant::now();
-        served.state.presence.record(&id, peer.ip(), path, now);
+        served.state.presence.record(id, peer.ip(), path, now);
     }
     if let Err(e) = set_path(&mut req, path) {
         return refuse(StatusCode::BAD_REQUEST, &e, "BAD_PATH");
     }
-    let req = only_the_peer(req, peer);
+    let req = only_the_peer(req, peer, machine.is_some());
     let router = served.router.clone();
     match host
         .runtime
@@ -169,11 +169,17 @@ async fn forward(peer: SocketAddr, mut req: Request, path: &str, door: Door) -> 
 /// The request as memory's router should see it: the engine's own route
 /// state (its `{*rest}` path parameter above all, which memory's `Path`
 /// extractors would read as one argument too many) left behind, the
-/// caller's socket address kept.
-fn only_the_peer(req: Request, peer: SocketAddr) -> Request {
+/// caller's socket address kept, and — for an approved machine — the mark
+/// that its body was fitted by that machine's own host
+/// (`ling_mem::http::verb::Forwarded`). This machine's own request carries
+/// no mark: memory fits it as this Mac's own use.
+fn only_the_peer(req: Request, peer: SocketAddr, approved_machine: bool) -> Request {
     let (mut parts, body) = req.into_parts();
     parts.extensions = Default::default();
     parts.extensions.insert(ConnectInfo(peer));
+    if approved_machine {
+        parts.extensions.insert(ling_mem::http::verb::Forwarded);
+    }
     Request::from_parts(parts, body)
 }
 
@@ -276,10 +282,19 @@ mod tests {
         let mut req = Request::get("/x").body(Body::empty()).unwrap();
         req.extensions_mut().insert(42u8);
         let peer: SocketAddr = "192.168.1.5:1".parse().unwrap();
-        let req = only_the_peer(req, peer);
+        let req = only_the_peer(req, peer, false);
         assert!(req.extensions().get::<u8>().is_none());
         let seen = req.extensions().get::<ConnectInfo<SocketAddr>>().unwrap();
         assert_eq!(seen.0, peer);
+        // Only an approved machine's request is marked as fitted by its own
+        // host; a mark a request arrived with never survives.
+        assert!(req.extensions().get::<ling_mem::http::verb::Forwarded>().is_none());
+        let mut forged = Request::get("/x").body(Body::empty()).unwrap();
+        forged.extensions_mut().insert(ling_mem::http::verb::Forwarded);
+        let req = only_the_peer(forged, peer, false);
+        assert!(req.extensions().get::<ling_mem::http::verb::Forwarded>().is_none());
+        let req = only_the_peer(Request::get("/x").body(Body::empty()).unwrap(), peer, true);
+        assert!(req.extensions().get::<ling_mem::http::verb::Forwarded>().is_some());
     }
 
     /// The retired memory server answers everyone it admits with one

@@ -113,13 +113,12 @@ pub(super) async fn capability_dispatch(
     // says who it is now, and this one is a webpage running inside Linggen.
     let mut args = args;
     // Fitted to the caller here, before the memory client's clean-ups, so
-    // they see the stamped body; memory then runs it as given.
+    // they see the fitted body; memory then runs it as given.
     let caller = crate::memory_host::caller::resolve(peer.ip(), &headers);
-    if let Err(refused) =
-        crate::server::api::memory::stamp_for_caller(&caller, verb.as_str(), &mut args)
-    {
-        return refused;
-    }
+    let who = match crate::server::api::memory::fit_for_caller(&caller, verb.as_str(), &mut args) {
+        Ok(who) => who,
+        Err(refused) => return refused,
+    };
     if let Some(obj) = args.as_object_mut() {
         if tool_name == "Memory_write" && !obj.contains_key("host") {
             obj.insert("host".to_string(), serde_json::json!("linggen"));
@@ -127,9 +126,7 @@ pub(super) async fn capability_dispatch(
     }
 
     // The args are fitted to their caller above, so memory runs them as given.
-    match crate::engine::tools::memory_http::call_memory(ling_mem::Who::Owner, &tool_name, args)
-        .await
-    {
+    match crate::engine::tools::memory_http::call_memory(who, &tool_name, args).await {
         Ok(data) => axum::Json(data).into_response(),
         Err(e) => {
             let msg = format!("{:#}", e);

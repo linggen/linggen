@@ -824,3 +824,58 @@ fn every_use_of_an_apps_data_asks_whose_it_is() {
         wrong.join("\n")
     );
 }
+
+// ---- memory -----------------------------------------------------------------
+
+fn signed(id: &str, name: Option<&str>) -> Option<(String, Option<String>)> {
+    Some((id.to_string(), name.map(str::to_string)))
+}
+
+/// Memory is told the account signed in (with its name) and the home
+/// account as the latch reads it: none latched yet is a home with no
+/// account; a latch that does not read is no home at all.
+#[test]
+fn memory_is_told_who_is_signed_in_and_who_is_home() {
+    let m = machine_of(signed("u-1", Some("Alex")), Some(account("u-1")));
+    assert_eq!(
+        m.signed_in,
+        Some(ling_mem::Person {
+            id: "u-1".into(),
+            name: Some("Alex".into())
+        })
+    );
+    assert_eq!(m.home, ling_mem::Home::Account("u-1".into()));
+    assert_eq!(
+        machine_of(None, Some(DataAccount::Local)).home,
+        ling_mem::Home::NotYet
+    );
+    assert_eq!(machine_of(None, None).home, ling_mem::Home::Unknown);
+}
+
+/// The status line says whose rows are being written: the account's name
+/// (its id without one), whether it is this Mac's home account, or that no
+/// account is signed in and rows are the home account's.
+#[test]
+fn the_status_names_the_account_rows_are_written_to() {
+    let home = Some(account("u-1"));
+    assert_eq!(
+        memory_account_line(&machine_of(signed("u-1", Some("Alex")), home.clone())),
+        "Alex"
+    );
+    assert_eq!(
+        memory_account_line(&machine_of(signed("u-1", None), home.clone())),
+        "u-1"
+    );
+    assert_eq!(
+        memory_account_line(&machine_of(signed("u-2", Some("Mei")), home.clone())),
+        "Mei (not this Mac's home account: its own rows only)"
+    );
+    assert_eq!(
+        memory_account_line(&machine_of(None, home)),
+        "no account signed in; rows are this Mac's home account's"
+    );
+    assert_eq!(
+        memory_account_line(&machine_of(None, None)),
+        "no account signed in; this Mac's home account cannot be read"
+    );
+}

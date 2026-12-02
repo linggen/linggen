@@ -161,6 +161,36 @@ impl Mem {
         self.ok("add", body).await["fact"].clone()
     }
 
+    /// A verb whose body was fitted already — what an approved machine
+    /// forwards for a phone's person — run as given (`Who::Fitted`),
+    /// answered as its route answers.
+    pub async fn given(&self, verb: &str, body: Value) -> (u16, Value) {
+        let res =
+            ling_mem::http::verb::answer(self.state.clone(), ling_mem::Who::Fitted, verb, body)
+                .await;
+        let status = res.status().as_u16();
+        let bytes = axum::body::to_bytes(res.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// [`Self::given`] that must succeed: its `data`.
+    pub async fn ok_given(&self, verb: &str, body: Value) -> Value {
+        let (status, env) = self.given(verb, body).await;
+        assert_eq!(status, 200, "{verb}: {env}");
+        assert_eq!(env["ok"], json!(true), "{verb}: {env}");
+        env["data"].clone()
+    }
+
+    /// Add one row as given and return it (`data.fact`).
+    pub async fn add_given(&self, body: Value) -> Value {
+        self.ok_given("add", body).await["fact"].clone()
+    }
+
     /// One MCP JSON-RPC call to `/mcp`, memory's five tools (what the
     /// engine's own agents reach at `/mem/mcp`): the response's `result` or
     /// `error`.
