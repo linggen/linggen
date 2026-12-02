@@ -886,8 +886,13 @@ impl PeerLoop {
             return;
         };
         let frame = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
-        let standing = self.standing();
-        if let Err(why) = crate::server::person::judge_frame_account(&frame, &standing) {
+        // Resolved now from the device row, not the standing this peer keeps
+        // for a while: an `identify` just before may have changed whose the
+        // device is.
+        let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
+        let user_ctx = &self.user_ctx;
+        let standing = || control::standing_for(user_ctx, device.as_deref());
+        if let Err(why) = crate::server::person::judge_frame_account(&frame, standing) {
             self.refuse_frame(data.id, lane, &frame, why).await;
             return;
         }

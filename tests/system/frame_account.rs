@@ -83,7 +83,9 @@ fn new_session(rid: &str, title: &str) -> Value {
 /// The friend's phone, vouched for as `u-friend`: a request naming this
 /// Mac's own account is refused `other-account` and makes no session; its
 /// own account, or none, makes one as before. A chat naming another account
-/// is refused the same way, before any turn.
+/// is refused the same way, before any turn. Once the phone says it is
+/// signed in to an account not vouched for, its old account is refused at
+/// once.
 #[tokio::test]
 async fn a_request_naming_another_account_is_refused_and_nothing_runs() {
     let w = world().await;
@@ -119,12 +121,30 @@ async fn a_request_naming_another_account_is_refused_and_nothing_runs() {
         wrong.push(format!("a chat naming another account: {chat}"));
     }
 
+    // The phone now says it is signed in to another account, which no relay
+    // has vouched for: at once, a request naming its old account is not one
+    // this Mac vouches for any more.
+    friend.send(json!({"type": "identify", "device_token": FRIENDS_PHONE, "account": {"id": "u-pal"}, "contract": 2}));
+    let stale = ask(
+        &mut friend,
+        new_session("r-stale", "E3-STALE"),
+        Some("u-friend"),
+    )
+    .await;
+    let not_identified = json!({"refused": "not-identified"}).to_string();
+    if stale["data"]["status"] != 403 || stale["data"]["body"] != json!(not_identified) {
+        wrong.push(format!(
+            "a request naming the account it no longer has: {stale}"
+        ));
+    }
+
     let root = w.home.linggen_home();
     for (title, kept) in [
         ("E3-OTHER", false),
         ("E3-OWN", true),
         ("E3-NONE", true),
         ("E3-CHAT", false),
+        ("E3-STALE", false),
     ] {
         if holds(&root, title) != kept {
             wrong.push(format!("{title} kept: {}", !kept));

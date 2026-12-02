@@ -164,9 +164,10 @@ impl Refused {
 /// by its standing alone, as before. `identify` is where a phone states its
 /// account record (`api::pair::set_device_account`), not a request. The one
 /// place a frame's account is read and compared (`person/frame_lock.rs`).
+/// `standing` is resolved only for a frame that names an account.
 pub(crate) fn judge_frame_account(
     frame: &serde_json::Value,
-    standing: &Standing,
+    standing: impl FnOnce() -> Standing,
 ) -> Result<(), AccountRefused> {
     if frame.get("type").and_then(serde_json::Value::as_str) == Some("identify") {
         return Ok(());
@@ -175,7 +176,7 @@ pub(crate) fn judge_frame_account(
         None | Some(serde_json::Value::Null) => return Ok(()),
         Some(named) => named.as_str(),
     };
-    let carried = standing
+    let carried = standing()
         .person()
         .data_account()
         .ok_or(AccountRefused::NotIdentified)?;
@@ -1320,7 +1321,7 @@ mod tests {
         use serde_json::json;
         let friend = super::for_test("u-friend", Read);
         let judged = |frame: serde_json::Value, standing: &super::Standing| {
-            super::judge_frame_account(&frame, standing)
+            super::judge_frame_account(&frame, || standing.clone())
         };
         let http = |account: serde_json::Value| json!({"type": "http_request", "request_id": "r", "account": account});
         assert_eq!(
