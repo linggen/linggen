@@ -383,7 +383,7 @@ fn split_redirects(raw: &[String]) -> (Vec<String>, bool) {
     (words, redirect || awaiting_target)
 }
 
-fn unquoted_redirect_at(word: &str) -> Option<usize> {
+pub(super) fn unquoted_redirect_at(word: &str) -> Option<usize> {
     let mut quote = None;
     let mut escaped = false;
     for (i, c) in word.char_indices() {

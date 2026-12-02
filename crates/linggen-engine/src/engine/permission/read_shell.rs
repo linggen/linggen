@@ -1,7 +1,7 @@
 //! Bounded shell read scopes. Classification and scope proof are separate:
 //! a read-class program does not necessarily name every input it can read.
 
-use super::classify::{classify_bash, dequote, literal_inspection_operands};
+use super::classify::{classify_bash, dequote, literal_inspection_operands, unquoted_redirect_at};
 use super::model::{
     command_run, command_tokens, file_name, is_odd_space, resolve_bash_arg, BashClass, Token,
 };
@@ -24,7 +24,25 @@ pub(super) fn segment_roots(segment: &[Token], cwd: &Path) -> Vec<PathBuf> {
     let text = super::pattern_text::text_words(&normalized);
     let mut roots = Vec::new();
     let mut options = true;
+    let mut redirect_target = false;
     for (&word, is_text) in run.iter().zip(text).skip(1) {
+        // A redirection says where output goes, never what is searched: neither
+        // it nor its target is a root (`classify::split_redirects` judges the
+        // write). Read as a root, `2>/dev/null` resolved under the cwd.
+        if std::mem::take(&mut redirect_target) {
+            continue;
+        }
+        let word = match unquoted_redirect_at(word) {
+            Some(at) => {
+                redirect_target = word[at..].trim_start_matches(['>', '|']).is_empty();
+                let before = &word[..at];
+                if before.is_empty() || before.chars().all(|c| c.is_ascii_digit() || c == '&') {
+                    continue;
+                }
+                before
+            }
+            None => word,
+        };
         let plain = dequote(word);
         if options && plain == "--" {
             options = false;

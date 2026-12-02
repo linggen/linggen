@@ -210,6 +210,37 @@ fn read_policy_recursive_search_on_large_trees() {
     assert_eq!(bash(&format!("grep -rn foo {}", private.display()), &cwd, &grants), Ask);
 }
 
+/// A redirection says where output goes, never what is searched. A mission
+/// stands in the engine's home (a protected place): `2>/dev/null` beside a
+/// recursive search was resolved against that cwd as a search root, and the
+/// run was refused its own reads (the dream of 2026-12-02, four of them).
+#[test]
+fn read_policy_recursive_search_takes_no_root_from_a_redirection() {
+    let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let tree = world.path().join("tree");
+    file(&tree, "doc/notes.md");
+    let stands = tempfile::tempdir_in(crate::paths::linggen_home()).unwrap();
+    let cwd = stands.path();
+    let grants = grant(dirs::home_dir().unwrap().to_str().unwrap(), PermissionMode::Read);
+    let t = tree.display();
+    assert_eq!(bash(&format!("grep -rn needle {t}"), cwd, &grants), Allow, "the search itself");
+    for cmd in [
+        format!("grep -rn needle {t} 2>/dev/null"),
+        format!("grep -rln needle {t} 2>/dev/null | head -10"),
+        format!("grep -rn needle {t} 2> /dev/null"),
+        format!("grep -rn needle {t} 2>&1 | head"),
+        format!("rg needle {t} 2>/dev/null"),
+        format!("ls {t} 2>/dev/null | head; echo ===; grep -rn needle {t}/doc 2>/dev/null | head -10"),
+    ] {
+        assert_eq!(bash(&cmd, cwd, &grants), Allow, "{cmd}");
+    }
+    // The redirection hides nothing: what is searched is still proved.
+    assert_eq!(bash("grep -rn needle 2>/dev/null", cwd, &grants), Ask, "no root named: the cwd, a protected place");
+    file(&tree, ".ssh/config");
+    assert_eq!(bash(&format!("grep -rn needle {t} 2>/dev/null"), cwd, &grants), Ask, "a protected file in the tree");
+    assert_eq!(bash(&format!("grep -rn needle {t}>/dev/null"), cwd, &grants), Ask, "a root glued to its redirection is still a root");
+}
+
 #[test]
 fn read_policy_recursive_shell_search_requires_a_bounded_scope() {
     let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
