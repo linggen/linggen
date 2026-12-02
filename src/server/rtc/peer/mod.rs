@@ -301,6 +301,14 @@ const MEDIA_BACKLOG_MAX: usize = 128;
 
 type CtrlResp = (Option<String>, str0m::channel::ChannelId, serde_json::Value);
 
+/// The data channels a peer sends requests on (`PeerLoop::incoming_of`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Incoming {
+    Control,
+    Media,
+    Inference,
+}
+
 /// Whether the event loop goes on after a step.
 enum Flow {
     Continue,
@@ -857,81 +865,155 @@ impl PeerLoop {
         }
     }
 
+    /// The one way a peer's message comes in. Each frame on a lane that takes
+    /// requests is judged as its sender's own account
+    /// (`person::judge_frame_account`) before its lane handles it; refused,
+    /// nothing of it runs. A media chunk is the bytes of an upload its
+    /// `put_begin` began, judged there.
     async fn on_channel_data(&mut self, data: str0m::channel::ChannelData) {
-        if Some(data.id) == self.media_channel_id {
-            self.on_media_data(data).await;
+        let Some(lane) = self.incoming_of(data.id) else {
+            // `sess-` channels are server→client only: the web
+            // UI and the phone send nothing on them.
+            return;
+        };
+        if lane == Incoming::Media && data.binary {
+            self.on_media_bytes(data).await;
             return;
         }
         let text = String::from_utf8_lossy(&data.data).to_string();
         tracing::trace!("Data channel message on {:?}: {}bytes", data.id, text.len());
-        if Some(data.id) == self.control_channel_id {
-            self.on_control_data(data.id, text);
-        } else if Some(data.id) == self.inference_channel_id {
-            self.on_inference_data(data.id, &text);
+        let Some(text) = self.whole_message(lane, text) else {
+            return;
+        };
+        let frame = serde_json::from_str(&text).unwrap_or(serde_json::Value::Null);
+        let standing = self.standing();
+        if let Err(why) = crate::server::person::judge_frame_account(&frame, &standing) {
+            self.refuse_frame(data.id, lane, &frame, why).await;
+            return;
         }
-        // `sess-` channels are server→client only: the web
-        // UI and the phone send nothing on them.
+        match lane {
+            Incoming::Control => self.on_control_data(data.id, text),
+            Incoming::Media => self.on_media_data(data.id, &text).await,
+            Incoming::Inference => self.on_inference_data(data.id, &text),
+        }
     }
 
-    async fn on_media_data(&mut self, data: str0m::channel::ChannelData) {
+    /// The lane channel `id` is, when it is one a peer sends requests on.
+    fn incoming_of(&self, id: str0m::channel::ChannelId) -> Option<Incoming> {
+        let id = Some(id);
+        if id == self.control_channel_id {
+            return Some(Incoming::Control);
+        }
+        if id == self.media_channel_id {
+            return Some(Incoming::Media);
+        }
+        (id == self.inference_channel_id).then_some(Incoming::Inference)
+    }
+
+    /// The whole message `text` is part of. A control message too big for
+    /// one SCTP message arrives gzipped and split; hold the pieces until the
+    /// tail, then handle the whole thing as if it had come in one go.
+    /// Anything else falls straight through untouched.
+    fn whole_message(&mut self, lane: Incoming, text: String) -> Option<String> {
+        if lane != Incoming::Control {
+            return Some(text);
+        }
+        // Not valid JSON — let the normal path log it.
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+            return Some(text);
+        };
+        match self.inbound.accept(&v) {
+            Inbound::NotChunked => Some(text),
+            Inbound::Buffered => None,
+            Inbound::Complete(full) => {
+                tracing::debug!(
+                    "Reassembled inbound control message: {}KB",
+                    full.len() / 1024
+                );
+                Some(full)
+            }
+            Inbound::Failed(why) => {
+                tracing::warn!("Inbound transfer failed: {why}");
+                None
+            }
+        }
+    }
+
+    /// The answer to a frame refused as another account (`why`): its
+    /// request's own refusal — an `http_request` 403 `{"refused": …}` as the
+    /// LAN gate answers it, a media `get_err` or `put_err` — or, for a frame
+    /// that asks nothing back, `{"type":"refused","frame":…}`; each carries
+    /// `refused` and the frame's `request_id` or `id`. A refused upload
+    /// drops what was received of it.
+    async fn refuse_frame(
+        &mut self,
+        channel: str0m::channel::ChannelId,
+        lane: Incoming,
+        frame: &serde_json::Value,
+        why: crate::server::person::AccountRefused,
+    ) {
+        use serde_json::json;
+        let kind = frame.get("type").and_then(serde_json::Value::as_str);
+        let word = why.word();
+        let mut reply = match (lane, kind) {
+            (Incoming::Media, Some("get")) => json!({"type": "get_err", "error": word}),
+            (Incoming::Media, Some("put_begin" | "put_end")) => {
+                media_channel::abandon(&mut self.media_transfer).await;
+                json!({"type": "put_err", "error": word})
+            }
+            (Incoming::Control, Some("http_request")) => {
+                control::refused_reply(&crate::server::person::Refused::Account(why))
+            }
+            _ if frame.get("request_id").is_some() => json!({}),
+            _ => json!({"type": "refused", "frame": kind}),
+        };
+        reply["refused"] = json!(word);
+        for key in ["request_id", "id"] {
+            if let Some(id) = frame.get(key) {
+                reply[key] = id.clone();
+            }
+        }
+        self.queue_text(channel, reply.to_string());
+    }
+
+    async fn on_media_bytes(&mut self, data: str0m::channel::ChannelData) {
+        if let Some(msg) = media_channel::handle_binary(&data.data, &mut self.media_transfer).await
+        {
+            self.queue_text(data.id, msg);
+        }
+    }
+
+    async fn on_media_data(&mut self, channel: str0m::channel::ChannelId, text: &str) {
         // Uploads write into the home account's Photos backup, so
         // only its fully paired devices standing at edit start one
         // (`may_put`); gets follow the control channel's endpoint rules.
         let standing = self.standing();
         let may_put = may_put(&self.user_ctx, &standing);
-        let reply = if data.binary {
-            media_channel::handle_binary(&data.data, &mut self.media_transfer).await
-        } else {
-            let text = String::from_utf8_lossy(&data.data).to_string();
-            // A get is judged as the same GET on the control channel
-            // (`control::media_get`).
-            let ctx = self.user_ctx.clone();
-            let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
-            let may_get = move |url: &str| control::media_get(&ctx, device.as_deref(), url);
-            if media_channel::spawn_get(
-                &text,
-                self.state.port,
-                data.id,
-                self.media_out_tx.clone(),
-                may_get,
-            ) {
-                return;
-            }
-            // Copy the actor out before awaiting — the
-            // guard is not Send and would poison the task.
-            let who = self.peer_actor.lock_ok().clone();
-            media_channel::handle_text(&text, &mut self.media_transfer, who, may_put).await
-        };
-        if let Some(msg) = reply {
-            self.queue_text(data.id, msg);
+        // A get is judged as the same GET on the control channel
+        // (`control::media_get`).
+        let ctx = self.user_ctx.clone();
+        let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
+        let may_get = move |url: &str| control::media_get(&ctx, device.as_deref(), url);
+        if media_channel::spawn_get(
+            text,
+            self.state.port,
+            channel,
+            self.media_out_tx.clone(),
+            may_get,
+        ) {
+            return;
+        }
+        // Copy the actor out before awaiting — the
+        // guard is not Send and would poison the task.
+        let who = self.peer_actor.lock_ok().clone();
+        if let Some(msg) =
+            media_channel::handle_text(text, &mut self.media_transfer, who, may_put).await
+        {
+            self.queue_text(channel, msg);
         }
     }
 
     fn on_control_data(&mut self, channel: str0m::channel::ChannelId, text: String) {
-        // A control message too big for one SCTP message
-        // arrives gzipped and split; hold the pieces until
-        // the tail, then handle the whole thing as if it
-        // had come in one go. Anything else falls straight
-        // through untouched.
-        let text = match serde_json::from_str::<serde_json::Value>(&text) {
-            Ok(v) => match self.inbound.accept(&v) {
-                Inbound::NotChunked => text,
-                Inbound::Buffered => return,
-                Inbound::Complete(full) => {
-                    tracing::debug!(
-                        "Reassembled inbound control message: {}KB",
-                        full.len() / 1024
-                    );
-                    full
-                }
-                Inbound::Failed(why) => {
-                    tracing::warn!("Inbound transfer failed: {why}");
-                    return;
-                }
-            },
-            // Not valid JSON — let the normal path log it.
-            Err(_) => text,
-        };
         let Some(req) = handle_control_message(
             &mut self.rtc,
             channel,

@@ -9,7 +9,7 @@
 //! binary chunks:
 //!
 //! ```text
-//! → {"type":"put_begin","id","local_id","name","size","sha256","created_ms"}
+//! → {"type":"put_begin","id","local_id","name","size","sha256","created_ms"[,"account"]}
 //! → <binary chunk> …                      (raw file bytes, in order)
 //! → {"type":"put_end","id"}
 //! ← {"type":"put_ok","id","bytes"} | {"type":"put_err","id","error"}
@@ -19,11 +19,15 @@
 //! the daemon streams the response body as binary chunks:
 //!
 //! ```text
-//! → {"type":"get","id","url"}
+//! → {"type":"get","id","url"[,"account"]}
 //! ← {"type":"get_begin","id","status","size"}
 //! ← <binary chunk> …
 //! ← {"type":"get_end","id"} | {"type":"get_err","id","error"}
 //! ```
+//!
+//! A frame that names the account its phone is signed in to (`account`,
+//! contract 2) is judged before it reaches this file
+//! (`person::judge_frame_account`, doc/webrtc-spec.md § Identify).
 //!
 //! Completed uploads land through the same `finalize_ingest` the HTTP upload
 //! uses, so archiving, the ledger, and the scan trigger behave identically no

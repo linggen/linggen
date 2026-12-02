@@ -11,6 +11,7 @@ pub mod guard;
 pub mod home;
 pub mod memory;
 pub mod model;
+pub mod peer;
 pub mod process;
 pub mod rows;
 pub mod voice;
