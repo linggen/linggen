@@ -34,11 +34,10 @@ import { OldClaudeBar } from './OldClaudeBar';
 import { isOldClaude } from '../../lib/oldClaude.mts';
 import { SubagentDrawer } from './SubagentDrawer';
 import { SubagentPane } from './SubagentPane';
-import { SessionCodingToggle, SessionEffortChip, SessionFallbackToggle, SessionModelSelector, SessionModeSelector, SessionStats } from './SessionSelectors';
+import { SessionBar } from './SessionBar';
 import { useChatActions } from '../../hooks/useChatActions';
 import { sessionApi } from '../../lib/endpoints';
 import { startNewChat } from '../../lib/newChat';
-import { sessionFolderLabel } from '../../lib/sessionRoot.mts';
 import { runLabel, withModelName } from '../../lib/runStatus.mts';
 import { askedElsewhere, askedFrom, pagePlace, placeName, withLivePlaces, workingIn } from '../../lib/dayFold.mts';
 import { useRunningElsewhere } from '../../hooks/useRunningElsewhere';
@@ -375,51 +374,10 @@ export const ChatPanel: React.FC<{
   return (
     <section className={cn('h-full flex flex-col overflow-hidden min-h-0 relative', flush ? 'bg-(--surface-panel)' : 'bg-white dark:bg-[#0f0f0f] rounded-xl border border-slate-200 dark:border-white/5')}>
       <div className="px-1.5 py-1 border-b border-slate-200 dark:border-white/5 bg-slate-50/70 dark:bg-white/[0.02] flex items-start gap-1">
-      <div className="session-bar-container flex-1 min-w-0 space-y-1">
+      <div className="flex-1 min-w-0 space-y-1">
         {sessionId && (
-          <div data-testid="session-bar" className="session-bar rounded-md border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-black/20 px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1 whitespace-nowrap min-w-0">
-              <SessionEffortChip />
-              <div className="flex flex-1 min-w-0 items-center gap-1 overflow-x-auto">
-              {sessionId && (() => {
-                const sessionMeta = useSessionStore.getState().allSessions.find(s => s.id === sessionId);
-                return (
-                  <>
-                    <span className="font-semibold uppercase tracking-wider text-slate-500">{isOldClaude(sessionMeta) ? 'Claude session' : 'Session'}</span>
-                    <button type="button" className="font-mono shrink-0" title={sessionId} onClick={() => { void navigator.clipboard.writeText(sessionId); }}>…{sessionId.slice(-6)}</button>
-                    {/* Paths are hidden from room consumers, not from this
-                        machine's own devices — a paired peer is admin. */}
-                    {useUserStore.getState().userType !== 'consumer' && (sessionMeta?.project_name || sessionMeta?.cwd) && (() => {
-                      const fullPath = sessionMeta?.cwd || sessionMeta?.project || '';
-                      const displayName = sessionFolderLabel(sessionMeta);
-                      return (
-                        <span className="session-bar-folder px-1.5 py-0.5 rounded bg-slate-100 dark:bg-white/5 text-slate-500 text-[11px] shrink-0" title={fullPath}>
-                          📁 {displayName}
-                        </span>
-                      );
-                    })()}
-                    {sessionMeta?.creator && sessionMeta.creator !== 'user' && (
-                      <span className={cn('session-bar-creator px-1.5 py-0.5 rounded text-[11px] font-medium shrink-0',
-                        sessionMeta.creator === 'mission' ? 'bg-amber-100 dark:bg-amber-500/10 text-amber-600 dark:text-amber-400'
-                          : 'bg-purple-100 dark:bg-purple-500/10 text-purple-600 dark:text-purple-400'
-                      )}>
-                        {sessionMeta.creator === 'mission' ? '🤖' : '✨'} {sessionMeta.creator}
-                      </span>
-                    )}
-                    {sessionMeta?.parent_session_id && <a href={`/?session=${sessionMeta.parent_session_id}`} className="text-blue-500" onClick={(event) => event.stopPropagation()}>Parent chat</a>}
-                    {sessionMeta?.skill && sessionMeta.creator !== 'mission' && (
-                      <span className="px-1.5 py-0.5 rounded bg-purple-50 dark:bg-purple-500/5 text-purple-500 text-[10px]">
-                        {sessionMeta.skill}
-                      </span>
-                    )}
-                  </>
-                );
-              })()}
-              <SessionModeSelector />
-              <SessionModelSelector />
-              <SessionFallbackToggle />
-              <SessionCodingToggle />
-              <SessionStats />
-              </div>
+          <div data-testid="session-bar" className="session-bar rounded-md border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-black/20 px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5 whitespace-nowrap min-w-0">
+            <SessionBar sessionId={sessionId} />
             {showSubagentPane && paneCount > 0 && <PaneButton open={paneVisible} running={paneRunning} count={paneCount} onClick={paneVisible ? closePane : openPane} />}
             <ChatDebugActions projectRoot={projectRoot} sessionId={sessionId} />
           </div>

@@ -24,7 +24,7 @@ test('the model in use is the picked one, else the engine\'s', () => {
   assert.equal(modelInUse(null, null), null);
 });
 
-test('the selectors never read the routing list for what "Default" is', () => {
-  const text = readFileSync(new URL('../src/components/chat/SessionSelectors.tsx', import.meta.url), 'utf8');
+test('the bar never reads the routing list for what "Default" is', () => {
+  const text = readFileSync(new URL('../src/components/chat/SessionBar.tsx', import.meta.url), 'utf8');
   assert.ok(!/defaultModels\[0\]/.test(text), 'the routing list\'s first entry is not the session\'s default');
 });

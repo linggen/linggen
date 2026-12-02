@@ -21,7 +21,7 @@ import { isRestartCommand, requestRestart } from '../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../lib/newChatCommand.mts';
 import { effortSuggestion, parseEffortCommand, resolveEffort } from '../lib/effortCommand.mts';
 import { translate } from '../lib/i18n';
-import { EFFORT_WORD } from '../lib/effortChip.mts';
+import { effortInForce, effortWord } from '../lib/effortChip.mts';
 import { modelInUse } from '../lib/defaultModel.mts';
 import { startNewChat } from '../lib/newChat';
 import { postToParent } from '../lib/parentFrame';
@@ -160,9 +160,9 @@ export function useChatActions(
         const offered = model?.effort ?? [];
         if (!offered.length) { ui.setOverlay(translate('This model offers no thinking levels.') ?? 'This model offers no thinking levels.'); return; }
         const tr = (english: string) => translate(english) ?? english;
-        const word = (value: string) => tr(EFFORT_WORD[value] ?? value);
+        const word = (value: string) => tr(effortWord(value));
         const words = offered.map(word).join(' · ');
-        const current = session?.effort && offered.includes(session.effort) ? session.effort : model?.remembered_effort ?? offered[0];
+        const current = effortInForce(model, session?.effort) ?? offered[0];
         if (!effortArg) { ui.setOverlay(`${tr('Thinking')}: ${word(current)}. ${tr('Available')}: ${words}.`); return; }
         const value = resolveEffort(effortArg, offered, (english) => translate(english) ?? english);
         if (!value) { ui.setOverlay(`${tr('This model does not offer that level.')} ${tr('Available')}: ${words}.`); return; }

@@ -3,7 +3,7 @@ import { Brain, Star } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { modelSource } from '../lib/modelSource.mts';
 import { SkeletonRows } from './Skeleton';
-import { EFFORT_WORD } from '../lib/effortChip.mts';
+import { effortInForce, effortWord } from '../lib/effortChip.mts';
 import { W } from '../lib/modelsWords.mts';
 import type { AgentInfo, ModelInfo, OllamaPsResponse } from '../types';
 
@@ -73,7 +73,7 @@ export const ModelsCard: React.FC<{
             {m.effort?.length ? (
               <button type="button" onClick={onOpenModels} className="flex items-center gap-1.5 text-[10px] text-slate-400 hover:text-blue-500">
                 <Brain size={9} className="text-purple-400 shrink-0" />
-                <span>{W.thinking} {EFFORT_WORD[m.remembered_effort ?? m.effort[0]] ?? (m.remembered_effort ?? m.effort[0])}</span>
+                <span>{W.thinking} {effortWord(effortInForce(m) ?? '')}</span>
               </button>
             ) : null}
 

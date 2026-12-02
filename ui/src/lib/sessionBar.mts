@@ -1,0 +1,267 @@
+// What the chat's top bar shows, as data — the one place that decides it
+// (components/chat/SessionBar.tsx only draws it). Three things on one row:
+//   where   — the folder (or, in an app's panel, the app), its origin and coding tags;
+//   permission — the mode, and the scope beside it when there is room;
+//   model   — the model's short name, then "Thinking <level>", and a short red
+//             note when a usage window the bar already knows is nearly used up.
+// Pure: the facts come in, a view goes out. Every word is English and is put
+// into the person's language by the page (lib/i18n.ts, strings-zh.ts), one
+// text node at a time — so a view hands over parts, never a composed sentence.
+import { effortInForce, effortWord, type EffortModel } from './effortChip.mts';
+import { modelInUse } from './defaultModel.mts';
+import { isOldClaude } from './oldClaude.mts';
+import { sessionFolderLabel } from './sessionRoot.mts';
+import { W } from './modelsWords.mts';
+
+/** Every fixed word of the bar and its panels (each has its 简体中文; tests/sessionBar.test.mts holds the rules). */
+export const BAR = {
+  session: 'Session',
+  claudeSession: 'Claude session',
+  parentChat: 'Parent chat',
+  folder: 'Folder',
+  from: 'From',
+  you: 'You',
+  copy: 'Copy',
+  copied: 'Copied',
+  originMission: 'Mission',
+  originSkill: 'Skill',
+  originExternal: 'External agent',
+  originAgent: 'Agent',
+  permissionMode: 'Permission mode',
+  scope: 'Scope',
+  allFolders: 'All folders',
+  thisFolderOnly: 'This folder only',
+  coding: 'Coding',
+  codingHint: 'Adds how to work on code, and lets this chat run programs in its folder without asking.',
+  thinking: W.thinking,
+  thisChatOnly: 'This chat only',
+  fallback: 'Switch model when this one fails',
+  usage: 'Usage',
+  default: 'Default',
+  signInRequired: 'Sign-in required',
+  model: 'Model',
+  chatOnly: 'Chat only',
+  canRead: 'Can read files',
+  canEdit: 'Can edit files',
+  canRun: 'Can run programs',
+};
+
+/** Below this width (px) of the bar itself the narrow form is shown (an app's side panel is about 370). */
+export const NARROW_BELOW = 520;
+/** A usage window with less than this share left is called out in the model pill. */
+export const LOW_BELOW = 15;
+
+const ORIGIN_WORD: Record<string, string> = {
+  mission: BAR.originMission, skill: BAR.originSkill, external: BAR.originExternal, agent: BAR.originAgent,
+};
+
+/** The four permission modes, weakest first, each with its plain line. */
+export const PERMISSION_MODES = [
+  { value: 'chat', line: BAR.chatOnly },
+  { value: 'read', line: BAR.canRead },
+  { value: 'edit', line: BAR.canEdit },
+  { value: 'admin', line: BAR.canRun },
+] as const;
+
+export interface BarSession {
+  id: string;
+  runtime?: string;
+  creator?: string;
+  project?: string;
+  cwd?: string;
+  skill?: string | null;
+  parent_session_id?: string | null;
+  takes_work?: boolean;
+  work?: string | null;
+  effort?: string | null;
+  /** false: a failed model call is not answered by another model (absent = true). */
+  model_fallback?: boolean;
+}
+
+export interface BarModel extends EffortModel {
+  id: string;
+  name?: string;
+  provided_by?: string | null;
+  auth_ok?: boolean;
+}
+
+/** A usage window of the ChatGPT account (the engine's `used_percent` over a span of seconds). */
+export interface UsageWindow { seconds: number; usedPercent: number }
+
+export interface BarFacts {
+  /** The bar's own width in px. */
+  width: number;
+  session: BarSession | null;
+  /** The app's display name when this is an app's panel, else null. */
+  appName: string | null;
+  /** A room consumer: no folder path, a read-only mode, the first shared model is the default. */
+  consumer: boolean;
+  models: readonly BarModel[];
+  /** The model this member picked for the session, if any. */
+  pickedModel: string | null;
+  /** The engine's answer for "which model runs when nothing is picked" (null while unknown). */
+  engineDefault: string | null;
+  /** The session's mode (null = chat) and a consumer's room permission. */
+  mode: string | null;
+  roomPermission: string;
+  /** The mode of the grant on every folder, when there is one. */
+  allMode: string | null;
+  /** The ChatGPT windows, only while this chat runs on a ChatGPT model. */
+  windows: readonly UsageWindow[];
+  context: { tokens: number; limit: number } | null;
+}
+
+export interface WhereTag { kind: 'mission' | 'origin' | 'coding'; text: string }
+
+export interface ModelChoice {
+  /** '' is "follow the default". */
+  value: string;
+  name: string;
+  source: string | null;
+  isDefault: boolean;
+  needsSignIn: boolean;
+  picked: boolean;
+}
+
+export interface BarView {
+  narrow: boolean;
+  where: {
+    name: string;
+    /** Folder path for the panel; null for a consumer (paths are not shown to room consumers) or when unknown. */
+    path: string | null;
+    tags: WhereTag[];
+    /** Where the session came from: its creator word, and the skill it is bound to. */
+    origin: string;
+    skill: string | null;
+    parentId: string | null;
+    sessionId: string | null;
+  };
+  /** Null when the session has no permission of its own (an old Claude session). */
+  permission: null | {
+    mode: string;
+    /** A consumer's mode is read-only. */
+    readOnly: boolean;
+    /** The word shown beside the mode, only when there is room and a grant on every folder exists. */
+    scope: string | null;
+    allMode: string | null;
+    /** The coding switch exists for this kind of session. */
+    coding: null | { on: boolean };
+  };
+  /** Null when the session has no model control (an old Claude session). */
+  model: null | {
+    /** The name in the pill ('' while the engine has not named the default). */
+    name: string;
+    fullName: string;
+    thinking: null | { level: string; word: string; prefixed: boolean };
+    /** Levels the model offers, for the slider (empty: no thinking part). */
+    levels: string[];
+    low: null | { text: string };
+    choices: ModelChoice[];
+    fallbackOn: boolean;
+  };
+}
+
+export const isNarrow = (width: number): boolean => width > 0 && width < NARROW_BELOW;
+
+/** "gpt-6.1-terra" → "terra", "claude-sonnet-4-5" → "sonnet-4-5": the tail of the name that still has four letters
+ *  (so a trailing version number never stands alone). A short name, or one that does not split, stays whole. */
+export function shortModelName(name: string): string {
+  if (name.length <= 10) return name;
+  const parts = name.split('-');
+  const letters = (text: string) => (text.match(/[A-Za-z]/g) ?? []).length;
+  for (let from = parts.length - 1; from > 0; from--) {
+    const tail = parts.slice(from).join('-');
+    if (letters(tail) >= 4) return tail;
+  }
+  return name;
+}
+
+/** "5h", "7d", else hours. */
+export function windowLabel(seconds: number): string {
+  if (seconds === 18000) return '5h';
+  if (seconds === 604800) return '7d';
+  return `${Math.round(seconds / 3600)}h`;
+}
+
+/** The share of a window still free, 0–100. */
+export const windowLeft = (usedPercent: number): number => Math.max(0, Math.min(100, 100 - usedPercent));
+
+/** The context's share used, whole percent (0 when the limit is unknown). */
+export function contextPercent(tokens: number, limit: number): number {
+  return limit > 0 ? Math.round((tokens / limit) * 100) : 0;
+}
+
+/** The note for the window with the least left, when it is under LOW_BELOW; else null. Narrow keeps the figure only. */
+export function lowNote(windows: readonly UsageWindow[], context: BarFacts['context'], narrow: boolean): { text: string } | null {
+  const candidates: { left: number; wide: string }[] = windows.map((w) => ({
+    left: windowLeft(w.usedPercent), wide: `${windowLabel(w.seconds)} allowance {left}% left`,
+  }));
+  if (context && context.limit > 0 && context.tokens > 0) {
+    candidates.push({ left: Math.max(0, 100 - contextPercent(context.tokens, context.limit)), wide: 'Context {left}% left' });
+  }
+  const low = candidates.filter((c) => c.left < LOW_BELOW).sort((a, b) => a.left - b.left)[0];
+  if (!low) return null;
+  return { text: (narrow ? '{left}% left' : low.wide).replace('{left}', String(low.left)) };
+}
+
+function whereOf(f: BarFacts, narrow: boolean): BarView['where'] {
+  const s = f.session;
+  const creator = s?.creator && s.creator !== 'user' ? s.creator : '';
+  const origin = creator ? (ORIGIN_WORD[creator] ?? creator) : BAR.you;
+  const path = f.consumer ? null : (s?.cwd || s?.project || null);
+  const folder = f.consumer ? '' : sessionFolderLabel(s);
+  const tags: WhereTag[] = [];
+  if (!narrow && creator) tags.push({ kind: creator === 'mission' ? 'mission' : 'origin', text: origin });
+  if (!narrow && s?.work === 'code') tags.push({ kind: 'coding', text: BAR.coding });
+  return {
+    name: f.appName || folder || (isOldClaude(s) ? BAR.claudeSession : BAR.session),
+    path, tags, origin, skill: s?.skill ?? null, parentId: s?.parent_session_id ?? null, sessionId: s?.id ?? null,
+  };
+}
+
+function permissionOf(f: BarFacts, narrow: boolean): BarView['permission'] {
+  if (isOldClaude(f.session)) return null;
+  const mode = f.consumer ? (f.mode || f.roomPermission) : (f.mode || 'chat');
+  return {
+    mode, readOnly: f.consumer, allMode: f.allMode,
+    scope: !narrow && f.allMode ? BAR.allFolders : null,
+    coding: f.session?.takes_work ? { on: f.session.work === 'code' } : null,
+  };
+}
+
+function choicesOf(f: BarFacts, defaultId: string | null): ModelChoice[] {
+  const nameOf = (id: string) => f.models.find((m) => m.id === id)?.name ?? id;
+  const own: ModelChoice[] = f.models.map((m) => ({
+    value: m.id, name: m.name ?? m.id, source: m.provided_by ?? null, isDefault: f.engineDefault === m.id,
+    needsSignIn: m.auth_ok === false, picked: f.pickedModel === m.id,
+  }));
+  const follow: ModelChoice = {
+    value: '', name: defaultId ? nameOf(defaultId) : '', source: null, isDefault: false, needsSignIn: false, picked: !f.pickedModel,
+  };
+  return [follow, ...own];
+}
+
+function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
+  const s = f.session;
+  if (isOldClaude(s)) return null;
+  // A room's consumer cannot ask the engine: the first shared model is theirs.
+  const defaultId = f.consumer ? (f.models[0]?.id ?? null) : f.engineDefault;
+  const inUse = f.models.find((m) => m.id === modelInUse(f.pickedModel, defaultId));
+  const fullName = inUse ? (inUse.name ?? inUse.id) : '';
+  const level = s ? effortInForce(inUse, s.effort) : null;
+  return {
+    name: narrow ? shortModelName(fullName) : fullName,
+    fullName,
+    thinking: level ? { level, word: effortWord(level), prefixed: level !== 'off' } : null,
+    levels: s && inUse?.effort ? [...inUse.effort] : [],
+    low: lowNote(f.windows, f.context, narrow),
+    choices: choicesOf(f, defaultId),
+    fallbackOn: s?.model_fallback !== false,
+  };
+}
+
+/** What the bar shows for these facts, at the bar's width. */
+export function barView(f: BarFacts): BarView {
+  const narrow = isNarrow(f.width);
+  return { narrow, where: whereOf(f, narrow), permission: permissionOf(f, narrow), model: modelOf(f, narrow) };
+}

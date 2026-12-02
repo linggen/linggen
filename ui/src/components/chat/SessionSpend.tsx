@@ -5,9 +5,8 @@
  */
 import React from 'react';
 import { useChatStore } from '../../stores/chatStore';
-import { useServerStore } from '../../stores/serverStore';
 import { useSessionStore } from '../../stores/sessionStore';
-import { useUiStore } from '../../stores/uiStore';
+import { useOnChatGpt } from '../../hooks/useOnChatGpt';
 import { spendView } from '../../lib/spend.mts';
 import { CodexUsage } from '../CodexUsage';
 
@@ -16,11 +15,7 @@ const TONE = 'text-[11px] text-slate-600 dark:text-slate-300';
 export const SessionSpend: React.FC<{ leading: boolean }> = ({ leading }) => {
   const sessionId = useSessionStore((s) => s.activeSessionId) || '';
   const state = useChatStore((s) => (s._sessionStateLoad?.sessionId === sessionId ? s.sessionState : undefined));
-  // The ChatGPT allowance is the account's: shown while this chat runs on a ChatGPT model.
-  const chosen = useUiStore((s) => s.sessionModel);
-  const fallback = useServerStore((s) => s.defaultModels[0]);
-  const modelId = chosen || fallback;
-  const onChatGpt = useServerStore((s) => s.models.find((m) => m.id === modelId)?.signs_in_with_chatgpt === true);
+  const onChatGpt = useOnChatGpt();
 
   const view = spendView({
     onChatGpt,

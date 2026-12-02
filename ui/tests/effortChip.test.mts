@@ -1,32 +1,44 @@
 // node --test ui/tests/*.test.mts
-// The chat's thinking-effort chip lists only what the engine says the model
-// offers, hides when it offers none, and never erases a kept value.
+// The thinking level in force for a conversation: one function; the bar, /effort and the home page agree.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { EFFORT_WORD, effortChip } from '../src/lib/effortChip.mts';
+import { readFileSync, readdirSync } from 'node:fs';
+import { EFFORT_WORD, effortInForce } from '../src/lib/effortChip.mts';
 
-const models = [
-  { id: 'sonnet', effort: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { id: 'opus-4-5', effort: ['low', 'medium', 'high'] },
-  { id: 'local', effort: [] },
-  { id: 'old' },
-];
+const sonnet = { effort: ['low', 'medium', 'high', 'xhigh', 'max'], remembered_effort: 'high' };
+const noMemory = { effort: ['low', 'medium', 'high'] };
 
-test('the chip lists the values the model offers, in the engine order', () => {
-  assert.deepEqual(effortChip(models, 'sonnet', null)?.values, ['low', 'medium', 'high', 'xhigh', 'max']);
-  assert.deepEqual(effortChip(models, 'opus-4-5', null)?.values, ['low', 'medium', 'high']);
+test('the level in force is the conversation\'s own when the model offers it', () => {
+  assert.equal(effortInForce(sonnet, 'xhigh'), 'xhigh');
 });
 
-test('a model that offers none, or no model, has no chip', () => {
-  for (const id of ['local', 'old', 'missing', null, undefined]) assert.equal(effortChip(models, id, 'high'), null);
+test('else the level the engine remembers for the model, else its first', () => {
+  assert.equal(effortInForce(sonnet, null), 'high');
+  assert.equal(effortInForce(sonnet, undefined), 'high');
+  assert.equal(effortInForce(noMemory, null), 'low');
 });
 
-test('no value is selected until the model offers the kept one (the engine then names the default level)', () => {
-  assert.equal(effortChip(models, 'sonnet', null)?.selected, '');
-  assert.equal(effortChip(models, 'sonnet', 'xhigh')?.selected, 'xhigh');
-  // The choice is kept by the session, only not shown where it does not apply.
-  assert.equal(effortChip(models, 'opus-4-5', 'xhigh')?.selected, '');
+test('a kept level the model does not offer is not in force (and not erased: the caller keeps it)', () => {
+  assert.equal(effortInForce(noMemory, 'xhigh'), 'low');
+  assert.equal(effortInForce(sonnet, 'ultra'), 'high');
+});
+
+test('a model that offers none, or no model, has no level', () => {
+  for (const model of [{ effort: [] }, {}, { effort: null }, null, undefined]) assert.equal(effortInForce(model, 'high'), null);
+});
+
+test('the level in force is decided in this one file', () => {
+  const found: string[] = [];
+  const walk = (dir: URL) => {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      const at = new URL(entry.name + (entry.isDirectory() ? '/' : ''), dir);
+      if (entry.isDirectory()) walk(at);
+      else if (/\.(tsx?|mts)$/.test(entry.name) && readFileSync(at, 'utf8').includes('remembered_effort')) found.push(at.pathname.split('/src/')[1]);
+    }
+  };
+  walk(new URL('../src/', import.meta.url));
+  // The wire types name the field; `lib/effortChip.mts` is the only code that reads it.
+  assert.deepEqual(found.filter((file) => file !== 'types.ts' && !file.startsWith('types/')), ['lib/effortChip.mts']);
 });
 
 test('every value has its Chinese word, short', () => {

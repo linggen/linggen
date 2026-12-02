@@ -1,0 +1,211 @@
+// node --test ui/tests/*.test.mts
+// What the chat's top bar shows (lib/sessionBar.mts): three things on one row,
+// at a wide and at a narrow width — and who may call what the bar's controls call.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { BAR, LOW_BELOW, NARROW_BELOW, barView, lowNote, shortModelName, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
+import { translateFrom } from '../src/lib/i18nMatch.mts';
+
+const ZH: Record<string, string> = new Function(
+  readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
+)();
+
+const terra: BarModel = { id: 'terra', name: 'gpt-6.1-terra', provided_by: 'ChatGPT', effort: ['low', 'medium', 'high'], remembered_effort: 'medium' };
+const flat: BarModel = { id: 'local', name: 'local-llama', effort: [] };
+const WIDE = 1000;
+const NARROW = 270;
+
+const facts = (over: Partial<BarFacts> = {}): BarFacts => ({
+  width: WIDE,
+  session: { id: 'sess-1790000002-c0ac7ed2', cwd: '/Users/a/work/skills-wt', creator: 'external', skill: null, takes_work: true, work: 'code' },
+  appName: null, consumer: false, models: [terra, flat], pickedModel: null, engineDefault: 'terra',
+  mode: 'admin', roomPermission: 'read', allMode: 'admin', windows: [], context: null, ...over,
+});
+
+test('wide: where, a permission pill and a model pill, the level right after the model', () => {
+  const v = barView(facts());
+  assert.equal(v.narrow, false);
+  assert.equal(v.where.name, 'skills-wt');
+  assert.equal(v.where.path, '/Users/a/work/skills-wt');
+  assert.deepEqual(v.where.tags, [{ kind: 'origin', text: BAR.originExternal }, { kind: 'coding', text: BAR.coding }]);
+  assert.deepEqual([v.permission?.mode, v.permission?.scope], ['admin', BAR.allFolders]);
+  assert.equal(v.model?.name, 'gpt-6.1-terra');
+  assert.deepEqual(v.model?.thinking, { level: 'medium', word: 'Medium effort', prefixed: true });
+  assert.equal(v.model?.low, null, 'plenty left: no usage in the bar');
+});
+
+test('narrow: the same three things, names shortened, tags and scope left to the panels', () => {
+  const v = barView(facts({ width: NARROW }));
+  assert.equal(v.narrow, true);
+  assert.deepEqual(v.where.tags, []);
+  assert.equal(v.permission?.scope, null);
+  assert.equal(v.model?.name, 'terra');
+  assert.equal(v.model?.fullName, 'gpt-6.1-terra');
+  assert.equal(v.model?.thinking?.level, 'medium');
+  assert.ok(NARROW < NARROW_BELOW && WIDE >= NARROW_BELOW);
+});
+
+test('a width not measured yet is the wide form', () => {
+  assert.equal(barView(facts({ width: 0 })).narrow, false);
+});
+
+test('the scope is shown only when a grant on every folder exists', () => {
+  assert.equal(barView(facts({ allMode: null })).permission?.scope, null);
+});
+
+test('an app panel names the app, not the folder; the folder stays in the panel', () => {
+  const v = barView(facts({ width: NARROW, appName: 'Lingyu' }));
+  assert.equal(v.where.name, 'Lingyu');
+  assert.equal(v.where.path, '/Users/a/work/skills-wt');
+});
+
+test('a coding session carries the tag and the switch is on; a kind without work has no switch', () => {
+  assert.deepEqual(barView(facts()).permission?.coding, { on: true });
+  const plain = { id: 's', cwd: '/x/y', takes_work: true, work: null };
+  const v = barView(facts({ session: plain }));
+  assert.deepEqual(v.permission?.coding, { on: false });
+  assert.deepEqual(v.where.tags, []);
+  assert.equal(barView(facts({ session: { id: 's', cwd: '/x/y' } })).permission?.coding, null);
+});
+
+test('a model that offers no levels has no thinking part and no slider', () => {
+  const v = barView(facts({ pickedModel: 'local' }));
+  assert.equal(v.model?.name, 'local-llama');
+  assert.equal(v.model?.thinking, null);
+  assert.deepEqual(v.model?.levels, []);
+});
+
+test('the level in force is the conversation\'s own, else the model\'s remembered one', () => {
+  const own = barView(facts({ session: { id: 's', cwd: '/x/y', effort: 'high' } }));
+  assert.equal(own.model?.thinking?.level, 'high');
+  assert.deepEqual(own.model?.levels, ['low', 'medium', 'high']);
+  const kept = barView(facts({ session: { id: 's', cwd: '/x/y', effort: 'ultra' } }));
+  assert.equal(kept.model?.thinking?.level, 'medium', 'a kept level this model does not offer is not in force');
+});
+
+test('"off" is said as its word alone', () => {
+  const off: BarModel = { id: 'o', name: 'o-model', effort: ['off', 'low'], remembered_effort: 'off' };
+  const t = barView(facts({ models: [off], engineDefault: 'o' })).model?.thinking;
+  assert.deepEqual([t?.level, t?.prefixed], ['off', false]);
+});
+
+test('usage shows only when a window is under 15% left, the lowest one', () => {
+  const windows = [{ seconds: 18000, usedPercent: 94 }, { seconds: 604800, usedPercent: 15 }];
+  assert.equal(barView(facts({ windows })).model?.low?.text, '5h allowance 6% left');
+  assert.equal(barView(facts({ windows, width: NARROW })).model?.low?.text, '6% left');
+  assert.equal(barView(facts({ windows: [{ seconds: 18000, usedPercent: 100 - LOW_BELOW }] })).model?.low, null, 'exactly 15% left is not low');
+  assert.equal(barView(facts({ windows: [{ seconds: 18000, usedPercent: 100 - LOW_BELOW + 1 }] })).model?.low?.text, '5h allowance 14% left');
+  assert.equal(barView(facts({ windows: [{ seconds: 604800, usedPercent: 99 }] })).model?.low?.text, '7d allowance 1% left');
+});
+
+test('a full context is a low window too; no limit known says nothing', () => {
+  assert.equal(lowNote([], { tokens: 93_000, limit: 100_000 }, false)?.text, 'Context 7% left');
+  assert.equal(lowNote([], { tokens: 93_000, limit: 0 }, false), null);
+  assert.equal(lowNote([], { tokens: 20_000, limit: 100_000 }, false), null);
+});
+
+test('every note is put into Chinese by the page\'s own table', () => {
+  for (const text of ['5h allowance 6% left', '7d allowance 1% left', '12h allowance 3% left', 'Context 7% left', '6% left']) {
+    assert.ok(translateFrom(ZH, text), text);
+  }
+  assert.equal(translateFrom(ZH, '5h allowance 6% left'), '5 小时额度剩 6%');
+});
+
+test('an old Claude session has no permission and no model control, only where', () => {
+  const v = barView(facts({ session: { id: 's', runtime: 'claude_agent_sdk' }, models: [terra] }));
+  assert.equal(v.permission, null);
+  assert.equal(v.model, null);
+  assert.equal(v.where.name, BAR.claudeSession);
+});
+
+test('a mission session: its tag, amber', () => {
+  const v = barView(facts({ session: { id: 's', cwd: '/m/n', creator: 'mission' } }));
+  assert.deepEqual(v.where.tags, [{ kind: 'mission', text: BAR.originMission }]);
+});
+
+test('a session of the person themself has no origin tag', () => {
+  const v = barView(facts({ session: { id: 's', cwd: '/m/n', creator: 'user' } }));
+  assert.deepEqual(v.where.tags, []);
+  assert.equal(v.where.origin, BAR.you);
+});
+
+test('a session with several members: the model in use is the picked member\'s', () => {
+  const v = barView(facts({ pickedModel: 'local' }));
+  assert.equal(v.model?.name, 'local-llama');
+  assert.deepEqual(v.model?.choices.map((c) => [c.value, c.picked]), [['', false], ['terra', false], ['local', true]]);
+});
+
+test('no model chosen: the engine\'s default is named; while unknown the pill names none', () => {
+  const v = barView(facts());
+  assert.equal(v.model?.name, 'gpt-6.1-terra');
+  assert.deepEqual(v.model?.choices[0], { value: '', name: 'gpt-6.1-terra', source: null, isDefault: false, needsSignIn: false, picked: true });
+  assert.equal(v.model?.choices[1].isDefault, true);
+  const unknown = barView(facts({ engineDefault: null }));
+  assert.equal(unknown.model?.name, '');
+  assert.equal(unknown.model?.thinking, null);
+});
+
+test('a model that needs a sign-in says so', () => {
+  const v = barView(facts({ models: [{ ...terra, auth_ok: false }] }));
+  assert.equal(v.model?.choices[1].needsSignIn, true);
+});
+
+test('a room consumer: no path, a read-only mode, the first shared model is the default', () => {
+  const v = barView(facts({ consumer: true, mode: null, roomPermission: 'read', engineDefault: null, models: [flat, terra] }));
+  assert.equal(v.where.path, null);
+  assert.equal(v.where.name, BAR.session);
+  assert.deepEqual([v.permission?.mode, v.permission?.readOnly], ['read', true]);
+  assert.equal(v.model?.name, 'local-llama');
+});
+
+test('the fallback switch reads the session: on unless it says false', () => {
+  assert.equal(barView(facts()).model?.fallbackOn, true);
+  assert.equal(barView(facts({ session: { id: 's', cwd: '/a/b', model_fallback: false } })).model?.fallbackOn, false);
+});
+
+test('short names keep a tail with letters in it, never a bare version number', () => {
+  assert.equal(shortModelName('gpt-6.1-terra'), 'terra');
+  assert.equal(shortModelName('deepseek-flash'), 'flash');
+  assert.equal(shortModelName('claude-sonnet-4-5'), 'sonnet-4-5');
+  assert.equal(shortModelName('gpt-6.2-sol'), 'gpt-6.2-sol');
+  assert.equal(shortModelName('terra'), 'terra');
+  assert.equal(shortModelName('Llama 3.1 70B Instruct'), 'Llama 3.1 70B Instruct');
+  assert.equal(shortModelName(''), '');
+});
+
+test('every word of the bar has its Chinese, none over twenty words, slots match', () => {
+  const slots = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
+  for (const word of Object.values(BAR)) {
+    assert.ok(ZH[word] !== undefined, `no 简体中文 for: ${word}`);
+    assert.ok(word.split(/\s+/).length <= 20, word);
+    assert.deepEqual(slots(ZH[word]), slots(word), word);
+  }
+});
+
+test('Thinking is 思考', () => {
+  assert.equal(ZH[BAR.thinking], '思考');
+});
+
+test('each control has one caller of its API call, and the bar draws no select or inline toggle', () => {
+  const src = (path: string) => readFileSync(new URL(`../src/${path}`, import.meta.url), 'utf8');
+  const callers = (call: string): string[] => {
+    const found: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(new URL(`../src/${dir}`, import.meta.url), { withFileTypes: true })) {
+        const at = `${dir}${entry.name}`;
+        if (entry.isDirectory()) walk(`${at}/`);
+        else if (/\.(tsx?|mts)$/.test(entry.name) && src(at).includes(call)) found.push(at);
+      }
+    };
+    walk('');
+    return found;
+  };
+  for (const call of ['sessionApi.setModelFallback(', 'sessionApi.setWork(', 'sessionApi.setPermission(']) {
+    assert.deepEqual(callers(call), ['components/chat/sessionBarActions.ts'], call);
+  }
+  assert.deepEqual(callers('sessionApi.setEffort('), ['components/chat/sessionBarActions.ts', 'hooks/useChatActions.ts']);
+  const bar = src('components/chat/SessionBar.tsx');
+  assert.doesNotMatch(bar, /<select|<option/);
+  assert.doesNotMatch(src('components/chat/ChatPanel.tsx'), /overflow-x-auto/);
+});
