@@ -340,10 +340,10 @@ impl Places {
 
     /// Whether `agent` is absent from this skill's sessions right now: its
     /// entry is broken, or it declares `absent_until` and the flag in
-    /// `skill_dir` is not set. A file that can't be read or parsed leaves
-    /// the flag unset.
-    pub fn is_absent(&self, agent: &str, skill_dir: &std::path::Path) -> bool {
-        self.is_absent_in(agent, skill_dir, &SessionParams::new())
+    /// `folder` (the app's folder as the account has it) is not set. A file
+    /// that can't be read or parsed leaves the flag unset.
+    pub fn is_absent(&self, agent: &str, folder: &std::path::Path) -> bool {
+        self.is_absent_in(agent, folder, &SessionParams::new())
     }
 
     /// [`Self::is_absent`] for a session bound to `params`: the flag is read
@@ -351,7 +351,7 @@ impl Places {
     pub fn is_absent_in(
         &self,
         agent: &str,
-        skill_dir: &std::path::Path,
+        folder: &std::path::Path,
         params: &SessionParams,
     ) -> bool {
         match self.0.get(agent) {
@@ -359,7 +359,7 @@ impl Places {
             Some(PlaceEntry::Gated(g)) => g
                 .absent_until
                 .as_ref()
-                .is_some_and(|f| !f.is_set_in(skill_dir, params)),
+                .is_some_and(|f| !f.is_set_in(folder, params)),
             _ => false,
         }
     }
@@ -376,15 +376,16 @@ impl Places {
 }
 
 impl StateFlag {
-    /// Read the flag from the skill's own folder. A file path that is
-    /// absolute or climbs out of the folder is never read.
-    pub fn is_set(&self, skill_dir: &std::path::Path) -> bool {
-        self.is_set_in(skill_dir, &SessionParams::new())
+    /// Read the flag from `folder`, the app's folder as the account it is
+    /// read for has it. A file path that is absolute or climbs out of the
+    /// folder is never read.
+    pub fn is_set(&self, folder: &std::path::Path) -> bool {
+        self.is_set_in(folder, &SessionParams::new())
     }
 
     /// [`Self::is_set`], read from the file a session bound to `params`
     /// reads ([`Self::file_for`]).
-    pub fn is_set_in(&self, skill_dir: &std::path::Path, params: &SessionParams) -> bool {
+    pub fn is_set_in(&self, folder: &std::path::Path, params: &SessionParams) -> bool {
         let file = self.file_for(params);
         let rel = std::path::Path::new(&file);
         let inside = rel
@@ -393,7 +394,7 @@ impl StateFlag {
         if !inside {
             return false;
         }
-        std::fs::read_to_string(skill_dir.join(rel))
+        std::fs::read_to_string(folder.join(rel))
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
             .is_some_and(|json| value_is_set(value_at(&json, &self.path)))
@@ -623,22 +624,24 @@ impl Skill {
     }
 
     /// Whether this skill keeps `agent` away right now (`place.<agent>.
-    /// absent_until`, read from the skill's own state). A gate whose state
-    /// can't be read keeps the agent away; an agent the skill declares no
-    /// gate for is always there.
-    pub fn keeps_away(&self, agent: &str) -> bool {
-        self.keeps_away_in(agent, &SessionParams::new())
-    }
-
-    /// [`Self::keeps_away`] in a session bound to `params`: the gate's state
-    /// is read from the file those values name (`StateFlag::session_file`).
-    pub fn keeps_away_in(&self, agent: &str, params: &SessionParams) -> bool {
+    /// absent_until`), in a session bound to `params`: the gate's state is
+    /// read from the file those values name (`StateFlag::session_file`), in
+    /// the app's folder as `reach`'s account has it (`AppReach::folder`) — a
+    /// flag is an account's own. A gate whose state can't be read, or that
+    /// no reach reaches (`None`), keeps the agent away; an agent the skill
+    /// declares no gate for is always there.
+    pub fn keeps_away_in(
+        &self,
+        agent: &str,
+        params: &SessionParams,
+        reach: Option<&crate::account::data::AppReach>,
+    ) -> bool {
         let Some(places) = &self.place else {
             return false;
         };
-        match &self.skill_dir {
-            Some(dir) => places.is_absent_in(agent, dir, params),
-            None => places.is_gated(agent),
+        match (&self.skill_dir, reach) {
+            (Some(dir), Some(reach)) => places.is_absent_in(agent, &reach.folder(dir), params),
+            _ => places.is_gated(agent),
         }
     }
 }

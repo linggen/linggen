@@ -54,6 +54,7 @@ impl AgentEngine {
                 .get_manager()
                 .map(|m| m.presence_front(now)),
             told_fault: self.turn_fault,
+            account: self.tools.builtins.data_account(),
             now,
         };
         let lines = crate::perception::world::block(&look)?;

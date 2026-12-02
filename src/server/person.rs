@@ -99,8 +99,6 @@ pub(crate) enum Refused {
 /// own stores).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AccountRefused {
-    /// This Mac is signed in to no account.
-    MacSignedOut,
     /// The asker carries no account: a signed-out phone, a peer that named
     /// no device.
     NotIdentified,
@@ -113,7 +111,6 @@ pub(crate) enum AccountRefused {
 impl AccountRefused {
     pub(crate) fn word(&self) -> &'static str {
         match self {
-            AccountRefused::MacSignedOut => "mac-signed-out",
             AccountRefused::NotIdentified => "not-identified",
             AccountRefused::OtherAccount => "other-account",
             AccountRefused::Unverified => "unverified",

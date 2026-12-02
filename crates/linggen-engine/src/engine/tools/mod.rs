@@ -652,6 +652,11 @@ impl Tools {
         crate::engine::session_policy::reach_app_under(self.session_policy.as_ref(), app)
     }
 
+    /// The account whose data this run carries (`session_policy::account_under`).
+    pub fn data_account(&self) -> Option<crate::account::data::DataAccount> {
+        crate::engine::session_policy::account_under(self.session_policy.as_ref())
+    }
+
     /// Where a call stands: the running turn's place, else — a call no turn
     /// made — the session's own (`TurnPlace::of_session`).
     pub fn place(&self) -> crate::engine::turn_place::TurnPlace {

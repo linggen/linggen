@@ -116,9 +116,9 @@ async fn recording_site() -> (String, std::sync::Arc<std::sync::Mutex<Vec<String
 /// refused `not_your_app`, and nothing is written in the app's folder. An
 /// app that keeps its data per account runs on that account's own root —
 /// its page's door and its shell command write there, never in the app's
-/// folder — while its cloud save stays the home account's alone until each
-/// account keeps its own (`not_your_app`), and no save is asked of the
-/// site. The home account signed in again runs the app's action as before.
+/// folder — and its cloud facts are that account's own; nothing of a save
+/// is asked of the site. The home account signed in again runs the app's
+/// action as before.
 #[tokio::test]
 async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     let (site, asked) = recording_site().await;
@@ -152,9 +152,9 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     }
     assert!(!written("ledger").exists(), "nothing ran in the ledger's folder");
 
-    let mine = json!({"error": "not_your_app", "app": "diary"});
-    assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (403, mine.clone()));
-    assert_eq!(w.api.post_with_status("/api/skill-cloud/diary/sync", json!({})).await, (403, mine.clone()));
+    // The diary's cloud, as its own account has it: signed in here.
+    let (status, cloud) = w.api.call("GET", "/api/skill-cloud/diary").await;
+    assert_eq!((status, &cloud["signed_in"]), (200, &json!(true)), "{cloud}");
     let (status, body) = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
     assert_eq!((status, &body["exit_code"]), (200, &json!(0)), "{body}");
     assert!(own("u-other").exists(), "the page's door wrote in the account's own root");
@@ -174,7 +174,8 @@ async fn inside_the_engine_an_app_follows_the_account_signed_in() {
     let (status, _) = w.api.post_with_status("/api/skills/diary/tools/Write", json!({"what": "x"})).await;
     assert_eq!(status, 401);
     assert_eq!(w.api.post_with_status("/api/bash", shell("ledger")).await, (403, ledger));
-    assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (403, mine));
+    let signed_out = json!({"signed_in": false, "meter": null, "save": null});
+    assert_eq!(w.api.call("GET", "/api/skill-cloud/diary").await, (200, signed_out));
     assert!(!written("diary").exists() && !written("ledger").exists(), "nothing ran signed out");
     assert!(!own("local").exists(), "nothing ran in the signed-out Mac's root");
     let saves: Vec<String> = asked.lock().unwrap().iter().filter(|p| p.contains("ledger") || p.contains("diary")).cloned().collect();
@@ -306,4 +307,244 @@ async fn a_turns_tool_runs_on_the_accounts_own_root() {
     assert!(table.contains(r#""last_roll":{"faces":9,"value":5}"#), "{table}");
     assert_eq!(snapshot(&skill_data), kept, "the home account's data is untouched");
     w.assert_all_scripted();
+}
+
+// ---- the cloud save follows the account --------------------------------------
+
+/// One call the made-up site was asked: its method, path, the token it
+/// carried, and the save body a write sent.
+#[derive(Debug, Clone)]
+struct Asked {
+    method: String,
+    path: String,
+    token: String,
+    body: Value,
+}
+
+/// What the made-up linggen.dev keeps: each account's saves, by the token
+/// that signs in as it and the save's name, and every call it was asked.
+#[derive(Default)]
+struct Site {
+    saves: std::collections::HashMap<(String, String), (u64, Value)>,
+    asked: Vec<Asked>,
+}
+
+type SiteState = std::sync::Arc<std::sync::Mutex<Site>>;
+
+/// A made-up linggen.dev that keeps a save per account, as the real one
+/// does (`GET`/`PUT /api/saves/{name}`, a write landing only on the version
+/// it read, 409 otherwise); anything else is not there.
+async fn save_site() -> (String, SiteState) {
+    let site = SiteState::default();
+    let kept = site.clone();
+    let app = axum::Router::new().fallback(move |req: axum::extract::Request| {
+        let site = kept.clone();
+        async move {
+            use axum::http::StatusCode;
+            let method = req.method().to_string();
+            let path = req.uri().path().to_string();
+            let token = req
+                .headers()
+                .get("authorization")
+                .and_then(|v| v.to_str().ok())
+                .and_then(|v| v.strip_prefix("Bearer "))
+                .unwrap_or_default()
+                .to_string();
+            let bytes = axum::body::to_bytes(req.into_body(), usize::MAX).await.unwrap_or_default();
+            let sent: Value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+            let mut site = site.lock().unwrap();
+            site.asked.push(Asked { method: method.clone(), path: path.clone(), token: token.clone(), body: sent["body"].clone() });
+            let Some(name) = path.strip_prefix("/api/saves/") else {
+                return (StatusCode::NOT_FOUND, axum::Json(json!({"error": "nothing here"})));
+            };
+            let key = (token, name.to_string());
+            let (version, body) = site.saves.get(&key).cloned().unwrap_or((0, Value::Null));
+            match method.as_str() {
+                "GET" => (StatusCode::OK, axum::Json(json!({"version": version, "body": body}))),
+                "PUT" if sent["version"] == json!(version) => {
+                    site.saves.insert(key, (version + 1, sent["body"].clone()));
+                    (StatusCode::OK, axum::Json(json!({"version": version + 1})))
+                }
+                "PUT" => (StatusCode::CONFLICT, axum::Json(json!({"version": version}))),
+                _ => (StatusCode::METHOD_NOT_ALLOWED, axum::Json(json!({}))),
+            }
+        }
+    });
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bind site");
+    let url = format!("http://{}", listener.local_addr().expect("site addr"));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    (url, site)
+}
+
+/// This Mac signed in to account `id` with its own token `token`.
+fn sign_in_as(w: &World, id: &str, token: &str) {
+    std::fs::write(
+        w.home.linggen_home().join("account.toml"),
+        format!("api_token = \"{token}\"\nuser_id = \"{id}\"\n"),
+    )
+    .expect("sign in");
+}
+
+/// The diary: kept per account, with a cloud save of one file.
+const DIARY_CLOUD: &str = "data: per-account\ncloud:\n  save: data/state.json\n";
+
+/// A sync the page asks for: what it did.
+async fn sync_now(w: &World) -> Value {
+    let (status, body) = w.api.post_with_status("/api/skill-cloud/diary/sync", json!({})).await;
+    assert_eq!(status, 200, "{body}");
+    body
+}
+
+/// A save is its account's: this Mac signed in to the home account syncs
+/// the diary's save as before; signed in to another account, that
+/// account's save on the site is pulled into its own root under its own
+/// ledger, and its change is pushed as that account — the home account's
+/// files and ledger are not touched, byte for byte; the home account
+/// signed in again finds its save and ledger as they were. The site never
+/// sees one account's save under the other's sign-in.
+#[tokio::test]
+async fn a_cloud_save_follows_the_account_signed_in() {
+    let (url, site) = save_site().await;
+    let mut setup = Setup::default();
+    setup.env = vec![("LINGGEN_SITE_URL", url)];
+    let w = World::start(setup).await;
+    let home = w.home.linggen_home();
+    sign_in_as(&w, "u-home", "tok-home");
+    let write = action("Write", "edit", true, "echo x");
+    install_app_with(&w, "diary", "Keeps a diary.", DIARY_CLOUD, &write).await;
+    let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
+    assert_eq!(status, 200, "the home account is latched");
+
+    // The home account: its save goes up from the app's folder, as before.
+    let home_data = home.join("skills/diary/data");
+    std::fs::create_dir_all(&home_data).unwrap();
+    std::fs::write(home_data.join("state.json"), r#"{"who":"home","n":1}"#).unwrap();
+    let done = sync_now(&w).await;
+    assert_eq!((&done["done"]["action"], &done["version"]), (&json!("push"), &json!(1)), "{done}");
+    let ledger = home.join("sync/cloud-diary.json");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(&ledger).unwrap()).unwrap();
+    assert_eq!((&kept["version"], &kept["account"]), (&json!(1), &json!("u-home")), "{kept}");
+
+    // Another account keeps its own diary on the site.
+    let theirs = r#"{"who":"other","n":7}"#;
+    site.lock().unwrap().saves.insert(("tok-other".into(), "diary".into()), (4, json!(theirs)));
+    let home_files = snapshot(&home_data);
+    let home_books = snapshot(&home.join("sync"));
+
+    sign_in_as(&w, "u-other", "tok-other");
+    let (status, cloud) = w.api.call("GET", "/api/skill-cloud/diary").await;
+    assert_eq!((status, &cloud["signed_in"]), (200, &json!(true)), "{cloud}");
+    // Its first act is the sync: its root is made, and its save pulled in.
+    let done = sync_now(&w).await;
+    assert_eq!((&done["done"]["action"], &done["version"]), (&json!("pull"), &json!(4)), "{done}");
+    let own = home.join("accounts/u-other/apps/diary");
+    assert_eq!(std::fs::read_to_string(own.join("data/state.json")).unwrap(), theirs);
+    let own_ledger = own.join("cloud/cloud-diary.json");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(&own_ledger).unwrap()).unwrap();
+    assert_eq!((&kept["version"], &kept["account"]), (&json!(4), &json!("u-other")), "{kept}");
+    assert_eq!(done["save"]["cloud"], json!("on"), "its own facts: {done}");
+    // Its own change goes up as itself.
+    std::fs::write(own.join("data/state.json"), r#"{"who":"other","n":8}"#).unwrap();
+    let done = sync_now(&w).await;
+    assert_eq!((&done["done"]["action"], &done["version"]), (&json!("push"), &json!(5)), "{done}");
+    assert_eq!(snapshot(&home_data), home_files, "the home account's files are untouched");
+    assert_eq!(snapshot(&home.join("sync")), home_books, "the home account's ledger is untouched");
+
+    // The home account again: its save and ledger as they were.
+    sign_in_as(&w, "u-home", "tok-home");
+    let done = sync_now(&w).await;
+    assert_eq!((&done["done"]["action"], &done["version"]), (&json!("nothing"), &json!(1)), "{done}");
+    assert_eq!(snapshot(&home_data), home_files);
+    assert_eq!(std::fs::read_to_string(&ledger).unwrap(), String::from_utf8(home_books["cloud-diary.json"].clone()).unwrap());
+
+    let site = site.lock().unwrap();
+    let saves: Vec<&Asked> = site.asked.iter().filter(|a| a.path == "/api/saves/diary").collect();
+    for a in &saves {
+        let crossed = match a.token.as_str() {
+            "tok-home" => a.body.to_string().contains("other"),
+            "tok-other" => a.body.to_string().contains("home"),
+            _ => true,
+        };
+        assert!(!crossed, "a save went up under another account's sign-in: {a:?}");
+    }
+    let puts = |token: &str| saves.iter().filter(|a| a.method == "PUT" && a.token == token).count();
+    assert_eq!((puts("tok-home"), puts("tok-other")), (1, 1), "{saves:?}");
+    assert_eq!(site.saves[&("tok-home".to_string(), "diary".to_string())].0, 1, "home's copy stays at 1");
+    assert_eq!(site.saves[&("tok-other".to_string(), "diary".to_string())], (5, json!(r#"{"who":"other","n":8}"#)));
+}
+
+/// A paired phone of another account using a per-account app through this
+/// Mac keeps its own save here — written in its account's own root, read
+/// back as its own — and this Mac makes no cloud call for it: the page's
+/// cloud answers it signed out, its sync is refused, and the site is asked
+/// nothing. The home account's save is untouched.
+#[tokio::test]
+async fn another_accounts_phone_keeps_its_save_here_and_this_mac_syncs_none_of_it() {
+    use crate::person_lan::lan_address;
+    use crate::support::peer::Peer;
+    const FRIENDS_PHONE: &str = "tok-e5-friend-phone";
+    let (url, site) = save_site().await;
+    let w = World::start_with_home(
+        Setup {
+            lan: true,
+            env: vec![("LINGGEN_SITE_URL", url)],
+            ..Setup::default()
+        },
+        |home| {
+            let root = home.linggen_home();
+            let rows = json!([{
+                "id": "phone-friend", "name": "phone-friend", "secret": FRIENDS_PHONE, "created_at": 0,
+                "kind": "phone", "contract": 2,
+                "account": {"id": "u-friend", "name": "u-friend"},
+                "verified_account": "u-friend",
+            }]);
+            std::fs::write(root.join("paired-devices.json"), rows.to_string()).unwrap();
+            let people = json!({"version": 1, "owner": {"mine_only": []}, "people": {"u-friend": {"level": "edit"}}});
+            std::fs::write(root.join("people.json"), people.to_string()).unwrap();
+            std::fs::write(root.join("account.toml"), "api_token = 'tok-owner'\nuser_id = 'u-owner'\n").unwrap();
+        },
+    )
+    .await;
+    let home = w.home.linggen_home();
+    let write = action("Write", "edit", true, "echo x");
+    install_app_with(&w, "diary", "Keeps a diary.", DIARY_CLOUD, &write).await;
+    let (status, _) = w.api.call("GET", "/apps/dice/index.html").await;
+    assert_eq!(status, 200, "the home account is latched");
+    let home_data = home.join("skills/diary/data");
+    std::fs::create_dir_all(&home_data).unwrap();
+    std::fs::write(home_data.join("state.json"), r#"{"who":"owner"}"#).unwrap();
+    let home_files = snapshot(&home_data);
+    let asked_before = site.lock().unwrap().asked.len();
+
+    let base = format!("http://{}:{}", lan_address(), w.engine.port);
+    let mut phone = Peer::connect(&base, Some(FRIENDS_PHONE)).await;
+    let mut n = 0;
+    let mut ask = |method: &str, url: &str, body: Value| {
+        n += 1;
+        json!({"type": "http_request", "request_id": format!("e5-{n}"), "method": method, "url": url, "body": body})
+    };
+    async fn answer(phone: &mut Peer, frame: Value) -> (Value, Value) {
+        let rid = frame["request_id"].clone();
+        phone.send(frame);
+        let msg = phone.message(|m| m["request_id"] == rid).await;
+        let body = msg["data"]["body"].as_str().map_or(Value::Null, |b| serde_json::from_str(b).unwrap_or(json!(b)));
+        (msg["data"]["status"].clone(), body)
+    }
+
+    let (status, cloud) = answer(&mut phone, ask("GET", "/api/skill-cloud/diary", Value::Null)).await;
+    assert_eq!((status, cloud), (json!(200), json!({"signed_in": false, "meter": null, "save": null})));
+    let (status, _) = answer(&mut phone, ask("POST", "/api/skill-cloud/diary/sync", json!({}))).await;
+    assert_eq!(status, json!(401), "this Mac syncs no save of another account");
+
+    let mine = r#"{"who":"friend"}"#;
+    let (status, done) = answer(&mut phone, ask("PUT", "/api/skill-save/diary", json!({"base": "", "body": mine}))).await;
+    assert_eq!((status, &done["done"]), (json!(200), &json!("saved")), "{done}");
+    let own = home.join("accounts/u-friend/apps/diary/data/state.json");
+    assert_eq!(std::fs::read_to_string(&own).unwrap(), mine, "written in the friend's own root");
+    let (status, copy) = answer(&mut phone, ask("GET", "/api/skill-save/diary", Value::Null)).await;
+    assert_eq!((status, &copy["body"]), (json!(200), &json!(mine)), "{copy}");
+
+    assert_eq!(snapshot(&home_data), home_files, "the home account's save is untouched");
+    let asked: Vec<Asked> = site.lock().unwrap().asked[asked_before..].to_vec();
+    assert!(asked.iter().all(|a| !a.path.starts_with("/api/saves/")), "a save was asked of the site: {asked:?}");
 }

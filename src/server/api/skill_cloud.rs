@@ -8,6 +8,13 @@
 //!                                       page calls it on open and after a
 //!                                       change it made itself (a board won);
 //!                                       answers the same `save` facts
+//!
+//! Both answer for the asker's own account (`doc/product-spec.md` design
+//! principle 9): its own save, and the meter and sign-in only when this Mac
+//! is signed in to that account (`cloud_save::signed_in_as`). Asked for
+//! another account than the one signed in here, they answer signed out —
+//! the same whether this Mac is signed in or not — and nothing is asked of
+//! linggen.dev: that account's own devices sync its save.
 
 use axum::{
     extract::{Path, State},
@@ -18,7 +25,7 @@ use axum::{
 use std::sync::Arc;
 
 use crate::account::cloud::{last_reading, meter_reading};
-use crate::account::cloud_save::{state, sync, target, Synced};
+use crate::account::cloud_save::{signed_in_as, sync, target, Synced};
 use crate::engine::skill::Skill;
 use crate::server::{ServerEvent, ServerState};
 
@@ -56,25 +63,15 @@ async fn cloud_skill(state: &Arc<ServerState>, name: &str) -> Result<Skill, Resp
     Ok(skill)
 }
 
-/// The save as this request may reach it: the asker's use must reach the
-/// app, and so must this Mac's own — the account it is signed in to keeps
-/// the cloud copy a sync brings the save into step with
-/// (`account::data::reach_app`) — both at the home account's existing
-/// places. Else 403 `not_your_app`: only the home account keeps a save
-/// until slice E5 keeps one per account (`cloud_save::target`), so this
-/// door stays closed to another account's own root.
+/// The app as the asker's use reaches it (`person::app_reach`: 403
+/// `not_your_app` when its account does not): whose save, meter and sign-in
+/// this request is answered about.
 fn save_reach(
     headers: &axum::http::HeaderMap,
     name: &str,
 ) -> Result<crate::account::data::AppReach, Response> {
-    use crate::account::data::AppRoot;
     use crate::server::person;
-    let asker = person::app_reach(&person::of_headers(headers), name)?;
-    let mac = person::app_reach(&person::owner(), name)?;
-    match (asker.root(), mac.root()) {
-        (AppRoot::Existing, AppRoot::Existing) => Ok(mac),
-        _ => Err(person::not_your_app(name)),
-    }
+    person::app_reach(&person::of_headers(headers), name)
 }
 
 pub async fn get_cloud(
@@ -90,13 +87,15 @@ pub async fn get_cloud(
         Ok(reach) => reach,
         Err(r) => return r,
     };
-    let signed_in = crate::account::resolve_token().is_some();
+    let signed_in = signed_in_as(&reach);
     let meter_name = skill.cloud.as_ref().and_then(|c| c.meter.clone());
     let meter = match (&meter_name, signed_in) {
         (Some(m), true) => meter_reading(m).await.ok().or_else(|| last_reading(m)),
         _ => None,
     };
-    let save = target(&skill, &reach).map(|t| state::read(&t.skill).view());
+    let save = target(&skill, &reach)
+        .filter(|t| t.syncs())
+        .map(|t| t.facts());
     Json(serde_json::json!({ "signed_in": signed_in, "meter": meter, "save": save }))
         .into_response()
 }
@@ -114,7 +113,7 @@ pub async fn post_sync(
         Ok(reach) => reach,
         Err(r) => return r,
     };
-    if crate::account::resolve_token().is_none() {
+    if !signed_in_as(&reach) {
         return (StatusCode::UNAUTHORIZED, "signed out").into_response();
     }
     let Some(save) = target(&skill, &reach) else {
@@ -127,7 +126,7 @@ pub async fn post_sync(
                 "done": done.action,
                 "version": done.version,
                 "conflicts": done.conflicts,
-                "save": state::read(&save.skill).view(),
+                "save": save.facts(),
             }))
             .into_response()
         }

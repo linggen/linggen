@@ -1,7 +1,7 @@
-//! A skill's declared save (`cloud.save`), for a paired device of the same
-//! account — the phone that plays the same game on its own and keeps it in
-//! step with this Mac over the WebRTC channel (the tunnel is the only way a
-//! phone reaches these routes; its peer identity rides `x-linggen-actor-device`).
+//! A skill's declared save (`cloud.save`), for a paired device — the phone
+//! that plays the same game on its own and keeps it in step with this Mac
+//! over the WebRTC channel (the tunnel is the only way a phone reaches these
+//! routes; its peer identity rides `x-linggen-actor-device`).
 //!
 //!   GET /api/skill-save/{skill}   the save as it is here: `{fingerprint, body, rest_s}`
 //!   PUT /api/skill-save/{skill}   `{base, body, over_changes?}` → `{done: saved | stale | in_play, …}`
@@ -11,11 +11,15 @@
 //! files, the lock, the conflict copies a pull leaves (`account/cloud_save`).
 //! Nothing here knows which skill it serves.
 //!
-//! Same account only: the device must be signed in to the account this Mac is
-//! signed in to, and that claim verified (`PairedDevice::verified_claim`).
-//! Another member's phone paired to the same Mac is refused, and so are an
-//! unidentified peer and a claim the relay has not vouched for. The account's copy on linggen.dev is not touched
-//! here: the Mac's own sync edges (a turn's, the page's) carry a change on.
+//! Its own account's save only (`doc/product-spec.md` design principle 9):
+//! the device must name an account the relay has vouched for
+//! (`PairedDevice::verified_claim`), and it reaches that account's save as
+//! that account reaches the app (`person::app_reach`, `cloud_save::target`)
+//! — the home account's existing files, another account's own root, never
+//! another's. An unidentified peer and a claim not vouched for are refused.
+//! The account's copy on linggen.dev is not touched here: this Mac's own
+//! sync edges carry a change on only for the account it is signed in to,
+//! and a phone of any other account syncs its save itself.
 
 use axum::{
     extract::{Path, State},
@@ -34,18 +38,6 @@ use crate::server::{ServerEvent, ServerState};
 /// answered with (`person::AccountRefused`).
 pub(crate) use crate::server::person::AccountRefused as Refused;
 
-/// The same-account rule: this Mac's account, and the one the device says it is signed in to.
-pub(crate) fn same_account(mac: Option<&str>, device: Option<&str>) -> Result<(), Refused> {
-    let mac = mac.filter(|m| !m.is_empty()).ok_or(Refused::MacSignedOut)?;
-    let device = device
-        .filter(|d| !d.is_empty())
-        .ok_or(Refused::NotIdentified)?;
-    if device != mac {
-        return Err(Refused::OtherAccount);
-    }
-    Ok(())
-}
-
 /// The account a device stands for here: its claim once the relay has
 /// verified it. A claim not verified is refused; no claim is no account.
 pub(crate) fn verified_account_of(
@@ -60,18 +52,26 @@ pub(crate) fn verified_account_of(
     }
 }
 
+/// A device that names an account, vouched for; which account's save it
+/// reaches is its reach's ([`save_of`]).
 fn gate(headers: &HeaderMap) -> Result<(), Response> {
-    let mac = crate::server::person::mac_account();
     let devices = crate::server::api::pair::load_devices();
     let device = crate::server::api::pair::actor_for_headers(headers)
         .and_then(|a| devices.iter().find(|d| d.id == a.device));
-    verified_account_of(device)
-        .and_then(|account| same_account(mac.as_deref(), account))
+    identified(verified_account_of(device))
+        .map(|_| ())
         .map_err(|r| r.response())
 }
 
+/// A device's vouched account, required: none is `not-identified`.
+fn identified(account: Result<Option<&str>, Refused>) -> Result<&str, Refused> {
+    account?
+        .filter(|a| !a.is_empty())
+        .ok_or(Refused::NotIdentified)
+}
+
 /// The save as the asking device's use reaches it (`person::app_reach`:
-/// 403 `not_your_app` when its account does not).
+/// 403 `not_your_app` when its account does not): its own account's files.
 async fn save_of(state: &Arc<ServerState>, name: &str, headers: &HeaderMap) -> Result<SaveTarget, Response> {
     let not_found = || (StatusCode::NOT_FOUND, "no save for that skill").into_response();
     let skill = state.skills.get_skill(name).await.ok_or_else(not_found)?;
@@ -140,20 +140,14 @@ pub async fn put_save(
 mod tests {
     use super::*;
 
+    /// Only a device that names an account is answered; which account's
+    /// save it reaches is decided by its reach, not by this Mac's sign-in.
     #[test]
-    fn only_the_macs_own_account_reaches_the_save() {
-        assert_eq!(same_account(Some("u1"), Some("u1")), Ok(()));
-        assert_eq!(
-            same_account(Some("u1"), Some("u2")),
-            Err(Refused::OtherAccount)
-        );
-        assert_eq!(same_account(Some("u1"), None), Err(Refused::NotIdentified));
-        assert_eq!(
-            same_account(Some("u1"), Some("")),
-            Err(Refused::NotIdentified)
-        );
-        assert_eq!(same_account(None, Some("u1")), Err(Refused::MacSignedOut));
-        assert_eq!(same_account(Some(""), Some("")), Err(Refused::MacSignedOut));
+    fn only_a_device_with_an_account_reaches_a_save() {
+        assert_eq!(identified(Ok(Some("u1"))), Ok("u1"));
+        assert_eq!(identified(Ok(Some(""))), Err(Refused::NotIdentified));
+        assert_eq!(identified(Ok(None)), Err(Refused::NotIdentified));
+        assert_eq!(identified(Err(Refused::Unverified)), Err(Refused::Unverified));
     }
 
     /// A device's claim of the Mac's account counts only once the relay has
@@ -179,11 +173,6 @@ mod tests {
             ..claimed
         };
         assert_eq!(verified_account_of(Some(&verified)), Ok(Some("u1")));
-        // Another account the relay vouched for is still not this Mac's.
-        assert_eq!(
-            verified_account_of(Some(&verified)).and_then(|a| same_account(Some("u-owner"), a)),
-            Err(Refused::OtherAccount)
-        );
         assert_eq!(verified_account_of(None), Ok(None));
         assert_eq!(
             verified_account_of(Some(&PairedDevice::default())),

@@ -293,11 +293,13 @@ fn root_in(
 /// only by [`reach_app`]: every command the engine runs for an app takes one
 /// (`SkillToolDef::execute_bound`), and so does the app's cloud save
 /// (`cloud_save::target`), so nothing runs, reads or syncs an app's data
-/// without asking whose it is. It carries the root [`app_root`] answered:
-/// the existing places for the home account, an own root for another.
+/// without asking whose it is. It carries the account asked about and the
+/// root [`app_root`] answered for it: the existing places for the home
+/// account, an own root for another.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppReach {
     app: String,
+    account: DataAccount,
     root: AppRoot,
 }
 
@@ -320,6 +322,11 @@ impl AppReach {
         &self.app
     }
 
+    /// The account whose data this use carries.
+    pub fn account(&self) -> &DataAccount {
+        &self.account
+    }
+
     /// Where this use reaches the app's data.
     pub fn root(&self) -> &AppRoot {
         &self.root
@@ -329,6 +336,30 @@ impl AppReach {
     /// folder is `skill_dir`. Creates nothing.
     pub fn data_dir(&self, skill_dir: &Path) -> PathBuf {
         self.root.data_dir(skill_dir)
+    }
+
+    /// The app's folder as this use's account has it, for an app whose
+    /// folder is `skill_dir`: that folder itself for the home account; the
+    /// own root for another, which holds only that account's `data/` and
+    /// `sync/`. A path the app declares inside its folder (a save, a state
+    /// flag, a world line) is read under it. Creates nothing.
+    pub fn folder(&self, skill_dir: &Path) -> PathBuf {
+        match &self.root {
+            AppRoot::Existing => skill_dir.to_path_buf(),
+            AppRoot::Own(root) => root.clone(),
+        }
+    }
+
+    /// Where this use's account keeps the bookkeeping of the app's cloud
+    /// save — the version it last agreed on and the facts last heard
+    /// (`cloud_save`): `~/.linggen/sync/` for the home account, as ever;
+    /// `<root>/cloud/` for another, apart from its `data/` and `sync/`.
+    /// Creates nothing.
+    pub fn save_books_dir(&self) -> PathBuf {
+        match &self.root {
+            AppRoot::Existing => crate::paths::linggen_home().join("sync"),
+            AppRoot::Own(root) => root.join("cloud"),
+        }
     }
 
     /// The one place a command run for an app is told where its account's
@@ -372,16 +403,25 @@ impl AppReach {
     }
 
     /// A reach of `app` at the home account's existing places, for a test
-    /// that runs an app's command directly.
+    /// that runs an app's command directly: the account this Mac is signed
+    /// in to.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test(app: &str) -> Self {
-        reach_of(app, Some(AppRoot::Existing)).unwrap()
+        reach_of(app, &this_mac(), Some(AppRoot::Existing)).unwrap()
     }
 
-    /// A reach of `app` at an own root `root`, for a test.
+    /// A reach of `app` at an own root `root`, for a test: of an account
+    /// no Mac is signed in to.
     #[cfg(any(test, feature = "test-support"))]
     pub fn for_test_own(app: &str, root: PathBuf) -> Self {
-        reach_of(app, Some(AppRoot::Own(root))).unwrap()
+        let nobody = DataAccount::Account("u-for-test-own".into());
+        reach_of(app, &nobody, Some(AppRoot::Own(root))).unwrap()
+    }
+
+    /// A reach of `app` by `account` at `root`, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test_as(app: &str, account: DataAccount, root: AppRoot) -> Self {
+        reach_of(app, &account, Some(root)).unwrap()
     }
 }
 
@@ -406,14 +446,16 @@ fn own_quests_dir(root: &Path) -> io::Result<PathBuf> {
 /// that says so: asked of [`app_root`]. `None`: it does not — nothing of the
 /// app is run, read or synced for that use.
 pub fn reach_app(skill: &str, who: &DataAccount) -> Option<AppReach> {
-    reach_of(skill, app_root(skill, who))
+    reach_of(skill, who, app_root(skill, who))
 }
 
-/// [`reach_app`] from the root [`app_root`] answered: the reach carries that
-/// root, the home account's existing places or another account's own.
-fn reach_of(skill: &str, root: Option<AppRoot>) -> Option<AppReach> {
+/// [`reach_app`] from the root [`app_root`] answered for `who`: the reach
+/// carries the account and that root, the home account's existing places or
+/// another account's own.
+fn reach_of(skill: &str, who: &DataAccount, root: Option<AppRoot>) -> Option<AppReach> {
     Some(AppReach {
         app: skill.to_string(),
+        account: who.clone(),
         root: root?,
     })
 }

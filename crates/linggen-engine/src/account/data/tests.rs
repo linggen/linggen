@@ -216,15 +216,13 @@ const MARKERS: &[&str] = &[
 const ALLOWED: &[(&str, usize, &str)] = &[
     // An app's data in its own folder.
     ("src/server/app_pages.rs", 1, "shared files in the skill folder"),
-    ("crates/linggen-engine/src/engine/skill/record.rs", 1, "a state flag read from the app's folder"),
     ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture inside the app's folder"),
     (
         "crates/linggen-engine/src/extensions/skills/mod.rs",
         6,
         "SKILL.md, the install script, a reload, the world-line mirror, a renamed app's data/ moved (2)",
     ),
-    ("crates/linggen-engine/src/account/cloud_save.rs", 2, "the save's root; its ledger"),
-    ("crates/linggen-engine/src/account/cloud_save/state.rs", 1, "the save's state file"),
+    ("crates/linggen-engine/src/account/cloud_save.rs", 1, "the app's shipped folder, for its rule"),
     ("src/server/api/media.rs", 2, "photos: their records and the backup folder"),
     // Stores kept under Linggen's home, one for the Mac today.
     ("crates/linggen-engine/src/paths.rs", 2, "the quests and topics folders"),
@@ -420,18 +418,91 @@ fn every_engine_store_door_asks_whose_it_is() {
     );
 }
 
+// ---- the lock: a cloud save is had only through its target ----------------------
+
+/// The forms that read or write a save's ledger or facts, call linggen.dev
+/// for a save, or make a save by hand: none of them is written outside the
+/// save module (`account/cloud_save`), whose one way in is
+/// `cloud_save::target(skill, reach)` — the place that decides whose save it
+/// is, where its account keeps it and as whom it is synced.
+const SAVE_MARKERS: &[&str] = &[
+    "cloud-{",
+    ".state.json",
+    "save_get(",
+    "save_put(",
+    "state::read(",
+    "state::write(",
+    "SaveTarget{",
+    "SavePlace{",
+];
+
+#[test]
+fn a_cloud_save_is_had_only_through_its_target() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = engine.parent().and_then(Path::parent).unwrap();
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let module = "crates/linggen-engine/src/account/cloud_save";
+    let mut wrong = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if name.ends_with("tests.rs") {
+            continue;
+        }
+        let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
+        let compact: String = code.chars().filter(|c| !c.is_whitespace()).collect();
+        if rel.starts_with(module) {
+            // Inside: a save is made in one place, from a reach.
+            let made = compact.matches("SaveTarget{").count()
+                - compact.matches("structSaveTarget{").count()
+                - compact.matches("implSaveTarget{").count();
+            let want = usize::from(rel == format!("{module}.rs"));
+            if made != want {
+                wrong.push(format!("{rel}: makes a SaveTarget {made} times (want {want})"));
+            }
+            continue;
+        }
+        // The site's save calls themselves, named where they are defined.
+        let defined = rel == "crates/linggen-engine/src/account/cloud.rs";
+        for marker in SAVE_MARKERS {
+            let at = compact.matches(marker).count();
+            let allowed = match (*marker, defined) {
+                ("save_get(" | "save_put(", true) => 1,
+                _ => 0,
+            };
+            if at != allowed {
+                wrong.push(format!("{rel}: writes {marker} {at} times"));
+            }
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a cloud save's ledger, facts and site calls are reached only through cloud_save::target:\n{}",
+        wrong.join("\n")
+    );
+}
+
 // ---- a use inside the engine ---------------------------------------------------
 
 /// A reach keeps the account's root; an account with no root reaches nothing.
 #[test]
 fn a_reach_carries_the_accounts_root() {
     let own = AppRoot::Own(PathBuf::from("/h/.linggen/accounts/u-b/apps/dj"));
+    let b = account("u-b");
     for root in [AppRoot::Existing, own] {
-        let reach = reach_of("dj", Some(root.clone())).unwrap();
+        let reach = reach_of("dj", &b, Some(root.clone())).unwrap();
         assert_eq!(reach.app(), "dj");
+        assert_eq!(reach.account(), &b);
         assert_eq!(reach.root(), &root);
     }
-    assert_eq!(reach_of("dj", None), None);
+    assert_eq!(reach_of("dj", &b, None), None);
 }
 
 /// What `command` is told of the three values: set, removed (`None`), or
@@ -454,7 +525,7 @@ fn a_home_command_is_told_the_existing_places() {
     let dir = tempfile::tempdir().unwrap();
     let skill_dir = dir.path().join("skills/dj");
     let music = dir.path().join("Music/DJ");
-    let reach = reach_of("dj", Some(AppRoot::Existing)).unwrap();
+    let reach = reach_of("dj", &account("u-a"), Some(AppRoot::Existing)).unwrap();
     let mut command = Command::new("true");
     reach
         .apply_command_env(&mut command, Some(&skill_dir), Some(music.to_str().unwrap()))
@@ -483,7 +554,7 @@ fn an_own_command_is_told_its_own_roots_folders() {
     let Some(AppRoot::Own(root)) = root_in(&accounts, "dj", &b, Some(&account("u-a")), true) else {
         panic!("an own root");
     };
-    let reach = reach_of("dj", Some(AppRoot::Own(root.clone()))).unwrap();
+    let reach = reach_of("dj", &b, Some(AppRoot::Own(root.clone()))).unwrap();
     let skill_dir = dir.path().join("skills/dj");
 
     let mut command = Command::new("true");
@@ -509,7 +580,7 @@ fn an_own_command_is_told_its_own_roots_folders() {
 fn a_command_runs_with_the_values_told() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("accounts/u-b/apps/dj");
-    let reach = reach_of("dj", Some(AppRoot::Own(root.clone()))).unwrap();
+    let reach = reach_of("dj", &account("u-b"), Some(AppRoot::Own(root.clone()))).unwrap();
     let mut command = Command::new("sh");
     command
         .arg("-c")
@@ -537,7 +608,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/engine/tool_registry.rs", 1, "a tool the turn holds, at each call"),
     ("crates/linggen-engine/src/engine/tools/delegation.rs", 1, "the Skill tool and RunApp, as they run"),
     ("crates/linggen-engine/src/engine/tool_exec.rs", 1, "the Skill tool and RunApp, before anyone is asked"),
-    ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 2, "AppTool: what it offers, and its run"),
+    ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 3, "AppTool: what it offers, its run, and whether its agent is kept away"),
     ("crates/linggen-engine/src/engine/skill_activation.rs", 2, "a skill taken up; a mission's skill tools lent"),
     ("crates/linggen-engine/src/engine/turn_place/bind.rs", 1, "a turn standing in an app's place"),
     ("src/server/chat/skill_dispatch.rs", 1, "a person's /name, --web and trigger"),
@@ -548,8 +619,11 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     // The cloud save.
     ("crates/linggen-engine/src/engine/cloud_meter.rs", 1, "the push after a model call"),
     ("src/server/chat/cloud_gate.rs", 1, "the sync at a turn's edges"),
-    ("src/server/api/skill_cloud.rs", 2, "the save's facts and its sync: the asker's and this Mac's"),
+    ("src/server/api/skill_cloud.rs", 1, "the save's facts and its sync: the asker's own"),
     ("src/server/api/skill_save.rs", 1, "a device's copy of the save"),
+    // An app's state read for an agent: its gate, its world line.
+    ("src/server/chat/presence.rs", 2, "a place's gate, as the session's person; an app's moment, as this Mac"),
+    ("crates/linggen-engine/src/perception/apps/mod.rs", 1, "a world line, as the reader's account"),
     // Other doors that run or read an app's data.
     ("src/server/api/skill_tools.rs", 1, "the page's door"),
     ("src/server/api/workspace.rs", 1, "a page's shell command"),

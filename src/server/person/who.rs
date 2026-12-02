@@ -316,6 +316,7 @@ mod tests {
     const ACCOUNT_READS: &[(&str, usize, &str)] = &[
         ("crates/linggen-engine/src/account/mod.rs", 4, "the account module itself"),
         ("crates/linggen-engine/src/account/data.rs", 1, "this Mac's account, for whose data it carries"),
+        ("crates/linggen-engine/src/account/cloud.rs", 1, "a save call's token, only while signed in to the save's account"),
         ("src/server/rtc/mod.rs", 1, "the owner's name and face on its channel"),
         ("src/server/api/account.rs", 1, "the account's own status route"),
         ("src/server/api/pair/identity.rs", 1, "the account's name, told when pairing"),
@@ -328,7 +329,6 @@ mod tests {
         ("src/server/person.rs", 4, "a device's standing, its unverified claim, a device row's person, a room consumer"),
         ("src/server/rtc/peer/control.rs", 1, "the relay's vouching, at identify"),
         ("src/server/api/memory.rs", 2, "memory's stamp, and where a device's rows go"),
-        ("src/server/api/skill_save.rs", 1, "the same-account rule of a skill's save"),
         ("src/server/api/pair/manage.rs", 2, "whose each device is in Settings; /api/pair/me"),
         ("src/server/people.rs", 1, "the first people file: which rows were the owner's"),
     ];

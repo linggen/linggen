@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use super::data::DataAccount;
 use super::{http, resolve_token, site_url};
 
 /// A meter's window as the site last reported it.
@@ -167,10 +168,28 @@ fn save_url(name: &str) -> Result<String> {
     Ok(format!("{}/api/saves/{}", site_url(), named(name)?))
 }
 
-pub async fn save_get(name: &str) -> Result<Fetched> {
+/// The token a save call for `who` is made with: this Mac's, read at the
+/// call, only while this Mac is signed in to `who` — a save is synced with
+/// linggen.dev as its own account, never under another's sign-in. A Mac
+/// signed in with no account id stands as [`DataAccount::Local`].
+fn token_as(who: &DataAccount) -> Result<String> {
+    let acc = super::load_account().context("signed out")?;
+    let signed_in = match acc.user_id {
+        Some(id) if !id.is_empty() => DataAccount::Account(id),
+        _ => DataAccount::Local,
+    };
+    if signed_in != *who {
+        bail!("this Mac is signed in to another account than the save's");
+    }
+    Ok(acc.api_token)
+}
+
+/// The account's copy of save `name`, asked as `who` (`token_as`). Only the
+/// save module calls it, for a save it holds (`cloud_save::target`).
+pub(super) async fn save_get(who: &DataAccount, name: &str) -> Result<Fetched> {
     let resp = http()
         .get(save_url(name)?)
-        .bearer_auth(token()?)
+        .bearer_auth(token_as(who)?)
         .send()
         .await
         .context("connect to linggen.dev")?;
@@ -185,15 +204,16 @@ pub async fn save_get(name: &str) -> Result<Fetched> {
     }
 }
 
-/// Write `body` as the version after `read_version`.
-pub async fn save_put(
+/// Write `body` as the version after `read_version`, as `who` (`token_as`).
+pub(super) async fn save_put(
+    who: &DataAccount,
     name: &str,
     read_version: u64,
     body: &serde_json::Value,
 ) -> Result<PutOutcome> {
     let resp = http()
         .put(save_url(name)?)
-        .bearer_auth(token()?)
+        .bearer_auth(token_as(who)?)
         .json(&serde_json::json!({ "version": read_version, "body": body }))
         .send()
         .await

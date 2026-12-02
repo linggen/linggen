@@ -136,6 +136,7 @@ mod tests {
                 ignore: None,
             },
             further: None,
+            place: super::super::SavePlace::for_test("g", &root.join("books")),
         }
     }
 

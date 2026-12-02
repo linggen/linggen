@@ -148,11 +148,13 @@ impl Tools {
     }
 
     /// An app that keeps this agent away is no app to it
-    /// (`place.<agent>.absent_until`).
+    /// (`place.<agent>.absent_until`, read in the data of the account this
+    /// run carries).
     pub(crate) fn app_present(&self, skill: &Skill) -> Result<(), Refusal> {
-        let away = self
-            .agent_id()
-            .is_some_and(|agent| skill.keeps_away_in(agent, &self.session_params_for(Some(&skill.name))));
+        let away = self.agent_id().is_some_and(|agent| {
+            let params = self.session_params_for(Some(&skill.name));
+            skill.keeps_away_in(agent, &params, self.reach_app(&skill.name).as_ref())
+        });
         match away {
             true => Err(Refusal::no_skill(&skill.name)),
             false => Ok(()),

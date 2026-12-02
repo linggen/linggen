@@ -48,6 +48,9 @@ pub struct Look<'a> {
     /// This turn hands the reader a mission fault as its kickoff: the doorbell
     /// does not also say the Mac recorded it.
     pub told_fault: bool,
+    /// Whose data the reader carries: each app's line is read as this
+    /// account reaches the app (`None`: no app lines).
+    pub account: Option<crate::account::data::DataAccount>,
     /// Unix seconds.
     pub now: u64,
 }
@@ -66,7 +69,7 @@ pub fn groups(look: &Look) -> Vec<Group> {
     });
     out.extend(Group::of(Keep::Always, front.into_iter().collect()));
     out.extend(
-        super::apps::lines()
+        super::apps::lines(look.account.as_ref())
             .into_iter()
             .filter_map(|l| Group::of(Keep::App, vec![l])),
     );

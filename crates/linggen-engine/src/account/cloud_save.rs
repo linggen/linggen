@@ -1,7 +1,24 @@
 //! Keeping a skill's declared save in step with the account's copy on
-//! linggen.dev. The ledger (`~/.linggen/sync/cloud-<skill>.json`) remembers
-//! the version this machine last agreed on and the save's fingerprint then,
-//! so a sync can tell "changed here" from "another device moved on".
+//! linggen.dev. The ledger remembers the version this machine last agreed on
+//! and the save's fingerprint then, so a sync can tell "changed here" from
+//! "another device moved on".
+//!
+//! A save is an account's (`doc/product-spec.md` design principle 9). Whose
+//! it is, where its files and its ledger are, and as whom it is synced is
+//! decided once, by [`target`] from the reach a use holds
+//! (`account::data::reach_app`) — the only way to a [`SaveTarget`]:
+//!
+//! - the home account's save is its existing files, and its ledger
+//!   `~/.linggen/sync/cloud-<skill>.json`; another account's save is the
+//!   files under its own root, its ledger under that root's `cloud/`
+//!   (`AppReach::save_books_dir`). The ledger and the facts say whose they
+//!   are (`account`); one that names another account counts as none, and
+//!   one that names none is the home account's, at its existing place only.
+//! - a save is synced with linggen.dev only for the account this Mac is
+//!   signed in to, with this Mac's token, checked again at each call
+//!   (`cloud::token_as`). Any other account's save — a phone of another
+//!   account using the app through this Mac — is never synced from here:
+//!   that phone syncs its own save with the account's copy itself.
 //!
 //! One side moved: it is taken whole. Both moved: the copy further on wins by
 //! the rule the skill declares (`cloud.further`, `further.rs`) — the same rule
@@ -25,7 +42,7 @@ use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
 use super::cloud::{save_get, save_put, valid_cloud_name, CloudSave, Fetched, PutOutcome};
-use crate::account::data::AppReach;
+use crate::account::data::{AppReach, AppRoot, DataAccount};
 use crate::engine::skill::{Skill, SkillSource};
 
 mod files;
@@ -46,6 +63,16 @@ pub struct Ledger {
     pub hash: u64,
 }
 
+/// A ledger as it is kept: what was agreed, and whose save it is (none:
+/// the home account's, read only at its existing place).
+#[derive(Debug, Serialize, Deserialize)]
+struct LedgerFile {
+    version: u64,
+    hash: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account: Option<String>,
+}
+
 /// What a sync did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(tag = "action", rename_all = "lowercase")]
@@ -55,7 +82,8 @@ pub enum Action {
     Push {
         version: u64,
     },
-    /// The account keeps no cloud save: nothing asked of the site.
+    /// No cloud copy is kept for it from here — the account keeps no cloud
+    /// save, or this Mac is not signed in to it: nothing asked of the site.
     Local,
 }
 
@@ -95,18 +123,142 @@ pub fn decide(local: Option<u64>, ledger: Option<Ledger>, cloud: u64) -> Step {
     }
 }
 
-/// A skill's save: its name on the site, its files here, and its rule.
+/// Whose a save is, where that account keeps its ledger and facts, and as
+/// whom it is synced with linggen.dev from this Mac. Made only by
+/// [`SavePlace::of`], from a reach.
+#[derive(Debug, Clone)]
+pub struct SavePlace {
+    skill: String,
+    /// The account whose save it is.
+    account: DataAccount,
+    /// The home account's existing places: a ledger that names no account
+    /// is this one's.
+    at_home: bool,
+    /// Where the ledger and the facts are kept.
+    books: PathBuf,
+    /// The account its cloud calls are made as; `None`: none are made here.
+    cloud: Option<DataAccount>,
+}
+
+impl SavePlace {
+    /// The save of app `reach.app()` as `reach` reaches it: the one place
+    /// that decides whose it is and whether it is synced from this Mac
+    /// ([`cloud_as`], with the account this Mac is signed in to now).
+    fn of(reach: &AppReach) -> Option<Self> {
+        let skill = reach.app();
+        if !valid_cloud_name(skill) {
+            return None;
+        }
+        let mac = crate::account::data::this_mac();
+        Some(SavePlace {
+            skill: skill.to_string(),
+            account: reach.account().clone(),
+            at_home: matches!(reach.root(), AppRoot::Existing),
+            books: reach.save_books_dir(),
+            cloud: cloud_as(reach.account(), reach.root(), &mac),
+        })
+    }
+
+    /// The id written into this save's ledger and facts (none for a Mac
+    /// signed out).
+    fn account_id(&self) -> Option<String> {
+        match &self.account {
+            DataAccount::Account(id) => Some(id.clone()),
+            DataAccount::Local => None,
+        }
+    }
+
+    /// Whether a ledger or facts naming `named` are this save's: its own
+    /// account's; one that names none is the home account's alone.
+    fn owns(&self, named: Option<&str>) -> bool {
+        match named {
+            None => self.at_home,
+            Some(id) => self.account_id().as_deref() == Some(id),
+        }
+    }
+
+    fn ledger_path(&self) -> PathBuf {
+        self.books.join(format!("cloud-{}.json", self.skill))
+    }
+
+    fn state_path(&self) -> PathBuf {
+        self.books.join(format!("cloud-{}.state.json", self.skill))
+    }
+}
+
+#[cfg(test)]
+impl SavePlace {
+    /// The home account's save `skill` with its books in `books`, never
+    /// synced: for a test of what a save does here.
+    pub(crate) fn for_test(skill: &str, books: &std::path::Path) -> Self {
+        SavePlace {
+            skill: skill.to_string(),
+            account: DataAccount::Local,
+            at_home: true,
+            books: books.to_path_buf(),
+            cloud: None,
+        }
+    }
+}
+
+/// As whom a save of `account`, reached at `root`, is synced with
+/// linggen.dev from a Mac signed in to `mac`: only its own account, only
+/// while this Mac is signed in to it (the token a call carries is this
+/// Mac's). A Mac signed out keeps a cloud copy only as the home account it
+/// stands as. `None`: no cloud call is made for it here — another
+/// account's phone syncs its own save itself.
+fn cloud_as(account: &DataAccount, root: &AppRoot, mac: &DataAccount) -> Option<DataAccount> {
+    if account != mac {
+        return None;
+    }
+    match (account, root) {
+        (DataAccount::Account(_), _) | (DataAccount::Local, AppRoot::Existing) => {
+            Some(account.clone())
+        }
+        (DataAccount::Local, AppRoot::Own(_)) => None,
+    }
+}
+
+/// Whether this Mac is signed in as the account `reach` carries — the one
+/// account its cloud calls for an app (a save's, a meter's) may be made for.
+pub fn signed_in_as(reach: &AppReach) -> bool {
+    let mac = crate::account::data::this_mac();
+    crate::account::resolve_token().is_some()
+        && cloud_as(reach.account(), reach.root(), &mac).is_some()
+}
+
+/// A skill's save: its name on the site, its files here, its rule, and
+/// whose it is ([`SavePlace`]).
 #[derive(Debug, Clone)]
 pub struct SaveTarget {
     pub skill: String,
     layout: Layout,
     further: Option<further::Rule>,
+    place: SavePlace,
 }
 
 impl SaveTarget {
     /// The save's first path — where its lock sits.
     pub fn file(&self) -> PathBuf {
         self.layout.first()
+    }
+
+    /// Whether this save is synced with linggen.dev from this Mac.
+    pub fn syncs(&self) -> bool {
+        self.place.cloud.is_some()
+    }
+
+    /// The save's cloud facts as last heard, for its own account.
+    pub fn facts(&self) -> serde_json::Value {
+        state::read(&self.place).view()
+    }
+
+    /// The account the save's cloud calls are made as.
+    fn cloud(&self) -> Result<&DataAccount> {
+        self.place
+            .cloud
+            .as_ref()
+            .context("this save is not synced from this Mac")
     }
 }
 
@@ -141,17 +293,13 @@ impl Synced {
 /// The save an installed skill declares, if every path stays inside its
 /// directory and its name can stand in a URL — as `reach` reaches it: the
 /// one way to a save, so a sync, a push, a pull and a device's copy each
-/// first asked whose use it is (`account::data::reach_app`). A reach of
-/// another app is none.
+/// first asked whose use it is (`account::data::reach_app`). The files are
+/// the reach's account's (`AppReach::folder`), and so are the ledger and
+/// facts ([`SavePlace`]); it is synced with linggen.dev only as the account
+/// this Mac is signed in to ([`cloud_as`]). A reach of another app is none.
 pub fn target(skill: &Skill, reach: &AppReach) -> Option<SaveTarget> {
     if reach.app() != skill.name {
         tracing::warn!("save '{}': asked with another app's reach; not synced", skill.name);
-        return None;
-    }
-    // Only the home account's existing root keeps a cloud save: another
-    // account's own root has none until slice E5 keeps a save per account
-    // (pinned by `an_own_root_has_no_save_until_e5`).
-    if !matches!(reach.root(), crate::account::data::AppRoot::Existing) {
         return None;
     }
     let cloud = skill.cloud.as_ref()?;
@@ -175,22 +323,26 @@ pub fn target(skill: &Skill, reach: &AppReach) -> Option<SaveTarget> {
         );
         return None;
     }
-    let root = skill.skill_dir.clone()?;
+    let place = SavePlace::of(reach)?;
+    // The app's shipped files (a rule's order) are read from its own
+    // folder; the save's files from the account's.
+    let shipped = skill.skill_dir.clone()?;
     let further = cloud
         .further
         .as_ref()
-        .and_then(|v| further::rule(&skill.name, &root, v));
+        .and_then(|v| further::rule(&skill.name, &shipped, v));
     let ignore = ignore_of(&skill.name, &cloud.ignore, further.as_ref());
     Some(SaveTarget {
         skill: skill.name.clone(),
         layout: Layout {
-            root,
+            root: reach.folder(&shipped),
             entries,
             one: paths.is_one(),
             skip: cloud.skip.clone(),
             ignore,
         },
         further,
+        place,
     })
 }
 
@@ -231,10 +383,10 @@ async fn read_locked(t: &SaveTarget) -> Result<(Files, u64)> {
 /// then rewritten); a save that does not hash to it is taken as moved — it
 /// cannot be told from a stamp alone, so it goes through the rule once.
 fn agreed_ledger(t: &SaveTarget, files: &Files, progress: u64) -> Option<Ledger> {
-    let l = read_ledger(&t.skill)?;
+    let l = read_ledger(&t.place)?;
     Some(match brought_to_progress(&t.layout, l, files, progress) {
         Some(up) => {
-            let _ = write_ledger(&t.skill, up);
+            let _ = write_ledger(&t.place, up);
             up
         }
         None => l,
@@ -262,17 +414,20 @@ fn settled(layout: &Layout, version: u64, hash: u64, theirs: &Files) -> Option<L
 
 /// Bring the files and the account's copy into step.
 pub async fn sync(t: &SaveTarget) -> Result<Synced> {
+    if !t.syncs() {
+        return Ok(Synced::local()); // another account's: its own devices sync it
+    }
     let _one = SYNC_LOCK.lock().await;
     let now = crate::util::now_ts_secs();
     let (files, hash) = read_locked(t).await?;
     note_rise(t, &files, now);
-    if state::backed_off(&state::read(&t.skill), now, state::who()) {
+    if state::backed_off(&state::read(&t.place), now, state::who()) {
         return Ok(Synced::local());
     }
-    let cloud = match save_get(&t.skill).await? {
+    let cloud = match save_get(t.cloud()?, &t.skill).await? {
         Fetched::Save(c) => c,
         Fetched::Refused(r) => {
-            state::refused(&t.skill, &r, now);
+            state::refused(&t.place, &r, now);
             return Ok(Synced::local());
         }
     };
@@ -284,7 +439,7 @@ pub async fn sync(t: &SaveTarget) -> Result<Synced> {
         Step::Both => both(t, &cloud, &files, hash).await?,
     };
     if done.action != Action::Local {
-        state::reached(&t.skill, now);
+        state::reached(&t.place, now);
     }
     Ok(done)
 }
@@ -296,10 +451,10 @@ async fn push_or_pull(t: &SaveTarget, version: u64, files: &Files, hash: u64) ->
         Pushed::Refused => Ok(Synced::local()),
         Pushed::Stale => {
             tracing::info!("save '{}' moved on elsewhere; deciding again", t.skill);
-            match save_get(&t.skill).await? {
+            match save_get(t.cloud()?, &t.skill).await? {
                 Fetched::Save(c) => both(t, &c, files, hash).await,
                 Fetched::Refused(r) => {
-                    state::refused(&t.skill, &r, crate::util::now_ts_secs());
+                    state::refused(&t.place, &r, crate::util::now_ts_secs());
                     Ok(Synced::local())
                 }
             }
@@ -314,7 +469,7 @@ async fn both(t: &SaveTarget, cloud: &CloudSave, files: &Files, hash: u64) -> Re
     let theirs = t.layout.decode(body)?;
     // The same progress (stamps aside): nothing is lost either way, no copy.
     if let Some(agreed) = settled(&t.layout, cloud.version, hash, &theirs) {
-        write_ledger(&t.skill, agreed)?;
+        write_ledger(&t.place, agreed)?;
         return Ok(Synced::plain(Action::Nothing, cloud.version));
     }
     let here_wins = t
@@ -352,12 +507,15 @@ async fn both(t: &SaveTarget, cloud: &CloudSave, files: &Files, hash: u64) -> Re
 /// a model call, while the tool call that follows may be writing the save. A
 /// save that moved on elsewhere is left for the turn's edge to reconcile.
 pub async fn push(t: &SaveTarget) -> Result<Action> {
+    if !t.syncs() {
+        return Ok(Action::Local); // another account's: its own devices sync it
+    }
     let _one = SYNC_LOCK.lock().await;
     let now = crate::util::now_ts_secs();
-    if state::backed_off(&state::read(&t.skill), now, state::who()) {
+    if state::backed_off(&state::read(&t.place), now, state::who()) {
         return Ok(Action::Local);
     }
-    if read_ledger(&t.skill).is_none() {
+    if read_ledger(&t.place).is_none() {
         return Ok(Action::Nothing); // never synced here: the turn's edge pulls first
     }
     let (files, hash) = read_locked(t).await?;
@@ -369,7 +527,7 @@ pub async fn push(t: &SaveTarget) -> Result<Action> {
     }
     match push_files(t, agreed.version, &files, hash).await? {
         Pushed::At(_) => {
-            state::reached(&t.skill, now);
+            state::reached(&t.place, now);
             Ok(Action::Push {
                 version: agreed.version,
             })
@@ -393,14 +551,14 @@ enum Pushed {
 
 /// Write the files as the version after `version`.
 async fn push_files(t: &SaveTarget, version: u64, files: &Files, hash: u64) -> Result<Pushed> {
-    match save_put(&t.skill, version, &t.layout.encode(files)).await? {
+    match save_put(t.cloud()?, &t.skill, version, &t.layout.encode(files)).await? {
         PutOutcome::Saved(v) => {
-            write_ledger(&t.skill, Ledger { version: v, hash })?;
+            write_ledger(&t.place, Ledger { version: v, hash })?;
             Ok(Pushed::At(v))
         }
         PutOutcome::Stale => Ok(Pushed::Stale),
         PutOutcome::Refused(r) => {
-            state::refused(&t.skill, &r, crate::util::now_ts_secs());
+            state::refused(&t.place, &r, crate::util::now_ts_secs());
             Ok(Pushed::Refused)
         }
     }
@@ -414,7 +572,7 @@ fn note_rise(t: &SaveTarget, files: &Files, now: u64) {
     let Some(standing) = rule.standing(files) else {
         return;
     };
-    let mut s = state::read(&t.skill);
+    let mut s = state::read(&t.place);
     if s.seen.as_ref() == Some(&standing) {
         return;
     }
@@ -426,7 +584,7 @@ fn note_rise(t: &SaveTarget, files: &Files, now: u64) {
         s.rose_local_at = Some(now);
     }
     s.seen = Some(standing);
-    state::write(&t.skill, &s);
+    state::write(&t.place, &s);
 }
 
 /// Take the account's copy. Under the lock, the files are read again: a
@@ -455,7 +613,7 @@ async fn pull(t: &SaveTarget, cloud: &CloudSave) -> Result<Synced> {
     }
     t.layout.write(&current, &incoming)?;
     write_ledger(
-        &t.skill,
+        &t.place,
         Ledger {
             version: cloud.version,
             hash: t.layout.progress_fingerprint(&incoming),
@@ -468,22 +626,29 @@ async fn pull(t: &SaveTarget, cloud: &CloudSave) -> Result<Synced> {
     })
 }
 
-fn ledger_path(skill: &str) -> PathBuf {
-    crate::paths::linggen_home()
-        .join("sync")
-        .join(format!("cloud-{skill}.json"))
+/// What this machine last agreed on for the save of `place`; a ledger that
+/// is another account's counts as none.
+fn read_ledger(place: &SavePlace) -> Option<Ledger> {
+    let text = std::fs::read_to_string(place.ledger_path()).ok()?;
+    let kept: LedgerFile = serde_json::from_str(&text).ok()?;
+    if !place.owns(kept.account.as_deref()) {
+        tracing::warn!("save '{}': its ledger is another account's; read as none", place.skill);
+        return None;
+    }
+    Some(Ledger {
+        version: kept.version,
+        hash: kept.hash,
+    })
 }
 
-fn read_ledger(skill: &str) -> Option<Ledger> {
-    let text = std::fs::read_to_string(ledger_path(skill)).ok()?;
-    serde_json::from_str(&text).ok()
-}
-
-fn write_ledger(skill: &str, ledger: Ledger) -> Result<()> {
-    files::write_atomic(
-        &ledger_path(skill),
-        serde_json::to_string(&ledger)?.as_bytes(),
-    )
+/// Keep `ledger` for the save of `place`, naming its account.
+fn write_ledger(place: &SavePlace, ledger: Ledger) -> Result<()> {
+    let kept = LedgerFile {
+        version: ledger.version,
+        hash: ledger.hash,
+        account: place.account_id(),
+    };
+    files::write_atomic(&place.ledger_path(), serde_json::to_string(&kept)?.as_bytes())
 }
 
 #[cfg(test)]
@@ -573,21 +738,101 @@ mod tests {
         }
     }
 
-    /// Another account's own root keeps no cloud save, nor is its command
-    /// told the home account's save facts, until slice E5 keeps a save per
-    /// account: nothing of another account syncs yet.
-    #[test]
-    fn an_own_root_has_no_save_until_e5() {
+    fn per_account_skill() -> Skill {
         let mut skill = crate::extensions::skills::parse_skill_text(
             "---\nname: g\ndescription: d\ndata: per-account\ncloud:\n  save: data/state.json\n---\nbody",
             crate::engine::skill::SkillSource::Global,
         )
         .unwrap();
         skill.skill_dir = Some(PathBuf::from("/s/g"));
-        assert!(target(&skill, &AppReach::for_test("g")).is_some(), "the home account's save");
-        let own = AppReach::for_test_own("g", PathBuf::from("/h/.linggen/accounts/u-b/apps/g"));
-        assert!(target(&skill, &own).is_none(), "another account's root has none yet");
+        skill
+    }
+
+    fn account(id: &str) -> DataAccount {
+        DataAccount::Account(id.to_string())
+    }
+
+    /// A save is synced with linggen.dev only as its own account, and only
+    /// while this Mac is signed in to it; a Mac signed out keeps a cloud
+    /// copy only as the home account it stands as.
+    #[test]
+    fn a_save_syncs_only_as_the_account_this_mac_is_signed_in_to() {
+        let own = AppRoot::Own(PathBuf::from("/h/.linggen/accounts/u-b/apps/g"));
+        let (a, b) = (account("u-a"), account("u-b"));
+        let home = AppRoot::Existing;
+        assert_eq!(cloud_as(&a, &home, &a), Some(a.clone()), "home, signed in");
+        assert_eq!(cloud_as(&b, &own, &b), Some(b.clone()), "another, signed in here");
+        assert_eq!(cloud_as(&a, &home, &b), None, "home's phone while another is signed in");
+        assert_eq!(cloud_as(&b, &own, &a), None, "another account's phone");
+        assert_eq!(cloud_as(&a, &home, &DataAccount::Local), None, "home's, Mac signed out");
+        let local = DataAccount::Local;
+        assert_eq!(cloud_as(&local, &home, &local), Some(local.clone()), "a Mac that is its own home");
+        assert_eq!(cloud_as(&local, &own, &local), None, "signed out once a home is kept");
+    }
+
+    /// Another account's save is the files under its own root, and its
+    /// ledger and facts are kept under that root's `cloud/`, apart from the
+    /// home account's; this Mac not signed in to it, it is not synced and
+    /// its command is told no cloud facts.
+    #[tokio::test]
+    async fn an_own_root_keeps_its_own_save_and_books() {
+        let skill = per_account_skill();
+        let home = target(&skill, &AppReach::for_test("g")).unwrap();
+        assert_eq!(home.file(), PathBuf::from("/s/g/data/state.json"));
+        assert_eq!(home.place.books, crate::paths::linggen_home().join("sync"));
+        let root = PathBuf::from("/h/.linggen/accounts/u-b/apps/g");
+        let own = AppReach::for_test_as("g", account("u-b"), AppRoot::Own(root.clone()));
+        let t = target(&skill, &own).expect("another account's save");
+        assert_eq!(t.file(), root.join("data/state.json"));
+        assert_eq!(t.place.ledger_path(), root.join("cloud/cloud-g.json"));
+        assert_eq!(t.place.state_path(), root.join("cloud/cloud-g.state.json"));
+        assert!(!t.syncs(), "this Mac is not signed in to u-b");
+        assert_eq!(sync(&t).await.unwrap().action, Action::Local);
+        assert_eq!(push(&t).await.unwrap(), Action::Local);
         assert_eq!(state::tool_env(&own), None);
+        assert!(!root.exists(), "nothing written for a save not synced here");
+    }
+
+    fn place(books: &std::path::Path, who: DataAccount, at_home: bool) -> SavePlace {
+        SavePlace {
+            skill: "g".into(),
+            account: who.clone(),
+            at_home,
+            books: books.to_path_buf(),
+            cloud: Some(who),
+        }
+    }
+
+    /// A ledger, and the facts beside it, say whose they are: one that names
+    /// another account counts as none; one that names none is the home
+    /// account's, at its existing place only.
+    #[test]
+    fn a_ledger_naming_another_account_counts_as_none() {
+        let dir = tempfile::tempdir().unwrap();
+        let mine = place(dir.path(), account("u-a"), true);
+        write_ledger(&mine, L).unwrap();
+        let kept: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(mine.ledger_path()).unwrap()).unwrap();
+        assert_eq!(kept["account"], "u-a", "the ledger says whose it is");
+        assert_eq!(read_ledger(&mine), Some(L));
+        let theirs = place(dir.path(), account("u-b"), true);
+        assert_eq!(read_ledger(&theirs), None, "another account's ledger");
+
+        // Written before ledgers named an account: the home account's alone.
+        std::fs::write(mine.ledger_path(), r#"{"version":3,"hash":7}"#).unwrap();
+        assert_eq!(read_ledger(&mine), Some(L));
+        let away = place(dir.path(), account("u-a"), false);
+        assert_eq!(read_ledger(&away), None, "no name, not at home: none");
+
+        // The facts the same.
+        let heard = state::CloudState {
+            cloud: state::Cloud::On,
+            synced_at: Some(5),
+            ..Default::default()
+        };
+        state::write(&mine, &heard);
+        assert_eq!(state::read(&mine).cloud, state::Cloud::On);
+        assert_eq!(state::read(&theirs).cloud, state::Cloud::Unknown);
     }
 
     fn ignoring_target(extra: &str) -> SaveTarget {

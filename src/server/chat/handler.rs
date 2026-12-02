@@ -1167,7 +1167,7 @@ async fn refusal(
     state: &Arc<ServerState>,
     target: &str,
     (session_id, place): (&str, Option<&crate::engine::turn_place::TurnPlace>),
-    user_type: &str,
+    (user_type, user_id): (&str, Option<&str>),
 ) -> Option<&'static str> {
     if super::members::is_companion(target) && !crate::server::resident::is_own_session(session_id)
     {
@@ -1177,7 +1177,10 @@ async fn refusal(
             return Some("unavailable");
         }
     }
-    super::presence::absent_at(&state.manager, place, target)
+    // The skill's gate is read as the asker reaches the app.
+    let asker = crate::server::people::household_person(user_type, user_id)
+        .unwrap_or_else(crate::server::person::owner);
+    super::presence::absent_at(&state.manager, place, target, &asker)
         .await
         .then_some("absent")
 }
@@ -1350,7 +1353,7 @@ pub(crate) async fn start_turn(
             return refused_reply(why.status(), req.session_id.as_deref(), &target_id);
         }
     }
-    if let Some(status) = refusal(&state, &target_id, (&sid, Some(&turn_place)), &req.user_type).await {
+    if let Some(status) = refusal(&state, &target_id, (&sid, Some(&turn_place)), (&req.user_type, req.user_id.as_deref())).await {
         return refused_reply(status, req.session_id.as_deref(), &target_id);
     }
     // A turn standing in an app's place — a page's, or a session bound to

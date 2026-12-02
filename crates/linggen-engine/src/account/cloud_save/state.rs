@@ -6,15 +6,18 @@
 //! asks again before then. A copy kept from an earlier subscription is never
 //! deleted; `kept_at` says when it was last written.
 //!
-//! Kept at `~/.linggen/sync/cloud-<skill>.state.json`.
+//! Kept beside the save's ledger, as its account keeps it (`super::SavePlace`):
+//! `~/.linggen/sync/cloud-<skill>.state.json` for the home account,
+//! `<own root>/cloud/cloud-<skill>.state.json` for another. The facts name
+//! their account; facts of another account are read as never heard.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::hash::{Hash, Hasher};
-use std::path::PathBuf;
 use std::time::Duration;
 
 use super::files::write_atomic;
+use super::SavePlace;
 use crate::account::cloud::Refusal;
 
 /// How long a refusal is believed before the site is asked again.
@@ -59,6 +62,9 @@ pub struct CloudState {
     /// The save's standing on the `rise` entries, last seen.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub seen: Option<Value>,
+    /// The account the facts are of (none: the home account's).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) account: Option<String>,
 }
 
 fn is_zero(n: &u64) -> bool {
@@ -81,23 +87,24 @@ impl CloudState {
     }
 }
 
-fn path(skill: &str) -> PathBuf {
-    crate::paths::linggen_home()
-        .join("sync")
-        .join(format!("cloud-{skill}.state.json"))
-}
-
-pub fn read(skill: &str) -> CloudState {
-    std::fs::read_to_string(path(skill))
+/// The facts of the save of `place`, as last heard for its account.
+pub(super) fn read(place: &SavePlace) -> CloudState {
+    std::fs::read_to_string(place.state_path())
         .ok()
-        .and_then(|t| serde_json::from_str(&t).ok())
+        .and_then(|t| serde_json::from_str::<CloudState>(&t).ok())
+        .filter(|s| place.owns(s.account.as_deref()))
         .unwrap_or_default()
 }
 
-pub fn write(skill: &str, s: &CloudState) {
-    let text = serde_json::to_string(s).unwrap_or_default();
-    if let Err(e) = write_atomic(&path(skill), text.as_bytes()) {
-        tracing::debug!("save '{skill}': cloud state not kept: {e:#}");
+/// Keep `s` as the facts of the save of `place`, naming its account.
+pub(super) fn write(place: &SavePlace, s: &CloudState) {
+    let kept = CloudState {
+        account: place.account_id(),
+        ..s.clone()
+    };
+    let text = serde_json::to_string(&kept).unwrap_or_default();
+    if let Err(e) = write_atomic(&place.state_path(), text.as_bytes()) {
+        tracing::debug!("save '{}': cloud state not kept: {e:#}", place.skill);
     }
 }
 
@@ -115,8 +122,9 @@ pub fn backed_off(s: &CloudState, now: u64, who: u64) -> bool {
 }
 
 /// The site refused: local-only, said once in the log when it changes.
-pub fn refused(skill: &str, r: &Refusal, now: u64) -> CloudState {
-    let mut s = read(skill);
+pub(super) fn refused(place: &SavePlace, r: &Refusal, now: u64) -> CloudState {
+    let skill = &place.skill;
+    let mut s = read(place);
     let cloud = if r.kept { Cloud::Lapsed } else { Cloud::Off };
     if s.cloud != cloud {
         tracing::info!("save '{skill}': not subscribed — kept on this machine only ({cloud:?})");
@@ -125,13 +133,14 @@ pub fn refused(skill: &str, r: &Refusal, now: u64) -> CloudState {
     s.kept_at = r.kept.then(|| r.updated_at.clone()).flatten();
     s.checked_at = now;
     s.who = who();
-    write(skill, &s);
+    write(place, &s);
     s
 }
 
 /// The account's copy was reached.
-pub fn reached(skill: &str, now: u64) {
-    let mut s = read(skill);
+pub(super) fn reached(place: &SavePlace, now: u64) {
+    let skill = &place.skill;
+    let mut s = read(place);
     if s.local_only() {
         tracing::info!("save '{skill}': the account keeps it again");
     }
@@ -141,19 +150,16 @@ pub fn reached(skill: &str, now: u64) {
     s.synced_at = Some(now);
     s.checked_at = now;
     s.who = who();
-    write(skill, &s);
+    write(place, &s);
 }
 
 /// `LINGGEN_CLOUD_SAVE` for a skill's tool command run with `reach`: the
-/// facts, once the skill's save has been heard of at all. Only the home
-/// account's existing root keeps a save until slice E5 keeps one per
-/// account (as `cloud_save::target`), so an own root is told none.
+/// facts of the reach's account, once its save has been heard of at all —
+/// only for a save synced from this Mac, as `cloud_save::target` decides it
+/// ([`SavePlace`]); another account's command is told none here.
 pub fn tool_env(reach: &crate::account::data::AppReach) -> Option<(String, String)> {
-    if !matches!(reach.root(), crate::account::data::AppRoot::Existing) {
-        return None;
-    }
-    let skill = Some(reach.app()).filter(|s| crate::account::cloud::valid_cloud_name(s))?;
-    let s = read(skill);
+    let place = SavePlace::of(reach).filter(|p| p.cloud.is_some())?;
+    let s = read(&place);
     if s.cloud == Cloud::Unknown {
         return None;
     }

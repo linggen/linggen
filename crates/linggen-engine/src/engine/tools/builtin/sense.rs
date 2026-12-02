@@ -33,6 +33,8 @@ pub(crate) struct RightNow {
     pub mac_input_seconds: Option<u64>,
     /// The person's recent turns in coding tools outside Linggen.
     pub elsewhere: Vec<crate::engine::agent::presence::HostActivity>,
+    /// Whose data the reader carries, for the world's app lines.
+    pub account: Option<crate::account::data::DataAccount>,
     pub now: u64,
 }
 
@@ -88,6 +90,7 @@ impl RightNow {
             front: manager.presence_front(now),
             mac_input_seconds: crate::engine::agent::mac_input::seconds_since_input(),
             elsewhere: manager.presence_elsewhere(),
+            account: tools.data_account(),
             now,
         })
     }
@@ -100,6 +103,7 @@ impl RightNow {
             door: true,
             front: Some(self.front.clone()),
             told_fault: false,
+            account: self.account.clone(),
             now: self.now,
         }
     }

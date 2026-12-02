@@ -73,12 +73,18 @@ pub enum Whose {
 /// up, starts it, calls one of its actions or runs one of its commands;
 /// what the owner gave a person (`allowed_skills`) is asked beside it.
 pub fn reach_app_under(policy: Option<&SessionPolicy>, app: &str) -> Option<AppReach> {
-    let who = match policy.map_or(&Whose::ThisMac, |p| &p.whose) {
-        Whose::ThisMac => crate::account::data::this_mac(),
-        Whose::Account(account) => account.clone(),
-        Whose::NoAccount => return None,
-    };
+    let who = account_under(policy)?;
     crate::account::data::reach_app(app, &who)
+}
+
+/// The account whose data a run under `policy` carries now (`None` for
+/// policy: this Mac's own use); `None` for a person who named no account.
+pub fn account_under(policy: Option<&SessionPolicy>) -> Option<DataAccount> {
+    match policy.map_or(&Whose::ThisMac, |p| &p.whose) {
+        Whose::ThisMac => Some(crate::account::data::this_mac()),
+        Whose::Account(account) => Some(account.clone()),
+        Whose::NoAccount => None,
+    }
 }
 
 impl SessionPolicy {
