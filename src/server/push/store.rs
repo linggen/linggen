@@ -1,6 +1,8 @@
 //! What the Mac keeps for push (`~/.linggen/push/state.json`): each paired
 //! phone's registration and what it has told, and the lines waiting to go.
 //! One file, rewritten whole under one lock — a handful of phones and lines.
+//! One file for every account: each line names the account it is for
+//! ([`Pending::account`]), and a phone is rung only for its own account's.
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -78,6 +80,11 @@ pub(crate) struct Pending {
     /// Device id → not before this (a refused send waits a while).
     #[serde(default)]
     pub retry_at: BTreeMap<String, u64>,
+    /// The account the line is for, as a record kept for every account names
+    /// it (`account::data::named_account`): none for the home account's.
+    /// Only that account's phones are rung (`account::data::is_account_of`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub account: Option<crate::account::data::DataAccount>,
 }
 
 impl Pending {

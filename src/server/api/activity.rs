@@ -9,13 +9,18 @@
 //! Gated like every other route: loopback (local skills) passes, LAN callers
 //! need their device token. Perception is local by law
 //! (`doc/perception-spec.md` §7) — nothing written here leaves the machine.
+//!
+//! A record is written to, and read from, the asker's own account's log
+//! (`person::store_of`).
 
 use axum::{
     extract::{Query, State},
     http::HeaderMap,
-    response::IntoResponse,
+    response::{IntoResponse, Response},
     Json,
 };
+
+use crate::account::data::Store;
 use serde::Deserialize;
 use std::sync::Arc;
 
@@ -72,19 +77,21 @@ pub(crate) async fn record(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
     Json(body): Json<RecordBody>,
-) -> impl IntoResponse {
+) -> Response {
     if body.app.trim().is_empty() || body.verb.trim().is_empty() {
         return (
             axum::http::StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": "app and verb are required" })),
-        );
+        )
+            .into_response();
     }
     let skill = state.skills.get_skill(body.app.trim()).await;
     if let Some(error) = refusal(skill.as_ref(), body.app.trim(), body.verb.trim()) {
         return (
             axum::http::StatusCode::BAD_REQUEST,
             Json(serde_json::json!({ "error": error })),
-        );
+        )
+            .into_response();
     }
     let by = body.by.as_deref().unwrap_or("user").trim().to_string();
     if !activity::is_actor(&by) {
@@ -93,7 +100,8 @@ pub(crate) async fn record(
             Json(serde_json::json!({
                 "error": format!("by must be one of {:?}", activity::ACTORS),
             })),
-        );
+        )
+            .into_response();
     }
     // `detail` is never rendered into a prompt, so it needs no cleaning — but it
     // is written to disk verbatim, and the log is a few days of small lines, not
@@ -110,11 +118,16 @@ pub(crate) async fn record(
         }
         ok
     });
+    let place = match crate::server::person::store_of(&headers, Store::Activity) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
     // A LAN caller carries a device token; loopback does not, and loopback is
     // this Mac.
     let device = crate::server::api::pair::caller_device(&headers)
         .map(|id| crate::server::api::pair::device_name(&id).unwrap_or(id));
-    activity::record_from(
+    activity::record_into(
+        activity::log_at(&place),
         device,
         &by,
         body.app.trim(),
@@ -126,6 +139,7 @@ pub(crate) async fn record(
         axum::http::StatusCode::OK,
         Json(serde_json::json!({ "ok": true })),
     )
+        .into_response()
 }
 
 /// GET /api/activity?since=&until=&app=&verb=&text=&limit=&totals= — the
@@ -135,8 +149,13 @@ pub(crate) async fn record(
 /// One reader and one writer for one log: a page rendering its own version of
 /// "what happened" from some other source is how two accounts of one day start
 /// to disagree.
-pub(crate) async fn recent(Query(q): Query<activity_query::Args>) -> impl IntoResponse {
-    Json(activity_query::read(&q))
+pub(crate) async fn recent(headers: HeaderMap, Query(q): Query<activity_query::Args>) -> Response {
+    // The asker's own log: refused when they carry no account.
+    if let Err(refused) = crate::server::person::store_of(&headers, Store::Activity) {
+        return refused;
+    }
+    let asker = crate::server::person::of_headers(&headers);
+    Json(activity_query::read(&q, asker.data_account().as_ref())).into_response()
 }
 
 #[cfg(test)]

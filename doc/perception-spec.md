@@ -162,8 +162,12 @@ not counted.
 
 ### Where it lives, how long
 
-- Mac: `~/.linggen/activity/`, one file per day. Phone: the app's documents
-  directory. Files, not a database; the date is the index.
+- Mac: `~/.linggen/activity/`, one file per day, for the home account; each
+  other account keeps its own log in its own place (`storage-spec.md`
+  § Accounts), written and read as that account — what this Mac records itself
+  as the account signed in here, a device's arrival as the device's account.
+  Phone: the app's documents directory. Files, not a database; the date is the
+  index.
 - Rotation runs hourly: sample the day's numbers for trends (§ 5), and delete
   day files older than **400 days**. Clearing the log from Settings and a monthly
   rollup (`rollup/YYYY-MM.jsonl`) are designed, not built.

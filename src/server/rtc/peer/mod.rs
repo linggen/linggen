@@ -258,7 +258,8 @@ async fn create_peer_inner(
     // the teardown below still knows which device just went away — a departure
     // is a transition, and transitions belong in the activity log.
     if let Some(a) = &device {
-        crate::perception::devices::arrived(&a.device, peer_id);
+        let whose = crate::server::person::standing_of(&a.device).person().data_account();
+        crate::perception::devices::arrived(&a.device, peer_id, whose.as_ref());
     }
     let peer_actor: PeerActor = Arc::new(std::sync::Mutex::new(device));
     let departing = peer_actor.clone();
@@ -281,7 +282,8 @@ async fn create_peer_inner(
             tracing::warn!("WebRTC peer exited: {e:#}");
         }
         if let Some(actor) = departing.lock().unwrap_or_else(|e| e.into_inner()).clone() {
-            crate::perception::devices::left(&actor.device, peer_id);
+            let whose = crate::server::person::standing_of(&actor.device).person().data_account();
+            crate::perception::devices::left(&actor.device, peer_id, whose.as_ref());
         }
         counter.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
         // Release the Yinyue presenter lock on disconnect (no-op if this peer
@@ -567,15 +569,21 @@ async fn run_peer(
     }
 }
 
-/// Whether a peer may start a media upload: it writes into the Mac's Photos
-/// backup, so a fully paired peer under the owner's ceiling standing at
-/// edit, whose account reaches that store (`Person::store`: only the home
-/// account's devices write into it).
-fn may_put(user_ctx: &super::UserContext, standing: &crate::server::person::Standing) -> bool {
-    !user_ctx.pairing_only()
-        && user_ctx.permission == PermissionMode::Admin
-        && standing.level() >= crate::engine::permission::PermissionMode::Edit
-        && standing.person().store(crate::account::data::Store::Media).is_ok()
+/// Where a peer's media upload lands, when it may start one: its account's
+/// own Photos backup (`Person::store`), for a fully paired peer under the
+/// owner's ceiling standing at edit whose person carries an account. `None`:
+/// it may not.
+fn put_place(
+    user_ctx: &super::UserContext,
+    standing: &crate::server::person::Standing,
+) -> Option<crate::account::data::StoreRoot> {
+    if user_ctx.pairing_only()
+        || user_ctx.permission != PermissionMode::Admin
+        || standing.level() < crate::engine::permission::PermissionMode::Edit
+    {
+        return None;
+    }
+    standing.person().store(crate::account::data::Store::Media).ok()
 }
 
 /// Whether a peer may be streamed a session: the owner (`whose` is none)
@@ -989,11 +997,12 @@ impl PeerLoop {
     }
 
     async fn on_media_data(&mut self, channel: str0m::channel::ChannelId, text: &str) {
-        // Uploads write into the home account's Photos backup, so
-        // only its fully paired devices standing at edit start one
-        // (`may_put`); gets follow the control channel's endpoint rules.
+        // Uploads write into the peer's account's own Photos backup, so
+        // only fully paired devices standing at edit that carry an account
+        // start one (`put_place`); gets follow the control channel's
+        // endpoint rules.
         let standing = self.standing();
-        let may_put = may_put(&self.user_ctx, &standing);
+        let put_place = put_place(&self.user_ctx, &standing);
         // A get is judged as the same GET on the control channel
         // (`control::media_get`).
         let ctx = self.user_ctx.clone();
@@ -1012,7 +1021,7 @@ impl PeerLoop {
         // guard is not Send and would poison the task.
         let who = self.peer_actor.lock_ok().clone();
         if let Some(msg) =
-            media_channel::handle_text(text, &mut self.media_transfer, who, may_put).await
+            media_channel::handle_text(text, &mut self.media_transfer, who, put_place).await
         {
             self.queue_text(channel, msg);
         }
@@ -1460,21 +1469,27 @@ mod tests {
 mod greeting_tests {
     use crate::engine::permission::PermissionMode;
 
-    /// An upload needs edit and the home account (the test home: this Mac
-    /// signed out, home itself); another account's phone and a signed-out
-    /// phone never start one at any level, nor do a peer mid-pairing and a
-    /// room consumer.
+    /// An upload needs edit and an account, and lands in that account's own
+    /// backup (the test home: this Mac signed out, home itself): the home
+    /// account's where it always was, another account's in its own place; a
+    /// signed-out phone never starts one at any level, nor do a peer
+    /// mid-pairing and a room consumer.
     #[test]
-    fn a_media_upload_needs_edit_and_the_home_account() {
+    fn a_media_upload_needs_edit_and_an_account() {
         use crate::server::person::{for_test, stamp_of};
+        let may_put = |ctx: &crate::server::rtc::UserContext, standing: &crate::server::person::Standing| {
+            super::put_place(ctx, standing).is_some()
+        };
         let home = |level| for_test("", level);
         let paired = crate::server::rtc::UserContext::paired();
-        assert!(!super::may_put(&paired, &home(PermissionMode::Chat)));
-        assert!(!super::may_put(&paired, &home(PermissionMode::Read)));
-        assert!(super::may_put(&paired, &home(PermissionMode::Edit)));
-        assert!(!super::may_put(&paired, &for_test("u-friend", PermissionMode::Edit)));
-        assert!(!super::may_put(&paired, &for_test(&stamp_of("dev-1"), PermissionMode::Edit)));
-        assert!(!super::may_put(&crate::server::rtc::UserContext::pairing(), &home(PermissionMode::Admin)));
+        assert!(!may_put(&paired, &home(PermissionMode::Chat)));
+        assert!(!may_put(&paired, &home(PermissionMode::Read)));
+        let homes = super::put_place(&paired, &home(PermissionMode::Edit)).expect("the home account's");
+        assert!(homes.is_home());
+        let friends = super::put_place(&paired, &for_test("u-friend", PermissionMode::Edit)).expect("its own");
+        assert!(!friends.is_home() && friends.dir().ends_with("accounts/u-friend/media"));
+        assert!(!may_put(&paired, &for_test(&stamp_of("dev-1"), PermissionMode::Edit)));
+        assert!(!may_put(&crate::server::rtc::UserContext::pairing(), &home(PermissionMode::Admin)));
         let room = crate::server::rtc::UserContext::consumer(
             "u".into(),
             "browser".into(),
@@ -1482,7 +1497,7 @@ mod greeting_tests {
             None,
             None,
         );
-        assert!(!super::may_put(&room, &home(PermissionMode::Edit)));
+        assert!(!may_put(&room, &home(PermissionMode::Edit)));
     }
 
     /// Below the owner a peer is streamed only its own person's sessions.

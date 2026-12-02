@@ -51,8 +51,9 @@ pub async fn watch_loop(state: Arc<ServerState>) {
 /// first publish after start).
 fn publish(state: &Arc<ServerState>, agents: &[AgentMet], changed: bool) {
     let payload = payload(agents);
-    api::topic::retain(TOPIC, OP, &payload);
-    api::topic::publish_topic(state, TOPIC, OP, payload);
+    let about = api::topic::this_macs();
+    api::topic::retain(TOPIC, OP, &payload, about.as_ref());
+    api::topic::publish_topic(state, TOPIC, OP, payload, about);
     if changed {
         let _ = state.events_tx.send(ServerEvent::StateUpdated);
     }

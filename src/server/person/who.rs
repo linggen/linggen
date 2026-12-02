@@ -174,12 +174,13 @@ impl Person {
         }
     }
 
-    /// Whether this person reaches the engine's own store `kind`: the one
+    /// This person's own place of the engine's store `kind`: the one
     /// question every door of those stores asks — a route
-    /// (`routes::classes::store_named`), the media channel, a phone's fact or
-    /// topic, a push, a sync ledger's device list. Refused `not-identified`
-    /// for a person who carries no account, `other-account` for one whose
-    /// account is not the store's (`account::data::store`).
+    /// (`routes::classes::store_named`, `person::store_of`), the media
+    /// channel, a phone's fact or topic, a sync ledger's device list — and
+    /// the place it then reads and writes (`account::data::store`). Refused
+    /// `not-identified` for a person who carries no account, `other-account`
+    /// while no account is home (then no one has a place).
     pub(crate) fn store(&self, kind: Store) -> Result<StoreRoot, super::AccountRefused> {
         let home = crate::account::data::home();
         self.store_with(kind, crate::account::data::this_mac(), home.as_ref())
@@ -363,48 +364,53 @@ mod tests {
     }
 
     /// The engine's own stores, asked by each person on a Mac that is home
-    /// itself (the test home: signed out, no latch): the owner reaches them;
-    /// another account is refused `other-account`; a device that named no
-    /// account and no one `not-identified`.
+    /// itself (the test home: signed out, no latch): the owner reaches the
+    /// home account's place; another account its own; a device that named
+    /// no account and no one are refused `not-identified`.
     #[test]
-    fn a_persons_store_is_the_home_accounts() {
-        use super::super::AccountRefused::{NotIdentified, OtherAccount};
+    fn a_persons_store_is_their_accounts_own() {
+        use super::super::AccountRefused::NotIdentified;
         let kind = Store::Media;
-        assert_eq!(Person::owner().store(kind), Ok(StoreRoot::Existing));
-        assert_eq!(Person::account("u-friend").store(kind), Err(OtherAccount));
+        assert!(Person::owner().store(kind).is_ok_and(|p| p.is_home()));
+        let friends = Person::account("u-friend").store(kind).unwrap();
+        assert!(!friends.is_home() && friends.dir().ends_with("accounts/u-friend/media"));
         assert_eq!(Person::device("dev-1").store(kind), Err(NotIdentified));
         assert_eq!(Person::no_one().store(kind), Err(NotIdentified));
     }
 
     /// Whose the engine's stores are as this Mac signs in and out (the
-    /// design's switching table), with A the home account: A at this Mac
-    /// and A's phones reach them; B signed in here is refused, while A's
-    /// phones still reach them; signed out once A is home, this Mac is
-    /// refused; a Mac that never signed in is home itself; a latch that does
-    /// not read makes no one home; a person with no account never reaches.
+    /// design's switching table), with A the home account: A at this Mac and
+    /// A's phones reach A's (the home account's) place; B signed in here
+    /// reaches B's own, while A's phones still reach A's; signed out once A
+    /// is home, this Mac reaches `local`'s own; a Mac that never signed in
+    /// is home itself; a latch that does not read gives no one a place; a
+    /// person with no account never reaches one.
     #[test]
     fn a_persons_store_follows_the_account_as_this_mac_switches() {
         use super::super::AccountRefused::{NotIdentified, OtherAccount};
         let (a, b) = (DataAccount::Account("u-a".into()), DataAccount::Account("u-b".into()));
         let local = DataAccount::Local;
-        let ok = Ok(StoreRoot::Existing);
-        let kind = Store::Push;
+        let kind = Store::Facts;
         let at = |p: &Person, mac: &DataAccount, home: Option<&DataAccount>| p.store_with(kind, mac.clone(), home);
+        let home_place = |r: Result<StoreRoot, _>| r.is_ok_and(|p: StoreRoot| p.is_home());
+        let own_place = |r: Result<StoreRoot, _>, folder: &str| {
+            r.is_ok_and(|p: StoreRoot| !p.is_home() && p.dir().ends_with(format!("accounts/{folder}/facts")))
+        };
         let phone_of_a = Person::account("u-a");
         let phone_of_b = Person::account("u-b");
         let signed_out_phone = Person::device("dev-1");
         // A signed in, A home.
-        assert_eq!(at(&Person::owner(), &a, Some(&a)), ok);
-        assert_eq!(at(&phone_of_b, &a, Some(&a)), Err(OtherAccount));
+        assert!(home_place(at(&Person::owner(), &a, Some(&a))));
+        assert!(own_place(at(&phone_of_b, &a, Some(&a)), "u-b"));
         assert_eq!(at(&signed_out_phone, &a, Some(&a)), Err(NotIdentified));
         // B signed in here, A home.
-        assert_eq!(at(&Person::owner(), &b, Some(&a)), Err(OtherAccount));
-        assert_eq!(at(&phone_of_a, &b, Some(&a)), ok);
+        assert!(own_place(at(&Person::owner(), &b, Some(&a)), "u-b"));
+        assert!(home_place(at(&phone_of_a, &b, Some(&a))));
         // Signed out, A home.
-        assert_eq!(at(&Person::owner(), &local, Some(&a)), Err(OtherAccount));
-        assert_eq!(at(&phone_of_a, &local, Some(&a)), ok);
+        assert!(own_place(at(&Person::owner(), &local, Some(&a)), "local"));
+        assert!(home_place(at(&phone_of_a, &local, Some(&a))));
         // Never signed in: the Mac is home; a signed-out phone is not.
-        assert_eq!(at(&Person::owner(), &local, Some(&local)), ok);
+        assert!(home_place(at(&Person::owner(), &local, Some(&local))));
         assert_eq!(at(&signed_out_phone, &local, Some(&local)), Err(NotIdentified));
         assert_eq!(at(&Person::no_one(), &local, Some(&local)), Err(NotIdentified));
         // A latch that does not read: no one.

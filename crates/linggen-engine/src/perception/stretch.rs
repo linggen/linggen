@@ -262,7 +262,12 @@ fn with<T>(f: impl FnOnce(&mut Stretches) -> T) -> T {
     let s = g.get_or_insert_with(|| {
         Stretches::new(
             super::activity::activity_dir(),
-            Box::new(|a| super::activity::log().add(a)),
+            // The page in front is this Mac's own use.
+            Box::new(|a| {
+                if let Some(log) = super::activity::this_macs_log() {
+                    log.add(a);
+                }
+            }),
         )
     });
     f(s)

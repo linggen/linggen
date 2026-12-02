@@ -1,9 +1,10 @@
 //! Per-device sync ledger.
 //!
-//! `~/.linggen/sync/<skill>.json`: which of the skill's items each paired
-//! device holds. The skill's own UI reads it back via `/devices` to show true
-//! per-phone coverage. Keyed by `PairedDevice.id`, so revoking a device
-//! orphans (not corrupts) its row.
+//! `<sync>/<skill>.json`, in an account's own place of the ledger
+//! (`account::data::store`): which of the skill's items each
+//! paired device of that account holds. The skill's own UI reads it back via
+//! `/devices` to show true per-phone coverage. Keyed by `PairedDevice.id`, so
+//! revoking a device orphans (not corrupts) its row.
 //!
 //! Held in memory once loaded. A fetch only marks it dirty — a sync of a few
 //! hundred files used to parse and rewrite the whole file once per file — and
@@ -42,8 +43,18 @@ pub(super) struct LedgerStore {
     write: Mutex<()>,
 }
 
-pub(super) static STORE: LazyLock<Arc<LedgerStore>> =
-    LazyLock::new(|| Arc::new(LedgerStore::new(crate::paths::linggen_home().join("sync"))));
+/// Each account's ledgers, by the folder of its place, opened once.
+static STORES: LazyLock<Mutex<HashMap<PathBuf, Arc<LedgerStore>>>> =
+    LazyLock::new(Default::default);
+
+/// The ledgers kept in `place`, an account's.
+pub(super) fn of(place: &crate::account::data::StoreRoot) -> Arc<LedgerStore> {
+    STORES
+        .lock_ok()
+        .entry(place.dir().to_path_buf())
+        .or_insert_with(|| Arc::new(LedgerStore::new(place.dir().to_path_buf())))
+        .clone()
+}
 
 impl LedgerStore {
     pub(super) fn new(dir: PathBuf) -> Self {
@@ -137,9 +148,15 @@ impl LedgerStore {
     }
 }
 
-/// Record a fetch and, when none is queued, flush once after [`FLUSH_DELAY`].
-pub(super) fn record_fetch(skill: &str, device: &str, name: &str) {
-    let store = STORE.clone();
+/// Record a fetch in `place`'s ledger and, when none is queued, flush once
+/// after [`FLUSH_DELAY`].
+pub(super) fn record_fetch(
+    place: &crate::account::data::StoreRoot,
+    skill: &str,
+    device: &str,
+    name: &str,
+) {
+    let store = of(place);
     let now = chrono::Utc::now().timestamp();
     if !store.record_fetch(skill, device, name, now) {
         return;

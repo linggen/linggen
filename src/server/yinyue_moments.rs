@@ -359,6 +359,7 @@ pub(crate) fn tell_unanswered(state: &Arc<ServerState>, moments: &[Moment], reas
             op: "unanswered".to_string(),
             payload: serde_json::json!({ "app": m.app, "text": m.text, "reason": reason }),
             from_device: None,
+            about: super::api::topic::this_macs(),
         });
     }
 }

@@ -113,11 +113,18 @@ pub(super) fn map(
                     conflicts,
                 }),
         ),
-        // Global → every surface; a skill page showing quests reads them again.
-        ServerEvent::QuestsChanged { app } => Some(
-            ui.event(format!("quests-{seq}"), UI_KIND_QUESTS_CHANGED)
-                .data(QuestsChangedData { app }),
-        ),
+        // Every surface of the account whose quests changed; a skill page
+        // showing quests reads them again.
+        ServerEvent::QuestsChanged { app, place } => {
+            let own = receiver.store(crate::account::data::Store::Quests);
+            if own.ok().is_none_or(|own| own.dir() != place) {
+                return None;
+            }
+            Some(
+                ui.event(format!("quests-{seq}"), UI_KIND_QUESTS_CHANGED)
+                    .data(QuestsChangedData { app }),
+            )
+        }
         // The session's: its chat and its skill page (the embed relays it).
         ServerEvent::AllowanceSpent {
             agent_id,
@@ -138,9 +145,17 @@ pub(super) fn map(
             op,
             payload,
             from_device,
+            about,
         } => {
             // A receiver the topic is not given hears nothing of it.
-            let data = DeviceTopicData::for_receiver(topic, op, payload, from_device, receiver)?;
+            let data = DeviceTopicData::for_receiver(
+                topic,
+                op,
+                payload,
+                from_device,
+                about.as_ref(),
+                receiver,
+            )?;
             Some(
                 ui.event(format!("device-topic-{seq}"), UI_KIND_DEVICE_TOPIC)
                     .global()

@@ -89,8 +89,9 @@ pub(crate) enum Refused {
     /// can be filled from an array by position, naming a session where the
     /// seam does not look.
     BadBody,
-    /// It reaches one of the engine's own stores its person's account does
-    /// not (`routes::classes::store_named`, [`Person::store`]).
+    /// It reaches one of the engine's own stores and its person carries no
+    /// account with a place there (`routes::classes::store_named`,
+    /// [`Person::store`]).
     Account(AccountRefused),
 }
 
@@ -217,8 +218,8 @@ pub(crate) fn send_judged(
 
 /// A request into one of the engine's own stores
 /// (`routes::classes::store_named`) from `person`: refused
-/// ([`Refused::Account`]) when their account does not reach it
-/// ([`Person::store`]). Asked in [`send_as`], which a device's request and
+/// ([`Refused::Account`]) when they carry no account that has a place in
+/// it ([`Person::store`]); the handler then reads and writes that place. Asked in [`send_as`], which a device's request and
 /// a room guest's both pass — after the app a device's request names, so an
 /// app another account may not use is refused as that.
 fn judge_store(method: &str, url_path: &str, person: &Person) -> Result<(), Refused> {
@@ -439,6 +440,18 @@ pub(crate) fn of_headers(headers: &axum::http::HeaderMap) -> Person {
         None if headers.contains_key(LEVEL_HEADER) => no_one(),
         None => owner(),
     }
+}
+
+/// The asker's own place of the engine's store `kind`, for a handler that
+/// reads or writes it: the person of the request ([`of_headers`]) asked
+/// [`Person::store`]; refused 403 `{"refused": …}` when they carry no
+/// account. The seam asked the same of a device's request already
+/// ([`judge_store`]); loopback's is asked here.
+pub(crate) fn store_of(
+    headers: &axum::http::HeaderMap,
+    kind: crate::account::data::Store,
+) -> Result<crate::account::data::StoreRoot, axum::response::Response> {
+    of_headers(headers).store(kind).map_err(|why| why.response())
 }
 
 /// Who a request's `user_id` names: that person, and no one when it names
@@ -1245,12 +1258,9 @@ mod tests {
         for frame_route in ["/api/chat/clear", "/api/plan/approve", "/api/plan/reject", "/api/plan/edit"] {
             assert!(judged("POST", frame_route, Read).is_err(), "{frame_route}");
         }
-        // At edit the route's level is met; the Photos backup is the home
-        // account's, so another account is refused as that.
-        assert_eq!(
-            judged("POST", "/api/media/backup", Edit),
-            Err(super::Refused::Account(super::AccountRefused::OtherAccount))
-        );
+        // At edit the route's level is met, and another account reaches its
+        // own Photos backup.
+        assert_eq!(judged("POST", "/api/media/backup", Edit), Ok("/api/media/backup".to_string()));
         assert!(judged("POST", "/api/bash", Edit).is_err());
         assert!(judged("POST", "/api/memory/add", Chat).is_ok(), "its own records at any level");
         assert!(judged("GET", "/api/topic/latest", Chat).is_err());

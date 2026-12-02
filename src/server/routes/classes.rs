@@ -953,14 +953,14 @@ mod tests {
         }
     }
 
-    /// Every door into the engine's own stores, asked by another account
-    /// (for an app that keeps its data per account, so the app's own rule
-    /// lets it by) or by a signed-out phone, is refused at the seam
-    /// (`other-account`, `not-identified`, 403) at any level the route
-    /// allows; the home account (the test home: this Mac signed out, home
-    /// itself) passes the same doors.
+    /// Every door into the engine's own stores passes another account (for
+    /// an app that keeps its data per account, so the app's own rule lets it
+    /// by) and a room guest, each to its own place, and the home account
+    /// (the test home: this Mac signed out, home itself); a signed-out phone
+    /// is refused at the seam (`not-identified`, or `not_your_app` at a door
+    /// that names an app) at any level the route allows.
     #[test]
-    fn every_store_door_refuses_an_account_that_is_not_home() {
+    fn every_store_door_passes_an_account_and_refuses_a_phone_with_none() {
         use crate::engine::permission::PermissionMode::Admin;
         let app = "store-door-app";
         crate::account::data::declare_for_test(app);
@@ -972,8 +972,7 @@ mod tests {
         for (method, pattern, _) in STORE_ROUTES {
             let url = filled(pattern, app);
             let got = crate::server::person::send_judged(method, &url, &mut body.clone(), &another, "paired");
-            let refused = serde_json::json!({"refused": "other-account"});
-            assert_eq!(got.map_err(|r| r.body()), Err(refused), "{method} {url}");
+            assert!(got.is_ok(), "another account: {method} {url}: {got:?}");
             // A signed-out phone reaches no app, so a door that names one
             // refuses it as that first.
             let got = crate::server::person::send_judged(method, &url, &mut body.clone(), &phone, "paired");
@@ -984,11 +983,11 @@ mod tests {
             assert_eq!(got.map_err(|r| r.body()), Err(refused), "{method} {url}");
             let got = crate::server::person::send_judged(method, &url, &mut body.clone(), &home, "owner");
             assert!(got.is_ok(), "the home account: {method} {url}: {got:?}");
-            // A room guest is its own account: refused the same, by the one
-            // path a guest's request is sent on.
+            // A room guest is its own account: passed the same, to its own
+            // place, by the one path a guest's request is sent on.
             let guest = crate::server::person::consumer("u-guest");
             let got = crate::server::person::send_as_guest(method, &url, &mut body.clone(), &guest, "consumer");
-            assert_eq!(got.map_err(|r| r.body()), Err(serde_json::json!({"refused": "other-account"})), "{method} {url}");
+            assert!(got.is_ok(), "a room guest: {method} {url}: {got:?}");
         }
     }
 }

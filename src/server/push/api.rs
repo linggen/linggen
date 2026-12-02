@@ -212,7 +212,16 @@ pub(crate) async fn post_notice(
     let Some(raised): Option<Raised> = raise::parse(&b.rest.to_string()) else {
         return err(StatusCode::BAD_REQUEST, "needs key and facts");
     };
-    let added = raise::enqueue(&skill.name, decl, raised, crate::util::now_ts_secs());
+    // Raised on this Mac: for the phones of the account signed in here.
+    let Some(who) = crate::server::person::owner().data_account() else {
+        return err(StatusCode::FORBIDDEN, "no account to raise it for");
+    };
+    let added = raise::enqueue(
+        &skill.name,
+        decl,
+        raised,
+        (crate::util::now_ts_secs(), &who),
+    );
     Json(serde_json::json!({ "ok": true, "queued": added })).into_response()
 }
 

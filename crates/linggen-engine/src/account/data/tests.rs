@@ -142,31 +142,112 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
-/// Every one of the engine's own stores is the home account's alone: the
-/// home account reaches it where it is (a signed-out Mac too, while it is
-/// home); another account — a signed-out Mac once a home is set included —
-/// reaches none, nor does anyone while no account is home.
+const STORES: [Store; 6] = [
+    Store::Activity,
+    Store::Quests,
+    Store::Media,
+    Store::SkillSync,
+    Store::Facts,
+    Store::Topics,
+];
+
+/// Every one of the engine's own stores has a place per account: the home
+/// account reaches it where it always was (a signed-out Mac too, while it
+/// is home); another account — a signed-out Mac once a home is set included
+/// — in `accounts/<folder>/<store>/`, never the home account's; no one
+/// while no account is home.
 #[test]
-fn an_engine_store_is_the_home_accounts() {
+fn an_engine_store_has_a_place_per_account() {
+    let accounts = Path::new("/h/.linggen/accounts");
     let a = account("u-a");
     let b = account("u-b");
     let local = DataAccount::Local;
-    for kind in [
-        Store::Activity,
-        Store::Quests,
-        Store::Media,
-        Store::SkillSync,
-        Store::Facts,
-        Store::Topics,
-        Store::Push,
-    ] {
-        assert_eq!(store_with_home(kind, &a, Some(&a)), Some(StoreRoot::Existing), "{kind:?}");
-        assert_eq!(store_with_home(kind, &local, Some(&local)), Some(StoreRoot::Existing), "{kind:?}");
-        assert_eq!(store_with_home(kind, &b, Some(&a)), None, "{kind:?}");
-        assert_eq!(store_with_home(kind, &local, Some(&a)), None, "{kind:?}");
-        assert_eq!(store_with_home(kind, &a, Some(&local)), None, "{kind:?}");
-        assert_eq!(store_with_home(kind, &a, None), None, "{kind:?}");
+    for kind in STORES {
+        let home = store_in(accounts, kind, &a, Some(&a)).unwrap();
+        assert_eq!(home, existing_place(kind), "{kind:?}");
+        assert!(home.is_home());
+        let signed_out_home = store_in(accounts, kind, &local, Some(&local)).unwrap();
+        assert_eq!(signed_out_home, existing_place(kind), "{kind:?}");
+        let theirs = store_in(accounts, kind, &b, Some(&a)).unwrap();
+        assert!(!theirs.is_home());
+        assert_eq!(theirs.dir(), accounts.join("u-b").join(kind.name()), "{kind:?}");
+        assert_ne!(theirs.dir(), home.dir());
+        let local_once_home_is_set = store_in(accounts, kind, &local, Some(&a)).unwrap();
+        assert_eq!(local_once_home_is_set.dir(), accounts.join("local").join(kind.name()));
+        // The home account, asked while another is home, is another account.
+        let a_not_home = store_in(accounts, kind, &a, Some(&local)).unwrap();
+        assert_eq!(a_not_home.dir(), accounts.join("u-a").join(kind.name()));
+        assert_eq!(store_in(accounts, kind, &a, None), None, "{kind:?}");
+        assert_eq!(store_in(accounts, kind, &b, None), None, "{kind:?}");
     }
+    // An id that is not one folder is held in its hashed folder.
+    let odd = store_in(accounts, Store::Facts, &account("../x"), Some(&a)).unwrap();
+    assert_eq!(odd.dir(), accounts.join(account("../x").folder()).join("facts"));
+}
+
+/// The home account's places are the stores where they always were; the
+/// Photos originals and the pipeline that reads them are the home
+/// account's alone, and another account's originals lie in its own place.
+#[test]
+fn the_home_places_are_where_they_always_were() {
+    let home = crate::paths::linggen_home();
+    for (kind, name) in [
+        (Store::Quests, "quests"),
+        (Store::SkillSync, "sync"),
+        (Store::Facts, "facts"),
+        (Store::Topics, "topics"),
+    ] {
+        assert_eq!(existing_place(kind).dir(), home.join(name), "{kind:?}");
+    }
+    let media = existing_place(Store::Media);
+    assert!(media.dir().ends_with("apple-shifu/data/media"), "{}", media.dir().display());
+    assert!(media.originals().unwrap().ends_with("Pictures/iPhone Backup"));
+    assert!(media.media_scanner().unwrap().ends_with("apple-shifu"));
+    let accounts = Path::new("/h/.linggen/accounts");
+    let theirs = store_in(accounts, Store::Media, &account("u-b"), Some(&account("u-a"))).unwrap();
+    assert_eq!(theirs.originals(), Some(accounts.join("u-b/media/backup")));
+    assert_eq!(theirs.media_scanner(), None);
+    assert_eq!(existing_place(Store::Facts).originals(), None);
+}
+
+/// The quests a command of another account's app is told are that
+/// account's own place of the quests store.
+#[test]
+fn an_own_roots_quests_are_its_accounts_store() {
+    let accounts = Path::new("/h/.linggen/accounts");
+    let b = account("u-b");
+    let Some(AppRoot::Own(root)) = root_in(accounts, "dj", &b, Some(&account("u-a")), true) else {
+        panic!("an own root");
+    };
+    let quests = store_in(accounts, Store::Quests, &b, Some(&account("u-a"))).unwrap();
+    assert_eq!(own_quests_dir(&root).unwrap(), quests.dir());
+}
+
+/// A record kept in one file for every account names none for the home
+/// account and the account for another, and is read back as theirs alone.
+#[test]
+fn a_record_kept_for_every_account_names_its_own() {
+    // The test home: this Mac signed out, no latch — the Mac is home.
+    let local = DataAccount::Local;
+    let b = account("u-b");
+    assert_eq!(named_account(&local), None);
+    assert_eq!(named_account(&b), Some(b.clone()));
+    assert!(is_account_of(None, Some(&local)));
+    assert!(!is_account_of(None, Some(&b)));
+    assert!(is_account_of(Some(&b), Some(&b)));
+    assert!(!is_account_of(Some(&b), Some(&local)));
+    assert!(!is_account_of(None, None));
+    assert!(!is_account_of(Some(&b), None));
+}
+
+/// An account kept on disk reads back as itself.
+#[test]
+fn an_account_is_kept_as_itself() {
+    let b = account("u-b");
+    assert_eq!(serde_json::to_value(&b).unwrap(), serde_json::json!({"account": "u-b"}));
+    assert_eq!(serde_json::to_value(DataAccount::Local).unwrap(), serde_json::json!("local"));
+    let back: DataAccount = serde_json::from_value(serde_json::json!({"account": "u-b"})).unwrap();
+    assert_eq!(back, b);
 }
 
 /// The data and sync folders of a root: the existing ones at home; under the
@@ -210,10 +291,11 @@ const MARKERS: &[&str] = &[
     ".is_set(",
 ];
 
-/// The places that reach app data, or a store kept per account, without the
-/// resolver today: by file, how many marker forms, and what they are. The
-/// list only shrinks (`doc/product-spec.md` design principle 9); a new site
-/// fails here until it goes through [`app_root`] or is looked at and listed.
+/// The places that reach app data, or one of the engine's own stores,
+/// without the resolver: by file, how many marker forms, and why. The list
+/// only shrinks (`doc/product-spec.md` design principle 9); a new site fails
+/// here until it goes through [`app_root`] or [`store`], or is looked at and
+/// listed with its reason.
 const ALLOWED: &[(&str, usize, &str)] = &[
     // An app's data in its own folder.
     ("src/server/app_pages.rs", 1, "shared files in the skill folder"),
@@ -225,18 +307,13 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "SKILL.md, the install script, a reload, the world-line mirror, a renamed app's data/ moved (2)",
     ),
     ("crates/linggen-engine/src/account/cloud_save.rs", 1, "the app's shipped folder, for its rule"),
-    ("src/server/api/media.rs", 2, "photos: their records and the backup folder"),
-    // Stores kept under Linggen's home, one for the Mac today.
-    ("crates/linggen-engine/src/paths.rs", 2, "the quests and topics folders"),
-    ("src/server/api/quests.rs", 1, "an app's quests"),
-    ("src/server/milestones.rs", 4, "the setup quests"),
-    ("src/server/quests_watch.rs", 1, "quests written"),
-    ("src/server/api/topic.rs", 1, "a retained topic"),
-    ("crates/linggen-engine/src/perception/state.rs", 1, "a topic read for the world"),
-    ("crates/linggen-engine/src/perception/activity.rs", 1, "the activity log"),
-    ("src/server/facts.rs", 1, "a phone's facts ledger"),
-    ("src/server/push/store.rs", 1, "push state"),
-    ("src/server/api/skill_sync/ledger.rs", 1, "the sync ledger"),
+    // The engine's own stores are each reached through `store` (or
+    // `existing_place`); one file stays outside, kept for every account:
+    (
+        "src/server/push/store.rs",
+        1,
+        "the push file: one for every account, each line naming its own (named_account, is_account_of)",
+    ),
     // An app's shipped files, not its data.
     ("crates/linggen-engine/src/extensions/skills/assets_link.rs", 1, "the asset manifest's folder"),
     ("crates/linggen-engine/src/assets/manifest.rs", 1, "the asset manifest"),
@@ -357,21 +434,38 @@ fn an_accounts_folders_are_named_only_here() {
 // ---- the lock: the engine's own stores are asked whose they are ------------
 
 /// Every place that asks whose one of the engine's own stores is
-/// ([`store`], through `server::person::Person::store`): by file, how many
-/// times it names a [`Store`], and what it asks for. A route asks at the
-/// seam, through its row in `routes::classes::STORE_ROUTES` (locked there by
-/// `every_route_into_a_store_is_listed`); every other door — a frame, the
-/// media channel, a page, the push tick, a list of devices — asks here.
-/// A door removed or a new one added fails until this list says so.
+/// ([`store`], through `server::person::Person::store`, or a place taken
+/// without an account, locked by `the_existing_places_are_named_by_listed_callers`):
+/// by file, how many times it names a [`Store`], and what it asks for. A
+/// route asks at the seam, through its row in `routes::classes::STORE_ROUTES`
+/// (locked there by `every_route_into_a_store_is_listed`), and its handler
+/// asks again for the place it reads and writes; every other door — a frame,
+/// the media channel, a page, a watcher, the world block — asks here. A door
+/// removed or a new one added fails until this list says so.
 const STORE_ASKERS: &[(&str, usize, &str)] = &[
     ("src/server/routes/classes.rs", 13, "each route into a store, asked at the seam"),
     ("src/server/rtc/peer/control.rs", 2, "a phone's fact; a phone's topic"),
-    ("src/server/api/topic.rs", 2, "a topic given to its receiver; a topic published over HTTP"),
-    ("src/server/rtc/peer/mod.rs", 1, "an upload on the media channel"),
-    ("src/server/push/tick.rs", 1, "the phones a line rings"),
-    ("src/server/api/skill_sync/mod.rs", 1, "the devices a sync ledger lists"),
-    ("src/server/milestones.rs", 1, "a moment the setup quests see"),
+    (
+        "src/server/api/topic.rs",
+        3,
+        "a topic published over HTTP; a reading kept in its account's place, or this Mac's with a view",
+    ),
+    ("src/server/rtc/peer/mod.rs", 1, "an upload on the media channel, landing in its account's place"),
+    ("src/server/api/skill_sync/mod.rs", 1, "the sync ledger of the asker, and of a fetching device"),
+    ("src/server/milestones.rs", 2, "a moment the setup quests see; the quests the tick keeps"),
     ("src/server/app_pages.rs", 1, "an app page the setup quests see"),
+    ("src/server/ui_events/global.rs", 1, "a quests change told to its account's surfaces"),
+    ("src/server/facts.rs", 2, "a phone's facts ledger and the quests its facts stamp"),
+    ("src/server/api/activity.rs", 2, "a record written, and the log read, as the asker"),
+    ("src/server/api/quests.rs", 1, "an app's quests read as the asker"),
+    ("src/server/api/media.rs", 6, "each Photos backup route, as the asker"),
+    ("src/server/quests_watch.rs", 2, "the home account's quests and every other's, watched"),
+    (
+        "crates/linggen-engine/src/perception/activity.rs",
+        3,
+        "an account's log; the home account's folder; every log, for rotation",
+    ),
+    ("crates/linggen-engine/src/perception/state.rs", 1, "the other device's reading, as the reader's account"),
 ];
 
 /// The forms that decide by who the builder is, not by account: none of the
@@ -387,7 +481,7 @@ fn every_engine_store_door_asks_whose_it_is() {
         lock_scan::rust_files(&root.join(dir), &mut files);
     }
     let asks: Vec<String> = [
-        "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Push",
+        "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics",
     ]
     .iter()
     .map(|v| format!("Store::{v}"))
@@ -416,6 +510,60 @@ fn every_engine_store_door_asks_whose_it_is() {
     assert!(
         wrong.is_empty(),
         "a door into the engine's own stores asks Person::store (account::data::store), and is listed:\n{}",
+        wrong.join("\n")
+    );
+}
+
+// ---- the lock: a store's places are had without an account only where listed ----
+
+/// The places that take a store's place without asking for an account
+/// ([`existing_place`]: the home account's; [`own_places`]: every other
+/// account's), by file, how many times, and why: each is the engine's own
+/// work over a store, not a person's request into it. A new one fails here
+/// until it asks [`store`] with an account, or is looked at and listed.
+const PLACES_WITHOUT_AN_ACCOUNT: &[(&str, usize, &str)] = &[
+    (
+        "crates/linggen-engine/src/perception/activity.rs",
+        2,
+        "the home account's log, beside which this Mac keeps its perception files; every log, for rotation",
+    ),
+    ("src/server/quests_watch.rs", 2, "the watcher of every account's quests"),
+    ("src/server/milestones.rs", 1, "the setup quests' tick, the home account's"),
+    ("src/server/api/topic.rs", 1, "this Mac's reading with a receiver view, given through each person's view"),
+];
+
+#[test]
+fn the_existing_places_are_named_by_listed_callers() {
+    let engine = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let root = engine.parent().and_then(Path::parent).unwrap();
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let mut wrong = Vec::new();
+    for file in files {
+        let rel = file
+            .strip_prefix(root)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
+        let name = rel.rsplit('/').next().unwrap_or(&rel);
+        if rel.starts_with("crates/linggen-engine/src/account/data") || name.ends_with("tests.rs") {
+            continue;
+        }
+        let code = lock_scan::without_tests(&std::fs::read_to_string(&file).unwrap());
+        let found = code.matches("existing_place(").count() + code.matches("own_places(").count();
+        let want = PLACES_WITHOUT_AN_ACCOUNT
+            .iter()
+            .find(|(f, _, _)| *f == rel)
+            .map_or(0, |e| e.1);
+        if found != want {
+            wrong.push(format!("{rel}: {found} (listed {want})"));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "a store's place is asked of account::data::store with an account, or looked at and listed:\n{}",
         wrong.join("\n")
     );
 }
@@ -536,7 +684,7 @@ fn a_home_command_is_told_the_existing_places() {
         .unwrap();
     let seen = told(&command);
     assert_eq!(seen[APP_DATA_ENV], Some(skill_dir.join("data")));
-    assert_eq!(seen[QUESTS_DIR_ENV], Some(crate::paths::quests_dir()));
+    assert_eq!(seen[QUESTS_DIR_ENV], Some(existing_place(Store::Quests).dir().to_path_buf()));
     assert_eq!(seen[SYNC_DIR_ENV], Some(music.clone()));
     assert!(!skill_dir.exists() && !music.exists(), "nothing is made for the home account");
 
@@ -635,7 +783,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     ("src/server/mcp/app.rs", 1, "the MCP door's app tool"),
     ("src/server/facts.rs", 1, "a quest stamp a phone's fact makes"),
     ("src/server/push/raise.rs", 1, "a notice's facts after a mission"),
-    ("src/server/api/skill_sync/mod.rs", 1, "sync.on-list"),
+    ("src/server/api/skill_sync/mod.rs", 2, "the sync folder as the asker's account has it; the home account's, watched"),
 ];
 
 /// The forms that ask whether a use reaches an app's data.

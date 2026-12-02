@@ -5,20 +5,26 @@
 //! which prunes what it deleted), backup, and verify (which uploads are now
 //! safe to delete on-phone). Bytes arrive on the media channel.
 //!
-//! Files land in the apple-shifu Media pipeline's own staging + archive, so the
-//! Mac review UI and the phone share one source of truth:
-//! - staging rows append to `data/media/manifest.jsonl` with a `wireless/…`
-//!   path (the USB pull's ghost-reconcile skips non-`/` paths);
-//! - ingest archives immediately to `~/Pictures/iPhone Backup` with a re-hash,
-//!   appending `data/media/archive.jsonl` — the same ledger the pipeline's
-//!   `remove` leg trusts. `verified` == "this sha is in that ledger", so the
-//!   phone's delete gate is exactly the USB flow's delete gate.
+//! A backup is its phone's account's (`account::data::store`): each
+//! handler reads and writes only the asker's place. The home account's
+//! files land in the Media pipeline's own staging + archive, so the Mac
+//! review UI and the phone share one source of truth; another account's in
+//! its own place, which no app's pipeline reads.
+//! - staging rows append to `manifest.jsonl` with a `wireless/…` path (the
+//!   USB pull's ghost-reconcile skips non-`/` paths);
+//! - the backup step archives to the place's originals
+//!   (`StoreRoot::originals`) with a re-hash, appending `archive.jsonl` — the
+//!   same ledger the pipeline's `remove` leg trusts. `verified` == "this sha
+//!   is in that ledger", so the phone's delete gate is exactly the USB flow's
+//!   delete gate.
 
 use axum::{
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Json,
 };
+
+use crate::account::data::{Store, StoreRoot};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -51,32 +57,26 @@ const SCAN_QUIESCE: std::time::Duration = std::time::Duration::from_secs(20);
 /// from the USB pull's ghost-reconcile (which only prunes `/…` paths).
 const WIRELESS_PREFIX: &str = "wireless/";
 
-fn data_dir() -> PathBuf {
-    crate::paths::global_skills_dir()
-        .join("apple-shifu")
-        .join("data")
-        .join("media")
+/// Where uploads wait in `media`, an account's Photos backup.
+pub(crate) fn staging_dir(media: &StoreRoot) -> PathBuf {
+    media.dir().join("staging")
 }
 
-pub(crate) fn staging_dir() -> PathBuf {
-    data_dir().join("staging")
+fn manifest_path(media: &StoreRoot) -> PathBuf {
+    media.dir().join("manifest.jsonl")
 }
 
-fn manifest_path() -> PathBuf {
-    data_dir().join("manifest.jsonl")
+fn ledger_path(media: &StoreRoot) -> PathBuf {
+    media.dir().join("archive.jsonl")
 }
 
-fn ledger_path() -> PathBuf {
-    data_dir().join("archive.jsonl")
-}
-
-fn flags_path() -> PathBuf {
-    data_dir().join("flags.json")
+fn flags_path(media: &StoreRoot) -> PathBuf {
+    media.dir().join("flags.json")
 }
 
 /// Mac-requested phone deletions the phone hasn't executed yet.
-fn delete_queue_path() -> PathBuf {
-    data_dir().join("phone-delete-queue.json")
+fn delete_queue_path(media: &StoreRoot) -> PathBuf {
+    media.dir().join("phone-delete-queue.json")
 }
 
 // There were file watchers here announcing `media/delete-requested` and
@@ -217,20 +217,20 @@ fn restorable_local_ids<'a>(rows: &'a [Value], archived: &HashSet<String>) -> Ha
 
 /// The queue as one phone may see it: its own entries (plus unclaimed ones),
 /// minus everything this Mac could not put back.
-fn queue_for_device(asking: Option<&str>) -> Vec<String> {
-    let rows = load_jsonl(&manifest_path());
-    let archived = sha_set(&load_jsonl(&ledger_path()));
+fn queue_for_device(media: &StoreRoot, asking: Option<&str>) -> Vec<String> {
+    let rows = load_jsonl(&manifest_path(media));
+    let archived = sha_set(&load_jsonl(&ledger_path(media)));
     let own = Ownership::new(&rows, asking);
     let restorable = restorable_local_ids(&rows, &archived);
-    load_delete_queue()
+    load_delete_queue(media)
         .into_iter()
         .filter(|e| e.concerns(&own) && restorable.contains(e.local_id.as_str()))
         .map(|e| e.local_id)
         .collect()
 }
 
-fn load_delete_queue() -> Vec<DeleteEntry> {
-    let Some(v) = std::fs::read_to_string(delete_queue_path())
+fn load_delete_queue(media: &StoreRoot) -> Vec<DeleteEntry> {
+    let Some(v) = std::fs::read_to_string(delete_queue_path(media))
         .ok()
         .and_then(|s| serde_json::from_str::<Value>(&s).ok())
     else {
@@ -263,12 +263,15 @@ fn load_delete_queue() -> Vec<DeleteEntry> {
         .unwrap_or_default()
 }
 
-fn save_delete_queue(entries: &[DeleteEntry]) -> std::io::Result<()> {
+fn save_delete_queue(media: &StoreRoot, entries: &[DeleteEntry]) -> std::io::Result<()> {
     let rows: Vec<Value> = entries
         .iter()
         .map(|e| json!({ "localId": e.local_id, "device": e.device }))
         .collect();
-    std::fs::write(delete_queue_path(), json!({ "queue": rows }).to_string())
+    std::fs::write(
+        delete_queue_path(media),
+        json!({ "queue": rows }).to_string(),
+    )
 }
 
 /// Stamp `by.device` on unclaimed wireless rows whose localId this roll
@@ -317,8 +320,8 @@ fn owner_of(rows: &[Value], local_id: &str) -> Option<String> {
 /// Apple Shifu's scan verdicts (blurry/dark/…), keyed by content hash. The
 /// phone borrows these instead of re-implementing image analysis in Dart —
 /// standalone gets the cheap detectors, paired gets the Mac's brains.
-fn load_verdicts() -> HashMap<String, Vec<String>> {
-    let Ok(text) = std::fs::read_to_string(flags_path()) else {
+fn load_verdicts(media: &StoreRoot) -> HashMap<String, Vec<String>> {
+    let Ok(text) = std::fs::read_to_string(flags_path(media)) else {
         return HashMap::new();
     };
     let Ok(doc) = serde_json::from_str::<Value>(&text) else {
@@ -351,13 +354,6 @@ fn load_verdicts() -> HashMap<String, Vec<String>> {
         flags.dedup();
     }
     out
-}
-
-fn backup_root() -> PathBuf {
-    dirs::home_dir()
-        .unwrap_or_default()
-        .join("Pictures")
-        .join("iPhone Backup")
 }
 
 // ---------------------------------------------------------------------------
@@ -435,15 +431,21 @@ pub(crate) struct ManifestAsset {
 /// archive ledger → safe to delete on the phone. In staging but not archived →
 /// absent from both (a later verify catches it once the archive copy lands).
 pub(crate) async fn manifest_handler(
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     Json(body): Json<ManifestBody>,
 ) -> Response {
+    let media = match crate::server::person::store_of(&headers, Store::Media) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
     let asking = crate::server::api::pair::caller_device(&headers);
-    let loaded = tokio::task::spawn_blocking(|| {
+    let place = media.clone();
+    let loaded = tokio::task::spawn_blocking(move || {
+        let media = &place;
         (
-            sha_set(&load_jsonl(&manifest_path())),
-            sha_set(&load_jsonl(&ledger_path())),
-            load_verdicts(),
+            sha_set(&load_jsonl(&manifest_path(media))),
+            sha_set(&load_jsonl(&ledger_path(media))),
+            load_verdicts(media),
         )
     })
     .await;
@@ -466,7 +468,7 @@ pub(crate) async fn manifest_handler(
     // Mac-requested deletions ride every manifest reply; the phone executes
     // them via PhotoKit (system confirm) and reconcile clears the queue. Only
     // this phone's entries — another phone's localIds mean nothing here.
-    let delete_requested = queue_for_device(asking.as_deref());
+    let delete_requested = queue_for_device(&media, asking.as_deref());
     Json(json!({
         "needed": needed,
         "verified": verified,
@@ -493,8 +495,15 @@ pub(crate) struct RequestDeleteBody {
 /// not action: nothing is touched until the phone's user confirms the
 /// PhotoKit dialog; cache rows stay until reconcile sees the photo gone.
 /// `cancel: true` withdraws ids — queued intent stays reversible.
-pub(crate) async fn request_delete_handler(Json(body): Json<RequestDeleteBody>) -> Response {
-    match tokio::task::spawn_blocking(move || queue_deletes(body)).await {
+pub(crate) async fn request_delete_handler(
+    headers: HeaderMap,
+    Json(body): Json<RequestDeleteBody>,
+) -> Response {
+    let media = match crate::server::person::store_of(&headers, Store::Media) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
+    match tokio::task::spawn_blocking(move || queue_deletes(&media, body)).await {
         Ok(Ok(answer)) => Json(answer).into_response(),
         Ok(Err(e)) => err(
             StatusCode::INTERNAL_SERVER_ERROR,
@@ -509,15 +518,15 @@ pub(crate) async fn request_delete_handler(Json(body): Json<RequestDeleteBody>) 
 
 /// Change the phone-delete queue as `body` asks; how many are queued and how
 /// many of those wait for a backup.
-fn queue_deletes(body: RequestDeleteBody) -> std::io::Result<Value> {
+fn queue_deletes(media: &StoreRoot, body: RequestDeleteBody) -> std::io::Result<Value> {
     let _one = media_lock();
-    let mut queue = load_delete_queue();
+    let mut queue = load_delete_queue(media);
     if body.cancel {
         queue.retain(|e| !body.local_ids.contains(&e.local_id));
     } else {
         // Which phone to ask is a property of the photo, not of whoever is
         // clicking on the Mac — read it off the row written when it arrived.
-        let rows = load_jsonl(&manifest_path());
+        let rows = load_jsonl(&manifest_path(media));
         for id in body.local_ids {
             if queue.iter().any(|e| e.local_id == id) {
                 continue;
@@ -530,14 +539,14 @@ fn queue_deletes(body: RequestDeleteBody) -> std::io::Result<Value> {
         }
     }
     let n = queue.len();
-    save_delete_queue(&queue)?;
+    save_delete_queue(media, &queue)?;
     // Queued is not offered. A photo the Mac holds only in staging cannot be
     // handed to a phone to delete — reconcile would then remove the staged copy
     // and both would be gone — so it waits here until a backup archives it.
     // Saying how many are waiting is the difference between "queued" and
     // "queued, and one of them will not happen until you back up".
-    let rows = load_jsonl(&manifest_path());
-    let archived = sha_set(&load_jsonl(&ledger_path()));
+    let rows = load_jsonl(&manifest_path(media));
+    let archived = sha_set(&load_jsonl(&ledger_path(media)));
     let restorable = restorable_local_ids(&rows, &archived);
     let blocked = queue
         .iter()
@@ -552,15 +561,19 @@ fn queue_deletes(body: RequestDeleteBody) -> std::io::Result<Value> {
 /// plus unclaimed ones. A caller with no device identity is the Mac's own
 /// Media page (loopback, no tunnel stamp): it owns the queue and sees all of
 /// it — scoping it like a phone made every queued badge vanish on reload.
-pub(crate) async fn pending_deletes_handler(headers: axum::http::HeaderMap) -> Response {
+pub(crate) async fn pending_deletes_handler(headers: HeaderMap) -> Response {
+    let media = match crate::server::person::store_of(&headers, Store::Media) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
     let asking = crate::server::api::pair::caller_device(&headers);
     let ids: Vec<String> = match asking {
-        Some(dev) => queue_for_device(Some(&dev)),
+        Some(dev) => queue_for_device(&media, Some(&dev)),
         // No device identity is the Mac's own Media page (loopback, no tunnel
         // stamp): it owns the queue and sees all of it, including the entries
         // waiting on a backup — scoping it like a phone made every queued badge
         // vanish on reload, and hiding the blocked ones would hide the reason.
-        None => load_delete_queue()
+        None => load_delete_queue(&media)
             .into_iter()
             .map(|e| e.local_id)
             .collect(),
@@ -578,11 +591,15 @@ pub(crate) struct VerifyBody {
     local_ids: Vec<String>,
 }
 
-pub(crate) async fn verify_handler(Json(body): Json<VerifyBody>) -> Response {
-    let loaded = tokio::task::spawn_blocking(|| {
+pub(crate) async fn verify_handler(headers: HeaderMap, Json(body): Json<VerifyBody>) -> Response {
+    let media = match crate::server::person::store_of(&headers, Store::Media) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
+    let loaded = tokio::task::spawn_blocking(move || {
         (
-            load_jsonl(&manifest_path()),
-            sha_set(&load_jsonl(&ledger_path())),
+            load_jsonl(&manifest_path(&media)),
+            sha_set(&load_jsonl(&ledger_path(&media))),
         )
     })
     .await;
@@ -630,24 +647,29 @@ pub(crate) struct ReconcileBody {
 /// pruned, along with staged files no surviving row references. The archive
 /// is never touched — backup copies outlive phone deletions.
 pub(crate) async fn reconcile_handler(
-    headers: axum::http::HeaderMap,
+    headers: HeaderMap,
     Json(body): Json<ReconcileBody>,
 ) -> Response {
+    let media = match crate::server::person::store_of(&headers, Store::Media) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
     let asking = crate::server::api::pair::caller_device(&headers);
     // An empty roll is indistinguishable from a client that failed to index
     // (e.g. Photos permission revoked) — never treat it as "delete everything".
     if body.all_local_ids.is_empty() {
         return Json(json!({"pruned": 0})).into_response();
     }
+    let place = media.clone();
     let pruned = tokio::task::spawn_blocking(move || {
-        reconcile_wireless(&body.all_local_ids, asking.as_deref())
+        reconcile_wireless(&place, &body.all_local_ids, asking.as_deref())
     })
     .await;
     match pruned {
         Ok(Ok(n)) => {
             if n > 0 {
                 tracing::info!("[media] reconcile pruned {n} wireless rows");
-                schedule_wireless_scan(); // flags must drop the pruned items
+                schedule_wireless_scan(&media); // flags must drop the pruned items
             }
             Json(json!({"pruned": n})).into_response()
         }
@@ -659,10 +681,14 @@ pub(crate) async fn reconcile_handler(
     }
 }
 
-fn reconcile_wireless(all: &[String], asking: Option<&str>) -> anyhow::Result<usize> {
+fn reconcile_wireless(
+    media: &StoreRoot,
+    all: &[String],
+    asking: Option<&str>,
+) -> anyhow::Result<usize> {
     let _one = media_lock();
     let on_phone: HashSet<&str> = all.iter().map(String::as_str).collect();
-    let mut rows = load_jsonl(&manifest_path());
+    let mut rows = load_jsonl(&manifest_path(media));
     // A roll speaks only for its own phone. What makes a row nobody claims
     // ambiguous is another LIVE device owning wireless rows here — see
     // [`Ownership`], which is also what lets a row left behind by an unpaired
@@ -673,7 +699,7 @@ fn reconcile_wireless(all: &[String], asking: Option<&str>) -> anyhow::Result<us
     // ADOPTION, before any pruning: an unclaimed row whose localId appears in
     // this roll is this phone's — localIds are phone-minted, so presence is
     // proof of ownership where absence stays ambiguous.
-    let mut queue = load_delete_queue();
+    let mut queue = load_delete_queue(media);
     let mut adopted = false;
     if let Some(me) = asking {
         for e in queue.iter_mut() {
@@ -692,7 +718,7 @@ fn reconcile_wireless(all: &[String], asking: Option<&str>) -> anyhow::Result<us
         .cloned()
         .collect();
     if adopted || live.len() != queue.len() {
-        let _ = save_delete_queue(&live);
+        let _ = save_delete_queue(media, &live);
     }
     let rows_adopted = match asking {
         Some(me) => adopt_unclaimed_rows(&mut rows, &on_phone, me, &own),
@@ -710,7 +736,7 @@ fn reconcile_wireless(all: &[String], asking: Option<&str>) -> anyhow::Result<us
     let (pruned, kept): (Vec<&Value>, Vec<&Value>) = rows.iter().partition(|r| gone(r));
     if pruned.is_empty() {
         if rows_adopted {
-            rewrite_jsonl(&manifest_path(), &kept)?;
+            rewrite_jsonl(&manifest_path(media), &kept)?;
         }
         return Ok(0);
     }
@@ -721,11 +747,11 @@ fn reconcile_wireless(all: &[String], asking: Option<&str>) -> anyhow::Result<us
     for r in &pruned {
         if let Some(staged) = r.get("staged").and_then(Value::as_str) {
             if !referenced.contains(staged) {
-                let _ = std::fs::remove_file(staging_dir().join(staged));
+                let _ = std::fs::remove_file(staging_dir(media).join(staged));
             }
         }
     }
-    rewrite_jsonl(&manifest_path(), &kept)?;
+    rewrite_jsonl(&manifest_path(media), &kept)?;
     Ok(pruned.len())
 }
 
@@ -734,10 +760,15 @@ fn reconcile_wireless(all: &[String], asking: Option<&str>) -> anyhow::Result<us
 // ---------------------------------------------------------------------------
 
 /// The explicit backup step, phone-triggered: copy every staged wireless
-/// original into `~/Pictures/iPhone Backup` with a re-hash verify and append
-/// the ledger — the same gate the USB flow's Back up all writes. Idempotent.
-pub(crate) async fn backup_handler() -> Response {
-    let done = tokio::task::spawn_blocking(backup_wireless).await;
+/// original into the account's originals (`StoreRoot::originals`) with a
+/// re-hash verify and append the ledger — the same gate the USB flow's Back
+/// up all writes. Idempotent.
+pub(crate) async fn backup_handler(headers: HeaderMap) -> Response {
+    let media = match crate::server::person::store_of(&headers, Store::Media) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
+    let done = tokio::task::spawn_blocking(move || backup_wireless(&media)).await;
     match done {
         Ok(Ok((archived, failed))) => {
             if archived > 0 {
@@ -753,10 +784,10 @@ pub(crate) async fn backup_handler() -> Response {
     }
 }
 
-fn backup_wireless() -> anyhow::Result<(usize, usize)> {
+fn backup_wireless(media: &StoreRoot) -> anyhow::Result<(usize, usize)> {
     let _one = media_lock();
-    let rows = load_jsonl(&manifest_path());
-    let archived_shas = sha_set(&load_jsonl(&ledger_path()));
+    let rows = load_jsonl(&manifest_path(media));
+    let archived_shas = sha_set(&load_jsonl(&ledger_path(media)));
     // One stamp for the whole run. Reading the clock per file split a long
     // backup across two `<run>` directories when it crossed midnight — the same
     // run, filed under two dates, which is exactly what `<run>` is meant to
@@ -778,7 +809,7 @@ fn backup_wireless() -> anyhow::Result<(usize, usize)> {
         if !is_wireless || archived_shas.contains(sha) || !done.insert(sha.to_string()) {
             continue;
         }
-        if !staging_dir().join(staged).exists() {
+        if !staging_dir(media).join(staged).exists() {
             continue;
         }
         // staged rel is `wireless/<sha12>-<original filename>`
@@ -793,6 +824,7 @@ fn backup_wireless() -> anyhow::Result<(usize, usize)> {
         // answer and may be nobody.
         let by = r.get("by").cloned();
         match ensure_archived(
+            media,
             sha,
             created_ms,
             filename,
@@ -816,8 +848,14 @@ fn backup_wireless() -> anyhow::Result<(usize, usize)> {
 /// [`SCAN_QUIESCE`], run the Media pipeline's `scan` (analyzers over staging —
 /// no phone involved) so synced photos get dupe/blurry/dark verdicts without
 /// a Media-tab visit, and the phone sees them on its next manifest call.
-pub(crate) fn schedule_wireless_scan() {
+/// Only a backup a pipeline reads (`StoreRoot::media_scanner`: the home
+/// account's) is scanned.
+pub(crate) fn schedule_wireless_scan(media: &StoreRoot) {
     use std::sync::atomic::Ordering;
+    let Some(scanner) = media.media_scanner() else {
+        return;
+    };
+    let records = media.dir().to_path_buf();
     let gen = SCAN_GEN.fetch_add(1, Ordering::SeqCst) + 1;
     tokio::spawn(async move {
         tokio::time::sleep(SCAN_QUIESCE).await;
@@ -828,17 +866,17 @@ pub(crate) fn schedule_wireless_scan() {
         if SCAN_GEN.load(Ordering::SeqCst) != gen {
             return; // more uploads landed while a previous scan ran
         }
-        run_media_scan().await;
+        run_media_scan(&scanner, &records).await;
     });
 }
 
-/// Invoke the apple-shifu Media pipeline's `scan` with its own venv python.
-/// Silently a no-op until the user has run the Media tab's one-time setup —
-/// without the venv there are no analyzers to run.
-async fn run_media_scan() {
-    let py = data_dir().join("venv").join("bin").join("python");
-    let pipeline = crate::paths::global_skills_dir()
-        .join("apple-shifu")
+/// Invoke the Media pipeline's `scan` of the app at `scanner` with its own
+/// venv python, kept in the backup's `records`. Silently a no-op until the
+/// user has run the Media tab's one-time setup — without the venv there are
+/// no analyzers to run.
+async fn run_media_scan(scanner: &Path, records: &Path) {
+    let py = records.join("venv").join("bin").join("python");
+    let pipeline = scanner
         .join("scripts")
         .join("media")
         .join("media_pipeline.py");
@@ -888,7 +926,9 @@ pub(crate) fn sanitize_filename(name: &str) -> String {
 /// Sync is a MIRROR, not a backup: ingest deliberately does NOT archive.
 /// The archive copy (+ ledger row, the phone's delete gate) happens only in
 /// the explicit backup step (`backup_handler` / the Mac's Back up all).
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn finalize_ingest(
+    media: &StoreRoot,
     local_id: &str,
     sha: &str,
     created_ms: Option<i64>,
@@ -898,18 +938,31 @@ pub(crate) fn finalize_ingest(
     by: Option<crate::server::api::pair::Actor>,
 ) -> anyhow::Result<()> {
     let _one = media_lock();
-    let rows = load_jsonl(&manifest_path());
-    let staged_rel = ensure_staged(&rows, sha, filename, tmp)?;
-    ensure_wireless_row(&rows, local_id, sha, created_ms, &staged_rel, size, by)?;
+    let rows = load_jsonl(&manifest_path(media));
+    let staged_rel = ensure_staged(media, &rows, sha, filename, tmp)?;
+    ensure_wireless_row(
+        media,
+        &rows,
+        (local_id, sha, created_ms),
+        &staged_rel,
+        size,
+        by,
+    )?;
     Ok(())
 }
 
 /// Land the temp file in staging unless this content is already staged; either
 /// way return a staged rel path holding the bytes (archive copies from it).
-fn ensure_staged(rows: &[Value], sha: &str, filename: &str, tmp: &Path) -> anyhow::Result<String> {
+fn ensure_staged(
+    media: &StoreRoot,
+    rows: &[Value],
+    sha: &str,
+    filename: &str,
+    tmp: &Path,
+) -> anyhow::Result<String> {
     let existing = rows.iter().find_map(|r| {
         let staged = r.get("staged")?.as_str()?;
-        (r.get("sha256")?.as_str()? == sha && staging_dir().join(staged).exists())
+        (r.get("sha256")?.as_str()? == sha && staging_dir(media).join(staged).exists())
             .then(|| staged.to_string())
     });
     if let Some(rel) = existing {
@@ -917,8 +970,8 @@ fn ensure_staged(rows: &[Value], sha: &str, filename: &str, tmp: &Path) -> anyho
         return Ok(rel);
     }
     let rel = format!("{WIRELESS_PREFIX}{}-{filename}", &sha[..12]);
-    let dest = staging_dir().join(&rel);
-    std::fs::create_dir_all(dest.parent().unwrap_or(&staging_dir()))?;
+    let dest = staging_dir(media).join(&rel);
+    std::fs::create_dir_all(dest.parent().unwrap_or(&staging_dir(media)))?;
     std::fs::rename(tmp, &dest)?;
     Ok(rel)
 }
@@ -933,6 +986,7 @@ fn ensure_staged(rows: &[Value], sha: &str, filename: &str, tmp: &Path) -> anyho
 /// did three million redundant line parses.
 #[allow(clippy::too_many_arguments)]
 fn ensure_archived(
+    media: &StoreRoot,
     sha: &str,
     created_ms: Option<i64>,
     filename: &str,
@@ -942,7 +996,7 @@ fn ensure_archived(
     known: &HashSet<String>,
     run: &str,
 ) -> anyhow::Result<()> {
-    let ledger = ledger_path();
+    let ledger = ledger_path(media);
     if known.contains(sha) {
         return Ok(());
     }
@@ -950,14 +1004,17 @@ fn ensure_archived(
         .and_then(chrono::DateTime::from_timestamp_millis)
         .map(|dt| dt.with_timezone(&chrono::Local))
         .unwrap_or_else(chrono::Local::now);
-    let dest_dir = backup_root()
+    let originals = media
+        .originals()
+        .ok_or_else(|| anyhow::anyhow!("not a Photos backup"))?;
+    let dest_dir = originals
         .join(run)
         .join(created.format("%Y").to_string())
         .join(created.format("%m").to_string());
     std::fs::create_dir_all(&dest_dir)?;
     let dest = unique_dest(&dest_dir, filename, sha)?;
     if !dest.exists() {
-        std::fs::copy(staging_dir().join(staged_rel), &dest)?;
+        std::fs::copy(staging_dir(media).join(staged_rel), &dest)?;
         if sha256_file(&dest)? != sha {
             let _ = std::fs::remove_file(&dest);
             anyhow::bail!("archive copy failed hash verify");
@@ -1023,10 +1080,9 @@ fn unique_dest(dir: &Path, filename: &str, sha: &str) -> anyhow::Result<PathBuf>
 /// Verify maps localId → sha through a `wireless/…` manifest row; make sure
 /// one exists for this asset (the staged bytes may sit under a USB row).
 fn ensure_wireless_row(
+    media: &StoreRoot,
     rows: &[Value],
-    local_id: &str,
-    sha: &str,
-    created_ms: Option<i64>,
+    (local_id, sha, created_ms): (&str, &str, Option<i64>),
     staged_rel: &str,
     size: u64,
     by: Option<crate::server::api::pair::Actor>,
@@ -1048,7 +1104,7 @@ fn ensure_wireless_row(
     if let Some(a) = by {
         row["by"] = serde_json::to_value(a).unwrap_or(Value::Null);
     }
-    append_jsonl(&manifest_path(), &row)?;
+    append_jsonl(&manifest_path(media), &row)?;
     Ok(())
 }
 
@@ -1223,12 +1279,12 @@ mod lock_tests {
             .map(|body| (body.split(['(', '<']).next().unwrap_or(body), body))
             .collect();
         const WRITES: &[&str] = &[
-            "rewrite_jsonl(&manifest_path()",
-            "append_jsonl(&manifest_path()",
+            "rewrite_jsonl(&manifest_path(media)",
+            "append_jsonl(&manifest_path(media)",
             "append_jsonl(&ledger",
-            "save_delete_queue(&",
+            "save_delete_queue(media, &",
             "std::fs::rename(tmp",
-            "remove_file(staging_dir()",
+            "remove_file(staging_dir(media)",
         ];
         let holds = |body: &str| body.contains("media_lock()");
         let writers: Vec<&(&str, &str)> = fns

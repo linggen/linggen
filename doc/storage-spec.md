@@ -94,7 +94,12 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 │       │   ├── data/                 # …its data of the app (`LINGGEN_APP_DATA`)
 │       │   ├── sync/                 # …its sync folder, for an app that declares `sync` (`LINGGEN_SYNC_DIR`)
 │       │   └── cloud/                # …its cloud save's ledger and facts (`cloud-{skill}.json`, `cloud-{skill}.state.json`)
-│       └── quests/                   # Its quests, written by its apps' commands (`LINGGEN_QUESTS_DIR`)
+│       ├── quests/                   # Its quests, written by its apps' commands (`LINGGEN_QUESTS_DIR`) and its phones' facts
+│       ├── activity/                 # Its activity log ({YYYY-MM-DD}.jsonl)
+│       ├── facts/                    # Its phones' facts ledgers ({device}.json)
+│       ├── topics/                   # Its retained device topics ({topic}/{op}.json)
+│       ├── sync/                     # Its skill-sync ledgers ({skill}.json)
+│       └── media/                    # Its Photos backup: records (manifest, archive ledger, delete queue, staging/) and backup/ (the originals)
 ├── permissions.json                  # (legacy, ignored — see permission-spec.md)
 ├── missions/
 │   ├── {mission_id}/
@@ -231,7 +236,7 @@ The file is made on its first read from the device rows of `paired-devices.json`
 
 Any other account — a signed-out Mac too, once a home is kept — has its own root of an app that declares `data: per-account` (`skill-spec.md` § Data per account): `accounts/{folder}/apps/{skill}/`, with `data/` and `sync/`. `{folder}` is the account's id when it is 1 to 64 of `[A-Za-z0-9_-]` and not `local` in any letter case, else `a-` and the first 16 lowercase hex digits of the SHA-256 of the id's UTF-8 bytes; a signed-out Mac's is `local`. Beside its app roots the account keeps `accounts/{folder}/quests/`, its apps' quests. An app's cloud save is the account's too (`skill-spec.md` § Cloud): its files are the account's `data/`, and its ledger and facts are kept in the root's `cloud/` (the home account's stay `sync/cloud-{skill}.json` and `.state.json`); each names its `account`, and one that names another account is read as none. Resolved only by `account::data`; each folder is made, empty, at the account's first use, and nothing of the home account's is copied in. A command run for an app is told its account's folders as `LINGGEN_APP_DATA`, `LINGGEN_QUESTS_DIR` and (an app that declares `sync`) `LINGGEN_SYNC_DIR` (`skill-spec.md` § Data per account); for the home account these name its existing places.
 
-The engine's own stores that carry a person's data — `activity/`, `quests/`, the Photos backup, `sync/`, `facts/`, `topics/`, `push/` — are the home account's: they stay where they are, and no other account reaches them yet (`account::data::store`, `permission-spec.md` § An app's data follows the account).
+The engine's own stores that carry a person's data — `activity/`, `quests/`, the Photos backup, the skill-sync ledgers in `sync/`, `facts/`, `topics/` — keep each account's part apart. The home account's stay where they always were (the Photos records in the Media pipeline's own `data/media/`, the originals in `~/Pictures/iPhone Backup`); any other account's are `accounts/{folder}/{activity,quests,facts,topics,sync,media}/`, made empty by their first writer, nothing of the home account's copied in. Resolved only by `account::data::store` (`permission-spec.md` § An app's data follows the account). Beside the home account's log this machine keeps its own perception files (`open-stretch.json`, `trend.json`, `conditions.json`, `present.json`), which are no person's. `push/state.json` stays one file for every account: each waiting line names the account it is for (`"account"`, absent for the home account's), and only that account's phones are rung.
 
 ### Met latch (`met/{agent}.json`)
 

@@ -434,9 +434,9 @@ mod tests {
         let all = [true; 4];
         let admin = [false, false, false, true];
         let read = [false, true, true, true];
-        // The engine's own stores are the home account's alone: another
-        // account is refused at every level (`account::data::store`).
-        let none = [false; 4];
+        // The engine's own stores have a place per account: another account
+        // reaches its own at the route's level (`account::data::store`).
+        let edit = [false, false, true, true];
         for (method, url, room, device) in [
             ("GET", "/index.html", all, all),
             ("GET", "/index.html?v=1", admin, all),
@@ -457,7 +457,7 @@ mod tests {
             ("POST", "/api/user/language", admin, admin),
             ("POST", "/api/chat", admin, all),
             ("GET", "/api/topic/latest", admin, read),
-            ("POST", "/api/media/backup", admin, none),
+            ("POST", "/api/media/backup", admin, edit),
             ("POST", "/api/memory/search", admin, all),
             ("GET", "/api/config", admin, admin),
             ("POST", "/api/engine/restart", admin, admin),

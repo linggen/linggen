@@ -5,13 +5,21 @@
 //! answers a question ("what is true on this machine") that has no meaning
 //! anywhere else. See `doc/perception-spec.md` §3 and §7.
 //!
+//! Each account keeps its own log (`account::data::store`): the
+//! home account's is the one above, another account's lies in its own place.
+//! A log is written and read as one account's ([`log_of`]); what this Mac
+//! records itself is the account signed in here's ([`this_macs_log`]).
+//!
 //! The record shape is the phone's, field for field, because two schemas for
 //! one idea fork on contact.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
+
+use crate::account::data::{DataAccount, Store, StoreRoot};
 
 /// How long a day file is kept on disk (§7). Long enough that "this month" and
 /// "the same week last year" can be asked; rotation deletes what is older.
@@ -195,19 +203,14 @@ pub fn ago(secs: i64) -> String {
     }
 }
 
-/// `~/.linggen/activity/`
+/// The home account's log folder, where this Mac's own perception files
+/// (its trend, the devices present, the conditions told, the stretch in
+/// front) are kept beside it: they are this machine's, not a person's.
+/// Tests get a folder of their own (`account::data::existing_place`).
 pub fn activity_dir() -> PathBuf {
-    // Tests exercise real writers, and a test run must never leave rows in the
-    // user's own log — the one place that could happen is here, so it is the
-    // one place that has to know.
-    #[cfg(test)]
-    {
-        // Per process: cargo runs test binaries in parallel and a fixed path
-        // would let one run's leftovers decide another run's outcome.
-        std::env::temp_dir().join(format!("ling-activity-test-{}", std::process::id()))
-    }
-    #[cfg(not(test))]
-    crate::paths::linggen_home().join("activity")
+    crate::account::data::existing_place(Store::Activity)
+        .dir()
+        .to_path_buf()
 }
 
 fn day_key(t: chrono::DateTime<chrono::Local>) -> String {
@@ -247,13 +250,49 @@ pub struct ActivityLog {
 
 static LOG: std::sync::OnceLock<ActivityLog> = std::sync::OnceLock::new();
 
-/// The process-wide log, loaded from disk on first touch.
+/// The home account's log, loaded from disk on first touch.
 pub fn log() -> &'static ActivityLog {
     LOG.get_or_init(|| {
         let l = ActivityLog::new(activity_dir());
         l.restore();
         l
     })
+}
+
+/// Every other account's log this process has opened, by its folder.
+static OWN_LOGS: Mutex<BTreeMap<PathBuf, &'static ActivityLog>> = Mutex::new(BTreeMap::new());
+
+/// The log kept in `place`: the home account's ([`log`]), or another's, each
+/// opened once per process and loaded from disk then.
+pub fn log_at(place: &StoreRoot) -> &'static ActivityLog {
+    if place.is_home() {
+        return log();
+    }
+    let mut own = OWN_LOGS.lock().unwrap_or_else(|e| e.into_inner());
+    own.entry(place.dir().to_path_buf()).or_insert_with(|| {
+        let l: &'static ActivityLog = Box::leak(Box::new(ActivityLog::new(place.dir().to_path_buf())));
+        l.restore();
+        l
+    })
+}
+
+/// `who`'s own log (`account::data::store`); `None` when they have none.
+pub fn log_of(who: &DataAccount) -> Option<&'static ActivityLog> {
+    crate::account::data::store(Store::Activity, who).map(|place| log_at(&place))
+}
+
+/// The log of what this Mac records itself: the account it is signed in to
+/// now (`account::data::this_mac`).
+pub fn this_macs_log() -> Option<&'static ActivityLog> {
+    log_of(&crate::account::data::this_mac())
+}
+
+/// Every log kept on this Mac: the home account's and each other account's
+/// own — for rotation, the one sweeper.
+pub fn every_log() -> Vec<&'static ActivityLog> {
+    let mut out = vec![log()];
+    out.extend(crate::account::data::own_places(Store::Activity).iter().map(log_at));
+    out
 }
 
 impl ActivityLog {
@@ -437,11 +476,8 @@ pub fn record_detail(
     record_from(None, by, app, verb, object, detail);
 }
 
-/// Record something that happened on a *named* machine — `None` for this one.
-///
-/// The device door's entry point: a phone's record says the phone, because a
-/// record that names the wrong machine is worse than one that names none, and
-/// the family-attribution rule is that files record whose device sent them.
+/// Record something that happened on a *named* machine — `None` for this one —
+/// in this Mac's own log ([`this_macs_log`]).
 pub fn record_from(
     device: Option<String>,
     by: &str,
@@ -450,7 +486,25 @@ pub fn record_from(
     object: Option<String>,
     detail: Option<serde_json::Value>,
 ) {
-    log().add(stamped(chrono::Utc::now(), device, by, app, verb, object, detail));
+    if let Some(log) = this_macs_log() {
+        record_into(log, device, by, app, verb, object, detail);
+    }
+}
+
+/// Record something that happened in `log`, an account's own — the device
+/// door's entry point: a phone's record says the phone, because a record
+/// that names the wrong machine is worse than one that names none, and the
+/// family-attribution rule is that files record whose device sent them.
+pub fn record_into(
+    log: &ActivityLog,
+    device: Option<String>,
+    by: &str,
+    app: &str,
+    verb: &str,
+    object: Option<String>,
+    detail: Option<serde_json::Value>,
+) {
+    log.add(stamped(chrono::Utc::now(), device, by, app, verb, object, detail));
 }
 
 /// One record as every writer's door makes it: stamped, attributed, cleaned.

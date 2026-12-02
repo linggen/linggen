@@ -10,10 +10,15 @@
 //! - Who stamps: the engine's own milestones that name the kind
 //!   (`milestones::for_fact`), and every skill whose `quests.facts` declares
 //!   it — through the skill's own writer (`engine::skill::tools::stamp_quest`).
-//! - The ledger `~/.linggen/facts/<device>.json` remembers, per kind, the
-//!   latest `at` and what each target was stamped with. A target advances only
-//!   when its stamp succeeded, so a failed stamp is tried again on the next
-//!   resend, and a skill that declares a kind later gets the latest value.
+//! - A fact is its device's account's (`doc/product-spec.md` design
+//!   principle 9): its ledger is kept in that account's facts
+//!   (`account::data::store`), and it stamps that account's quests — the
+//!   setup quests' file and each skill's, through the account's reach of the
+//!   skill. A device that carries no account has its fact dropped.
+//! - The ledger `<device>.json` remembers, per kind, the latest `at` and what
+//!   each target was stamped with. A target advances only when its stamp
+//!   succeeded, so a failed stamp is tried again on the next resend, and a
+//!   skill that declares a kind later gets the latest value.
 //!
 //! Only `kind`, `at` and target ids are kept — no content has a slot. The
 //! ledger stays on this Mac: never telemetry, the activity log or memory.
@@ -26,7 +31,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::ServerState;
+use crate::account::data::{Store, StoreRoot};
 use crate::engine::skill::Skill;
+use crate::server::person::Person;
 
 const MAX_KIND: usize = 48;
 const FUTURE_SLACK_MIN: i64 = 5;
@@ -60,8 +67,31 @@ pub(crate) fn heard(state: &Arc<ServerState>, device: Option<String>, msg: &Valu
             return;
         }
     };
+    let Some(whose) = Whose::of_device(&device) else {
+        tracing::debug!("[facts] dropped a fact: its device carries no account");
+        return;
+    };
     let state = Arc::clone(state);
-    tokio::spawn(async move { receive(&state, &device, &fact).await });
+    tokio::spawn(async move { receive(&state, &device, &fact, &whose).await });
+}
+
+/// Whose a device's facts are: its person, and that person's own places of
+/// the facts ledger and of the quests the facts stamp.
+struct Whose {
+    person: Person,
+    facts: StoreRoot,
+    quests: StoreRoot,
+}
+
+impl Whose {
+    /// The device's person as it stands now; `None` when they carry no
+    /// account (`Person::store`).
+    fn of_device(device: &str) -> Option<Self> {
+        let person = crate::server::person::standing_of(device).person().clone();
+        let facts = person.store(Store::Facts).ok()?;
+        let quests = person.store(Store::Quests).ok()?;
+        Some(Self { person, facts, quests })
+    }
 }
 
 /// The device and the fact, or why it is dropped. Only `kind` and `at` are
@@ -161,8 +191,8 @@ fn targets(kind: &str, skills: &[Skill]) -> Vec<Target> {
 // The ledger
 // ---------------------------------------------------------------------------
 
-/// `~/.linggen/facts/<device>.json`: per kind, the latest `at` and the `at`
-/// each target was last stamped with.
+/// `<facts>/<device>.json`: per kind, the latest `at` and the `at` each
+/// target was last stamped with.
 #[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 pub(crate) struct Ledger {
     #[serde(default)]
@@ -176,10 +206,8 @@ struct KindRow {
     stamped: BTreeMap<String, String>,
 }
 
-fn ledger_file(device: &str) -> PathBuf {
-    crate::paths::linggen_home()
-        .join("facts")
-        .join(format!("{device}.json"))
+fn ledger_file(facts: &StoreRoot, device: &str) -> PathBuf {
+    facts.dir().join(format!("{device}.json"))
 }
 
 /// A missing or unreadable ledger starts empty: the worst it costs is a
@@ -232,23 +260,24 @@ where
 /// each hold their own lock, but the ledger's read-merge-write wants one.
 static RECEIVE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-async fn receive(state: &Arc<ServerState>, device: &str, fact: &Fact) {
+async fn receive(state: &Arc<ServerState>, device: &str, fact: &Fact, whose: &Whose) {
     let _one = RECEIVE.lock().await;
     let skills = state.manager.skills.list_skills().await;
     let targets = targets(&fact.kind, &skills);
-    let path = ledger_file(device);
+    let path = ledger_file(&whose.facts, device);
     let mut ledger = load(&path);
     apply(&mut ledger, fact, &targets, |t, at| {
-        stamp_target(&skills, device, t, at)
+        stamp_target(&skills, whose, t, at)
     })
     .await;
     save(&path, &ledger);
 }
 
-async fn stamp_target(skills: &[Skill], device: &str, target: Target, at: String) -> Result<(), String> {
+async fn stamp_target(skills: &[Skill], whose: &Whose, target: Target, at: String) -> Result<(), String> {
     match target {
         Target::Milestone(id) => {
-            tokio::task::spawn_blocking(move || super::milestones::stamp_fact(id, &at))
+            let quests = whose.quests.clone();
+            tokio::task::spawn_blocking(move || super::milestones::stamp_fact(&quests, id, &at))
                 .await
                 .map_err(|e| e.to_string())?
                 .map_err(|e| e.to_string())
@@ -258,8 +287,7 @@ async fn stamp_target(skills: &[Skill], device: &str, target: Target, at: String
                 return Err(format!("no skill '{skill}'"));
             };
             // Whose use a stamp is: the device's person's.
-            let person = crate::server::person::standing_of(device).person().clone();
-            let Some(reach) = person.reach_app(&skill) else {
+            let Some(reach) = whose.person.reach_app(&skill) else {
                 return Err(crate::account::data::not_your_app(&skill));
             };
             crate::engine::skill::tools::stamp_quest(s, &id, &at, &reach)

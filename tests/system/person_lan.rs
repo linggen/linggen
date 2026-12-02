@@ -437,9 +437,10 @@ async fn another_persons_phone_over_the_lan_is_refused_the_builders_day_by_every
 }
 
 /// What a phone publishes is its person's: another person's phone, over the
-/// LAN, keeps no reading on this Mac and wakes nothing of the builder's — a
-/// topic it retains is not kept, its app moment is not taken up — while the
-/// builder's own publish is kept as before.
+/// LAN, changes no reading of the builder's and wakes nothing of the
+/// builder's — a topic it retains is kept in its own account's place, its app
+/// moment is not taken up — while the builder's own publish is kept as
+/// before, and each reads back only its own.
 #[tokio::test]
 async fn another_persons_phone_over_the_lan_changes_nothing_the_builder_reads() {
     let setup = Setup {
@@ -474,8 +475,12 @@ async fn another_persons_phone_over_the_lan_changes_nothing_the_builder_reads() 
         wrong.push(format!("the builder's own reading was not kept: {kept}"));
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
-    let (status, _) = lan.send(reqwest::Method::GET, "/api/topic/latest?topic=phone&op=status", None).await;
-    assert_eq!(status, 404, "another person's phone gets no retained reading");
+    let (status, read) = lan.send(reqwest::Method::GET, "/api/topic/latest?topic=phone&op=status", None).await;
+    assert_eq!(
+        (status, &read["payload"]),
+        (200, &json!({"who": "FRIEND"})),
+        "another person's phone reads its own retained reading, never the builder's"
+    );
 }
 
 /// A body past the framework's limit is refused over the LAN as it is

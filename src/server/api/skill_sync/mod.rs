@@ -10,6 +10,10 @@
 //!
 //! Read-only by design: ingest (a device writing into the Mac) carries
 //! delete-safety semantics a declaration can't express.
+//!
+//! What is served is the asker's account's: the app's sync folder as their
+//! account reaches it (`account::data::AppRoot::sync_dir`), and the ledger
+//! kept in their account's place (`account::data::store`).
 
 mod ledger;
 mod listing;
@@ -29,6 +33,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::util::LockExt;
 
+use crate::account::data::{AppReach, DataAccount, Store, StoreRoot};
 use crate::engine::skill::SyncConfig;
 use crate::server::ServerState;
 
@@ -48,7 +53,14 @@ fn safe_skill_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-async fn surface(state: &Arc<ServerState>, skill: &str) -> Result<Surface, Response> {
+/// The skill's sync surface as `asker` reaches it: its declared folder as
+/// their account has it, and the reach that says so; refused `not_your_app`
+/// when their account does not reach the app.
+async fn surface(
+    state: &Arc<ServerState>,
+    skill: &str,
+    asker: &crate::server::person::Person,
+) -> Result<(Surface, AppReach), Response> {
     let not_found = || (StatusCode::NOT_FOUND, "no sync for that skill").into_response();
     if !safe_skill_name(skill) {
         return Err(not_found());
@@ -59,12 +71,20 @@ async fn surface(state: &Arc<ServerState>, skill: &str) -> Result<Surface, Respo
         .await
         .and_then(|s| s.sync)
         .ok_or_else(not_found)?;
-    let base = crate::util::resolve_path(std::path::Path::new(&cfg.dir));
-    Ok(Surface {
+    let reach = crate::server::person::app_reach(asker, skill)?;
+    let declared = crate::util::resolve_path(std::path::Path::new(&cfg.dir));
+    let base = reach.root().sync_dir(Some(&declared)).ok_or_else(not_found)?;
+    let surface = Surface {
         skill: skill.to_string(),
         cfg,
         base,
-    })
+    };
+    Ok((surface, reach))
+}
+
+/// `person`'s own place of the sync ledger, or the refusal a handler answers.
+fn ledger_place(person: &crate::server::person::Person) -> Result<StoreRoot, Response> {
+    person.store(Store::SkillSync).map_err(|why| why.response())
 }
 
 impl Surface {
@@ -94,19 +114,16 @@ pub(crate) async fn get_items(
     headers: axum::http::HeaderMap,
     Path(skill): Path<String>,
 ) -> Response {
-    let s = match surface(&state, &skill).await {
+    let asker = crate::server::person::of_headers(&headers);
+    let (s, reach) = match surface(&state, &skill, &asker).await {
         Ok(s) => s,
         Err(r) => return r,
     };
-    let asker = crate::server::person::of_headers(&headers);
     // A skill installed (or a dir created) after startup gets its watcher
     // the first time a device asks.
-    arm_watcher(&state, &s.cfg);
+    arm_watcher(&state, &s.cfg, &s.base, reach.account());
     if s.cfg.on_list.is_some() {
-        match crate::server::person::app_reach(&asker, &s.skill) {
-            Ok(reach) => on_list::kick(&state, &s.skill, reach),
-            Err(r) => return r,
-        }
+        on_list::kick(&state, &s.skill, reach);
     }
     let items = tokio::task::spawn_blocking(move || build_items(&s, listing::list))
         .await
@@ -186,7 +203,8 @@ pub(crate) async fn get_file(
     headers: HeaderMap,
     Query(q): Query<FileQuery>,
 ) -> Response {
-    let s = match surface(&state, &skill).await {
+    let asker = crate::server::person::of_headers(&headers);
+    let (s, _) = match surface(&state, &skill, &asker).await {
         Ok(s) => s,
         Err(r) => return r,
     };
@@ -201,8 +219,11 @@ pub(crate) async fn get_file(
     };
     // Only base-dir fetches count toward coverage — companions are extras.
     if q.dir.is_none() {
+        // In the device's own account's ledger.
         if let Some(device) = device_from_headers(&headers) {
-            ledger::record_fetch(&s.skill, &device.id, &q.name);
+            if let Ok(place) = ledger_place(&crate::server::person::of_row(&device)) {
+                ledger::record_fetch(&place, &s.skill, &device.id, &q.name);
+            }
         }
     }
     // Streamed, not read whole: an item can be hundreds of MB.
@@ -332,16 +353,22 @@ pub(crate) async fn post_have(
     headers: HeaderMap,
     Json(body): Json<HaveBody>,
 ) -> Response {
-    let s = match surface(&state, &skill).await {
+    let asker = crate::server::person::of_headers(&headers);
+    let (s, _) = match surface(&state, &skill, &asker).await {
         Ok(s) => s,
         Err(r) => return r,
     };
     let Some(device) = device_from_headers(&headers) else {
         return (StatusCode::UNAUTHORIZED, "paired devices only").into_response();
     };
+    // In the device's own account's ledger.
+    let place = match ledger_place(&crate::server::person::of_row(&device)) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
     let now = chrono::Utc::now().timestamp();
     let saved = tokio::task::spawn_blocking(move || {
-        ledger::STORE.replace(&s.skill, &device.id, body.files, now)
+        ledger::of(&place).replace(&s.skill, &device.id, body.files, now)
     })
     .await
     .unwrap_or(false);
@@ -353,18 +380,23 @@ pub(crate) async fn post_have(
 
 /// GET /api/skill-sync/{skill}/devices — paired devices joined with their sync
 /// ledger. The skill's own UI compares `files` against `/items` to render
-/// per-device coverage. Only the devices of the account the ledger is
-/// (the home account's: `Person::store`, which the asker also passed at
-/// the door) are listed.
+/// per-device coverage. Only the asker's own account's devices are listed,
+/// with the ledger kept in its place (`Person::store`).
 pub(crate) async fn get_devices(
     State(state): State<Arc<ServerState>>,
+    headers: HeaderMap,
     Path(skill): Path<String>,
 ) -> Response {
-    let s = match surface(&state, &skill).await {
+    let asker = crate::server::person::of_headers(&headers);
+    let (s, reach) = match surface(&state, &skill, &asker).await {
         Ok(s) => s,
         Err(r) => return r,
     };
-    let ledger = ledger::STORE.snapshot(&s.skill);
+    let place = match ledger_place(&asker) {
+        Ok(place) => place,
+        Err(refused) => return refused,
+    };
+    let ledger = ledger::of(&place).snapshot(&s.skill);
     // Whether the device is here RIGHT NOW, which the ledger cannot say — it
     // records what was last fetched, not who is holding a channel. A page that
     // pushes work at a device has to tell the difference to describe what it
@@ -373,7 +405,7 @@ pub(crate) async fn get_devices(
     let present = crate::perception::devices::present_ids();
     let devices: Vec<serde_json::Value> = super::pair::load_devices()
         .iter()
-        .filter(|d| syncs_here(&crate::server::person::of_row(d)))
+        .filter(|d| is_accounts(d, reach.account()))
         .map(|d| {
             let row = ledger.get(&d.id).cloned().unwrap_or_default();
             serde_json::json!({
@@ -388,18 +420,30 @@ pub(crate) async fn get_devices(
     Json(serde_json::json!({ "devices": devices })).into_response()
 }
 
-/// Whether a device of `person` is one the sync ledger here is kept for:
-/// its account reaches the store (`Person::store`).
-fn syncs_here(person: &crate::server::person::Person) -> bool {
-    person.store(crate::account::data::Store::SkillSync).is_ok()
+/// Whether paired device `device` is `account`'s, as it stands now: the
+/// devices a sync ledger of that account lists.
+fn is_accounts(device: &super::pair::PairedDevice, account: &DataAccount) -> bool {
+    crate::server::person::of_row(device).data_account().as_ref() == Some(account)
 }
 
-/// Start a change-watcher for every installed skill that declared a sync
-/// `topic`, so paired devices are pushed to instead of polling.
+/// Start a change-watcher on the home account's sync folder of every
+/// installed skill that declared a sync `topic`, so paired devices are
+/// pushed to instead of polling. Another account's folder is watched from
+/// its first ask ([`get_items`]).
 pub(crate) async fn spawn_watchers(state: Arc<ServerState>) {
+    let Some(home) = crate::account::data::home() else {
+        return;
+    };
     for skill in state.skills.list_skills().await {
-        if let Some(cfg) = skill.sync {
-            arm_watcher(&state, &cfg);
+        let Some(cfg) = skill.sync else {
+            continue;
+        };
+        let Some(reach) = crate::account::data::reach_app(&skill.name, &home) else {
+            continue;
+        };
+        let declared = crate::util::resolve_path(std::path::Path::new(&cfg.dir));
+        if let Some(base) = reach.root().sync_dir(Some(&declared)) {
+            arm_watcher(&state, &cfg, &base, &home);
         }
     }
 }
@@ -407,15 +451,17 @@ pub(crate) async fn spawn_watchers(state: Arc<ServerState>) {
 /// `(dir, topic)` pairs with a live watcher.
 static ARMED: Mutex<Option<HashSet<(PathBuf, String)>>> = Mutex::new(None);
 
-/// Watch a skill's sync dir if it declared a topic and nothing watches it yet.
-/// The dir is the skill's own declaration, so a missing one is created —
-/// otherwise a fresh install armed nothing and devices never heard a change
-/// until the daemon restarted. Idempotent; cheap after the first call.
-fn arm_watcher(state: &Arc<ServerState>, cfg: &SyncConfig) {
+/// Watch `dir`, a skill's sync folder as account `about` has it, if the
+/// skill declared a topic and nothing watches it yet; its changes are told
+/// to that account's devices. The dir is the skill's own declaration, so a
+/// missing one is created — otherwise a fresh install armed nothing and
+/// devices never heard a change until the daemon restarted. Idempotent;
+/// cheap after the first call.
+fn arm_watcher(state: &Arc<ServerState>, cfg: &SyncConfig, dir: &std::path::Path, about: &DataAccount) {
     let Some(topic) = cfg.topic.clone() else {
         return;
     };
-    let dir = crate::util::resolve_path(std::path::Path::new(&cfg.dir));
+    let dir = dir.to_path_buf();
     let key = (dir.clone(), topic.clone());
     let mut armed = ARMED.lock_ok();
     let armed = armed.get_or_insert_with(HashSet::new);
@@ -429,10 +475,10 @@ fn arm_watcher(state: &Arc<ServerState>, cfg: &SyncConfig) {
     let armed_ok = super::topic::watch_dir(
         state.clone(),
         dir.clone(),
-        topic,
-        "library-changed".to_string(),
+        (topic, "library-changed".to_string()),
         std::time::Duration::from_secs(2),
         Some(counts_as_change),
+        Some(about.clone()),
     );
     if armed_ok {
         listing::mark_watched(&dir);

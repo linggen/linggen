@@ -26,8 +26,13 @@
 //! 2026-11-02): a chore done again and again, its `done_at` the latest time
 //! seen (later wins, never back). 问安 is a person's message to Yinyue that
 //! day. Same file, same lock.
+//!
+//! The file is an account's (`account::data::store`): the tick, its
+//! checks and its sightings keep the home account's, where it always was; a
+//! phone's fact stamps its own account's ([`stamp_fact`]).
 
 use super::ServerState;
+use crate::account::data::StoreRoot;
 use crate::engine::events::ServerEvent;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -387,9 +392,10 @@ fn note_event(ev: &ServerEvent, now: &str) {
     }
 }
 
-/// Whether `ev` happened for a person whose account reaches the quests store
-/// (`Person::store`): the setup quests are the home account's, so another
-/// account's message or tool, in a session made for them, is not seen.
+/// Whether `ev` happened for a person whose quests are the home account's
+/// (`Person::store`): the setup quests this tick keeps are the home
+/// account's, so another account's message or tool, in a session made for
+/// them, is not seen here.
 fn counts_for_quests(state: &ServerState, ev: &ServerEvent) -> bool {
     let session = match ev {
         ServerEvent::Message { session_id, .. } | ServerEvent::ContentBlockStart { session_id, .. } => {
@@ -399,7 +405,7 @@ fn counts_for_quests(state: &ServerState, ev: &ServerEvent) -> bool {
     };
     crate::server::day_session::whose_session(&state.manager, session)
         .store(crate::account::data::Store::Quests)
-        .is_ok()
+        .is_ok_and(|quests| quests.is_home())
 }
 
 async fn watch_events(state: Arc<ServerState>) {
@@ -429,7 +435,7 @@ fn probe(state: Arc<ServerState>, m: &'static Milestone) -> CheckFuture {
             Box::pin(async move { Ok(v) })
         }
         Seen::Quest(app, id) => {
-            Box::pin(async move { Ok(quest_ever_done(&quests_dir(), app, id)) })
+            Box::pin(async move { Ok(quest_ever_done(home_quests().dir(), app, id)) })
         }
         Seen::Phone => Box::pin(async { Ok(false) }),
     }
@@ -484,7 +490,7 @@ async fn app_opens(state: &ServerState, table: &[Milestone]) -> Vec<(&'static st
 pub(super) async fn milestone_loop(state: Arc<ServerState>) {
     tokio::spawn(watch_events(state.clone()));
     tokio::time::sleep(FIRST_TICK).await;
-    let path = quests_file();
+    let path = quests_file(&home_quests());
     // Kept alive even with every milestone done: the table's words still
     // follow it, and a fact keeps arriving.
     loop {
@@ -497,12 +503,16 @@ pub(super) async fn milestone_loop(state: Arc<ServerState>) {
     }
 }
 
-fn quests_dir() -> PathBuf {
-    crate::paths::quests_dir()
+/// The quests this tick keeps: the home account's, where they always were.
+/// Another account's setup quests are stamped only by its phones' facts
+/// ([`stamp_fact`]), in its own place.
+fn home_quests() -> StoreRoot {
+    crate::account::data::existing_place(crate::account::data::Store::Quests)
 }
 
-fn quests_file() -> PathBuf {
-    quests_dir().join(format!("{APP}.json"))
+/// The setup quests' file in an account's quests.
+fn quests_file(quests: &StoreRoot) -> PathBuf {
+    quests.dir().join(format!("{APP}.json"))
 }
 
 /// One pass: run the checks still open, record what they saw, with `opens`
@@ -584,18 +594,20 @@ pub(crate) fn for_fact(kind: &str) -> Vec<&'static str> {
 }
 
 /// A phone fact did milestone `id` at `at`: stamp it then — not at the tick —
-/// when it is still open. A done milestone stays as it is (set once); a
-/// recurring row takes the later time. Ok once the file holds a `done_at`.
-pub(crate) fn stamp_fact(id: &str, at: &str) -> std::io::Result<()> {
+/// in the phone's account's quests (`quests`), when it is still open. A
+/// done milestone stays as it is (set once); a recurring row takes the
+/// later time. Ok once the file holds a `done_at`.
+pub(crate) fn stamp_fact(quests: &StoreRoot, id: &str, at: &str) -> std::io::Result<()> {
+    let file = quests_file(quests);
     if RECURRING.iter().any(|r| r.id == id) {
-        let doc = recur(&quests_file(), RECURRING, &[(id, at)])?;
+        let doc = recur(&file, RECURRING, &[(id, at)])?;
         return if is_done(&doc, id) {
             Ok(())
         } else {
             Err(std::io::Error::other(format!("'{id}' not stamped")))
         };
     }
-    stamp_fact_in(&quests_file(), MILESTONES, id, at)
+    stamp_fact_in(&file, MILESTONES, id, at)
 }
 
 /// The recurring rows stamped with the latest message their agent heard.

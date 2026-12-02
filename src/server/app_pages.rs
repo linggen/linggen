@@ -298,11 +298,11 @@ async fn send_file(
     canonical_full: std::path::PathBuf,
     req: axum::extract::Request,
 ) -> Response {
-    // The setup quests are the home account's: a page another account
-    // opens is not counted there (`Person::store`).
+    // The setup quests the tick keeps are the home account's: a page
+    // another account opens is not counted there (`Person::store`).
     let counts = crate::server::person::of_headers(req.headers())
         .store(crate::account::data::Store::Quests)
-        .is_ok();
+        .is_ok_and(|quests| quests.is_home());
     if counts {
         note_served(skill_name, file_path_clean, &app.entry);
     }

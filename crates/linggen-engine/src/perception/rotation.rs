@@ -31,14 +31,16 @@ fn rotate() {
         super::trend::sample(free, total);
     }
 
-    // This loop is the only sweeper. Reading the log does not rotate it — the
-    // window a reader sees must not depend on who happened to read first.
-    let log = super::activity::log();
-    for day in log.sweep() {
-        tracing::info!("[perception] {day} passed the retention and was removed");
+    // This loop is the only sweeper, of every account's log. Reading a log
+    // does not rotate it — the window a reader sees must not depend on who
+    // happened to read first.
+    for log in super::activity::every_log() {
+        for day in log.sweep() {
+            tracing::info!("[perception] {day} passed the retention and was removed");
+        }
+        // The doorbell's window may have moved since the last pass — a daemon
+        // up across midnight still holds a day that left it until the days
+        // are read again.
+        log.restore();
     }
-    // The doorbell's window may have moved since the last pass — a daemon up
-    // across midnight still holds a day that left it until the days are read
-    // again.
-    log.restore();
 }

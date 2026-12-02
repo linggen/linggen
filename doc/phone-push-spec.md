@@ -62,6 +62,11 @@ any time: `POST /api/push/notice {app, line, key, facts, route?, until?}`
 
 ## When the Mac pushes
 
+- **Only to its account's phones.** A line is its account's (`product-spec.md`
+  design principle 9): raised on this Mac, it is for the account signed in
+  here, and it names that account (none for the home account's). It rings a
+  phone only when the phone's account is the line's — never another account's
+  phone, never a signed-out one.
 - **warning / hand** — two minutes after it is raised. A phone that is
   connected picks the line up live, acks it, and the push never goes.
 - **record** (the morning line) — at the phone's morning hour when the line

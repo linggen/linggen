@@ -245,14 +245,15 @@ impl Tool for RecentActivityTool {
             "notes": "This Mac's activity log, kept 400 days; totals sum durations so you never add them."
         })
     }
-    async fn execute(&self, _tools: &Tools, call: ToolCall) -> Result<ToolResult> {
+    async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {
         let args: crate::perception::query::Args = match serde_json::from_value(call.args) {
             Ok(a) => a,
             Err(e) => {
                 return Ok(ToolResult::Success(json!({ "error": e.to_string() }).to_string()));
             }
         };
-        let out = crate::perception::query::read(&args);
+        // The log of the account whose data this turn carries.
+        let out = crate::perception::query::read(&args, tools.data_account().as_ref());
         Ok(ToolResult::Success(out.to_string()))
     }
 }

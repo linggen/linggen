@@ -11,6 +11,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use crate::account::data::DataAccount;
+
 /// Device id → the peers currently holding it open.
 ///
 /// The peers, not a flag: a phone that drops and redials has two peers alive
@@ -28,12 +30,13 @@ fn table() -> std::sync::MutexGuard<'static, Option<HashMap<String, HashSet<u64>
     g
 }
 
-/// A paired device identified itself on the peer `peer`.
+/// A paired device identified itself on the peer `peer`; `whose` is the
+/// account it carries, whose log the arrival is written to ([`transition`]).
 ///
 /// Idempotent: a peer that re-identifies mid-connection is already counted, and
 /// re-announcing it would put a second "connect" in the log for one arrival.
 /// Only the first peer of a device is an arrival — the second is the same phone.
-pub fn arrived(device: &str, peer: u64) {
+pub fn arrived(device: &str, peer: u64, whose: Option<&DataAccount>) {
     let first = {
         let mut g = table();
         let peers = g
@@ -45,15 +48,37 @@ pub fn arrived(device: &str, peer: u64) {
         peers.len() == 1
     };
     if first {
-        super::activity::record("system", "system", "connect", Some(label(device)));
+        transition(whose, "connect", device);
         remember_present();
     }
 }
 
-/// A device's peer went away. Silent when this peer was never here — teardown
-/// runs for every peer, including the browser tabs that are not devices at all
-/// — and silent while any other peer still holds the device open.
-pub fn left(device: &str, peer: u64) {
+/// A device's arrival or departure, written to the log of the account it
+/// carries (`whose`); a device that carries none is this Mac's own
+/// observation, written to this Mac's log.
+fn transition(whose: Option<&DataAccount>, verb: &str, device: &str) {
+    let log = match whose {
+        Some(who) => super::activity::log_of(who),
+        None => super::activity::this_macs_log(),
+    };
+    if let Some(log) = log {
+        super::activity::record_into(
+            log,
+            None,
+            "system",
+            "system",
+            verb,
+            Some(label(device)),
+            None,
+        );
+    }
+}
+
+/// A device's peer went away (`whose`: as [`arrived`]). Silent when this peer
+/// was never here — teardown runs for every peer, including the browser tabs
+/// that are not devices at all — and silent while any other peer still holds
+/// the device open.
+pub fn left(device: &str, peer: u64, whose: Option<&DataAccount>) {
     let last = {
         let mut g = table();
         let map = g.as_mut().expect("seeded");
@@ -70,7 +95,7 @@ pub fn left(device: &str, peer: u64) {
         empty
     };
     if last {
-        super::activity::record("system", "system", "disconnect", Some(label(device)));
+        transition(whose, "disconnect", device);
         remember_present();
     }
 }
@@ -160,11 +185,11 @@ mod tests {
     #[test]
     fn arrival_is_recorded_once_and_departure_is_silent_for_strangers() {
         // A stranger leaving is not news.
-        left("never-here", 1);
-        arrived("test-phone", 1);
-        arrived("test-phone", 1);
+        left("never-here", 1, None);
+        arrived("test-phone", 1, None);
+        arrived("test-phone", 1, None);
         assert!(present_ids().contains(&"test-phone".to_string()));
-        left("test-phone", 1);
+        left("test-phone", 1, None);
         assert!(!present_ids().contains(&"test-phone".to_string()));
     }
 
@@ -210,14 +235,14 @@ mod tests {
         // The phone drops and comes back before the dead peer finishes dying:
         // the new peer identifies, then the old one tears down. The phone is
         // connected the whole way through, and the Mac must say so.
-        arrived("redial-phone", 10);
-        arrived("redial-phone", 11);
-        left("redial-phone", 10);
+        arrived("redial-phone", 10, None);
+        arrived("redial-phone", 11, None);
+        left("redial-phone", 10, None);
         assert!(
             present_ids().contains(&"redial-phone".to_string()),
             "the live peer still holds it open"
         );
-        left("redial-phone", 11);
+        left("redial-phone", 11, None);
         assert!(!present_ids().contains(&"redial-phone".to_string()));
     }
 }

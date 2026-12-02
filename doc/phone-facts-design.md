@@ -46,7 +46,7 @@ A quest's `done_at` only needs the **newest** time a thing happened. That makes 
 
 ## 3. Who stamps: the engine dispatches, skills declare
 
-The engine gets one general handler (`src/server/facts.rs`, fed by a `"fact"` arm in `rtc/peer/control.rs`). It keeps a ledger at `~/.linggen/facts/<device>.json` and sends each new fact to:
+The engine gets one general handler (`src/server/facts.rs`, fed by a `"fact"` arm in `rtc/peer/control.rs`). It keeps a ledger at `<device>.json` in the facts of the device's account (`~/.linggen/facts/` for the home account, `accounts/{folder}/facts/` for another, `storage-spec.md` § Accounts; a device that carries no account has its fact dropped) and sends each new fact, as that account's, to:
 
 1. **Its own milestones.** `Milestone` gains an optional `fact:` field; for example, `linggen-phone-chat` gets `fact: "yinyue-chat"`. This file is the engine's own (`linggen.json`), so naming the kind there is legitimate.
 2. **Skills that declare the kind** in `SKILL.md` frontmatter. The engine runs the skill's **own** quest writer, so each `<app>.json` keeps one writer:

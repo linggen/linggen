@@ -547,12 +547,15 @@ pub enum ServerEvent {
         version: u64,
         conflicts: Vec<String>,
     },
-    /// An app's quest facts changed (`~/.linggen/quests/<app>.json` was
-    /// written). Global — a page that shows quests reads them again; the embed
-    /// chat relays it to its skill page as `quests_changed`. `app` is the file
-    /// stem, never read by the engine.
+    /// An app's quest facts changed (`<app>.json` was written in an
+    /// account's quests, `place`). Told to every surface of the account
+    /// whose quests they are (`account::data::store`) — a page that shows
+    /// quests reads them again; the embed chat relays it to its skill page
+    /// as `quests_changed`. `app` is the file stem, never read by the engine.
     QuestsChanged {
         app: String,
+        #[serde(skip)]
+        place: std::path::PathBuf,
     },
     /// A turn was refused because the account's Linggen Cloud allowance is
     /// spent (`reason`: `"trial"` or `"monthly"`). Session-scoped, so a page
@@ -565,12 +568,15 @@ pub enum ServerEvent {
     },
     /// A device-to-device control message on a named topic (`dj`, `media`, …).
     /// The daemon is the hub: any peer publishes, every other surface of the
-    /// same user receives. `from_device` lets a publisher ignore its own echo.
+    /// same account receives (`about`: whose it is; none: no one's).
+    /// `from_device` lets a publisher ignore its own echo.
     DeviceTopic {
         topic: String,
         op: String,
         payload: serde_json::Value,
         from_device: Option<String>,
+        #[serde(skip)]
+        about: Option<crate::account::data::DataAccount>,
     },
 }
 

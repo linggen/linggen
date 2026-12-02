@@ -48,8 +48,11 @@ fn publish(state: &Arc<ServerState>, tools: &[Value]) {
         "host": crate::perception::host_name(),
         "published_at": chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
     });
-    api::topic::retain(TOPIC, OP, &payload);
-    api::topic::publish_topic(state, TOPIC, OP, payload);
+    // A topic with a receiver view: kept as this Mac's, each person's view
+    // given at the topic seam.
+    let about = api::topic::this_macs();
+    api::topic::retain(TOPIC, OP, &payload, about.as_ref());
+    api::topic::publish_topic(state, TOPIC, OP, payload, about);
     tracing::info!("[mac_tools] published {} remote tools", tools.len());
 }
 

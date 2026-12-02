@@ -1,22 +1,27 @@
-//! Watch `~/.linggen/quests/` and say which app's quest facts changed.
+//! Watch each account's quests and say which app's quest facts changed.
 //!
 //! Apps write `<app>.json` there (tmp + rename); a page that shows quests reads
 //! them only when it loads, so a fact written while it is open — a workout the
 //! phone just mirrored — sat unseen until a refresh. Each change becomes one
-//! global `QuestsChanged { app }`, debounced so a burst (the tmp file, then the
-//! rename) is announced once. The engine never reads the files: the stem is
-//! the only thing that crosses.
+//! `QuestsChanged { app, place }`, told only to the account whose quests they
+//! are, debounced so a burst (the tmp file, then the rename) is announced
+//! once. The engine never reads the files: the stem is the only thing that
+//! crosses. The home account's quests are watched from the start; another
+//! account's once its place is made (`account::data::own_places`), looked
+//! for again every [`RESCAN`].
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-
 use super::state::ServerState;
+use crate::account::data::{existing_place, own_places, Store};
 use crate::engine::events::ServerEvent;
 
 const DEBOUNCE: Duration = Duration::from_millis(800);
+/// How often another account's quests, made since, are looked for.
+const RESCAN: Duration = Duration::from_secs(30);
 
 /// The app a changed path speaks for: `<app>.json`, never a temp or hidden
 /// file (a writer's `.<app>.json.tmp` or `<app>.json.tmp` is not a fact yet).
@@ -33,19 +38,39 @@ fn quest_app(path: &Path) -> Option<String> {
 }
 
 pub(super) fn spawn(state: &Arc<ServerState>) {
-    let dir = crate::paths::quests_dir();
+    let dir = existing_place(Store::Quests).dir().to_path_buf();
     // Created, not waited for: an install with no app writing quests yet
     // still arms the watcher, so the first file written is announced too.
     if let Err(e) = std::fs::create_dir_all(&dir) {
         tracing::warn!("[quests] cannot create {}: {e}", dir.display());
         return;
     }
-    if let Err(e) = watch(dir, state.events_tx.clone(), DEBOUNCE) {
+    if let Err(e) = watch(dir.clone(), state.events_tx.clone(), DEBOUNCE) {
         tracing::warn!("[quests] watcher unavailable: {e}");
     }
+    let events = state.events_tx.clone();
+    tokio::spawn(async move {
+        let mut armed = BTreeSet::from([dir]);
+        loop {
+            for place in own_places(Store::Quests) {
+                let dir = place.dir().to_path_buf();
+                if armed.contains(&dir) {
+                    continue;
+                }
+                match watch(dir.clone(), events.clone(), DEBOUNCE) {
+                    Ok(()) => {
+                        armed.insert(dir);
+                    }
+                    Err(e) => tracing::warn!("[quests] watcher unavailable: {e}"),
+                }
+            }
+            tokio::time::sleep(RESCAN).await;
+        }
+    });
 }
 
-/// Arm the watcher on `dir`; changes are sent on `events` as they settle.
+/// Arm the watcher on `dir`, an account's quests; changes are sent on
+/// `events` as they settle, naming `dir` as their place.
 fn watch(
     dir: PathBuf,
     events: crate::engine::event_bus::EventBus,
@@ -73,7 +98,10 @@ fn watch(
             }
             for app in apps {
                 tracing::debug!("[quests] {app} changed");
-                let _ = events.send(ServerEvent::QuestsChanged { app });
+                let _ = events.send(ServerEvent::QuestsChanged {
+                    app,
+                    place: dir.clone(),
+                });
             }
         }
     });
@@ -116,7 +144,7 @@ mod tests {
             .await
             .expect("announced")
             .unwrap();
-        assert!(matches!(got, ServerEvent::QuestsChanged { ref app } if app == "health"));
+        assert!(matches!(got, ServerEvent::QuestsChanged { ref app, ref place } if app == "health" && place == dir.path()));
         // The burst settled into that one event.
         let more = tokio::time::timeout(Duration::from_millis(600), rx.recv()).await;
         assert!(more.is_err(), "burst announced more than once: {more:?}");

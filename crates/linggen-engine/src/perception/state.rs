@@ -13,6 +13,8 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use crate::account::data::{DataAccount, Store};
+
 /// Free and total bytes on the volume the user's home lives on.
 ///
 /// One `statvfs`, taken now. Shifu's disk card is a scan and can be days old;
@@ -69,7 +71,7 @@ pub(crate) fn own_lines() -> Vec<String> {
 /// count, which means nothing to a reader that is not the one who last looked.
 pub fn share() -> Vec<String> {
     let mut lines = own_lines();
-    if let Some(newest) = super::activity::log().newest() {
+    if let Some(newest) = super::activity::this_macs_log().and_then(|log| log.newest()) {
         let when = newest
             .age_secs()
             .map(super::activity::ago)
@@ -85,20 +87,21 @@ pub fn share() -> Vec<String> {
 const SHARED_HISTORY: usize = 12;
 
 /// The history that rides alongside [`share`], for the other host's
-/// `recent_activity` to merge in.
+/// `recent_activity` to merge in: this Mac's own log, the account signed in
+/// here's, as [`share`] is told to that account's devices alone.
 ///
 /// Only the state lines go in the prompt every turn; this is read when asked.
 /// Without it "what has been happening" is answered from one machine's log
 /// while the user is thinking of both, which reads as the agent having missed
 /// something they just did.
 pub fn share_history() -> Vec<String> {
-    super::activity::log().lines(SHARED_HISTORY)
+    super::activity::this_macs_log().map_or_else(Vec::new, |log| log.lines(SHARED_HISTORY))
 }
 
-/// What the other host said has been happening over there, newest first, with
-/// the name to file it under. Empty when no peer has published.
-pub fn peer_history() -> (Option<String>, Vec<String>) {
-    match read_peer() {
+/// What `who`'s other host said has been happening over there, newest first,
+/// with the name to file it under. Empty when no peer has published.
+pub fn peer_history(who: Option<&DataAccount>) -> (Option<String>, Vec<String>) {
+    match read_peer(who) {
         Some(p) => (Some(p.host), p.recent),
         None => (None, Vec::new()),
     }
@@ -166,11 +169,12 @@ fn device_lines() -> Vec<String> {
     )]
 }
 
-/// The other machine's own perception, as it last published it (§6). Never a
-/// synced file: each host writes its own and this is read at the moment it is
-/// needed, with its age, so a stale reading can never pass for a fresh one.
-pub(crate) fn peer_lines() -> Vec<String> {
-    let Some(peer) = read_peer() else {
+/// `who`'s other machine's own perception, as it last published it (§6).
+/// Never a synced file: each host writes its own and this is read at the
+/// moment it is needed, with its age, so a stale reading can never pass for
+/// a fresh one.
+pub(crate) fn peer_lines(who: Option<&DataAccount>) -> Vec<String> {
+    let Some(peer) = read_peer(who) else {
         return Vec::new();
     };
     // A report about a problem the phone no longer has says nothing about
@@ -183,9 +187,10 @@ pub(crate) fn peer_lines() -> Vec<String> {
 /// The other device's problems as it published them, and its name with the
 /// reading's age — what the glance's sweep reads to decide whether one is due,
 /// so a weeks-old reading is never raised as current. `None` problems: the
-/// peer said nothing about them, which is not the same as having none.
+/// peer said nothing about them, which is not the same as having none. The
+/// glance is this Mac's own: the account signed in here's phone.
 pub(crate) fn peer_problems() -> Option<(String, Option<Vec<super::told::PeerProblem>>)> {
-    read_peer().map(|p| (format!("{} ({})", p.host, p.age), p.problems))
+    read_peer(Some(&crate::account::data::this_mac())).map(|p| (format!("{} ({})", p.host, p.age), p.problems))
 }
 
 /// The peer's block. Each problem is shown with where it stands — not told
@@ -240,11 +245,14 @@ fn trust(lines: &[String], max_lines: usize) -> Vec<String> {
         .collect()
 }
 
-/// The peer's retained perception payload. Anything malformed reads as no
-/// peer at all — a host that cannot be understood contributes nothing, which
-/// is the same answer as a host that cannot be reached.
-fn read_peer() -> Option<Peer> {
-    let path = crate::paths::topics_dir()
+/// The retained perception payload `who`'s phone published (in their own
+/// topics, `account::data::store`). Anything malformed reads as no peer at
+/// all — a host that cannot be understood contributes nothing, which is the
+/// same answer as a host that cannot be reached.
+fn read_peer(who: Option<&DataAccount>) -> Option<Peer> {
+    let topics = crate::account::data::store(Store::Topics, who?)?;
+    let path = topics
+        .dir()
         .join(super::publish::TOPIC)
         .join(format!("{}.json", super::publish::FROM_PHONE));
     let text = std::fs::read_to_string(&path).ok()?;
@@ -310,13 +318,16 @@ fn parse_peer(v: &serde_json::Value, age: String) -> Option<Peer> {
 /// `mark` stamps the doorbell as read: true when this goes into a turn, false
 /// when something is merely looking (the `sense` tool, a prompt export) — a
 /// glance must not consume "since you last looked" for the turn after it.
+/// The log rung is the reader's account's (`who`); none rings for a reader
+/// with no account.
 pub(crate) fn doorbell(
     session_id: Option<&str>,
-    mark: bool,
-    door: bool,
-    told_fault: bool,
+    (mark, door, told_fault): (bool, bool, bool),
+    who: Option<&DataAccount>,
 ) -> Vec<String> {
-    let log = super::activity::log();
+    let Some(log) = who.and_then(super::activity::log_of) else {
+        return Vec::new();
+    };
     let Some(newest) = log.newest() else {
         return Vec::new();
     };

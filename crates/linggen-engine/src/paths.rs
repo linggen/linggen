@@ -89,21 +89,6 @@ pub fn global_missions_dir() -> PathBuf {
     linggen_home().join("missions")
 }
 
-/// `~/.linggen/topics/` — the last retained payload per device topic.
-///
-/// One file per `<topic>/<op>`, overwritten on every retained publish. See
-/// `server::api::topic`.
-pub fn topics_dir() -> PathBuf {
-    linggen_home().join("topics")
-}
-
-/// `~/.linggen/quests/` — each app's real-life quest facts, `<app>.json`.
-/// Written by apps (and the engine's setup milestones); read by any app that
-/// counts them. See `server::quests_watch`.
-pub fn quests_dir() -> PathBuf {
-    linggen_home().join("quests")
-}
-
 /// `~/.linggen/met/` — one write-once latch per agent that appears only
 /// once met (`<agent>.json`). See `engine::agent::met`.
 pub fn met_dir() -> PathBuf {

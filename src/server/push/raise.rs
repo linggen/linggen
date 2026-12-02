@@ -45,8 +45,14 @@ pub(crate) fn parse(out: &str) -> Option<Raised> {
     })
 }
 
-/// Queue the line unless the same told key is already waiting.
-pub(crate) fn enqueue(app: &str, decl: &NoticeDecl, raised: Raised, now: u64) -> bool {
+/// Queue the line for `who`'s phones unless the same told key is already
+/// waiting.
+pub(crate) fn enqueue(
+    app: &str,
+    decl: &NoticeDecl,
+    raised: Raised,
+    (now, who): (u64, &crate::account::data::DataAccount),
+) -> bool {
     let pending = Pending {
         app: app.to_string(),
         line: decl.line.clone(),
@@ -60,6 +66,7 @@ pub(crate) fn enqueue(app: &str, decl: &NoticeDecl, raised: Raised, now: u64) ->
             .unwrap_or_else(|| timing::default_until(decl.tier, now)),
         words: Default::default(),
         retry_at: Default::default(),
+        account: crate::account::data::named_account(who),
     };
     let told = pending.told_key();
     let added = store::modify(|s| {
@@ -101,7 +108,8 @@ async fn raise_from_facts(skill: &Skill, decl: &NoticeDecl) {
     let Some(cmd) = decl.facts.as_deref() else {
         return;
     };
-    // A line raised after a mission's end: this Mac's own use.
+    // A line raised after a mission's end: this Mac's own use, for the
+    // phones of the account signed in here.
     let Some(reach) = crate::server::person::owner().reach_app(&skill.name) else {
         tracing::info!("[push] {}.{}: this account does not reach the app", skill.name, decl.line);
         return;
@@ -109,7 +117,7 @@ async fn raise_from_facts(skill: &Skill, decl: &NoticeDecl) {
     match crate::engine::skill::tools::notice_facts(skill, cmd, &reach).await {
         Ok(out) => match parse(&out) {
             Some(r) => {
-                enqueue(&skill.name, decl, r, crate::util::now_ts_secs());
+                enqueue(&skill.name, decl, r, (crate::util::now_ts_secs(), reach.account()));
             }
             None => tracing::info!("[push] {}.{}: nothing to say", skill.name, decl.line),
         },

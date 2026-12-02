@@ -9,6 +9,7 @@
 //! inside the span, so a stretch across midnight is split between the days.
 
 use super::activity::{ago, read_day, Activity};
+use crate::account::data::DataAccount;
 use chrono::{DateTime, Duration, Local, Utc};
 use serde_json::{json, Map, Value};
 use std::collections::BTreeMap;
@@ -393,23 +394,30 @@ impl Args {
 /// Read this machine's log as `args` asks. A plain call (no filter, no
 /// totals) also carries the other device's latest lines, as it last
 /// published them: those are text, so no filter or total reads them.
-pub fn read(args: &Args) -> Value {
+///
+/// The log read is `who`'s own (`account::data::store`), and the other
+/// device is theirs; one with no account has no log to read. The stretch
+/// still open is this Mac's own use, read only with this Mac's own log.
+pub fn read(args: &Args, who: Option<&DataAccount>) -> Value {
     let now = Local::now();
     let ask = match args.ask(now) {
         Ok(a) => a,
         Err(e) => return json!({ "error": e }),
     };
+    let Some(log) = who.and_then(super::activity::log_of) else {
+        return json!({ "error": "no activity log is kept here for this account" });
+    };
+    let this_macs = super::activity::this_macs_log().is_some_and(|own| std::ptr::eq(own, log));
     let host = super::host_name();
-    let log = super::activity::log();
     let src = Source {
         days: log.day_files(),
-        open: super::stretch::open_record(),
+        open: this_macs.then(super::stretch::open_record).flatten(),
         host: &host,
         now: now.with_timezone(&Utc),
     };
     let mut out = answer(&ask, src);
     if !args.filtered() {
-        let (name, lines) = super::state::peer_history();
+        let (name, lines) = super::state::peer_history(who);
         if !lines.is_empty() {
             let n = ask.rows.unwrap_or(ROWS_DEFAULT);
             out["other_device"] = json!({

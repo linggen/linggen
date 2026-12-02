@@ -330,9 +330,10 @@ impl DeviceTopicData {
         op: String,
         payload: serde_json::Value,
         from_device: Option<String>,
+        about: Option<&crate::account::data::DataAccount>,
         receiver: &crate::server::person::Person,
     ) -> Option<Self> {
-        let payload = crate::server::api::topic::payload_for(&topic, &op, payload, receiver)?;
+        let payload = crate::server::api::topic::payload_for(&topic, &op, payload, about, receiver)?;
         Some(Self {
             topic,
             op,

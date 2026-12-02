@@ -70,10 +70,10 @@ async fn at_this_mac_an_app_follows_the_account_signed_in() {
     let launch = w.api.post_with_status("/api/apps/launch", json!({"skill": "ledger"})).await;
     assert_eq!(launch, (403, refused), "a door that names its app in the body");
     // An app that keeps its data per account is theirs too; its sync door
-    // reaches the engine's sync store, the home account's alone
-    // (`account_stores`), so that door answers as another account.
+    // passes to this account's own place of the sync store
+    // (`account_stores`), and answers as the app has it: it declares no sync.
     let sync = w.api.call("GET", "/api/skill-sync/diary/items").await;
-    assert_eq!(sync, (403, json!({"refused": "other-account"})));
+    assert_eq!(sync.0, 404, "{sync:?}");
     let names = listed(&w).await;
     assert!(!names.iter().any(|n| n == "ledger") && names.iter().any(|n| n == "diary"), "{names:?}");
     let (text, error) = app_tool(&w, read_ledger()).await;

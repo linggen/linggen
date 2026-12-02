@@ -770,7 +770,9 @@ mod tests {
         };
         let home = AppReach::for_test("ledger");
         let own = AppReach::for_test_own("ledger", root.clone());
-        let quests = crate::paths::quests_dir();
+        let quests = crate::account::data::existing_place(crate::account::data::Store::Quests)
+            .dir()
+            .to_path_buf();
         let shown = |p: &Path| p.to_string_lossy().to_string();
         assert_eq!(
             told(&tool, &home),

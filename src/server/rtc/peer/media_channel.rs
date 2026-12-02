@@ -50,6 +50,9 @@ pub(super) struct MediaTransfer {
     /// Who sent it — captured at `put_begin` so a peer that identifies late,
     /// or drops mid-transfer, can't change the answer after the fact.
     by: Option<crate::server::api::pair::Actor>,
+    /// The Photos backup it lands in — its sender's account's, fixed at
+    /// `put_begin` for the same reason.
+    media: crate::account::data::StoreRoot,
     tmp: PathBuf,
     file: tokio::fs::File,
     hasher: Sha256,
@@ -64,11 +67,11 @@ pub(super) async fn handle_text(
     text: &str,
     current: &mut Option<MediaTransfer>,
     by: Option<crate::server::api::pair::Actor>,
-    may_put: bool,
+    put_place: Option<crate::account::data::StoreRoot>,
 ) -> Option<String> {
     let msg: Value = serde_json::from_str(text).ok()?;
-    match msg.get("type").and_then(Value::as_str)? {
-        "put_begin" if !may_put => Some(
+    match (msg.get("type").and_then(Value::as_str)?, put_place) {
+        ("put_begin", None) => Some(
             json!({
                 "type": "put_err",
                 "id": msg.get("id").cloned().unwrap_or(Value::Null),
@@ -76,13 +79,13 @@ pub(super) async fn handle_text(
             })
             .to_string(),
         ),
-        "put_begin" => {
+        ("put_begin", Some(media)) => {
             // A new transfer supersedes anything half-received: the phone only
             // starts one after the previous ack, so this means it gave up.
             if let Some(prev) = current.take() {
                 let _ = tokio::fs::remove_file(&prev.tmp).await;
             }
-            match begin(&msg, by).await {
+            match begin(&msg, by, media).await {
                 Ok(t) => {
                     *current = Some(t);
                     None
@@ -97,7 +100,7 @@ pub(super) async fn handle_text(
                 ),
             }
         }
-        "put_end" => {
+        ("put_end", _) => {
             let t = current.take()?;
             Some(finish(t).await)
         }
@@ -294,6 +297,7 @@ pub(super) async fn abandon(current: &mut Option<MediaTransfer>) {
 async fn begin(
     msg: &Value,
     by: Option<crate::server::api::pair::Actor>,
+    media: crate::account::data::StoreRoot,
 ) -> anyhow::Result<MediaTransfer> {
     let field = |k: &str| -> anyhow::Result<String> {
         msg.get(k)
@@ -314,7 +318,7 @@ async fn begin(
         .map(crate::server::api::media::sanitize_filename)
         .unwrap_or_else(|| format!("{}.bin", &declared_sha[..12.min(declared_sha.len())]));
 
-    let staging = crate::server::api::media::staging_dir();
+    let staging = crate::server::api::media::staging_dir(&media);
     tokio::fs::create_dir_all(&staging).await?;
     let tmp = staging.join(format!(".rtc-{id}-{}.part", std::process::id()));
     let file = tokio::fs::File::create(&tmp).await?;
@@ -327,6 +331,7 @@ async fn begin(
         declared_size,
         created_ms: msg.get("created_ms").and_then(Value::as_i64),
         by,
+        media,
         tmp,
         file,
         hasher: Sha256::new(),
@@ -370,16 +375,17 @@ async fn finish(mut t: MediaTransfer) -> String {
     );
     let sha = computed.clone();
     let by = t.by.clone();
+    let media = t.media.clone();
     let placed = tokio::task::spawn_blocking(move || {
         crate::server::api::media::finalize_ingest(
-            &local_id, &sha, created_ms, &name, &tmp, size, by,
+            &media, &local_id, &sha, created_ms, &name, &tmp, size, by,
         )
     })
     .await;
 
     match placed {
         Ok(Ok(())) => {
-            crate::server::api::media::schedule_wireless_scan();
+            crate::server::api::media::schedule_wireless_scan(&t.media);
             json!({ "type": "put_ok", "id": t.id, "bytes": t.received }).to_string()
         }
         Ok(Err(e)) => reply_err(&t.id, e.to_string()),
@@ -403,7 +409,7 @@ mod get_allowlist_tests {
         let mut current = None;
         let begin =
             r#"{"type":"put_begin","id":"x","local_id":"l","name":"a.jpg","size":3,"sha256":"00"}"#;
-        let reply = super::handle_text(begin, &mut current, None, false)
+        let reply = super::handle_text(begin, &mut current, None, None)
             .await
             .unwrap();
         assert!(reply.contains("put_err") && reply.contains("not allowed"));

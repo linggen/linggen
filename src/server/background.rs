@@ -111,8 +111,10 @@ fn prewarm_runtime(state: &Arc<ServerState>) {
     let quiet = download_quiet(state);
     let state = state.clone();
     let progress: crate::runtime::Progress = std::sync::Arc::new(move |payload| {
-        api::topic::publish_topic(&state, "tasks", "runtime", payload.clone());
-        api::topic::retain("tasks", "runtime", payload);
+        // This Mac's own reading: told to the account signed in here.
+        let about = api::topic::this_macs();
+        api::topic::publish_topic(&state, "tasks", "runtime", payload.clone(), about.clone());
+        api::topic::retain("tasks", "runtime", payload, about.as_ref());
     });
     crate::runtime::set_progress_sink(progress.clone());
     tokio::spawn(crate::runtime::prewarm(progress, quiet));
@@ -393,8 +395,11 @@ fn spawn_perception(state: &Arc<ServerState>) {
     let topic_state = state.clone();
     tokio::spawn(crate::perception::publish::publish_loop(
         move |topic, op, payload| {
-            api::topic::retain(topic, op, &payload);
-            api::topic::publish_topic(&topic_state, topic, op, payload);
+            // This Mac's state, with its account's history: told to the
+            // account signed in here.
+            let about = api::topic::this_macs();
+            api::topic::retain(topic, op, &payload, about.as_ref());
+            api::topic::publish_topic(&topic_state, topic, op, payload, about);
         },
     ));
     tokio::spawn(crate::perception::rotation::rotation_loop());

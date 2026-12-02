@@ -121,7 +121,8 @@ pub(super) fn handle_control_message(
             // on the LAN as over the relay — so it is where perception learns
             // it too. Idempotent, and silent for peers that are not devices.
             if let Some(a) = &resolved {
-                crate::perception::devices::arrived(&a.device, peer_id);
+                let whose = crate::server::person::standing_of(&a.device).person().data_account();
+                crate::perception::devices::arrived(&a.device, peer_id, whose.as_ref());
             }
             *actor.lock_ok() = resolved;
 
@@ -160,9 +161,9 @@ pub(super) fn handle_control_message(
         // A paired device saying a kind of thing happened, at a time. The
         // device is this channel's bound identity, never the payload.
         "fact" => {
-            // A fact counts only from a device of the home account: any
-            // other's is dropped, whatever the daily session; below read,
-            // a peer's facts are not taken at all.
+            // A fact counts only from a device that carries an account, and
+            // is kept as that account's (`facts::heard`); one that carries
+            // none is dropped; below read, a peer's facts are not taken.
             if !counts_for(Store::Facts, user_ctx, actor) || !reads(user_ctx, actor) {
                 return None;
             }
@@ -251,12 +252,14 @@ pub(super) fn handle_control_message(
             if topic.is_empty() || op.is_empty() {
                 return None;
             }
-            // A topic is the home account's devices': another account's,
-            // whatever the daily session, neither replaces a kept reading
-            // nor reaches anyone's surfaces. Below read, it is not taken.
+            // A topic is its publisher's account's: kept in that account's
+            // place and told only to its surfaces. One from a peer that
+            // carries no account is dropped; below read, it is not taken.
             if !counts_for(Store::Topics, user_ctx, actor) || !reads(user_ctx, actor) {
                 return None;
             }
+            let device = actor.lock_ok().as_ref().map(|a| a.device.clone());
+            let about = person_for(user_ctx, device.as_deref()).data_account();
             tracing::info!("[topic] {topic}/{op} published by a device");
             // A phone publishing what it is — rather than that something
             // changed — asks for the value to be kept, because the surfaces
@@ -266,7 +269,7 @@ pub(super) fn handle_control_message(
                     .get("payload")
                     .cloned()
                     .unwrap_or(serde_json::Value::Null);
-                crate::server::api::topic::retain(topic, op, &payload);
+                crate::server::api::topic::retain(topic, op, &payload, about.as_ref());
             }
             let _ = state
                 .events_tx
@@ -281,6 +284,7 @@ pub(super) fn handle_control_message(
                         .get("from_device")
                         .and_then(|v| v.as_str())
                         .map(|s| s.to_string()),
+                    about,
                 });
             None
         }
@@ -357,9 +361,10 @@ pub(super) fn person_for(user_ctx: &crate::server::rtc::UserContext, device: Opt
 }
 
 /// Whether what this peer publishes counts for the engine's store `kind`:
-/// only when its person's account reaches it (`Person::store` — the home
-/// account's devices). Asked by the frames that write a store (a fact, a
-/// topic); a peer that named no device carries no account.
+/// only when its person carries an account with a place there
+/// (`Person::store`), where it is then kept. Asked by the frames that write
+/// a store (a fact, a topic); a peer that named no device carries no
+/// account.
 fn counts_for(
     kind: Store,
     user_ctx: &crate::server::rtc::UserContext,
@@ -703,12 +708,13 @@ mod tests {
         assert!(super::person_for(&here, Some("nobody-paired")).is_no_one());
     }
 
-    /// A phone's fact or topic counts for the Mac's stores only from the
-    /// home account (the test home: this Mac signed out, home itself):
-    /// another account's and a peer's that named no device are dropped. The
-    /// question takes no setting: the daily session has no say in it.
+    /// A phone's fact or topic counts for the Mac's stores from a peer that
+    /// carries an account — the home account's (the test home: this Mac
+    /// signed out, home itself) and another's, each kept in its own place —
+    /// and is dropped from a peer that named no device. The question takes
+    /// no setting: the daily session has no say in it.
     #[test]
-    fn a_fact_or_topic_counts_only_from_the_home_account() {
+    fn a_fact_or_topic_counts_from_a_peer_that_carries_an_account() {
         use crate::account::data::Store;
         let actor: super::super::PeerActor = Arc::new(Mutex::new(None));
         let here = UserContext {
@@ -725,7 +731,7 @@ mod tests {
         let nobody = UserContext::paired();
         for kind in [Store::Facts, Store::Topics] {
             assert!(super::counts_for(kind, &here, &actor), "{kind:?}");
-            assert!(!super::counts_for(kind, &friend, &actor), "{kind:?}");
+            assert!(super::counts_for(kind, &friend, &actor), "{kind:?}");
             assert!(!super::counts_for(kind, &nobody, &actor), "{kind:?}");
         }
         // A device that is not paired is no one: its fact is dropped too.

@@ -24,6 +24,12 @@
 //!
 //! Publishing and retention keep the original payload. Both wire paths ask
 //! `payload_for` for the receiving person's view.
+//!
+//! A topic is an account's (`doc/product-spec.md` design principle 9): a
+//! reading is kept in the publisher's account's place
+//! (`account::data::store`) and given only to surfaces of that account. A
+//! topic with a receiver view is this Mac's own reading, kept where topics
+//! always were and given to each person through that view.
 
 use axum::{
     extract::{Query, State},
@@ -36,7 +42,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::account::data::Store;
+use crate::account::data::{DataAccount, Store};
 use crate::server::person::Person;
 use crate::server::{mac_tools, ServerEvent, ServerState};
 
@@ -53,43 +59,59 @@ fn receiver_view(topic: &str, op: &str) -> Option<ReceiverView> {
 
 /// The only place a topic payload becomes a wire payload, on both the
 /// retained reply and the live event: a topic with a receiver view is each
-/// person's own view of it; any other is the home account's devices', given
-/// intact to a receiver whose account reaches the topics store
-/// (`Person::store`) and to no one else (`None`).
-pub(crate) fn payload_for(topic: &str, op: &str, payload: Value, receiver: &Person) -> Option<Value> {
+/// person's own view of it; any other is `about`'s (the account it was
+/// published as), given intact to a receiver of that account and to no one
+/// else (`None`).
+pub(crate) fn payload_for(
+    topic: &str,
+    op: &str,
+    payload: Value,
+    about: Option<&DataAccount>,
+    receiver: &Person,
+) -> Option<Value> {
     match receiver_view(topic, op) {
         Some(view) => Some(view(payload, receiver)),
-        None => receiver.store(Store::Topics).is_ok().then_some(payload),
+        None => (about.is_some() && receiver.data_account().as_ref() == about).then_some(payload),
     }
 }
 
-/// Publish one control message to the user's devices.
+/// Whose this Mac's own readings are: the account it is signed in to now
+/// (the owner's), for a publisher on this Mac that is no person's.
+pub(crate) fn this_macs() -> Option<DataAccount> {
+    crate::server::person::owner().data_account()
+}
+
+/// Publish one control message to the devices of `about` (the account it is
+/// published as; none: no one's).
 pub(crate) fn publish_topic(
     state: &Arc<ServerState>,
     topic: &str,
     op: &str,
     payload: serde_json::Value,
+    about: Option<DataAccount>,
 ) {
     let _ = state.events_tx.send(ServerEvent::DeviceTopic {
         topic: topic.to_string(),
         op: op.to_string(),
         payload,
         from_device: None,
+        about,
     });
 }
 
 /// Watch a directory and announce changes on a topic, so devices stop polling
 /// for them. Debounced, because one logical change (an album copied in, a scan
 /// rewriting its state file) fires a burst of filesystem events. `filter` picks
-/// which paths matter; `None` means every change counts. Returns whether the
-/// watcher is live, so a caller can try again later (e.g. once the dir exists).
+/// which paths matter; `None` means every change counts. `about`: the account
+/// whose folder it is, whose devices are told. Returns whether the watcher is
+/// live, so a caller can try again later (e.g. once the dir exists).
 pub(crate) fn watch_dir(
     state: Arc<ServerState>,
     dir: PathBuf,
-    topic: String,
-    op: String,
+    (topic, op): (String, String),
     debounce: Duration,
     filter: Option<fn(&std::path::Path) -> bool>,
+    about: Option<DataAccount>,
 ) -> bool {
     use notify::Watcher;
     if !dir.is_dir() {
@@ -137,16 +159,18 @@ pub(crate) fn watch_dir(
                 .await
                 .is_ok_and(|v| v.is_some())
             {}
-            publish_topic(&state, &topic, &op, serde_json::Value::Null);
+            publish_topic(&state, &topic, &op, serde_json::Value::Null, about.clone());
             tracing::info!("[topic] {topic}/{op} — devices notified");
         }
     });
     true
 }
 
-/// Where a retained `topic`/`op` is kept. `None` when either name could escape
-/// the topics directory — these arrive from devices, so they are not trusted.
-fn retained_path(topic: &str, op: &str) -> Option<PathBuf> {
+/// Where a retained `topic`/`op` of `about` is kept: that account's place of
+/// the topics store; this Mac's own topics for a topic with a receiver view.
+/// `None` when either name could escape the topics directory — these arrive
+/// from devices, so they are not trusted — or `about` has no place.
+fn retained_path(topic: &str, op: &str, about: Option<&DataAccount>) -> Option<PathBuf> {
     fn safe(name: &str) -> bool {
         !name.is_empty()
             && name.len() <= 64
@@ -157,21 +181,22 @@ fn retained_path(topic: &str, op: &str) -> Option<PathBuf> {
     if !safe(topic) || !safe(op) {
         return None;
     }
-    Some(
-        crate::paths::topics_dir()
-            .join(topic)
-            .join(format!("{op}.json")),
-    )
+    let place = match receiver_view(topic, op) {
+        Some(_) => crate::account::data::existing_place(Store::Topics),
+        None => crate::account::data::store(Store::Topics, about?)?,
+    };
+    Some(place.dir().join(topic).join(format!("{op}.json")))
 }
 
 /// The most one retained reading may hold, serialized.
 const RETAIN_MAX_BYTES: usize = 1024 * 1024;
 
-/// Keep the newest payload for a topic, so a surface that was not listening —
-/// or has no peer to listen with — can still read it.
-pub(crate) fn retain(topic: &str, op: &str, payload: &serde_json::Value) {
-    let Some(path) = retained_path(topic, op) else {
-        tracing::warn!("[topic] refusing to retain {topic}/{op}: unsafe name");
+/// Keep the newest payload for a topic of `about`, so a surface of that
+/// account that was not listening — or has no peer to listen with — can
+/// still read it.
+pub(crate) fn retain(topic: &str, op: &str, payload: &serde_json::Value, about: Option<&DataAccount>) {
+    let Some(path) = retained_path(topic, op, about) else {
+        tracing::warn!("[topic] not retaining {topic}/{op}: an unsafe name, or no account's");
         return;
     };
     let body = serde_json::to_vec(payload).unwrap_or_else(|_| b"null".to_vec());
@@ -209,10 +234,10 @@ pub(crate) struct PublishBody {
     user_id: Option<String>,
 }
 
-/// POST /api/topic/publish — relay one control message to the user's devices.
-/// Only the home account's is kept and relayed (`Person::store`); another
-/// account's, and a device's that carries none, is taken and dropped: it
-/// neither replaces a kept reading nor reaches anyone's surfaces.
+/// POST /api/topic/publish — relay one control message to the devices of the
+/// caller's account, and keep it there when asked (`Person::store`); a
+/// device's that carries no account is taken and dropped: it neither
+/// replaces a kept reading nor reaches anyone's surfaces.
 pub(crate) async fn publish(
     State(state): State<Arc<ServerState>>,
     Json(body): Json<PublishBody>,
@@ -223,21 +248,24 @@ pub(crate) async fn publish(
             Json(serde_json::json!({ "error": "topic and op are required" })),
         );
     }
-    if Person::from_wire(body.user_id.as_deref()).store(Store::Topics).is_err() {
+    let publisher = Person::from_wire(body.user_id.as_deref());
+    if publisher.store(Store::Topics).is_err() {
         return (
             axum::http::StatusCode::OK,
             Json(serde_json::json!({ "ok": true })),
         );
     }
+    let about = publisher.data_account();
     tracing::info!("[topic] {}/{} published over HTTP", body.topic, body.op);
     if body.retain {
-        retain(&body.topic, &body.op, &body.payload);
+        retain(&body.topic, &body.op, &body.payload, about.as_ref());
     }
     let _ = state.events_tx.send(ServerEvent::DeviceTopic {
         topic: body.topic,
         op: body.op,
         payload: body.payload,
         from_device: body.from_device,
+        about,
     });
     (
         axum::http::StatusCode::OK,
@@ -260,7 +288,7 @@ pub(crate) struct LatestQuery {
 /// error: it means nobody has published this yet. Callers must show that as
 /// "no reading" rather than inventing one. Given as [`payload_for`] gives it:
 /// a topic with a receiver view to each person under that view, any other
-/// to the home account alone (404 to anyone else).
+/// from the asker's own account's readings (404 to one with no account).
 pub(crate) async fn latest(Query(q): Query<LatestQuery>) -> impl IntoResponse {
     let missing = (
         axum::http::StatusCode::NOT_FOUND,
@@ -268,7 +296,8 @@ pub(crate) async fn latest(Query(q): Query<LatestQuery>) -> impl IntoResponse {
     );
     // The RTC and LAN request seams stamp this query with the receiver's person.
     let asker = Person::from_wire(q.user_id.as_deref());
-    let Some(path) = retained_path(&q.topic, &q.op) else {
+    let about = asker.data_account();
+    let Some(path) = retained_path(&q.topic, &q.op, about.as_ref()) else {
         return missing;
     };
     let Ok(text) = std::fs::read_to_string(&path) else {
@@ -277,7 +306,7 @@ pub(crate) async fn latest(Query(q): Query<LatestQuery>) -> impl IntoResponse {
     let Ok(payload) = serde_json::from_str::<serde_json::Value>(&text) else {
         return missing;
     };
-    let Some(payload) = payload_for(&q.topic, &q.op, payload, &asker) else {
+    let Some(payload) = payload_for(&q.topic, &q.op, payload, about.as_ref(), &asker) else {
         return missing;
     };
     let retained_at = std::fs::metadata(&path)
@@ -302,48 +331,68 @@ pub(crate) async fn latest(Query(q): Query<LatestQuery>) -> impl IntoResponse {
 mod tests {
     use super::*;
 
+    /// The test home: this Mac signed out, home itself.
+    fn mac() -> Option<&'static DataAccount> {
+        Some(&DataAccount::Local)
+    }
+
     #[test]
     fn rejects_names_that_would_escape_the_topics_dir() {
-        assert!(retained_path("shifu", "readout").is_some());
-        assert!(retained_path("../etc", "passwd").is_none());
-        assert!(retained_path("shifu", "../../x").is_none());
-        assert!(retained_path("shifu/nested", "readout").is_none());
-        assert!(retained_path("", "readout").is_none());
-        assert!(retained_path("shifu", "").is_none());
-        assert!(retained_path(&"x".repeat(65), "readout").is_none());
+        assert!(retained_path("shifu", "readout", mac()).is_some());
+        assert!(retained_path("../etc", "passwd", mac()).is_none());
+        assert!(retained_path("shifu", "../../x", mac()).is_none());
+        assert!(retained_path("shifu/nested", "readout", mac()).is_none());
+        assert!(retained_path("", "readout", mac()).is_none());
+        assert!(retained_path("shifu", "", mac()).is_none());
+        assert!(retained_path(&"x".repeat(65), "readout", mac()).is_none());
+        assert!(retained_path("shifu", "readout", None).is_none(), "no account's");
     }
 
     /// A reading past the cap is not kept; one within it is.
     #[test]
     fn a_reading_past_the_cap_is_not_retained() {
         let big = serde_json::json!({ "blob": "x".repeat(RETAIN_MAX_BYTES) });
-        let _ = std::fs::remove_file(retained_path("cap-test", "big").unwrap());
-        retain("cap-test", "big", &big);
-        assert!(!retained_path("cap-test", "big").unwrap().exists());
-        retain("cap-test", "small", &serde_json::json!({ "ok": true }));
-        assert!(retained_path("cap-test", "small").unwrap().exists());
+        let _ = std::fs::remove_file(retained_path("cap-test", "big", mac()).unwrap());
+        retain("cap-test", "big", &big, mac());
+        assert!(!retained_path("cap-test", "big", mac()).unwrap().exists());
+        retain("cap-test", "small", &serde_json::json!({ "ok": true }), mac());
+        assert!(retained_path("cap-test", "small", mac()).unwrap().exists());
     }
 
-    /// A topic without a receiver view is given to the home account (the
-    /// test home: this Mac signed out, home itself) and to no one else —
-    /// another account, a signed-out phone, no one — on the retained reply
-    /// and the live event alike.
+    /// A topic without a receiver view is given to the account it was
+    /// published as and to no one else — another account, a signed-out
+    /// phone, no one — on the retained reply and the live event alike; one
+    /// published as no account's is given to no one.
     #[test]
-    fn a_topic_is_given_to_the_home_account_alone() {
+    fn a_topic_is_given_to_its_own_account_alone() {
         let reading = serde_json::json!({"free_gb": 12});
         let owner = Person::test_owner();
-        assert_eq!(payload_for("shifu", "readout", reading.clone(), &owner), Some(reading.clone()));
         let friend = Person::for_test(Some("u-friend"));
+        let friends = DataAccount::Account("u-friend".into());
         let phone = Person::for_test(Some(&crate::server::person::stamp_of("dev-1")));
+        assert_eq!(payload_for("shifu", "readout", reading.clone(), mac(), &owner), Some(reading.clone()));
+        assert_eq!(payload_for("shifu", "readout", reading.clone(), Some(&friends), &friend), Some(reading.clone()));
         for other in [&friend, &phone, &Person::test_no_one()] {
-            assert_eq!(payload_for("shifu", "readout", reading.clone(), other), None, "{other:?}");
+            assert_eq!(payload_for("shifu", "readout", reading.clone(), mac(), other), None, "{other:?}");
         }
+        for other in [&owner, &phone] {
+            assert_eq!(payload_for("shifu", "readout", reading.clone(), Some(&friends), other), None, "{other:?}");
+        }
+        assert_eq!(payload_for("shifu", "readout", reading, None, &owner), None);
     }
 
+    /// The home account's readings are kept where topics always were;
+    /// another account's in its own place; this Mac's own reading with a
+    /// receiver view where topics always were, whoever publishes it.
     #[test]
-    fn retained_path_is_under_the_topics_dir() {
-        let p = retained_path("shifu", "readout").unwrap();
-        assert!(p.starts_with(crate::paths::topics_dir()));
-        assert!(p.ends_with("shifu/readout.json"));
+    fn a_retained_path_is_in_its_accounts_place() {
+        let existing = crate::account::data::existing_place(Store::Topics);
+        let p = retained_path("shifu", "readout", mac()).unwrap();
+        assert_eq!(p, existing.dir().join("shifu/readout.json"));
+        let friends = DataAccount::Account("u-friend".into());
+        let theirs = retained_path("shifu", "readout", Some(&friends)).unwrap();
+        assert!(theirs.ends_with("accounts/u-friend/topics/shifu/readout.json"), "{}", theirs.display());
+        let view = retained_path(mac_tools::TOPIC, mac_tools::OP, Some(&friends)).unwrap();
+        assert!(view.starts_with(existing.dir()), "{}", view.display());
     }
 }

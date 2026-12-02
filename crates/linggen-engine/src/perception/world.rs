@@ -49,7 +49,8 @@ pub struct Look<'a> {
     /// does not also say the Mac recorded it.
     pub told_fault: bool,
     /// Whose data the reader carries: each app's line is read as this
-    /// account reaches the app (`None`: no app lines).
+    /// account reaches the app, and the other device and the doorbell are
+    /// this account's (`None`: none of them).
     pub account: Option<crate::account::data::DataAccount>,
     /// Unix seconds.
     pub now: u64,
@@ -73,10 +74,17 @@ pub fn groups(look: &Look) -> Vec<Group> {
             .into_iter()
             .filter_map(|l| Group::of(Keep::App, vec![l])),
     );
-    out.extend(Group::of(Keep::Peer, super::state::peer_lines()));
+    out.extend(Group::of(
+        Keep::Peer,
+        super::state::peer_lines(look.account.as_ref()),
+    ));
     out.extend(Group::of(
         Keep::Always,
-        super::state::doorbell(look.session_id, look.mark, look.door, look.told_fault),
+        super::state::doorbell(
+            look.session_id,
+            (look.mark, look.door, look.told_fault),
+            look.account.as_ref(),
+        ),
     ));
     out
 }

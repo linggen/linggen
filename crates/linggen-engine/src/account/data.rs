@@ -31,8 +31,10 @@ use std::sync::RwLock;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-/// The account a piece of data belongs to.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The account a piece of data belongs to. Kept on disk as
+/// `{"account": "<id>"}` or `"local"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum DataAccount {
     /// A linggen.dev account, by its id.
     Account(String),
@@ -382,7 +384,7 @@ impl AppReach {
         let (data, quests) = match &self.root {
             AppRoot::Existing => (
                 skill_dir.map(|dir| self.root.data_dir(dir)),
-                crate::paths::quests_dir(),
+                existing_place(Store::Quests).dir,
             ),
             AppRoot::Own(root) => {
                 let data = self.root.data_dir(root);
@@ -434,12 +436,13 @@ fn set_or_remove(command: &mut Command, name: &str, value: Option<&Path>) {
 
 /// The quests folder of the account whose own root is `root`: an own root
 /// is always `accounts/<folder>/apps/<skill>` ([`root_in`]), and the
-/// account's quests are `accounts/<folder>/quests`, shared by its apps.
+/// account's quests are its own place of [`Store::Quests`], shared by its
+/// apps.
 fn own_quests_dir(root: &Path) -> io::Result<PathBuf> {
     let account = root.parent().and_then(Path::parent).ok_or_else(|| {
         io::Error::other(format!("{} is not an account's own root", root.display()))
     })?;
-    Ok(account.join("quests"))
+    Ok(own_store_dir(account, Store::Quests))
 }
 
 /// Whether `who`'s use reaches app `skill`'s data now, and the [`AppReach`]
@@ -468,7 +471,7 @@ pub fn not_your_app(app: &str) -> String {
 }
 
 /// Whether `who` is the home account `home` (`None`: no account is home).
-/// The one compare [`app_root`] and [`store`] make.
+/// The one compare [`app_root`], [`store`] and [`is_account_of`] make.
 fn is_home(who: &DataAccount, home: Option<&DataAccount>) -> bool {
     home == Some(who)
 }
@@ -477,44 +480,205 @@ fn is_home(who: &DataAccount, home: Option<&DataAccount>) -> bool {
 
 /// The engine's own stores that carry a person's data and name no app's
 /// folder: each belongs to an account like an app's data does. A closed set:
-/// a door into one asks [`store`] with the asker's account.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// a door into one asks [`store`] with the asker's account, and reads and
+/// writes only under the place it answers.
+///
+/// The lines waiting to ring a closed phone are not a store with a place:
+/// they are kept in one file for every account, each line naming its own
+/// ([`named_account`], [`is_account_of`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Store {
-    /// The activity log (`~/.linggen/activity/`).
+    /// The activity log.
     Activity,
-    /// Each app's quest facts (`~/.linggen/quests/`).
+    /// Each app's quest facts, the setup quests (`linggen.json`) among them.
     Quests,
-    /// The phones' Photos backup, its records and the backup folder.
+    /// The phones' Photos backup: its records, and the originals.
     Media,
-    /// The files a skill's `sync` serves and its per-device ledger
-    /// (`~/.linggen/sync/`).
+    /// What each paired device holds of a skill's `sync` (its ledger).
     SkillSync,
-    /// A phone's facts and the quest stamps they make (`~/.linggen/facts/`).
+    /// What each paired device last said happened (its facts ledger).
     Facts,
-    /// Retained device topics (`~/.linggen/topics/`) and their live delivery.
+    /// Retained device topics.
     Topics,
-    /// The lines waiting to ring a closed phone (`~/.linggen/push/`).
-    Push,
 }
 
-/// Where an account's part of one of the engine's own stores lives.
+impl Store {
+    /// The store's folder: under `~/.linggen/` for the home account (the
+    /// Photos records aside), under `accounts/<folder>/` for another.
+    fn name(self) -> &'static str {
+        match self {
+            Store::Activity => "activity",
+            Store::Quests => "quests",
+            Store::Media => "media",
+            Store::SkillSync => "sync",
+            Store::Facts => "facts",
+            Store::Topics => "topics",
+        }
+    }
+}
+
+/// Where an account's part of one of the engine's own stores lives. Made
+/// only here ([`store`], [`existing_place`], [`own_places`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StoreRoot {
-    /// The home account: the store where it is.
-    Existing,
+pub struct StoreRoot {
+    kind: Store,
+    dir: PathBuf,
+    home: bool,
+}
+
+/// The app whose own folder keeps the home account's Photos records, and
+/// whose pipeline analyses them: the one place the engine names it, until
+/// the app declares its media folder itself.
+const HOME_MEDIA_APP: &str = "apple-shifu";
+
+impl StoreRoot {
+    /// Which store this is.
+    pub fn kind(&self) -> Store {
+        self.kind
+    }
+
+    /// The store's folder for this account. Creates nothing.
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Whether this is the home account's place: the store where it has
+    /// always been.
+    pub fn is_home(&self) -> bool {
+        self.home
+    }
+
+    /// The Photos backup's originals: `~/Pictures/iPhone Backup` for the
+    /// home account; `<media>/backup` for another. `None` for any other
+    /// store. Creates nothing.
+    pub fn originals(&self) -> Option<PathBuf> {
+        if self.kind != Store::Media {
+            return None;
+        }
+        Some(match self.home {
+            true => dirs::home_dir()
+                .unwrap_or_default()
+                .join("Pictures")
+                .join("iPhone Backup"),
+            false => self.dir.join("backup"),
+        })
+    }
+
+    /// The folder of the app whose pipeline analyses this Photos backup:
+    /// the home account's alone. `None` for another account's backup, which
+    /// no app's pipeline reads, and for any other store.
+    pub fn media_scanner(&self) -> Option<PathBuf> {
+        (self.kind == Store::Media && self.home)
+            .then(|| crate::paths::global_skills_dir().join(HOME_MEDIA_APP))
+    }
+}
+
+/// The store `kind` where it has always been: the home account's place.
+/// For the engine's own work that is the home account's whoever is signed
+/// in (the setup quests' tick, a reading of this Mac given to each person
+/// through its own view) and for the files of this Mac's own kept beside a
+/// store (perception's). Every caller is listed in the lock
+/// `the_existing_places_are_named_by_listed_callers`. Creates nothing.
+pub fn existing_place(kind: Store) -> StoreRoot {
+    let home = crate::paths::linggen_home();
+    let dir = match kind {
+        Store::Media => crate::paths::global_skills_dir()
+            .join(HOME_MEDIA_APP)
+            .join("data")
+            .join(Store::Media.name()),
+        Store::Activity => home_activity_dir(),
+        _ => home.join(kind.name()),
+    };
+    StoreRoot { kind, dir, home: true }
+}
+
+/// The home account's activity log folder.
+#[cfg(not(test))]
+fn home_activity_dir() -> PathBuf {
+    crate::paths::linggen_home().join(Store::Activity.name())
+}
+
+/// A test run must never leave rows in the user's own log: a folder per
+/// process, as cargo runs test binaries in parallel.
+#[cfg(test)]
+fn home_activity_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("ling-activity-test-{}", std::process::id()))
 }
 
 /// Where `who`'s part of the engine's own store `kind` lives: the existing
-/// place for the home account; `None` for any other account — every store is
-/// the home account's until each account has its own. Creates nothing.
+/// place for the home account; `accounts/<folder>/<store>/` for any other
+/// (a signed-out Mac too, once a home is kept), made empty by its first
+/// writer — nothing of the home account's is copied in. `None` while no
+/// account is home: then no one reaches a store. Creates nothing.
 pub fn store(kind: Store, who: &DataAccount) -> Option<StoreRoot> {
     store_with_home(kind, who, home().as_ref())
 }
 
 /// [`store`] with the home account `home` (`None`: no account is home): its
-/// pure core, for a test that sets who is home.
-pub fn store_with_home(_kind: Store, who: &DataAccount, home: Option<&DataAccount>) -> Option<StoreRoot> {
-    is_home(who, home).then_some(StoreRoot::Existing)
+/// core, for a test that sets who is home.
+pub fn store_with_home(kind: Store, who: &DataAccount, home: Option<&DataAccount>) -> Option<StoreRoot> {
+    store_in(&accounts_dir(), kind, who, home)
+}
+
+/// [`store_with_home`] with the accounts folder `accounts`.
+fn store_in(accounts: &Path, kind: Store, who: &DataAccount, home: Option<&DataAccount>) -> Option<StoreRoot> {
+    home?;
+    if is_home(who, home) {
+        return Some(existing_place(kind));
+    }
+    Some(StoreRoot {
+        kind,
+        dir: own_store_dir(&accounts.join(who.folder()), kind),
+        home: false,
+    })
+}
+
+/// An account's own folder of store `kind`, in its folder `account`
+/// (`accounts/<folder>`): the one way an own place is named.
+fn own_store_dir(account: &Path, kind: Store) -> PathBuf {
+    account.join(kind.name())
+}
+
+/// Every own place of store `kind` kept on this Mac now — each account's
+/// but the home account's — for the engine's work over all of them (a
+/// rotation, a watcher). Creates nothing.
+pub fn own_places(kind: Store) -> Vec<StoreRoot> {
+    let Ok(entries) = std::fs::read_dir(accounts_dir()) else {
+        return Vec::new();
+    };
+    let mut out: Vec<StoreRoot> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir())
+        .map(|account| own_store_dir(&account, kind))
+        .filter(|dir| dir.is_dir())
+        .map(|dir| StoreRoot { kind, dir, home: false })
+        .collect();
+    out.sort_by(|a, b| a.dir.cmp(&b.dir));
+    out
+}
+
+// ---- records kept in one file for every account --------------------------------
+
+/// How a record kept in one file for every account (a line waiting to ring
+/// a phone) names whose it is: none for the home account — as every record
+/// was kept before records named one — and the account for any other.
+/// Read back only with [`is_account_of`].
+pub fn named_account(who: &DataAccount) -> Option<DataAccount> {
+    (!is_home(who, home().as_ref())).then(|| who.clone())
+}
+
+/// Whether a record that names `named` ([`named_account`]) is `who`'s:
+/// none named is the home account's; a person with no account (`None`)
+/// has none.
+pub fn is_account_of(named: Option<&DataAccount>, who: Option<&DataAccount>) -> bool {
+    let Some(who) = who else {
+        return false;
+    };
+    match named {
+        Some(named) => named == who,
+        None => is_home(who, home().as_ref()),
+    }
 }
 
 #[cfg(test)]
