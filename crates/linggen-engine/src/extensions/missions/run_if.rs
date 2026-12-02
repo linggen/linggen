@@ -110,6 +110,7 @@ fn check_tool(
         reach: Default::default(),
         skill_name: skill.map(|s| s.name.clone()),
         skill_dir,
+        sync_dir: skill.and_then(|s| s.sync.as_ref()).map(|s| s.dir.clone()),
         senses: skill.map(|s| s.senses.clone()).unwrap_or_default(),
         session_params: Default::default(),
     }

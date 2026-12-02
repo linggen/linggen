@@ -148,6 +148,12 @@ pub fn target(skill: &Skill, reach: &AppReach) -> Option<SaveTarget> {
         tracing::warn!("save '{}': asked with another app's reach; not synced", skill.name);
         return None;
     }
+    // Only the home account's existing root keeps a cloud save: another
+    // account's own root has none until slice E5 keeps a save per account
+    // (pinned by `an_own_root_has_no_save_until_e5`).
+    if !matches!(reach.root(), crate::account::data::AppRoot::Existing) {
+        return None;
+    }
     let cloud = skill.cloud.as_ref()?;
     let paths = cloud.save.as_ref()?;
     if !matches!(skill.source, SkillSource::Global) || !valid_cloud_name(&skill.name) {
@@ -565,6 +571,23 @@ mod tests {
             });
             assert!(target(&skill, &AppReach::for_test("g")).is_none(), "{bad}");
         }
+    }
+
+    /// Another account's own root keeps no cloud save, nor is its command
+    /// told the home account's save facts, until slice E5 keeps a save per
+    /// account: nothing of another account syncs yet.
+    #[test]
+    fn an_own_root_has_no_save_until_e5() {
+        let mut skill = crate::extensions::skills::parse_skill_text(
+            "---\nname: g\ndescription: d\ndata: per-account\ncloud:\n  save: data/state.json\n---\nbody",
+            crate::engine::skill::SkillSource::Global,
+        )
+        .unwrap();
+        skill.skill_dir = Some(PathBuf::from("/s/g"));
+        assert!(target(&skill, &AppReach::for_test("g")).is_some(), "the home account's save");
+        let own = AppReach::for_test_own("g", PathBuf::from("/h/.linggen/accounts/u-b/apps/g"));
+        assert!(target(&skill, &own).is_none(), "another account's root has none yet");
+        assert_eq!(state::tool_env(&own), None);
     }
 
     fn ignoring_target(extra: &str) -> SaveTarget {

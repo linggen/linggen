@@ -100,6 +100,7 @@ fn page_update_tool_def() -> SkillToolDef {
         reach: Default::default(),
         skill_name: None,
         skill_dir: None,
+        sync_dir: None,
         senses: Vec::new(),
         session_params: Default::default(),
     }
@@ -996,6 +997,7 @@ pub fn load_skill_from_path(path: &Path, source: SkillSource) -> Result<Option<S
 fn attach_skill_dir(skill: &mut Skill, dir: PathBuf) {
     for tool_def in &mut skill.tool_defs {
         tool_def.skill_dir = Some(dir.clone());
+        tool_def.sync_dir = skill.sync.as_ref().map(|s| s.dir.clone());
     }
     validate_app_settings(skill, &dir);
     skill.skill_dir = Some(dir);

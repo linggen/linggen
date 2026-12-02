@@ -184,12 +184,24 @@ pub(super) async fn serve_app_file(
         return build_err(403, "Path traversal not allowed");
     }
     // A file of the app's data, not its page: served only as the asker's
-    // use reaches the data (`person::app_reach`, 403 `not_your_app`).
-    if file_path_clean.split('/').next() == Some("data") {
-        let asker = crate::server::person::of_headers(req.headers());
-        if let Err(refused) = crate::server::person::app_reach(&asker, &skill_name) {
-            return refused;
-        }
+    // use reaches the data (`person::app_reach`, 403 `not_your_app`), and
+    // from that account's own data folder (`AppReach::data_dir`).
+    let asker = crate::server::person::of_headers(req.headers());
+    if let Some(rest) = data_part(file_path_clean) {
+        let reach = match crate::server::person::app_reach(&asker, &skill_name) {
+            Ok(reach) => reach,
+            Err(refused) => return refused,
+        };
+        return send_data(
+            &skill_name,
+            app,
+            skill_dir,
+            &reach,
+            file_path_clean,
+            &rest,
+            req,
+        )
+        .await;
     }
 
     // The app's page being opened — the one place it is counted. Every way an
@@ -228,7 +240,61 @@ pub(super) async fn serve_app_file(
     if !canonical_full.starts_with(&canonical_dir) {
         return build_err(403, "Path traversal not allowed");
     }
+    // The home account's data, named some other way (a link to it): only
+    // a use whose data it is reaches it.
+    let home_data = crate::account::data::AppRoot::Existing.data_dir(skill_dir);
+    if let Ok(home_data) = tokio::fs::canonicalize(&home_data).await {
+        if canonical_full.starts_with(&home_data) {
+            match crate::server::person::app_reach(&asker, &skill_name) {
+                Ok(reach) if *reach.root() == crate::account::data::AppRoot::Existing => {}
+                Ok(_) => return build_err(404, &format!("File not found: {}", file_path_clean)),
+                Err(refused) => return refused,
+            }
+        }
+    }
     send_file(&skill_name, app, file_path_clean, canonical_full, req).await
+}
+
+/// The path inside the app's data folder that `file` names, when it names
+/// one: `data/<rest>`, the folder's name in any letter case (a Mac's disk
+/// does not tell them apart), a leading `./` skipped.
+fn data_part(file: &str) -> Option<std::path::PathBuf> {
+    use std::path::Component;
+    let mut parts = std::path::Path::new(file)
+        .components()
+        .filter(|c| !matches!(c, Component::CurDir));
+    match parts.next() {
+        Some(Component::Normal(first)) if first.eq_ignore_ascii_case("data") => {
+            Some(parts.collect())
+        }
+        _ => None,
+    }
+}
+
+/// Answer with `rest` of the app's data as `reach` has it: the home
+/// account's in the app's folder, another account's in its own root. A file
+/// that is not there is not found; nothing else is looked in.
+async fn send_data(
+    skill_name: &str,
+    app: &AppConfig,
+    skill_dir: &std::path::Path,
+    reach: &crate::account::data::AppReach,
+    file_path_clean: &str,
+    rest: &std::path::Path,
+    req: axum::extract::Request,
+) -> Response {
+    let not_found = || build_err(404, &format!("File not found: {}", file_path_clean));
+    let dir = reach.data_dir(skill_dir);
+    let (Ok(canonical_dir), Ok(canonical_full)) = (
+        tokio::fs::canonicalize(&dir).await,
+        tokio::fs::canonicalize(dir.join(rest)).await,
+    ) else {
+        return not_found();
+    };
+    if !canonical_full.starts_with(&canonical_dir) {
+        return build_err(403, "Path traversal not allowed");
+    }
+    send_file(skill_name, app, file_path_clean, canonical_full, req).await
 }
 
 /// Answer with `file`, as the app's page `file_path_clean`.
@@ -390,4 +456,37 @@ fn is_audio(file: &str) -> bool {
         .extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| AUDIO.contains(&e.to_ascii_lowercase().as_str()))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    /// A page names the app's data folder in any letter case and with a
+    /// leading `./`; any other path is a page file.
+    #[test]
+    fn a_data_path_is_known_however_it_is_written() {
+        for named in [
+            "data/t.json",
+            "Data/t.json",
+            "DATA/t.json",
+            "./data/t.json",
+            "data//t.json",
+        ] {
+            assert_eq!(
+                super::data_part(named),
+                Some(PathBuf::from("t.json")),
+                "{named}"
+            );
+        }
+        assert_eq!(super::data_part("data"), Some(PathBuf::new()));
+        for page in [
+            "index.html",
+            "scripts/data/t.json",
+            "database.json",
+            "datax/t.json",
+        ] {
+            assert_eq!(super::data_part(page), None, "{page}");
+        }
+    }
 }

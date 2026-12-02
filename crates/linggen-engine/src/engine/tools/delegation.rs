@@ -134,7 +134,7 @@ impl Tools {
 
         match skill {
             Some(skill) => {
-                self.model_may_start(&skill).await?;
+                let reach = self.model_may_start(&skill).await?;
                 let app = skill.app.as_ref().ok_or_else(|| {
                     anyhow::anyhow!(
                         "Skill '{}' does not have an app configuration. Only skills with 'app.launcher' can be run as apps.",
@@ -208,6 +208,11 @@ impl Tools {
                             timeout_ms: None,
                             run_in_background: false,
                             cancel_flag: None,
+                            app: Some(super::search_exec::AppCommand {
+                                reach,
+                                skill_dir: skill.skill_dir.clone(),
+                                sync: skill.sync.as_ref().map(|s| s.dir.clone()),
+                            }),
                         })
                         .await
                     }
@@ -228,11 +233,14 @@ impl Tools {
     /// Whether the model may start `skill` — by Skill or by RunApp alike:
     /// never a skill this run's account does not reach (`Tools::reach_app`),
     /// a user-only skill, nor one that keeps a session of its own out of the
-    /// day's.
-    async fn model_may_start(&self, skill: &crate::engine::skill::Skill) -> Result<()> {
-        if self.reach_app(&skill.name).is_none() {
+    /// day's. Its answer is the reach a `bash` app's entry runs with.
+    async fn model_may_start(
+        &self,
+        skill: &crate::engine::skill::Skill,
+    ) -> Result<crate::account::data::AppReach> {
+        let Some(reach) = self.reach_app(&skill.name) else {
             anyhow::bail!("{}", crate::account::data::not_your_app(&skill.name));
-        }
+        };
         if skill.disable_model_invocation {
             anyhow::bail!(
                 "Skill '{}' is user-only (disable_model_invocation). It can only be invoked by the user via /{}.",
@@ -245,7 +253,7 @@ impl Tools {
                 skill.name
             );
         }
-        Ok(())
+        Ok(reach)
     }
 
     pub(super) async fn invoke_skill(&self, args: SkillArgs) -> Result<ToolResult> {

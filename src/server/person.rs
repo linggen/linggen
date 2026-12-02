@@ -770,14 +770,19 @@ pub(crate) fn owners_only(level: PermissionMode) -> Option<axum::response::Respo
 /// App `app`'s data as `person`'s use reaches it now ([`Person::reach_app`]),
 /// or the door's answer, 403 `not_your_app`: what a handler that runs,
 /// reads or syncs an app's data for the request it answers holds first. The
-/// seam judged the request already; this asks again where the data is
-/// reached, and refuses an account whose own root is not wired yet
-/// (`account::data::reach_app`).
+/// seam judged the request already; this asks where the person's account
+/// reaches the app's data (`account::data::reach_app`).
 pub(crate) fn app_reach(
     person: &Person,
     app: &str,
 ) -> Result<crate::account::data::AppReach, axum::response::Response> {
-    person.reach_app(app).ok_or_else(|| refused(Refused::NotYourApp(app.to_string())))
+    person.reach_app(app).ok_or_else(|| not_your_app(app))
+}
+
+/// The door's answer to a use that does not reach app `app`'s data: 403
+/// `not_your_app`.
+pub(crate) fn not_your_app(app: &str) -> axum::response::Response {
+    refused(Refused::NotYourApp(app.to_string()))
 }
 
 fn refused(refused: Refused) -> axum::response::Response {

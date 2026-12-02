@@ -59,15 +59,22 @@ async fn cloud_skill(state: &Arc<ServerState>, name: &str) -> Result<Skill, Resp
 /// The save as this request may reach it: the asker's use must reach the
 /// app, and so must this Mac's own — the account it is signed in to keeps
 /// the cloud copy a sync brings the save into step with
-/// (`account::data::reach_app`). Else 403 `not_your_app`.
+/// (`account::data::reach_app`) — both at the home account's existing
+/// places. Else 403 `not_your_app`: only the home account keeps a save
+/// until slice E5 keeps one per account (`cloud_save::target`), so this
+/// door stays closed to another account's own root.
 fn save_reach(
     headers: &axum::http::HeaderMap,
     name: &str,
 ) -> Result<crate::account::data::AppReach, Response> {
+    use crate::account::data::AppRoot;
     use crate::server::person;
-    let asker = person::of_headers(headers);
-    person::app_reach(&asker, name)?;
-    person::app_reach(&person::owner(), name)
+    let asker = person::app_reach(&person::of_headers(headers), name)?;
+    let mac = person::app_reach(&person::owner(), name)?;
+    match (asker.root(), mac.root()) {
+        (AppRoot::Existing, AppRoot::Existing) => Ok(mac),
+        _ => Err(person::not_your_app(name)),
+    }
 }
 
 pub async fn get_cloud(

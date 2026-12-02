@@ -30,6 +30,19 @@ pub(super) struct RunCommandArgs {
     pub(super) run_in_background: bool,
     #[serde(skip)]
     pub(super) cancel_flag: Option<Arc<AtomicBool>>,
+    /// The app this command is run for (a `bash` app's entry): it is told
+    /// where its account's data is (`AppReach::apply_command_env`).
+    #[serde(skip)]
+    pub(super) app: Option<AppCommand>,
+}
+
+/// An app a command is run for: the use's reach, the app's folder and its
+/// declared `sync.dir`.
+#[derive(Debug)]
+pub(super) struct AppCommand {
+    pub(super) reach: crate::account::data::AppReach,
+    pub(super) skill_dir: Option<std::path::PathBuf>,
+    pub(super) sync: Option<String>,
 }
 
 /// SIGTERM then SIGKILL the child's whole process group. A shell command is

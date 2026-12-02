@@ -103,7 +103,15 @@ async fn another_persons_phone_over_the_lan_gets_its_own_day_and_never_the_build
         lan: true,
         ..Setup::default()
     }
-    .script(Agent::Ling, vec![text("BUILDER-REPLY."), text("For the friend.")]);
+    .script(
+        Agent::Ling,
+        vec![
+            text("BUILDER-REPLY."),
+            tool("Look", json!({})),
+            text("Your table is empty."),
+            text("For the friend."),
+        ],
+    );
     let (w, _) = day_world_at(12, setup).await;
     share_the_model_with(&w, &["u-friend"]);
     pair_friends_phone(&w);
@@ -142,14 +150,23 @@ async fn another_persons_phone_over_the_lan_gets_its_own_day_and_never_the_build
     if status != 403 {
         wrong.push(format!("a chat naming the builder's day was not refused: {status} {sent}"));
     }
-    // At the app's place the friend is told `not_your_app` and no turn runs:
-    // dice keeps its data per account, and an account's own root is not
-    // handed out until slice E4 (`account::data::reach_of`) — E4 turns this
-    // into a turn that runs on the friend's own data.
+    // At the app's place a turn of the friend's own runs: dice keeps its
+    // data per account, so their account reaches its own root
+    // (`account::data::app_root`) — no `not_your_app`. The tool is then
+    // held by their turn's level, as any action in Linggen's own folder is
+    // under a ceiling (`permission::owners_alone`).
+    let mark = w.mark();
     let body = json!({"project_root": w.work(), "message": "FRIEND-AT-APP", "skill_name": "dice"});
     let at_app = lan.post("/api/chat", body).await;
-    if at_app["status"] != json!("not_your_app") {
-        wrong.push(format!("the friend's chat at the app's place was not refused: {at_app}"));
+    match at_app["session_id"].as_str() {
+        Some(sid) if sid != mine => {
+            w.finish_run(sid, Agent::Ling, mark).await;
+            let rows = serde_json::to_string(&w.raw_rows(sid)).unwrap();
+            if rows.contains("not_your_app") || !rows.contains("Beyond this turn's level") || rows.contains("Harbor Table") {
+                wrong.push(format!("the friend's turn at the app's place: {rows}"));
+            }
+        }
+        _ => wrong.push(format!("the friend's chat at the app's place took no turn of its own: {at_app}")),
     }
     let mark = w.mark();
     let body = json!({"session_id": theirs, "project_root": w.work(), "message": "FRIEND-OWN"});
@@ -1201,9 +1218,11 @@ async fn a_phone_is_the_account_the_relay_vouched_for_and_nothing_more() {
 
 /// Another person's turn reaches an app's action through `AppTool` only
 /// when the owner gave them the app: one off their list is refused with the
-/// reason. One on it is refused too while their account has no root of its
-/// own wired (`account::data::reach_app`, until slice E4): `not_your_app`,
-/// before their turn's ceiling is asked. Nothing runs.
+/// reason. One on it reaches their account's own root
+/// (`account::data::reach_app`), and is still refused under their turn's
+/// ceiling — an app lives in Linggen's own folder, which is the owner's
+/// alone to any turn a ceiling holds, whatever the app's own grant
+/// (`permission::owners_alone`). Nothing runs.
 #[tokio::test]
 async fn a_persons_turn_reaches_an_app_through_apptool_only_as_given_and_under_their_ceiling() {
     use reqwest::Method;
@@ -1239,9 +1258,38 @@ async fn a_persons_turn_reaches_an_app_through_apptool_only_as_given_and_under_t
     assert!(closed.contains("is not one of the apps you may use"), "{closed}");
     let given = turn(json!(["jukebox"])).await;
     assert!(!given.contains("is not one of the apps you may use"), "the app was given: {given}");
-    assert_eq!(given.matches("not_your_app: jukebox").count(), 2, "both calls stop at the account: {given}");
+    assert!(!given.contains("not_your_app"), "the account reaches its own root: {given}");
+    assert_eq!(given.matches("Beyond this turn's level").count(), 2, "both calls stop at the ceiling: {given}");
     for ran in ["listing", "playing"] {
         assert!(!closed.contains(ran) && !given.contains(ran), "an action ran: {ran}");
     }
     w.assert_all_scripted();
+}
+
+/// A person's phone given an app that keeps its data per account reads and
+/// writes their own root through the page's door: empty until their first
+/// roll, then theirs, served at the app's data address — and the builder's
+/// table is not touched.
+#[tokio::test]
+async fn a_persons_page_reads_and_writes_their_own_root_of_a_per_account_app() {
+    use reqwest::Method;
+    let w = World::start(Setup { lan: true, ..Setup::default() }).await;
+    pair_friends_phone_with(&w, json!({"contract": 1}));
+    let lan = Lan::new(&w);
+    wait_for_the_phone(&lan).await;
+    set_people(&w, json!({"people": {"u-friend": {"level": "edit"}}})).await;
+    let builders = w.home.linggen_home().join("skills/dice/data/table.json");
+    let kept = std::fs::read(&builders).expect("the builder's table");
+    let table = |out: &Value| -> Value { serde_json::from_str(out["stdout"].as_str().unwrap_or_default()).unwrap_or(Value::Null) };
+
+    let (status, looked) = lan.send(Method::POST, "/api/skills/dice/tools/Look", Some(json!({}))).await;
+    assert_eq!(status, 200, "{looked}");
+    assert_eq!(table(&looked)["last_roll"], Value::Null, "not the builder's table: {looked}");
+    let (status, rolled) = lan.send(Method::POST, "/api/skills/dice/tools/Roll", Some(json!({"faces": 20}))).await;
+    assert_eq!((status, &table(&rolled)["last_roll"]["value"]), (200, &json!(10)), "{rolled}");
+    let (status, page) = lan.send(Method::GET, "/apps/dice/data/table.json", None).await;
+    assert_eq!((status, &page["last_roll"]["value"]), (200, &json!(10)), "{page}");
+    let own = w.home.linggen_home().join("accounts/u-friend/apps/dice/data/table.json");
+    assert!(own.exists(), "their table is in their own root");
+    assert_eq!(std::fs::read(&builders).unwrap(), kept, "the builder's table is untouched");
 }

@@ -159,12 +159,13 @@ enum UserStart<'a> {
 /// nor one this room does not offer. `Err` is the line the turn shows. The
 /// day's session keeping a private app out is decided after this, in
 /// `activate_skill`; the model's side is `model_may_start` (`delegation.rs`).
+/// `Ok` is the reach a `--web` bash app's entry runs with.
 /// Locked by `the_user_side_skill_gate_is_written_once`.
 fn user_may_start(
     skill: &crate::extensions::skills::Skill,
     policy: &crate::engine::session_policy::SessionPolicy,
     how: UserStart<'_>,
-) -> Result<(), String> {
+) -> Result<crate::account::data::AppReach, String> {
     if !skill.user_invocable {
         let by = match how {
             UserStart::Slash(cmd) => format!("with /{cmd}"),
@@ -179,10 +180,8 @@ fn user_may_start(
         return Err(format!("Skill '{}' is not available in this room.", skill.name));
     }
     // Before `--web` runs an app's entry script, as activation asks it.
-    if crate::engine::session_policy::reach_app_under(Some(policy), &skill.name).is_none() {
-        return Err(crate::account::data::not_your_app(&skill.name));
-    }
-    Ok(())
+    crate::engine::session_policy::reach_app_under(Some(policy), &skill.name)
+        .ok_or_else(|| crate::account::data::not_your_app(&skill.name))
 }
 
 /// The line a turn shows when [`user_may_start`] refuses.
@@ -230,17 +229,20 @@ async fn resolve_slash_skill(
         return SlashResolution::NoMatch;
     };
 
-    if let Err(line) = user_may_start(&skill, &ctx.policy, UserStart::Slash(cmd)) {
-        say_refused(ctx, &line).await;
-        return SlashResolution::HandledOrBlocked;
-    }
+    let reach = match user_may_start(&skill, &ctx.policy, UserStart::Slash(cmd)) {
+        Ok(reach) => reach,
+        Err(line) => {
+            say_refused(ctx, &line).await;
+            return SlashResolution::HandledOrBlocked;
+        }
+    };
 
     // App skill: launch app UI only when --web flag is present. Without --web,
     // fall through to run as a regular skill (model uses tools).
     let wants_web = user_args.is_some_and(|a| a.contains("--web"));
     if wants_web {
         if let Some(ref app) = skill.app {
-            launch_skill_app(ctx, &skill, app, user_args).await;
+            launch_skill_app(ctx, &skill, app, user_args, &reach).await;
             return SlashResolution::HandledOrBlocked;
         }
     }
@@ -249,12 +251,13 @@ async fn resolve_slash_skill(
 }
 
 /// Handle the three `--web` app-launcher variants (web/url/bash) for a
-/// skill that declares an `app:` block.
+/// skill that declares an `app:` block. A bash entry runs with `reach`.
 async fn launch_skill_app(
     ctx: &ChatRunCtx,
     skill: &crate::extensions::skills::Skill,
     app: &crate::extensions::skills::AppConfig,
     user_args: Option<&str>,
+    reach: &crate::account::data::AppReach,
 ) {
     let launch_msg = format!("Launching app: {}", skill.name);
     persist_and_emit_message(
@@ -315,7 +318,11 @@ async fn launch_skill_app(
                 cmd.current_dir(&ctx.root);
                 cmd.env("PATH", crate::util::shell_path());
                 cmd.env(crate::language::ENV_KEY, crate::language::effective());
-                match cmd.output() {
+                let sync = skill.sync.as_ref().map(|s| s.dir.as_str());
+                let ran = reach
+                    .apply_command_env(&mut cmd, Some(skill_dir), sync)
+                    .and_then(|()| cmd.output());
+                match ran {
                     Ok(output) => {
                         let result_msg = String::from_utf8_lossy(&output.stdout).to_string();
                         if !result_msg.trim().is_empty() {
@@ -486,7 +493,7 @@ mod tests {
             ..Default::default()
         });
         for how in [UserStart::Slash("dice"), UserStart::Trigger] {
-            assert_eq!(user_may_start(&skill(true), &owner, how), Ok(()));
+            assert!(user_may_start(&skill(true), &owner, how).is_ok());
             let kept = user_may_start(&skill(false), &owner, how).unwrap_err();
             assert!(kept.contains("not user-invocable"), "{kept}");
             let not_here = user_may_start(&skill(true), &room, how).unwrap_err();

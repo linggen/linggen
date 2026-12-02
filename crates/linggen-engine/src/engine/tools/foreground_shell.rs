@@ -254,7 +254,7 @@ impl Tools {
         // Wrap the user command to capture the final working directory.
         // Preserves the original exit code while appending a sentinel + pwd.
         let wrapped_cmd = crate::util::wrap_with_cwd_sentinel(&args.cmd);
-        let mut child = self.start_foreground(&args.cmd, &wrapped_cmd, &cwd)?;
+        let mut child = self.start_foreground(&args, &wrapped_cmd, &cwd)?;
 
         let capture = Arc::new(Mutex::new(Capture::default()));
         let readers = vec![
@@ -362,13 +362,13 @@ impl Tools {
 
     fn start_foreground(
         &self,
-        cmd: &str,
+        args: &RunCommandArgs,
         wrapped_cmd: &str,
         cwd: &std::path::Path,
     ) -> Result<Child> {
         if cfg!(target_os = "windows") {
             return Ok(Command::new("cmd")
-                .args(["/C", cmd])
+                .args(["/C", &args.cmd])
                 .current_dir(cwd)
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -390,6 +390,14 @@ impl Tools {
             )
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        // A `bash` app's entry is told where its account's data is.
+        if let Some(app) = &args.app {
+            app.reach.apply_command_env(
+                &mut command,
+                app.skill_dir.as_deref(),
+                app.sync.as_deref(),
+            )?;
+        }
         #[cfg(unix)]
         command.process_group(0);
         Ok(command.spawn()?)

@@ -392,6 +392,17 @@ All data follows the account (`product-spec.md` design principle 9). `data: per-
 - **Undeclared, home alone.** An app that declares nothing is the home account's alone: reached at this Mac while the home account is signed in there, or from a device whose verified account is the home account. Every other account, a signed-out phone, and this Mac signed in to another account are refused at each of its doors (`not_your_app`, `permission-spec.md` § An app's data follows the account) and are not shown it.
 - **Installed skills only.** A project or compat copy's `data:` is ignored, and that copy is the home account's alone.
 - **What is kept per account is `data/`.** A declaring skill is refused at load, with the reason, when its name is not of `[a-z0-9-]` or a `cloud.save` path lies outside `data/`. Any word other than `per-account` is refused like any wrong frontmatter value.
+- **Where the data is, the engine tells.** Every command the engine runs for an app — its tools (the model's, the page's door, `AppTool`, a quest stamp, a notice's facts, `sync.on-list`, a mission's `run-if`), a `bash` app's entry (`RunApp`, `/name --web`), and a page's shell command at the app's place (`/api/bash`) — is given, in its environment:
+
+  | Variable | Home account | Another account |
+  |---|---|---|
+  | `LINGGEN_APP_DATA` | the app's folder's `data/` | `accounts/{folder}/apps/{skill}/data/` |
+  | `LINGGEN_QUESTS_DIR` | `quests/` | `accounts/{folder}/quests/` |
+  | `LINGGEN_SYNC_DIR` | its declared `sync.dir` | `accounts/{folder}/apps/{skill}/sync/` |
+
+  `LINGGEN_SYNC_DIR` is set only for an app that declares `sync`. An account's folders are made, empty, at its first use; nothing of the home account's is copied in. The command's working folder and the app's shipped files (its pages, `config.json`, `state/`) are the same for every account. An app reads and writes its data only where these say; an app that reads none of them keeps working for the home account alone.
+- **The page's data files follow the asker.** `GET /apps/{skill}/data/…` serves the asking account's own data folder: the home account's in the app's folder, another account's in its own root. The app's other files are shared.
+- **The cloud save stays the home account's** until each account keeps its own: another account's root has no cloud save, and its commands are not told `LINGGEN_CLOUD_SAVE`.
 
 ## Quests
 

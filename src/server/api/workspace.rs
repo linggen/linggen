@@ -582,12 +582,18 @@ pub(crate) async fn run_bash_api(
     // A command at an app's place — the page's own (`skill_name`), or a
     // session bound to the app — runs only when the asker's use reaches
     // the app's data (`person::app_reach`): 403 `not_your_app` otherwise.
-    if let Some(app) = bash_app(&state, &req) {
-        let asker = crate::server::person::of_headers(&headers);
-        if let Err(refused) = crate::server::person::app_reach(&asker, &app) {
-            return refused;
+    // It is told where that account's data of the app is.
+    let app = match bash_app(&state, &req) {
+        Some(app) => {
+            let asker = crate::server::person::of_headers(&headers);
+            let reach = match crate::server::person::app_reach(&asker, &app) {
+                Ok(reach) => reach,
+                Err(refused) => return refused,
+            };
+            Some((reach, state.skills.get_skill(&app).await))
         }
-    }
+        None => None,
+    };
 
     let place = match req.session_id.as_deref() {
         Some(sid) => Some(bash_place(&state, sid, &req).await),
@@ -621,7 +627,18 @@ pub(crate) async fn run_bash_api(
         .kill_on_drop(true);
     #[cfg(unix)]
     cmd.process_group(0);
-    let child = cmd.spawn();
+    let told = match &app {
+        Some((reach, skill)) => reach.apply_command_env(
+            cmd.as_std_mut(),
+            skill.as_ref().and_then(|s| s.skill_dir.as_deref()),
+            skill
+                .as_ref()
+                .and_then(|s| s.sync.as_ref())
+                .map(|s| s.dir.as_str()),
+        ),
+        None => Ok(()),
+    };
+    let child = told.and_then(|()| cmd.spawn());
 
     let child = match child {
         Ok(c) => c,

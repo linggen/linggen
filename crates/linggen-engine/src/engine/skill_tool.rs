@@ -140,6 +140,9 @@ pub struct SkillToolDef {
     /// Directory containing the skill file; set at load time.
     #[serde(skip)]
     pub skill_dir: Option<PathBuf>,
+    /// The owning skill's declared sync directory, stamped with its folder.
+    #[serde(skip)]
+    pub sync_dir: Option<String>,
     /// The senses the owning skill declares, stamped at load: each reaches
     /// the command as env (`crate::senses::tool_env`).
     #[serde(skip)]
@@ -199,8 +202,9 @@ impl SkillToolDef {
     /// The one place every command of an app runs — a model's call, the
     /// page's door, `AppTool`, a quest stamp, a notice, `sync.on-list`, a
     /// mission's `run-if` — so it runs only with `reach`, the app's data as
-    /// the use's account reaches it (`account::data::reach_app`). A tool of
-    /// no app (a mission's own check) takes none.
+    /// the use's account reaches it (`account::data::reach_app`), and is
+    /// told where that account's data is (`AppReach::apply_command_env`). A
+    /// tool of no app (a mission's own check) takes none.
     pub fn execute_bound(
         &self,
         args: &Value,
@@ -299,12 +303,19 @@ impl SkillToolDef {
                 .env("PATH", crate::util::shell_path())
                 .envs(env.iter().map(|(k, v)| (k.as_str(), v.as_str())))
                 .envs(crate::senses::tool_env(&self.senses))
-                .envs(crate::account::cloud_save::state::tool_env(
-                    self.skill_name.as_deref(),
-                ))
                 .env(crate::language::ENV_KEY, crate::language::effective())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped());
+            // Where the reach's account keeps the app's data
+            // (`AppReach::apply_command_env`), and its save's facts.
+            if let Some(reach) = reach {
+                reach.apply_command_env(
+                    &mut cmd,
+                    self.skill_dir.as_deref(),
+                    self.sync_dir.as_deref(),
+                )?;
+                cmd.envs(crate::account::cloud_save::state::tool_env(reach));
+            }
             #[cfg(unix)]
             {
                 use std::os::unix::process::CommandExt;
@@ -705,6 +716,7 @@ mod tests {
             reach: Default::default(),
             skill_name: None,
             skill_dir: None,
+            sync_dir: None,
             senses: Vec::new(),
             session_params: Default::default(),
         }
@@ -731,6 +743,49 @@ mod tests {
         assert!(mark.exists());
         tool.skill_name = None;
         assert!(tool.execute(&serde_json::json!({}), Path::new("."), &[], Some(&ledger)).is_err());
+    }
+
+    /// An app's command is told where its account's data is: the home
+    /// account's existing places, another account's own root; the sync
+    /// folder only for an app that declares one.
+    #[test]
+    fn an_apps_command_is_told_its_accounts_folders() {
+        use crate::account::data::{APP_DATA_ENV, QUESTS_DIR_ENV, SYNC_DIR_ENV};
+        let dir = tempfile::tempdir().unwrap();
+        let skill_dir = dir.path().join("skills/ledger");
+        let root = dir.path().join("accounts/u-b/apps/ledger");
+        let mut tool = shell_tool(
+            &format!("printf '%s|%s|%s' \"${APP_DATA_ENV}\" \"${QUESTS_DIR_ENV}\" \"${{{SYNC_DIR_ENV}-none}}\""),
+            4096,
+        );
+        tool.skill_name = Some("ledger".into());
+        tool.skill_dir = Some(skill_dir.clone());
+        let told = |tool: &SkillToolDef, reach: &AppReach| {
+            let ToolResult::CommandOutput { stdout, .. } =
+                tool.execute(&serde_json::json!({}), dir.path(), &[], Some(reach)).unwrap()
+            else {
+                panic!("expected CommandOutput");
+            };
+            stdout
+        };
+        let home = AppReach::for_test("ledger");
+        let own = AppReach::for_test_own("ledger", root.clone());
+        let quests = crate::paths::quests_dir();
+        let shown = |p: &Path| p.to_string_lossy().to_string();
+        assert_eq!(
+            told(&tool, &home),
+            format!("{}|{}|none", shown(&skill_dir.join("data")), shown(&quests))
+        );
+        let own_quests = dir.path().join("accounts/u-b/quests");
+        assert_eq!(
+            told(&tool, &own),
+            format!("{}|{}|none", shown(&root.join("data")), shown(&own_quests))
+        );
+        let music = dir.path().join("Music");
+        tool.sync_dir = Some(music.to_string_lossy().to_string());
+        assert!(told(&tool, &home).ends_with(&format!("|{}", shown(&music))));
+        assert!(told(&tool, &own).ends_with(&format!("|{}", shown(&root.join("sync")))));
+        assert!(!skill_dir.exists(), "nothing is made in the home account's places");
     }
 
     #[test]
@@ -1066,6 +1121,7 @@ mod tests {
             reach: Default::default(),
             skill_name: None,
             skill_dir: None,
+            sync_dir: None,
             senses: Vec::new(),
             session_params: Default::default(),
         };
