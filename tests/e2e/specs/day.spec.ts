@@ -6,6 +6,7 @@
 import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
 import type { APIRequestContext, Page } from '@playwright/test';
 import { test, expect, expectWebRtc, expectTurnOver, expectScriptedCalls, chat, send, shown, composer } from '../support/world';
+import { pickModel } from '../support/session-model';
 
 const SECRET = 'LEDGER-ONLY reply: 120 shares.';
 const ROLLED = 'Rolled a three.';
@@ -280,8 +281,8 @@ test.describe('a model chosen in the picker', () => {
     await opened(main, `${world.url}/?session=${day}`);
 
     const picker = main.getByTestId('session-model');
-    await picker.selectOption('fake-eye');
-    await expect(picker).toHaveValue('fake-eye');
+    await pickModel(main, 'fake-eye-1');
+    await expect(picker).toContainText('fake-eye-1');
     // The choice is kept by the engine before the other page speaks.
     const kept = async () => {
       const list = (await (await request.get(`${world.url}/api/skill-sessions?skill=dice`)).json()).sessions;
@@ -291,11 +292,11 @@ test.describe('a model chosen in the picker', () => {
 
     await send(dice, 'Roll for me');
     await expect(seen(dice, 'Rolled.')).toHaveCount(1);
-    await expect(picker).toHaveValue('fake-eye');
+    await expect(picker).toContainText('fake-eye-1');
     expect(await kept()).toBe('fake-eye');
     await main.reload();
     await expect(composer(main)).toBeVisible();
-    await expect(main.getByTestId('session-model')).toHaveValue('fake-eye');
+    await expect(main.getByTestId('session-model')).toContainText('fake-eye-1');
 
     // The main page's next turn runs on the picker's model; the app page's ran on its own.
     await send(main, 'Back on the main page');

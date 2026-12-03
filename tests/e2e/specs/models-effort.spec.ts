@@ -2,6 +2,7 @@
 // the session's model offers, a choice is the conversation's and survives a
 // reload. There is no 自动: the chip always sits on a level, the model's default when none is chosen.
 import { test, expect, expectWebRtc } from '../support/world';
+import { openModelPanel, pickModel, setThinking } from '../support/session-model';
 
 const FERRY = 'sess-1790000002-c0ac7ed2';
 const REASONING = `
@@ -23,39 +24,38 @@ test('the chip appears for a model that offers effort, keeps its choice over a r
 
   // The standing model offers none: no chip.
   await expect(model).toBeVisible();
+  await openModelPanel(page);
   await expect(chip).toHaveCount(0);
 
-  await model.selectOption('reasoning');
+  await pickModel(page, 'gpt-5.4');
   await expect(chip).toBeVisible();
   // Only the model's three levels, on its default (medium) until one is chosen.
-  await expect(chip.locator('option')).toHaveCount(3);
+  await expect(chip.getByRole('slider')).toHaveAttribute('max', '2');
   await expect(chip).toHaveAttribute('data-choice', 'medium');
-  await chip.selectOption('low');
-  await expect(chip).toHaveAttribute('data-choice', 'low');
+  await setThinking(page, 'low');
   await page.reload();
   await expectWebRtc(page, httpRequests);
-  await expect(page.getByTestId('session-model')).toHaveValue('reasoning');
+  await expect(model).toContainText('gpt-5.4');
+  await openModelPanel(page);
   await expect(chip).toHaveAttribute('data-choice', 'low');
 
   // Changing models drops the session override and uses the new model's saved effort.
-  await model.selectOption('fake-ling');
+  await pickModel(page, 'fake-ling-1');
   await expect(chip).toHaveCount(0);
-  await model.selectOption('reasoning');
+  await pickModel(page, 'gpt-5.4');
   await expect(chip).toHaveAttribute('data-choice', 'medium');
-  await chip.selectOption('high');
-  await expect(chip).toHaveAttribute('data-choice', 'high');
+  await setThinking(page, 'high');
 });
 
 test('a ChatGPT sign-in row offers low, medium and high before catalog metadata arrives', async ({ page, world, httpRequests }) => {
   await page.goto(`${world.url}/?session=${FERRY}&lang=zh`);
   await expectWebRtc(page, httpRequests);
-  await page.getByTestId('session-model').selectOption('fake-sol');
+  await pickModel(page, 'fake-sol-1');
   const chip = page.getByTestId('session-effort');
   await expect(chip).toBeVisible();
-  await expect(chip.locator('option')).toHaveCount(3);
+  await expect(chip.getByRole('slider')).toHaveAttribute('max', '2');
   await expect(chip).toHaveAttribute('data-choice', 'medium');
-  await chip.selectOption('high');
-  await expect(chip).toHaveAttribute('data-choice', 'high');
+  await setThinking(page, 'high');
 });
 
 const CLAUDE = `
