@@ -232,16 +232,21 @@ pub(super) async fn serve_app_file(
     if !canonical_full.starts_with(&canonical_dir) {
         return build_err(403, "Path traversal not allowed");
     }
-    // The home account's data, named some other way (a link to it): only
-    // a use whose data it is reaches it.
+    // The home account's own files in the folder — its data named some other
+    // way (a link to it), and every file an update keeps as the person's
+    // (`marketplace::is_the_persons`): only a use whose they are reaches them.
     let home_data = crate::account::data::AppRoot::Existing.data_dir(skill_dir);
-    if let Ok(home_data) = tokio::fs::canonicalize(&home_data).await {
-        if canonical_full.starts_with(&home_data) {
-            match crate::server::person::app_reach(&asker, &skill_name) {
-                Ok(reach) if *reach.root() == crate::account::data::AppRoot::Existing => {}
-                Ok(_) => return build_err(404, &format!("File not found: {}", file_path_clean)),
-                Err(refused) => return refused,
-            }
+    let home_data = tokio::fs::canonicalize(&home_data).await;
+    let in_folder = canonical_full
+        .strip_prefix(&canonical_dir)
+        .unwrap_or(&canonical_full);
+    let homes_own = home_data.is_ok_and(|data| canonical_full.starts_with(data))
+        || crate::extensions::marketplace::is_the_persons(&skill, in_folder);
+    if homes_own {
+        match crate::server::person::app_reach(&asker, &skill_name) {
+            Ok(reach) if *reach.root() == crate::account::data::AppRoot::Existing => {}
+            Ok(_) => return build_err(404, &format!("File not found: {}", file_path_clean)),
+            Err(refused) => return refused,
         }
     }
     send_file(&skill_name, app, file_path_clean, canonical_full, req).await

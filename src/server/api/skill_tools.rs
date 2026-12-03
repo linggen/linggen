@@ -115,7 +115,19 @@ pub async fn run_tool(
         Ok(reach) => reach,
         Err(r) => return r,
     };
-    match tools::run_at(&skill, &tool_name, &args, &params, caller, &reach).await {
+    // A session of this skill the caller may enter (the seam, and
+    // `person::judge_at_this_mac`, judge every session a request names).
+    let session = query.session.as_deref().filter(|s| !s.is_empty());
+    match tools::run_at(
+        &skill,
+        &tool_name,
+        &args,
+        (&params, session),
+        caller,
+        &reach,
+    )
+    .await
+    {
         Ok(result) => Json(tools::output(result)).into_response(),
         Err(refusal) => refused(&refusal),
     }

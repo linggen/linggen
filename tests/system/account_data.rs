@@ -309,6 +309,62 @@ async fn a_turns_tool_runs_on_the_accounts_own_root() {
     w.assert_all_scripted();
 }
 
+/// What lies beside an app's `data/` and is the home account's — a file an
+/// update keeps as the person's (`keep`, `config.json`, `state/`) — is
+/// served to it alone; the files the app ships are everyone's.
+#[tokio::test]
+async fn the_home_accounts_own_files_in_the_folder_are_served_to_it_alone() {
+    let mut setup = Setup::default();
+    setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
+    let w = World::start(setup).await;
+    sign_in(&w, "u-home");
+    let front = "data: per-account\nkeep: [index.json]\napp:\n  launcher: web\n  entry: page.html\n";
+    install_app_with(&w, "diary", "Keeps a diary.", front, &action("Read", "read", false, "echo read")).await;
+    let dir = w.home.linggen_home().join("skills/diary");
+    std::fs::create_dir_all(dir.join("state")).unwrap();
+    for (file, body) in [("page.html", "{}"), ("words.json", "{}"), ("index.json", "{}"), ("config.json", "{}"), ("state/last.json", "{}")] {
+        std::fs::write(dir.join(file), body).unwrap();
+    }
+    let api = &w.api;
+    let status = |file: &'static str| async move { api.call("GET", &format!("/apps/diary/{file}")).await.0 };
+    let own = ["index.json", "config.json", "state/last.json", "INDEX.json", "./index.json"];
+    for file in ["page.html", "words.json", "index.json", "config.json", "state/last.json"] {
+        assert_eq!(status(file).await, 200, "the home account: {file}");
+    }
+    sign_in(&w, "u-friend");
+    for file in own {
+        assert_eq!(status(file).await, 404, "another account: {file}");
+    }
+    for file in ["page.html", "words.json"] {
+        assert_eq!(status(file).await, 200, "what the app ships: {file}");
+    }
+}
+
+/// A page's call that names a session of its app tells the command which
+/// one, as a model's call does: one the caller may enter. A call naming
+/// another account's session is refused, and one naming none tells none.
+#[tokio::test]
+async fn a_page_command_is_told_the_session_its_caller_may_enter() {
+    let mut setup = Setup::default().setting_off();
+    setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
+    let w = World::start(setup).await;
+    sign_in(&w, "u-home");
+    let tell = action("Tell", "read", false, "echo [$LINGGEN_SESSION_ID]");
+    install_app_with(&w, "diary", "Keeps a diary.", "data: per-account\n", &tell).await;
+    let api = &w.api;
+    let told = |query: String| async move {
+        let (status, body) = api.post_with_status(&format!("/api/skills/diary/tools/Tell{query}"), json!({"what": "x"})).await;
+        (status, body["stdout"].as_str().unwrap_or_default().trim().to_string())
+    };
+    let homes = w.api.create_session(json!({"title": "diary", "skill": "diary"})).await;
+    assert_eq!(told(format!("?session={homes}")).await, (200, format!("[{homes}]")));
+    assert_eq!(told(String::new()).await, (200, "[]".to_string()));
+    sign_in(&w, "u-friend");
+    assert_eq!(told(format!("?session={homes}")).await.0, 403);
+    let theirs = w.api.create_session(json!({"title": "diary", "skill": "diary"})).await;
+    assert_eq!(told(format!("?session={theirs}")).await, (200, format!("[{theirs}]")));
+}
+
 // ---- the cloud save follows the account --------------------------------------
 
 /// One call the made-up site was asked: its method, path, the token it
