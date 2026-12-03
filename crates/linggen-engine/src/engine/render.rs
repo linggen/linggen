@@ -1,4 +1,4 @@
-use crate::engine::tools::ToolResult;
+use crate::engine::tools::{cap_stream, ToolResult, DEFAULT_MAX_TOOL_OUTPUT_BYTES};
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::Path;
 
@@ -28,7 +28,7 @@ pub fn render_tool_result(r: &ToolResult) -> String {
                     out.push_str(&format!("{}:{}:{}\n", m.path, m.line, m.snippet));
                 }
             }
-            out
+            cap_stream(&out, DEFAULT_MAX_TOOL_OUTPUT_BYTES)
         }
         ToolResult::CommandOutput {
             exit_code,

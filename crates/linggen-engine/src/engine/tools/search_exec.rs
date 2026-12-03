@@ -1,7 +1,8 @@
 use super::foreground_shell::Ran;
 use super::tool_helpers::{build_globset, expand_file_tool_path, to_rel_string};
-use super::{SearchMatch, ToolResult, Tools};
+use super::{ceil_char_boundary, floor_char_boundary, SearchMatch, ToolResult, Tools};
 use anyhow::Result;
+use grep::matcher::Matcher;
 use grep::regex::RegexMatcher;
 use grep::searcher::sinks::UTF8;
 use grep::searcher::Searcher;
@@ -43,6 +44,35 @@ pub(super) struct AppCommand {
     pub(super) reach: crate::account::data::AppReach,
     pub(super) skill_dir: Option<std::path::PathBuf>,
     pub(super) sync: Option<String>,
+}
+
+/// How much of one matching line is handed back. A minified file is one line
+/// of a megabyte: a match in it is worth its surroundings, not the file.
+const MAX_SNIPPET_BYTES: usize = 500;
+
+/// A matching line as the model is shown it: whole, or for a long one the
+/// part around the first match, saying how long the line is.
+fn snippet_of(matcher: &RegexMatcher, line: &str) -> String {
+    if line.len() <= MAX_SNIPPET_BYTES {
+        return line.to_string();
+    }
+    let at = matcher
+        .find(line.as_bytes())
+        .ok()
+        .flatten()
+        .map_or(0, |found| found.start());
+    let start = at
+        .saturating_sub(MAX_SNIPPET_BYTES / 4)
+        .min(line.len() - MAX_SNIPPET_BYTES);
+    let start = ceil_char_boundary(line, start);
+    let end = floor_char_boundary(line, start + MAX_SNIPPET_BYTES);
+    format!(
+        "{}{}{} [part of a line of {} bytes]",
+        if start > 0 { "…" } else { "" },
+        &line[start..end],
+        if end < line.len() { "…" } else { "" },
+        line.len()
+    )
 }
 
 /// SIGTERM then SIGKILL the child's whole process group. A shell command is
@@ -162,7 +192,7 @@ impl Tools {
                     file_matches.push(SearchMatch {
                         path: result_path.clone(),
                         line: line_num as usize,
-                        snippet: line_content.trim_end().to_string(),
+                        snippet: snippet_of(&matcher, line_content.trim_end()),
                     });
                     if matches.len() + file_matches.len() >= max_results {
                         return Ok(false);
@@ -178,5 +208,23 @@ impl Tools {
         }
 
         Ok(ToolResult::SearchMatches(matches))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_line_is_shown_around_its_match() {
+        let matcher = RegexMatcher::new("needle").unwrap();
+        assert_eq!(snippet_of(&matcher, "a needle here"), "a needle here");
+        for (before, after) in [(0, 900_000), (400_000, 500_000), (900_000, 0)] {
+            let line = format!("{}needle{}", "汉".repeat(before / 3), "字".repeat(after / 3));
+            let shown = snippet_of(&matcher, &line);
+            assert!(shown.contains("needle"), "{before}");
+            assert!(shown.len() < MAX_SNIPPET_BYTES + 60, "{}", shown.len());
+            assert!(shown.ends_with(&format!("[part of a line of {} bytes]", line.len())));
+        }
     }
 }
