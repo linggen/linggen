@@ -299,7 +299,7 @@ const MARKERS: &[&str] = &[
 const ALLOWED: &[(&str, usize, &str)] = &[
     // An app's data in its own folder.
     ("src/server/app_pages.rs", 1, "shared files in the skill folder"),
-    ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture inside the app's folder"),
+    ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture the app ships (its data/ is the reach's)"),
     ("crates/linggen-engine/src/engine/agent/met.rs", 1, "an agent met on this Mac: the app's flag in its own folder"),
     (
         "crates/linggen-engine/src/extensions/skills/mod.rs",
@@ -759,6 +759,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     // A turn's ways into an app.
     ("crates/linggen-engine/src/engine/tool_registry.rs", 1, "a tool the turn holds, at each call"),
     ("crates/linggen-engine/src/engine/tools/delegation.rs", 1, "the Skill tool and RunApp, as they run"),
+    ("crates/linggen-engine/src/engine/tools/drawing.rs", 1, "a picture drawn in an app: the copy kept for its page, the reference read"),
     ("crates/linggen-engine/src/engine/tool_exec.rs", 1, "the Skill tool and RunApp, before anyone is asked"),
     ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 3, "AppTool: what it offers, its run, and whether its agent is kept away"),
     ("crates/linggen-engine/src/engine/skill_activation.rs", 2, "a skill taken up; a mission's skill tools lent"),
@@ -779,7 +780,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     // Other doors that run or read an app's data.
     ("src/server/api/skill_tools.rs", 1, "the page's door"),
     ("src/server/api/workspace.rs", 1, "a page's shell command"),
-    ("src/server/app_pages.rs", 2, "a page's data files; the home account's data named by a link"),
+    ("src/server/app_pages.rs", 2, "a page's data files; the home account's own files in the folder"),
     ("src/server/mcp/app.rs", 1, "the MCP door's app tool"),
     ("src/server/facts.rs", 1, "a quest stamp a phone's fact makes"),
     ("src/server/push/raise.rs", 1, "a notice's facts after a mission"),

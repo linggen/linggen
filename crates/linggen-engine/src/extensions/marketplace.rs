@@ -467,25 +467,42 @@ fn is_local_file(name: &std::ffi::OsStr) -> bool {
     name.to_string_lossy().contains(".local.")
 }
 
+/// [`declared_by`] the manifest in `skill_dir`.
+fn declared_paths(skill_dir: &Path) -> Vec<PathBuf> {
+    super::skills::load_skill_from_path(skill_dir, super::skills::SkillSource::Global)
+        .ok()
+        .flatten()
+        .map(|skill| declared_by(&skill))
+        .unwrap_or_default()
+}
+
 /// What a skill's manifest declares as the person's own: `cloud.save`,
 /// `cloud.skip` and `keep`, written `./x` or `x/` as well as `x`.
-fn declared_paths(skill_dir: &Path) -> Vec<PathBuf> {
-    let Some(skill) =
-        super::skills::load_skill_from_path(skill_dir, super::skills::SkillSource::Global)
-            .ok()
-            .flatten()
-    else {
-        return Vec::new();
-    };
-    let cloud = skill.cloud.unwrap_or_default();
+fn declared_by(skill: &super::skills::Skill) -> Vec<PathBuf> {
+    let cloud = skill.cloud.iter();
     cloud
-        .save
-        .iter()
-        .flat_map(|save| save.paths())
-        .chain(cloud.skip.iter().map(String::as_str))
+        .flat_map(|c| {
+            let save = c.save.iter().flat_map(|save| save.paths());
+            save.chain(c.skip.iter().map(String::as_str))
+        })
         .chain(skill.keep.iter().map(String::as_str))
         .map(|p| PathBuf::from(p.trim_start_matches("./").trim_end_matches('/')))
         .collect()
+}
+
+/// Whether `file`, a path relative to the installed `skill`'s folder, is the
+/// person's by the rule an update keeps it by ([`state_paths`]): what lies
+/// in the skill's folder and is the home account's, never another's. Letter
+/// case does not tell two files apart (as on a Mac's disk).
+pub fn is_the_persons(skill: &super::skills::Skill, file: &Path) -> bool {
+    let words = |p: &Path| -> Vec<String> {
+        let parts = p.components().filter(|c| !matches!(c, Component::CurDir));
+        parts.map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+    };
+    let file = words(file);
+    let is_local = file.last().is_some_and(|name| is_local_file(name.as_ref()));
+    let kept = STATE_ROOTS.iter().map(PathBuf::from).chain(declared_by(skill));
+    is_local || kept.map(|p| words(&p)).any(|p| !p.is_empty() && file.starts_with(&p))
 }
 
 /// THE rule for what of an installed skill is the person's, kept across an
@@ -1374,6 +1391,25 @@ mod tests {
             .iter()
             .map(|v| v.as_str().unwrap().to_string())
             .collect()
+    }
+
+    /// What an update keeps is what [`is_the_persons`] says of a file, in any
+    /// letter case; what it ships is not.
+    #[test]
+    fn a_persons_file_is_one_an_update_keeps() {
+        let cases: serde_json::Value = serde_json::from_str(USER_STATE_CASES).unwrap();
+        let skill = crate::extensions::skills::parse_skill_text(
+            &format!("{}body", cases["skill_md"].as_str().unwrap()),
+            crate::extensions::skills::SkillSource::Global,
+        )
+        .unwrap();
+        for rel in case_list(&cases, "kept") {
+            assert!(is_the_persons(&skill, Path::new(&rel)), "{rel}");
+            assert!(is_the_persons(&skill, Path::new(&rel.to_uppercase())), "{rel}");
+        }
+        for rel in case_list(&cases, "shipped") {
+            assert!(!is_the_persons(&skill, Path::new(&rel)), "{rel}");
+        }
     }
 
     /// v2 is longer than v1 (same as the skills repo's test).

@@ -211,7 +211,7 @@ async fn stored_interactivity_cannot_make_a_capped_turn_ask() {
         &app,
         "TDestroy",
         &serde_json::json!({}),
-        &Default::default(),
+        (&Default::default(), None),
         level,
         &crate::account::data::AppReach::for_test(&app.name),
     )

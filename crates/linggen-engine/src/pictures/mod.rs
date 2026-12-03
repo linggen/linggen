@@ -11,6 +11,7 @@ pub mod kind;
 pub mod local;
 pub mod sheet;
 
+use crate::account::data::{AppReach, AppRoot};
 use anyhow::{bail, Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -144,15 +145,23 @@ pub fn safe_stem(name: &str) -> String {
     }
 }
 
-/// Resolve a reference picture the caller named: relative to `skill_dir`,
-/// and it must stay inside it — the tool never reads outside the skill.
-pub fn reference_inside(skill_dir: &Path, reference: &str) -> Result<PathBuf> {
-    let candidate = skill_dir.join(reference.trim_start_matches('/'));
+/// Resolve a reference picture the caller named: relative to the skill's
+/// folder `skill_dir`, `data/…` in the data folder of it as `reach`'s account
+/// has it. It must stay inside — the tool never reads outside the skill, nor
+/// another account's data of it.
+pub fn reference_inside(reach: &AppReach, skill_dir: &Path, reference: &str) -> Result<PathBuf> {
+    let rel = Path::new(reference.trim_start_matches('/'));
+    let data = reach.data_dir(skill_dir);
+    let candidate = match rel.strip_prefix("data") {
+        Ok(rest) => data.join(rest),
+        Err(_) => skill_dir.join(rel),
+    };
     let real = candidate
         .canonicalize()
         .with_context(|| format!("reference picture not found: {reference}"))?;
-    let root = skill_dir.canonicalize().context("skill dir")?;
-    if !real.starts_with(&root) {
+    let within = |dir: &Path| dir.canonicalize().is_ok_and(|dir| real.starts_with(dir));
+    let shipped = within(skill_dir) && !within(&AppRoot::Existing.data_dir(skill_dir));
+    if !shipped && !within(&data) {
         bail!("reference must be a file inside the skill's folder");
     }
     Ok(real)
@@ -241,8 +250,29 @@ mod tests {
     fn reference_stays_inside_the_skill() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(dir.path().join("plate.jpg"), b"x").unwrap();
-        assert!(reference_inside(dir.path(), "plate.jpg").is_ok());
-        assert!(reference_inside(dir.path(), "../plate.jpg").is_err());
-        assert!(reference_inside(dir.path(), "missing.jpg").is_err());
+        let home = AppReach::for_test("game");
+        assert!(reference_inside(&home, dir.path(), "plate.jpg").is_ok());
+        assert!(reference_inside(&home, dir.path(), "../plate.jpg").is_err());
+        assert!(reference_inside(&home, dir.path(), "missing.jpg").is_err());
+    }
+
+    #[test]
+    fn a_reference_in_the_data_folder_is_the_accounts_own() {
+        let (dir, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let home = AppReach::for_test("game");
+        let other = AppReach::for_test_own("game", root.path().to_path_buf());
+        for (reach, name) in [(&home, "theirs.jpg"), (&other, "mine.jpg")] {
+            let data = reach.data_dir(dir.path());
+            std::fs::create_dir_all(&data).unwrap();
+            std::fs::write(data.join(name), b"x").unwrap();
+        }
+        std::fs::write(dir.path().join("plate.jpg"), b"x").unwrap();
+        std::fs::create_dir(dir.path().join("art")).unwrap();
+        assert!(reference_inside(&home, dir.path(), "data/theirs.jpg").is_ok());
+        assert!(reference_inside(&other, dir.path(), "data/mine.jpg").is_ok());
+        assert!(reference_inside(&other, dir.path(), "plate.jpg").is_ok());
+        for named in ["data/theirs.jpg", "art/../data/theirs.jpg", "Data/theirs.jpg"] {
+            assert!(reference_inside(&other, dir.path(), named).is_err(), "{named}");
+        }
     }
 }

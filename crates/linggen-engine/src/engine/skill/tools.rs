@@ -27,6 +27,7 @@ use crate::engine::skill::reach::{Offer, Reach};
 use crate::engine::skill::params::SessionParams;
 use crate::engine::skill::Skill;
 use crate::engine::skill_tool::{SkillToolDef, SkillToolKind};
+use crate::paths::SESSION_ENV;
 use crate::engine::tools::ToolResult;
 use crate::account::data::AppReach;
 
@@ -117,7 +118,7 @@ pub async fn run(
     params: &SessionParams,
     reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
-    run_at(skill, tool_name, args, params, PermissionMode::Admin, reach).await
+    run_at(skill, tool_name, args, (params, None), PermissionMode::Admin, reach).await
 }
 
 /// Whether `reach` is of `skill`: every runner here takes the reach its
@@ -131,12 +132,15 @@ fn reached(skill: &Skill, reach: &AppReach) -> Result<(), Refusal> {
 
 /// [`run`] for a caller standing at `caller` (a device from off this
 /// machine, through the page's door): the tool's tier must be within the
-/// skill's grant and within `caller` ([`Refusal::BeyondLevel`]).
+/// skill's grant and within `caller` ([`Refusal::BeyondLevel`]). `session`
+/// is the values the call is bound to and, when it names a session of the
+/// skill its caller may enter, that session's id: the command is told it
+/// ([`SESSION_ENV`]), as a model's call is.
 pub async fn run_at(
     skill: &Skill,
     tool_name: &str,
     args: &Value,
-    params: &SessionParams,
+    (params, session): (&SessionParams, Option<&str>),
     caller: PermissionMode,
     reach: &AppReach,
 ) -> Result<ToolResult, Refusal> {
@@ -159,8 +163,12 @@ pub async fn run_at(
     let run_tool = tool.clone();
     let params = params.clone();
     let run_reach = reach.clone();
+    let told: Vec<(String, String)> = session
+        .map(|id| (SESSION_ENV.to_string(), id.to_string()))
+        .into_iter()
+        .collect();
     let ran = tokio::task::spawn_blocking(move || {
-        run_tool.execute_bound(&run_args, &cwd, &[], &params, Some(&run_reach))
+        run_tool.execute_bound(&run_args, &cwd, &told, &params, Some(&run_reach))
     })
     .await;
     let result = match ran {
@@ -752,10 +760,10 @@ body
         let dir = tempfile::tempdir().unwrap();
         let s = skill(dir.path());
         let p = SessionParams::new();
-        assert!(run_at(&s, "Hidden", &args(), &p, PermissionMode::Read, &of(&s))
+        assert!(run_at(&s, "Hidden", &args(), (&p, None), PermissionMode::Read, &of(&s))
             .await
             .is_ok());
-        let err = run_at(&s, "Write", &args(), &p, PermissionMode::Read, &of(&s))
+        let err = run_at(&s, "Write", &args(), (&p, None), PermissionMode::Read, &of(&s))
             .await
             .unwrap_err();
         match err {
@@ -764,17 +772,17 @@ body
             }
             other => panic!("not refused by level: {other}"),
         }
-        assert!(run_at(&s, "Write", &args(), &p, PermissionMode::Edit, &of(&s))
+        assert!(run_at(&s, "Write", &args(), (&p, None), PermissionMode::Edit, &of(&s))
             .await
             .is_ok());
-        assert!(run_at(&s, "Hidden", &args(), &p, PermissionMode::Chat, &of(&s))
+        assert!(run_at(&s, "Hidden", &args(), (&p, None), PermissionMode::Chat, &of(&s))
             .await
             .is_err());
         assert!(
             run(&s, "Write", &args(), &p, &of(&s)).await.is_ok(),
             "this machine's call"
         );
-        let beyond = run_at(&s, "WipeAll", &args(), &p, PermissionMode::Admin, &of(&s))
+        let beyond = run_at(&s, "WipeAll", &args(), (&p, None), PermissionMode::Admin, &of(&s))
             .await
             .unwrap_err();
         assert!(

@@ -1,12 +1,14 @@
 //! `GenerateImage`: draw one picture (`crate::pictures`) and hand it back
 //! as a [`ToolResult::Picture`], which the session numbers and keeps like a
 //! screenshot. In a skill the skill also gets its own copy under
-//! `data/pictures/`, for its page.
+//! `pictures/` of its data folder as the run's account has it
+//! (`AppReach::data_dir`), for its page.
 
 use super::builtin::GenerateImageArgs;
 use super::{ToolResult, Tools};
+use crate::account::data::{not_your_app, AppReach};
 use crate::pictures::{self, Ask, Source};
-use anyhow::{bail, Result};
+use anyhow::{anyhow, bail, Result};
 use base64::Engine as _;
 use std::path::{Path, PathBuf};
 
@@ -28,6 +30,16 @@ impl Tools {
         if skill.is_none() && self.session_id.is_none() {
             bail!("GenerateImage needs a conversation to keep the picture in.");
         }
+        // Whose data of the skill this run reads and writes.
+        let skill = match skill {
+            Some((name, dir)) => {
+                let reach = self
+                    .reach_app(&name)
+                    .ok_or_else(|| anyhow!(not_your_app(&name)))?;
+                Some((reach, dir))
+            }
+            None => None,
+        };
         if source == Source::ThisMac {
             if let Some(line) = local_lane_not_ready()? {
                 return Ok(ToolResult::Success(line));
@@ -41,8 +53,8 @@ impl Tools {
         };
         let drawn = pictures::draw(source, ask).await?;
         let saved = match &skill {
-            Some((name, dir)) => {
-                Some(save_in_skill(name, dir, args.name.as_deref(), &drawn.png).await?)
+            Some((reach, dir)) => {
+                Some(save_in_skill(reach, dir, args.name.as_deref(), &drawn.png).await?)
             }
             None => None,
         };
@@ -86,25 +98,27 @@ fn picture_line(said: Option<&crate::hf_fetch::Note>) -> String {
     }
 }
 
-/// A reference picture is a file inside the active skill; outside a skill
-/// there is none to name.
+/// A reference picture is a file inside the active skill, as the run's
+/// account has it; outside a skill there is none to name.
 fn reference_for(
-    skill: Option<&(String, PathBuf)>,
+    skill: Option<&(AppReach, PathBuf)>,
     reference: Option<&str>,
 ) -> Result<Option<PathBuf>> {
     let Some(reference) = reference.filter(|r| !r.trim().is_empty()) else {
         return Ok(None);
     };
-    let Some((_, dir)) = skill else {
+    let Some((reach, dir)) = skill else {
         bail!("A reference picture works only inside a skill.");
     };
-    Ok(Some(pictures::reference_inside(dir, reference)?))
+    Ok(Some(pictures::reference_inside(reach, dir, reference)?))
 }
 
-/// The skill's copy: `data/pictures/<name>.png`, as (url, path). Without a
-/// name it gets a fresh one, so an older picture is never overwritten.
+/// The skill's copy: `pictures/<name>.png` in the account's data folder of
+/// it, as (url, path) — the page's `data/…` is served from that folder.
+/// Without a name it gets a fresh one, so an older picture is never
+/// overwritten.
 async fn save_in_skill(
-    skill: &str,
+    reach: &AppReach,
     dir: &Path,
     name: Option<&str>,
     png: &[u8],
@@ -113,13 +127,14 @@ async fn save_in_skill(
         Some(name) => pictures::safe_stem(name),
         None => format!("picture-{}", uuid::Uuid::new_v4().simple()),
     };
-    let rel = format!("data/pictures/{stem}.png");
-    let path = dir.join(&rel);
+    let file = format!("pictures/{stem}.png");
+    let path = reach.data_dir(dir).join(&file);
     if let Some(parent) = path.parent() {
         tokio::fs::create_dir_all(parent).await?;
     }
     tokio::fs::write(&path, png).await?;
-    Ok((format!("/apps/{skill}/{rel}"), path.display().to_string()))
+    let url = format!("/apps/{}/data/{file}", reach.app());
+    Ok((url, path.display().to_string()))
 }
 
 /// The prompt as a caption: whole words up to [`CAPTION_CHARS`], with `…`
@@ -167,10 +182,30 @@ mod tests {
     #[tokio::test]
     async fn a_skill_keeps_its_own_copy() {
         let dir = tempfile::tempdir().unwrap();
-        let (url, path) = save_in_skill("game", dir.path(), Some("fu zhu"), b"png")
+        let home = AppReach::for_test("game");
+        let (url, path) = save_in_skill(&home, dir.path(), Some("fu zhu"), b"png")
             .await
             .unwrap();
         assert_eq!(url, "/apps/game/data/pictures/fu-zhu.png");
         assert_eq!(std::fs::read(path).unwrap(), b"png");
+    }
+
+    #[tokio::test]
+    async fn another_accounts_copy_is_in_its_own_data_folder() {
+        let (dir, root) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let other = AppReach::for_test_own("game", root.path().to_path_buf());
+        let (url, path) = save_in_skill(&other, dir.path(), Some("fox"), b"png")
+            .await
+            .unwrap();
+        assert_eq!(url, "/apps/game/data/pictures/fox.png");
+        assert_eq!(
+            PathBuf::from(path),
+            other.data_dir(dir.path()).join("pictures/fox.png")
+        );
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            0,
+            "nothing in the skill's folder"
+        );
     }
 }

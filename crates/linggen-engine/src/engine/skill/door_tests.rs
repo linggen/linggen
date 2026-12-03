@@ -61,7 +61,7 @@ async fn the_page_door_judges_every_class_by_the_grant_then_the_level() {
         let s = skill(dir.path(), grant_word);
         for (name, word, needs) in WORDS {
             for level in PermissionMode::ALL {
-                let got = run_at(&s, name, &args(), &SessionParams::new(), level, &crate::account::data::AppReach::for_test(&s.name)).await;
+                let got = run_at(&s, name, &args(), (&SessionParams::new(), None), level, &crate::account::data::AppReach::for_test(&s.name)).await;
                 let at = format!("{name} ({word:?}) grant {granted} caller {level}");
                 if needs > granted {
                     match got {
@@ -174,15 +174,15 @@ async fn a_persons_own_call_of_a_destructive_action_runs_as_an_edit_one_does() {
     let dir = tempfile::tempdir().unwrap();
     let s = skill(dir.path(), "edit");
     for level in [PermissionMode::Edit, PermissionMode::Admin] {
-        assert!(run_at(&s, "TDestroy", &args(), &SessionParams::new(), level, &crate::account::data::AppReach::for_test(&s.name)).await.is_ok(), "{level}");
+        assert!(run_at(&s, "TDestroy", &args(), (&SessionParams::new(), None), level, &crate::account::data::AppReach::for_test(&s.name)).await.is_ok(), "{level}");
     }
     assert!(matches!(
-        run_at(&s, "TDestroy", &args(), &SessionParams::new(), PermissionMode::Read, &crate::account::data::AppReach::for_test(&s.name)).await,
+        run_at(&s, "TDestroy", &args(), (&SessionParams::new(), None), PermissionMode::Read, &crate::account::data::AppReach::for_test(&s.name)).await,
         Err(Refusal::BeyondLevel { needs: PermissionMode::Edit, .. })
     ));
     let read = skill(dir.path(), "read");
     assert!(matches!(
-        run_at(&read, "TDestroy", &args(), &SessionParams::new(), PermissionMode::Admin, &crate::account::data::AppReach::for_test(&read.name)).await,
+        run_at(&read, "TDestroy", &args(), (&SessionParams::new(), None), PermissionMode::Admin, &crate::account::data::AppReach::for_test(&read.name)).await,
         Err(Refusal::BeyondGrant(_))
     ));
     assert!(super::tools::run(&s, "TDestroy", &args(), &SessionParams::new(), &crate::account::data::AppReach::for_test(&s.name)).await.is_ok(), "this machine's own call");
