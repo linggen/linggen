@@ -19,10 +19,12 @@
 //! with its own dispatcher type `D`, and composes both into one
 //! [`Catalog`]. Nothing outside a catalogue keeps a list of tool names.
 
+mod card;
 mod check;
 pub mod memory;
 mod schema;
 
+pub use card::{Card, CardArg};
 pub use check::Resolved;
 
 use serde_json::{Map, Value};

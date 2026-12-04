@@ -11,7 +11,7 @@
 //! (`dream_status`, `dream_run`) to `memory_upkeep` when it composes its
 //! catalogue.
 
-use super::{Branch, Catalog, Retired, Stamp, ToolDoc, Views};
+use super::{Branch, Card, CardArg, Catalog, Retired, Stamp, ToolDoc, Views};
 use crate::call::Who;
 use crate::http::envelope::ApiError;
 use crate::http::state::SharedState;
@@ -53,6 +53,28 @@ pub const TOOLS: &[ToolDoc] = &[
         description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=solved.",
         implicit_op: None,
     },
+];
+
+/// The short cards of the memory tools a live voice has in hand, by tool
+/// (the engine's `catalogue::cards` sends them).
+pub const CARDS: &[(&str, Card)] = &[
+    (
+        "memory_search",
+        Card {
+            line: "Search your long memory of the person: family, work, plans, past days. Always look here before you say you do not know or remember something about them.",
+            args: &[CardArg::needed("query", "string", "what to look for, in a few words")],
+        },
+    ),
+    (
+        "memory_add",
+        Card {
+            line: "Remember a lasting fact about the person.",
+            args: &[
+                CardArg::needed("content", "string", "the fact, in one sentence"),
+                CardArg::may("global", "boolean", "true when it is about them, not about the app you are in"),
+            ],
+        },
+    ),
 ];
 
 // What does the review queue's work, since a doubt is on its row.
