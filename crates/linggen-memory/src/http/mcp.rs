@@ -602,9 +602,9 @@ mod tests {
             .map(|t| (t["name"].as_str().unwrap().to_string(), fingerprint(t)))
             .collect();
         let expected: &[(&str, &str)] = &[
-            ("memory_search", "3961fa2c6c739601"),
-            ("memory_add", "9f540ab9afa3c040"),
-            ("memory_update", "0dac66a8b325e967"),
+            ("memory_search", "d754e3d8dfef7bb3"),
+            ("memory_add", "314368bddd42cf86"),
+            ("memory_update", "46f7c2c8ad2a43bd"),
             ("memory_delete", "bbc85f7c3b3268e1"),
             ("memory_upkeep", "f1529b0d39f7809d"),
         ];

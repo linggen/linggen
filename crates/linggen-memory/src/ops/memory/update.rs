@@ -64,6 +64,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         indexed: req.indexed,
         r#type: req.r#type,
         tier: req.tier,
+        status: req.status,
         origin: req.from,
         outcome: outcome_patch,
         scope: scope_patch,
@@ -144,7 +145,11 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if tier_rank(target_tier) < tier_rank(existing.tier) {
         // Down from long-term: for the user's own words the sweep would
         // delete them, so only the person may do it (`voice`).
-        voice::check(std::slice::from_ref(&existing), VoiceAction::MoveDown, warrant)?;
+        voice::check(
+            std::slice::from_ref(&existing),
+            VoiceAction::MoveDown,
+            warrant,
+        )?;
     }
     let target_is_episodic = matches!(target_tier, Tier::Episodic);
     let current_is_episodic = Arc::ptr_eq(&current_store, &state.episodic);
@@ -249,9 +254,10 @@ mod tests {
 
         let target = crate::memory::maintenance::db_dir(dir.path()).join("semantic.lance");
         set_mode(&target, 0o555);
-        let req: UpdateRequest =
-            serde_json::from_value(serde_json::json!({"id": staged.id, "tier": "semantic", "dream": true}))
-                .unwrap();
+        let req: UpdateRequest = serde_json::from_value(
+            serde_json::json!({"id": staged.id, "tier": "semantic", "dream": true}),
+        )
+        .unwrap();
         let moved = update(&state, req).await;
         set_mode(&target, 0o755);
 
@@ -259,8 +265,15 @@ mod tests {
         assert!(state.episodic.get(&staged.id).await.unwrap().is_some());
     }
 
-    async fn call(state: &Arc<Memory>, verb: &str, args: serde_json::Value) -> Result<Value, MemError> {
-        state.call(&crate::Who::Owner, verb, args).await?.into_result()
+    async fn call(
+        state: &Arc<Memory>,
+        verb: &str,
+        args: serde_json::Value,
+    ) -> Result<Value, MemError> {
+        state
+            .call(&crate::Who::Owner, verb, args)
+            .await?
+            .into_result()
     }
 
     async fn patch(state: &Memory, args: serde_json::Value) -> Result<Value, MemError> {
@@ -277,17 +290,31 @@ mod tests {
             .unwrap();
         let embedder = state.embedder().await.unwrap();
         for (tier, to) in [("semantic", "semantic"), ("episodic", "semantic")] {
-            let added = call(&state, "add", serde_json::json!({"content": "Alex keeps bees", "tier": tier, "dream": true}))
-                .await
-                .unwrap();
+            let added = call(
+                &state,
+                "add",
+                serde_json::json!({"content": "Alex keeps bees", "tier": tier, "dream": true}),
+            )
+            .await
+            .unwrap();
             let id = added["fact"]["id"].as_str().unwrap().to_string();
             let new = format!("Alex races sailboats ({tier} to {to})");
-            call(&state, "update", serde_json::json!({"id": id, "content": new, "tier": to, "dream": true}))
+            call(
+                &state,
+                "update",
+                serde_json::json!({"id": id, "content": new, "tier": to, "dream": true}),
+            )
+            .await
+            .unwrap();
+            let row = state.store.get(&id).await.unwrap().unwrap();
+            let want = Arc::clone(&embedder)
+                .embed_passage(new.clone())
                 .await
                 .unwrap();
-            let row = state.store.get(&id).await.unwrap().unwrap();
-            let want = Arc::clone(&embedder).embed_passage(new.clone()).await.unwrap();
-            assert!(row.vector == Some(want), "{tier} → {to}: the old vector was kept");
+            assert!(
+                row.vector == Some(want),
+                "{tier} → {to}: the old vector was kept"
+            );
         }
     }
 
@@ -304,17 +331,19 @@ mod tests {
         let mut row = Row::new("Alex keeps bees", MemoryType::Fact, Origin::Derived);
         row.tier = Tier::Semantic;
         state.store.insert(&[row.clone()]).await.unwrap();
-        let (release, warmup) = crate::hosted::hold_embedding_warmup(
-            &state,
-            std::time::Duration::from_millis(50),
-        )
-        .await;
+        let (release, warmup) =
+            crate::hosted::hold_embedding_warmup(&state, std::time::Duration::from_millis(50))
+                .await;
 
-        let meta = serde_json::json!({"id": row.id, "summary": "bees", "content": "Alex keeps bees"});
+        let meta =
+            serde_json::json!({"id": row.id, "summary": "bees", "content": "Alex keeps bees"});
         assert!(patch(&state, meta).await.is_ok());
         let rewrite = serde_json::json!({"id": row.id, "content": "Alex races sailboats"});
         assert!(patch(&state, rewrite).await.is_err());
-        assert_eq!(state.store.get(&row.id).await.unwrap().unwrap().content, "Alex keeps bees");
+        assert_eq!(
+            state.store.get(&row.id).await.unwrap().unwrap().content,
+            "Alex keeps bees"
+        );
 
         release.send(()).unwrap();
         warmup.await.unwrap();
@@ -323,7 +352,9 @@ mod tests {
     #[tokio::test]
     async fn dream_core_preference_update_lands_in_semantic_and_existing_core_stays() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
         for tier in [Tier::Episodic, Tier::Semantic, Tier::Core] {
             let mut row = Row::new("prefers tea", MemoryType::Preference, Origin::Derived);
             row.tier = tier;
@@ -332,12 +363,34 @@ mod tests {
             } else {
                 state.store.insert(&[row.clone()]).await.unwrap();
             }
-            let result = patch(&state, serde_json::json!({"id": row.id, "tier": "core", "dream": true})).await.unwrap();
-            assert_eq!(result["tier"], if tier == Tier::Core { "core" } else { "semantic" });
+            let result = patch(
+                &state,
+                serde_json::json!({"id": row.id, "tier": "core", "dream": true}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                result["tier"],
+                if tier == Tier::Core {
+                    "core"
+                } else {
+                    "semantic"
+                }
+            );
             if tier != Tier::Core {
-                assert_eq!(result["placed"], "semantic: core holds only facts of who the person is");
+                assert_eq!(
+                    result["placed"],
+                    "semantic: core holds only facts of who the person is"
+                );
             }
-            assert_eq!(state.store.get(&row.id).await.unwrap().unwrap().tier, if tier == Tier::Core { Tier::Core } else { Tier::Semantic });
+            assert_eq!(
+                state.store.get(&row.id).await.unwrap().unwrap().tier,
+                if tier == Tier::Core {
+                    Tier::Core
+                } else {
+                    Tier::Semantic
+                }
+            );
         }
     }
 
@@ -346,7 +399,11 @@ mod tests {
         row.tier = Tier::Episodic;
         row.recalled = recalled;
         row.used = used;
-        state.episodic.insert(std::slice::from_ref(&row)).await.unwrap();
+        state
+            .episodic
+            .insert(std::slice::from_ref(&row))
+            .await
+            .unwrap();
         row
     }
 
@@ -360,14 +417,23 @@ mod tests {
             .unwrap();
         let row = staged(&state, "Alex keeps bees", 0, 0).await;
         for _ in 0..2 {
-            call(&state, "update", serde_json::json!({"id": row.id, "bump_recalled": 1, "bump_used": 1}))
-                .await
-                .unwrap();
+            call(
+                &state,
+                "update",
+                serde_json::json!({"id": row.id, "bump_recalled": 1, "bump_used": 1}),
+            )
+            .await
+            .unwrap();
         }
         let got = state.episodic.get(&row.id).await.unwrap().unwrap();
         assert_eq!((got.recalled, got.used), (2, 2));
         assert_eq!(got.updated_at, None, "a bump is not an edit");
-        let missing = call(&state, "update", serde_json::json!({"id": "nope", "bump_used": 1})).await;
+        let missing = call(
+            &state,
+            "update",
+            serde_json::json!({"id": "nope", "bump_used": 1}),
+        )
+        .await;
         assert!(missing.is_err());
     }
 }

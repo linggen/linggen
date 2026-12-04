@@ -53,6 +53,10 @@ pub struct Memory {
     #[serde(default)]
     pub tier: Tier,
 
+    /// Whether this memory needs settling. Ordinary rows omit this field.
+    #[serde(default, skip_serializing_if = "Status::is_new")]
+    pub status: Status,
+
     /// Only meaningful for action-flavored types (`tried`, `fixed`,
     /// `decision`). Nullable — a `preference` fact has no outcome.
     #[serde(skip_serializing_if = "Option::is_none", default)]
@@ -176,6 +180,7 @@ impl Memory {
             vector: None,
             r#type,
             tier: Tier::default(),
+            status: Status::default(),
             outcome: None,
             origin,
             scope: None,
@@ -221,6 +226,45 @@ fn is_zero(n: &u32) -> bool {
 
 fn is_false(b: &bool) -> bool {
     !*b
+}
+
+/// The settlement state of a memory row.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    #[default]
+    New,
+    Solve,
+    Solved,
+}
+
+impl Status {
+    pub fn is_new(&self) -> bool {
+        *self == Self::New
+    }
+
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            Self::New => "new",
+            Self::Solve => "solve",
+            Self::Solved => "solved",
+        }
+    }
+}
+
+impl FromStr for Status {
+    type Err = ParseEnumError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        [Self::New, Self::Solve, Self::Solved]
+            .into_iter()
+            .find(|status| status.as_str().eq_ignore_ascii_case(s))
+            .ok_or_else(|| ParseEnumError {
+                field: "status",
+                value: s.to_string(),
+                allowed: vec!["new", "solve", "solved"],
+            })
+    }
 }
 
 // ── MemoryType ────────────────────────────────────────────────────────────────

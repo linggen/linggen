@@ -64,6 +64,7 @@ impl FilterDTO {
             life_before: None,
             created_since: None,
             tier: self.tier,
+            status: self.status,
             source_session: self.source_session,
             scope_root: self.scope_root,
             include_expired: self.include_expired,
@@ -171,7 +172,8 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     let mut life_before = None;
     if req.filters.past_ttl && req.filters.until.is_none() {
         let cfg = crate::ops::config::load(&state.data_dir).await;
-        life_before = Some(chrono::Utc::now() - chrono::Duration::days(cfg.episodic_ttl_days as i64));
+        life_before =
+            Some(chrono::Utc::now() - chrono::Duration::days(cfg.episodic_ttl_days as i64));
     }
     // `past_ttl` is an episodic-TTL concept and the tool schema promises
     // "implies tier=episodic" — scope the read accordingly unless the
@@ -189,13 +191,16 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     // For each in-scope store, pull `limit + offset` rows so the post-
     // merge sort+page still has enough material; bounded by the per-
     // store list cap.
-    let take = req.limit.saturating_add(req.offset)
+    let take = req
+        .limit
+        .saturating_add(req.offset)
         .saturating_add(day_record.as_ref().map_or(0, |rec| rec.judged_ids.len()));
     for store in stores_for_read(state, req.episodic) {
         let rows = store.list(&filters, sort, take, 0).await?;
-        combined.extend(rows.into_iter().filter(|row| {
-            day_record.as_ref().is_none_or(|rec| !rec.has_judged(row))
-        }));
+        combined.extend(
+            rows.into_iter()
+                .filter(|row| day_record.as_ref().is_none_or(|rec| !rec.has_judged(row))),
+        );
     }
     sort_combined(&mut combined, sort);
     let paged: Vec<_> = combined

@@ -233,6 +233,9 @@ pub struct AddArgs {
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
 
+    #[arg(long, value_parser = ["new", "solve", "solved"])]
+    pub status: Option<String>,
+
     /// The directory the row is about — a candidate the session showed
     /// (`skills/lingjing`, `~/workspace`) or an absolute path. Must be an
     /// existing dir inside the session root or a parent of it; otherwise
@@ -406,6 +409,9 @@ pub struct FilterArgs {
 
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
+
+    #[arg(long, value_parser = ["new", "solve", "solved"])]
+    pub status: Option<String>,
 
     #[arg(long, value_enum)]
     pub from: Option<CliOrigin>,
@@ -594,6 +600,9 @@ pub struct UpdateArgs {
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
 
+    #[arg(long, value_parser = ["new", "solve", "solved"])]
+    pub status: Option<String>,
+
     #[arg(long, value_enum)]
     pub from: Option<CliOrigin>,
 
@@ -758,6 +767,7 @@ impl FilterArgs {
             since,
             until,
             tier: self.tier.map(Into::into),
+            status: self.status.map(|s| s.parse()).transpose()?,
             source_session: self.source_session,
             scope_root: self.scope_root,
             include_expired: self.include_expired,
@@ -1047,6 +1057,12 @@ async fn cmd_add(
     } else {
         args.tier.map(Into::into).unwrap_or(Tier::Semantic)
     };
+    fact.status = args
+        .status
+        .as_deref()
+        .map(str::parse)
+        .transpose()?
+        .unwrap_or_default();
     fact.outcome = args.outcome.map(Into::into);
     fact.scope = if args.global || fact.tier == Tier::Core {
         None
@@ -1234,7 +1250,12 @@ fn embed_missing(facts: &mut [crate::memory::Memory]) -> Result<()> {
     Ok(())
 }
 
-async fn cmd_list(store: &MemoryStore, args: ListArgs, format: OutputFormat, own: &Own) -> Result<()> {
+async fn cmd_list(
+    store: &MemoryStore,
+    args: ListArgs,
+    format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     if args.unjudged {
         return Err(anyhow!(
             "--unjudged has no --episodic form: it reads the day records"
@@ -1247,7 +1268,12 @@ async fn cmd_list(store: &MemoryStore, args: ListArgs, format: OutputFormat, own
     emit_facts(&results, format)
 }
 
-async fn cmd_update(store: &MemoryStore, args: UpdateArgs, format: OutputFormat, own: &Own) -> Result<()> {
+async fn cmd_update(
+    store: &MemoryStore,
+    args: UpdateArgs,
+    format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     if own.row(store, &args.id).await?.is_none() {
         return Err(not_found("no fact with that id"));
     }
@@ -1273,6 +1299,7 @@ async fn cmd_update(store: &MemoryStore, args: UpdateArgs, format: OutputFormat,
         indexed: args.indexed,
         r#type: args.r#type.map(Into::into),
         tier: args.tier.map(Into::into),
+        status: args.status.as_deref().map(str::parse).transpose()?,
         origin: args.from.map(Into::into),
         outcome: outcome_patch,
         scope: scope_patch,
@@ -1310,7 +1337,12 @@ async fn cmd_delete(
     }
 }
 
-async fn cmd_forget(store: &MemoryStore, args: ForgetArgs, format: OutputFormat, own: &Own) -> Result<()> {
+async fn cmd_forget(
+    store: &MemoryStore,
+    args: ForgetArgs,
+    format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     if !args.yes {
         return Err(anyhow!(
             "refusing to forget without --yes (bulk delete requires explicit confirmation)"
@@ -1371,12 +1403,22 @@ fn read_facts<R: BufRead>(reader: R, src: &str) -> Result<(Vec<crate::memory::Me
     Ok((out, tier_absent))
 }
 
-async fn cmd_export(store: &MemoryStore, file: &str, _format: OutputFormat, own: &Own) -> Result<()> {
+async fn cmd_export(
+    store: &MemoryStore,
+    file: &str,
+    _format: OutputFormat,
+    own: &Own,
+) -> Result<()> {
     // No filter, no limit cap: dump every row of this machine's home
     // account. `list` fetches all matching rows before sorting, so
     // usize::MAX returns them all.
     let mut facts = store
-        .list(&Filters::of(own.rows.clone()), SortOrder::Newest, usize::MAX, 0)
+        .list(
+            &Filters::of(own.rows.clone()),
+            SortOrder::Newest,
+            usize::MAX,
+            0,
+        )
         .await?;
     // Strip embeddings — they bloat the dump ~1024 floats/row and are
     // re-derived from `content` on import.
@@ -1544,8 +1586,19 @@ mod tests {
     /// number is read by no one (the store counts promotions).
     #[test]
     fn an_older_remember_day_promoted_flag_is_accepted() {
-        let cli = Cli::try_parse_from(["ling mem", "remember-day", "2026-11-01", "--judged", "4", "--promoted", "3"]);
-        assert!(matches!(cli.map(|c| c.cmd), Ok(Command::RememberDay(RememberDayArgs { judged: 4, .. }))));
+        let cli = Cli::try_parse_from([
+            "ling mem",
+            "remember-day",
+            "2026-11-01",
+            "--judged",
+            "4",
+            "--promoted",
+            "3",
+        ]);
+        assert!(matches!(
+            cli.map(|c| c.cmd),
+            Ok(Command::RememberDay(RememberDayArgs { judged: 4, .. }))
+        ));
     }
 
     /// With the engine down an add lands where the engine would put it.
@@ -1579,6 +1632,7 @@ mod tests {
             source_session: Some("sess-1".into()),
             types: vec![CliMemoryType::Fixed, CliMemoryType::Tried],
             tier: Some(CliTier::Core),
+            status: None,
             from: Some(CliOrigin::User),
             outcome: Some(CliOutcome::Positive),
             since: None,
@@ -1611,7 +1665,9 @@ mod tests {
     fn filter_args_default_tier_is_none() {
         // Omitting `--tier` leaves the filter unconstrained — `into_filters`
         // must not coerce a default tier (that would hide semantic rows).
-        let filters = FilterArgs::default().into_filters(&AccountScope::Home(None)).unwrap();
+        let filters = FilterArgs::default()
+            .into_filters(&AccountScope::Home(None))
+            .unwrap();
         assert_eq!(filters.tier, None);
     }
 

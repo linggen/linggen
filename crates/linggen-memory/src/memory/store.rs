@@ -16,7 +16,7 @@ use super::schema::{
     SEMANTIC_TABLE_NAME,
 };
 use super::scope::RecallScope;
-use super::types::{Memory, MemoryType, Origin, Outcome, Tier};
+use super::types::{Memory, MemoryType, Origin, Outcome, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{RecordBatch, RecordBatchIterator, RecordBatchReader};
 use chrono::{DateTime, SubsecRound, Utc};
@@ -141,6 +141,7 @@ pub struct Filters {
     pub origin: Option<Origin>,
     pub outcome: Option<Outcome>,
     pub tier: Option<Tier>,
+    pub status: Option<Status>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
     /// Only rows whose episodic life clock (`memory::expiry::life_clock`:
@@ -200,6 +201,7 @@ impl Filters {
             origin: None,
             outcome: None,
             tier: None,
+            status: None,
             since: None,
             until: None,
             life_before: None,
@@ -228,6 +230,7 @@ impl Filters {
             && self.origin.is_none()
             && self.outcome.is_none()
             && self.tier.is_none()
+            && self.status.is_none()
             && self.since.is_none()
             && self.until.is_none()
             && self.life_before.is_none()
@@ -336,6 +339,13 @@ impl Filters {
         // clause is safe to push down — no post-fetch filter needed.
         if let Some(t) = self.tier {
             clauses.push(format!("tier = '{}'", t.as_str()));
+        }
+        if let Some(status) = self.status {
+            if status.is_new() {
+                clauses.push("(status IS NULL OR status NOT IN ('solve', 'solved'))".to_string());
+            } else {
+                clauses.push(format!("status = '{}'", status.as_str()));
+            }
         }
 
         if let Some(since) = self.since {
@@ -511,6 +521,7 @@ pub struct MemoryPatch {
     pub indexed: Option<bool>,
     pub r#type: Option<MemoryType>,
     pub tier: Option<Tier>,
+    pub status: Option<Status>,
     pub origin: Option<Origin>,
     pub outcome: Option<Option<Outcome>>,
     pub scope: Option<Option<String>>,
@@ -539,6 +550,9 @@ impl MemoryPatch {
         }
         if let Some(v) = &self.tier {
             f.tier = *v;
+        }
+        if let Some(v) = self.status {
+            f.status = v;
         }
         if let Some(v) = &self.origin {
             f.origin = *v;
@@ -599,6 +613,7 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
         ("indexed", DataType::Boolean),
         ("recalled", DataType::UInt32),
         ("used", DataType::UInt32),
+        ("status", DataType::Utf8),
         (
             "review_at",
             DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
@@ -781,6 +796,9 @@ pub(crate) fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 /// can no longer find it.
 fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     let mut merged = existing.clone();
+    if !candidate.status.is_new() {
+        merged.status = candidate.status;
+    }
 
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
@@ -1192,7 +1210,11 @@ impl MemoryStore {
     /// is pure SQL, and an exact match has equal-length content, so
     /// [`merge_fact`] never replaces the existing row's vector with `None`.
     /// Only rows of `whose` — the writer's own account — are a match.
-    pub async fn insert_with_dedup(&self, fact: Memory, whose: &AccountScope) -> Result<InsertOutcome> {
+    pub async fn insert_with_dedup(
+        &self,
+        fact: Memory,
+        whose: &AccountScope,
+    ) -> Result<InsertOutcome> {
         self.insert_with_dedup_except(fact, &[], whose).await
     }
 
@@ -1776,7 +1798,6 @@ impl MemoryStore {
             .context("deleting memories by filter")
     }
 
-
     /// This table's LanceDB name (`semantic` / `episodic`) — what the
     /// maintenance walk needs to find the table's directory on disk.
     pub fn table_name(&self) -> &str {
@@ -2204,6 +2225,7 @@ mod tests {
             origin: Some(Origin::User),
             outcome: Some(Outcome::Positive),
             tier: Some(Tier::Core),
+            status: None,
             since: None,
             until: None,
             life_before: None,
@@ -2943,7 +2965,13 @@ mod tests {
         assert_eq!(live.len(), 1);
         assert_eq!(live[0].id, survivor_id);
         assert_eq!(store.count_filtered(&Filters::default()).await.unwrap(), 1);
-        assert_eq!(store.count_expired(&AccountScope::Home(None)).await.unwrap(), 1);
+        assert_eq!(
+            store
+                .count_expired(&AccountScope::Home(None))
+                .await
+                .unwrap(),
+            1
+        );
 
         // Direct get still returns the archived row, fields stamped,
         // original activity clock untouched.
@@ -3328,7 +3356,8 @@ mod tests {
 
     /// Every column added after the first schema, in the order
     /// `ensure_late_schema_additions` adds them.
-    const LATE_COLUMNS: [&str; 10] = [
+    const LATE_COLUMNS: [&str; 11] = [
+        "status",
         "host",
         "expired_at",
         "superseded_by",
@@ -3487,7 +3516,6 @@ mod tests {
 
     // ── core_facts tests ───────────────────────────────────────────────────
 
-
     #[tokio::test]
     async fn core_facts_returns_only_core_tier() {
         let (store, _dir) = fresh_store().await;
@@ -3520,7 +3548,10 @@ mod tests {
     async fn dedup_adds_when_store_is_empty() {
         let (store, _dir) = fresh_store().await;
         let f = with_vector(make_fact("first", MemoryType::Fact), 1.0);
-        let outcome = store.insert_with_dedup(f.clone(), &AccountScope::Home(None)).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(f.clone(), &AccountScope::Home(None))
+            .await
+            .unwrap();
         match outcome {
             InsertOutcome::Added(got) => assert_eq!(got.id, f.id),
             InsertOutcome::Merged { .. } => panic!("empty store should never merge"),
@@ -3545,7 +3576,10 @@ mod tests {
         candidate.summary = Some("setup".into());
         candidate.indexed = true;
 
-        let outcome = store.insert_with_dedup(candidate, &AccountScope::Home(None)).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(candidate, &AccountScope::Home(None))
+            .await
+            .unwrap();
         let (merged, similarity, previous_id) = match outcome {
             InsertOutcome::Merged {
                 fact,
@@ -3605,7 +3639,10 @@ mod tests {
         let mut candidate = make_fact("the cat is female", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
 
-        let outcome = store.insert_with_dedup(candidate.clone(), &AccountScope::Home(None)).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(candidate.clone(), &AccountScope::Home(None))
+            .await
+            .unwrap();
         match outcome {
             InsertOutcome::Added(got) => assert_eq!(got.id, candidate.id),
             InsertOutcome::Merged { .. } => {
@@ -3628,7 +3665,10 @@ mod tests {
         let mut candidate = make_fact("shared meaning", MemoryType::Preference);
         candidate.vector = Some(unit_vec_at(0));
 
-        let outcome = store.insert_with_dedup(candidate, &AccountScope::Home(None)).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(candidate, &AccountScope::Home(None))
+            .await
+            .unwrap();
         assert!(matches!(outcome, InsertOutcome::Added(_)));
         assert_eq!(store.count().await.unwrap(), 2);
     }
@@ -3646,7 +3686,10 @@ mod tests {
         // lookup is pure SQL) — and the merge keeps the existing row's
         // vector, since equal-length content never replaces it.
         let candidate = make_fact("anything", MemoryType::Fact);
-        let outcome = store.insert_with_dedup(candidate, &AccountScope::Home(None)).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(candidate, &AccountScope::Home(None))
+            .await
+            .unwrap();
         let InsertOutcome::Merged { fact, .. } = outcome else {
             panic!("expected Merged, got {outcome:?}");
         };
@@ -3669,7 +3712,11 @@ mod tests {
         let mut candidate = make_fact("same words", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
         let outcome = store
-            .insert_with_dedup_except(candidate.clone(), &[loser_id.clone()], &AccountScope::Home(None))
+            .insert_with_dedup_except(
+                candidate.clone(),
+                &[loser_id.clone()],
+                &AccountScope::Home(None),
+            )
             .await
             .unwrap();
         let InsertOutcome::Added(got) = outcome else {
@@ -3756,7 +3803,10 @@ mod tests {
 
         let mut candidate = make_fact("archived words", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
-        let outcome = store.insert_with_dedup(candidate.clone(), &AccountScope::Home(None)).await.unwrap();
+        let outcome = store
+            .insert_with_dedup(candidate.clone(), &AccountScope::Home(None))
+            .await
+            .unwrap();
         assert!(matches!(outcome, InsertOutcome::Added(_)), "{outcome:?}");
         let live = store.get(&candidate.id).await.unwrap().unwrap();
         assert!(live.expired_at.is_none());

@@ -10,7 +10,7 @@
 //! Changes to any field (rename, type change, nullability flip) must be made
 //! in lockstep here and in `types.rs`.
 
-use super::types::{Memory, MemoryType, Origin, Outcome, Tier};
+use super::types::{Memory, MemoryType, Origin, Outcome, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{
     builder::{FixedSizeListBuilder, Float32Builder, ListBuilder, StringBuilder},
@@ -96,6 +96,7 @@ pub fn build_schema() -> Arc<Schema> {
         // a reply. NULL reads as 0.
         Field::new("recalled", DataType::UInt32, true),
         Field::new("used", DataType::UInt32, true),
+        Field::new("status", DataType::Utf8, true),
         Field::new(
             "review_at",
             DataType::Timestamp(TimeUnit::Microsecond, Some(TZ_UTC.into())),
@@ -286,6 +287,11 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(indexed),
             Arc::new(recalled),
             Arc::new(used),
+            Arc::new(StringArray::from_iter(
+                facts
+                    .iter()
+                    .map(|f| (!f.status.is_new()).then(|| f.status.as_str())),
+            )),
             Arc::new(review_at),
         ],
     )
@@ -334,6 +340,7 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
     let used = col_u32_missing_ok(batch, "used");
     // Review date — added 2026-11-30; same leniency.
     let review_at = col_timestamp_opt_missing_ok(batch, "review_at");
+    let statuses = col_utf8_opt_missing_ok(batch, "status");
 
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -361,6 +368,10 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
             vector: vectors.get(i).cloned().flatten(),
             r#type,
             tier,
+            status: statuses[i]
+                .as_deref()
+                .and_then(|s| Status::from_str(s).ok())
+                .unwrap_or_default(),
             outcome,
             origin,
             scope: scopes.get(i).copied().flatten().map(str::to_string),
@@ -653,9 +664,28 @@ mod tests {
     }
 
     #[test]
+    fn status_missing_and_unknown_read_as_new() {
+        let facts = sample_facts();
+        let batch = memories_to_record_batch(&facts).unwrap();
+        let index = batch.schema().index_of("status").unwrap();
+        let keep: Vec<usize> = (0..batch.num_columns()).filter(|i| *i != index).collect();
+        assert!(record_batch_to_memories(&batch.project(&keep).unwrap())
+            .unwrap()
+            .iter()
+            .all(|f| f.status == Status::New));
+        let mut cols = batch.columns().to_vec();
+        cols[index] = Arc::new(StringArray::from(vec![Some("future"), Some("solve"), None]));
+        let changed = RecordBatch::try_new(batch.schema(), cols).unwrap();
+        let rows = record_batch_to_memories(&changed).unwrap();
+        assert_eq!(rows[0].status, Status::New);
+        assert_eq!(rows[1].status, Status::Solve);
+        assert_eq!(rows[2].status, Status::New);
+    }
+
+    #[test]
     fn schema_has_twentytwo_fields() {
         let schema = build_schema();
-        assert_eq!(schema.fields().len(), 22);
+        assert_eq!(schema.fields().len(), 23);
         assert!(schema.field_with_name("contexts").is_err());
         assert!(schema.field_with_name("tags").is_err());
     }
@@ -688,6 +718,7 @@ mod tests {
                 "indexed",
                 "recalled",
                 "used",
+                "status",
                 "review_at",
             ]
         );

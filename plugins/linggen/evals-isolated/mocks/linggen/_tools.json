@@ -13,7 +13,7 @@
               "list",
               "get"
             ],
-            "description": "omit op for semantic · semantic: query, tier?, scope_root?, limit? · list: tier?, types?, scope_root?, indexed?, past_ttl?, day?, unjudged?, sort?, limit?, offset? · get: id"
+            "description": "omit op for semantic · semantic: query, tier?, scope_root?, limit? · list: tier?, types?, status?, scope_root?, indexed?, past_ttl?, day?, unjudged?, sort?, limit?, offset? · get: id"
           },
           "query": {
             "type": "string",
@@ -51,6 +51,10 @@
               ]
             },
             "description": "Only rows of these types."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["new", "solve", "solved"]
           },
           "indexed": {
             "type": "boolean",
@@ -94,6 +98,11 @@
           "content": {
             "type": "string",
             "description": "The fact text the model will see when this row is recalled."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["solve", "solved"],
+            "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -195,6 +204,11 @@
           "content": {
             "type": "string",
             "description": "Replacement fact text."
+          },
+          "status": {
+            "type": "string",
+            "enum": ["solve", "solved"],
+            "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",

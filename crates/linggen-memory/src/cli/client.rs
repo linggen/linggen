@@ -220,6 +220,9 @@ pub(crate) async fn update(base: &str, args: UpdateArgs, format: OutputFormat) -
     if let Some(t) = args.tier {
         body["tier"] = Value::String(cli_tier_str(t).to_string());
     }
+    if let Some(status) = &args.status {
+        body["status"] = Value::String(status.clone());
+    }
     if let Some(o) = args.from {
         body["from"] = Value::String(cli_origin_str(o).to_string());
     }
@@ -685,6 +688,9 @@ fn build_add_body(args: &AddArgs, content: String, host: Option<String>) -> Valu
     if let Some(t) = args.tier {
         body["tier"] = Value::String(cli_tier_str(t).to_string());
     }
+    if let Some(status) = &args.status {
+        body["status"] = Value::String(status.clone());
+    }
     if let Some(o) = args.outcome {
         body["outcome"] = Value::String(cli_outcome_str(o).to_string());
     }
@@ -729,6 +735,9 @@ fn push_scope_root(body: &mut Value, filters: &FilterArgs) {
 
 fn filter_body(filters: &FilterArgs) -> Value {
     let mut body = json!({});
+    if let Some(status) = &filters.status {
+        body["status"] = Value::String(status.clone());
+    }
     if !filters.apps.is_empty() {
         body["apps"] = json!(filters.apps);
     }

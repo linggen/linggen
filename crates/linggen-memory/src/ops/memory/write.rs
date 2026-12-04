@@ -5,7 +5,7 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
-use crate::memory::{AccountScope, InsertOutcome, MemoryType, Tier};
+use crate::memory::{AccountScope, InsertOutcome, MemoryType, Status, Tier};
 use crate::ops::memory::dto::{fact_public, AddBatchRequest, AddRequest};
 use crate::ops::memory::place::{
     clean_summary, floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
@@ -39,6 +39,13 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     let scope = resolve_scope(&req, &losers, tier);
     let mut fact = Row::new(req.content, ty, from);
     fact.tier = tier;
+    fact.status = req.status.unwrap_or_else(|| {
+        if losers.iter().any(|row| row.status == Status::Solve) {
+            Status::Solve
+        } else {
+            Status::New
+        }
+    });
     fact.outcome = req.outcome;
     fact.scope = scope;
     fact.summary = clean_summary(req.summary);
@@ -125,7 +132,9 @@ async fn write_row(
     }
 
     // Never into a row this call replaces: that row is about to be retired.
-    let outcome = store.insert_with_dedup_except(fact, replace_ids, whose).await?;
+    let outcome = store
+        .insert_with_dedup_except(fact, replace_ids, whose)
+        .await?;
     if let Some(lower) = lower_copy {
         let _ = other.delete(&lower.id).await?;
     }
@@ -171,7 +180,10 @@ async fn locate_row(state: &Memory, id: &str) -> Result<Option<Row>, MemError> {
 /// contents (one gate acquisition), then commit each table's rows with a
 /// single `MemoryStore::insert` (one LanceDB version per table, not per
 /// row). Empty-content rows are skipped rather than failing the batch.
-pub(in crate::ops) async fn add_batch(state: &Memory, req: AddBatchRequest) -> Result<Value, MemError> {
+pub(in crate::ops) async fn add_batch(
+    state: &Memory,
+    req: AddBatchRequest,
+) -> Result<Value, MemError> {
     // Partition by target table up front so each table commits exactly once.
     let mut semantic: Vec<Row> = Vec::new();
     let mut episodic: Vec<Row> = Vec::new();
@@ -231,6 +243,7 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     let (tier, _) = lock_tier(asked, Tier::Episodic, ty, from, &r.content, warrant)?;
     let mut fact = Row::new(r.content, ty, from);
     fact.tier = tier;
+    fact.status = r.status.unwrap_or_default();
     fact.outcome = r.outcome;
     fact.scope = written_scope(r.scope.or(r.cwd), r.global || tier == Tier::Core);
     fact.summary = clean_summary(r.summary);
@@ -307,6 +320,9 @@ fn merge_with_existing(
     candidate: &crate::memory::Memory,
 ) -> crate::memory::Memory {
     let mut merged = existing.clone();
+    if !candidate.status.is_new() {
+        merged.status = candidate.status;
+    }
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
         merged.vector = candidate.vector.clone();
@@ -414,14 +430,18 @@ mod tests {
         };
         state.store.insert(&[alex.clone()]).await.unwrap();
         let alexs = AccountScope::Id("u-alex".into());
-        let losers = locate_rows(&state, &[alex.id.clone()], &alexs).await.unwrap();
+        let losers = locate_rows(&state, &[alex.id.clone()], &alexs)
+            .await
+            .unwrap();
         assert_eq!(losers.len(), 1);
         // The home account's write: a missing id is skipped; another
         // account's row is not its to replace.
         let home = AccountScope::Home(Some("u-home".into()));
         let losers = locate_rows(&state, &["nope".into()], &home).await.unwrap();
         assert!(losers.is_empty());
-        assert!(locate_rows(&state, &[alex.id.clone()], &home).await.is_err());
+        assert!(locate_rows(&state, &[alex.id.clone()], &home)
+            .await
+            .is_err());
         assert!(locate_rows(&state, &["nope".into()], &alexs).await.is_err());
     }
 
@@ -448,7 +468,9 @@ mod tests {
             let writer = format!("u-other-{i}");
             let mine = row_of(content, Some(&writer), tier);
             let whose = AccountScope::Id(writer.clone());
-            let data = write_row(&state, mine.clone(), &[], false, &whose).await.unwrap();
+            let data = write_row(&state, mine.clone(), &[], false, &whose)
+                .await
+                .unwrap();
             assert_eq!(data["action"], "added", "{content} {tier:?}: {data}");
             assert_eq!(data["fact"]["id"], mine.id.as_str());
         }
@@ -484,16 +506,24 @@ mod tests {
         state.episodic.insert(&[staged.clone()]).await.unwrap();
 
         let again = row_of("owner words", None, Tier::Semantic);
-        let data = write_row(&state, again, &[loser.id.clone()], false, &AccountScope::Home(None))
-            .await
-            .unwrap();
+        let data = write_row(
+            &state,
+            again,
+            &[loser.id.clone()],
+            false,
+            &AccountScope::Home(None),
+        )
+        .await
+        .unwrap();
         assert_eq!(data["action"], "merged", "{data}");
         assert_eq!(data["previous_id"], kept.id.as_str());
         assert_eq!(data["replaced"], json!([loser.id]));
 
         // Cross tier: a long-term copy promotes over the staged one.
         let promoted = row_of("staged words", None, Tier::Semantic);
-        let data = write_row(&state, promoted, &[], false, &AccountScope::Home(None)).await.unwrap();
+        let data = write_row(&state, promoted, &[], false, &AccountScope::Home(None))
+            .await
+            .unwrap();
         assert_eq!(data["action"], "added", "{data}");
         assert!(state.episodic.get(&staged.id).await.unwrap().is_none());
     }
@@ -512,7 +542,11 @@ mod tests {
         promoted.origin = Origin::Derived;
         // Not the table's vector width: the long-term write fails.
         promoted.vector = Some(vec![0.5; 3]);
-        assert!(write_row(&state, promoted, &[], false, &AccountScope::Home(None)).await.is_err());
+        assert!(
+            write_row(&state, promoted, &[], false, &AccountScope::Home(None))
+                .await
+                .is_err()
+        );
         assert!(state.episodic.get(&staged.id).await.unwrap().is_some());
     }
 
@@ -538,7 +572,10 @@ mod tests {
     }
 
     async fn call_add(state: &Arc<Memory>, verb: &str, args: Value) -> Result<Value, MemError> {
-        state.call(&crate::Who::Owner, verb, args).await?.into_result()
+        state
+            .call(&crate::Who::Owner, verb, args)
+            .await?
+            .into_result()
     }
 
     /// The tier-lock: built / fixed / tried never land in semantic through
@@ -546,7 +583,9 @@ mod tests {
     #[tokio::test]
     async fn built_fixed_tried_never_land_in_semantic() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
         for ty in ["built", "fixed", "tried"] {
             let r = call_add(&state, "add", json!({"content": format!("{ty} one"), "type": ty, "tier": "semantic", "from": "agent"}))
                 .await
@@ -554,17 +593,39 @@ mod tests {
             assert!(r["placed"].is_string(), "{ty}: {r}");
             assert_eq!(r["fact"]["tier"], "episodic", "{ty}");
         }
-        let r = call_add(&state, "add_batch", json!({"facts": [
-            {"content": "batch built", "type": "built", "tier": "semantic"},
-            {"content": "batch core fixed", "type": "fixed", "tier": "core"},
-        ]})).await.unwrap();
+        let r = call_add(
+            &state,
+            "add_batch",
+            json!({"facts": [
+                {"content": "batch built", "type": "built", "tier": "semantic"},
+                {"content": "batch core fixed", "type": "fixed", "tier": "core"},
+            ]}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r["count"], 2);
-        assert!(r["facts"].as_array().unwrap().iter().all(|f| f["tier"] == "episodic"));
+        assert!(r["facts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|f| f["tier"] == "episodic"));
         assert_eq!(state.store.count().await.unwrap(), 0);
         // A replacement of a semantic status row also stays episodic.
-        let old = call_add(&state, "add", json!({"content": "old status", "tier": "semantic", "dream": true})).await.unwrap();
+        let old = call_add(
+            &state,
+            "add",
+            json!({"content": "old status", "tier": "semantic", "dream": true}),
+        )
+        .await
+        .unwrap();
         let id = old["fact"]["id"].as_str().unwrap().to_string();
-        let r = call_add(&state, "add", json!({"content": "new status", "type": "built", "replace_ids": [id]})).await.unwrap();
+        let r = call_add(
+            &state,
+            "add",
+            json!({"content": "new status", "type": "built", "replace_ids": [id]}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r["fact"]["tier"], "episodic");
         // The person's own "remember this" keeps its tier, built or not.
         let r = call_add(&state, "add", json!({"content": "I shipped it", "type": "built", "tier": "semantic", "from": "user", "user_directed": true})).await.unwrap();
@@ -575,17 +636,99 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn status_roundtrips_and_merges() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        for status in ["new", "solve", "solved"] {
+            let added = call_add(&state, "add", json!({"content": format!("status {status}"), "status": status, "skip_dedup": true})).await.unwrap();
+            let id = added["fact"]["id"].as_str().unwrap();
+            let got = call_add(&state, "get", json!({"id": id})).await.unwrap();
+            assert_eq!(
+                got.get("status").and_then(Value::as_str),
+                if status == "new" { None } else { Some(status) }
+            );
+            let listed = call_add(&state, "list", json!({"status": status}))
+                .await
+                .unwrap();
+            assert!(listed.to_string().contains(id), "{listed}");
+            let moved = call_add(
+                &state,
+                "update",
+                json!({"id": id, "tier": "semantic", "dream": true}),
+            )
+            .await
+            .unwrap();
+            assert_eq!(
+                moved.get("status").and_then(Value::as_str),
+                if status == "new" { None } else { Some(status) }
+            );
+            let changed = call_add(&state, "update", json!({"id": id, "status": "solved"}))
+                .await
+                .unwrap();
+            assert_eq!(changed["status"], "solved");
+        }
+        let a = call_add(
+            &state,
+            "add",
+            json!({"content": "unfinished merge", "status": "solve"}),
+        )
+        .await
+        .unwrap();
+        let id = a["fact"]["id"].as_str().unwrap();
+        let b = call_add(
+            &state,
+            "add",
+            json!({"content": "merged unfinished", "replace_ids": [id]}),
+        )
+        .await
+        .unwrap();
+        assert_eq!(b["fact"]["status"], "solve");
+        assert!(call_add(
+            &state,
+            "add",
+            json!({"content": "bad status", "status": "unknown"})
+        )
+        .await
+        .is_err());
+    }
+
+    #[tokio::test]
     async fn dream_core_preference_is_placed_in_semantic() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
-        let r = call_add(&state, "add", json!({"content": "prefers tea", "type": "preference", "tier": "core", "dream": true})).await.unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let r = call_add(
+            &state,
+            "add",
+            json!({"content": "prefers tea", "type": "preference", "tier": "core", "dream": true}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r["fact"]["tier"], "semantic");
-        assert_eq!(r["placed"], "semantic: core holds only facts of who the person is");
-        let r = call_add(&state, "add", json!({"content": "lives here", "type": "fact", "tier": "core", "dream": true})).await.unwrap();
+        assert_eq!(
+            r["placed"],
+            "semantic: core holds only facts of who the person is"
+        );
+        let r = call_add(
+            &state,
+            "add",
+            json!({"content": "lives here", "type": "fact", "tier": "core", "dream": true}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r["fact"]["tier"], "core");
         let r = call_add(&state, "add", json!({"content": "remember my preference", "type": "preference", "tier": "core", "user_directed": true})).await.unwrap();
         assert_eq!(r["fact"]["tier"], "core");
-        let r = call_add(&state, "add", json!({"content": "unwarranted preference", "type": "preference", "tier": "core"})).await.unwrap();
+        let r = call_add(
+            &state,
+            "add",
+            json!({"content": "unwarranted preference", "type": "preference", "tier": "core"}),
+        )
+        .await
+        .unwrap();
         assert_eq!(r["fact"]["tier"], "episodic");
     }
 
@@ -594,21 +737,60 @@ mod tests {
     #[tokio::test]
     async fn semantic_and_core_are_capped_at_600_chars() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
         let long = "x".repeat(601);
         for tier in ["semantic", "core"] {
-            let e = call_add(&state, "add", json!({"content": long, "tier": tier, "user_directed": true})).await.unwrap_err();
-            assert!(e.message.contains("too long for semantic: 601 characters, the limit is 600."), "{e:?}");
+            let e = call_add(
+                &state,
+                "add",
+                json!({"content": long, "tier": tier, "user_directed": true}),
+            )
+            .await
+            .unwrap_err();
+            assert!(
+                e.message
+                    .contains("too long for semantic: 601 characters, the limit is 600."),
+                "{e:?}"
+            );
             assert!(!e.message.contains('\n'), "one line: {e:?}");
         }
-        let e = call_add(&state, "add_batch", json!({"facts": [{"content": long, "tier": "semantic", "dream": true}]})).await;
+        let e = call_add(
+            &state,
+            "add_batch",
+            json!({"facts": [{"content": long, "tier": "semantic", "dream": true}]}),
+        )
+        .await;
         assert!(e.is_err());
-        let ok = call_add(&state, "add", json!({"content": "x".repeat(600), "tier": "semantic", "dream": true})).await.unwrap();
+        let ok = call_add(
+            &state,
+            "add",
+            json!({"content": "x".repeat(600), "tier": "semantic", "dream": true}),
+        )
+        .await
+        .unwrap();
         assert_eq!(ok["fact"]["tier"], "semantic");
-        assert!(call_add(&state, "add", json!({"content": long, "tier": "episodic"})).await.is_ok());
-        assert!(call_add(&state, "add", json!({"content": long, "tier": "semantic", "from": "user", "user_directed": true})).await.is_ok());
+        assert!(
+            call_add(&state, "add", json!({"content": long, "tier": "episodic"}))
+                .await
+                .is_ok()
+        );
+        assert!(call_add(
+            &state,
+            "add",
+            json!({"content": long, "tier": "semantic", "from": "user", "user_directed": true})
+        )
+        .await
+        .is_ok());
         // No warrant: staged, so nothing to cap.
-        let staged = call_add(&state, "add", json!({"content": "y".repeat(601), "tier": "semantic"})).await.unwrap();
+        let staged = call_add(
+            &state,
+            "add",
+            json!({"content": "y".repeat(601), "tier": "semantic"}),
+        )
+        .await
+        .unwrap();
         assert_eq!(staged["fact"]["tier"], "episodic");
     }
 
@@ -618,14 +800,28 @@ mod tests {
     #[tokio::test]
     async fn a_log_row_never_reaches_semantic() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
         for ty in ["built", "fixed", "tried"] {
             for from in ["derived", "agent"] {
                 let c = format!("{ty} {from} words");
-                let r = call_add(&state, "add", json!({"content": c, "type": ty, "from": from, "tier": "semantic"})).await.unwrap();
+                let r = call_add(
+                    &state,
+                    "add",
+                    json!({"content": c, "type": ty, "from": from, "tier": "semantic"}),
+                )
+                .await
+                .unwrap();
                 assert_eq!(r["fact"]["tier"], "episodic", "{r}");
                 // The old promotion shape: same words already staged.
-                let r = call_add(&state, "add", json!({"content": c, "type": ty, "from": from, "tier": "semantic"})).await.unwrap();
+                let r = call_add(
+                    &state,
+                    "add",
+                    json!({"content": c, "type": ty, "from": from, "tier": "semantic"}),
+                )
+                .await
+                .unwrap();
                 assert_eq!(r["fact"]["tier"], "episodic", "{r}");
                 let id = r["fact"]["id"].as_str().unwrap().to_string();
                 let r = call_add(&state, "add", json!({"content": format!("{c} v2"), "type": ty, "from": from, "tier": "semantic", "replace_ids": [id]})).await.unwrap();
