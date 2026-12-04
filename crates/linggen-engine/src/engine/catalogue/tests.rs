@@ -268,11 +268,16 @@ fn catalogue_definitions_do_not_grow_with_what_is_installed() {
 fn catalogue_of_a_limited_person_names_only_their_skills() {
     let mut e = engine();
     e.installed_skills.push(skill("gallery", "app:\n  launcher: web\n  entry: index.html\n"));
-    e.cfg.consumer_allowed_skills = Some(["music".to_string()].into());
+    e.respec(|spec| {
+        spec.policy = Some(crate::engine::session_policy::SessionPolicy {
+            allowed_skills: Some(["music".to_string()].into()),
+            ..crate::engine::session_policy::SessionPolicy::owner()
+        })
+    });
     let cat = e.catalogue(None);
     let has = |name: &str| cat.entries.iter().any(|x| x.name == name);
     assert!(has("music/open") && has("skill/music"));
-    assert!(!has("gallery/open") && !has("skill/gallery"));
+    assert!(!has("gallery/open") && !has("skill/gallery") && !has("gallery/Search"));
 }
 
 #[test]
