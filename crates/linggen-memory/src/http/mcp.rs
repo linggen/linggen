@@ -45,10 +45,10 @@ const SERVER_NAME: &str = "memory";
 /// a save live here; the long form, with examples and the cleanup taxonomy,
 /// is the memory skill. `instructions_fit_claude_codes_cap` holds the line.
 const INSTRUCTIONS: &str = concat!(
-    r#"The user's memory, shared across hosts. Save what helps a future session know the person, not the task.
+    r#"The user's memory, shared by Claude Code, Codex, OpenClaw and Linggen. Save what makes a future session predict the user better — the person, not the task.
 
 # Tiers
-- profile (tier `core`) — who they are, always loaded: name, role/job, location, timezone, languages, family/pets.
+- core (their profile) — always loaded: name, role/job, location, timezone, languages, family/pets.
 - semantic — long-term: preferences (type=preference, from=user; never core), measured results, gotchas; one conclusion + a file path, max 600 chars.
 "#,
     include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"),
@@ -618,7 +618,7 @@ mod tests {
             .collect();
         assert_eq!(actual, want, "actual:\n{}", shown.join("\n"));
         let text = fingerprint(&Value::String(INSTRUCTIONS.to_string()));
-        assert_eq!(text, "f45f08325cb9ef0f", "instructions changed: {text}");
+        assert_eq!(text, "4f7f333a70934f20", "instructions changed: {text}");
     }
 
     /// `/mcp` publishes memory's five tools and nothing of the engine: no
@@ -670,7 +670,7 @@ mod tests {
     fn instructions_route_a_role_to_core() {
         let core = INSTRUCTIONS
             .lines()
-            .find(|l| l.starts_with("- profile (tier `core`)"))
+            .find(|l| l.starts_with("- core ("))
             .expect("a core tier line");
         assert!(core.contains("role/job"), "{core}");
     }
