@@ -2,6 +2,15 @@
 
 ## [Unreleased]
 
+### Memory
+
+- **Fewer fields to fill.** A memory with a one-line summary is in its
+  directory's index; there is no separate switch. Outcome and review date are
+  gone, and a memory is either in your words or the agent's.
+- **Short-term memories that get recalled live longer, on every host.** The
+  store counts recalls itself; looking through Settings → Memory does not count.
+- Your index is kept, also if you go back one version.
+
 ## [3.0.0] - not published yet — 灵语 (Lingyu) on the Mac and the iPhone
 
 Built and tested with fakes and recorded clips; one real spoken lesson on the
