@@ -13,8 +13,7 @@
 # message is remembered per conversation, and the same one is skipped.
 #
 # Not here: cwd stamping of memory writes (Antigravity's matchers name its own
-# tools, not MCP ones) and the Stop-hook heat count (no session id is passed
-# to recall, so it records nothing).
+# tools, not MCP ones).
 
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
