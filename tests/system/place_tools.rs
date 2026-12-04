@@ -10,7 +10,7 @@ use crate::day_session::{day_world_at, say, set_agent, turn_at};
 use crate::support::engine::RunEnd;
 use crate::support::model::{Agent, Call, Reply};
 use crate::support::{error, skipped, text, tool, Setup, World};
-use serde_json::{json, Value};
+use serde_json::json;
 
 /// The tools she has at home that no app here names.
 const HERS: &[&str] = &["Read", "Bash", "WebSearch", "find_tools", "use_tool"];
@@ -168,16 +168,16 @@ async fn in_an_apps_own_chat_she_has_her_whole_set_too() {
 }
 
 /// The prompt export of the page shows the prompt and the tools its turn is
-/// sent.
+/// sent: a page's chat in the day, an app's own chat, and a private app's.
 #[tokio::test]
 async fn the_export_shows_the_set_the_turn_is_sent() {
-    for private in [false, true] {
+    for (daily, private) in [(true, false), (false, false), (false, true)] {
         let (w, _) = day_world_at(
             12,
             Setup::default().script(Agent::Ling, vec![text("Hello.")]),
         )
         .await;
-        set_agent(&w, json!({"daily_session": false})).await;
+        set_agent(&w, json!({"daily_session": daily})).await;
         install_bench_with(
             &w,
             &format!("allowed-tools: [AskUser]\nprivate-talk: {private}\n"),
@@ -189,7 +189,11 @@ async fn the_export_shows_the_set_the_turn_is_sent() {
             .await;
         turn_at(&w, &sid, Some("bench"), "Hello.", Agent::Ling).await;
         let call = &w.model.calls_of(Agent::Ling)[0];
-        let export = w.api.export(&sid, "ling", &w.work()).await;
+        assert_eq!(sid.starts_with("sess-day-"), daily, "{sid}");
+        let of_the_page = format!(
+            "/api/chat/system-prompt?project_root=&agent_id=ling&session_id={sid}&skill_name=bench"
+        );
+        let export = w.api.get(&of_the_page).await;
         let mut shown: Vec<String> = export["tools"]
             .as_array()
             .unwrap_or_else(|| panic!("{export}"))
@@ -205,13 +209,13 @@ async fn the_export_shows_the_set_the_turn_is_sent() {
         let mut sent = call.tool_names();
         shown.sort();
         sent.sort();
-        assert_eq!(shown, sent, "private {private}");
+        assert_eq!(shown, sent, "daily {daily}, private {private}");
         assert_eq!(shown.contains(&"find_tools".to_string()), !private);
         let prompt = export["system_prompt"].as_str().unwrap();
         assert_eq!(
             prompt,
             call.body["messages"][0]["content"].as_str().unwrap(),
-            "private {private}"
+            "daily {daily}, private {private}"
         );
     }
 }
@@ -533,9 +537,9 @@ async fn a_slash_command_at_the_app_runs_on_that_skills_set() {
 
 // ── Memory ─────────────────────────────────────────────────────────────────
 
-/// At an app that keeps memory she carries the owner's memory section, finds
-/// a row about the person, and what she saves stands in the app's folder —
-/// while the recall put before her words stays the app's own.
+/// At an app, whether it keeps memory (`memory-context`) or not, she carries
+/// the owner's memory section, finds a row about the person and none of
+/// another project's, and what she saves stands in the app's folder.
 #[tokio::test]
 async fn she_reads_and_writes_memory_at_the_app() {
     if !crate::support::memory::embedder_available() {
@@ -544,12 +548,17 @@ async fn she_reads_and_writes_memory_at_the_app() {
             "no embedding model on this machine",
         );
     }
+    for keeps in ["", "memory-context: What the bench remembers.\n"] {
+        memory_at_the_bench(keeps).await;
+    }
+}
+
+async fn memory_at_the_bench(keeps: &str) {
+    let search = |query: &str| tool("mcp__memory__memory_search", json!({"query": query}));
     let add = json!({"content": "Alex likes walnut for the bench.", "type": "preference", "from": "user"});
     let script = vec![
-        tool(
-            "mcp__memory__memory_search",
-            json!({"query": "Alex prefers short answers in plain English"}),
-        ),
+        search("Alex prefers short answers in plain English"),
+        search("Harbor code always uses tabs for indentation"),
         tool("mcp__memory__memory_add", add),
         text("Noted."),
     ];
@@ -559,43 +568,54 @@ async fn she_reads_and_writes_memory_at_the_app() {
         ..Setup::default()
     };
     let (w, _) = day_world_at(12, setup.script(Agent::Ling, script)).await;
-    install_bench_with(
-        &w,
-        "allowed-tools: [AskUser]\nmemory-context: What the bench remembers.\n",
-    )
-    .await;
+    install_bench_with(&w, &format!("allowed-tools: [AskUser]\n{keeps}")).await;
     let day = the_day(&w).await;
     turn_at(&w, &day, Some("bench"), "I like walnut.", Agent::Ling).await;
     let calls = w.model.calls_of(Agent::Ling);
-    let prompt = calls[0].body["messages"][0]["content"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    assert!(prompt.contains("ferry pilot"), "core");
+    let prompt = calls[0].body["messages"][0]["content"].as_str().unwrap();
+    for part in [
+        "ferry pilot",
+        "Usage rules for the always-on rows",
+        "Memory scopes here: bench",
+    ] {
+        assert!(
+            prompt.contains(part),
+            "{keeps:?}: no {part:?} in the prompt"
+        );
+    }
+    let nudge = "Memory capture: before finishing this turn";
     assert!(
-        prompt.contains("Usage rules for the always-on rows"),
-        "the owner's memory section"
-    );
-    assert!(
-        calls[0]
-            .text()
-            .contains("Memory capture: before finishing this turn"),
-        "the reminder to save"
+        calls[0].text().contains(nudge),
+        "{keeps:?}: the reminder to save"
     );
     let seen = results(&w);
-    assert!(seen.contains("short answers in plain English"), "{seen}");
+    assert!(
+        seen.contains("short answers in plain English"),
+        "{keeps:?}: {seen}"
+    );
+    // The row ends with a full stop, her query does not.
+    let harbor = "Harbor code always uses tabs for indentation.";
+    assert!(
+        !seen.contains(harbor),
+        "{keeps:?}, another project's row: {seen}"
+    );
     let rows = w
         .memory
         .call("list", json!({"limit": 50}))
         .await
         .to_string();
-    let saved = rows
+    assert!(rows.contains(harbor), "the store has no such row: {rows}");
+    let saved: String = rows
         .split("walnut")
         .nth(1)
-        .map(|rest| &rest[..rest.len().min(900)])
         .unwrap_or_default()
-        .to_string();
-    assert!(saved.contains("skills/bench"), "not the app's: {rows}");
+        .chars()
+        .take(900)
+        .collect();
+    assert!(
+        saved.contains("skills/bench"),
+        "{keeps:?}, not the app's: {rows}"
+    );
 }
 
 // ── Every other turn keeps the app's narrow set ────────────────────────────

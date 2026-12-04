@@ -208,3 +208,24 @@ fn the_persons_answer_is_not_the_blocks() {
         "{perms:?}"
     );
 }
+
+/// And the other way: the block written over the person's grant on the same
+/// path, whatever stands beside it, is the block's, and only that entry is.
+#[test]
+fn only_the_grant_the_block_wrote_is_marked() {
+    for path in ["/zz/photos", "*"] {
+        let mut perms = SessionPermissions::default();
+        perms.set_path_mode(path, PermissionMode::Read);
+        if path != "*" {
+            perms.set_path_mode("/zz/desk", PermissionMode::Edit);
+        }
+        perms.declare_path_mode(path, PermissionMode::Edit);
+        for grant in &perms.path_modes {
+            assert_eq!(grant.declared, grant.path == path, "{perms:?}");
+        }
+        assert!(
+            perms.path_modes.iter().any(|grant| grant.declared),
+            "{perms:?}"
+        );
+    }
+}

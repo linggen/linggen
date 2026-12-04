@@ -224,7 +224,7 @@ const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/linggen-engine/src/engine/turn_place/toolset/tests.rs",
-        7,
+        10,
         "tests",
     ),
     (
