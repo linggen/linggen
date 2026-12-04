@@ -19,6 +19,7 @@ pub mod keys {
     pub const WORK_CODE_DEEPSEEK: &str = "work-code.deepseek";
     // -- voice.* (a live voice, `engine::prompt::spoken`)
     pub const VOICE_LANGUAGE: &str = "voice.language";
+    pub const VOICE_PLACE: &str = "voice.place";
     pub const VOICE_LINGGEN: &str = "voice.linggen";
     pub const VOICE_GUIDE: &str = "voice.guide";
     pub const VOICE_APPS: &str = "voice.apps";
@@ -467,6 +468,7 @@ mod tests {
             keys::SYSTEM_ENVIRONMENT_BLOCK,
             keys::SYSTEM_RIGHT_NOW_BLOCK,
             keys::VOICE_LANGUAGE,
+            keys::VOICE_PLACE,
             keys::VOICE_LINGGEN,
             keys::VOICE_GUIDE,
             keys::VOICE_APPS,

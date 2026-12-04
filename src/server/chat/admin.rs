@@ -261,6 +261,19 @@ fn export_prompt(mut engine: crate::engine::AgentEngine) -> axum::response::Resp
         .filter(|m| m.role == "system")
         .map(|m| m.content.clone())
         .collect();
+    // A live voice's service is no chat provider, and no model is named. Its
+    // tools are the plain `{name, description, parameters}` a page hands to
+    // the service's own wrapping.
+    if engine.session_spec().driver == Driver::LiveVoice {
+        let tools = engine.tools_for_a_voice(allowed_tools.as_ref());
+        return Json(serde_json::json!({
+            "system_prompt": system_prompt,
+            "beside_turn": beside_turn,
+            "tools": tools,
+            "driver": Driver::LiveVoice,
+        }))
+        .into_response();
+    }
     // Tool schemas are delivered to the model via the native function-calling
     // `tools` API parameter — not embedded in the system prompt text. Expose
     // them alongside so the debug export shows the full model-facing surface.
@@ -270,19 +283,6 @@ fn export_prompt(mut engine: crate::engine::AgentEngine) -> axum::response::Resp
     // shape matches the wire shape exactly. Falls back to the canonical
     // OpenAI-nested form if the model_id isn't registered (rare).
     let canonical_tools = engine.offered_tool_definitions(allowed_tools.as_ref());
-    // A live voice's service is no chat provider, and no model is named. Its
-    // tools are the plain `{name, description, parameters}` a page hands to
-    // the service's own wrapping.
-    if engine.session_spec().driver == Driver::LiveVoice {
-        let tools: Vec<_> = canonical_tools.iter().map(|t| t["function"].clone()).collect();
-        return Json(serde_json::json!({
-            "system_prompt": system_prompt,
-            "beside_turn": beside_turn,
-            "tools": tools,
-            "driver": Driver::LiveVoice,
-        }))
-        .into_response();
-    }
     let provider = engine
         .model_manager
         .provider_name(&engine.model_id)

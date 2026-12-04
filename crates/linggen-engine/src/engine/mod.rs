@@ -21,6 +21,7 @@ pub mod image_relevance;
 pub mod image_search;
 mod instruction_files;
 pub(crate) mod light_turn;
+pub mod live_loop;
 pub mod picture_sheet;
 pub mod page_pictures;
 pub mod permission;
@@ -349,17 +350,15 @@ impl AgentEngine {
         self.sync_session_grants();
     }
 
-    /// Pre-loop setup: load session permissions, emit "working" status,
-    /// sync world state, validate the task, push the start-of-loop
-    /// context record, prime context-window/token estimates, and
-    /// construct the initial `LoopState`.
-    ///
-    /// Extracted from the head of `run_agent_loop` so the loop body
-    /// proper reads as a tight iteration over model turns. Mutates
-    /// `self` (sets `session_id`, `session_dir`, `session_permissions`,
-    /// `context_window_tokens`, `accumulated_token_estimate`,
-    /// `native_tool_mode`, plus the builtins' progress channel).
-    async fn initialize_loop(&mut self, session_id: Option<&str>) -> Result<LoopState> {
+    /// What a run needs before its loop, whoever drives it: the session's
+    /// permissions and rules, what changed since the last run, the "working"
+    /// status, the world state, and where running tools report their progress
+    /// (returned). A typed run goes on in `initialize_loop`, a live voice's in
+    /// `live_loop`.
+    async fn prepare_run(
+        &mut self,
+        session_id: Option<&str>,
+    ) -> Result<tokio::sync::mpsc::UnboundedReceiver<(String, String, String)>> {
         self.session_id = session_id.map(|s| s.to_string());
         // What the person declined last run is asked again in this one.
         self.declined_scopes.clear();
@@ -379,21 +378,7 @@ impl AgentEngine {
             anyhow::bail!("run cancelled");
         }
 
-        if self.tools.get_manager().is_some() {
-            let agent_id = self
-                .agent_id
-                .clone()
-                .unwrap_or_else(|| "unknown".to_string());
-            self.emit(crate::engine::agent::AgentEvent::AgentStatus {
-                agent_id,
-                status: "working".to_string(),
-                detail: Some("Running".to_string()),
-                parent_id: self.parent_agent_id.clone(),
-                run_id: self.run_id.clone(),
-                parent_run_id: self.parent_run_id.clone(),
-            })
-            .await;
-        }
+        self.emit_working().await;
 
         // Sync world state before running the loop if we have a manager
         if let Some(manager) = self.tools.get_manager() {
@@ -404,7 +389,41 @@ impl AgentEngine {
         let (progress_tx, progress_rx) =
             tokio::sync::mpsc::unbounded_channel::<(String, String, String)>();
         self.tools.builtins.set_progress_tx(progress_tx);
+        Ok(progress_rx)
+    }
 
+    /// The run's "working" status, as the chat shows it.
+    async fn emit_working(&self) {
+        if self.tools.get_manager().is_none() {
+            return;
+        }
+        let agent_id = self
+            .agent_id
+            .clone()
+            .unwrap_or_else(|| "unknown".to_string());
+        self.emit(crate::engine::agent::AgentEvent::AgentStatus {
+            agent_id,
+            status: "working".to_string(),
+            detail: Some("Running".to_string()),
+            parent_id: self.parent_agent_id.clone(),
+            run_id: self.run_id.clone(),
+            parent_run_id: self.parent_run_id.clone(),
+        })
+        .await;
+    }
+
+    /// Pre-loop setup of a typed run, after what every run needs
+    /// (`prepare_run`): validate the task, push the start-of-loop
+    /// context record, prime context-window/token estimates, and
+    /// construct the initial `LoopState`.
+    ///
+    /// Extracted from the head of `run_agent_loop` so the loop body
+    /// proper reads as a tight iteration over model turns. Mutates
+    /// `self` (sets `session_id`, `session_dir`, `session_permissions`,
+    /// `context_window_tokens`, `accumulated_token_estimate`,
+    /// `native_tool_mode`, plus the builtins' progress channel).
+    async fn initialize_loop(&mut self, session_id: Option<&str>) -> Result<LoopState> {
+        let progress_rx = self.prepare_run(session_id).await?;
         let Some(task) = self.task.clone() else {
             anyhow::bail!("no task set; use /task <text>");
         };
@@ -495,8 +514,23 @@ impl AgentEngine {
             "[{}] Agent loop: model_id={}, native_tools={}",
             log_run, self.model_id, use_native_tools
         );
+        let state = self.open_loop_state(&task, use_native_tools, progress_rx);
+
+        // Initialize accumulated token estimate from current messages.
+        self.accumulated_token_estimate = Self::estimate_tokens_for_messages(&state.messages);
+        Ok(state)
+    }
+
+    /// The loop's opening state: what the model is told, what it may call,
+    /// and the directory its calls are looked up in.
+    fn open_loop_state(
+        &mut self,
+        task: &str,
+        use_native_tools: bool,
+        progress_rx: tokio::sync::mpsc::UnboundedReceiver<(String, String, String)>,
+    ) -> LoopState {
         let (messages, allowed_tools, read_paths) = self.prepare_loop_messages(
-            &task,
+            task,
             use_native_tools,
             crate::engine::prompt::PromptPurpose::Turn,
         );
@@ -507,10 +541,8 @@ impl AgentEngine {
             catalogue.learn_meanings();
         }
 
-        // Initialize accumulated token estimate from current messages.
-        self.accumulated_token_estimate = Self::estimate_tokens_for_messages(&messages);
-
-        let state = LoopState {
+        self.native_tool_mode = use_native_tools;
+        LoopState {
             messages,
             allowed_tools,
             read_paths,
@@ -524,9 +556,7 @@ impl AgentEngine {
             loop_nudge_count: 0,
             empty_response_streak: 0,
             progress_rx,
-        };
-        self.native_tool_mode = use_native_tools;
-        Ok(state)
+        }
     }
 
     /// Run the loop to an outcome. A panic anywhere inside comes back as an
@@ -534,11 +564,17 @@ impl AgentEngine {
     /// through their own failure handling instead of hanging on a dead task.
     pub async fn run_agent_loop(&mut self, session_id: Option<&str>) -> Result<AgentOutcome> {
         let outcome = crate::util::panic_as_error(self.run_agent_loop_unguarded(session_id)).await;
+        self.settle_run().await;
+        outcome
+    }
+
+    /// The loop returned, however it ended and whoever drove it: no call is
+    /// left open on the page, and the run's own wiring goes.
+    async fn settle_run(&mut self) {
         self.settle_open_calls().await;
         // A finished checklist ends with its run (every caller: chat, agent_run, missions).
         self.settle_finished_plan().await;
         self.end_run();
-        outcome
     }
 
     async fn run_agent_loop_unguarded(&mut self, session_id: Option<&str>) -> Result<AgentOutcome> {

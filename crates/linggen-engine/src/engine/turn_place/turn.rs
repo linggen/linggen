@@ -37,6 +37,9 @@ pub struct TurnSettings {
     /// The language a turn the person did not type answers in, when its
     /// caller knows it; `None` is the Linggen language.
     pub language: Option<String>,
+    /// What the page a live voice is opened at says goes on there (a
+    /// lesson's part of the instruction); a typed turn has none.
+    pub place_text: Option<String>,
     /// The kickoff hands the agent a mission fault in the engine's words.
     pub fault: bool,
     /// The turn's surface shows the next-prompt hint.
@@ -115,6 +118,7 @@ impl AgentEngine {
             withheld,
             allowlist,
             language,
+            place_text,
             fault,
             followups,
             kickoff,
@@ -124,6 +128,7 @@ impl AgentEngine {
         self.withheld_tools = withheld;
         self.turn_tool_allowlist = allowlist;
         self.turn_language = language;
+        self.turn_place_text = place_text;
         self.turn_fault = fault;
         self.suggest_followups = followups;
         self.kickoff_queue = kickoff.queue.into();
@@ -151,6 +156,7 @@ impl AgentEngine {
             withheld: self.withheld_tools.clone(),
             allowlist: self.turn_tool_allowlist.clone(),
             language: self.turn_language.clone(),
+            place_text: self.turn_place_text.clone(),
             fault: self.turn_fault,
             followups: self.suggest_followups,
             kickoff: Kickoff {
@@ -168,6 +174,7 @@ impl AgentEngine {
         self.withheld_tools.clear();
         self.turn_tool_allowlist = None;
         self.turn_language = None;
+        self.turn_place_text = None;
         self.turn_fault = false;
         self.suggest_followups = false;
         self.kickoff_queue.clear();
@@ -221,6 +228,12 @@ impl AgentEngine {
             std::mem::take(&mut self.run_usage),
             std::mem::take(&mut self.run_faults),
         )
+    }
+
+    /// What failed since it was last taken: a live voice tells each call's
+    /// end apart by it (`live_loop`).
+    pub(crate) fn take_faults(&mut self) -> crate::engine::run_faults::RunFaults {
+        std::mem::take(&mut self.run_faults)
     }
 
     /// Where this member sits this turn: at `lead`'s table, with the lead's

@@ -26,6 +26,9 @@ impl AgentEngine {
         if let Some(app) = self.active_skill.as_ref().filter(|_| self.is_lead()) {
             prompt.push_str(&self.active_skill_section(app));
         }
+        if let Some(text) = self.turn_place_text.as_deref() {
+            prompt.push_str(&self.voice_text(keys::VOICE_PLACE, &[("text", text)]));
+        }
         let language = crate::language::display_name(&crate::language::effective());
         prompt.push_str(&self.voice_text(keys::VOICE_LANGUAGE, &[("language", &language)]));
         prompt

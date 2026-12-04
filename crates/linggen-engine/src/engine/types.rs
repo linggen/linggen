@@ -478,6 +478,9 @@ pub struct AgentEngine {
     /// knows it — an app moment that names its own (`/api/yinyue/event` `lang`).
     /// Set per turn by whoever drives it; `None` is the Linggen language.
     pub(crate) turn_language: Option<String>,
+    /// What the page a live voice is opened at says goes on there
+    /// (`TurnSettings::place_text`); cleared when the turn ends.
+    pub(crate) turn_place_text: Option<String>,
     /// This turn's kickoff hands the agent a mission fault in the engine's
     /// own words, so the world block's doorbell does not also say the Mac
     /// recorded it. Set per turn by whoever drives it; false for any other.
@@ -792,6 +795,7 @@ impl AgentEngine {
             session_withheld: Default::default(),
             turn_tool_allowlist: None,
             turn_language: None,
+            turn_place_text: None,
             turn_fault: false,
             session_creator: None,
             session_spec: super::session_spec::SessionSpec::unclaimed(None),

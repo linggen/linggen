@@ -454,9 +454,12 @@ impl AgentEngine {
         session_id: Option<&str>,
         tc_id: Option<String>,
     ) -> Option<AgentOutcome> {
-        let tool_name = action.tool.as_str();
-
-        // Handle plan-mode tools as special dispatches.
+        // Handle plan-mode tools as special dispatches — but not one a live
+        // voice is not given here: the gate refuses it as it does any other.
+        let tool_name = match self.refused_to_the_voice(&action.tool, state.allowed_tools.as_ref()) {
+            true => "",
+            false => action.tool.as_str(),
+        };
         match tool_name {
             "ExitPlanMode" => {
                 if self.plan_mode {
