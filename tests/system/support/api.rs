@@ -219,6 +219,17 @@ impl Api {
         self.get(&q).await
     }
 
+    /// What a live voice would be given as `agent` there, at `app`'s place or
+    /// the session's own: its instruction and its tools.
+    pub async fn export_for_a_voice(&self, sid: &str, agent: &str, root: &str, app: Option<&str>) -> Value {
+        let place = app.map(|a| format!("&skill_name={a}")).unwrap_or_default();
+        let q = format!(
+            "/api/chat/system-prompt?project_root={}&agent_id={agent}&session_id={sid}&driver=live_voice{place}",
+            urlencoding::encode(root)
+        );
+        self.get(&q).await
+    }
+
     /// Open questions in `sid` (of `agent`, when given).
     pub async fn pending(&self, sid: &str, agent: Option<&str>) -> Vec<Value> {
         let all = self.get("/api/pending-ask-user").await;

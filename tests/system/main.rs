@@ -62,5 +62,6 @@ mod spoken_line;
 mod spend;
 mod support;
 mod unprompted;
+mod voice_prompt;
 mod voice_seen;
 mod workspace;

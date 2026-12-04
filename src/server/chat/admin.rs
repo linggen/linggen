@@ -12,6 +12,7 @@ use super::types::{
     AskUserResponseRequest, ClearChatRequest, CompactChatRequest, CompactConfigRequest,
     SystemPromptQuery,
 };
+use crate::engine::session_spec::Driver;
 use crate::engine::ActivationMode;
 
 pub(crate) async fn clear_chat_history_api(
@@ -141,7 +142,7 @@ pub(crate) async fn get_system_prompt_api(
     // chat path applies it — the same creator rule a real turn follows (a
     // skill's or a mission's session gets no core block and no memory
     // protocol), and the world as its creator decides.
-    export_spec(session_meta.as_ref(), &place).apply(&mut engine);
+    export_spec(session_meta.as_ref(), &place).driven_by(query.driver).apply(&mut engine);
     // Seated as the member it is, on the model it runs on there.
     let at = session_meta.as_ref().map(|m| (m.id.as_str(), &place));
     seat_for_export(&state, &mut engine, (&root, at), &members, agent_id).await;
@@ -269,6 +270,17 @@ fn export_prompt(mut engine: crate::engine::AgentEngine) -> axum::response::Resp
     // shape matches the wire shape exactly. Falls back to the canonical
     // OpenAI-nested form if the model_id isn't registered (rare).
     let canonical_tools = engine.offered_tool_definitions(allowed_tools.as_ref());
+    // A live voice's service is no chat provider: its cards are shown in the
+    // canonical form, unchanged, and no model is named.
+    if engine.session_spec().driver == Driver::LiveVoice {
+        return Json(serde_json::json!({
+            "system_prompt": system_prompt,
+            "beside_turn": beside_turn,
+            "tools": canonical_tools,
+            "driver": Driver::LiveVoice,
+        }))
+        .into_response();
+    }
     let provider = engine
         .model_manager
         .provider_name(&engine.model_id)

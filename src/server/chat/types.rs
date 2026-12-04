@@ -130,6 +130,10 @@ pub(crate) struct SystemPromptQuery {
     /// the prompt and tools of that app's place.
     #[serde(default)]
     pub(super) skill_name: Option<String>,
+    /// Whose version to show: the typed turn's when left out, or
+    /// `live_voice`, the one instruction and the cards a voice would get.
+    #[serde(default)]
+    pub(super) driver: crate::engine::session_spec::Driver,
 }
 
 #[derive(Deserialize)]
