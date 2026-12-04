@@ -168,6 +168,18 @@ A global constraint, every app included (the builder, 2026-12-02: "所有app和�
 - Closed by default: a path that cannot say whose data it carries is refused. A new app, sync or route answers that question in its design.
 - One place decides (the engine's judgement of who is asking and what they may use), held by tests; an app never writes its own version of the rule.
 
+### 10. One Ling, one app
+
+A global constraint, every app included (the builder, 2026-12-04: "一个ling是全局统一的设计… linggen是一个app, 其他dj, lingyu, lingjing只是linggen app的目录, ling了解整体架构, 能打开所有目录完成任何工作"). Linggen is one app; DJ, Lingyu, Lingjing and the rest are its folders.
+
+- Ling is the same person in every app, on the Mac and the phone, typed or spoken: one soul, one memory, her own tools. Asked for music in a lesson, she plays it; asked in the day's session, she opens Lingyu and starts the lesson.
+- An app adds to her — what she does there, its own tools and data. It never writes who she is, and never makes her someone who knows only that app.
+- A voice model is her mouth and ears, not another Ling: what it cannot do itself, the whole Ling does.
+- What limits her is permission, privacy and the account (principle 9), never which app is open.
+- A new app answers in its design: what can Ling do here, what can she do with it from elsewhere, and how is she still herself?
+
+Where the code still narrows her to an app's `allowed-tools` (`skill-spec.md`), that is how it works today, not the aim.
+
 ---
 
 ## Product Goals
