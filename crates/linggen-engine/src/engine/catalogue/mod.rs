@@ -1,6 +1,7 @@
 use super::skill::reach::Offer;
 use super::skill::tools::action_row;
 use super::AgentEngine;
+use crate::memory_host::meaning;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
 
@@ -27,8 +28,15 @@ pub enum Kind {
 pub enum Found {
     Entry(Value),
     Entries(Vec<Entry>),
+    /// By meaning: the nearest there are, which may not fit.
+    Nearest(Vec<Entry>),
     Nothing(Vec<String>),
 }
+
+/// How many entries a search with words answers.
+const MOST_FOUND: usize = 8;
+/// What one word of the question in an entry adds to its nearness (a cosine).
+const WORD_WEIGHT: f32 = 0.05;
 
 #[derive(Debug, Default)]
 pub struct Catalogue {
@@ -336,7 +344,7 @@ impl Catalogue {
         }
     }
 
-    pub fn find(&self, what: &str) -> Found {
+    pub async fn find(&self, what: &str) -> Found {
         if let Some(e) = self.entries.iter().find(|e| e.name == what).or_else(|| {
             self.entries
                 .iter()
@@ -347,6 +355,9 @@ impl Catalogue {
         let folders = self.folders();
         if let Some((_, es)) = folders.iter().find(|(f, _)| f.eq_ignore_ascii_case(what)) {
             return Found::Entries(es.iter().map(|e| (*e).clone()).collect());
+        }
+        if let Some(near) = self.nearest(what).await {
+            return Found::Nearest(near);
         }
         let mut matches: Vec<_> = self
             .entries
@@ -363,11 +374,36 @@ impl Catalogue {
             Found::Entries(
                 matches
                     .into_iter()
-                    .take(8)
+                    .take(MOST_FOUND)
                     .map(|(_, e)| e.clone())
                     .collect(),
             )
         }
+    }
+
+    /// Have the entries' meanings ready for [`Self::find`], in the background.
+    pub fn learn_meanings(&self) {
+        meaning::learn(self.meanings());
+    }
+
+    /// The entries nearest to `what` by meaning, in any language; a word of
+    /// `what` in an entry counts a little. There is always a nearest one, so
+    /// the answer says it may not fit. `None` while the meanings are not
+    /// ready: the words decide.
+    async fn nearest(&self, what: &str) -> Option<Vec<Entry>> {
+        let near = meaning::nearness(what, &self.meanings()).await?;
+        let mut ranked: Vec<(f32, &Entry)> = near
+            .into_iter()
+            .zip(&self.entries)
+            .map(|(near, e)| (near + WORD_WEIGHT * word_score(what, e) as f32, e))
+            .collect();
+        ranked.sort_by(|a, b| b.0.total_cmp(&a.0));
+        Some(ranked.into_iter().take(MOST_FOUND).map(|(_, e)| e.clone()).collect())
+    }
+
+    fn meanings(&self) -> Vec<String> {
+        let text = |e: &Entry| format!("{}: {}", e.name, e.description.chars().take(400).collect::<String>());
+        self.entries.iter().map(text).collect()
     }
 
     pub fn call(&self, name: &str, args: Value) -> Result<(String, Value), String> {

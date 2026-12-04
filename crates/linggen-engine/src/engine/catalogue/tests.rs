@@ -104,13 +104,45 @@ fn catalogue_line_sentence_boundaries() {
     );
     assert!(line(&"a".repeat(100)).ends_with('…'));
 }
-#[test]
-fn catalogue_find_and_calls() {
+/// With the meanings ready, words find the nearest entries, said to be no
+/// more than that; before, and with no memory here, the words alone decide.
+#[tokio::test]
+async fn catalogue_finds_by_meaning_once_it_is_learned() {
+    use crate::memory_host::{TestHost, TEST_HOST};
+    let dir = tempfile::tempdir().unwrap();
+    let store = ling_mem::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
     let c = engine().catalogue(None);
-    assert!(matches!(c.find("MUSIC/Search"), Found::Entry(_)));
-    assert!(matches!(c.find("music"), Found::Entries(_)));
-    assert!(matches!(c.find("useful songs"), Found::Entries(_)));
-    assert!(matches!(c.find("nonexistentword"), Found::Nothing(_)));
+    TEST_HOST
+        .scope(TestHost::Store(store.clone()), async {
+            c.learn_meanings();
+            assert!(matches!(c.find("nonexistentword").await, Found::Nothing(_)), "the model is not loaded for this");
+            store.embedder().await.unwrap();
+            c.learn_meanings();
+            let near = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                loop {
+                    if let Found::Nearest(near) = c.find("songs").await {
+                        break near;
+                    }
+                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+                }
+            })
+            .await
+            .expect("the meanings are learned");
+            assert!(near[0].name.starts_with("music/"), "{}", near[0].name);
+            assert!(near.len() <= MOST_FOUND);
+            assert!(matches!(c.find("music/Search").await, Found::Entry(_)));
+        })
+        .await;
+    assert!(matches!(c.find("nonexistentword").await, Found::Nothing(_)), "no memory in this process");
+}
+
+#[tokio::test]
+async fn catalogue_find_and_calls() {
+    let c = engine().catalogue(None);
+    assert!(matches!(c.find("MUSIC/Search").await, Found::Entry(_)));
+    assert!(matches!(c.find("music").await, Found::Entries(_)));
+    assert!(matches!(c.find("useful songs").await, Found::Entries(_)));
+    assert!(matches!(c.find("nonexistentword").await, Found::Nothing(_)));
     assert!(c
         .call("music/Search", json!({}))
         .unwrap_err()

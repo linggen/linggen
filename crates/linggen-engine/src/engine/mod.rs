@@ -503,6 +503,9 @@ impl AgentEngine {
 
         self.tools.builtins.catalogue = self.uses_catalogue(allowed_tools.as_ref())
             .then(|| std::sync::Arc::new(self.catalogue(allowed_tools.as_ref())));
+        if let Some(catalogue) = &self.tools.builtins.catalogue {
+            catalogue.learn_meanings();
+        }
 
         // Initialize accumulated token estimate from current messages.
         self.accumulated_token_estimate = Self::estimate_tokens_for_messages(&messages);

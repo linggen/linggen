@@ -136,6 +136,14 @@ impl Memory {
         self.embedder_with(Patience::WaitForWarmup).await
     }
 
+    /// The embedder when it is loaded already; nothing is loaded or waited for.
+    pub async fn embedder_if_ready(&self) -> Option<Arc<Embedder>> {
+        if !self.embedder.is_ready() {
+            return None;
+        }
+        self.embedder_with(Patience::AnswerNow).await.ok()
+    }
+
     /// [`Memory::embedder`], saying whether to wait for the warm-up.
     pub async fn embedder_with(&self, patience: Patience) -> Result<Arc<Embedder>, MemError> {
         self.embedder.get_with(patience).await.map_err(|e| {
