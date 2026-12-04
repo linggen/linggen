@@ -26,7 +26,7 @@ impl AgentEngine {
         }
         let own = self.active_skill.as_ref().map(|s| s.name.as_str());
         let entries: Vec<String> = self
-            .anywhere_apps
+            .installed_skills
             .iter()
             .filter(|skill| Some(skill.name.as_str()) != own)
             .filter(|skill| self.tools.builtins.app_reachable(skill, Offer::Anywhere).is_ok())
@@ -75,7 +75,7 @@ mod tests {
             &crate::credentials::Credentials::default(),
         ));
         let mut engine = AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap();
-        engine.anywhere_apps = apps;
+        engine.installed_skills = apps;
         engine
     }
 

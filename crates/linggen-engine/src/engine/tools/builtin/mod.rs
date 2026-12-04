@@ -13,6 +13,7 @@
 mod agent_chat;
 mod answer_prompt;
 mod app_tool;
+mod catalogue;
 mod ask_user;
 mod delegate;
 mod exec;
@@ -30,6 +31,7 @@ mod write;
 pub use agent_chat::*;
 pub use answer_prompt::*;
 pub use app_tool::*;
+pub use catalogue::*;
 pub use ask_user::*;
 pub use delegate::*;
 pub use exec::*;
@@ -156,6 +158,8 @@ pub(super) fn registry() -> &'static [Arc<dyn Tool>] {
             Arc::new(AnswerPromptTool),
             Arc::new(AgentChatTool),
             Arc::new(AppTool),
+            Arc::new(FindTools),
+            Arc::new(UseTool),
             Arc::new(AskUserTool),
             Arc::new(TaskListTool),
             Arc::new(SendMessageTool),
