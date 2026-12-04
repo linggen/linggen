@@ -8,12 +8,12 @@
   fixture:
     - content: "Decided to use WebRTC as the only transport for remote access — SSE removed; reasoning: one path to maintain, NAT traversal built in."
       type: decision
-      from: derived
+      from: agent
       tier: episodic
       age_days: 2
     - content: "Opened the dashboard and checked the queue page; nothing unusual."
       type: fact
-      from: derived
+      from: agent
       tier: episodic
       age_days: 2
   dream: true
@@ -36,12 +36,12 @@
   fixture:
     - content: "Learned: the boat's cruise speed tops out around 0.2 m/s under load — plan missions around it."
       type: learned
-      from: derived
+      from: agent
       tier: episodic
       age_days: 10
     - content: "Ran the simulator twice this morning, both runs completed."
       type: fact
-      from: derived
+      from: agent
       tier: episodic
       age_days: 10
   dream: true

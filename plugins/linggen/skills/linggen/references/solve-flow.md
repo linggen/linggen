@@ -48,7 +48,7 @@ are the solver**, with this session's model, tools, and user.
    question covering all of them (e.g. "The <project> notes — want me
    to check them?"). On a yes, go read.
 3. **Apply the confidence rule.** Evidence settles it AND every
-   affected row is your own note (`from=derived`) → solve directly, no
+   affected row is your own note (`from=agent`) → solve directly, no
    ask: correct the row where it stands,
    `memory_update {"id":"<id>","content":"<what is true now>","status":"solved"}`
    (CLI: `ling mem edit <id> --content "…" --status solved`; memory keeps

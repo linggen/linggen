@@ -69,7 +69,7 @@ Three destinations, picked from the utterance itself:
    tight — every core row costs tokens on every prompt.
 
 2. **`--tier semantic`** — long-term goals / vision, preferences
-   (standing rules get `--summary "<one line>" --indexed`),
+   (standing rules, and nothing else, get `--summary "<one line>"`),
    decisions whose reasoning is the retrieval value, cross-project
    tech gotchas. Use this when the user **explicitly** asked to
    remember it (*"remember X"*, *"记住 X"*) or used commitment language.
@@ -119,10 +119,10 @@ adding each candidate:
 
 Semantic write (long-term durable; `--scope <dir>` when it is about
 another directory than the session's, `--global` when it is about the
-person, `--summary` + `--indexed` on standing rules):
+person, `--summary` on standing rules and nothing else):
 
 ```
-ling mem add "<content>" --tier semantic --type <fact|preference|decision|learned> --from <user|agent|derived> [--scope <dir>|--global] [--summary "<one line>" --indexed]
+ling mem add "<content>" --tier semantic --type <fact|preference|decision|learned> --from <user|agent> [--scope <dir>|--global] [--summary "<one line>"]
 ```
 
 Core write (always-loaded universals about the person; no scope):

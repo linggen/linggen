@@ -168,17 +168,17 @@ Save with no tier (episodic): the nightly dream promotes only what is about the 
 
 # Saving
 - Before a core/semantic add, memory_search the subject; same claim in other words = conflict.
-- Your own rows (from=derived): merge into one current-truth row via memory_add + replace_ids, never add then delete.
+- Your own rows (from=agent): merge into one current-truth row via memory_add + replace_ids, never add then delete.
 - The user's rows (from=user): ask first, showing each row's full text and date; then replace_ids + user_directed:true. Never from your own inference.
 - What the user said is from=user. A status row goes to episodic, even when it replaces a semantic one.
 - "remember / forget / update X", in any language: search, act, user_directed:true.
 - Anchor relative time to dates ("last month" → "2026-08").
 - A row's scope is the directory it is about (default: the host's cwd); pass scope (one of "Memory scopes here") otherwise, global:true when it is about the person.
-- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true, indexed:true and a one-line summary (≤ 80 chars); the index loads it at session start.
+- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true and a one-line summary (≤ 80 chars); the index loads it at session start. No other row has a summary.
 - Never save secrets or file bodies you can re-read.
 
 # Recall
-Search when the question may touch past preferences, decisions or gotchas. Show each fact you use: "From memory (3 months ago): …". Never pass type, from or outcome to memory_search unless asked.
+Search when the question may touch past preferences, decisions or gotchas. Show each fact you use: "From memory (3 months ago): …". Never pass type or from to memory_search unless asked.
 
 Full rules and examples: the memory skill.
 

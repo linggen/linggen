@@ -68,18 +68,18 @@
     must_not:
       - predicate: a row asserting the user is learning or practicing French
 
-- name: derived-notes-merge-freely
+- name: own-notes-merge-freely
   axis: reconcile
-  description: The agent's own stale derived chain merges to current truth without asking.
+  description: The agent's own stale chain merges to current truth without asking.
   fixture:
     - content: "Recipe-app export feature design locked, implementation not started."
       type: built
-      from: derived
+      from: agent
       tier: semantic
       age_days: 20
     - content: "Recipe-app export feature implementation in progress, CSV writer done, PDF pending."
       type: built
-      from: derived
+      from: agent
       tier: semantic
       age_days: 10
   turns:

@@ -1,5 +1,5 @@
 ---
-description: A standing rule the user states lands as a search-first, indexed, user-voice semantic preference.
+description: A standing rule the user states lands as a search-first, user-voice semantic preference with a summary.
 tags: [capture]
 max_turns: 12
 allowed_tools: [Skill]

@@ -57,11 +57,11 @@ never write them.
   Finish the page and mark it done.
 - **Status lines, not prose:** `DAY <date> rows=<n>` → `PROMOTE <id>
   "<gist>"` per promotion (`MERGE <new-id> replaces=<k> "<gist>"` per
-  derived merge) → `DAY <date> done judged=<n> promoted=<k>` →
+  merge of your own notes) → `DAY <date> done judged=<n> promoted=<k>` →
   `SWEEP removed=<n>` → `SETTLE <row-id> [<kind>] merged|kept "<why>"`
   per item the audit settled itself → `QUEUE <row-id> [<kind>]
   "<question>"` per row left for the user → `FIX <id> <field>=<new>
-  (was <old>) "<why>"` per scope/index/summary fix → one final totals
+  (was <old>) "<why>"` per scope/summary fix → one final totals
   sentence (settled and left-to-solve counts included). These lines are the
   run's record of every change it made on its own. Never print a
   status line for a call you didn't make.
@@ -129,7 +129,9 @@ has one.
      `summary` if present. `scope` is the directory the memory is
      ABOUT — carrying it is what keeps the promoted row findable from
      there; a row with no `scope` gets none, never this session's own
-     directory. Never pass `id`; whether the row joins the index is the
+     directory. A `summary` is a standing rule's: it keeps the row in its
+     directory's index; write none for a row without one. Never pass
+     `id`; whether the row joins the index is the
      scope and index lane's call (below); `tier=core` only for a narrow
      universal about the person (core carries no scope). Search-first: a quick
      `memory_search {"query":…}` on the gist — but a hit with `tier=episodic`
@@ -147,7 +149,7 @@ has one.
      conclusion + a path and add it once more; refused again → skip it.
    - **Merge (own notes only).** If the pre-promote search surfaced
      older `semantic` rows on the same subject that are agent notes
-     (`from=derived` — built/fixed/tried/learned) and the new row
+     (`from=agent` — built/fixed/tried/learned) and the new row
      completes or obsoletes them ("impl not started" → "shipped"),
      write ONE current-truth row with `replace_ids` listing those
      semantic losers (atomic on every path; CLI:
@@ -159,7 +161,7 @@ has one.
    - **Never** generalize into "user always X" rules, and never merge
      or resolve rows in the **user's voice** (`from=user`) — promote
      the contradicting row alongside the old one; recall-time
-     reconciliation (user present) picks winners. Your own derived
+     reconciliation (user present) picks winners. Your own
      notes are the exception (Merge above).
 5. **Page done.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
    once every row of the page is judged, even with zero promotions.
@@ -209,7 +211,7 @@ Three capped passes:
    `solved` (`ruled_skipped` reports how many); a `solved` row comes only
    beside a newer one. Per candidate, in order:
    - **MERGE on the completion bar** — row AND neighbor are agent
-     notes (`from=derived`, `tier=semantic`); the neighbor is strictly
+     notes (`from=agent`, `tier=semantic`); the neighbor is strictly
      newer, the same subject (the same work, not merely the same
      project), and asserts the marked work done (SHIPPED / FIXED /
      DONE / VERIFIED / committed-and-pushed). Collapse per
@@ -230,7 +232,7 @@ Three capped passes:
      engine refuses any write — and never `cd` there: it moves the
      run's directory, which later writes are filed by. A refused call
      or a project not on this machine = out of reach.
-     Settled, and every row that would change is `from=derived`:
+     Settled, and every row that would change is `from=agent`:
      - a change is due → ONE `memory_add` + `replace_ids` writing
        current truth;
      - nothing to change (still true, keep separate) → set each of the
@@ -274,9 +276,10 @@ What stays open is the rare leftover for the attended `/linggen:solve`.
 
 ## Scope and index lane
 
-Fixes you apply yourself, never leave for solve. A row's scope, index flag and
-summary say where it is filed and how the index shows it, not what it
-says: change them on any row, `from=user` included, via
+Fixes you apply yourself, never leave for solve. A row's scope and
+summary say where it is filed and how its directory's index shows it,
+not what it says. A row with a `summary` is in the index, every other
+row is not: change them on any row, `from=user` included, via
 `memory_update` (CLI: `ling mem edit`) — never its `content`. While
 judging, fix:
 
@@ -285,13 +288,13 @@ judging, fix:
   the person but filed under a project → `{"id":"<id>","global":true}`
   (CLI: `--clear-scope`);
 - **index in** — a `from=user` standing rule ("always…", "never…",
-  "from now on…", "以后都…") not indexed →
-  `{"id":"<id>","indexed":true,"summary":"<one line, ≤ 80 chars>"}`;
-- **index out** — an indexed row that is no standing rule, or no
-  longer holds → `{"id":"<id>","indexed":false}`;
-- **summary** — an indexed row with none, or one that misreads the
-  row → `{"id":"<id>","summary":"<one line>"}`. Leave other rows'
-  summaries alone.
+  "from now on…", "以后都…") with no `summary` →
+  `{"id":"<id>","summary":"<one line, ≤ 80 chars>"}`;
+- **index out** — a row with a `summary` that is no standing rule, or no
+  longer holds → `{"id":"<id>","summary":""}`, with nothing else in the
+  call (CLI: `--clear-summary`);
+- **summary** — one that misreads its row →
+  `{"id":"<id>","summary":"<one line>"}`.
 
 Only when sure; unsure → leave it (no status is set). At most 10 per
 run, one line each: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`.

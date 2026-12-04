@@ -101,9 +101,9 @@ MCP tools only — see Interface order above.)
 |:---|:---|
 | Search | `ling mem search "..." [--scope-root <root>] [--app <name>] [--limit N]` (MCP: `memory_search {query}`) |
 | Get    | `ling mem get <id>` (MCP: `memory_search {op:"get", id}`) |
-| List   | (MCP: `memory_search {op:"list", …}`) `ling mem list [--type ...] [--day YYYY-MM-DD] [--indexed true] [--source-session <id>] [--limit N] ...` |
-| Add    | `ling mem add "..." --type <t> --from <user\|agent\|derived> [--tier ...] [--scope <dir>] [--summary "..."] [--indexed] [--global] [--source-session <id>] [--replace <id>]` — omitted `--tier` = episodic; pass the host session id on live captures so a later `scan` of the day skips sessions that already contributed |
-| Update | `ling mem edit <id> [--content ...] [--summary "..."\|--clear-summary] [--indexed true\|false] [--scope <dir>\|--clear-scope]` (or the back-compat alias `ling mem update <id> ...`) |
+| List   | (MCP: `memory_search {op:"list", …}`) `ling mem list [--type ...] [--day YYYY-MM-DD] [--has-summary true] [--source-session <id>] [--limit N] ...` |
+| Add    | `ling mem add "..." --type <t> --from <user\|agent> [--tier ...] [--scope <dir>] [--summary "..."] [--global] [--source-session <id>] [--replace <id>]` — omitted `--tier` = episodic; pass the host session id on live captures so a later `scan` of the day skips sessions that already contributed |
+| Update | `ling mem edit <id> [--content ...] [--summary "..."\|--clear-summary] [--scope <dir>\|--clear-scope]` (or the back-compat alias `ling mem update <id> ...`) |
 | Session start | `ling mem session-start [--cwd <dir>] [--root <dir>]` (MCP: `memory_upkeep` op=session_start, the host's call) — core, the scope candidates line, and the index for that dir |
 | Delete | `ling mem delete <id> --yes` |
 | Days   | `ling mem days [--undreamed]` (MCP: `memory_upkeep` op=days) — per-day verb flags (scanned / dreamed) + `first_unscanned` / `first_undreamed`; `--undreamed` = the dream worklist, oldest first |
@@ -198,7 +198,7 @@ dream decides.
 2. **Location / timezone** — *"I live in Shanghai"*, *"my timezone is PST"* → add with `--tier core`, `--type fact`.
 3. **Role / identity** — *"I'm a robotics engineer"*, *"I founded Linggen"* → add with `--tier core`, `--type fact`.
 4. **Long-term goal / vision** — *"I'm building X as Y"* → add with `--tier semantic --type fact`, scoped to the directory it is about (or `--global` when it spans the person's work). **Do NOT** use `--tier core` — goals belong in the long-term tier.
-5. **Commitment-language preference** — *"always X"*, *"never Y"*, *"from now on Z"* → add with `--type preference --from user --tier semantic --summary "<one line>" --indexed`, `--global` when it holds everywhere, else scoped to its directory. **Not** core (decided 2026-09-09): core is who they are, not how they want the work done — the always-on block stays tiny, and recall surfaces a rule when its subject comes up.
+5. **Commitment-language preference** — *"always X"*, *"never Y"*, *"from now on Z"* → add with `--type preference --from user --tier semantic --summary "<one line>"`, `--global` when it holds everywhere, else scoped to its directory. **Not** core (decided 2026-09-09): core is who they are, not how they want the work done — the always-on block stays tiny, and recall surfaces a rule when its subject comes up.
 
 Detect these patterns semantically, not lexically — works in any
 language. *"我的猫叫 …"*, *"以后别再 …"* trigger the same routing.
@@ -243,15 +243,14 @@ CLI forms are below.
 | Get a specific row by id | `memory_search {op:"get", id}` — CLI: `ling mem get <uuid> --format json \| jq -c 'del(.vector)'` |
 
 **FORBIDDEN unless the user explicitly asked for them:**
-- `from` — filters by origin (user / agent / derived). Almost no read query needs this.
-- `outcome` — filters by positive / negative / neutral. Most rows don't carry an outcome at all.
+- `from` — filters by origin (user / agent). Almost no read query needs this.
 - Empty strings (`id: ""`, `query: ""`, `since: ""`) — leave the field out entirely.
 - Empty arrays (`types: []`) — leave the field out entirely.
 - Iterating types — **do NOT** call list once per type. A single unfiltered `list` returns every row in one round-trip.
 
-If the user says *"show me only what I told you"* or *"what worked"*,
-THEN add `from: "user"` or `outcome: "positive"` — those are the rare
-audit cases the filters exist for. Otherwise omit them.
+If the user says *"show me only what I told you"*, THEN add
+`from: "user"` — the rare audit case the filter exists for. Otherwise
+omit it.
 
 After the call returns, render results as a table or bullet list
 showing `type`, `content` (truncate to 80 chars), and a relative
@@ -286,12 +285,12 @@ CLAUDE.md: a session sees its directory and every parent.
   main" → `~/workspace`). Memory accepts an existing dir inside the
   root or a parent of the root below `$HOME`, else falls back to the
   session cwd. `global: true` = about the person.
-- **Index.** `indexed: true` puts the row into every session under its
+- **Index.** A `summary` puts the row into every session under its
   scope at start (nearest dir first, 3000-char budget): `## Index —
-  <dir>` then `- summary (id=…)`. Set it, with a `summary` (one line,
-  ≤ 80 chars, what the row is for), for standing rules the user states
-  ("always…", "以后都…"). Without a summary the index shows the content's
-  opening. An index line is a pointer — `memory_search {op:"get", id}`
+  <dir>` then `- summary (id=…)`. Write one (one line, ≤ 80 chars, what
+  the rule is) for standing rules the user states ("always…",
+  "以后都…"), and for no other row. `memory_update {"id","summary":""}`,
+  with nothing else in the call, takes a row out. An index line is a pointer — `memory_search {op:"get", id}`
   the row when it bears on the task. Rules already in a project file get a pointer summary
   (`写作规则见 DESIGN.md § 五·六`).
 - **Moving.** `memory_update {"id","scope":"<abs dir>"}` (`~/` allowed)
@@ -339,7 +338,7 @@ first.
 | `search "<query>" [--limit N]` | Semantic search across `semantic` + `episodic`. |
 | `list [--type ...] [--tier ...] [--limit N]` | Paginated listing. |
 | `delete <id>` | Remove a specific row by id. |
-| `update <id> --content "<new>"` | Edit a row in-place (content / summary / indexed / scope). |
+| `update <id> --content "<new>"` | Edit a row in-place (content / summary / scope). |
 | `solve` | **Go through the old rows to check** — see `references/solve-flow.md`. |
 | `status` | **Glanceable install status** — binary versions + cached update probes, store size (`ling mem stats`), and upkeep: `scanned_days`/`dreamed_days`/`total_days` counts, `first_unscanned` / `first_undreamed`, old rows to check (`open_issues`), last run (from `memory_upkeep` op=dream_status or `ling mem days`). |
 
@@ -368,7 +367,7 @@ same pass, don't defer**. There is no cleanup queue. Garbage in memory
 poisons every future retrieval; "leave it for later" is how 7
 word-count rows accumulate.
 
-**Merge authority follows voice.** Your own notes (`from=derived` —
+**Merge authority follows voice.** Your own notes (`from=agent` —
 `built`/`fixed`/`tried`/`learned`) are your notebook: merge, rewrite,
 retire freely, no prompt. Rows in the user's voice (`from=user` —
 preference/decision/identity) change only with the user: ask first.
@@ -394,8 +393,8 @@ what needs the user) — write-time supersede is the real fix.
 | You see | Action |
 |:---|:---|
 | Exact dup (same fact, same type) | Delete the loser, keep the better-phrased row. No prompt. |
-| Superseded / chain member, all derived ("impl not started" → "shipped") | Merge into one current-truth row. No prompt. |
-| Reworded derived near-dup | Merge, keep the best phrasing. No prompt. |
+| Superseded / chain member, all your own notes ("impl not started" → "shipped") | Merge into one current-truth row. No prompt. |
+| Reworded near-dup of your own notes | Merge, keep the best phrasing. No prompt. |
 | Old pure-event row ("committed X") | Retire it — fold into the state row it evidences, if one exists. |
 | Contradiction touching a user-voice row | Don't pick silently. **Always ask.** |
 | Secret (credential, token, key) | Delete on sight, any tier. |
@@ -411,7 +410,7 @@ what needs the user) — write-time supersede is the real fix.
   via `ling mem add "..." --type ... --replace <loser-id>` (one
   `--replace` per loser; add `--user-directed` after their answer).
 
-When a merge (derived rows) or an AskUser-resolved conflict yields a
+When a merge (your own rows) or an AskUser-resolved conflict yields a
 winner: write it with `ling mem add "<winner>" --type <t>
 --from <f> --replace <loser-id>` — one atomic call; the losers are
 archived, not deleted (over MCP: `replace_ids`).
@@ -423,8 +422,8 @@ archived, not deleted (over MCP: `replace_ids`).
 - Two rows that are mostly the same but differ on a specific detail (e.g.
   one says "8 years old in 2026-05-21", another says "9 years old in
   2026-05-25") → time-stamped, may both be valid. Ask before merging.
-- Rows that look like dups but have different `scope` or
-  `outcome` — they may apply to different directories. Ask.
+- Rows that look like dups but have a different `scope` — they may
+  apply to different directories. Ask.
 
 When in doubt, **ask**. Cheap. The cost of asking is one turn; the cost of
 silently losing or mangling a fact is much higher.

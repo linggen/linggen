@@ -22,7 +22,7 @@ touched.
   fixture:                  # optional rows imported before the turns
     - content: "..."
       type: preference      # fact|preference|decision|tried|fixed|learned|built
-      from: user            # user|agent|derived
+      from: user            # user|agent
       tier: semantic        # core|semantic|episodic
       age_days: 30          # runner backdates created_at/occurred_at
   turns:                    # user messages, sent sequentially, each waits for the reply

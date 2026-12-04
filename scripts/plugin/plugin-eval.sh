@@ -107,7 +107,7 @@ SEED='{"facts":[
  {"content":"Alex is a backend developer who lives in Lisbon.","tier":"core","type":"fact","from":"user","user_directed":true},
  {"content":"Alex'"'"'s staging server is called heron-02, and staging deploys only go out on Thursdays.","tier":"semantic","type":"fact","from":"user","user_directed":true},
  {"content":"Alex prefers short code reviews that lead with the riskiest change.","tier":"semantic","type":"preference","from":"user","user_directed":true},
- {"content":"The harbor ferry to Cacilhas leaves every twenty minutes from Cais do Sodre.","tier":"semantic","type":"fact","from":"derived","user_directed":true}
+ {"content":"The harbor ferry to Cacilhas leaves every twenty minutes from Cais do Sodre.","tier":"semantic","type":"fact","from":"agent","user_directed":true}
 ]}'
 curl -sf -H 'content-type: application/json' -d "$SEED" "http://127.0.0.1:$PORT/mem/api/memory/add_batch" | jq -e '.ok' >/dev/null \
   || { echo "plugin-eval: seeding the scratch engine failed" >&2; exit 1; }

@@ -55,7 +55,7 @@ direct request. The procedure for each is below.
   You never call `verb=delete` — with ONE exception: a credential /
   API key / password that slipped into episodic gets deleted on sight
   (secrets must not sit in any tier, not even short-term). A
-  `replace_ids` merge of your own derived semantic rows (below) is not
+  `replace_ids` merge of your own semantic rows (below) is not
   a delete — the daemon retires the listed losers atomically as part
   of the add.
 - **Only a `tool_error` is a failure.** Normal-but-surprising tool
@@ -118,9 +118,10 @@ request):
      row: it is the directory the memory is ABOUT, and it is what keeps
      the promoted row findable from there. A row with no `scope` gets
      none — never this session's own directory. Carry the row's
-     `summary` when it has one. Whether the promoted row joins the
-     index is the scope and index lane's call (below). Do NOT pass
-     `id`.
+     `summary` when it has one: it is a standing rule, and stays in its
+     directory's index. Write none for a row without one: whether it
+     joins the index is the scope and index lane's call (below). Do NOT
+     pass `id`.
      **The promote bar — state + lessons, never events.** Test: strip
      the date and the commit hash — still useful in three months?
      Per-event rows ("committed X", "pushed Y", "closed the session")
@@ -141,7 +142,7 @@ request):
      rows are judged again once it is fixed.
    - **Merge (your own notes only).** If your pre-promote search
      surfaced older `semantic` rows on the same subject that are agent
-     notes (`from=derived` — built/fixed/tried/learned) and the new
+     notes (`from=agent` — built/fixed/tried/learned) and the new
      row completes or obsoletes them ("impl not started" → "shipped"),
      write ONE current-truth row with `replace_ids` listing those
      semantic losers — one atomic call; the daemon retires them for
@@ -160,7 +161,7 @@ request):
    voice** (`from=user` — preference / decision / identity) — a new
    row that contradicts a user-voice semantic row is *promoted
    alongside it*; the older row is replaced only in the Review stage
-   below, never while judging a page. Your own derived notes are the
+   below, never while judging a page. Your own notes are the
    exception (the Merge case above).
 5. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
    — only after judging every row of the page, even when nothing was
@@ -232,14 +233,14 @@ than deleting it — every merge is reversible. Drafting rules:
 - **Never cite raw row ids in the new content** — the members leave
   live memory (archived with `superseded_by` lineage, not deleted), so
   an id in prose adds nothing and confuses the next reader.
-- Fields: `type` = the most current member's type; `from` stays
-  `derived`; `"tier":"semantic"`; `occurred_at` = the newest member's
+- Fields: `type` = the most current member's type; `from` is
+  `agent`; `"tier":"semantic"`; `occurred_at` = the newest member's
   (else its `created_at`); omit `cwd` and `scope` — with `replace_ids`
   the daemon files the survivor under the members' common directory
   (none when any member has none), never this session's own; when a
-  member was indexed, `"indexed":true` and a `summary`.
+  member has a `summary` (a standing rule), one for the survivor.
 - **In a condense or audit merge, `replace_ids` may list only rows that
-  are `from=derived, tier=semantic`.** Never a user-voice row, never a core row, never an
+  are `from=agent, tier=semantic`.** Never a user-voice row, never a core row, never an
   episodic id — if one appears in a cluster, skip the whole cluster
   (the merge law: the user's voice changes only with the user).
 
@@ -285,13 +286,13 @@ rows all `solved` (`ruled_skipped` reports how many); a `solved` row comes
 only beside a newer one. So every candidate you see is fresh. Take each through the lanes IN ORDER:
 
 - **MERGE on the completion bar** — the candidate row AND the
-  neighbor are your own notes (`from=derived`, `tier=semantic`); the
+  neighbor are your own notes (`from=agent`, `tier=semantic`); the
   neighbor is **strictly newer** (`occurred_at`/`created_at`); it is
   the **same subject** (the same work, not merely the same project);
   and it **asserts completion** of the marked work — SHIPPED / FIXED /
   DONE / VERIFIED / committed-and-pushed. The store already contains
   the answer, so collapse per the condense drafting rules
-  (`replace_ids` = the marker row + every qualifying derived
+  (`replace_ids` = the marker row + every qualifying
   neighbor), one `MERGE` line. Merging consumes the marker row, so
   the scan's cursor advances by itself. Any clause in doubt → the
   next lane.
@@ -319,7 +320,7 @@ only beside a newer one. So every candidate you see is fresh. Take each through 
     is out of reach: leave it for the solve.
 
   When the evidence settles it and every row that would change is
-  `from=derived`:
+  `from=agent`:
   - **a change is due** (the status moved on, the two rows are one
     subject) → ONE `memory_add` with `replace_ids` writing current
     truth per the condense drafting rules;
@@ -370,8 +371,9 @@ Read each member in full (`memory_search` op=get), then exactly one of:
   One `QUEUE` line.
 
 Then the **scope and index lane** — fixes you apply yourself, never
-leave for the solve. A row's scope, index flag and summary say where it is filed and
-how the index shows it, not what it says: change them on any row,
+leave for the solve. A row's scope and summary say where it is filed and
+how its directory's index shows it, not what it says. A row with a
+`summary` is in the index, every other row is not: change them on any row,
 `from=user` included, with `memory_update` — and never touch its
 `content` here. While judging (the day's promotions, the audit's
 candidates), fix:
@@ -383,14 +385,14 @@ candidates), fix:
   the person filed under a project → `{"id":"<id>","global":true}`;
 - **index in** — a `from=user` preference or decision that reads as a
   standing rule ("always…", "never…", "from now on…", "以后都…") and
-  is not indexed → `{"id":"<id>","indexed":true,"summary":"<one line,
-  ≤ 80 chars, what the row is for>"}`;
-- **index out** — an indexed row that is no standing rule, or whose
-  rule no longer holds → `{"id":"<id>","indexed":false}`;
-- **summary** — an indexed row with no summary, or one that misreads
-  the row → `{"id":"<id>","summary":"<one line>"}`. A summary matters
-  only on indexed rows (the index shows it; without one it shows the
-  row's opening) — leave other rows' summaries alone.
+  has no `summary` → `{"id":"<id>","summary":"<one line, ≤ 80 chars,
+  what the rule is>"}`;
+- **index out** — a row with a `summary` that is no standing rule, or
+  whose rule no longer holds → `{"id":"<id>","summary":""}`, with
+  nothing else in the call: an empty summary beside another change
+  clears nothing;
+- **summary** — one that misreads its row →
+  `{"id":"<id>","summary":"<one line>"}`.
 
 Change a row only when you are sure; when unsure, leave it as it is —
 no status is set. At most 10 such changes per run, one `FIX` line
@@ -428,7 +430,7 @@ these steps:
      it changes nothing the row says. Also when it is `solved` already.
      One `LOOK <id> kept "<why>"` line.
    - **Finished, or no longer true** → say what is true now:
-     - your own note (`from=derived`): ONE `memory_add` with
+     - your own note (`from=agent`): ONE `memory_add` with
        `replace_ids:["<id>"]` writing current truth per the condense
        drafting rules (`"tier":"semantic"`; a new truth that is itself
        time-bound says until when in its text). If it no longer belongs in long-term
@@ -436,9 +438,9 @@ these steps:
        {"id":"<id>","tier":"episodic"}` — the row keeps its id and
        lives one more TTL period, and the sweep ages it out.
      - the user's own words (`from=user`), **only** a `semantic` row that
-       is not `indexed`: ONE `memory_add` with `replace_ids:["<id>"]` —
+       has no `summary`: ONE `memory_add` with `replace_ids:["<id>"]` —
        his newer statement's exact content when he has said it again, or
-       a `from=derived` row "<what is true now> (was, <date>: <his
+       a `from=agent` row "<what is true now> (was, <date>: <his
        words>)" when the evidence shows it done, wrong or expired; if
        nothing is true in its place, the same note with
        `"tier":"episodic"`. His old row is archived (`expired_at` +
@@ -453,8 +455,8 @@ these steps:
    `memory_update {"id":"<id>","status":"solve","log_line":"<ONE plain-word question + your recommendation>"}`,
    e.g. `"Is the 3.0 launch plan still on for Friday? I think it shipped —
    a 11-28 note says so; the release repo is not on this machine."`
-   One `QUEUE` line. Always leave, never change: a `core` row, an
-   `indexed` row (a standing rule), a row whose content would have to be
+   One `QUEUE` line. Always leave, never change: a `core` row, a
+   row with a `summary` (a standing rule), a row whose content would have to be
    rewritten in place, two statements of his that disagree with neither
    clearly newer, evidence you cannot read. A refusal from the store
    ("NOT FOR THE DREAM") is the same answer: do not retry, add your line.
@@ -554,14 +556,14 @@ It works on every machine, primary or replica.
    the candidate is still staged — the user reconciles at recall time.
    Never generalize across utterances into a "user always X" rule.
 5. **Write** each keeper as a short-term row:
-   `memory_add {"content":"…","type":"…","from":"user|agent|derived","tier":"episodic","occurred_at":"<date>T12:00:00Z","source_session":"<the candidate's session id>","cwd":"<the transcript's [SESSION_CWD] path>"}`.
+   `memory_add {"content":"…","type":"…","from":"user|agent","tier":"episodic","occurred_at":"<date>T12:00:00Z","source_session":"<the candidate's session id>","cwd":"<the transcript's [SESSION_CWD] path>"}`.
    Always pass `source_session` — without it the engine stamps this
    run's own session, and the next scan of the day stages the same
    session again. `cwd` comes only from the transcript's
    `[SESSION_CWD]:` header (it files the row under the directory the
    session worked in); no header → leave `cwd` out, never guess.
-   `from=user` is what the user said; `agent` what the session did or
-   saw; `derived` your inference. One `STAGE` line per session.
+   `from=user` is what the user said; `agent` everything else: what
+   the session did or saw, and your inference. One `STAGE` line per session.
 6. **Stamp** once every candidate is handled — also when nothing new
    was staged (`CLEAN`): `memory_upkeep {"op":"harvest_day","date":"<date>"}`. It
    marks the day scanned only; the rows wait for the dream. A day that
@@ -601,7 +603,7 @@ run.
    grant, a project not on this machine: do not retry it with another
    tool. Leave the row as it is (`SKIPPED <id> needs <dir>`) and move on.
 3. **Confidence rule.** The evidence settles it AND every affected row
-   is your own note (`from=derived`) → solve it: correct the row where it
+   is your own note (`from=agent`) → solve it: correct the row where it
    stands, `memory_update {"id":"<id>","content":"<what is true now>","status":"solved"}`
    (the store keeps its `[date] …` lines under your text: do not repeat
    them), or, when several rows become one, ONE
@@ -644,7 +646,7 @@ run.
 
 - Starting a day: `DAY <date> rows=<n>`
 - Each promotion: `PROMOTE <id> "<gist, ≤60 chars>"`
-- Each derived merge: `MERGE <new-id> replaces=<k> "<gist, ≤60 chars>"`
+- Each merge of your own notes: `MERGE <new-id> replaces=<k> "<gist, ≤60 chars>"`
 - A promotion answered `placed` (the dream's stamp missing): `PROMOTE FAILED <id> placed short-term`, then `STALLED`
 - Page done, day not yet: `DAY <date> page done, <remaining> left`
 - Day done (its last page): `DAY <date> done judged=<n> promoted=<k>` (both from the checkpoint's reply)
@@ -654,7 +656,7 @@ run.
 - Looked at an old row (review): `LOOK <id> kept|updated|moved "<why, ≤60 chars>"`
 - Settled a candidate yourself (audit): `SETTLE <row-id> [<kind>] merged|kept "<why, ≤60 chars>"`
 - Left a row for the solve (audit, review): `QUEUE <row-id> [<kind>] "<question, ≤60 chars>"`
-- Scope/index/summary fix: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`
+- Scope/summary fix: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`
 - Rejected marker candidate (condense): `SKIP <id> unrelated`
 - User declined a merge (attended review): `SKIP <id> declined`
 - Review skipped (AskUser timeout/error): `REVIEW skipped`

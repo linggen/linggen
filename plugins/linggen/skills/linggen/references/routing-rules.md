@@ -185,7 +185,7 @@ When a candidate emerges, route to one of two tiers or drop it.
 | tier | When | Action |
 |:---|:---|:---|
 | `core` | Universal about the person (no scope, never a preference) | `ling mem add "..." --tier core --user-directed --type fact ...` |
-| `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] [--summary "..." --indexed] ...` |
+| `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] [--summary "..."] ...` |
 | (skip) | Project-internal implementation detail / activity / session-arc / meta-feedback | Drop. The agent reads code or user-authored project files when needed. |
 
 Most candidates skip. The core tier grows slowly by design — a noisy
@@ -199,17 +199,13 @@ rows.
   session cwd (request `cwd`) as the default; pass `scope` (one of the session's
   "Memory scopes here" candidates) when the row is about another
   directory; `global: true` when it is about the person. Core has none.
-- **`indexed`** — the row loads at every session start under its
-  scope. For standing rules the user states; the dream also sets or
-  clears it on its own when sure.
-- **Summary** — one line, ≤ 80 chars, what the row is for. Matters only
-  on indexed rows: the index shows it, or the content's opening when
-  there is none.
+- **Summary** — one line, ≤ 80 chars, for a standing rule the user
+  states and for nothing else. It puts the row in its scope's index: the
+  line loads at every session start there. The dream also sets or clears
+  it on its own when sure; `memory_update {"id","summary":""}`, with
+  nothing else in the call, clears it.
 
-## Outcome field — only for action-flavored types
+## What came of it, and until when
 
-`outcome: positive | negative | neutral` is meaningful **only** for
-`tried` / `fixed` / `decision`. Omit entirely for `fact` /
-`preference` / `learned` / `built` — setting `outcome: neutral` as a
-placeholder for those types is visual noise on the dashboard and a
-sign of extractor drift.
+A row has no field for either: say them in its text. "Tried X: it did not
+help, because Y" · "On the Pro plan until 2026-12-19".

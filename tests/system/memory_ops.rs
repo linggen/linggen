@@ -741,7 +741,7 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
     }, install_dream).await;
     let facts: Vec<_> = (0..=3 * PAGE).map(|i| json!({
         "id": format!("dream-row-{i:03}"), "content": format!("Dream test row {i}"),
-        "type": "fact", "tier": "episodic", "from": "derived",
+        "type": "fact", "tier": "episodic", "from": "agent",
         "created_at": chrono::Utc::now() - chrono::Duration::seconds(300 - i as i64),
         "occurred_at": format!("{}T12:00:00Z", if i < 3 * PAGE { day } else { small }),
     })).collect();

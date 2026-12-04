@@ -83,7 +83,7 @@ kickoff-then:
       `status: solved`, a `SETTLE` line), leave for the solve only the
       ones you cannot tell — `status: solve` and the question on the
       newest member, naming ALL the others (a `QUEUE` line). Then the scope and index lane per your system
-      prompt: apply the sure scope / index / summary fixes yourself (a
+      prompt: apply the sure scope / summary fixes yourself (a
       `FIX` line each, at most 10). Then reply exactly: DONE.
 kickoff:
   - >-
@@ -230,19 +230,19 @@ permission:
     rows and stamps per-day dream state via /api/memory/* ; the only
     deletions are the daemon's forget sweep over already-judged,
     past-TTL episodic rows. Atomic replace_ids merges of the agent's
-    own derived long-term rows (high-confidence cited chains ≤10 per
+    own long-term rows (high-confidence cited chains ≤10 per
     night, ≤5 marker candidates whose completion is already asserted
     by a newer note, and ≤5 subject digests over clusters quiet for
     30+ days) ARCHIVE their losers — expired + superseded_by,
     recoverable — never delete them; the engine also
     snapshots the store before each run. What it cannot solve with
     confidence it settles from evidence like an attended solve
-    (derived rows, and the user's own long-term rows that are not
+    (its own rows, and the user's own long-term rows that are not
     standing rules — those are archived, never deleted; a row it rules
     on is marked solved), looks again at ten old rows a night, and
     leaves for your solve (the row marked, one dated line with its
     question added under your words) only what needs the user: a
-    core or indexed row of his, two of his statements that disagree,
+    core row or a standing rule of his, two of his statements that disagree,
     or evidence it cannot read. Reads files and git
     history under your home directory to check claims (read only —
     anything that writes is refused); changes no files.
@@ -272,7 +272,7 @@ agent). This mission adds only the nightly run protocol:
   row via `replace_ids`, a `MERGE` line each, end with
   `CONDENSE merged=<k>`; (2) `memory_upkeep({"op":"chains","kind":"marker","limit":5})`
   — MERGE when the completion bar is met (a strictly newer
-  same-subject derived neighbor asserts the marked work done); settle
+  same-subject neighbor of your own asserts the marked work done); settle
   the rest from evidence yourself — the rows in full, a newer row on
   the subject — setting the rows that stay as they are `status: solved`
   (a `SETTLE` line); `status: solve` with the question as `log_line` on
@@ -285,7 +285,7 @@ agent). This mission adds only the nightly run protocol:
   the longest untouched first; ten a night. Read the evidence you can reach
   and rule exactly one of: still true → `status: solved`;
   finished or no longer true → write what is true now (a `from=user`
-  row only when it is long-term and not indexed — it is archived, never
+  row only when it is long-term and has no `summary` — it is archived, never
   deleted) or move it down; cannot tell → `status: solve` with the
   question as `log_line`. A `LOOK` line for every ruling; `QUEUE` only
   for what you cannot decide; end
@@ -297,7 +297,7 @@ agent). This mission adds only the nightly run protocol:
   `SETTLE` line); leave for the solve only the ones you cannot tell —
   the question on the newest member, naming ALL the others (a `QUEUE`
   line each); then the scope and index lane — apply up to
-  10 sure scope / index / summary fixes yourself via `memory_update`
+  10 sure scope / summary fixes yourself via `memory_update`
   (a `FIX` line each; never the row's content or status); reply
   `DONE`. The capped fetches are the
   nightly budget; leftovers wait for tomorrow. Every audit merge
