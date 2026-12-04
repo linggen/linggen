@@ -53,13 +53,16 @@ pub(in crate::ops) fn note(state: &Memory, hits: &[Hit]) {
 
 /// Write what was counted: here, or on a replica at its primary (queued
 /// while that one is away). What does not write is kept for the next time.
+/// The store's own bookkeeping, run whoever is signed in here: the rows are
+/// those a search fitted to its caller answered with, and only their count
+/// changes.
 pub(crate) async fn flush(state: &Arc<Memory>) {
     let counts = state.recalls.take();
     if counts.is_empty() {
         return;
     }
     let args = json!({ "counts": counts });
-    if let Err(e) = state.call(&crate::Who::Owner, "recalled", args).await {
+    if let Err(e) = state.run("recalled", args).await {
         tracing::warn!("memory: recall counts not written yet: {}", e.message);
         state.recalls.add(counts);
     }
@@ -140,5 +143,24 @@ mod tests {
         flush(&state).await;
         assert_eq!(recalled_of(&state, &ids[0]).await, 2, "written once");
         assert!(call(&state, "get", json!({"id": ids[0]})).await.get("updated_at").is_none());
+    }
+    /// Another account signed in here may not run upkeep, but what its
+    /// searches were handed is counted all the same.
+    #[tokio::test]
+    async fn another_accounts_searches_are_counted_too() {
+        use crate::call::{Home, Machine, Person};
+        let dir = tempfile::tempdir().unwrap();
+        let state = opened(dir.path()).await;
+        state.set_machine(Arc::new(|| Machine {
+            signed_in: Some(Person { id: "u-b".into(), name: None }),
+            home: Home::Account("u-home".into()),
+        }));
+        let added = call(&state, "add", json!({"content": "Alex keeps bees"})).await;
+        let id = added["fact"]["id"].as_str().unwrap();
+        call(&state, "search", json!({"query": "Alex keeps bees", "min_score": 0})).await;
+        flush(&state).await;
+        assert_eq!(recalled_of(&state, id).await, 1);
+        let refused = state.call(&crate::Who::Owner, "recalled", json!({"counts": {id: 1}})).await;
+        assert!(refused.is_err(), "the verb itself stays the home account's");
     }
 }

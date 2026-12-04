@@ -109,10 +109,14 @@ async fn an_older_callers_writes_are_taken() {
     assert_eq!(same, rule, "a count from a hook changes nothing");
     let listed = m.ok("list", json!({"episodic": true, "indexed": true, "from": "derived"})).await;
     assert_eq!(listed[0]["id"], rule["id"]);
+    m.add(json!({"content": "Go uses tabs", "indexed": true, "scope": "/opt/alex/go", "cwd": "/opt/alex/go"})).await;
+    let start = m.ok("session_start", json!({"cwd": "/opt/alex/go", "root": "/opt/alex/go"})).await;
+    assert_eq!(start["index"][0]["summary"], "Go uses tabs");
+    assert!(!start.to_string().contains("\"indexed\""), "{start}");
     let out = m.ok("update", json!({"id": rule["id"], "indexed": false})).await;
     assert!(out.get("summary").is_none(), "{out}");
     let rest = m.ok("list", json!({"episodic": true, "has_summary": false})).await;
-    assert_eq!(rest.as_array().unwrap().len(), 1);
+    assert_eq!(rest.as_array().unwrap().len(), 1, "{rest}");
 }
 
 /// Today `add_batch` does not dedup: the same row twice is two rows.

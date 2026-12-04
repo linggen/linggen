@@ -310,26 +310,15 @@ impl SessionStart {
     }
 
     pub fn to_json(&self) -> Value {
-        let public = |rows: &[Row]| -> Vec<Value> {
-            rows.iter()
-                .map(|r| {
-                    let mut v = serde_json::to_value(r).unwrap_or(Value::Null);
-                    if let Some(o) = v.as_object_mut() {
-                        o.remove("vector");
-                    }
-                    v
-                })
-                .collect()
-        };
         let candidates: Vec<Value> = self
             .candidates
             .iter()
             .map(|(path, shown)| json!({"path": path, "display": shown}))
             .collect();
         json!({
-            "core": public(&self.core),
-            "index": public(&self.index),
-            "open": public(&self.open),
+            "core": crate::ops::memory::dto::facts_public(&self.core),
+            "index": crate::ops::memory::dto::facts_public(&self.index),
+            "open": crate::ops::memory::dto::facts_public(&self.open),
             "candidates": candidates,
             "candidates_line": self.candidates_line,
             "core_block": self.core_block,
