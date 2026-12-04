@@ -299,6 +299,8 @@ always there and is not read):
 - The agent fills five: `content`, `type`, `from`, `status` (only `solve`
   and `solved`), `summary` (a standing rule only). An ordinary row needs the
   first three.
+- `from` has two values: `user` (the person said or decided it) and `agent`
+  (everything else, and the default). An old `derived` reads as `agent`.
 - Code fills the rest: `id`, `vector`, `tier`, `scope` (the agent may name
   another), `account_id`, `account_name`, `source_session`, `host`,
   `created_at`, `updated_at`, `occurred_at`, `expired_at`, `superseded_by`,
