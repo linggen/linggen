@@ -54,7 +54,7 @@ library the engine calls", its current behaviour is pinned by offline tests
   whole envelope (ids and stamps scrubbed). `verbs` every row verb's happy
   path; `guards` the refusals and merge rules, word for word where a model
   reads them; `person` per-person rows; `upkeep` days, sweep, chains,
-  issues, session start, stats, config, sync, the schema step, health;
+  the old rows to check, session start, stats, config, sync, the schema step, health;
   `layers` replica write-forwarding into `.outbox.json`, primary-only
   refusals, the activity clock; `mcp` the `/mcp` endpoint; `replica` two
   stores, B made A's replica through the real routes — forward, pull, and

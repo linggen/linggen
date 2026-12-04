@@ -138,15 +138,17 @@ a live file carries the old sentences or a fixture drifts from the server text.
   asserted done by a newer one, into one current-truth row; digests quiet
   same-subject clusters. Merged semantic losers are archived (`superseded_by`),
   not deleted; episodic losers are deleted.
-- Anything else it settles from evidence (rows, files, git; read-only) and
-  records as a closed review item. It queues an open item only when a user-voice
-  row would change, the user must choose, or the evidence is out of reach.
-- **Review** (its own stage, ten rows a night): a long-term row true only for a
-  period carries a `review_at` date; the dream looks again at the rows whose
-  date has come (then at rows nobody ever reviewed), reads the evidence it can
-  reach, and rules one of: still true (a new date), finished or no longer true
-  (what is true now, or moved down), cannot tell (a `review` item for the
-  solve). It may replace one of the user's own long-term rows that is not a
+- Anything else it settles from evidence (rows, files, git; read-only); rows
+  it rules "leave apart" are each set `solved`. It leaves a row for the solve
+  (next section) only when a user-voice row would change, the user must
+  choose, or the evidence is out of reach.
+- The merge scans read `new` rows only, and none a doubt names.
+- **Review** (its own stage, ten rows a night): the dream looks again at
+  long-term rows nobody touched for 14 days — those that read as true for a
+  period first, then the rest, each the longest untouched first; never a
+  `solve` one. It reads the evidence it can reach, and rules one of: still
+  true (`solved`, which moves it to the back), finished or no longer true
+  (what is true now, or moved down), cannot tell (left for the solve). It may replace one of the user's own long-term rows that is not a
   standing rule with a newer truth — the old row is archived, recoverable
   (`ops::memory::voice` decides who may do what to such a row); a core row, an
   indexed row, rewriting his words in place and moving them down are the
@@ -179,11 +181,23 @@ a live file carries the old sentences or a fixture drifts from the server text.
 
 ## Solve
 
-- Attended path for what the dream could not settle: works the open review
-  items from evidence, asks the user one plain question at a time with a
-  recommendation for the rest, closes each item. A user-voice row changes only
+- No list is kept beside the store. A doubt about an old row is on the row:
+  `status: solve` and one dated line under its text
+  (`[2026-12-04] still two, or four?`). About several rows: one line on the
+  newest, naming the others by id. `solved` = checked, corrected or fine as it
+  is. The rules of a status are in `ops/memory/settle.rs`.
+- The dream may add that line to any long-term row, the user's own included:
+  the store writes it (`log_line` on `memory_update`, taken from the dream and
+  the user's own word, in no tool's text) and changes no other character.
+- Attended path for what the dream could not settle: goes through the
+  long-term `solve` rows from evidence, whatever directory they are about, asks
+  the user one plain question at a time with a recommendation for the rest,
+  and sets each `solved`. A user-voice row changes only
   after their answer. Runs on the primary. Started from Settings → Memory or
-  `/linggen:solve`.
+  `/linggen:solve`; the settings page shows each row with its doubt, to correct
+  or to leave as it is. Session start counts them in the upkeep line.
+- The old queue's file (`.issues.json`) was moved onto the rows once, when the
+  store was first opened by this version, and kept as `.issues.json.moved`.
 - Scan, solve and dream are separate missions; one of each may run at once.
   Missions never prompt: a call outside their grants is refused.
 
@@ -202,7 +216,7 @@ Memory follows the account (`product-spec.md` design principle 9).
   stamped rows and the unstamped ones; any other account signed in here, or
   a phone's person, only its own. Every verb, session-start load, recall,
   count and export goes through that one decision (`call::who`).
-- Upkeep (scan, dream, solve, the sweep, the review queue) is the home
+- Upkeep (scan, dream, solve, the sweep) is the home
   account's: another account signed in here runs none of it, and no pass
   promotes, merges or deletes across accounts.
 - The status (`dream_status`, `/linggen:status`) names the account rows are
@@ -223,7 +237,9 @@ Memory follows the account (`product-spec.md` design principle 9).
 
 - Stars: one primary, any number of replicas; the setting is in Settings →
   Memory. Reads come from the local copy; writes go to the primary, queued
-  while it is away; the primary wins a conflict and files a review item.
+  while it is away. The primary wins a conflict: what the queued write said is
+  kept as a dated line on the row that won, set to `solve` — on a row of its
+  own, short-term and `solve`, when that row was deleted.
 - A replica joins by asking; Allow/Deny happens only on the primary's machine.
 - A replica's writes reach the primary stamped and scoped by the replica's
   own engine, and run there as sent. Each pull names the primary's home
@@ -246,11 +262,14 @@ LongMemEval is a retrieval regression check only; it rewards hoarding — never
 optimize toward it. The real scorecard is the write-side eval (extraction,
 routing, dedup, reconcile, decay, secrets) against a throwaway store.
 
-## Decided 2026-12-04, not built: solve on the row, fewer fields
+## Decided 2026-12-04, partly built: solve on the row, fewer fields
 
-The sections above describe what runs today. When this is built it replaces
-the review queue (`.issues.json` and its ops), `indexed`, `review_at`, and
-heat counted from citations.
+The sections above describe what runs today. **Built:** `status`, the text
+kept like minutes, when the agent is told, the dream's clock, and the review
+queue gone (a doubt is on its row; review goes by the longest untouched).
+**Not built:** the fields below — `indexed`, `used`, `outcome` and `review_at`
+still exist (`review_at` is neither written by the dream nor read), and heat
+is still counted from citations.
 
 **Why.** Talk that ended without a decision, or a decision with no code yet,
 leaves no trace in git and is lost unless a wrap-up row names it. Doubts about
@@ -319,8 +338,7 @@ always there and is not read):
   first, then the longest untouched.
 
 **Order.** Clear the summaries of rows that are not indexed before a summary
-means "indexed"; move the open review items onto their rows before the queue
-goes.
+means "indexed". (Done: the open review items are on their rows.)
 
 **Measured before the build** (2026-12-04, a mock store, pieces of one real
 session, Sonnet 5.5 and Opus 5.5, 30 runs; the author wrote both the cases and

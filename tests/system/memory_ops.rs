@@ -978,7 +978,7 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
         ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
     );
     let ops = &own["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];
-    assert_eq!(ops.as_array().map(Vec::len), Some(10), "{ops}");
+    assert_eq!(ops.as_array().map(Vec::len), Some(7), "{ops}");
     // The retired dream lease is listed nowhere, yet an older runbook's
     // call at either door is answered ok.
     assert!(!own.to_string().contains("dream_lease"), "{own}");

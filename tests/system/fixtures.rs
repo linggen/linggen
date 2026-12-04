@@ -58,17 +58,15 @@ async fn a_first_install_with_no_config_reaches_its_own_memory() {
     assert_eq!(role["data"]["role"], "primary", "{role}");
 
     // A memory call through the engine lands in the world's own store.
-    let note = format!("no-config world {}", w.home.root.display());
-    let added = w
+    // (A day's stamp: a write that needs no embedding model.)
+    let day = "2001-02-03";
+    let stamped = w
         .api
-        .post(
-            "/api/memory/add",
-            json!({"content": note, "type": "fact"}),
-        )
+        .post("/api/memory/harvest_day", json!({"date": day}))
         .await;
-    assert_eq!(added["ok"], json!(true), "{added}");
-    let rows = w.memory.call("list", json!({})).await.to_string();
-    assert!(rows.contains(&note), "not in the world's memory: {rows}");
+    assert_eq!(stamped["ok"], json!(true), "{stamped}");
+    let days = w.memory.call("days", json!({})).await.to_string();
+    assert!(days.contains(day), "not in the world's memory: {days}");
 
     assert!(
         !w.home.linggen_home().join("config").exists(),

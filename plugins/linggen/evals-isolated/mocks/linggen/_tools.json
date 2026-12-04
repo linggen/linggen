@@ -58,7 +58,8 @@
               "new",
               "solve",
               "solved"
-            ]
+            ],
+            "description": "solve = not settled yet. Asked what is left, list these: a short-term one is the person's unfinished business; the long-term ones are old rows to check, said as one count (/linggen:solve goes through them)."
           },
           "indexed": {
             "type": "boolean",

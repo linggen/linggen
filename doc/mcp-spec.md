@@ -30,8 +30,8 @@ A tool with several operations takes `op`. Every schema is strict
 missing required field or a bad value is refused, and the refusal shows the
 form that works.
 
-Memory is part of Linggen, not a second product: dreaming, scanning and the
-review queue run on the engine. That is why memory and the other capabilities
+Memory is part of Linggen, not a second product: dreaming, scanning and
+solving run on the engine. That is why memory and the other capabilities
 share one door.
 
 ## Views — one address, the view by caller
@@ -61,23 +61,27 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
   `occurred_at`, and `host`, `source_session`, `cwd`, `root` (filled by the
   host).
 - **`memory_update`** — `id` (required), `content`, `type`, `tier`, `scope`,
-  `summary`, `indexed`, `global`, `user_directed`. It takes no `host`, `cwd`,
+  `summary`, `indexed`, `global`, `status`, `user_directed`. It takes no `host`, `cwd`,
   `root` or `source_session`; a stamped one is refused.
 - **`memory_delete`** — `id`.
 - **`memory_upkeep`** — `op` is required: `session_start`, `harvest_day`,
-  `days`, `remember_day`, `role`, `sweep`, `issues`,
-  `issue_add`, `issue_resolve`, `chains`, `dream_status`, `dream_run`.
+  `days`, `remember_day`, `role`, `sweep`, `chains`, `dream_status`,
+  `dream_run`.
   `dream_lease` is retired (2026-11-30): not listed, but an older runbook's
   call is answered ok and does nothing (`Views::RETIRED`), as are the
   `holder` and `promoted` it still sends to `remember_day`.
+  `issues`, `issue_add` and `issue_resolve` are gone with the review queue
+  (2026-12-04): a call is answered like a retired name — nothing runs,
+  `UPGRADE_PLUGIN`, and the form that does the work now
+  (`Catalog::with_retired_ops`).
   `dream_status` is the engine's: undreamed days, first undreamed and first
-  unscanned day, open review items, the in-flight run, the last run, its error
+  unscanned day, the old rows to check (`open_issues`), the in-flight run, the last run, its error
   and its `last_run_cannot_run`. `dream_run` starts the dream mission (quiet
   variant only, since MCP callers can't receive AskUser) and is this machine's
   alone. Hosts are steered to run the dream with their own model
   (`/linggen:dream`) and use `dream_run` only to offload to the engine's
-  executor. The calling agent is the solver of the review queue
-  (`issues`, `issue_resolve`): the queue holds facts and bookkeeping.
+  executor. The calling agent is the solver: `chains` with `kind=solve` lists
+  the old rows to check, and `memory_update` with `status=solved` settles one.
 
 The memory protocol (three tiers, voice law, `replace_ids` / `user_directed`
 guard, the status-replaces-status rule) lives in the server text and in the
@@ -363,7 +367,7 @@ Calling a retired name runs nothing; the answer names the new form.
 | `memory_list` | `memory_search` `op=list` |
 | `memory_get` | `memory_search` `op=get` |
 | `memory_session_start` | `memory_upkeep` `op=session_start` |
-| `memory_harvest_day`, `memory_days`, `memory_remember_day`, `memory_dream_lease`, `memory_role`, `memory_sweep`, `memory_issues`, `memory_issue_add`, `memory_issue_resolve`, `memory_chains`, `memory_dream_status`, `memory_dream_run` | `memory_upkeep`, `op` = the name after `memory_` |
+| `memory_harvest_day`, `memory_days`, `memory_remember_day`, `memory_dream_lease`, `memory_role`, `memory_sweep`, `memory_issues`, `memory_issue_add`, `memory_issue_resolve`, `memory_chains`, `memory_dream_status`, `memory_dream_run` | `memory_upkeep`, `op` = the name after `memory_` (but the three `issue` ones, gone since: see below) |
 | `agent_stop` | `agent_end` `op=stop` |
 | `agent_session_close` | `agent_end` `op=close` |
 | `agent_models` | `agent_status` `op=models` |
@@ -372,6 +376,10 @@ Calling a retired name runs nothing; the answer names the new form.
 | `browser_read_page`, `browser_screenshot`, `browser_read_console` | `browser_read` `op=page`, `screenshot`, `console` |
 | `browser_click`, `browser_type`, `browser_key`, `browser_scroll`, `browser_wait` | `browser_act` `op=click`, `type`, `key`, `scroll`, `wait` |
 | `x_search`, `x_targets`, `x_following`, `x_whotofollow`, `x_own`, `x_mentions` | none — they left the door |
+
+Ops retired since: `memory_upkeep` `op=issues` → `op=chains` `kind=solve`;
+`op=issue_add` → `memory_update` `status=solve`; `op=issue_resolve` →
+`memory_update` `status=solved`.
 
 Kept names: `memory_search`, `memory_add`, `memory_update`, `memory_delete`,
 `agent_run`, `agent_status`, `agent_permit`. The `mcp__plugin_linggen_memory__*`

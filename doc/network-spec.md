@@ -33,7 +33,7 @@ flowchart LR
     cli["ling-mem CLI"]
     shell["Linggen.app shell"]
     webui["Web UI<br/>127.0.0.1:9527"]
-    dash["Settings → Memory<br/>rows · days · review queue"]
+    dash["Settings → Memory<br/>rows · days · review"]
     ext["Chrome +<br/>linggen-browser"]
     ollama["Ollama<br/>127.0.0.1:11434"]
   end
@@ -158,7 +158,7 @@ cannot point it elsewhere.
 | `ling-mem` CLI | HTTP REST | port read from `daemon.json`. *2.3:* `ling mem <verb>` — the engine's port from the lock file, `/mem/api/memory/<verb>`; engine down, the store directly under the lock |
 | Plugin hooks | HTTP MCP, JSON-RPC | `memory_search` per turn, `memory_upkeep op=session_start` once at session start (core, open rows, index, the upkeep line). *2.3:* the engine's port, `/mcp/memory` (retired in 2.5); *2.5:* `/mcp`; 9528 no longer answers |
 | Plugin hooks (local only) | spawn the CLI | `ling-mem status`, `start` — daemon lifecycle, skipped on a remote host. *2.3:* `~/.local/bin/ling-mem` is the engine's stand-in: `status` says running at the engine's version, `start`/`restart` do nothing |
-| Linggen UI | WebRTC | Settings → Memory — rows, days and review queue; scan via `/linggen:scan` in the Claude Code / Codex plugin |
+| Linggen UI | WebRTC | Settings → Memory — rows, days and the old rows to check; scan via `/linggen:scan` in the Claude Code / Codex plugin |
 
 ### Four front doors to one store
 
