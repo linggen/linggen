@@ -85,8 +85,7 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 **Built:** Ling's typed Mac turns on native-tool models carry the directory,
 `find_tools` and `use_tool`. Every tool is Ling's; her context does not carry
 every manual. At an ordinary app she carries the same beside the app's own
-tools, with [fewer in hand](session.md#the-apps-tools-and-hers). **Not built:** search by meaning (it matches words today), the voice's
-list, and the phone's catalogue.
+tools, with [fewer in hand](session.md#the-apps-tools-and-hers). **Not built:** the voice's list, and the phone's catalogue.
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
@@ -101,6 +100,9 @@ index and the skills listing; it is not a fifth way beside them.
 
 - **`find_tools`**: with nothing, the directory; with a folder, its tools;
   with words, a search by meaning; with a name, that entry's full use.
+- The search asks the model memory keeps loaded (`memory_host/meaning.rs`), in
+  any language. The entries are learned in the background; until then the words
+  decide. There is always a nearest entry, so the answer says it may not fit.
 - **`use_tool`**: runs one by name. The gate judges the named tool, never
   the wrapper; a call with missing arguments is answered with its arguments.
 - A listed name called directly, without `use_tool`, is the same call: models

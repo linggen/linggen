@@ -20,6 +20,15 @@ use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::task::JoinHandle;
 
+/// The store memory's model is asked of, and the runtime it runs on; `None`
+/// when this process has no open store.
+pub(super) fn open_store() -> Option<(ling_mem::http::state::SharedState, tokio::runtime::Handle)> {
+    match target() {
+        Ok(Target::Store(state, runtime)) => Some((state, runtime)),
+        _ => None,
+    }
+}
+
 /// What a verb answered: memory's status and its envelope.
 pub type Answer = (u16, Value);
 

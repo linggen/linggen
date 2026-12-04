@@ -1,6 +1,6 @@
 use super::super::{PlaceReach, ToolCall, ToolResult, Tools};
 use super::Tool;
-use crate::engine::catalogue::Found;
+use crate::engine::catalogue::{Entry, Found};
 use crate::engine::permission::PermissionMode;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -22,14 +22,20 @@ impl Tool for FindTools {
         let cat = tools.catalogue.as_ref().ok_or_else(|| anyhow::anyhow!("no tool directory in this turn"))?;
         let text = match call.args.get("what").and_then(Value::as_str) {
             None => cat.directory(12000, &HashSet::new()),
-            Some(what) => match cat.find(what) {
+            Some(what) => match cat.find(what).await {
                 Found::Entry(info) => info.to_string(),
-                Found::Entries(entries) => entries.iter().map(|e| json!({"name":e.name,"folder":e.folder,"description":e.line}).to_string()).collect::<Vec<_>>().join("\n"),
+                Found::Entries(entries) => listed(&entries),
+                Found::Nearest(entries) => format!("The nearest by meaning; none may fit.\n{}", listed(&entries)),
                 Found::Nothing(folders) => format!("No matching tools. Folders: {}", folders.join(", ")),
             },
         };
         Ok(ToolResult::Success(text))
     }
+}
+
+fn listed(entries: &[Entry]) -> String {
+    let one = |e: &Entry| json!({"name":e.name,"folder":e.folder,"description":e.line}).to_string();
+    entries.iter().map(one).collect::<Vec<_>>().join("\n")
 }
 
 #[async_trait]
