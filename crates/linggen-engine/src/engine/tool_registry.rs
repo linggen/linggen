@@ -23,6 +23,14 @@ impl ToolRegistry {
         }
     }
 
+    /// Whether [`Self::execute`] has a tool of this name to run: the same
+    /// three kinds it looks in.
+    pub fn has(&self, name: &str) -> bool {
+        tools::canonical_tool_name(name).is_some()
+            || crate::mcp_client::is_mcp_tool(name)
+            || self.skill_tools.contains_key(name)
+    }
+
     pub async fn execute(&self, call: ToolCall) -> Result<ToolResult> {
         // 1. Built-in engine tools (Read, Edit, Bash, ...). Memory is not
         //    among them — it is an MCP server, routed by qualified name in

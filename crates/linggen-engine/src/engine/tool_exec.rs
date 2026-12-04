@@ -561,7 +561,8 @@ impl AgentEngine {
     }
 
     /// Restriction gates (defense-in-depth), in order: the config-level tool
-    /// set, tools withheld this turn, and a consumer's skill list.
+    /// set, tools withheld this turn, a consumer's skill list, and a name no
+    /// tool has.
     async fn gate_restrictions(
         &mut self,
         t: &ToolTurn<'_>,
@@ -571,7 +572,8 @@ impl AgentEngine {
             .config_restriction(t)
             .or_else(|| self.withheld_restriction(t))
             .or_else(|| self.consumer_skill_restriction(t))
-            .or_else(|| self.account_restriction(t))?;
+            .or_else(|| self.account_restriction(t))
+            .or_else(|| self.no_such_tool(t))?;
         self.refuse_saved(t, messages, msg).await
     }
 
@@ -600,6 +602,15 @@ impl AgentEngine {
                 "tool_not_allowed: tool={} reason=withheld: not available on this turn",
                 t.canonical
             )
+        })
+    }
+
+    /// A name no tool has: said at once, before the person is asked to allow
+    /// what cannot run. A model that lost a name finds it in the directory.
+    fn no_such_tool(&self, t: &ToolTurn<'_>) -> Option<String> {
+        (!self.tools.has(t.canonical)).then(|| {
+            let find = if self.uses_catalogue(None) { " Call find_tools with a few words to find the one you need." } else { "" };
+            format!("unknown tool: {}.{find}", t.canonical)
         })
     }
 

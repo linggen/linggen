@@ -249,11 +249,10 @@ async fn at_an_app_the_talk_has_its_tools_its_text_and_its_place() {
     assert!(looked["result"].as_str().unwrap().contains("looked at ash"), "{looked}");
     let refused = page.call("c3", "EnterPlanMode", json!({})).await;
     assert_eq!(refused["state"], "refused", "{refused}");
-    // A name nobody has is asked about by the gate, as in a typed turn; let
-    // through, it fails, and the talk goes on.
-    assert_eq!(page.call("c4", "NoSuchTool", json!({})).await["state"], "waiting_for_yes");
-    w.api.answer(&card_in(&w, &sid).await, "grant").await;
-    until("the unknown tool's end", async || page.call("c4", "NoSuchTool", json!({})).await["state"] == "failed").await;
+    // A name no tool has is said to be none at once: nobody is asked to
+    // allow it, as in a typed turn.
+    let unknown = page.call("c4", "NoSuchTool", json!({})).await;
+    assert!(unknown["state"] == "refused" && unknown["result"].as_str().unwrap().contains("unknown tool"), "{unknown}");
     assert_eq!(page.say(&[("a2", "ling", "It is a fine oak.")]).await, json!({"kept": ["a2"]}));
     assert_eq!(page.call("c5", "Look", json!({"what": "elm"})).await["state"], "done", "the talk goes on");
 
