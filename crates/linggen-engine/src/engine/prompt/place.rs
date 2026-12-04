@@ -13,6 +13,9 @@
 //!   A file may also name `needs: <agent>`: it adds to the base block only
 //!   while that agent is here (`engine::agent::met`) — so Ling's block
 //!   speaks of a companion only once she has been met.
+//!   A file may name `driver: typed` or `driver: live_voice`: it adds to the
+//!   base block on that driver's turns only — the manual of tools a live
+//!   voice does not have in hand is the typed turn's.
 //!   `surface: soul` is not a surface but an addition to the **soul** itself:
 //!   text the agent's soul says only while its `needs` agent is here, appended
 //!   right after the soul on every surface the agent speaks on — home, app,
@@ -23,6 +26,7 @@
 //!   the engine's member block. The engine names no app and no agent: it
 //!   matches ids.
 
+use crate::engine::session_spec::Driver;
 use crate::engine::skill::record::Places;
 use rust_embed::Embed;
 use serde::Deserialize;
@@ -65,6 +69,16 @@ struct PlaceHeader {
     /// Another agent this block speaks of: it counts only while that agent is here.
     #[serde(default)]
     needs: Option<String>,
+    /// The one driver this block is for; an addition, as `needs` makes one.
+    #[serde(default)]
+    driver: Option<Driver>,
+}
+
+impl PlaceHeader {
+    /// Whether this file is a surface's own block, not an addition to it.
+    fn is_base(&self) -> bool {
+        self.needs.is_none() && self.driver.is_none()
+    }
 }
 
 struct PlaceFile {
@@ -94,21 +108,25 @@ pub(crate) fn engine_place(agent: &str, surface: Surface) -> Option<&'static str
     place_files()
         .iter()
         .find(|p| {
-            p.header.agent == agent && p.header.surface == surface.key() && p.header.needs.is_none()
+            p.header.agent == agent && p.header.surface == surface.key() && p.header.is_base()
         })
         .map(|p| p.body.as_str())
 }
 
-/// What the engine adds to that block for each agent that is here (`present`).
+/// What the engine adds to that block for `driver`, and for each agent that
+/// is here (`present`).
 fn engine_additions<'a>(
     agent: &'a str,
     surface: Surface,
+    driver: Driver,
     present: &'a dyn Fn(&str) -> bool,
 ) -> impl Iterator<Item = &'static str> + 'a {
     place_files()
         .iter()
         .filter(move |p| p.header.agent == agent && p.header.surface == surface.key())
-        .filter(move |p| p.header.needs.as_deref().is_some_and(present))
+        .filter(move |p| !p.header.is_base())
+        .filter(move |p| p.header.driver.is_none_or(|d| d == driver))
+        .filter(move |p| p.header.needs.as_deref().is_none_or(present))
         .map(|p| p.body.as_str())
 }
 
@@ -137,6 +155,7 @@ pub(crate) fn soul_additions(agent: &str, present: &dyn Fn(&str) -> bool) -> Str
 pub(crate) fn place_text(
     agent: &str,
     surface: Surface,
+    driver: Driver,
     declared: Option<&Places>,
     present: &dyn Fn(&str) -> bool,
 ) -> Option<String> {
@@ -148,7 +167,7 @@ pub(crate) fn place_text(
         return Some(says.to_string());
     }
     let mut parts = vec![engine_place(agent, surface)?];
-    parts.extend(engine_additions(agent, surface, present));
+    parts.extend(engine_additions(agent, surface, driver, present));
     Some(parts.join("\n\n"))
 }
 
@@ -197,17 +216,17 @@ mod tests {
             serde_norway::from_str("ling: The world of the game.\nyinyue: At the player's side.")
                 .unwrap();
         assert_eq!(
-            place_text("ling", Surface::App, Some(&declared), &|_| true),
+            place_text("ling", Surface::App, Driver::Typed, Some(&declared), &|_| true),
             None,
             "the app's own agent reads its SKILL.md, not a place"
         );
         assert_eq!(
-            place_text("yinyue", Surface::Member, Some(&declared), &|_| true).as_deref(),
+            place_text("yinyue", Surface::Member, Driver::Typed, Some(&declared), &|_| true).as_deref(),
             Some("At the player's side.")
         );
         let none: Places = serde_norway::from_str("ling: The world of the game.").unwrap();
         assert_eq!(
-            place_text("yinyue", Surface::Member, Some(&none), &|_| true).as_deref(),
+            place_text("yinyue", Surface::Member, Driver::Typed, Some(&none), &|_| true).as_deref(),
             engine_place("yinyue", Surface::Member),
             "no declaration for her: the engine's member block"
         );
@@ -216,15 +235,29 @@ mod tests {
     /// Ling's block speaks of the companion only while she is here.
     #[test]
     fn a_block_speaks_of_another_agent_only_while_she_is_here() {
-        let with = place_text("ling", Surface::Home, None, &|a| a == "yinyue").unwrap();
-        let without = place_text("ling", Surface::Home, None, &|_| false).unwrap();
+        let with = place_text("ling", Surface::Home, Driver::Typed, None, &|a| a == "yinyue").unwrap();
+        let without = place_text("ling", Surface::Home, Driver::Typed, None, &|_| false).unwrap();
         assert!(with.contains("Yinyue lives on this Mac"));
         assert!(
             !without.contains("Yinyue"),
             "unmet: Ling never speaks of her"
         );
         assert!(with.starts_with(&without), "the base is shared");
-        assert_eq!(engine_place("ling", Surface::Home), Some(without.as_str()));
+        assert!(without.starts_with(engine_place("ling", Surface::Home).unwrap()));
+    }
+
+    /// What tools a typed turn plans and hands work over with is said to a
+    /// typed turn alone; the rest of the block is the same for both.
+    #[test]
+    fn a_live_voice_gets_the_block_without_the_typed_turns_tools() {
+        let home = |driver| place_text("ling", Surface::Home, driver, None, &|_| true).unwrap();
+        let (typed, voice) = (home(Driver::Typed), home(Driver::LiveVoice));
+        let base = engine_place("ling", Surface::Home).unwrap();
+        assert!(typed.starts_with(base) && voice.starts_with(base));
+        assert!(!voice.contains("EnterPlanMode") && voice.contains("Yinyue lives on this Mac"));
+        let at = |part: &str| typed.find(part).unwrap();
+        assert!(at("**Your tools here.** A helper is `Task`.") == base.len() + 2, "right after the block, as before");
+        assert!(at("EnterPlanMode") < at("**Yinyue lives on this Mac too**"));
     }
 
     /// A soul addition is the soul's own text while its agent is here, on no
@@ -237,7 +270,7 @@ mod tests {
         assert_eq!(soul_additions("ling", &|_| false), "");
         assert_eq!(soul_additions("yinyue", &|_| true), "");
         for surface in [Surface::Home, Surface::App, Surface::Member] {
-            let block = place_text("ling", surface, None, &|_| true).unwrap_or_default();
+            let block = place_text("ling", surface, Driver::Typed, None, &|_| true).unwrap_or_default();
             assert!(!block.contains("Yinyue is the companion"), "{surface:?}");
         }
     }

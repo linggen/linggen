@@ -7,7 +7,7 @@ fn skill(name: &str, extra: &str) -> Skill {
     let text = format!("---\nname: {name}\ndescription: Find useful songs. Another sentence.\n{extra}tools:\n  - name: Search\n    description: Find a song.\n    cmd: echo\n    tier: read\n    reach: anywhere\n    args:\n      query:\n        type: string\n        required: true\n---\nbody");
     crate::extensions::skills::parse_skill_text(&text, SkillSource::Project).unwrap()
 }
-fn engine() -> AgentEngine {
+pub(super) fn engine() -> AgentEngine {
     let cfg = EngineConfig::from_app_config(
         &crate::config::Config::default(),
         std::env::temp_dir(),
@@ -278,7 +278,7 @@ fn catalogue_in_hand_keeps_the_running_skills_tools_and_plan_mode() {
     let mut left: Vec<&String> = callable.difference(&offered).filter(|n| !n.starts_with("mcp__")).collect();
     left.sort();
     assert_eq!(left, ["AppTool", "RunApp", "Skill"]);
-    assert!(in_hand("mcp__memory__memory_search") && !in_hand("mcp__example__read"));
+    assert!(e.in_hand("mcp__memory__memory_search") && !e.in_hand("mcp__example__read"));
 }
 
 /// Installing more adds lines to the directory, never a definition.

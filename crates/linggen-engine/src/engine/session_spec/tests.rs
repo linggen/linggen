@@ -629,3 +629,17 @@ fn a_devices_turn_runs_under_its_level() {
     let grant = crate::engine::permission::effective_mode_for_path(&e.session_permissions.path_modes, std::path::Path::new("/x"));
     assert_eq!(grant, Some(Edit), "the session's grants are the owner's still");
 }
+
+/// A driver is a turn's own: the next typed turn and a `Task` child are typed.
+#[test]
+fn a_live_voice_drives_one_turn_and_no_child() {
+    let spoken = SessionSpec::unclaimed(None)
+        .typed(SessionPolicy::owner(), Memory::Full, None)
+        .driven_by(Driver::LiveVoice);
+    assert_eq!(spoken.driver, Driver::LiveVoice);
+    assert!(spoken.profile().spoken);
+    let next = spoken.typed(SessionPolicy::owner(), Memory::Full, None);
+    assert_eq!(next.driver, Driver::Typed);
+    assert!(!next.profile().spoken);
+    assert_eq!(SessionSpec::delegated_child(None, true, None, None).driver, Driver::Typed);
+}

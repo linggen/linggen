@@ -360,8 +360,23 @@ fn the_agent_loop_is_started_from_the_listed_places() {
 const PLACE_TOOLS_READERS: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/prompt/mod.rs",
-        5,
+        6,
         "what is offered, in hand and may be called, what is withheld, the memory part",
+    ),
+    (
+        "crates/linggen-engine/src/engine/prompt/spoken.rs",
+        1,
+        "a live voice's directory leaves out what is in hand",
+    ),
+    (
+        "crates/linggen-engine/src/engine/catalogue/tests.rs",
+        2,
+        "a test",
+    ),
+    (
+        "crates/linggen-engine/src/engine/catalogue/cards/tests.rs",
+        1,
+        "a test",
     ),
     (
         "crates/linggen-engine/src/engine/skill_activation.rs",
@@ -397,7 +412,8 @@ fn whose_tools_a_place_gives_is_decided_once() {
         ".app_a_subagent_works_beside(",
         ".skill_takes_the_turn(",
         ".may_hold_whole_set()",
-        ".in_hand_here(",
+        ".in_hand(",
+        ".in_hand_names(",
         ".offered_names_at_an_app(",
     ];
     let asks = |text: &str| ASKS.iter().map(|ask| text.matches(ask).count()).sum();
@@ -423,6 +439,39 @@ fn whose_tools_a_place_gives_is_decided_once() {
     }
     // Outside this folder the field cannot be written at all.
     assert!(include_str!("bind.rs").contains("pub(super) tools: PlaceTools,"));
+}
+
+/// What is in hand is said by `toolset::in_hand` alone, for every driver and
+/// place, and asked where the definitions are made. A driver is told apart
+/// in the listed files only: a new one is looked at, and listed.
+#[test]
+fn what_is_in_hand_is_decided_in_one_place() {
+    let asks = |text: &str| text.matches(".in_hand(").count();
+    let callers: &[(&str, usize, &str)] = &[
+        ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "the definitions in hand"),
+        ("crates/linggen-engine/src/engine/catalogue/tests.rs", 2, "a test"),
+    ];
+    let wrong = mismatches(asks, callers);
+    assert!(wrong.is_empty(), "a second asker of what is in hand:\n{wrong:#?}");
+    let others = mismatches(|text| text.matches("fn in_hand").count(), &[
+        ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "in_hand_definitions: the definitions `in_hand` keeps"),
+    ]);
+    assert!(others.is_empty(), "a second decider of what is in hand:\n{others:#?}");
+
+    let told_apart = |text: &str| text.matches("Driver::LiveVoice").count();
+    let listed: &[(&str, usize, &str)] = &[
+        ("crates/linggen-engine/src/engine/session_spec/driver.rs", 1, "what it withholds"),
+        ("crates/linggen-engine/src/engine/session_spec/apply.rs", 1, "its prompt row"),
+        ("crates/linggen-engine/src/engine/catalogue/mod.rs", 2, "it always has a directory; its wire names"),
+        ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "its cards"),
+        ("src/server/chat/admin.rs", 2, "the export's answer"),
+        ("crates/linggen-engine/src/engine/catalogue/cards/tests.rs", 1, "a test"),
+        ("crates/linggen-engine/src/engine/prompt/place.rs", 1, "a test"),
+        ("crates/linggen-engine/src/engine/prompt/spoken/tests.rs", 2, "a test"),
+        ("crates/linggen-engine/src/engine/session_spec/tests.rs", 2, "a test"),
+    ];
+    let wrong = mismatches(told_apart, listed);
+    assert!(wrong.is_empty(), "a driver told apart in a new place (file, found, listed):\n{wrong:#?}");
 }
 
 #[test]

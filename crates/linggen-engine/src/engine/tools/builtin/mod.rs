@@ -50,6 +50,7 @@ use super::{ToolCall, ToolResult, Tools};
 use crate::engine::permission::PermissionMode;
 use anyhow::Result;
 use async_trait::async_trait;
+use ling_mem::catalog::{Card, CardArg};
 use serde_json::Value;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -66,6 +67,12 @@ pub trait Tool: Send + Sync {
 
     /// Description shown to the model.
     fn description(&self) -> &'static str;
+
+    /// Its short card, when a live voice has it in hand
+    /// (`turn_place::toolset::VOICE_HAND`).
+    fn card(&self) -> Option<Card> {
+        None
+    }
 
     /// Permission tier the agent must hold on the target path before this
     /// tool can run.
@@ -199,6 +206,11 @@ pub(super) fn lookup_all(name: &str) -> impl Iterator<Item = &'static Arc<dyn To
 /// Public tier lookup used by `engine::permission::tool_action_tier`.
 pub fn builtin_tier(name: &str) -> Option<PermissionMode> {
     lookup(name).map(|t| t.tier())
+}
+
+/// The short card of the tool of this very name (`catalogue::cards`).
+pub(crate) fn builtin_card(name: &str) -> Option<Card> {
+    registry().iter().find(|t| t.name() == name)?.card()
 }
 
 /// Cache/redundancy-gate participation, used by `engine::tool_exec`.

@@ -14,6 +14,7 @@ pub mod core_block;
 mod notes;
 pub mod place;
 pub mod profile;
+mod spoken;
 pub mod world;
 pub(crate) mod work;
 
@@ -37,6 +38,7 @@ pub enum PromptPurpose {
 }
 
 use super::types::*;
+use crate::engine::session_spec::Driver;
 use crate::engine::tools;
 use crate::engine::turn_place::PlaceTools;
 use crate::message::ChatMessage;
@@ -321,6 +323,9 @@ impl AgentEngine {
             .unwrap_or("");
         let mut soul = Soul::of(personality, spec_body);
         soul.addition = self.soul_addition();
+        if self.prompt_profile.spoken {
+            return self.spoken_persona(soul);
+        }
 
         if let Some(mission) = &self.active_mission {
             return mission_prompt(soul, mission, self.language_line());
@@ -515,7 +520,7 @@ impl AgentEngine {
             .or(self.spec.as_ref().map(|s| s.name.as_str()))?;
         let manager = self.tools.get_manager();
         let here = |other: &str| manager.as_ref().is_none_or(|m| m.agent_present(other));
-        place::place_text(agent, surface, self.declared_places(), &here).map(|t| place::render(&t))
+        place::place_text(agent, surface, self.session_spec.driver, self.declared_places(), &here).map(|t| place::render(&t))
     }
 
     /// The skills this agent may take up. None in an app session — the model
@@ -680,7 +685,7 @@ impl AgentEngine {
             self.active_mission.is_some(),
             self.spec.as_ref().map(|s| s.name.clone()),
         );
-        if self.carries_owner_memory() {
+        if self.memory_manual_rides() {
             // Head differs by whether the store has `tier=core` rows; the
             // shared tail (save triggers, retrieval-visibility, usage rules)
             // is one fragment so the two heads can't drift apart. Where the
@@ -699,8 +704,8 @@ impl AgentEngine {
             // server's instructions — one doctrine source for every host.
         }
 
-        // --- A turn held to its app: core and the app's own memory, read-only ---
-        if !self.carries_owner_memory() {
+        // --- A turn held to its app, or spoken: core and the app's own index, no manual ---
+        if !self.memory_manual_rides() {
             let dir = self.prompt_profile.memory_app_dir.as_deref();
             let place = dir.and_then(crate::engine::tools::place_of);
             if let Some(text) = core_block::load_app_start(
@@ -725,6 +730,12 @@ impl AgentEngine {
         stable.hash(&mut hasher);
         let hash = hasher.finish();
         (stable, hash)
+    }
+
+    /// Whether the owner's memory comes with how to keep it (the shared
+    /// tail). A live voice gets the facts alone: its two cards say the rest.
+    fn memory_manual_rides(&self) -> bool {
+        self.carries_owner_memory() && !self.prompt_profile.spoken
     }
 
     /// Build the thread's system message again, the one way it is built:
@@ -775,6 +786,10 @@ impl AgentEngine {
             cache.instruction_watch = instruction_watch;
         }
         let mut system = self.cached_system_prompt.as_ref().unwrap().content.clone();
+        if self.prompt_profile.spoken {
+            system.push_str(&self.spoken_sections(allowed_tools));
+            return system;
+        }
 
         // A conversational companion (e.g. Yinyue) declares none of the "doing"
         // tools — no files, code, shell, delegation, or planning. It gets the
@@ -975,9 +990,7 @@ impl AgentEngine {
         // The apps whose actions `AppTool` reaches from here.
         if has_tools {
             if self.uses_catalogue(allowed_tools) {
-                let in_hand = self.offered_tool_definitions(allowed_tools).iter()
-                    .filter_map(|d| d.pointer("/function/name").and_then(|n| n.as_str()).map(str::to_owned))
-                    .collect();
+                let in_hand = self.in_hand_names(allowed_tools);
                 system.push_str(&self.prompt_store.render_or_fallback("system-prompt.catalogue_header", &[]));
                 system.push_str(&self.catalogue(allowed_tools).directory(6000, &in_hand));
             } else {
@@ -1049,7 +1062,10 @@ impl AgentEngine {
         }
         self.drop_withheld(&mut allowed_tools);
 
-        let system = self.system_message(task, native_tools, allowed_tools.as_ref());
+        let mut system = self.system_message(task, native_tools, allowed_tools.as_ref());
+        if self.prompt_profile.spoken {
+            system.push_str(&self.spoken_now(allowed_tools.as_ref(), purpose));
+        }
 
         let mut messages = vec![ChatMessage::new("system", system)];
         self.push_context_record(
@@ -1161,16 +1177,18 @@ impl AgentEngine {
         // system prompt that changes is a cache that never hits. The world
         // is not built here: the turn kept it in the thread when it started
         // (`world::keep`). An export shows the block the next turn would
-        // keep.
-        if let Some(room) = self.right_now_block(allowed_tools.as_ref()) {
+        // keep. A live voice has one instruction and nothing beside it: its
+        // world is in there already (`spoken_now`).
+        let beside = !self.prompt_profile.spoken;
+        if let Some(room) = self.right_now_block(allowed_tools.as_ref()).filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", room));
         }
         // The agent's own notes ride the same way: hers alone, read fresh
         // for each request, never a row another member of the table reads.
-        if let Some(notes) = self.notes_block(allowed_tools.as_ref()) {
+        if let Some(notes) = self.notes_block(allowed_tools.as_ref()).filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", notes));
         }
-        if purpose == PromptPurpose::Preview {
+        if beside && purpose == PromptPurpose::Preview {
             if let Some(world) = self.world_preview() {
                 messages.push(ChatMessage::new("system", world));
             }
@@ -1391,6 +1409,7 @@ impl AgentEngine {
         // tools, reach no app from outside the one they stand in.
         let held_to_app = self.is_app_session() && self.place_tools() == PlaceTools::AppOnly;
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
+            || self.session_spec.driver.withholds(name)
             || self.turn_tool_allowlist.as_ref().is_some_and(|allowed| !allowed.contains(name))
             || self
                 .withheld_tools
@@ -1400,15 +1419,30 @@ impl AgentEngine {
     }
 
     /// The native tool definitions offered this turn: the allowed set's,
-    /// less what is withheld — an unrestricted set (`None`) included.
+    /// less what is withheld — an unrestricted set (`None`) included — as the
+    /// turn's driver is sent them: a live voice gets the short cards.
     pub fn offered_tool_definitions(
+        &self,
+        allowed: Option<&HashSet<String>>,
+    ) -> Vec<serde_json::Value> {
+        let defs = self.in_hand_definitions(allowed);
+        match self.session_spec.driver {
+            Driver::Typed => defs,
+            Driver::LiveVoice => defs.into_iter().map(super::catalogue::cards::for_a_voice).collect(),
+        }
+    }
+
+    /// The same, in full and under the engine's names: what is in hand
+    /// (`turn_place::toolset::in_hand`) where the turn has a directory,
+    /// everything it may call where it has none.
+    pub(crate) fn in_hand_definitions(
         &self,
         allowed: Option<&HashSet<String>>,
     ) -> Vec<serde_json::Value> {
         let mut defs = self.callable_tool_definitions(allowed);
         if self.uses_catalogue(allowed) {
             defs.retain(|d| d.pointer("/function/name").and_then(|n| n.as_str())
-                .is_some_and(|name| super::catalogue::in_hand(name) && self.in_hand_here(name)));
+                .is_some_and(|name| self.in_hand(name)));
             let wrappers = ["find_tools".to_string(), "use_tool".to_string()].into_iter().collect();
             defs.extend(self.tools.oai_tool_definitions(Some(&wrappers)));
         }

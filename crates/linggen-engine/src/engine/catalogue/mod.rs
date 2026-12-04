@@ -1,3 +1,6 @@
+pub(crate) mod cards;
+
+use super::session_spec::Driver;
 use super::skill::reach::Offer;
 use super::skill::tools::action_row;
 use super::AgentEngine;
@@ -31,6 +34,16 @@ pub enum Found {
     /// By meaning: the nearest there are, which may not fit.
     Nearest(Vec<Entry>),
     Nothing(Vec<String>),
+}
+
+/// Which folder gives way first when a directory is too long.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Shorten {
+    /// The longest, down to its count while others keep their lines.
+    LongestFolder,
+    /// The longest that still has lines: every tool is named before any
+    /// folder is a count, so a live voice sees what it can do.
+    LinesBeforeNames,
 }
 
 /// How many entries a search with words answers.
@@ -108,25 +121,25 @@ fn entry(
     }
 }
 
-/// Whether a tool this turn may call is sent with its full description. All
-/// are — the built-ins, plan mode, the memory server's, the running skill's
-/// own — except the sets that grow with what is installed: other MCP servers'
-/// tools, and the three calls that the directory's entries translate to.
-pub(crate) fn in_hand(name: &str) -> bool {
-    if name.starts_with("mcp__") {
-        return name.starts_with("mcp__memory__");
-    }
-    !matches!(name, "AppTool" | "RunApp" | "Skill")
-}
-
 impl AgentEngine {
+    /// Whether this turn reaches tools through the directory. A live voice
+    /// always does, whatever it may call: it has a few cards in hand and
+    /// carries no manual, so at a place held to its app's tools the directory
+    /// lists what the app names and nothing else.
     pub fn uses_catalogue(&self, allowed: Option<&HashSet<String>>) -> bool {
+        if self.session_spec.driver == Driver::LiveVoice {
+            return allowed.is_none_or(|set| !set.is_empty());
+        }
         self.may_hold_whole_set()
             && allowed.is_none_or(|set| set.contains("AppTool"))
             && !self.is_withheld("AppTool")
     }
 
     pub(crate) fn translate_listed_calls(&self, actions: Vec<super::types::ToolUse>) -> Vec<super::types::ToolUse> {
+        let actions: Vec<_> = match self.session_spec.driver {
+            Driver::Typed => actions,
+            Driver::LiveVoice => actions.into_iter().map(cards::by_engine_name).collect(),
+        };
         let Some(cat) = &self.tools.builtins.catalogue else { return actions };
         actions.into_iter().map(|mut call| {
             let wrapper = call.action.tool == "use_tool";
@@ -258,7 +271,19 @@ impl Catalogue {
         folders
     }
 
+    /// The apps it can open, each with what it is for.
+    pub(crate) fn apps(&self) -> Vec<(&str, &str)> {
+        let app = |e: &'_ Entry| matches!(e.kind, Kind::Open { .. });
+        self.entries.iter().filter(|e| app(e)).map(|e| (e.folder.as_str(), e.line.as_str())).collect()
+    }
+
     pub fn directory(&self, max_chars: usize, in_hand: &HashSet<String>) -> String {
+        self.directory_shortened(max_chars, in_hand, Shorten::LongestFolder)
+    }
+
+    /// The directory within `max_chars`, its folders shortened in the order
+    /// `shorten` says.
+    pub(crate) fn directory_shortened(&self, max_chars: usize, in_hand: &HashSet<String>, shorten: Shorten) -> String {
         let filtered = Catalogue {
             entries: self
                 .entries
@@ -318,7 +343,10 @@ impl Catalogue {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| levels[*i] < 3)
-                .max_by_key(|(i, r)| r.1[levels[*i]].chars().count());
+                .max_by_key(|(i, r)| {
+                    let lines_go_first = shorten == Shorten::LinesBeforeNames && levels[*i] == 0;
+                    (lines_go_first, r.1[levels[*i]].chars().count())
+                });
             if let Some((i, _)) = choice {
                 levels[i] += 1;
             } else {

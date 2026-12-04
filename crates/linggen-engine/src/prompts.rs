@@ -17,6 +17,14 @@ pub mod keys {
     pub const WORK_CODE_OPENAI: &str = "work-code.openai";
     pub const WORK_CODE_GEMINI: &str = "work-code.gemini";
     pub const WORK_CODE_DEEPSEEK: &str = "work-code.deepseek";
+    // -- voice.* (a live voice, `engine::prompt::spoken`)
+    pub const VOICE_LANGUAGE: &str = "voice.language";
+    pub const VOICE_LINGGEN: &str = "voice.linggen";
+    pub const VOICE_GUIDE: &str = "voice.guide";
+    pub const VOICE_APPS: &str = "voice.apps";
+    pub const VOICE_MANNER: &str = "voice.manner";
+    pub const VOICE_DIRECTORY: &str = "voice.directory";
+    pub const VOICE_NOW: &str = "voice.now";
     // -- system-prompt.* --------------------------------------------------
     pub const SYSTEM_FALLBACK_IDENTITY: &str = "system-prompt.fallback_identity";
     pub const SYSTEM_SKILLS_HEADER: &str = "system-prompt.skills_header";
@@ -108,6 +116,7 @@ pub use keys::{
 
 const TOML_DEFAULTS: &[(&str, &str)] = &[
     ("work-code", include_str!("../../../prompts/work-code.toml")),
+    ("voice", include_str!("../../../prompts/voice.toml")),
     (
         "system-prompt",
         include_str!("../../../prompts/system-prompt.toml"),
@@ -457,6 +466,13 @@ mod tests {
             keys::SYSTEM_PROJECT_INSTRUCTIONS_FOOTER,
             keys::SYSTEM_ENVIRONMENT_BLOCK,
             keys::SYSTEM_RIGHT_NOW_BLOCK,
+            keys::VOICE_LANGUAGE,
+            keys::VOICE_LINGGEN,
+            keys::VOICE_GUIDE,
+            keys::VOICE_APPS,
+            keys::VOICE_MANNER,
+            keys::VOICE_DIRECTORY,
+            keys::VOICE_NOW,
             keys::SYSTEM_WORLD_BLOCK,
             keys::SYSTEM_NOTES_BLOCK,
             keys::SYSTEM_UNAVAILABLE_HEADER,

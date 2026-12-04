@@ -6,8 +6,9 @@
 //! `lock_tests::whose_tools_a_place_gives_is_decided_once`.
 
 use crate::agent_ids::{COMPANION_AGENT_ID, LEAD_AGENT_ID};
+use crate::engine::catalogue::cards::wire_name;
 use crate::engine::permission::{PermissionMode, SessionPermissions};
-use crate::engine::session_spec::beside_the_apps_grants;
+use crate::engine::session_spec::{beside_the_apps_grants, Driver};
 use crate::engine::skill::Skill;
 use crate::engine::{AgentEngine, AgentRole};
 use std::borrow::Cow;
@@ -24,6 +25,19 @@ pub(crate) enum PlaceTools {
     WithHers,
 }
 
+/// What a live voice has in hand beside its place's own tools, by the
+/// engine's names: every one has a short card (`catalogue::cards`), and
+/// nothing else has.
+pub(crate) const VOICE_HAND: [&str; 7] = [
+    "find_tools",
+    "use_tool",
+    "WebSearch",
+    "WebFetch",
+    "mcp__memory__memory_search",
+    "mcp__memory__memory_add",
+    "recent_activity",
+];
+
 impl AgentEngine {
     /// Whose tools this turn holds at its place.
     pub(crate) fn place_tools(&self) -> PlaceTools {
@@ -34,9 +48,14 @@ impl AgentEngine {
 
     /// Whether this turn could have an agent's whole set in reach, wherever
     /// it stands: the leading agent in an open talk, on a model that takes
-    /// native tools. Never the companion, a mission's run or a subagent.
+    /// native tools (a live voice's does; the session's text model has no
+    /// say in it). Never the companion, a mission's run or a subagent.
     pub(crate) fn may_hold_whole_set(&self) -> bool {
-        self.model_manager.supports_tools(&self.model_id)
+        let takes_tools = match self.session_spec.driver {
+            Driver::Typed => self.model_manager.supports_tools(&self.model_id),
+            Driver::LiveVoice => true,
+        };
+        takes_tools
             && self.role == AgentRole::Lead
             && self.agent_id.as_deref() != Some(COMPANION_AGENT_ID)
             && self.active_mission.is_none()
@@ -70,19 +89,40 @@ impl AgentEngine {
         }
     }
 
-    /// Whether one of her tools is sent with its full description at the
-    /// place she is in, or reached through the directory. At an app that
-    /// names its tools she carries those, the app's own, whatever she takes
-    /// up there, her memory and notes and the ways to ask and to be heard; a game's
-    /// turn does not carry the manual of every tool she has.
-    pub(crate) fn in_hand_here(&self, name: &str) -> bool {
+    /// Whether a tool this turn may call is in hand — sent with its own
+    /// definition, where the turn has a directory for the rest. The one place
+    /// that says so, for every driver and place.
+    ///
+    /// Typed: every tool but the sets that grow with what is installed (other
+    /// MCP servers' tools, and the three calls the directory's entries
+    /// translate to). At an app that names its tools she carries those, the
+    /// app's own, whatever she takes up there, her memory and notes and the
+    /// ways to ask and to be heard; a game's turn does not carry the manual of
+    /// every tool she has.
+    ///
+    /// A live voice: [`VOICE_HAND`] and the tools the app it stands in
+    /// declares, unless one would take a card's name.
+    pub(crate) fn in_hand(&self, name: &str) -> bool {
+        if self.session_spec.driver == Driver::LiveVoice {
+            let apps_own = self.tools.skill_tools.get(name).is_some_and(|def| {
+                def.skill_name.is_some()
+                    && def.skill_name.as_deref() == self.active_skill.as_ref().map(|s| s.name.as_str())
+            });
+            let a_cards_name = VOICE_HAND.iter().any(|card| wire_name(card) == name);
+            return VOICE_HAND.contains(&name) || (apps_own && !a_cards_name);
+        }
+        let memory = name.starts_with("mcp__memory__");
+        let grows = name.starts_with("mcp__") && !memory;
+        if grows || matches!(name, "AppTool" | "RunApp" | "Skill") {
+            return false;
+        }
         let app = match self.place_tools() {
             PlaceTools::AppOnly => return true,
             PlaceTools::WithHers => self.active_skill.as_ref(),
         };
         app.is_none_or(|app| app.allowed_tools.is_none() || self.is_the_apps(app, name))
             || self.tools.skill_tools.contains_key(name)
-            || name.starts_with("mcp__memory__")
+            || memory
             || self.own_note_tools().any(|note| note == name)
             || matches!(name, "AskUser" | "Voice")
     }
@@ -90,11 +130,14 @@ impl AgentEngine {
     /// The names of the tools sent in full at an app's place where she has
     /// hers too; `None` anywhere else.
     pub(crate) fn offered_names_at_an_app(&self, allowed: Option<&HashSet<String>>) -> Option<HashSet<String>> {
-        (self.place_tools() == PlaceTools::WithHers).then(|| {
-            let defs = self.offered_tool_definitions(allowed);
-            let name = |d: &serde_json::Value| d.pointer("/function/name").and_then(|n| n.as_str()).map(str::to_owned);
-            defs.iter().filter_map(name).collect()
-        })
+        (self.place_tools() == PlaceTools::WithHers).then(|| self.in_hand_names(allowed))
+    }
+
+    /// The names of the tools in hand this turn, by the engine's own names —
+    /// what the directory leaves out.
+    pub(crate) fn in_hand_names(&self, allowed: Option<&HashSet<String>>) -> HashSet<String> {
+        let name = |d: &serde_json::Value| d.pointer("/function/name").and_then(|n| n.as_str()).map(str::to_owned);
+        self.in_hand_definitions(allowed).iter().filter_map(name).collect()
     }
 
     /// The grants a call of `tool` is judged under. Where she has her own

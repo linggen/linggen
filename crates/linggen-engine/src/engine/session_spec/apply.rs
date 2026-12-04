@@ -3,7 +3,7 @@
 //! place narrows the turn on top of it (`turn_place::bind`) and puts back
 //! what it narrowed when the turn ends.
 
-use super::{Framing, Permission, SessionSpec, Work};
+use super::{Driver, Framing, Permission, SessionSpec, Work};
 use crate::engine::prompt::profile::PromptProfile;
 use crate::engine::AgentEngine;
 use std::collections::HashSet;
@@ -25,7 +25,10 @@ impl SessionSpec {
         };
         self.memory.narrow(&mut profile);
         profile.task_bootstrap = self.framing == Framing::Task;
-        profile
+        match self.driver {
+            Driver::Typed => profile,
+            Driver::LiveVoice => profile.for_a_live_voice(),
+        }
     }
 
     fn write(&self, engine: &mut AgentEngine, kept: Option<PlaceScope>) {

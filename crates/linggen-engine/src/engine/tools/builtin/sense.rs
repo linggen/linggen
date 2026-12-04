@@ -1,7 +1,7 @@
 //! What a resident agent perceives: sense and recent_activity.
 
 use super::super::{ToolCall, ToolResult, Tools};
-use super::Tool;
+use super::{Card, CardArg, Tool};
 use crate::engine::permission::PermissionMode;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -215,6 +215,16 @@ impl Tool for RecentActivityTool {
          span shown; with totals, rows come only when limit is set. Read the totals; do \
          not add durations yourself. A plain call also lists the other device's latest \
          lines. Returns JSON."
+    }
+    fn card(&self) -> Option<Card> {
+        Some(Card {
+            line: "What they did lately on their devices, by day.",
+            args: const { &[
+                CardArg::may("since", "string", "today, yesterday, YYYY-MM-DD, or -3d"),
+                CardArg::may("until", "string", "the same forms; now when left out"),
+                CardArg::may("totals", "boolean", "true for how long and how often, per app"),
+            ] },
+        })
     }
     fn tier(&self) -> PermissionMode {
         PermissionMode::Read

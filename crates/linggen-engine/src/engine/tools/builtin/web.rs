@@ -2,7 +2,7 @@
 
 use super::super::delegation::{WebFetchArgs, WebSearchArgs};
 use super::super::{ToolCall, ToolResult, Tools};
-use super::Tool;
+use super::{Card, CardArg, Tool};
 use crate::engine::permission::PermissionMode;
 use anyhow::Result;
 use async_trait::async_trait;
@@ -29,6 +29,12 @@ impl Tool for WebSearchTool {
          pictures come from ImageSearch (run it alongside), videos from \
          VideoSearch, a known page's pictures from WebFetch. If it reports a key, sign-in, \
          or quota error, do not retry — tell the user instead."
+    }
+    fn card(&self) -> Option<Card> {
+        Some(Card {
+            line: "Search the web for anything current: weather, news, prices, stocks, facts.",
+            args: const { &[CardArg::needed("query", "string", "what to search for")] },
+        })
     }
     fn tier(&self) -> PermissionMode {
         PermissionMode::Read
@@ -109,6 +115,12 @@ impl Tool for WebFetchTool {
          [turn2image1]: writing a number in the answer shows that source as a link, or that \
          picture itself — worth it when the person asks what something looks like or a step \
          is clearer seen, so fetch a good page for it (the maker's or a product page)."
+    }
+    fn card(&self) -> Option<Card> {
+        Some(Card {
+            line: "Read one web page.",
+            args: const { &[CardArg::needed("url", "string", "its address")] },
+        })
     }
     fn tier(&self) -> PermissionMode {
         PermissionMode::Read

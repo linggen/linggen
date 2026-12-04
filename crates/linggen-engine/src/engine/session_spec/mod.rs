@@ -9,9 +9,11 @@
 
 mod apply;
 pub mod delegate;
+mod driver;
 mod grants;
 mod preset;
 
+pub use driver::Driver;
 pub use grants::{Covered, PresetGrants};
 pub(crate) use grants::{beside_the_apps_grants, with_skill_grants};
 
@@ -61,6 +63,9 @@ pub struct SessionSpec {
     /// and this machine's. Set only where a turn is typed ([`SessionSpec::typed`])
     /// and carried to its `Task` children.
     pub ceiling: Option<PermissionMode>,
+    /// Who drives this turn ([`SessionSpec::driven_by`]). A `Task` child's is
+    /// always typed, whoever drives its parent.
+    pub driver: Driver,
     /// Trusted admission of this turn, never loaded from session metadata.
     pub read_origin: super::permission::ReadOrigin,
     /// The folders of the app a `Task` child works beside with its parent's
@@ -312,6 +317,7 @@ impl SessionSpec {
             creator: Some(meta.creator.clone()),
             policy,
             ceiling: None,
+            driver: Driver::Typed,
             read_origin: Default::default(),
             beside_app: None,
             grants: PresetGrants::default(),
@@ -335,6 +341,7 @@ impl SessionSpec {
             creator,
             policy: None,
             ceiling: None,
+            driver: Driver::Typed,
             read_origin: Default::default(),
             beside_app: None,
             grants: PresetGrants::default(),
@@ -368,6 +375,7 @@ impl SessionSpec {
             None => memory,
         };
         self.framing = Framing::Turn;
+        self.driver = Driver::Typed;
         self
     }
 

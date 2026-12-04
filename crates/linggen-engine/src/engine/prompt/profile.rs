@@ -28,6 +28,9 @@ pub struct PromptProfile {
     pub include_delegation: bool,
     /// Consumer-specific frame: explains constraints to the model.
     pub consumer_frame: bool,
+    /// Spoken live: the sections a voice model needs to talk as this agent,
+    /// and none of the manuals ([`PromptProfile::for_a_live_voice`]).
+    pub spoken: bool,
     /// Scoped per-app memory: set when the bound skill declares
     /// `memory-context` (its opt-in to memory). The turn auto-recalls ONLY the
     /// rows under `memory_app_dir` (`~/.linggen/skills/<name>`) and the prompt
@@ -52,6 +55,7 @@ impl PromptProfile {
             task_bootstrap: false,
             include_delegation: true,
             consumer_frame: false,
+            spoken: false,
             memory_context: None,
             memory_app_dir: None,
             memory_recall_min_score: None,
@@ -69,10 +73,25 @@ impl PromptProfile {
             task_bootstrap: false,
             include_delegation: false,
             consumer_frame: true,
+            spoken: false,
             memory_context: None,
             memory_app_dir: None,
             memory_recall_min_score: None,
             memory_recall_count: None,
+        }
+    }
+
+    /// The live voice's row, over the asker's own: who the agent is, whom it
+    /// talks to, where it stands and how it speaks stay whole; what is only a
+    /// manual for tools it reaches through the directory goes. It takes from
+    /// the asker's sections and never gives one back.
+    pub fn for_a_live_voice(self) -> Self {
+        Self {
+            include_environment: false,
+            include_project_context: false,
+            include_delegation: false,
+            spoken: true,
+            ..self
         }
     }
 
