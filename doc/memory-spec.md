@@ -318,10 +318,23 @@ always there and is not read):
 means "indexed"; move the open review items onto their rows before the queue
 goes.
 
-**Not proven.** That an agent sets `solve` unasked, updates the right row, sets
-`solved`, and does not mix the two words up. Still proposed: the 600-character cap counts the top only; the log
-may be tidied away once the row is `solved`. To be measured on a real session before the build; an end-of-turn
-check is added only if the three reminders are not enough.
+**Measured before the build** (2026-12-04, a mock store, pieces of one real
+session, Sonnet 5.5 and Opus 5.5, 30 runs; the author wrote both the cases and
+the answers). With the two texts above and no end-of-turn check:
+- The main item of the turn was recorded, updated or closed in 24 of 24 runs,
+  also after a coding task; 6 of 6 turns with nothing to keep made no new row.
+- No update dropped an old log line; none mixed up `solve` and `solved`.
+- Missed: a question the agent itself asks in its last sentence, and once a
+  side point agreed several messages earlier.
+- Telling the agent to record its own questions made it file passing ones
+  ("shall I fix it too?") and did not fix the miss: not adopted. An
+  end-of-turn check found the misses but is one more model call on every turn:
+  not built now.
+- Not measured: sessions of a hundred turns, the models Ling runs on, Codex,
+  and whether recall finds the row (a bare "yes" matches nothing).
+
+Still proposed: the 600-character cap counts the top only; the log may be
+tidied away once the row is `solved`.
 
 ## Open / next
 
