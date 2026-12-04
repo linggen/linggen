@@ -96,12 +96,13 @@ pub fn build_schema() -> Arc<Schema> {
         // a reply. NULL reads as 0.
         Field::new("recalled", DataType::UInt32, true),
         Field::new("used", DataType::UInt32, true),
-        Field::new("status", DataType::Utf8, true),
         Field::new(
             "review_at",
             DataType::Timestamp(TimeUnit::Microsecond, Some(TZ_UTC.into())),
             true,
         ),
+        // `new` is NULL; text an older or newer build wrote reads as `new`.
+        Field::new("status", DataType::Utf8, true),
     ]))
 }
 
@@ -287,12 +288,12 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(indexed),
             Arc::new(recalled),
             Arc::new(used),
+            Arc::new(review_at),
             Arc::new(StringArray::from_iter(
                 facts
                     .iter()
                     .map(|f| (!f.status.is_new()).then(|| f.status.as_str())),
             )),
-            Arc::new(review_at),
         ],
     )
     .context("building facts RecordBatch")
@@ -683,7 +684,7 @@ mod tests {
     }
 
     #[test]
-    fn schema_has_twentytwo_fields() {
+    fn schema_has_twentythree_fields() {
         let schema = build_schema();
         assert_eq!(schema.fields().len(), 23);
         assert!(schema.field_with_name("contexts").is_err());
@@ -718,8 +719,8 @@ mod tests {
                 "indexed",
                 "recalled",
                 "used",
-                "status",
                 "review_at",
+                "status",
             ]
         );
     }

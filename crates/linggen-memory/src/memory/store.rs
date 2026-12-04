@@ -599,7 +599,7 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
     // Every column added after the initial schema, in add order:
     // `host` (2026-05-20), the archive pair (2026-08-17), the account pair
     // (2026-09-08), the scope pair (2026-10-04), the heat pair (2026-11-25),
-    // the review date (2026-11-30).
+    // the review date (2026-11-30), the status (2026-12-04).
     let late: &[(&str, DataType)] = &[
         ("host", DataType::Utf8),
         (
@@ -613,11 +613,11 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
         ("indexed", DataType::Boolean),
         ("recalled", DataType::UInt32),
         ("used", DataType::UInt32),
-        ("status", DataType::Utf8),
         (
             "review_at",
             DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
         ),
+        ("status", DataType::Utf8),
     ];
     // A v1 table may carry a renamed column under its v1 name (`hook` for
     // `summary`); the 1→2 step renames it, so it is not added twice.
@@ -3357,7 +3357,6 @@ mod tests {
     /// Every column added after the first schema, in the order
     /// `ensure_late_schema_additions` adds them.
     const LATE_COLUMNS: [&str; 11] = [
-        "status",
         "host",
         "expired_at",
         "superseded_by",
@@ -3368,6 +3367,7 @@ mod tests {
         "recalled",
         "used",
         "review_at",
+        "status",
     ];
 
     /// A table from before every late column (the first schema, v2 names):
