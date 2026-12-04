@@ -234,6 +234,35 @@ mod tests {
         }
     }
 
+    /// The move is a change like any other: a replica that pulls from where
+    /// it stood gets each row with its status and its line.
+    #[tokio::test]
+    async fn a_replica_gets_the_moved_rows_on_its_next_pull() {
+        let (dir, there) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let state = opened(dir.path()).await;
+        put(&state, "doubted", 40, |_| {}).await;
+        put(&state, "ruled", 40, |_| {}).await;
+        let stood = state.store.changes().unwrap().head();
+        drop(state);
+        file(
+            dir.path(),
+            &[item("i1", &["doubted"], "open", "still so?"), item("i2", &["ruled"], "resolved", "yes")],
+        );
+        let state = opened(dir.path()).await;
+        let since = serde_json::from_value(json!({"since": stood})).unwrap();
+        let page = crate::ops::sync::changes(&state, since).await.unwrap();
+        assert_eq!(page["rows"].as_array().unwrap().len(), 2, "{page}");
+
+        let replica = opened(there.path()).await;
+        assert!(crate::replica::pull::apply_value(&replica, &page).await.is_ok());
+        for id in ["doubted", "ruled"] {
+            let (here, pulled) = (row(&state, id).await, row(&replica, id).await);
+            assert_eq!((&pulled.content, pulled.status), (&here.content, here.status));
+        }
+        assert_eq!(row(&replica, "doubted").await.status, Status::Solve);
+        assert_eq!(row(&replica, "ruled").await.status, Status::Solved);
+    }
+
     /// A row settled after a move that did not finish is not doubted again
     /// by the next open.
     #[tokio::test]

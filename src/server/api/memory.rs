@@ -342,7 +342,7 @@ pub(crate) fn verb_mutates(verb: &str) -> Option<bool> {
     match verb {
         "search" | "list" | "get" | "count" | "days" | "chains" | "stats" => Some(false),
         "add" | "add_batch" | "update" | "delete" | "forget" | "sweep" | "remember_day"
-        | "harvest_day" | "issue_add" | "restamp" => Some(true),
+        | "harvest_day" | "restamp" => Some(true),
         "accounts" => Some(false),
         _ => None,
     }
@@ -735,7 +735,6 @@ mod tests {
             "harvest_day",
             "sweep",
             "chains",
-            "issue_add",
             "stats",
         ] {
             assert!(is_safe_verb(verb), "{verb} should be forwardable");
@@ -764,7 +763,6 @@ mod tests {
             "sweep",
             "remember_day",
             "harvest_day",
-            "issue_add",
         ] {
             assert!(is_safe_verb(verb), "{verb} should be forwardable");
             assert!(verb_mutates(verb).is_some(), "{verb} should be classified");
@@ -789,6 +787,8 @@ mod tests {
         ] {
             assert_eq!(verb_mutates(verb), Some(true), "{verb} mutates");
         }
+        // Between machines only: a page has no write that lost.
+        assert_eq!(verb_mutates("issue_add"), None);
         assert_eq!(verb_mutates("wat"), None);
         assert_eq!(verb_mutates(""), None);
     }

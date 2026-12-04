@@ -214,7 +214,6 @@ async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
     assert_eq!(won["status"], "solve");
     let back = b.ok("get", json!({"id": id})).await;
     assert_eq!((&back["content"], &back["status"]), (&won["content"], &won["status"]));
-    assert!(!b.data_dir().join(format!("memory/.{}.json", "issues")).exists());
 }
 
 /// What B queued is kept whatever became of it at A: the words of an edit of

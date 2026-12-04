@@ -262,12 +262,12 @@ LongMemEval is a retrieval regression check only; it rewards hoarding — never
 optimize toward it. The real scorecard is the write-side eval (extraction,
 routing, dedup, reconcile, decay, secrets) against a throwaway store.
 
-## Decided 2026-12-04, partly built: solve on the row, fewer fields
+## Decided 2026-12-04: solve on the row (built), fewer fields (not built)
 
 The sections above describe what runs today. **Built:** `status`, the text
 kept like minutes, when the agent is told, the dream's clock, and the review
 queue gone (a doubt is on its row; review goes by the longest untouched).
-**Not built:** the fields below — `indexed`, `used`, `outcome` and `review_at`
+**Still not built:** the fields below — `indexed`, `used`, `outcome` and `review_at`
 still exist (`review_at` is neither written by the dream nor read), and heat
 is still counted from citations.
 

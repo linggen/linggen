@@ -150,7 +150,11 @@ mod tests {
         ruled.updated_at = Some(Utc::now() - Duration::days(20));
         let mut touched = old("touched", "the plan for spring", 500);
         touched.updated_at = Some(Utc::now() - Duration::days(2));
+        // Promoted two days ago, about a day long past: judged just now.
+        let mut promoted = old("promoted", "the plan for May", 2);
+        promoted.occurred_at = Some(Utc::now() - Duration::days(400));
         let rows = vec![
+            promoted,
             passed,
             old("price", "3.0 launches at $9 a month", 100),
             old("young", "the plan ships Friday", 2),

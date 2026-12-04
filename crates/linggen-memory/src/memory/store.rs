@@ -3458,6 +3458,14 @@ mod tests {
                 let got = store.get(&row.id).await.unwrap().expect("old row");
                 assert_eq!(&got, row, "an old row reads back as written");
             }
+            // With no status at all they are `new`: every scan reads them.
+            for scan in [
+                crate::ops::memory::settle::merge_scan,
+                crate::ops::memory::settle::review_scan,
+            ] {
+                let read = store.count_filtered(&scan(AccountScope::Any)).await.unwrap();
+                assert_eq!(read, old.len());
+            }
         }
 
         // The new columns take values, and keep them across a reopen.
