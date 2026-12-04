@@ -31,7 +31,7 @@ export const truncateDetail = (detail: string, maxLen: number): string => {
  * nothing is invented.
  *
  * What the chip shows is what the MODEL emitted. ling-mem's MCP layer may strip
- * hallucinated `type`/`from`/`outcome` before the store sees them, and the
+ * hallucinated `type`/`from` before the store sees them, and the
  * engine fills in `host`/`source_session`/`cwd`/`root` on the way out; both are in
  * the logs, neither is pretended here.
  */
@@ -57,9 +57,9 @@ const memorySummary = (tool: string, args: Record<string, unknown>): string => {
   if (args.derived_only === true) parts.push('derived_only');
   if (args.undreamed_only === true) parts.push('undreamed_only');
   if (typeof args.scope === 'string' && args.scope) parts.push(`scope=${args.scope}`);
-  if (args.indexed === true) parts.push('indexed');
+  if (args.has_summary === true) parts.push('has_summary');
+  if (typeof args.summary === 'string' && args.summary) parts.push(`summary="${args.summary}"`);
   if (typeof args.from === 'string' && args.from) parts.push(`from=${args.from}`);
-  if (typeof args.outcome === 'string' && args.outcome) parts.push(`outcome=${args.outcome}`);
   if (Array.isArray(args.replace_ids) && args.replace_ids.length > 0) {
     parts.push(`replace_ids=${args.replace_ids.length}`);
   }

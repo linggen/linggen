@@ -8,7 +8,7 @@ import type { MemoryRow } from '../src/components/memory/memoryApi.mts';
 
 const row: MemoryRow = {
   id: 'r1', content: 'Harbor code always uses tabs.', type: 'preference', tier: 'semantic', from: 'user',
-  scope: '/Users/alex/harbor', summary: 'Harbor: tabs', indexed: true,
+  scope: '/Users/alex/harbor', summary: 'Harbor: tabs',
 };
 
 test('an untouched draft changes nothing', () => {
@@ -16,15 +16,15 @@ test('an untouched draft changes nothing', () => {
 });
 
 test('only the fields that differ go in the patch', () => {
-  const draft = { ...draftOf(row), content: 'Harbor uses tabs.', tier: 'core' as const, indexed: false };
-  assert.deepEqual(patchOf(row, draft), { content: 'Harbor uses tabs.', tier: 'core', indexed: false });
+  const draft = { ...draftOf(row), content: 'Harbor uses tabs.', tier: 'core' as const };
+  assert.deepEqual(patchOf(row, draft), { content: 'Harbor uses tabs.', tier: 'core' });
 });
 
 test('emptying a nullable field clears it; filling one sets it', () => {
-  const cleared = patchOf(row, { ...draftOf(row), summary: '', scope: '  ' });
+  const cleared = patchOf(row, { ...draftOf(row), summary: ' ', scope: '  ' });
   assert.deepEqual(cleared, { summary: null, scope: null });
-  const set = patchOf(row, { ...draftOf(row), outcome: 'positive' });
-  assert.deepEqual(set, { outcome: 'positive' });
+  const set = patchOf({ ...row, summary: undefined }, draftOf(row));
+  assert.deepEqual(set, { summary: 'Harbor: tabs' });
 });
 
 test('a row with no content cannot be saved', () => {

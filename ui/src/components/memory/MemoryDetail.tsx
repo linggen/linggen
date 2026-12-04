@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { confirmDialog } from '../../lib/confirmDialog';
 import { translate } from '../../lib/i18n';
-import { describeError, memory, ORIGINS, OUTCOMES, TYPES, type MemoryRow, type Tier } from './memoryApi.mts';
+import { describeError, memory, ORIGINS, TYPES, type MemoryRow, type Tier } from './memoryApi.mts';
 import { draftOf, patchOf, problemWith, SHOWN_FIELDS, type Draft } from './memoryDraft.mts';
 import { fmtTime, preview, tierLabel } from './memoryFormat.mts';
 import { PickField, TextField } from './Fields';
@@ -85,15 +85,9 @@ export const MemoryDetail: React.FC<Props> = ({ row, onSaved, onDeleted, onClose
         <PickField label="Tier" value={draft.tier} options={TIERS} show={tierLabel} onChange={(v) => set('tier', v as Tier)} />
         <PickField label="Type" value={draft.type} options={TYPES} onChange={(v) => set('type', v)} />
         <PickField label="From" value={draft.from} options={ORIGINS} onChange={(v) => set('from', v)} />
-        <PickField label="Outcome" value={draft.outcome} options={OUTCOMES} none="—" onChange={(v) => set('outcome', v)} />
-        <TextField label="Summary" value={draft.summary} hint="One line, shown in the index." onChange={(v) => set('summary', v)} />
+        <TextField label="Summary" value={isCore ? '' : draft.summary} disabled={isCore} hint={isCore ? 'These memories are about you.' : 'For a standing rule: its line in the index. Empty keeps it out.'} onChange={(v) => set('summary', v)} />
         <TextField label="Scope" value={isCore ? '' : draft.scope} disabled={isCore} hint={isCore ? 'These memories are about you.' : 'A directory. Empty means the person.'} onChange={(v) => set('scope', v)} />
       </div>
-
-      <label className="flex items-center gap-2 min-h-11 md:min-h-0 text-xs text-slate-600 dark:text-slate-300">
-        <input type="checkbox" checked={draft.indexed && !isCore} disabled={isCore} onChange={(e) => set('indexed', e.target.checked)} />
-        In its scope's index
-      </label>
 
       {failure && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{failure}</p>}
       {problem && patch && <p className="text-xs text-amber-600 dark:text-amber-400">{problem}</p>}

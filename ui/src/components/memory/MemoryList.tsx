@@ -82,7 +82,7 @@ const Row: React.FC<{
         <span className={tierChipCls(row.tier)}>{tierLabel(row.tier)}</span>
         <span className={chipCls}>{rowWord(row.type)}</span>
         <span className={chipCls}>{rowWord(row.from)}</span>
-        {row.indexed && <span className={chipCls}>indexed</span>}
+        {row.summary && <span className={chipCls} title={row.summary}>In the index</span>}
         {row.scope && <span data-no-i18n className={chipCls} title={row.scope}>{shortPath(row.scope)}</span>}
         {typeof row.hybrid_score === 'number' && <span className={chipCls} title="Relevance">{row.hybrid_score.toFixed(2)}</span>}
         <span className="text-[10px] text-slate-400 ml-auto">{relAge(row.updated_at ?? row.created_at)}</span>
