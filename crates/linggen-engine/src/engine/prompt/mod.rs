@@ -1384,7 +1384,7 @@ impl AgentEngine {
         defs.retain(|d| {
             d.pointer("/function/name")
                 .and_then(|n| n.as_str())
-                .is_none_or(|n| !self.is_withheld(n))
+                .is_none_or(|n| !matches!(n, "find_tools" | "use_tool") && !self.is_withheld(n))
         });
         defs
     }

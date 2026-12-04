@@ -67,6 +67,34 @@ async fn gate(engine: &mut AgentEngine, tool: &str) -> Option<String> {
     out.map(|_| messages.last().map(|m| m.content.clone()).unwrap_or_default())
 }
 
+#[tokio::test]
+async fn catalogue_calls_reach_the_same_permission_gate() {
+    use crate::engine::types::ToolUse;
+    use crate::engine::actions::ModelAction;
+    let work = tempfile::tempdir().unwrap();
+    let pending: Pending = Default::default();
+    for ceiling in [None, Some(PermissionMode::Read)] {
+        let mut e = world(work.path(), &pending, "ling", false);
+        e.installed_skills = vec![jukebox(work.path(), "edit")];
+        e.respec(|spec| spec.ceiling = ceiling);
+        e.tools.builtins.catalogue = Some(Arc::new(e.catalogue(None)));
+        for (name, args) in [("jukebox/List", serde_json::json!({})), ("jukebox/Play", serde_json::json!({})), ("jukebox/Delete", serde_json::json!({})), ("Bash", serde_json::json!({"cmd":"echo hello"})), ("Bash", serde_json::json!({"cmd":"rm file"}))] {
+            let listed = ToolUse { action: ModelAction { tool: "use_tool".into(), args: serde_json::json!({"name":name,"args":args}) }, id: Some("id".into()) };
+            let translated = e.translate_listed_calls(vec![listed]).remove(0);
+            let direct_args = if name.starts_with("jukebox/") { serde_json::json!({"app":"jukebox", "tool":name.split('/').last().unwrap(), "args":args}) } else { args };
+            let direct_tool = if name.starts_with("jukebox/") { "AppTool" } else { "Bash" };
+            assert_eq!(translated.action.tool, direct_tool);
+            let id = Some("id".to_string());
+            let mut messages = Vec::new();
+            let direct = ToolTurn { tool: direct_tool, canonical: direct_tool, args: &direct_args, session_id: None, tool_call_id: &id };
+            let a = tokio::time::timeout(std::time::Duration::from_millis(150), e.gate_permission(&direct, &mut messages, &mut Vec::new())).await.map(|v| v.is_some());
+            let translated_turn = ToolTurn { tool: &translated.action.tool, canonical: &translated.action.tool, args: &translated.action.args, session_id: None, tool_call_id: &id };
+            let b = tokio::time::timeout(std::time::Duration::from_millis(150), e.gate_permission(&translated_turn, &mut Vec::new(), &mut Vec::new())).await.map(|v| v.is_some());
+            assert_eq!(a, b, "{name}, ceiling {ceiling:?}");
+        }
+    }
+}
+
 /// Answer the first question with `answer`; the question as it was put.
 fn answer_first(pending: &Pending, answer: &'static str) -> tokio::sync::oneshot::Receiver<String> {
     let (tx, rx) = tokio::sync::oneshot::channel();

@@ -501,6 +501,9 @@ impl AgentEngine {
             crate::engine::prompt::PromptPurpose::Turn,
         );
 
+        self.tools.builtins.catalogue = self.uses_catalogue(allowed_tools.as_ref())
+            .then(|| std::sync::Arc::new(self.catalogue(allowed_tools.as_ref())));
+
         // Initialize accumulated token estimate from current messages.
         self.accumulated_token_estimate = Self::estimate_tokens_for_messages(&messages);
 
@@ -773,6 +776,7 @@ impl AgentEngine {
 
                 // Convert ParsedToolCalls to calls, each with its id
                 let actions = Self::tool_calls_to_actions(&native_tool_calls);
+                let actions = self.translate_listed_calls(actions);
 
                 // All native tool calls were filtered (e.g. all were "Done") →
                 // treat as text-only response and end the loop.
@@ -1018,6 +1022,7 @@ impl AgentEngine {
                 .into_iter()
                 .map(|action| ToolUse { action, id: None })
                 .collect();
+            let actions = self.translate_listed_calls(actions);
             if let Some(outcome) = self
                 .execute_action_loop(actions, state, session_id)
                 .await?
@@ -1580,6 +1585,13 @@ mod member_tests {
             arguments: serde_json::json!({ "path": id }),
             thought_signature: None,
         }
+    }
+
+    #[test]
+    fn catalogue_records_the_call_the_model_wrote() {
+        let calls = [native_call("a", "use_tool")];
+        let recorded = AgentEngine::recorded_calls(&calls);
+        assert_eq!(recorded[0].function.name, "use_tool");
     }
 
     /// A call the batch drops (no name, or `Done`) takes its id with it: the

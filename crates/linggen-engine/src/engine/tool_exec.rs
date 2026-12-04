@@ -438,6 +438,7 @@ impl AgentEngine {
         messages: &mut Vec<ChatMessage>,
     ) -> Option<PreExecOutcome> {
         if tools::is_listed_only(t.canonical)
+            && !(matches!(t.canonical, "find_tools" | "use_tool") && self.tools.builtins.catalogue.is_some())
             && !matches!(allowed_tools, Some(set) if set.contains(t.canonical))
             && !self.holds_own_note_tool(allowed_tools.as_ref(), t.canonical)
         {
@@ -456,7 +457,8 @@ impl AgentEngine {
         messages: &mut Vec<ChatMessage>,
     ) -> Option<PreExecOutcome> {
         let allowed = allowed_tools.as_ref()?;
-        if self.is_tool_allowed(allowed, t.tool) {
+        if (matches!(t.canonical, "find_tools" | "use_tool") && self.tools.builtins.catalogue.is_some())
+            || self.is_tool_allowed(allowed, t.tool) {
             return None;
         }
         let mut allowed_list = allowed.iter().cloned().collect::<Vec<_>>();

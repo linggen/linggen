@@ -298,7 +298,7 @@ pub(crate) fn is_pet_scoped(name: &str) -> bool {
 /// `*` wildcard: the pet's own ([`is_pet_scoped`]), an agent's own notes
 /// (`crate::notes`), and the prompt relay.
 pub(crate) fn is_listed_only(name: &str) -> bool {
-    is_pet_scoped(name) || crate::notes::is_note_tool(name) || name == "answer_prompt"
+    is_pet_scoped(name) || crate::notes::is_note_tool(name) || matches!(name, "answer_prompt" | "find_tools" | "use_tool")
 }
 
 /// Bridge between the synchronous tool executor and the async server state,
@@ -365,6 +365,7 @@ type SeenFiles = HashMap<Option<String>, HashMap<PathBuf, write_tools::FileStamp
 #[derive(Clone)]
 pub struct Tools {
     root: PathBuf,
+    pub(crate) catalogue: Option<Arc<super::catalogue::Catalogue>>,
     pub(crate) read_filter: Option<Arc<dyn Fn(&Path) -> bool + Send + Sync>>,
     /// Per-session working directory. Key = session_id, value = cwd.
     /// Sessions without an entry default to `root`.
@@ -441,6 +442,7 @@ impl Tools {
         let cwd_by_session = Arc::new(std::sync::Mutex::new(std::collections::HashMap::new()));
         Ok(Self {
             root,
+            catalogue: None,
             read_filter: None,
             cwd_by_session,
             seen_files: Default::default(),

@@ -30,7 +30,7 @@ fn catalogue_folder_table_covers_model_facing_tools() {
     for d in crate::engine::tools::json_schema::oai_tool_definitions(None) {
         let name = d["function"]["name"].as_str().unwrap();
         assert!(
-            name.starts_with("mcp__") || folder(name).is_some(),
+            name.starts_with("mcp__") || matches!(name, "find_tools" | "use_tool") || folder(name).is_some(),
             "missing folder: {name}"
         );
     }
@@ -146,4 +146,68 @@ fn catalogue_find_and_calls() {
         .call("missing", json!({}))
         .unwrap_err()
         .contains("Nearest"));
+}
+
+fn listed(name: &str, args: Value, id: &str) -> super::super::types::ToolUse {
+    super::super::types::ToolUse {
+        action: super::super::actions::ModelAction { tool: "use_tool".into(), args: json!({"name":name,"args":args}) },
+        id: Some(id.into()),
+    }
+}
+
+#[tokio::test]
+async fn catalogue_translation_keeps_ids_order_and_errors() {
+    let mut e = engine();
+    e.tools.builtins.catalogue = Some(Arc::new(e.catalogue(None)));
+    let actions = e.translate_listed_calls(vec![listed("music/Search", json!({"query":"song"}), "one"), listed("missing", json!({}), "two")]);
+    assert_eq!(actions[0].id.as_deref(), Some("one"));
+    assert_eq!(actions[0].action.tool, "AppTool");
+    assert_eq!(actions[1].id.as_deref(), Some("two"));
+    assert_eq!(actions[1].action.tool, "use_tool");
+    let call = crate::engine::tools::ToolCall { tool: "use_tool".into(), args: actions[1].action.args.clone(), block_id: None };
+    assert!(e.tools.builtins.execute(call).await.unwrap_err().to_string().contains("Unknown entry"));
+    let direct = super::super::types::ToolUse { action: super::super::actions::ModelAction { tool: "music/Search".into(), args: json!({"query":"song"}) }, id: Some("three".into()) };
+    assert_eq!(e.translate_listed_calls(vec![direct])[0].action.tool, "AppTool");
+}
+
+#[test]
+fn catalogue_eligibility_and_mission() {
+    use crate::engine::session_spec::Preset;
+    let mut e = engine();
+    e.session_spec.preset = Preset::Chat;
+    assert!(e.uses_catalogue(None));
+    for preset in [Preset::Mission, Preset::Delegate, Preset::OneOff, Preset::Companion] {
+        e.session_spec.preset = preset;
+        assert!(!e.uses_catalogue(None));
+        assert_eq!(e.translate_listed_calls(vec![listed("Read", json!({"path":"x"}), "a")])[0].action.tool, "use_tool");
+    }
+    e.session_spec.preset = Preset::Chat;
+    e.agent_id = Some(crate::engine::agent::COMPANION_AGENT_ID.into());
+    assert!(!e.uses_catalogue(None));
+    e.agent_id = None;
+    e.active_mission = Some(crate::engine::types::ActiveMission { body: "test".into(), mission_dir: None });
+    assert!(!e.uses_catalogue(None));
+    assert!(!e.catalogue(None).entries.iter().any(|x| x.name == "music/Search"));
+    e.active_mission = None;
+    e.session_spec.preset = Preset::App;
+    e.begin_turn(crate::engine::turn_place::TurnSettings { withheld: ["AppTool".to_string()].into(), ..Default::default() });
+    assert!(!e.uses_catalogue(None));
+}
+
+#[test]
+fn catalogue_an_absent_agent_cannot_reach_app() {
+    let mut e = engine();
+    e.agent_id = Some("ling".into());
+    e.tools.builtins.set_context({
+        let (manager, _) = crate::engine::agent::AgentManager::new(crate::config::Config::default(), None, Arc::new(crate::engine::test_registries::Empty), Arc::new(crate::engine::test_registries::Empty), Arc::new(crate::engine::test_registries::Empty), InterfaceMode::Web);
+        manager
+    }, "ling".into());
+    e.installed_skills.push(skill("away", "place:\n  ling:\n    absent_until: {file: state.json, path: companion}\n"));
+    assert!(!e.catalogue(None).entries.iter().any(|x| x.folder == "away"));
+}
+
+#[test]
+fn catalogue_mcp_translation() {
+    let c = Catalogue { entries: vec![entry("mcp__example__read".into(), "mcp/example".into(), "Read".into(), Kind::Tool, json!({}), json!({"type":"object"}))] };
+    assert_eq!(c.call("mcp__example__read", json!({"key":"v"})).unwrap(), ("mcp__example__read".into(), json!({"key":"v"})));
 }

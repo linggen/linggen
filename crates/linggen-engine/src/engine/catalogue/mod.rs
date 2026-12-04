@@ -101,6 +101,37 @@ fn entry(
 }
 
 impl AgentEngine {
+    pub fn uses_catalogue(&self, allowed: Option<&HashSet<String>>) -> bool {
+        use super::session_spec::Preset;
+        self.role == super::AgentRole::Lead
+            && self.agent_id.as_deref() != Some(super::agent::COMPANION_AGENT_ID)
+            && self.active_mission.is_none()
+            && matches!(self.session_spec.preset, Preset::Chat | Preset::App | Preset::Daily | Preset::Handoff)
+            && allowed.is_none_or(|set| set.contains("AppTool"))
+            && !self.is_withheld("AppTool")
+    }
+
+    pub(crate) fn translate_listed_calls(&self, actions: Vec<super::types::ToolUse>) -> Vec<super::types::ToolUse> {
+        let Some(cat) = &self.tools.builtins.catalogue else { return actions };
+        actions.into_iter().map(|mut call| {
+            let wrapper = call.action.tool == "use_tool";
+            let (name, args) = if wrapper {
+                (call.action.args.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                 call.action.args.get("args").cloned().unwrap_or_else(|| json!({})))
+            } else if cat.entries.iter().any(|e| e.name == call.action.tool)
+                && super::tools::canonical_tool_name(&call.action.tool).is_none()
+            {
+                (call.action.tool.clone(), call.action.args.clone())
+            } else { return call };
+            match cat.call(&name, args.clone()) {
+                Ok((tool, args)) => { call.action.tool = tool; call.action.args = args; }
+                Err(_) if !wrapper => { call.action.tool = "use_tool".into(); call.action.args = json!({"name": name, "args": args}); }
+                Err(_) => {}
+            }
+            call
+        }).collect()
+    }
+
     pub fn catalogue(&self, allowed: Option<&HashSet<String>>) -> Catalogue {
         let defs = self.offered_tool_definitions(allowed);
         let has = |name: &str| defs.iter().any(|d| d["function"]["name"] == name);
@@ -110,7 +141,7 @@ impl AgentEngine {
             let Some(name) = f["name"].as_str() else {
                 continue;
             };
-            if matches!(name, "AppTool" | "RunApp" | "Skill") {
+            if matches!(name, "AppTool" | "RunApp" | "Skill" | "find_tools" | "use_tool") {
                 continue;
             }
             let folder = if name.starts_with("mcp__memory__") {
