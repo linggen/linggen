@@ -89,27 +89,31 @@ pub const CAPTURE_REMINDER: &str = concat!(
 );
 
 /// What a session loads at start, from the store this engine hosts: the
-/// core rows and, given a `place`, its scope candidates and index. One
-/// `session_start` call; the daemon renders the block, so this engine
-/// injects the same text as every other host. `core: false` asks for the
-/// place's part alone — a skill's own session, whose prompt carries no
-/// biography.
+/// core rows, what is not settled there and, in a project, its scope
+/// candidates and index. One `session_start` call; the daemon renders the
+/// block, so this engine injects the same text as every other host.
 ///
 /// Returns `None` when there is nothing to load (or the daemon is
 /// unreachable / errors out — the caller emits the empty-block prompt in
 /// that case so a fresh install still starts cleanly). A daemon that is up
 /// but too slow gets [`CORE_NOT_LOADED`] instead, never the empty block. A daemon older than
 /// `session_start` (ling-mem < 1.9) gets the core rows alone, as before.
-pub(crate) fn load_session_start(
-    place: Option<&crate::engine::tools::MemoryPlace>,
-    core: bool,
-) -> Option<CoreContent> {
-    let mut args = serde_json::json!({"verb": "session_start", "core": core});
-    if let Some(p) = place {
+pub(crate) fn load_session_start(cwd: &std::path::Path) -> Option<CoreContent> {
+    resolve_session_start(fetch(owner_start_args(cwd), LOAD_CORE_TIMEOUT), true, load_core_rows_only)
+}
+
+/// What an owner session standing in `cwd` asks for. The home folder is no
+/// project — it has no scopes and no index — but the day's talk stands there,
+/// and what the person left unsettled is said there too, so it is named.
+fn owner_start_args(cwd: &std::path::Path) -> serde_json::Value {
+    let mut args = serde_json::json!({"verb": "session_start", "core": true});
+    if let Some(p) = crate::engine::tools::place_of(cwd) {
         args["cwd"] = serde_json::json!(p.cwd);
         args["root"] = serde_json::json!(p.root);
+    } else if dirs::home_dir().is_some_and(|home| home == cwd) {
+        args["cwd"] = serde_json::json!(cwd);
     }
-    resolve_session_start(fetch(args, LOAD_CORE_TIMEOUT), core, load_core_rows_only)
+    args
 }
 
 /// An owner session's memory section, for a session standing in `cwd`:
@@ -120,8 +124,7 @@ pub fn owner_block(
     cwd: &std::path::Path,
 ) -> String {
     use crate::prompts::keys;
-    let place = crate::engine::tools::place_of(cwd);
-    let head = match load_session_start(place.as_ref(), true) {
+    let head = match load_session_start(cwd) {
         Some(c) => store.render_or_fallback(keys::CORE_MEMORY_BLOCK, &[("core_facts", &c.facts)]),
         None => store.render_or_fallback(keys::CORE_MEMORY_BLOCK_EMPTY, &[]),
     };
@@ -134,13 +137,7 @@ pub fn owner_block(
 /// (`UI: MemoryStartMessage.tsx` reads the header). `None` when memory gave
 /// no block. The same `session_start` call `owner_block` makes.
 pub fn start_note(cwd: &std::path::Path) -> Option<String> {
-    let place = crate::engine::tools::place_of(cwd);
-    let mut args = serde_json::json!({"verb": "session_start", "core": true});
-    if let Some(p) = &place {
-        args["cwd"] = serde_json::json!(p.cwd);
-        args["root"] = serde_json::json!(p.root);
-    }
-    let value = fetch(args, LOAD_CORE_TIMEOUT)?.ok()?;
+    let value = fetch(owner_start_args(cwd), LOAD_CORE_TIMEOUT)?.ok()?;
     start_note_of(&value)
 }
 

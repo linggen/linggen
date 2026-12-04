@@ -273,6 +273,10 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
     let harbor = w.home.work().join("harbor");
     std::fs::create_dir_all(harbor.join(".git")).expect("harbor repo");
     let harbor = harbor.display().to_string();
+    let vet = json!({"content": "Vet visit: which day is open", "status": "solve", "global": true});
+    w.memory.call("add", vet).await;
+    let dock = json!({"content": "Dock plan: waits for the surveyor", "status": "solve", "scope": harbor});
+    w.memory.call("add", dock).await;
 
     let at_home = w
         .api
@@ -295,6 +299,9 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
         !prompt.contains("## Index — "),
         "a $HOME session got an index"
     );
+    assert!(prompt.contains("## Not settled yet"), "home is not told what is open:\n{prompt}");
+    assert!(prompt.contains("Vet visit"), "the person's open row is missing");
+    assert!(!prompt.contains("Dock plan"), "a project's open row leaked to $HOME");
 
     let project = w
         .api
@@ -310,6 +317,7 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
         "the project is not a candidate: {candidates}"
     );
     assert!(prompt.contains("## Index — "), "no index heading");
+    assert!(prompt.contains("Dock plan"), "the project's open row is missing");
     assert!(
         prompt.contains("Harbor: tabs, not spaces"),
         "the project's indexed row is missing"
