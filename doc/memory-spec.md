@@ -246,6 +246,81 @@ LongMemEval is a retrieval regression check only; it rewards hoarding — never
 optimize toward it. The real scorecard is the write-side eval (extraction,
 routing, dedup, reconcile, decay, secrets) against a throwaway store.
 
+## Decided 2026-12-04, not built: solve on the row, fewer fields
+
+The sections above describe what runs today. When this is built it replaces
+the review queue (`.issues.json` and its ops), `indexed`, `review_at`, and
+heat counted from citations.
+
+**Why.** Talk that ended without a decision, or a decision with no code yet,
+leaves no trace in git and is lost unless a wrap-up row names it. Doubts about
+old rows sit in a file apart from the row, so recall shows the row without its
+doubt and a correction does not close it. Both are one thing: this memory is
+not settled; update it, then say it is solved.
+
+**One field: `status` = `new` | `solve` | `solved`.**
+- `new`: an ordinary row. Code writes it; an old row with none reads as `new`.
+- `solve`: not settled. Set by the agent when a talk ends undecided or not yet
+  done, and by the dream when it doubts an old row.
+- `solved`: settled, or looked at and left as it is. Set by whoever settled it.
+- The tier does not change and tells the two apart: short-term = the person's
+  unfinished business; long-term = an old row to check.
+- A `solve` row is not swept and not promoted. Once `solved`, a short-term row
+  stays short-term, lives its 30 days from that edit, and the dream judges it anew.
+- No list is kept beside the store. A doubt about several rows goes on the
+  newest and names the others; rows ruled "leave apart" are each set `solved`.
+- The merge scans read `new` rows only. A later edit of a `solved` row's text
+  that does not name a status makes it `new`, so a changed row is looked at
+  again. Review reads `new` and `solved`: it goes by the longest untouched.
+- A write that lost a conflict between two machines is kept as a log line on
+  the winning row, set to `solve`.
+
+**The text is kept like minutes.** On top what holds now and what is left;
+below, one line per talk: `[2026-12-02] moved to Wednesday, "a few days later"`.
+- A new talk corrects the top and adds a line. Never a second row, never a
+  linked one. The dream adds its doubt as such a line.
+- While a row is `solve`, the store puts back log lines an edit dropped.
+- A short-term `solve` row is updated without asking the person; their
+  quoted words stay in the log. A long-term row in their words is still asked.
+
+**No new tool.** `memory_add` and `memory_update` carry `status`; listing can
+filter on it.
+
+**When the agent is told** (never as a count on every turn: such a line is
+always there and is not read):
+- Session start, also after a compaction: the short-term ones of this
+  directory, first line + date + id, with the format above and one example.
+- Recall pushes a `solve` row: the line says it is not settled and to update
+  this row.
+- Asked what is left: the agent lists them afresh, the long-term ones as one
+  count. `/linggen:solve` goes through those.
+
+**Fields: 19, from 22.**
+- The agent fills five: `content`, `type`, `from`, `status` (only `solve`
+  and `solved`), `summary` (a standing rule only). An ordinary row needs the
+  first three.
+- Code fills the rest: `id`, `vector`, `tier`, `scope` (the agent may name
+  another), `account_id`, `account_name`, `source_session`, `host`,
+  `created_at`, `updated_at`, `occurred_at`, `expired_at`, `superseded_by`,
+  `recalled`.
+- Retired: `indexed` (a row with a `summary` is in the index), `used` (only
+  `recalled` counts, kept by the store for every host; a row recalled in its
+  30 days gets one more period), `outcome` and `review_at` (both go in the
+  text: what came of it, "until 2026-12-19"). Retired columns stay in the
+  table, empty and unread, while older builds may open it.
+- The dream goes by `updated_at`, else `occurred_at`, else `created_at`: the
+  clock the sweep already uses. Review takes dated-looking long-term rows
+  first, then the longest untouched.
+
+**Order.** Clear the summaries of rows that are not indexed before a summary
+means "indexed"; move the open review items onto their rows before the queue
+goes.
+
+**Not proven.** That an agent sets `solve` unasked, updates the right row, sets
+`solved`, and does not mix the two words up. Still proposed: the 600-character cap counts the top only; the log
+may be tidied away once the row is `solved`. To be measured on a real session before the build; an end-of-turn
+check is added only if the three reminders are not enough.
+
 ## Open / next
 
 - Scope on Codex is read-side only: its hook cannot stamp the model's writes.
