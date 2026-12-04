@@ -53,12 +53,14 @@ pub(crate) use admin::{
     get_system_prompt_api, pending_ask_user_handler,
 };
 pub(crate) use handler::{
+    client_id_of, person_is_here, stand, Stood, TurnOrigin, TurnedAway,
     chat_handler, mark_steered, question_open_for_queued, queued_session, run_session_turn, ModelBy,
     say_in_app, say_in_session, typed_spec,
 };
 pub(crate) use light::{reply_in_session, reply_now};
 pub(crate) use plan_flow::{approve_plan_handler, edit_plan_handler, reject_plan_handler};
 pub(crate) use runtime::close_turn;
+pub(super) use runtime::wire_engine_bridges;
 
 use crate::engine::agent::AgentManager;
 use crate::server::ServerState;

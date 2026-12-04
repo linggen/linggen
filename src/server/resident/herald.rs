@@ -330,16 +330,22 @@ fn wait_key(
     run: Option<&str>,
     question_id: &str,
 ) -> String {
-    let Some(mut id) = run.map(str::to_string) else {
-        return format!("q:{question_id}");
-    };
+    match run {
+        Some(run) => format!("run:{}", root_run(manager, run)),
+        None => format!("q:{question_id}"),
+    }
+}
+
+/// The turn's own run, of any run in its tree.
+pub(crate) fn root_run(manager: &crate::engine::agent::AgentManager, run: &str) -> String {
+    let mut id = run.to_string();
     for _ in 0..32 {
         match manager.run_store.get_run(&id).and_then(|r| r.parent_run_id) {
             Some(parent) => id = parent,
             None => break,
         }
     }
-    format!("run:{id}")
+    id
 }
 
 /// A run waits on the person: once per waiting turn, the question whole —

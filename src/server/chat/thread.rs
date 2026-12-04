@@ -28,6 +28,7 @@ use crate::engine::{shown_images, AgentEngine, ThreadMark};
 use crate::message::ChatMessage;
 use crate::state_fs::sessions::ChatMsg;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 
 /// Another member's tool calls a reader sees, newest last; older ones drop.
@@ -149,7 +150,7 @@ pub(super) async fn rebuild(engine: &mut AgentEngine, ctx: &ChatRunCtx) -> bool 
 /// The newest `keep` messages of the session's thread as `ctx`'s agent reads
 /// it, words only: tool rows and kept world blocks are left out, so nothing
 /// in it asks for a tool the turn doesn't offer. The engine's cached thread is not touched.
-pub(super) async fn spoken_tail(ctx: &ChatRunCtx, keep: usize) -> Vec<ChatMessage> {
+pub(in crate::server) async fn spoken_tail(ctx: &ChatRunCtx, keep: usize) -> Vec<ChatMessage> {
     let sid = ctx.session_id.as_deref().unwrap_or("default");
     let Ok(rows) = ctx.manager.global_sessions.get_chat_history(sid) else {
         return Vec::new();
@@ -243,7 +244,8 @@ async fn declared_for_others(ctx: &ChatRunCtx) -> HashMap<String, Vec<String>> {
 
 /// `rows` as `reader`'s thread.
 pub(crate) fn build(rows: &[ChatMsg], reader: &Reader) -> Vec<ChatMessage> {
-    let rows = since_compaction(rows);
+    let rows = with_results_beside_calls(since_compaction(rows));
+    let rows = rows.as_ref();
     let own_first = restored_tools::first_kept_call(rows, reader.id, restored_tools::KEEP_CALLS);
     let others_first = first_kept_other_call(rows, reader);
     let mut out = Vec::new();
@@ -277,6 +279,41 @@ pub(crate) fn build(rows: &[ChatMsg], reader: &Reader) -> Vec<ChatMessage> {
     }
     own.flush(&mut out);
     others.flush(&mut out);
+    out
+}
+
+/// `rows` with every result beside its call. In a live talk people go on
+/// speaking while a call runs, so their words stand between the two on file;
+/// read in that order the call would close without its result. The words
+/// keep their order and follow the result. Where nothing was said in
+/// between, the rows are as they are.
+fn with_results_beside_calls(rows: &[ChatMsg]) -> Cow<'_, [ChatMsg]> {
+    let mut out = Cow::Borrowed(rows);
+    // Calls without a result yet, oldest first, and where each is in `out`.
+    let mut open: Vec<(&ChatMsg, String, usize)> = Vec::new();
+    for (i, m) in rows.iter().enumerate().filter(|(_, m)| m.is_observation) {
+        if let Some(ToolRow::Call { name, .. }) = restored_tools::tool_row(m, &m.from_id) {
+            open.push((m, name, i));
+            continue;
+        }
+        let Some(ToolRow::Result { name, .. }) = restored_tools::tool_row(m, &m.to_id) else {
+            continue;
+        };
+        // The newest such call of the same run: an older one was cut off.
+        let answers = |(call, called, _): &(&ChatMsg, String, usize)| {
+            call.from_id == m.to_id && *called == name && call.run_id == m.run_id
+        };
+        let Some(at) = open.iter().rposition(answers) else {
+            continue;
+        };
+        let (_, _, call) = open.remove(at);
+        let beside = (call + 1..i).find(|&j| !out[j].is_observation);
+        if let Some(beside) = beside {
+            let result = out.to_mut().remove(i);
+            out.to_mut().insert(beside, result);
+            open.iter_mut().filter(|(_, _, j)| *j >= beside).for_each(|(_, _, j)| *j += 1);
+        }
+    }
     out
 }
 
@@ -689,6 +726,36 @@ mod tests {
                 (m.role.clone(), text)
             })
             .collect()
+    }
+
+    /// A live talk goes on while a call runs: what was said meanwhile follows
+    /// the result, for its own reader and for another member. A call that was
+    /// cut off takes no later result, and a thread where nothing was said
+    /// between the two is read as it stands.
+    #[test]
+    fn words_said_while_a_call_ran_do_not_part_it_from_its_result() {
+        let said = |from: &str, text: &str| row("ling", from, "ling", text, false);
+        let rows = vec![
+            said("user", "去临淄"),
+            call("ling", "Look"),
+            said("user", "快一点"),
+            row("ling", "ling", "user", "在看了", false),
+            result("ling", "Look", "城门"),
+            row("ling", "ling", "user", "到了", false),
+        ];
+        let agents = agents();
+        let others = HashMap::new();
+        let read = |rows: &[ChatMsg], id: &str| {
+            let reader = Reader { id, agents: &agents, native: true, others_read: &others };
+            shape(&build(rows, &reader)).into_iter().map(|(_, text)| text).collect::<Vec<_>>()
+        };
+        assert_eq!(read(&rows, "ling"), ["去临淄", "calls:Look", "城门", "快一点", "在看了", "到了"]);
+        assert!(read(&rows, "yinyue")[1].ends_with("→ 城门]"), "{:?}", read(&rows, "yinyue"));
+
+        let cut_off = vec![call("ling", "Look"), said("user", "算了"), call("ling", "Look"), result("ling", "Look", "城门")];
+        assert_eq!(read(&cut_off, "ling"), ["calls:Look", "(result not kept)", "算了", "calls:Look", "城门"]);
+        assert!(matches!(with_results_beside_calls(&table()), Cow::Borrowed(_)));
+        assert!(matches!(with_results_beside_calls(&cut_off), Cow::Borrowed(_)));
     }
 
     /// Her thread: Ling's Look reaches her as a labeled note, never a pair;

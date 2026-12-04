@@ -267,7 +267,7 @@ const SETTER_CALLERS: &[(&str, usize, &str)] = &[
     ("src/server/chat/skill_dispatch.rs", 1, "a slash command reads the grants"),
     ("src/server/chat/structured.rs", 2, "a stale plan dropped; an approved one held"),
     ("src/server/chat/plan_flow.rs", 2, "a new plan run; an approved plan's run"),
-    ("src/server/chat/handler.rs", 2, "live state; a capped thread trimmed"),
+    ("src/server/chat/handler.rs", 3, "live state; a capped thread trimmed; a live talk's rows read by the next turn"),
     ("src/server/chat/light.rs", 1, "live state"),
     ("src/server/chat/runtime.rs", 4, "a turn's last call; what a turn adds"),
     ("src/server/chat/clear_place.rs", 1, "a cleared place reloads"),

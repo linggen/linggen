@@ -19,7 +19,7 @@ impl Script {
             id: format!("c{i}"),
             tool: tool.to_string(),
             args: args.clone(),
-            person_spoke: false,
+            asked_anew: false,
         });
         Self { calls: calls.collect(), ..Default::default() }
     }
@@ -147,7 +147,7 @@ async fn a_declined_folder_may_be_asked_for_again_once_the_person_has_spoken() {
     };
     engine.declined_scopes.decline(&folder);
     let before = engine.declined_scopes.clone();
-    let call = |person_spoke| LiveCall { id: "c".into(), tool: "Glob".into(), args: json!({"pattern": "*"}), person_spoke };
+    let call = |asked_anew| LiveCall { id: "c".into(), tool: "Glob".into(), args: json!({"pattern": "*"}), asked_anew };
     engine.run_live_call(call(false), &mut state, None).await.unwrap();
     assert_eq!(format!("{:?}", engine.declined_scopes), format!("{before:?}"));
     engine.run_live_call(call(true), &mut state, None).await.unwrap();

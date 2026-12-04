@@ -62,7 +62,8 @@ pub(crate) struct RestartRequest {
 }
 
 /// Top-level turns running now, one per session, missions left out (their
-/// own catch-up covers them).
+/// own catch-up covers them), and live talks: a talk ends with the engine and
+/// is never gone on with.
 fn running_turns(state: &ServerState) -> Vec<(String, String)> {
     let mut turns: Vec<(String, String)> = Vec::new();
     for run in state.manager.run_store.list_runs(None) {
@@ -76,7 +77,8 @@ fn running_turns(state: &ServerState) -> Vec<(String, String)> {
             .ok()
             .flatten()
             .is_some_and(|meta| meta.creator == "mission");
-        if mission || turns.iter().any(|(sid, _)| *sid == run.session_id) {
+        let talk = super::resident::running_talk(&run.session_id).is_some();
+        if mission || talk || turns.iter().any(|(sid, _)| *sid == run.session_id) {
             continue;
         }
         turns.push((run.session_id, run.agent_id));
@@ -220,11 +222,12 @@ async fn perform_restart(
     // Otherwise a later enqueue is lost, or a removed/dequeued item reappears.
     let mut admission = state.admission.clone().lock_owned().await;
     let queue_guard = state.queued_chats.clone().lock_owned().await;
+    let talked = super::live_talk::end_all_for_a_restart().await;
     let mut turns = running_turns(&state);
     // A message admitted just before holds its session's turn place, its run
     // not on record yet: that turn is interrupted too.
     for sid in state.manager.sessions_with_pending_turn() {
-        if turns.iter().any(|(s, _)| *s == sid) {
+        if talked.contains(&sid) || turns.iter().any(|(s, _)| *s == sid) {
             continue;
         }
         let Some(meta) = state
@@ -246,7 +249,7 @@ async fn perform_restart(
         );
         turns.push((sid, agent));
     }
-    if let Some(sid) = &caller {
+    if let Some(sid) = caller.as_ref().filter(|sid| !talked.contains(*sid)) {
         if !turns.iter().any(|(s, _)| s == sid) {
             turns.push((sid.clone(), "ling".to_string()));
         }
@@ -283,6 +286,7 @@ async fn perform_restart(
         .map(|(sid, _)| sid)
         .collect();
     running.extend(state.manager.sessions_with_pending_turn());
+    running.retain(|sid| !talked.contains(sid));
     let mut queued = queued_messages(&queue_guard);
     let mut sessions: Vec<Value> = turns
         .iter()

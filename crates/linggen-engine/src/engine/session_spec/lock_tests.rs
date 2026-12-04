@@ -145,7 +145,7 @@ fn permission_flag_writers_are_accounted_for() {
             "permission/mod.rs" => (3, 0), // Tests.
             "permission/ceiling_tests.rs" => (1, 0), // Test.
             "tool_exec/app_gate_tests.rs" | "tool_exec_app_action_tests.rs"
-            | "turn_place/bind/grants_tests.rs" => (0, 1), // Tests.
+            | "turn_place/bind/grants_tests.rs" | "live_loop/tests.rs" => (0, 1), // Tests.
             _ => (0, 0),
         };
         assert_eq!(
@@ -250,6 +250,11 @@ const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/linggen-engine/src/engine/permission/readable_shapes_tests.rs",
+        1,
+        "tests",
+    ),
+    (
+        "crates/linggen-engine/src/engine/live_loop/tests.rs",
         1,
         "tests",
     ),

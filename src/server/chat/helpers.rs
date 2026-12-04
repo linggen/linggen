@@ -270,7 +270,7 @@ pub(crate) async fn persist_and_emit_with_images(
         content: content.to_string(),
         timestamp: crate::util::now_ts_secs(),
         is_observation,
-        client_id: client_id.clone(),
+        client_id,
         failed: false,
         via: via.map(str::to_string),
         via_note: via_note.map(str::to_string),
@@ -278,21 +278,47 @@ pub(crate) async fn persist_and_emit_with_images(
         place: None,
         heard: heard_mark(heard, from, via),
     };
-    // Saved before it is shown: a page never shows what a reload would not.
-    if let Err(e) = store.add_chat_message(sid, &msg) {
+    keep_and_show((store, events_tx), session_id, msg, images)
+}
+
+/// What an agent said in a live talk, kept under the id of its line: the
+/// words are the voice's, the run is the talk's, so the calls made before
+/// them are drawn with them as in a typed turn (`run_calls`).
+pub(crate) fn persist_spoken_reply(
+    (store, events_tx): (&crate::state_fs::SessionStore, &crate::engine::event_bus::EventBus),
+    (agent_id, content): (&str, &str),
+    session_id: &str,
+    client_id: &str,
+    run_id: Option<&str>,
+) -> bool {
+    let row = crate::state_fs::sessions::ChatMsg {
+        client_id: Some(client_id.to_string()),
+        ..chat_row((agent_id, agent_id, "user"), content, false, run_id)
+    };
+    keep_and_show((store, events_tx), Some(session_id), row, Vec::new())
+}
+
+/// Saved before it is shown: a page never shows what a reload would not.
+fn keep_and_show(
+    (store, events_tx): (&crate::state_fs::SessionStore, &crate::engine::event_bus::EventBus),
+    session_id: Option<&str>,
+    msg: crate::state_fs::sessions::ChatMsg,
+    images: Vec<String>,
+) -> bool {
+    if let Err(e) = store.add_chat_message(session_id.unwrap_or("default"), &msg) {
         tracing::warn!("Failed to persist chat message to mission store: {}", e);
         return false;
     }
     let _ = events_tx.send(ServerEvent::Message {
-        from: from.to_string(),
-        to: to.to_string(),
-        content: content.to_string(),
+        from: msg.from_id,
+        to: msg.to_id,
+        content: msg.content,
         session_id: session_id.map(|s| s.to_string()),
-        run_id: None,
+        run_id: msg.run_id,
         parent_agent_id: None,
-        client_id,
-        via: via.map(str::to_string),
-        via_note: via_note.map(str::to_string),
+        client_id: msg.client_id,
+        via: msg.via,
+        via_note: msg.via_note,
         images,
     });
     true

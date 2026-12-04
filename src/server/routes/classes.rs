@@ -56,9 +56,15 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("GET", "/api/stt", At(Chat)),
     ("GET", "/api/user/language", At(Chat)),
     // Live voice: reached at chat like hearing and her voice; the handlers
-    // keep both to the owner (`api::live`), as `/api/stt`'s do.
+    // keep all to the owner (`api::live`, `live_talk::routes`), as
+    // `/api/stt`'s do.
     ("GET", "/api/live", At(Chat)),
     ("POST", "/api/live/token", At(Chat)),
+    ("POST", "/api/live/open", At(Chat)),
+    ("POST", "/api/live/call", At(Chat)),
+    ("POST", "/api/live/rows", At(Chat)),
+    ("POST", "/api/live/next", At(Chat)),
+    ("POST", "/api/live/end", At(Chat)),
     // -- The way in: health, pairing's bootstrap, the channel's signaling,
     // and the page shell (the LAN gate leaves the first three open).
     ("GET", "/api/health", At(Chat)),
@@ -401,6 +407,7 @@ const APP_IN_BODY: &[(&str, &str, &str)] = &[
     ("POST", "/api/apps/launch", "skill"),
     ("POST", "/api/activity", "app"),
     ("POST", "/api/yinyue/event", "app"),
+    ("POST", "/api/live/open", "app"),
 ];
 
 /// The app a request is for, when its route names one — in its path (a
@@ -862,6 +869,7 @@ mod tests {
             ("GET", format!("/api/activity?app=+{app}+"), json!(null)),
             ("POST", "/api/activity".into(), json!({"app": padded})),
             ("POST", "/api/yinyue/event".into(), json!({"app": padded})),
+            ("POST", "/api/live/open".into(), json!({"app": padded})),
         ]
     }
 

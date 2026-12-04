@@ -1,5 +1,7 @@
 //! The spoken-line contract: what of her reply reaches her voice.
 
+use crate::server::live_talk::Talk;
+
 /// The spoken-line contract every engine-authored kickoff carries. A model
 /// that has to reason before it answers may do so above a blank line; what
 /// reaches her voice is the final paragraph alone. Stated to her, not
@@ -163,6 +165,8 @@ struct Running {
     origin: Origin,
     /// A person's message ended this turn: what it says is dropped.
     ended: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    /// The live talk this turn is, when a voice drives it.
+    talk: Option<std::sync::Arc<Talk>>,
 }
 
 /// Held while a turn of `origin` runs in `session`; removed by its own turn.
@@ -180,24 +184,32 @@ impl RunningOrigin {
     /// it: a turn that takes the lock ahead of that message is ended on
     /// arrival — it does not run, and nothing of it is published.
     pub(crate) fn at_lock(session: &str, origin: Origin) -> Option<Self> {
-        let held = origin.held().then(|| Self::keep(session, origin))?;
+        let held = origin.held().then(|| Self::keep(session, origin, None))?;
         if person_is_waiting(session) {
             held.ended.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         Some(held)
     }
 
-    /// A person's turn, recorded as it starts running.
-    pub(crate) fn in_turn(session: &str, origin: Origin) -> Option<Self> {
-        (!origin.held()).then(|| Self::keep(session, origin))
+    /// A live talk, recorded as it takes the session's turn lock: a person's
+    /// turn, which gives way to their typing ([`gives_way`]).
+    pub(crate) fn of_talk(talk: std::sync::Arc<Talk>, origin: Origin) -> Self {
+        let session = talk.session.clone();
+        Self::keep(&session, origin, Some(talk))
     }
 
-    fn keep(session: &str, origin: Origin) -> Self {
+    /// A person's turn, recorded as it starts running — but a live talk's,
+    /// which was recorded at the lock.
+    pub(crate) fn in_turn(session: &str, origin: Origin) -> Option<Self> {
+        (!origin.held() && running_talk(session).is_none()).then(|| Self::keep(session, origin, None))
+    }
+
+    fn keep(session: &str, origin: Origin, talk: Option<std::sync::Arc<Talk>>) -> Self {
         use std::sync::atomic::Ordering;
         let turn = NEXT_TURN.fetch_add(1, Ordering::Relaxed);
         let ended = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let mut all = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
-        all.push(Running { turn, session: session.to_string(), origin, ended: ended.clone() });
+        all.push(Running { turn, session: session.to_string(), origin, ended: ended.clone(), talk });
         Self { turn, ended }
     }
 
@@ -248,9 +260,51 @@ pub(crate) fn running_origin(session: &str) -> Option<Origin> {
     all.iter().rev().find(|r| r.session == session).map(|r| r.origin)
 }
 
-/// A person's message ends every held turn running in `session`: each is
-/// marked, and what it says is dropped. True when there was one.
+/// The live talk running in `session`, when one is.
+pub(crate) fn running_talk(session: &str) -> Option<std::sync::Arc<Talk>> {
+    running_talks().into_iter().find(|talk| talk.session == session)
+}
+
+/// Every live talk running now.
+pub(crate) fn running_talks() -> Vec<std::sync::Arc<Talk>> {
+    let all = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+    all.iter().filter_map(|r| r.talk.clone()).collect()
+}
+
+/// How the turn running in a session meets a message that comes meanwhile.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GivesWay {
+    /// It does not: the message joins it or waits, as the place's rules say.
+    No,
+    /// It ends for the message ([`end_held_turns`]), which runs after it.
+    Ends,
+    /// It goes on and takes nothing in: the message runs after it.
+    Waits,
+}
+
+/// The one answer to which turn gives way to a person. A turn of hers the
+/// engine started (held) ends for any message. A live talk ends for what the
+/// person typed (`typed`), which is to be answered; a page's own kickoff, a
+/// relayed line or one resent after a restart waits for its end. (Not
+/// [`Origin::held`], which also says what a page is shown.)
+pub(crate) fn gives_way(session: &str, typed: bool) -> GivesWay {
+    let all = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
+    match all.iter().rev().find(|r| r.session == session) {
+        Some(Running { talk: Some(_), .. }) if typed => GivesWay::Ends,
+        Some(Running { talk: Some(_), .. }) => GivesWay::Waits,
+        Some(r) if r.origin.held() => GivesWay::Ends,
+        _ => GivesWay::No,
+    }
+}
+
+/// A person's message ends every turn running in `session` that gives way to
+/// it ([`gives_way`]). A live talk unwinds itself; a held turn is marked, and
+/// what it says is dropped. True when there was a held one, whose runs the
+/// caller cancels.
 pub(crate) fn end_held_turns(session: &str) -> bool {
+    if let Some(talk) = running_talk(session) {
+        talk.end(crate::server::live_talk::Ended::TypedMessage);
+    }
     let all = RUNNING.lock().unwrap_or_else(|p| p.into_inner());
     let mut any = false;
     for r in all.iter().filter(|r| r.session == session && r.origin.held()) {

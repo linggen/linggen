@@ -109,6 +109,14 @@ pub(crate) async fn admit_in_line<T>(
     }
 }
 
+/// The gate for a turn that brings no message to keep for later (a live
+/// talk): `None` while a restart is under way. Held until the turn is on
+/// record as running.
+pub(crate) async fn enter(admission: &Arc<Mutex<Admission>>) -> Option<Gate> {
+    let gate = admission.clone().lock_owned().await;
+    gate.frozen.is_none().then_some(gate)
+}
+
 /// Once frozen: true. False if the admission is gone (never, while the
 /// engine runs), which leaves only the place to wait for.
 async fn until_frozen(frozen: &mut watch::Receiver<bool>) -> bool {

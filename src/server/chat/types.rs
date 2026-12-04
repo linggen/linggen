@@ -72,6 +72,31 @@ pub(crate) struct ChatRequest {
     pub(crate) level: Option<crate::engine::permission::PermissionMode>,
 }
 
+impl ChatRequest {
+    /// `message`, the owner's, and nothing else set.
+    pub(crate) fn saying(message: &str) -> Self {
+        Self {
+            project_root: String::new(),
+            agent_id: String::new(),
+            message: message.to_string(),
+            session_id: None,
+            user_type: default_user_type(),
+            mission_id: None,
+            skill_name: None,
+            model_id: None,
+            user_id: None,
+            images: Vec::new(),
+            sender: None,
+            via: None,
+            via_note: None,
+            followups: false,
+            heard: false,
+            client_id: None,
+            level: None,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 pub(crate) struct PlanActionRequest {
     pub(super) project_root: String,

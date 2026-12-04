@@ -283,10 +283,11 @@ mod tests {
         );
     }
 
-    /// Lock: the live routes are exactly these two, both classed; a third
-    /// fails here until it is looked at (the owner check, the redaction).
+    /// Lock: the live routes are exactly these seven, all classed; another
+    /// fails here until it is looked at (the owner check, the redaction). The
+    /// five of a live talk ask `live_talk::routes::who_may`, each of them.
     #[test]
-    fn the_live_routes_are_classed_and_there_are_two() {
+    fn the_live_routes_are_classed_and_there_are_seven() {
         let named: Vec<(&str, &str)> = CLASSES
             .iter()
             .filter(|(_, path, _)| path.starts_with("/api/live"))
@@ -294,7 +295,15 @@ mod tests {
             .collect();
         assert_eq!(
             named,
-            vec![("GET", "/api/live"), ("POST", "/api/live/token")],
+            vec![
+                ("GET", "/api/live"),
+                ("POST", "/api/live/token"),
+                ("POST", "/api/live/open"),
+                ("POST", "/api/live/call"),
+                ("POST", "/api/live/rows"),
+                ("POST", "/api/live/next"),
+                ("POST", "/api/live/end"),
+            ],
             "a live route was added: class it, keep it to the owner, update this lock"
         );
         for (method, path) in named {

@@ -1,0 +1,297 @@
+//! A live talk's turn: opened as any person's is, at the same door and under
+//! the same lock, served until the talk ends, and unwound.
+
+use super::rows::{checked, Line};
+use super::{Ended, Opening, Refusal, Served, Talk};
+use crate::engine::agent::AgentRunStatus;
+use crate::engine::live_loop::talk_was_stopped;
+use crate::engine::permission::PermissionMode;
+use crate::engine::session_spec::SessionSpec;
+use crate::engine::turn_place::entrance::LiveState;
+use crate::engine::turn_place::{RunSetup, TurnSettings};
+use crate::engine::AgentEngine;
+use crate::server::chat::helpers::take_turn_place;
+use crate::server::chat::policy::{turn_policy, TurnBy};
+use crate::server::chat::types::ChatRequest;
+use crate::server::chat::{self, ChatRunCtx, ModelBy, Stood, TurnOrigin, TurnStart};
+use crate::server::person::Person;
+use crate::server::resident::{is_engine_prompt, running_talk, running_talks, RunningOrigin};
+use crate::server::ServerState;
+use serde_json::{json, Value};
+use std::collections::HashSet;
+use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::OwnedMutexGuard;
+use tokio::time::{timeout, Instant};
+
+/// Who starts a live talk's turn. Opened in this file alone.
+const START: TurnStart = TurnStart::LiveVoice;
+/// How long an OPEN waits for the turn running in its session.
+const LOCK_WAIT: Duration = Duration::from_secs(4);
+/// How long its turn may take to have the instruction and tools ready.
+const OPENING_WAIT: Duration = Duration::from_secs(20);
+/// The longest text a page may say of its place: a lesson's script, not a
+/// book. A longer one is refused, never cut in the middle of a rule.
+const MAX_PLACE_CHARS: usize = 12_000;
+/// What of the thread a voice is given: its last rows, each this long.
+const ROWS_TOLD: usize = 12;
+const ROW_CHARS: usize = 600;
+/// How often a running talk is looked at: for a question on the screen, a
+/// Stop, a page gone quiet, a call to unwind.
+const TICK: Duration = Duration::from_millis(200);
+
+/// What a page asks a talk for.
+pub(super) struct Asked {
+    pub(super) person: Person,
+    pub(super) level: PermissionMode,
+    pub(super) session: String,
+    /// The app the page is of; none at home.
+    pub(super) app: Option<String>,
+    pub(super) place_text: Option<String>,
+    /// Lines of a talk that broke off, not yet kept.
+    pub(super) lines: Vec<Line>,
+}
+
+/// Open a live talk in its session: what the page gives the voice's service.
+/// The newest talk of a session has it: one running there ends.
+pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value, Refusal> {
+    checked(&asked.lines)?;
+    let place_text = asked.place_text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    if place_text.as_ref().is_some_and(|t| t.chars().count() > MAX_PLACE_CHARS) {
+        return Err(Refusal::PlaceTooLong);
+    }
+    let stood = stand_to_talk(state, &asked.person, &asked.session, asked.app).await?;
+    let agent = state
+        .manager
+        .get_or_create_session_agent(&stood.sid, &stood.root, &stood.agent_id)
+        .await
+        .map_err(|_| Refusal::NotHere)?;
+    let turn = take_the_turn(state, &stood.sid).await?;
+    let (talk, opening, running) = record(state, &stood).await?;
+    chat::person_is_here(state);
+    let mark = chat::turn_place::mark_turn(&state.manager, &stood.sid, &stood.place);
+    talk.read_lines_kept(state).await;
+    if let Err(why) = talk.say(state, &asked.lines).await {
+        talk.end(Ended::Failed);
+        return Err(why);
+    }
+    tracing::info!("[live] {} opened in {}", talk.id, talk.session);
+    let (task_state, task_talk) = (state.clone(), talk.clone());
+    tokio::spawn(async move {
+        // Let go in this order: the place, the record, then the session.
+        let _turn = turn;
+        let _running = running;
+        let _mark = mark;
+        let mut engine = agent.lock().await;
+        hold(&task_state, &mut engine, stood, (asked.level, place_text)).await;
+        // However the turn ended, the talk is over and can be asked about.
+        task_talk.end(Ended::Failed);
+        task_talk.close_lines().await;
+        task_talk.keep_ended();
+    });
+    let Ok(Ok(Opening { told, rows })) = timeout(OPENING_WAIT, opening).await else {
+        talk.end(Ended::Failed);
+        return Err(Refusal::NotHere);
+    };
+    Ok(json!({"talk": talk.id, "instruction": told.instruction, "tools": told.tools, "rows": rows}))
+}
+
+/// Where the talk stands, by the door of a person's typed turn; and it must
+/// be a kept session of their open talk with Ling, the one a message typed at
+/// that page would land in.
+async fn stand_to_talk(
+    state: &Arc<ServerState>,
+    person: &Person,
+    session: &str,
+    app: Option<String>,
+) -> Result<Stood, Refusal> {
+    let req = ChatRequest {
+        session_id: Some(session.to_string()),
+        skill_name: app,
+        user_id: Some(person.wire()),
+        ..ChatRequest::saying("")
+    };
+    let stood = chat::stand(state, req, TurnOrigin::Person).await.map_err(Refusal::TurnedAway)?;
+    if stood.sid != session {
+        return Err(Refusal::WrongSession(stood.sid));
+    }
+    let Some(meta) = &stood.meta else {
+        return Err(Refusal::NoSession);
+    };
+    let hers = crate::server::chat::members::is_companion(&stood.agent_id);
+    match SessionSpec::of(meta).preset.is_open_talk() && !hers {
+        true => Ok(stood),
+        false => Err(Refusal::NotHere),
+    }
+}
+
+/// The session's turn lock, once the talk running there has ended and
+/// whatever else runs is done; not waited for long.
+async fn take_the_turn(state: &ServerState, session: &str) -> Result<OwnedMutexGuard<()>, Refusal> {
+    let (_, mut place) = take_turn_place(state.manager.session_turn(session));
+    let deadline = Instant::now() + LOCK_WAIT;
+    while Instant::now() < deadline {
+        if let Some(older) = running_talk(session) {
+            older.end(Ended::OpenedAgain);
+        }
+        if let Ok(turn) = timeout(TICK, &mut place).await {
+            return Ok(turn);
+        }
+    }
+    Err(Refusal::Busy)
+}
+
+/// The talk, on record as what runs in its session. Under the admission gate:
+/// a message either finds it there and ends it, or came first and is
+/// answered first. A restart under way starts none.
+async fn record(
+    state: &ServerState,
+    stood: &Stood,
+) -> Result<(Arc<Talk>, tokio::sync::oneshot::Receiver<Opening>, RunningOrigin), Refusal> {
+    let gate = crate::server::admission::enter(&state.admission).await.ok_or(Refusal::Restarting)?;
+    let waits = state.queued_chats.lock().await.values().flatten().any(|item| item.session_id == stood.sid);
+    if waits {
+        return Err(Refusal::Busy);
+    }
+    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id);
+    let running = RunningOrigin::of_talk(talk.clone(), START.origin());
+    drop(gate);
+    Ok((talk, opening, running))
+}
+
+/// The talk's turn, through the one core of every session turn.
+async fn hold(
+    state: &Arc<ServerState>,
+    engine: &mut AgentEngine,
+    stood: Stood,
+    (level, place_text): (PermissionMode, Option<String>),
+) {
+    // Only the owner opens a talk (`routes::who_may`).
+    let policy = turn_policy(TurnBy::Owner);
+    chat::typed_spec(state, &stood.sid, engine, &policy, (stood.creator, Some(level))).apply(engine);
+    let ctx = ChatRunCtx {
+        state: state.clone(),
+        manager: state.manager.clone(),
+        events_tx: state.events_tx.clone(),
+        root: stood.root,
+        agent_id: stood.agent_id.clone(),
+        session_id: Some(stood.sid.clone()),
+        clean_msg: String::new(),
+        images: Vec::new(),
+        policy,
+        sender: None,
+        via: None,
+        start: START,
+        place: stood.place,
+        turn: TurnSettings { place_text, ..Default::default() },
+    };
+    let by = (LiveState::Read, ModelBy::TheMembersKeptModel);
+    chat::run_session_turn(&ctx, engine, &state.manager, None, by).await;
+    let run = engine.last_run_id.clone();
+    chat::close_turn(state, stood.agent_id, Some(stood.sid), run).await;
+}
+
+/// The loop of a live turn, inside the turn `run_session_turn` opened: its
+/// run, its calls until the talk ends, and what ends it meanwhile.
+pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine) {
+    let Some(talk) = ctx.session_id.as_deref().and_then(running_talk) else {
+        return;
+    };
+    let begun = ctx
+        .manager
+        .begin_agent_run(&ctx.root, Some(&talk.session), &ctx.agent_id, None, Some("live-talk".to_string()))
+        .await;
+    let Ok(run) = begun else {
+        return;
+    };
+    let _life = ctx.manager.run_life(&run);
+    talk.change(|t| t.run = Some(run.clone()));
+    engine.begin_run(RunSetup::task(""));
+    engine.run_as(Some(run.clone()));
+    chat::wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
+    let mut served = Served { talk: talk.clone(), rows: last_rows(ctx).await };
+    let ended = tokio::select! {
+        ended = engine.run_live_loop(Some(&talk.session), &mut served) => ended,
+        never = watch(&ctx.state, &talk, &run) => match never {},
+    };
+    engine.set_run_id(None);
+    let status = match &ended {
+        Ok(()) => AgentRunStatus::Completed,
+        Err(_) if talk_was_stopped(&ended) => AgentRunStatus::Cancelled,
+        Err(error) => {
+            tracing::error!("[live] {} failed: {error:#}", talk.id);
+            AgentRunStatus::Failed
+        }
+    };
+    if status == AgentRunStatus::Cancelled {
+        talk.end(Ended::Stopped);
+    }
+    let _ = ctx.manager.finish_agent_run(&run, status, ended.err().map(|e| e.to_string())).await;
+    // Before the session is let go: the next turn reads every line kept.
+    talk.close_lines().await;
+}
+
+/// The last rows of the thread as the voice is given them: what was said,
+/// without the prompts the engine wrote.
+async fn last_rows(ctx: &ChatRunCtx) -> Vec<Value> {
+    let tail = chat::thread::spoken_tail(ctx, ROWS_TOLD).await;
+    let said = tail.iter().filter(|m| m.role != "system" && !is_engine_prompt("user", &m.content));
+    said.map(|m| {
+        let who = if m.role == "assistant" { "ling" } else { "person" };
+        let text: String = m.content.chars().take(ROW_CHARS).collect();
+        json!({"who": who, "text": text})
+    })
+    .collect()
+}
+
+/// Beside the loop, for as long as it runs: what it cannot see of itself.
+async fn watch(state: &ServerState, talk: &Talk, run: &str) -> std::convert::Infallible {
+    loop {
+        if talk.to_unwind() {
+            // Again and again: a call may begin a run of its own meanwhile.
+            unwind(state, run).await;
+            tokio::time::sleep(TICK / 2).await;
+            continue;
+        }
+        talk.until(TICK, |t| t.must_unwind().then_some(())).await;
+        if state.manager.is_run_cancelled(run).await {
+            talk.end(Ended::Stopped);
+        } else if talk.silent_for(super::SILENCE) {
+            talk.end(Ended::PageGone);
+        }
+        talk.card_is(card_open(state, talk, run).await);
+    }
+}
+
+/// Stop the call that runs, as Stop does: its work, and the question it has
+/// on the screen. Nothing it asked is answered by the talk's end.
+async fn unwind(state: &ServerState, run: &str) {
+    if let Ok(runs) = state.manager.cancel_run_tree(run).await {
+        crate::server::api::agents::drop_pending_asks(state, &runs).await;
+    }
+}
+
+/// The question this talk's call has on the screen, when it has one.
+async fn card_open(state: &ServerState, talk: &Talk, run: &str) -> Option<String> {
+    let of_this_talk = |asked_by: &str| crate::server::resident::root_run(&state.manager, asked_by) == run;
+    let pending = state.pending_ask_user.lock().await;
+    let mine = pending.iter().find(|(_, ask)| {
+        ask.session_id.as_deref() == Some(&talk.session) && ask.run_id.as_deref().is_some_and(of_this_talk)
+    });
+    mine.map(|(id, _)| id.clone())
+}
+
+/// The engine restarts: every talk ends, its page told so, and none is a turn
+/// to go on with afterwards. The sessions they were in. A call still running
+/// is left to itself: it may be the one that asked for the restart.
+pub(in crate::server) async fn end_all_for_a_restart() -> HashSet<String> {
+    let talks = running_talks();
+    for talk in &talks {
+        talk.end(Ended::EngineRestart);
+    }
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < deadline && !running_talks().is_empty() {
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    talks.iter().map(|talk| talk.session.clone()).collect()
+}

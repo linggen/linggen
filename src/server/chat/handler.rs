@@ -1,4 +1,5 @@
 use crate::engine::agent::AgentManager;
+use crate::engine::session_spec::Driver;
 use crate::engine::skill::QueueMode;
 use crate::engine::turn_place::entrance::{
     LiveState, ModelStep, Seat, SessionOnTools, SessionTurn,
@@ -7,6 +8,7 @@ use crate::engine::turn_place::running::Meets;
 use crate::server::chat::helpers::{
     emit_queue_updated, persist_and_emit_with_images, queue_key, queue_preview, take_turn_place,
 };
+use crate::server::resident::GivesWay;
 use crate::server::{AgentStatusKind, QueuedChatItem, ServerEvent, ServerState};
 use crate::util::is_cjk;
 use axum::{extract::State, http::StatusCode, response::IntoResponse, Json};
@@ -327,7 +329,7 @@ async fn maybe_auto_rename(state: &Arc<ServerState>, session_id: &str, words: &s
 
 /// A surface's id for its message bubble, as kept on the saved row: a short
 /// token (letters, digits, `-`, `_`), or nothing.
-fn client_id_of(raw: &str) -> Option<String> {
+pub(crate) fn client_id_of(raw: &str) -> Option<String> {
     let id = raw.trim();
     let ok = !id.is_empty()
         && id.len() <= 64
@@ -373,6 +375,7 @@ fn held_turn_running(session: &str) -> bool {
 /// What the turn carried is kept as on any unpublished return: a condition
 /// stays untold, a rode fault is held, a routine herald is dropped. The
 /// message waits only for that unwinding, then runs as its own person turn.
+/// A live talk it ends unwinds itself (`live_talk::turn`).
 fn end_held_turn(state: &Arc<ServerState>, session: &str) {
     if !crate::server::resident::end_held_turns(session) {
         return;
@@ -931,6 +934,29 @@ pub(crate) async fn run_session_turn(
     if model_by == ModelBy::TheMembersKeptModel {
         choose_members_model(engine, ctx).await;
     }
+    match ctx.start.driver() {
+        Driver::Typed => run_typed(ctx, engine, manager, max_live_msgs).await,
+        // Its service keeps the talk: no thread to bring up to date or make
+        // room in before the first word. What was said is on file only, so
+        // the next typed turn reads the file again, and compacts it if due.
+        Driver::LiveVoice => {
+            super::turn_place::bind_turn_place(engine, ctx).await;
+            crate::server::live_talk::serve(ctx, engine).await;
+            super::thread::reload_next(engine);
+        }
+    }
+    engine.end_turn();
+    ctx.start.stand_down(engine);
+}
+
+/// A typed turn inside its opened session turn: the thread, the place, and
+/// the model's own loop.
+async fn run_typed(
+    ctx: &ChatRunCtx,
+    engine: &mut crate::engine::AgentEngine,
+    manager: &Arc<AgentManager>,
+    max_live_msgs: Option<usize>,
+) {
     super::thread::sync(engine, ctx).await;
     // After the sync (and before this turn's user message + fresh recall
     // are pushed), the buffer holds only completed prior turns — safe to
@@ -945,7 +971,6 @@ pub(crate) async fn run_session_turn(
     }
     dispatch_turn(ctx, engine, manager, &ctx.clean_msg).await;
     super::thread::mark(engine, ctx);
-    engine.end_turn();
 }
 
 /// Her words at a table that isn't her own thread go to her stage too —
@@ -1090,21 +1115,8 @@ pub(crate) async fn say_in_app(state: Arc<ServerState>, app: &str, agent_id: &st
     let req = ChatRequest {
         project_root: crate::paths::ensure_default_workspace().to_string_lossy().to_string(),
         agent_id: agent_id.to_string(),
-        message: text.to_string(),
-        session_id: None,
-        user_type: super::types::default_user_type(),
-        mission_id: None,
         skill_name: Some(app.to_string()),
-        model_id: None,
-        user_id: None,
-        images: Vec::new(),
-        sender: None,
-        via: None,
-        via_note: None,
-        followups: false,
-        heard: false,
-        client_id: None,
-        level: None,
+        ..ChatRequest::saying(text)
     };
     start_turn(state, req, TurnOrigin::Person).await;
 }
@@ -1122,21 +1134,8 @@ async fn turn_in_session(
     let req = ChatRequest {
         project_root: meta.cwd,
         agent_id: agent_id.to_string(),
-        message,
         session_id: Some(session_id.to_string()),
-        user_type: super::types::default_user_type(),
-        mission_id: None,
-        skill_name: None,
-        model_id: None,
-        user_id: None,
-        images: Vec::new(),
-        sender: None,
-        via: None,
-        via_note: None,
-        followups: false,
-        heard: false,
-        client_id: None,
-        level: None,
+        ..ChatRequest::saying(&message)
     };
     start_turn(state, req, TurnOrigin::Person).await;
     true
@@ -1291,35 +1290,76 @@ async fn private_app_taken_up(
     crate::server::day_session::private_app_named(&state.manager, words).await
 }
 
-pub(crate) async fn start_turn(
-    state: Arc<ServerState>,
+/// The person did something here: a message, or a word in a live talk.
+pub(crate) fn person_is_here(state: &ServerState) {
+    // Any user chat turn stamps the quiet clock — background mission work
+    // (catch-up, deferrable cron fires) waits for a quiet window instead of
+    // competing with the user for the model. See quiet_for_background.
+    state.last_user_turn_at.store(
+        crate::util::now_ts_secs(),
+        std::sync::atomic::Ordering::Relaxed,
+    );
+    // And it stamps presence. The beat that feeds presence comes from browser
+    // surfaces only, so a turn typed anywhere else — a skill page, the phone —
+    // read as "away" and Yinyue heralded "their reply is ready" at somebody
+    // watching it arrive.
+    state.manager.mark_user_turn_presence();
+}
+
+/// Where a person's turn stands, once everything asked at its door has said
+/// yes. Nothing of it is kept yet.
+pub(crate) struct Stood {
+    /// The request as routed: its session may be another than the page named.
+    pub(crate) req: ChatRequest,
+    pub(crate) meta: Option<crate::state_fs::sessions::SessionMeta>,
+    /// The page's app, else the session's own.
+    pub(crate) place: crate::engine::turn_place::TurnPlace,
+    /// Whose the turn is (`turn_place::turn_creator`).
+    pub(crate) creator: &'static str,
+    pub(crate) members: Vec<crate::state_fs::sessions::SessionMember>,
+    pub(crate) root: PathBuf,
+    pub(crate) agent_id: String,
+    /// The message without the `@name` it opens with.
+    pub(crate) words: String,
+    pub(crate) addressed: bool,
+    pub(crate) sid: String,
+}
+
+/// Why a person's turn does not start.
+pub(crate) enum TurnedAway {
+    NotTheirs(crate::server::person::Refused),
+    /// An old Claude session takes no turn (`server::old_claude`).
+    OldClaude,
+    /// A fact the page says in its own words.
+    With { status: &'static str, session_id: Option<String>, agent_id: String },
+    NoAgent,
+}
+
+impl IntoResponse for TurnedAway {
+    fn into_response(self) -> axum::response::Response {
+        match self {
+            Self::NotTheirs(why) => (StatusCode::FORBIDDEN, Json(why.body())).into_response(),
+            Self::OldClaude => (StatusCode::GONE, crate::server::old_claude::READ_ONLY).into_response(),
+            Self::With { status, session_id, agent_id } => refused_reply(status, session_id.as_deref(), &agent_id),
+            Self::NoAgent => StatusCode::NOT_FOUND.into_response(),
+        }
+    }
+}
+
+/// The door of a person's turn, typed or spoken: the session it belongs in,
+/// where it stands, who answers, and every reason it may not start.
+pub(crate) async fn stand(
+    state: &Arc<ServerState>,
     req: ChatRequest,
     origin: TurnOrigin,
-) -> axum::response::Response {
-    if origin != TurnOrigin::Resumed {
-        // Any user chat turn stamps the quiet clock — background mission work
-        // (catch-up, deferrable cron fires) waits for a quiet window instead of
-        // competing with the user for the model. See quiet_for_background.
-        state.last_user_turn_at.store(
-            crate::util::now_ts_secs(),
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        // And it stamps presence. The beat that feeds presence comes from browser
-        // surfaces only, so a turn typed anywhere else — a skill page, the phone —
-        // read as "away" and Yinyue heralded "their reply is ready" at somebody
-        // watching it arrive.
-        state.manager.mark_user_turn_presence();
-    }
+) -> Result<Stood, TurnedAway> {
     // A message sent again from a restart's plan was routed when it came: it
     // goes to that session, whoever this Mac stands as now.
     let routed = match origin {
         TurnOrigin::Resumed => Ok(req),
-        _ => route_chat_session(&state, req).await,
+        _ => route_chat_session(state, req).await,
     };
-    let req = match routed {
-        Ok(req) => req,
-        Err(why) => return (StatusCode::FORBIDDEN, Json(why.body())).into_response(),
-    };
+    let req = routed.map_err(TurnedAway::NotTheirs)?;
 
     let meta = req.session_id.as_deref().and_then(|sid| {
         state
@@ -1331,7 +1371,7 @@ pub(crate) async fn start_turn(
     });
     // An old Claude session takes no turn (`server::old_claude`).
     if meta.as_ref().is_some_and(|m| m.is_old_claude()) {
-        return (StatusCode::GONE, crate::server::old_claude::READ_ONLY).into_response();
+        return Err(TurnedAway::OldClaude);
     }
     // Where this turn stands: the page's app, else the session's own.
     let turn_place =
@@ -1346,10 +1386,10 @@ pub(crate) async fn start_turn(
         None => super::members::default_members(skill.as_ref()),
     };
     let root = turn_root(meta.as_ref(), &req, skill.as_ref());
-    let project_root_str = root.to_string_lossy().to_string();
 
-    let (target_id, clean_msg, addressed) = route_target(&state, &req, &root, &members).await;
+    let (target_id, clean_msg, addressed) = route_target(state, &req, &root, &members).await;
     let sid = req.session_id.clone().unwrap_or_else(new_session_id);
+    let turned_away = |status| TurnedAway::With { status, session_id: req.session_id.clone(), agent_id: target_id.clone() };
     // Not there yet in this skill's world, or not one who can come here: no
     // turn and nothing kept — no session made or retitled. The page says its
     // own line. The place is the request's (`turn_place`) for a first message
@@ -1357,12 +1397,12 @@ pub(crate) async fn start_turn(
     // A person of the household whose turn is not for them to start: nothing
     // of the Mac's models shared with them, or their day's tokens used.
     if let Some(person) = crate::server::people::household_person(&req.user_type, req.user_id.as_deref()) {
-        if let Some(why) = crate::server::people::turn_refusal(&state, &person).await {
-            return refused_reply(why.status(), req.session_id.as_deref(), &target_id);
+        if let Some(why) = crate::server::people::turn_refusal(state, &person).await {
+            return Err(turned_away(why.status()));
         }
     }
-    if let Some(status) = refusal(&state, &target_id, (&sid, Some(&turn_place)), (&req.user_type, req.user_id.as_deref())).await {
-        return refused_reply(status, req.session_id.as_deref(), &target_id);
+    if let Some(status) = refusal(state, &target_id, (&sid, Some(&turn_place)), (&req.user_type, req.user_id.as_deref())).await {
+        return Err(turned_away(status));
     }
     // A turn standing in an app's place — a page's, or a session bound to
     // the app continued — reaches its data only when the asker's account
@@ -1371,12 +1411,51 @@ pub(crate) async fn start_turn(
         let asker = crate::server::people::household_person(&req.user_type, req.user_id.as_deref())
             .unwrap_or_else(crate::server::person::owner);
         if asker.reach_app(app).is_none() {
-            return refused_reply("not_your_app", req.session_id.as_deref(), &target_id);
+            return Err(turned_away("not_your_app"));
         }
     }
     if !state.manager.agent_exists(&root, &target_id).await {
-        return StatusCode::NOT_FOUND.into_response();
+        return Err(TurnedAway::NoAgent);
     }
+    Ok(Stood {
+        req,
+        meta,
+        place: turn_place,
+        creator: session_creator,
+        members,
+        root,
+        agent_id: target_id,
+        words: clean_msg,
+        addressed,
+        sid,
+    })
+}
+
+pub(crate) async fn start_turn(
+    state: Arc<ServerState>,
+    req: ChatRequest,
+    origin: TurnOrigin,
+) -> axum::response::Response {
+    if origin != TurnOrigin::Resumed {
+        person_is_here(&state);
+    }
+    let stood = match stand(&state, req, origin).await {
+        Ok(stood) => stood,
+        Err(away) => return away.into_response(),
+    };
+    let Stood {
+        req,
+        place: turn_place,
+        creator: session_creator,
+        members,
+        root,
+        agent_id: target_id,
+        words: clean_msg,
+        addressed,
+        sid,
+        ..
+    } = stood;
+    let project_root_str = root.to_string_lossy().to_string();
     let members = super::members::seated(&members, &target_id).unwrap_or(members);
     let session_id = ensure_session(
         &state,
@@ -1483,14 +1562,23 @@ pub(crate) async fn start_turn(
     // soon as it has unwound.
     // While it waits for the session, any held turn that takes the lock ahead
     // of it is ended on arrival (`RunningOrigin::at_lock`).
+    // A live talk ends for what the person typed, and takes nothing in.
+    let typed = sender.is_none()
+        && origin != TurnOrigin::Resumed
+        && !crate::server::resident::is_engine_prompt(&from_id, &clean_msg);
+    let gives_way = match was_busy {
+        true => crate::server::resident::gives_way(&effective_session_id, typed),
+        false => GivesWay::No,
+    };
     let mut waiting = None;
-    let queue = match was_busy && held_turn_running(&effective_session_id) {
-        true => {
+    let queue = match gives_way {
+        GivesWay::Ends => {
             waiting = Some(crate::server::resident::PersonWaiting::new(&effective_session_id));
             end_held_turn(&state, &effective_session_id);
             Meets::AfterRun
         }
-        false => queue,
+        GivesWay::Waits => Meets::AfterRun,
+        GivesWay::No => queue,
     };
     // Not queued: this turn holds the lock now, and its place is kept
     // before its message is.
@@ -2136,8 +2224,9 @@ mod tests {
         let body = &src[src
             .find(concat!("pub(crate) async fn ", "start_turn("))
             .unwrap()..];
+        // `stand` routes it, and names no session.
         assert!(
-            body.find(concat!("route_target", "(&state")).unwrap()
+            body.find(concat!("stand", "(&state")).unwrap()
                 < body.find(concat!("ensure_session", "(")).unwrap()
         );
     }
@@ -2199,10 +2288,17 @@ mod tests {
     #[test]
     fn the_refusal_is_decided_before_any_session_or_engine() {
         let src = include_str!("handler.rs");
-        let body = &src[src
-            .find(concat!("pub(crate) async fn ", "start_turn("))
-            .unwrap()..];
-        let refusal = body.find(concat!("refusal", "(&state")).unwrap();
+        // The door of every person's turn, typed or spoken: it refuses, and
+        // makes nothing.
+        let door = &src[src.find(concat!("pub(crate) async fn ", "stand(")).unwrap()..];
+        let (door, body) = door.split_once(concat!("pub(crate) async fn ", "start_turn(")).unwrap();
+        for asks in [concat!("route_target", "(state"), concat!("refusal", "(state")] {
+            assert!(door.contains(asks), "{asks}");
+        }
+        for makes in [concat!(".get_or_create_", "session_agent("), concat!("ensure_session", "(")] {
+            assert!(!door.contains(makes), "{makes}");
+        }
+        let refusal = body.find(concat!("stand", "(&state")).unwrap();
         let engine = body
             .find(concat!(".get_or_create_", "session_agent("))
             .unwrap();

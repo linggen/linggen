@@ -87,11 +87,13 @@ const OPEN_THEIR_OWN_TURN: &[&str] = &[
 
 /// Files that start the loop inside a turn `run_session_turn` opened: they
 /// never open one (a second opening would put back what the first set).
+/// `live_talk/turn.rs` starts the live loop, the others the typed one.
 const INSIDE_AN_OPENED_TURN: &[&str] = &[
     "src/server/chat/cloud_gate.rs",
     "src/server/chat/runtime.rs",
     "src/server/chat/skill_dispatch.rs",
     "src/server/chat/structured.rs",
+    "src/server/live_talk/turn.rs",
 ];
 
 fn files_with(needles: &[&str]) -> Vec<String> {
@@ -121,7 +123,7 @@ fn a_turn_is_begun_by_the_entrance_and_nowhere_else() {
 fn a_door_that_starts_the_loop_opens_its_turn_through_the_entrance() {
     let mut loops = // Written in two halves: the loop lock (`turn_place/lock_tests.rs`) counts
     // the text, and this file is not a caller.
-    files_with(&[concat!(".run_agent", "_loop("), concat!("run_loop_with", "_tracking(")]);
+    files_with(&[concat!(".run_agent", "_loop("), concat!("run_loop_with", "_tracking("), ".run_live_loop("]);
     let mut listed: Vec<&str> = OPEN_THEIR_OWN_TURN
         .iter()
         .chain(INSIDE_AN_OPENED_TURN)
@@ -163,11 +165,38 @@ fn only_a_mission_leaves_its_session_off_the_tools() {
 fn a_task_end_and_a_delivery_have_the_members_kept_model_chosen_for_them() {
     assert_eq!(
         files_with(&["ModelBy::TheMembersKeptModel"]),
-        // The turn core (which chooses it) and the two doors that ask for it.
-        ["src/server/chat/handler.rs", "src/server/resident/triggers.rs", "src/server/tasks.rs"]
+        // The turn core (which chooses it) and the doors that ask for it: a
+        // live talk's too, for the helpers its calls start.
+        [
+            "src/server/chat/handler.rs",
+            "src/server/live_talk/turn.rs",
+            "src/server/resident/triggers.rs",
+            "src/server/tasks.rs",
+        ]
     );
     assert_eq!(
         files_with(&["ModelBy::TheDoorBeforeTheTurn"]),
         ["src/server/chat/handler.rs", "src/server/resident/turn.rs", "src/server/tasks.rs"]
     );
+}
+
+/// No tool runs for a live voice but through the gate of a typed call: the
+/// live loop hands each one to `execute_action_loop`, once, and nothing of a
+/// live talk runs a tool, a command or an app's action itself.
+#[test]
+fn a_live_voices_call_runs_through_the_gate_alone() {
+    let live_loop = "crates/linggen-engine/src/engine/live_loop.rs";
+    let live = |rel: &str| rel == live_loop || rel.starts_with("src/server/live_talk/");
+    let files: Vec<(String, String)> = production_code(&["src", "crates/linggen-engine/src"])
+        .into_iter()
+        .filter(|(rel, _)| live(rel))
+        .collect();
+    assert!(files.len() >= 5, "{:?}", files.iter().map(|(rel, _)| rel).collect::<Vec<_>>());
+    let gates: usize = files.iter().map(|(_, code)| code.matches(".execute_action_loop(").count()).sum();
+    assert_eq!(gates, 1, "the one way a live call runs");
+    for (rel, code) in &files {
+        for runs in [".execute(", "run_blocking", "Command::new", "dispatch_", "run_app", "app_call(", "mcp_client", concat!(".set_path", "_mode(")] {
+            assert!(!code.contains(runs), "{rel} runs or allows something past the gate: {runs}");
+        }
+    }
 }

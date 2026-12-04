@@ -39,7 +39,7 @@ pub struct LiveCall {
     pub args: Value,
     /// The person has spoken since the call before. What they declined then
     /// may be asked again, as a typed turn's next message allows.
-    pub person_spoke: bool,
+    pub asked_anew: bool,
 }
 
 /// How a call ended, for the voice to tell.
@@ -104,7 +104,7 @@ impl AgentEngine {
     ) -> Result<(CallEnd, String)> {
         forget_the_call_before(state);
         self.take_faults();
-        if call.person_spoke {
+        if call.asked_anew {
             self.declined_scopes.clear();
         }
         let action = ModelAction { tool: call.tool, args: as_object(call.args) };

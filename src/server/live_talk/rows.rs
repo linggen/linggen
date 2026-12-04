@@ -1,0 +1,95 @@
+//! What was said in a live talk, kept as rows of its session: each line once,
+//! by its id, with its speaker, in the place the talk stands in. The talk's
+//! turn is running, so its place is the one a row saved now takes
+//! (`SessionStore::running_places`). Writing never waits behind a call: it
+//! does not need the engine.
+
+use super::{Refusal, Talk};
+use crate::server::chat::helpers::{persist_and_emit_with_images, persist_spoken_reply};
+use crate::server::chat::{client_id_of, person_is_here};
+use crate::server::ServerState;
+use serde::Deserialize;
+use std::collections::HashSet;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum Who {
+    Person,
+    /// The voice: only as much as was heard.
+    Ling,
+}
+
+/// One line of the talk.
+#[derive(Debug, Clone, Deserialize)]
+pub(super) struct Line {
+    /// The page's id for it. Sent again, it is the same line.
+    id: String,
+    who: Who,
+    text: String,
+}
+
+/// The rows of a talk's session.
+#[derive(Default)]
+pub(super) struct Said {
+    /// The ids of the lines kept, those of earlier talks with them.
+    kept: HashSet<String>,
+    closed: bool,
+}
+
+/// The longest one line may be.
+const MAX_LINE_CHARS: usize = 8_000;
+
+/// Lines a page may send: each with an id a row can carry, and words of a
+/// length a person or a voice says.
+pub(super) fn checked(lines: &[Line]) -> Result<(), Refusal> {
+    let fits = |line: &Line| client_id_of(&line.id).is_some() && line.text.chars().count() <= MAX_LINE_CHARS;
+    lines.iter().all(fits).then_some(()).ok_or(Refusal::BadRequest)
+}
+
+impl Talk {
+    /// Know the lines the session holds already: a page that came back sends
+    /// again what it had no answer for.
+    pub(super) async fn read_lines_kept(&self, state: &ServerState) {
+        let rows = state.manager.global_sessions.get_chat_history(&self.session).unwrap_or_default();
+        self.said.lock().await.kept.extend(rows.into_iter().filter_map(|row| row.client_id));
+    }
+
+    /// Keep `lines`, in their order; a line kept before stays as it is. The
+    /// ids now kept, for the page to forget.
+    pub(super) async fn say(&self, state: &ServerState, lines: &[Line]) -> Result<Vec<String>, Refusal> {
+        checked(lines)?;
+        let mut said = self.said.lock().await;
+        if said.closed {
+            return Err(Refusal::Ended(self.ended()));
+        }
+        for line in lines.iter().filter(|line| !line.text.trim().is_empty()) {
+            if said.kept.contains(line.id.trim()) {
+                continue;
+            }
+            if !self.keep(state, line).await {
+                return Err(Refusal::NotSaved);
+            }
+            said.kept.insert(line.id.trim().to_string());
+        }
+        Ok(lines.iter().map(|line| line.id.clone()).collect())
+    }
+
+    async fn keep(&self, state: &ServerState, line: &Line) -> bool {
+        let (store, events, agent) = (&state.manager.global_sessions, &state.events_tx, self.agent.as_str());
+        let (id, text) = (line.id.trim(), line.text.trim());
+        if line.who == Who::Ling {
+            let run = self.look(|t| t.run.clone());
+            return persist_spoken_reply((store, events), (agent, text), &self.session, id, run.as_deref());
+        }
+        person_is_here(state);
+        self.asked_anew();
+        let words = ("user", agent, text);
+        persist_and_emit_with_images(store, events, agent, words, Some(&self.session), false, Some(id), (None, None), &[], true).await
+    }
+
+    /// The turn is ending: what is said from here on is not of this talk, and
+    /// its page sends it with the next one it opens.
+    pub(super) async fn close_lines(&self) {
+        self.said.lock().await.closed = true;
+    }
+}

@@ -2,7 +2,7 @@
 //! sync, the browser bridge, MCP, and the companion's voice and events.
 
 use super::Routes;
-use crate::server::{anthropic_gateway, api, bridge, mcp, rtc};
+use crate::server::{anthropic_gateway, api, bridge, live_talk, mcp, rtc};
 use axum::routing::{get, patch, post, put};
 
 pub(super) fn routes() -> Routes {
@@ -19,6 +19,12 @@ pub(super) fn routes() -> Routes {
         // Live voice: a one-session token for an app's page (owner only)
         .route("/api/live", get(api::live::status_handler))
         .route("/api/live/token", post(api::live::token_handler))
+        // A live talk as a turn of its session (owner only, this machine's own socket)
+        .route("/api/live/open", post(live_talk::routes::open_handler))
+        .route("/api/live/call", post(live_talk::routes::call_handler))
+        .route("/api/live/rows", post(live_talk::routes::rows_handler))
+        .route("/api/live/next", post(live_talk::routes::next_handler))
+        .route("/api/live/end", post(live_talk::routes::end_handler))
         .route("/api/yinyue/chat", post(api::yinyue::chat_handler))
         .route("/api/yinyue/event", post(api::yinyue::event_handler))
         .route("/api/yinyue/answer", post(api::yinyue::answer_handler))

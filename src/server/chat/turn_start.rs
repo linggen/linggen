@@ -19,6 +19,7 @@
 
 use super::handler::TurnOrigin;
 use crate::engine::permission::{ReadOrigin, ReadStart};
+use crate::engine::session_spec::Driver;
 use crate::engine::turn_place::TurnSettings;
 use crate::engine::AgentEngine;
 use crate::server::resident::Origin;
@@ -36,6 +37,11 @@ pub(crate) enum TurnStart {
     /// is, kept as a line they spoke, and answered aloud even where the page
     /// shows the line. Built by [`Self::at_her_avatar`] alone.
     Aloud,
+    /// A person's live talk with a voice model (`server::live_talk`): one
+    /// open turn of the session, its words theirs, its calls asked for by
+    /// the voice. Not the owner typing, so no secret file is asked of it, and
+    /// her voice says her words itself.
+    LiveVoice,
     /// A chat message a speaker relayed in (`sender`): not the sender's words.
     Relayed,
     /// A message kept in a restart's plan and sent again.
@@ -108,7 +114,7 @@ impl TurnStart {
     fn reads(self, was: ReadOrigin) -> ReadOrigin {
         match self {
             Self::OwnerHere => ReadStart::OwnerTyped,
-            Self::Person | Self::Aloud | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
+            Self::Person | Self::Aloud | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
                 ReadStart::Unattended(was)
             }
         }
@@ -120,7 +126,7 @@ impl TurnStart {
     /// a waiting question (`answer_prompt`).
     fn person_spoke(self) -> bool {
         match self {
-            Self::OwnerHere | Self::Person | Self::Aloud => true,
+            Self::OwnerHere | Self::Person | Self::Aloud | Self::LiveVoice => true,
             Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
         }
     }
@@ -131,7 +137,7 @@ impl TurnStart {
     pub(crate) fn asked_aloud(self) -> bool {
         match self {
             Self::Aloud => true,
-            Self::OwnerHere | Self::Person | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
+            Self::OwnerHere | Self::Person | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
         }
     }
 
@@ -139,21 +145,42 @@ impl TurnStart {
     /// ([`Origin`]). Every start but hers is the answer path.
     pub(crate) fn origin(self) -> Origin {
         match self {
-            Self::OwnerHere | Self::Person | Self::Aloud | Self::Relayed | Self::Resumed | Self::Engine => {
+            Self::OwnerHere | Self::Person | Self::Aloud | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine => {
                 Origin::Person
             }
             Self::Hers(origin) => origin,
         }
     }
 
-    /// Put this start's standing for reads on the engine's session — decided
-    /// here, where every turn of a session meets, and never left over from
-    /// the turn before.
+    /// Who drives the turn: the engine's own loop, or a live voice. Nothing
+    /// else says so of a turn (the prompt export asks for either, to show it).
+    pub(super) fn driver(self) -> Driver {
+        match self {
+            Self::LiveVoice => Driver::LiveVoice,
+            Self::OwnerHere | Self::Person | Self::Aloud | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
+                Driver::Typed
+            }
+        }
+    }
+
+    /// Put this start's standing for reads, and its driver, on the engine's
+    /// session — decided here, where every turn of a session meets, and
+    /// never left over from the turn before.
     pub(crate) fn stand_for_reads(self, engine: &mut AgentEngine) {
-        let was = engine.session_spec().read_origin;
-        let stands = self.reads(was);
-        if stands != was {
-            engine.respec(|spec| spec.read_origin = stands);
+        let (was, drove) = (engine.session_spec().read_origin, engine.session_spec().driver);
+        let (stands, drives) = (self.reads(was), self.driver());
+        if stands != was || drives != drove {
+            engine.respec(|spec| {
+                spec.read_origin = stands;
+                spec.driver = drives;
+            });
+        }
+    }
+
+    /// The turn is over: no voice is left driving the session.
+    pub(super) fn stand_down(self, engine: &mut AgentEngine) {
+        if self.driver() != Driver::default() {
+            engine.respec(|spec| spec.driver = Driver::default());
         }
     }
 
@@ -170,7 +197,7 @@ impl TurnStart {
     fn heard(self, words: Option<String>) -> Option<String> {
         match self {
             Self::Aloud => Some(words.unwrap_or_default()),
-            Self::OwnerHere | Self::Person | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => None,
+            Self::OwnerHere | Self::Person | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => None,
         }
     }
 }
@@ -190,6 +217,7 @@ mod tests {
             (TurnStart::OwnerHere, LocalOwner, LocalOwner, true, "user"),
             (TurnStart::Person, LocalTask, LocalTask, true, "user"),
             (TurnStart::Aloud, LocalTask, LocalTask, true, "user"),
+            (TurnStart::LiveVoice, LocalTask, LocalTask, true, "user"),
             (TurnStart::Relayed, LocalTask, LocalTask, false, "user"),
             (TurnStart::Resumed, LocalTask, LocalTask, false, "user"),
             (TurnStart::Engine, LocalTask, LocalTask, false, "user"),
@@ -203,6 +231,8 @@ mod tests {
             assert_eq!(start.person_spoke(), spoke, "{start:?}");
             assert_eq!(start.asked_aloud(), start == TurnStart::Aloud, "{start:?}");
             assert_eq!(start.origin().name(), name, "{start:?}");
+            let voice = matches!(start, TurnStart::LiveVoice);
+            assert_eq!(start.driver() == Driver::LiveVoice, voice, "{start:?}");
         }
     }
 
@@ -237,7 +267,7 @@ mod tests {
         assert_eq!(TurnStart::Aloud.settings(words()).heard.as_deref(), Some("Allow once"));
         assert_eq!(TurnStart::Aloud.settings(TurnSettings::default()).heard.as_deref(), Some(""), "fail closed");
         for start in [
-            TurnStart::OwnerHere, TurnStart::Person, TurnStart::Relayed, TurnStart::Resumed, TurnStart::Engine,
+            TurnStart::OwnerHere, TurnStart::Person, TurnStart::LiveVoice, TurnStart::Relayed, TurnStart::Resumed, TurnStart::Engine,
             TurnStart::Hers(Origin::Glance), TurnStart::resent_at_her_door(Origin::Person),
         ] {
             assert_eq!(start.settings(words()).heard, None, "{start:?}");
@@ -325,6 +355,25 @@ mod structure_lock {
             calls,
             [("src/server/chat/handler.rs".to_string(), 1), ("src/server/chat/plan_flow.rs".to_string(), 1)],
         );
+    }
+
+    /// Which driver a turn has is its start's alone, put on the session by
+    /// the turn core and taken off at its end. The prompt export asks for
+    /// one, to show what it would be told; the entrance of no turn does. And
+    /// one file opens a live turn.
+    #[test]
+    fn a_turns_driver_is_its_starts_and_one_file_opens_a_live_turn() {
+        let want = |rel: &str, n: usize| (rel.to_string(), n);
+        let outside = |needle: &str| -> Vec<(String, usize)> {
+            let own = ["crates/linggen-engine/src/engine/session_spec/", "src/server/chat/turn_start.rs"];
+            found(needle).into_iter().filter(|(rel, _)| !own.iter().any(|o| rel.starts_with(o))).collect()
+        };
+        assert_eq!(outside("driven_by("), [want("src/server/chat/admin.rs", 1)]);
+        for set in ["driver = ", "driver: Driver::"] {
+            assert!(outside(set).is_empty(), "`{set}`: {:?}", outside(set));
+        }
+        assert_eq!(outside("TurnStart::LiveVoice"), [want("src/server/live_talk/turn.rs", 1)]);
+        assert_eq!(outside("stand_down("), [want("src/server/chat/handler.rs", 1)]);
     }
 
     /// The words a person spoke reach the one place that weighs a spoken
