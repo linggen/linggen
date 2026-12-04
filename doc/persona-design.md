@@ -9,6 +9,7 @@ surfaces under `agents/places/`:
 | File | Agent | Surface |
 |---|---|---|
 | `mac-chat.md` | Ling | Mac main chat (own session, no app) |
+| `mac-chat-typed.md` | Ling | The same, on a typed turn only (`driver: typed`): the tools she plans and hands work over with |
 | `desktop-pet.md` | Yinyue | her own thread on the Mac — desktop body, moments, first meeting |
 | `member.md` | Yinyue | a member at a table another agent leads — an app's chat, the main chat, a mission's session (generic; a skill's `place.yinyue` replaces it) |
 

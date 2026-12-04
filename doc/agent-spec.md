@@ -85,7 +85,9 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 **Built:** Ling's typed Mac turns on native-tool models carry the directory,
 `find_tools` and `use_tool`. Every tool is Ling's; her context does not carry
 every manual. At an ordinary app she carries the same beside the app's own
-tools, with [fewer in hand](session.md#the-apps-tools-and-hers). **Not built:** the voice's list, and the phone's catalogue.
+tools, with [fewer in hand](session.md#the-apps-tools-and-hers). The voice's list and cards are
+built; [no talk is opened with them yet](session.md#typed-or-spoken-the-turns-driver).
+**Not built:** the phone's catalogue.
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
@@ -108,14 +110,19 @@ index and the skills listing; it is not a fifth way beside them.
 - A listed name called directly, without `use_tool`, is the same call: models
   do it, and the gate sees no difference.
 - A live voice has in hand: `find_tools`, `use_tool`, `WebSearch`,
-  `WebFetch`, `memory_search`, `memory_add`, `recent_activity`. Each has a
-  one-line card beside its full description, held by a test. Measured: with
+  `WebFetch`, `memory_search`, `memory_add`, `recent_activity`, and the tools
+  the app it stands in declares. Each of the seven has a
+  one-line card beside its full description, held by a test. A voice always
+  has a directory: at a private app it lists what that app names. Who has what
+  in hand is one function, `AgentEngine::in_hand` (`turn_place/toolset.rs`); the
+  shorter names a voice calls are mapped in `catalogue/cards.rs`. Measured: with
   the long descriptions a voice model often did not look things up; with
   nothing in hand it missed plain needs; with `RunApp` in hand it opened the
   music app instead of playing. So opening an app is an entry in the app's
   own folder.
-- The prompt says in a few lines what Linggen is and names the entry that
-  holds its guide; without them she said she did not know.
+- A voice's prompt says in a few lines what Linggen is and where its guide is
+  (`linggen.dev/guide.md`, read with `WebFetch`); without them she said she did
+  not know.
 - **Where an action may be used.** By default Ling may use an app's action
   from any place. An app marks the ones that make sense only inside it (a
   game's moves, a lesson's record); `page_only` ones stay the page's. Two stay

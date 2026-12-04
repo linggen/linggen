@@ -113,7 +113,9 @@ when the turn enters it or takes it up, not on every turn at home.
 
 ### Typed or spoken: the turn's driver
 
-**Decided 2026-12-04, not built.** A live voice model is another way to
+**Decided 2026-12-04. Built: what a live voice would be given** (its prompt, its
+tools, the calls' names). **Not built:** opening a talk, running its calls, its
+rows, the phone. A live voice model is another way to
 assemble the same session, as a change of model or the `work` tag is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
 the thread and the tag are the same. The driver decides three things only: a
@@ -121,8 +123,25 @@ leaner prompt (one row of the prompt profile), which tools are
 [in hand](agent-spec.md#the-tool-catalogue) with short cards, and who runs the
 loop: the voice service asks for a call, the engine runs it.
 
+- The driver is `Driver` (`session_spec/driver.rs`), on the session's spec, set
+  per turn as the ceiling is; a `Task` child is always typed. No door sets
+  `LiveVoice` yet but the prompt export.
 - The engine assembles the voice's instruction and tools; an app adds its
   part as the place's text and never writes who Ling is.
+- **Its prompt** is one row, `PromptProfile::for_a_live_voice`, over the asker's
+  own, so it never widens one. Kept whole: who Ling is (`ling.md` less its three
+  `###` working manuals), the place's text, the person's core facts. Added: what
+  Linggen is, their apps in a line each, how she speaks (`prompts/voice.toml`),
+  the directory (3,000 characters, names before counts), the hour and the world.
+  Dropped: the manuals, the environment, project files, the coding section. All
+  of it is one instruction; nothing rides beside it.
+- **Its tools**: the seven cards and what the app it stands in declares. The
+  question cards and plan mode are withheld: she asks aloud.
+- **Its size** at a place with no long text is about 2,900 tokens, held under
+  3,300 by a test. An app's full `SKILL.md` and its own tools' schemas come on
+  top, unshortened, and at most apps are far larger.
+- `GET /api/chat/system-prompt?…&driver=live_voice` shows exactly this: the one
+  instruction and the tools as they go to a voice.
 - What is said is kept as rows of the same thread, so typing goes on from it.
 - A slow call is answered at once with "working"; its result is told when
   nobody is speaking.
