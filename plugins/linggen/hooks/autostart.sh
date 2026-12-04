@@ -19,8 +19,12 @@
 #    needs the address and that machine's token, nothing more.
 # 3. Emit what a session loads at start (one `memory_upkeep` op=session_start
 #    call with the session's cwd and root): core memory, the "Memory scopes here"
-#    candidates line, and the index of standing rows filed for this directory
-#    and its parents — as `hookSpecificOutput.additionalContext` so the host
+#    candidates line, the short-term rows not settled yet (status solve), the
+#    index of standing rows filed for this directory and its parents, and last
+#    the upkeep line (undreamed days, review items) — said here once, never on
+#    a prompt. The same block is printed again after a compaction: Claude Code
+#    runs this hook with source `compact` and the hook treats every source
+#    alike — as `hookSpecificOutput.additionalContext` so the host
 #    injects it into the agent's system prompt. Claude Code has no cd hook, so
 #    the index is this directory's at start; recall covers the rest. Read over
 #    MCP, so it works the same whether memory is on this machine or another.
@@ -171,14 +175,24 @@ session_root=""
 if command -v session_root >/dev/null 2>&1; then
   session_root="$(session_root "$session_cwd")"
 fi
-start_args="$(jq -nc --arg c "$session_cwd" --arg r "$session_root" '
-  {op: "session_start", cwd: $c} + (if ($r | length) > 0 then {root: $r} else {} end)
+# `upkeep` asks for the upkeep line and says whether Linggen is on this
+# machine (dream_run is offered only there).
+upkeep_for=remote
+[ "$LINGGEN_LOCAL" = 1 ] && upkeep_for=local
+start_args="$(jq -nc --arg c "$session_cwd" --arg r "$session_root" --arg u "$upkeep_for" '
+  {op: "session_start", cwd: $c, upkeep: $u} + (if ($r | length) > 0 then {root: $r} else {} end)
 ' 2>/dev/null || printf '{"op":"session_start"}')"
 
 # A slightly longer budget than a per-turn recall: this runs once, at session
 # start, and an engine that just started may still be opening the store.
 to="${LINGGEN_CORE_TIMEOUT:-5}"
 start_out="$(mcp_call memory_upkeep "$start_args" "$to")"
+# An engine older than the `upkeep` field refuses the call: when it is up,
+# ask again without it (the block comes back, with no upkeep line).
+if [ -z "$start_out" ] && healthy; then
+  old_args="$(printf '%s' "$start_args" | jq -c 'del(.upkeep)' 2>/dev/null || true)"
+  [ -n "$old_args" ] && start_out="$(mcp_call memory_upkeep "$old_args" "$to")"
+fi
 
 # Defensive guard: a malformed payload would make the pipeline below fail
 # silently, and the session would start with no core context and no log of

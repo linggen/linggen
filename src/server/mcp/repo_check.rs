@@ -397,10 +397,9 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
     let source = |file: &str| std::fs::read_to_string(hooks.join(file)).unwrap();
     // The literal shapes, tied to the line in each hook that builds them.
     let written = [
-        ("autostart.sh", "{op: \"session_start\", cwd: $c}"),
+        ("autostart.sh", "{op: \"session_start\", cwd: $c, upkeep: $u}"),
         ("recall.sh", "{query:$q, limit:$l, skip_if_warming:true}"),
         ("heat-stop.sh", "{id:$i, bump_recalled:1, bump_used:$u}"),
-        ("recall.sh", "'{\"op\":\"days\",\"undreamed_only\":true}'"),
         (
             "recall-on-delegate.sh",
             "{query:$q, limit:$l, skip_if_warming:true} + (if ($c | length) > 0 then {scope_root:$c} else {} end)",
@@ -417,6 +416,16 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             "memory_upkeep",
             serde_json::json!({"op": "session_start", "cwd": "/w/p", "root": "/w"}),
         ),
+        // The session start's own call: it says where Linggen is, and asks
+        // for the upkeep line once.
+        (
+            "memory_upkeep",
+            serde_json::json!({"op": "session_start", "cwd": "/w/p", "root": "/w", "upkeep": "local"}),
+        ),
+        (
+            "memory_upkeep",
+            serde_json::json!({"op": "session_start", "cwd": "/w/p", "upkeep": "remote"}),
+        ),
         (
             "memory_search",
             serde_json::json!({"query": "what does Alex drink", "limit": 5, "skip_if_warming": true, "push": true, "scope_root": "/w"}),
@@ -425,10 +434,6 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
         (
             "memory_update",
             serde_json::json!({"id": "a", "bump_recalled": 1, "bump_used": 0}),
-        ),
-        (
-            "memory_upkeep",
-            serde_json::json!({"op": "days", "undreamed_only": true}),
         ),
         (
             "memory_search",
@@ -707,4 +712,52 @@ fn the_tier_rule_is_one_file() {
         }
     }
     assert!(found.is_empty(), "old tier wording in live files:\n{}", found.join("\n"));
+}
+
+/// What a turn's recall says after the rows is two plugin files, each read by
+/// the plugin's hook, the engine and the Antigravity staging: the wrong-memory
+/// footer (`recall-note.txt`) and the not-settled line (`solve-note.txt`, its
+/// `<ids>` filled by the caller). No second copy of either in the engine or
+/// the hook.
+#[test]
+fn the_recall_notes_are_the_plugins_files() {
+    use crate::engine::prompt::core_block::{RECONCILE_FOOTER, SOLVE_NOTE};
+    let hooks = root().join("plugins/linggen/hooks");
+    let read = |name: &str| std::fs::read_to_string(hooks.join(name)).unwrap();
+    let (footer, solve) = (read("recall-note.txt"), read("solve-note.txt"));
+    assert!(
+        !footer.ends_with('\n') && !solve.ends_with('\n'),
+        "no trailing newline"
+    );
+    assert!(
+        RECONCILE_FOOTER.ends_with(&footer),
+        "RECONCILE_FOOTER is not recall-note.txt"
+    );
+    assert_eq!(SOLVE_NOTE, solve, "SOLVE_NOTE is not solve-note.txt");
+    assert!(
+        solve.contains("<ids>") && solve.starts_with("Not settled: <ids>."),
+        "{solve}"
+    );
+    let hook = read("recall.sh");
+    for file in ["recall-note.txt", "solve-note.txt"] {
+        assert!(hook.contains(file), "recall.sh does not read {file}");
+    }
+    let stage =
+        std::fs::read_to_string(root().join("plugins/linggen/scripts/antigravity.sh")).unwrap();
+    for file in [
+        "hooks/recall-note.txt",
+        "hooks/solve-note.txt",
+        "hooks/memory-rule.txt",
+    ] {
+        assert!(
+            stage.contains(&format!("\"{file} {file}\"")),
+            "antigravity.sh does not stage {file}"
+        );
+    }
+    // The upkeep line is the session start's, never a prompt's: no hook of a
+    // prompt asks for the days.
+    assert!(
+        !hook.contains("undreamed") && !hook.contains("op\":\"days"),
+        "recall.sh still counts undreamed days"
+    );
 }
