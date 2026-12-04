@@ -45,7 +45,7 @@ fn names(export: &Value) -> Vec<String> {
 }
 
 /// The export once the memory server's tools have arrived.
-async fn voice_at(w: &World, sid: &str, app: Option<&str>) -> Value {
+pub(crate) async fn voice_at(w: &World, sid: &str, app: Option<&str>) -> Value {
     let start = Instant::now();
     loop {
         let got = w.api.export_for_a_voice(sid, "ling", &w.work(), app).await;
