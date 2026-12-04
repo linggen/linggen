@@ -10,7 +10,7 @@ use crate::engine::skill::Skill;
 use crate::engine::skill_tool::SkillToolDef;
 use crate::engine::skill_activation::{ActivationMode, ActivationOutcome};
 use crate::engine::AgentEngine;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
 /// What entering a place changed, kept so leaving puts exactly that back.
@@ -43,7 +43,7 @@ struct Folder {
 struct Scopes {
     /// Every skill tool registered before: the place's own go, one it
     /// replaced comes back, one taken up while standing here stays here.
-    skill_tools: HashMap<String, SkillToolDef>,
+    skill_tools: BTreeMap<String, SkillToolDef>,
     skill_allowed_tools: Option<HashSet<String>>,
     consumer_allowed_skills: Option<HashSet<String>>,
     tools_active_skill: Option<(String, PathBuf)>,

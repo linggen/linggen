@@ -1,7 +1,7 @@
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -93,7 +93,7 @@ pub struct SkillToolDef {
     #[serde(default, rename = "tier")]
     pub class: crate::engine::permission::ActionClass,
     #[serde(default)]
-    pub args: HashMap<String, SkillParamDef>,
+    pub args: BTreeMap<String, SkillParamDef>,
     #[serde(default)]
     pub returns: Option<String>,
     #[serde(default = "default_timeout")]
@@ -661,7 +661,6 @@ pub(crate) fn shell_escape_arg(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
 
     #[test]
     fn shell_escape_simple() {
@@ -705,7 +704,7 @@ mod tests {
             cmd: cmd.to_string(),
             endpoint: None,
             class: Default::default(),
-            args: HashMap::new(),
+            args: BTreeMap::new(),
             returns: None,
             timeout_ms: 30000,
             max_output_bytes,
@@ -1103,7 +1102,7 @@ mod tests {
             cmd: "echo {{query}}".to_string(),
             endpoint: None,
             class: Default::default(),
-            args: HashMap::from([(
+            args: BTreeMap::from([(
                 "query".to_string(),
                 SkillParamDef {
                     param_type: "string".to_string(),

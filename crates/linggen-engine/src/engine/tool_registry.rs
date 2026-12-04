@@ -3,21 +3,23 @@ use super::tools::{self, ToolCall, ToolResult, Tools};
 use crate::engine::agent::AgentManager;
 use anyhow::{anyhow, Result};
 use serde_json::Value;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 use tracing::debug;
 
 #[derive(Clone)]
 pub struct ToolRegistry {
     pub builtins: Tools,
-    pub skill_tools: HashMap<String, SkillToolDef>,
+    /// By name, and each tool's arguments by name too: the list a model is
+    /// sent is the same after a restart, so what it has cached still holds.
+    pub skill_tools: BTreeMap<String, SkillToolDef>,
 }
 
 impl ToolRegistry {
     pub fn new(builtins: Tools) -> Self {
         Self {
             builtins,
-            skill_tools: HashMap::new(),
+            skill_tools: BTreeMap::new(),
         }
     }
 

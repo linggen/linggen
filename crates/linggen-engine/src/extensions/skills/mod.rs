@@ -5,7 +5,7 @@ pub mod assets_link;
 use crate::engine::skill_tool::{SkillParamDef, SkillToolDef};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
@@ -17,7 +17,7 @@ use tokio::sync::Mutex;
 /// iframe picks up via `onContentBlock`. No shell command — `cmd` empty
 /// makes this a data tool (see SkillToolDef::execute).
 fn page_update_tool_def() -> SkillToolDef {
-    let mut args = HashMap::new();
+    let mut args = BTreeMap::new();
     args.insert(
         "body".to_string(),
         SkillParamDef {

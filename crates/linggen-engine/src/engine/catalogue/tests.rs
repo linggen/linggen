@@ -285,9 +285,16 @@ fn catalogue_in_hand_keeps_the_running_skills_tools_and_plan_mode() {
 #[test]
 fn catalogue_definitions_do_not_grow_with_what_is_installed() {
     let mut e = engine();
-    let before = e.offered_tool_definitions(None);
+    // The MCP servers' list is the process's: a test beside this one may fill
+    // it in between.
+    let offered = |e: &AgentEngine| {
+        let mut defs = e.offered_tool_definitions(None);
+        defs.retain(|d| !d["function"]["name"].as_str().unwrap().starts_with("mcp__"));
+        defs
+    };
+    let before = offered(&e);
     e.installed_skills.push(skill("gallery", "app:\n  launcher: web\n  entry: index.html\n"));
-    assert_eq!(e.offered_tool_definitions(None), before);
+    assert_eq!(offered(&e), before);
     let directory = e.catalogue(None).directory(6000, &HashSet::new());
     for name in ["gallery/Search", "gallery/open", "skill/gallery"] {
         assert!(directory.contains(name), "{name}: {directory}");
