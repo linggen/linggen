@@ -78,8 +78,8 @@ direct request. The procedure for each is below.
 ## The three tiers
 
 - **`core`** — tiny, always-injected universals about the person:
-  name, role, location, languages, family/pets. If in doubt, it's not
-  core.
+  name, role, location, languages, family/pets. How they work and what they
+  prefer is never core. If in doubt, it's not core.
 - **`semantic`** — the curated long-term pool. Your promotion target.
 - **`episodic`** — per-turn staging, high-volume, full of near-dups.
   Your input. Short-term memory: judged rows remain here until TTL.

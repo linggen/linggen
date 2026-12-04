@@ -61,6 +61,7 @@ a live file carries the old sentences or a fixture drifts from the server text.
   including the host door and a phone). Without one it lands at the floor, whoever's
   words it carries, and the answer says `placed: "episodic: the nightly dream
   decides what becomes long-term"` (an update is refused with the same line).
+  A dream's non-fact raised toward core lands in semantic; the person's own warrant may raise it to core.
   `indexed` raises nothing. Log types are placed in episodic whatever tier was
   asked; a semantic/core row over 600 chars is refused (`from=user` exempt).
   A merge into long-term rows keeps their tier. An import with `ling mem add

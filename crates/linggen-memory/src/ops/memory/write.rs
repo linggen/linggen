@@ -574,6 +574,21 @@ mod tests {
         assert_eq!(r["fact"]["tier"], "episodic");
     }
 
+    #[tokio::test]
+    async fn dream_core_preference_is_placed_in_semantic() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let r = call_add(&state, "add", json!({"content": "prefers tea", "type": "preference", "tier": "core", "dream": true})).await.unwrap();
+        assert_eq!(r["fact"]["tier"], "semantic");
+        assert_eq!(r["placed"], "semantic: core holds only facts of who the person is");
+        let r = call_add(&state, "add", json!({"content": "lives here", "type": "fact", "tier": "core", "dream": true})).await.unwrap();
+        assert_eq!(r["fact"]["tier"], "core");
+        let r = call_add(&state, "add", json!({"content": "remember my preference", "type": "preference", "tier": "core", "user_directed": true})).await.unwrap();
+        assert_eq!(r["fact"]["tier"], "core");
+        let r = call_add(&state, "add", json!({"content": "unwarranted preference", "type": "preference", "tier": "core"})).await.unwrap();
+        assert_eq!(r["fact"]["tier"], "episodic");
+    }
+
     /// Semantic and core refuse content over 600 characters (not the user's)
     /// once the write has a warrant to reach them; without one it stages.
     #[tokio::test]

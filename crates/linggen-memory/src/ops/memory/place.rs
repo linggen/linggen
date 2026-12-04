@@ -102,6 +102,10 @@ pub(super) fn lock_tier(
         check_cap(floor, from, content)?;
         return Ok((floor, Some(placed_no_warrant(floor))));
     }
+    if asked == Tier::Core && floor != Tier::Core && ty != MemoryType::Fact && warrant != Warrant::Person {
+        check_cap(Tier::Semantic, from, content)?;
+        return Ok((Tier::Semantic, Some("semantic: core holds only facts of who the person is".to_string())));
+    }
     check_cap(asked, from, content)?;
     Ok((asked, None))
 }
@@ -285,6 +289,21 @@ mod tests {
             );
             assert_eq!(lock(Episodic, Core, from, Warrant::None), (Episodic, false));
         }
+    }
+
+    #[test]
+    fn core_rises_reserve_non_facts_for_the_person() {
+        let place = |floor, ty, warrant| {
+            lock_tier(Tier::Core, floor, ty, Origin::Derived, "one conclusion", warrant).unwrap()
+        };
+        let line = Some("semantic: core holds only facts of who the person is".to_string());
+        assert_eq!(place(Tier::Episodic, MemoryType::Preference, Warrant::Dream), (Tier::Semantic, line.clone()));
+        assert_eq!(place(Tier::Semantic, MemoryType::Preference, Warrant::Dream), (Tier::Semantic, line));
+        assert_eq!(place(Tier::Episodic, MemoryType::Fact, Warrant::Dream), (Tier::Core, None));
+        assert_eq!(place(Tier::Episodic, MemoryType::Preference, Warrant::Person), (Tier::Core, None));
+        assert_eq!(place(Tier::Core, MemoryType::Preference, Warrant::Dream), (Tier::Core, None));
+        assert_eq!(place(Tier::Episodic, MemoryType::Preference, Warrant::None), (Tier::Episodic, Some(placed_no_warrant(Tier::Episodic))));
+        assert!(lock_tier(Tier::Core, Tier::Episodic, MemoryType::Preference, Origin::Derived, &"x".repeat(601), Warrant::Dream).is_err());
     }
 
     #[test]

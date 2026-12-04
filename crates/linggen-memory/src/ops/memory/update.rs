@@ -115,25 +115,31 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         patch.vector = Some(Some(vector));
     }
 
-    let target_tier = patch.tier.unwrap_or(existing.tier);
-    // Core is who the person is: no scope, no index — ever.
-    if target_tier == Tier::Core {
-        patch.scope = Some(None);
-        patch.indexed = Some(false);
-    }
+    let mut target_tier = patch.tier.unwrap_or(existing.tier);
+    let mut placement = None;
     let from = patch.origin.unwrap_or(existing.origin);
     let content = patch.content.as_deref().unwrap_or(&existing.content);
     if tier_rank(target_tier) > tier_rank(existing.tier) {
-        // A raise is the same decision an add makes (`lock_tier`): without
-        // a warrant the row stays where it is and the call says so.
+        // A raise follows the same placement decision as an add (`lock_tier`).
+        // An unwarranted raise is refused; the dream's non-fact lands semantic.
         let ty = patch.r#type.unwrap_or(existing.r#type);
-        let (_, placed) = lock_tier(target_tier, existing.tier, ty, from, content, warrant)?;
+        let (allowed, placed) = lock_tier(target_tier, existing.tier, ty, from, content, warrant)?;
         if let Some(line) = placed {
-            return Err(MemError::bad_request(format!("not moved up — {line}")));
+            if warrant != Warrant::Dream || allowed != Tier::Semantic {
+                return Err(MemError::bad_request(format!("not moved up — {line}")));
+            }
+            target_tier = allowed;
+            patch.tier = Some(allowed);
+            placement = Some(line);
         }
     } else if patch.content.is_some() || target_tier != existing.tier {
         // Metadata-only patches leave an old long row alone.
         check_cap(target_tier, from, content)?;
+    }
+    // Core is who the person is: no scope, no index — ever.
+    if target_tier == Tier::Core {
+        patch.scope = Some(None);
+        patch.indexed = Some(false);
     }
     if tier_rank(target_tier) < tier_rank(existing.tier) {
         // Down from long-term: for the user's own words the sweep would
@@ -149,7 +155,11 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             .update(&req.id, &patch)
             .await?
             .ok_or_else(|| MemError::not_found(format!("no fact with id {}", req.id)))?;
-        return Ok(fact_public(&updated));
+        let mut result = fact_public(&updated);
+        if let Some(line) = placement {
+            result["placed"] = serde_json::json!(line);
+        }
+        return Ok(result);
     }
 
     // Cross-table move: apply patch in memory, insert into the target, then
@@ -170,7 +180,11 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         // Down from long-term: the dream judged this row; see `mark_moved`.
         crate::ops::days::mark_moved(&state.data_dir, &moved).await?;
     }
-    Ok(fact_public(&moved))
+    let mut result = fact_public(&moved);
+    if let Some(line) = placement {
+        result["placed"] = serde_json::json!(line);
+    }
+    Ok(result)
 }
 
 /// Heat bookkeeping: add to the counters of the row, wherever it lives.
@@ -304,6 +318,27 @@ mod tests {
 
         release.send(()).unwrap();
         warmup.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn dream_core_preference_update_lands_in_semantic_and_existing_core_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        for tier in [Tier::Episodic, Tier::Semantic, Tier::Core] {
+            let mut row = Row::new("prefers tea", MemoryType::Preference, Origin::Derived);
+            row.tier = tier;
+            if tier == Tier::Episodic {
+                state.episodic.insert(&[row.clone()]).await.unwrap();
+            } else {
+                state.store.insert(&[row.clone()]).await.unwrap();
+            }
+            let result = patch(&state, serde_json::json!({"id": row.id, "tier": "core", "dream": true})).await.unwrap();
+            assert_eq!(result["tier"], if tier == Tier::Core { "core" } else { "semantic" });
+            if tier != Tier::Core {
+                assert_eq!(result["placed"], "semantic: core holds only facts of who the person is");
+            }
+            assert_eq!(state.store.get(&row.id).await.unwrap().unwrap().tier, if tier == Tier::Core { Tier::Core } else { Tier::Semantic });
+        }
     }
 
     async fn staged(state: &Memory, content: &str, recalled: u32, used: u32) -> Row {
