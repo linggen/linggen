@@ -140,6 +140,7 @@ cannot point it elsewhere.
 | Linggen.app shell | HTTP | `/api/health`, every 60s while a window is open |
 | Shell, Web UI, phone on LAN | WebRTC | `/api/rtc/token` → `/api/rtc/whip`; then every `/api/*` call as `http_request` on the channel — the web UI has no HTTP data path (webrtc-spec.md) |
 | Skill pages (`/apps/<skill>/…`) | WebRTC | the same, through `/shared/channel.js`: the desktop app's window's channel when its tabs frame them, else a hidden `/?channel=1` frame's own peer; only their files are HTTP (webrtc-spec.md § Skill pages) |
+| A page holding a live voice | WebRTC, the same channel | `/api/live/token`, then `/api/live/{open,call,rows,next,end}` (session.md § A live talk). The five answer a loopback socket only, so a device's plain HTTP over the LAN is refused |
 | Phone off LAN | WebRTC over relay | `linggen.dev` signalling → `/api/signaling/<nonce>/answer` |
 | linggen-browser extension | WebSocket, extension dials in | `/api/bridge/socket` |
 | Skill scripts reaching the browser | HTTP | `POST /api/bridge/call` (a skill page's own call rides its channel) |

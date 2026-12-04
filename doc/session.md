@@ -113,9 +113,9 @@ when the turn enters it or takes it up, not on every turn at home.
 
 ### Typed or spoken: the turn's driver
 
-**Decided 2026-12-04. Built: what a live voice would be given** (its prompt, its
-tools, the calls' names). **Not built:** opening a talk, running its calls, its
-rows, the phone. A live voice model is another way to
+**Decided 2026-12-04. Built: what a live voice is given** (its prompt, its
+tools, the calls' names) **and the talk itself, in the engine** (§ A live talk).
+**Not built:** a page that holds one, and the phone. A live voice model is another way to
 assemble the same session, as a change of model or the `work` tag is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
 the thread and the tag are the same. The driver decides three things only: a
@@ -124,8 +124,8 @@ leaner prompt (one row of the prompt profile), which tools are
 loop: the voice service asks for a call, the engine runs it.
 
 - The driver is `Driver` (`session_spec/driver.rs`), on the session's spec, set
-  per turn as the ceiling is; a `Task` child is always typed. No door sets
-  `LiveVoice` yet but the prompt export.
+  per turn as the ceiling is; a `Task` child is always typed. It follows from
+  what started the turn (`TurnStart::LiveVoice`); the prompt export sets it too.
 - The engine assembles the voice's instruction and tools; an app adds its
   part as the place's text and never writes who Ling is.
 - **Its prompt** is one row, `PromptProfile::for_a_live_voice`, over the asker's
@@ -153,6 +153,49 @@ loop: the voice service asks for a call, the engine runs it.
   ("may I change that file?"), and the answer is given on the screen, as for
   a typed turn. A spoken yes comes later.
 - The phone does the same on its own thread with its own tools.
+
+#### A live talk
+
+A live talk is **one open turn of its session**: the same entrance, place, turn
+lock and closing as a typed turn. The page holds the voice service's connection
+and passes on what the voice asks for; the engine runs it and answers. No text
+model is asked while the talk is open.
+
+The page has five routes, beside `/api/live/token`. They answer only the owner,
+at this machine's own socket (a page's request over the data channel arrives
+there), for a session that is theirs:
+
+- **open** takes the session, the app, the page's own text for the place (at
+  most 12,000 characters, put after who Ling is) and lines said before. It gives
+  the instruction, the tools and the last rows of the thread. The session must
+  be the one a typed message at that page would land in. A turn that is running
+  is waited for a few seconds, then the answer is `busy`.
+- **call** runs one tool, through the same gate as a typed turn's call and one
+  at a time. The same call id never runs twice. It answers `done`, `refused` or
+  `failed` within about 1.5 s; else `working`, or `waiting_for_yes` when a card
+  is open on the screen.
+- **rows** keeps what was said, by line id: a line sent twice is one row. Hers
+  holds only what was heard. A row never waits behind a call.
+- **next** stands for about 20 s and brings late results, "a card is open", and
+  the end with its reason. An event comes again until the page has passed it.
+- **end**.
+
+What ends a talk, and the word the page is told:
+
+| | |
+|:--|:--|
+| The page's `end` | `ended` |
+| Stop in the chat | `stopped` |
+| No `next` for 20 s | `page_gone` |
+| A message the person types in that session: it is answered, after the spoken rows | `typed_message` |
+| A second open in that session: the newest wins | `opened_again` |
+| An engine restart: the talk is never gone on with | `engine_restart` |
+| The turn broke | `failed` |
+
+A page's hidden kickoff, Yinyue's turns and a task's end wait for the talk's end.
+When it ends, a call still running is stopped as Stop stops one, and an open card
+is dropped. A spoken "yes" answers no card. A talk is not compacted when it
+opens; the next typed turn does that, and reads the spoken rows in their place.
 
 ### Beside the turn
 
