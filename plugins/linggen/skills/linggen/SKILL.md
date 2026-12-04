@@ -109,9 +109,9 @@ MCP tools only — see Interface order above.)
 | Days   | `ling mem days [--undreamed]` (MCP: `memory_upkeep` op=days) — per-day verb flags (scanned / dreamed) + `first_unscanned` / `first_undreamed`; `--undreamed` = the dream worklist, oldest first |
 | Stamp  | `ling mem remember-day <date> --judged N` (MCP: `memory_upkeep` op=remember_day) — mark a day judged after a remember pass |
 | Sweep  | `ling mem sweep [--dry-run]` (MCP: `memory_upkeep` op=sweep) — the forget stage: evict judged episodic rows past TTL; never touches un-judged rows |
-| Chains | `ling mem chains [--kind cited\|marker] [--derived-only] [--limit N] [--offset N]` (MCP: `memory_upkeep` op=chains) — condense scan: stale same-subject chains in long-term memory (read-only; judgment is yours) |
-| Issues | `ling mem issues [--status open\|all]` (MCP: `memory_upkeep` op=issues) — the review queue: the leftovers a dream could not settle itself (facts only; you are the solver — see the Solve mode); `--status all` also shows what the dream settled, with its why |
-| Close issue | `ling mem issue-resolve <id> [--outcome resolved\|dismissed] [--note "..."]` (MCP: `memory_upkeep` op=issue_resolve) — close one review item after solving it |
+| Chains | `ling mem chains [--kind cited\|marker\|subject\|due\|solve] [--derived-only] [--limit N] [--offset N]` (MCP: `memory_upkeep` op=chains) — condense scan: stale same-subject chains in long-term memory (read-only; judgment is yours) |
+| To check | `ling mem chains --kind solve` (MCP: `memory_upkeep` op=chains kind=solve) — the long-term rows with `status: solve`: the leftovers a dream could not settle itself, each with its doubt as a dated line under its text (facts only; you are the solver — see the Solve mode) |
+| Settle | `ling mem edit <id> --status solved [--content "..."]` (MCP: `memory_update {id, status:"solved"}`) — the row is checked: corrected, or fine as it is |
 
 **Anchor relative time in every saved row** — substitute today's date in before writing (e.g. if today is 2026-07-07: "turned 3 last month" → "turned 3 in 2026-06, as of 2026-07-07"); relative words rot silently.
 
@@ -315,7 +315,7 @@ mode's references.
 |:---|:---|:---|
 | **Dream** | Message says `/linggen dream` (all undreamed days) or `/linggen dream <YYYY-MM-DD>` (one day). User-triggered — or wired to the host's own scheduler for a nightly pass. | `Read references/dream-flow.md` (the canonical remember/forget runbook) and `references/routing-rules.md`. |
 | **Scan** | Message says `/linggen scan <YYYY-MM-DD>` — stage that day's session logs (backfill), see the verb table. | `Read references/scan-flow.md` (the scan runbook) and `references/extractor-prompt.md` (what to stage). |
-| **Solve** | Message says `/linggen solve` — drain the review queue (the rare leftovers a dream could not settle itself). | `Read references/solve-flow.md` (the solve runbook); `references/routing-rules.md` for write decisions. |
+| **Solve** | Message says `/linggen solve` — go through the old rows to check (the rare leftovers a dream could not settle itself). | `Read references/solve-flow.md` (the solve runbook); `references/routing-rules.md` for write decisions. |
 | **Status** | Message says `/linggen status` — one glanceable block: versions + updates, store size, upkeep. | Nothing extra: the host command carries the full recipe (fetches + render); its data = `memory_upkeep` op=dream_status + `ling mem stats` + engine/bridge probes. |
 | **Chat** | **Anything else** — bare `/linggen`, `/linggen list`, `/linggen search foo`, plain `"show all memory"`, free-form questions. | Body of this SKILL.md is the entry. `Read references/routing-rules.md` only when making save / dedup decisions. |
 
@@ -340,13 +340,13 @@ first.
 | `list [--type ...] [--tier ...] [--limit N]` | Paginated listing. |
 | `delete <id>` | Remove a specific row by id. |
 | `update <id> --content "<new>"` | Edit a row in-place (content / summary / indexed / scope). |
-| `solve` | **Drain the review queue** — see `references/solve-flow.md`. |
-| `status` | **Glanceable install status** — binary versions + cached update probes, store size (`ling mem stats`), and upkeep: `scanned_days`/`dreamed_days`/`total_days` counts, `first_unscanned` / `first_undreamed`, open issues, last run (from `memory_upkeep` op=dream_status or `ling mem days`). |
+| `solve` | **Go through the old rows to check** — see `references/solve-flow.md`. |
+| `status` | **Glanceable install status** — binary versions + cached update probes, store size (`ling mem stats`), and upkeep: `scanned_days`/`dreamed_days`/`total_days` counts, `first_unscanned` / `first_undreamed`, old rows to check (`open_issues`), last run (from `memory_upkeep` op=dream_status or `ling mem days`). |
 
 ### Solve — `/linggen solve`
 
-Drains the review queue: the rare leftovers a dream could not settle
-itself. You are the solver, in the main chat, with this session's
+Goes through the long-term rows with `status: solve`: the rare leftovers a
+dream could not settle itself. You are the solver, in the main chat, with this session's
 model, tools and user. The procedure is `references/solve-flow.md` —
 read it when solving, not before.
 
@@ -388,7 +388,7 @@ abandoned), search the subject first and write the new status
 replacing the prior status row(s) on that subject (`replace_ids` over
 MCP; `add --replace <id>` via CLI) — never leave "in progress" beside its
 own outcome. Own-notes only; a user-voice predecessor follows the
-merge law. The dream audit settles what slips through (queueing only
+merge law. The dream audit settles what slips through (leaving for solve only
 what needs the user) — write-time supersede is the real fix.
 
 | You see | Action |

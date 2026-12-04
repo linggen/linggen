@@ -67,7 +67,7 @@ untouched "${ns}memory_search" '{"op":"get","id":"abc"}'
 
 # memory_upkeep: cwd and root on session_start only
 stamped "${ns}memory_upkeep" '{"op":"session_start"}' '. == {op:"session_start", cwd:$c, root:$r}'
-for op in days harvest_day remember_day dream_lease role sweep issues issue_add issue_resolve chains dream_status dream_run; do
+for op in days harvest_day remember_day dream_lease role sweep chains dream_status dream_run; do
   untouched "${ns}memory_upkeep" "{\"op\":\"$op\"}"
 done
 untouched "${ns}memory_upkeep" '{}'

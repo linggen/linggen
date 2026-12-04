@@ -21,7 +21,7 @@
 #    call with the session's cwd and root): core memory, the "Memory scopes here"
 #    candidates line, the short-term rows not settled yet (status solve), the
 #    index of standing rows filed for this directory and its parents, and last
-#    the upkeep line (undreamed days, review items) — said here once, never on
+#    the upkeep line (undreamed days, old rows to check) — said here once, never on
 #    a prompt. The same block is printed again after a compaction: Claude Code
 #    runs this hook with source `compact` and the hook treats every source
 #    alike — as `hookSpecificOutput.additionalContext` so the host

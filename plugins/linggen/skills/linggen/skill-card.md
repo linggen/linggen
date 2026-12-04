@@ -53,7 +53,7 @@ Mitigation: Audit anything stored with the list and search commands, and remove 
 Risk: The scan and dream maintenance flows read local assistant session transcripts from Claude Code, Codex, Linggen, and legacy hosts into the memory store. This is broad private-data access without a first-run source preview. <br>
 Mitigation: Scan is user-triggered, never scheduled — do not run it on machines whose transcripts contain material you do not want retained. Back up `~/.linggen/memory` before a dream, solve, or condense pass. <br>
 Risk: The agent may delete or rewrite memory rows on its own judgment during consolidation and forget flows. Scope is the memory store only; there is no filesystem deletion. <br>
-Mitigation: Back up the store before maintenance passes, and use the audit and review-queue flows so removals surface to you rather than happening silently. <br>
+Mitigation: Back up the store before maintenance passes, and use the audit and solve flows so removals surface to you rather than happening silently. <br>
 Risk: Browser access reads logged-in user context and can act in the browser through the local MCP server. <br>
 Mitigation: Use browser access only with the visible controlled tab and per-site permission prompts enabled; stop when permissions are declined, and require confirmation for credentials, payments, deletes, and posting. <br>
 Risk: A shared memory store can be affected by version or schema skew between installers and hosts. <br>

@@ -1,6 +1,6 @@
 ---
 name: dream
-description: Nightly memory dream. Remembers each undreamed day's episodic staging into long-term memory, runs the forget sweep, then audits long-term memory — merging what it can prove (cited chains, completion-bar markers), digesting quiet subjects, settling the rest itself from evidence, and queueing only what needs the user as review items. Built-in.
+description: Nightly memory dream. Remembers each undreamed day's episodic staging into long-term memory, runs the forget sweep, then audits long-term memory — merging what it can prove (cited chains, completion-bar markers), digesting quiet subjects, settling the rest itself from evidence, and leaving only what needs the user for the solve, the doubt written on the row. Built-in.
 schedule: "0 3 * * *"
 # If the 3am cron is missed (machine off/asleep), the post-turn
 # catch-up re-triggers this mission the next time Linggen is used,
@@ -56,21 +56,22 @@ kickoff-then:
       `memory_upkeep({"op":"chains","kind":"marker","limit":5})` fetch; merge each
       candidate that clears the completion bar (a `MERGE` line); settle
       the rest from evidence yourself — `memory_search` op=get the rows,
-      `memory_search` the subject for a newer row — and record each
-      ruling as an issue closed at once (a `SETTLE` line); queue via
-      `memory_upkeep({"op":"issue_add",...})` only for the three reasons in your
-      system prompt (a `QUEUE` line). End with
+      `memory_search` the subject for a newer row — and set the rows
+      that stay as they are `status: solved` (a `SETTLE` line); leave a
+      row for the solve with
+      `memory_update({"id":"<newest row>","status":"solve","log_line":"<question>"})`
+      only for the three reasons in your system prompt (a `QUEUE` line). End with
       `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
     - >-
-      Finish-up 3 of 4 — the review of rows whose date has come, per
+      Finish-up 3 of 4 — the review of old rows, per
       your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch. For
       each row read the evidence you can reach (its files, git, newer
-      rows), then exactly one of: still true — set its next `review_at`
+      rows), then exactly one of: still true — set it `status: solved`
       (a `LOOK` line); finished or no longer true — write what is true
-      now, or move it down (a `LOOK` line, the ruling recorded as a
-      `review` issue closed at once); cannot tell — queue a `review`
-      issue for the solve (a `QUEUE` line). Change nothing you cannot
+      now, or move it down (a `LOOK` line); cannot tell — leave it for
+      the solve with `status: solve` and your question as `log_line`
+      (a `QUEUE` line). Change nothing you cannot
       decide. End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`,
       then stop and wait.
     - >-
@@ -78,9 +79,10 @@ kickoff-then:
       prompt: ONE
       `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
       fetch; digest each cluster you are confident is one subject (a
-      `MERGE` line), rule clearly separate ones yourself (a `SETTLE`
-      line), queue only the ones you cannot tell, listing ALL member ids
-      (a `QUEUE` line). Then the scope and index lane per your system
+      `MERGE` line), rule clearly separate ones yourself (every member
+      `status: solved`, a `SETTLE` line), leave for the solve only the
+      ones you cannot tell — `status: solve` and the question on the
+      newest member, naming ALL the others (a `QUEUE` line). Then the scope and index lane per your system
       prompt: apply the sure scope / index / summary fixes yourself (a
       `FIX` line each, at most 10). Then reply exactly: DONE.
 kickoff:
@@ -158,11 +160,11 @@ kickoff-day:
   - >-
     The marker audit per your system prompt: ONE
     `memory_upkeep({"op":"chains","kind":"marker","limit":5})` fetch (`MERGE` /
-    `SETTLE` / `QUEUE` lines — settle from evidence first, queue only
-    what needs the user). End with
+    `SETTLE` / `QUEUE` lines — settle from evidence first, leave for the
+    solve only what needs the user). End with
     `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
   - >-
-    The review of rows whose date has come, per your system prompt: ONE
+    The review of old rows, per your system prompt: ONE
     `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch (`LOOK`
     / `QUEUE` lines — read the evidence first, change only what it
     settles). End with
@@ -195,7 +197,8 @@ kickoff-attended:
     and, if candidates return, settle each from evidence first
     (`SETTLE` lines); confirm only what is left with the user in ONE
     AskUser call — merge only what they approve; on timeout or error
-    queue the candidates instead (`issue_add`, `QUEUE` lines). Then
+    leave the candidates for the solve instead (`status: solve` and the
+    question on the newest row of each, `QUEUE` lines). Then
     reply exactly: DONE.
 # The dream is unattended (cron at 3am, or a turn-seam catch-up the
 # user didn't request). It has no chat partner, so AskUser is not in
@@ -235,10 +238,10 @@ permission:
     snapshots the store before each run. What it cannot solve with
     confidence it settles from evidence like an attended solve
     (derived rows, and the user's own long-term rows that are not
-    standing rules — those are archived, never deleted; each ruling
-    recorded as a closed review item), looks again at rows whose
-    `review_at` date has come (ten a night), and queues as review items
-    (a JSON sidecar entry, no row changes) only what needs the user: a
+    standing rules — those are archived, never deleted; a row it rules
+    on is marked solved), looks again at ten old rows a night, and
+    leaves for your solve (the row marked, one dated line with its
+    question added under your words) only what needs the user: a
     core or indexed row of his, two of his statements that disagree,
     or evidence it cannot read. Reads files and git
     history under your home directory to check claims (read only —
@@ -271,29 +274,31 @@ agent). This mission adds only the nightly run protocol:
   — MERGE when the completion bar is met (a strictly newer
   same-subject derived neighbor asserts the marked work done); settle
   the rest from evidence yourself — the rows in full, a newer row on
-  the subject — recording each ruling as an issue closed at once (a
-  `SETTLE` line); `issue_add` (a `QUEUE` line) only when a user-voice
+  the subject — setting the rows that stay as they are `status: solved`
+  (a `SETTLE` line); `status: solve` with the question as `log_line` on
+  the newest row (a `QUEUE` line) only when a user-voice
   row would change, the user must pick, or the answer needs code or
   git this run cannot read; end with
   `MARKERS merged=<k> settled=<s> queued=<q>`; (3)
   `memory_upkeep({"op":"chains","kind":"due","limit":10})` — the review
-  stage: the rows whose `review_at` has come (oldest first, then rows
-  nobody ever looked at; ten a night). Read the evidence you can reach
-  and rule exactly one of: still true → set the next `review_at`;
+  stage: the rows that read as true for a period, then the rest, each
+  the longest untouched first; ten a night. Read the evidence you can reach
+  and rule exactly one of: still true → `status: solved`;
   finished or no longer true → write what is true now (a `from=user`
   row only when it is long-term and not indexed — it is archived, never
-  deleted) or move it down; cannot tell → queue a `review` issue.
-  Every ruling but "still true" is recorded as a `review` issue closed
-  at once (`LOOK` line); `QUEUE` only for what you cannot decide; end
+  deleted) or move it down; cannot tell → `status: solve` with the
+  question as `log_line`. A `LOOK` line for every ruling; `QUEUE` only
+  for what you cannot decide; end
   with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`; (4)
   `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
   — the digest stage: collapse each quiet cluster you are confident
   shares one subject into a single digest row (a `MERGE` line each);
-  rule clearly separate ones yourself (a dismissed `subject` issue, a
-  `SETTLE` line); queue only the ones you cannot tell, listing ALL
-  member ids (a `QUEUE` line each); then the scope and index lane — apply up to
+  rule clearly separate ones yourself (every member `status: solved`, a
+  `SETTLE` line); leave for the solve only the ones you cannot tell —
+  the question on the newest member, naming ALL the others (a `QUEUE`
+  line each); then the scope and index lane — apply up to
   10 sure scope / index / summary fixes yourself via `memory_update`
-  (a `FIX` line each; never the row's content, nothing queued); reply
+  (a `FIX` line each; never the row's content or status); reply
   `DONE`. The capped fetches are the
   nightly budget; leftovers wait for tomorrow. Every audit merge
   archives its losers (recoverable) — nothing in the audit deletes.

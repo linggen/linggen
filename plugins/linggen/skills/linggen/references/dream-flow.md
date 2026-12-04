@@ -22,8 +22,8 @@ Every host — Linggen's own memory agent included — reaches the same five
 memory tools: `memory_search` (`op:"list"` for a day's worklist,
 `op:"get"` for one row, a bare `query` to search), `memory_add`,
 `memory_update`, `memory_delete`, and `memory_upkeep`, whose `op` is the
-step: `days`, `remember_day`, `sweep`, `chains`, `issues`,
-`issue_add`, `issue_resolve`, `role`, `dream_status`. Each call below is
+step: `days`, `remember_day`, `sweep`, `chains`, `role`,
+`dream_status`. Each call below is
 written as `<tool> {arguments}`.
 The CLI is 1:1: `ling mem days [--undreamed]`,
 `ling mem list --tier episodic --day <date>`, `ling mem add`,
@@ -58,11 +58,11 @@ never write them.
 - **Status lines, not prose:** `DAY <date> rows=<n>` → `PROMOTE <id>
   "<gist>"` per promotion (`MERGE <new-id> replaces=<k> "<gist>"` per
   derived merge) → `DAY <date> done judged=<n> promoted=<k>` →
-  `SWEEP removed=<n>` → `SETTLE <issue-id> [<kind>] merged|kept "<why>"`
-  per item the audit settled itself → `QUEUE <issue-id> [<kind>]
-  "<question>"` per item left for the user → `FIX <id> <field>=<new>
+  `SWEEP removed=<n>` → `SETTLE <row-id> [<kind>] merged|kept "<why>"`
+  per item the audit settled itself → `QUEUE <row-id> [<kind>]
+  "<question>"` per row left for the user → `FIX <id> <field>=<new>
   (was <old>) "<why>"` per scope/index/summary fix → one final totals
-  sentence (settled and queued counts included). These lines are the
+  sentence (settled and left-to-solve counts included). These lines are the
   run's record of every change it made on its own. Never print a
   status line for a call you didn't make.
 
@@ -179,10 +179,24 @@ someone remembers it. Safe to call anytime; `--dry-run` previews.
 
 ## Audit (after the sweep, clean-worklist runs only)
 
-**Settle it yourself; queue only what needs the user.** Every item the
-audit would queue, it first tries to settle the way solve does —
+**Settle it yourself; leave only what needs the user.** Every item the
+audit would leave for solve, it first tries to settle the way solve does —
 evidence first, then the fix. Main run only: no Task or subagents,
-this run is the only writer. Three capped passes:
+this run is the only writer.
+
+A doubt stands on its row; there is no list beside the memory.
+`status: solve` on a long-term row = an old row to check, with what you
+saw as one line: `memory_update {"id":"<id>","status":"solve","log_line":"<one plain line, ≤ 300 characters>"}`
+(`log_line` is taken though the tool's fields do not list it: the store
+writes `[<today>] …` under the row's text and changes nothing else in
+it). A question about several rows is one line on the **newest**, naming
+the others by id. Only Linggen's own dream may add a line to a row in the
+user's words: refused here → set `"status":"solve"` alone and put the
+question in your report. `status: solved` = looked at, stands as it is;
+set it on **each** row you rule "leave apart". A short-term row's status
+is the user's: leave it.
+
+Three capped passes:
 
 1. **Condense cited chains** — `memory_upkeep {"op":"chains","kind":"cited","limit":10,"derived_only":true}`
    (CLI: `ling mem chains --kind cited --derived-only --limit 10`).
@@ -191,8 +205,8 @@ this run is the only writer. Three capped passes:
    `references/condense-flow.md` for drafting rules.
 2. **Markers** — `memory_upkeep {"op":"chains","kind":"marker","limit":5}` (no
    `derived_only`: user-voice candidates still need judging). The
-   memory excludes rows any review issue names, open or closed
-   (`queued_skipped` reports how many). Per candidate, in order:
+   memory excludes rows that are `solve` or `solved` and rows a doubt
+   names (`ruled_skipped` reports how many). Per candidate, in order:
    - **MERGE on the completion bar** — row AND neighbor are agent
      notes (`from=derived`, `tier=semantic`); the neighbor is strictly
      newer, the same subject (the same work, not merely the same
@@ -218,26 +232,23 @@ this run is the only writer. Three capped passes:
      Settled, and every row that would change is `from=derived`:
      - a change is due → ONE `memory_add` + `replace_ids` writing
        current truth;
-     - nothing to change (still true, keep separate) → write nothing.
+     - nothing to change (still true, keep separate) → set each of the
+       rows `"status":"solved"`, change no word.
        No newer row is not evidence a status still holds: "still
        true" on a status claim needs a file, doc or row showing it
-       pending now — otherwise it is out of reach: queue it (a kept
-       ruling takes the rows out of every later scan).
+       pending now — otherwise it is out of reach: leave it for solve (a
+       kept ruling takes the rows out of every later scan).
 
-     Record it either way: `memory_upkeep` op=issue_add (the kind, the
-     row ids, note = what you did + why, one plain line), then at once
-     op=issue_resolve on that id — `resolved` for a change,
-     `dismissed` for keep-as-is — same note. The closed item is the
-     record, and it stops the scan re-serving the rows.
-   - **Queue only when** a `from=user` row would change (needs the
-     user's consent), rows disagree and the user must pick
-     (`contradiction`), or the evidence is out of reach on this host
+     One `SETTLE` line either way, with what you did and why: your
+     status lines are the record.
+   - **Leave it for solve only when** a `from=user` row would change (needs the
+     user's consent), rows disagree and the user must pick, or the
+     evidence is out of reach on this host
      (permission declined, outside your grants, project not on this
-     machine, no tool to check). `memory_upkeep {"op":"issue_add","kind":"<k>","row_ids":[...],"note":"..."}`
-     (CLI: `ling mem issue-add --kind <k> --row <id> "<note>"`). The
-     note is ONE plain-word question with your recommendation — it
-     may become the user's question as is. A deduped response
-     ("already queued") is success.
+     machine, no tool to check). `memory_update {"id":"<the newest row>","status":"solve","log_line":"..."}`.
+     The line is ONE plain-word question with your recommendation — it
+     may become the user's question as is. The same line sent again the
+     same day is written once.
 
    Never pass `user_directed:true` in a dream.
 
@@ -245,25 +256,24 @@ this run is the only writer. Three capped passes:
    `memory_upkeep {"op":"chains","kind":"subject","limit":5,"derived_only":true}`
    (CLI: `ling mem chains --kind subject --derived-only --limit 5`).
    Memory serves only QUIET clusters (newest member >30 days),
-   only your own notes, never rows a prior subject ruling covers.
+   only your own notes, never rows a doubt or a ruling covers.
    Read the members in full, then per cluster exactly one of:
    - **DIGEST** — the members (or a coherent 3+ subset) share ONE
      subject: one digest row per the condense drafting rules — `memory_add`
      with `"tier":"semantic"` + `replace_ids` = the coherent subset
      only; outliers untouched. Members are archived, not deleted.
-   - **SETTLE kept** — clearly different stories: op=issue_add, kind
-     `subject`, listing ALL member ids, note = "separate — <why>", then
-     resolve it `dismissed` at once. The dismissal is the ruling; the
-     cluster never re-forms.
+   - **SETTLE kept** — clearly different stories: `"status":"solved"` on
+     EVERY member, the why in your `SETTLE` line. That is the ruling;
+     the cluster never re-forms.
    - **QUEUE** — only when you genuinely cannot tell from the full
-     members: op=issue_add, kind `subject`, listing ALL member ids, note
-     = one plain question + your guess.
+     members: `"status":"solve"` on the newest member, `log_line` = one
+     plain question + your guess + ALL the other members' ids.
 
 What stays open is the rare leftover for the attended `/linggen:solve`.
 
 ## Scope and index lane
 
-Fixes you apply yourself, never queue. A row's scope, index flag and
+Fixes you apply yourself, never leave for solve. A row's scope, index flag and
 summary say where it is filed and how the index shows it, not what it
 says: change them on any row, `from=user` included, via
 `memory_update` (CLI: `ling mem edit`) — never its `content`. While
@@ -282,7 +292,7 @@ judging, fix:
   row → `{"id":"<id>","summary":"<one line>"}`. Leave other rows'
   summaries alone.
 
-Only when sure; unsure → leave it (nothing is queued). At most 10 per
+Only when sure; unsure → leave it (no status is set). At most 10 per
 run, one line each: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`.
 
 ## Reporting (Linggen dashboard)
@@ -291,6 +301,5 @@ No PageUpdate is needed: the memory page watches the tool stream and
 repaints tier counts + the calendar from memory's `days` rollup
 after your memory writes land. End with the status lines and a
 one-line totals sentence — e.g. *"Remembered 2 days: 5 promoted, 31
-judged; sweep evicted 12; audit settled 4, queued 1."* The closed
-review items (`memory_upkeep {"op":"issues","status":"resolved"}` / `"dismissed"`)
-keep each settled ruling with its why.
+judged; sweep evicted 12; audit settled 4, left 1 to solve."* Your status lines keep each settled
+ruling with its why.

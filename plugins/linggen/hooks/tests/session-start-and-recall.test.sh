@@ -142,7 +142,7 @@ for client in "" codex; do
   case "$out" in *"memory upkeep"*) fail "$who: upkeep printed on a prompt: $out" ;; esac
 done
 
-# No hook of a prompt reads the days or the review queue any more.
+# No hook of a prompt reads the days or the old rows to check any more.
 grep -n "undreamed\|op\":\"days\|op\": \"days\|awaiting review" "$plugin/hooks/recall.sh" && fail "recall.sh still speaks of upkeep"
 
 echo "ok session-start-and-recall"
