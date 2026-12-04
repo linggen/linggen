@@ -22,6 +22,8 @@ who they are, how they work, decisions with their reasons, gotchas they re-hit.
 
 ## Tiers
 
+The tier stored as `core` is called the profile, and “About you” in the UI.
+
 The rule for every host is one file, `plugins/linggen/hooks/memory-rule.txt`,
 read by the server texts, the capture reminder and the plugin's hook:
 

@@ -27,7 +27,7 @@ export function shortPath(p: string | null | undefined): string {
 
 /** The tier as the tabs name it. */
 export function tierLabel(t: Tier | string | undefined): string {
-  return t === 'semantic' ? 'Long-term' : t === 'core' ? 'Core' : t === 'episodic' ? 'Episodic' : '';
+  return t === 'semantic' ? 'Long-term' : t === 'core' ? 'About you' : t === 'episodic' ? 'Episodic' : '';
 }
 
 /** The first line or so of a row, for the list. */

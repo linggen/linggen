@@ -35,7 +35,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic or core row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
         implicit_op: None,
     },
     ToolDoc {

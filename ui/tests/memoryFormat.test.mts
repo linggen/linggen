@@ -2,7 +2,11 @@
 // How the Memory tab words counts and dates.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { rowCount, rowWord, uiLocale } from '../src/components/memory/memoryFormat.mts';
+import { rowCount, rowWord, tierLabel, uiLocale } from '../src/components/memory/memoryFormat.mts';
+
+test('the stored core tier is named About you', () => {
+  assert.equal(tierLabel('core'), 'About you');
+});
 
 test('a count says "1 row", never "1 rows"', () => {
   assert.equal(rowCount(0), '0 rows');

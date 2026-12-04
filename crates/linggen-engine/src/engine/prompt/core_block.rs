@@ -182,7 +182,7 @@ fn app_block(value: &serde_json::Value) -> Option<String> {
 /// not an empty store: rendering the empty-store bootstrap would tell the
 /// model core has no rows and to start saving them. The prompt is rebuilt
 /// every turn, so the next turn carries the real block.
-pub(crate) const CORE_NOT_LOADED: &str = "Core memory did not load in time for this turn (the memory store was busy or still starting). It is not empty — it loads again next turn. Do not add core rows to fill the gap.";
+pub(crate) const CORE_NOT_LOADED: &str = "The profile did not load in time for this turn (the memory store was busy or still starting). It is not empty — it loads again next turn. Do not add profile rows to fill the gap.";
 
 /// What a `session_start` answer becomes. `None` = no answer in time: a
 /// session that asked for core says so ([`CORE_NOT_LOADED`]); one that
@@ -399,10 +399,10 @@ mod tests {
     fn session_block_takes_the_daemons_block_and_adds_the_footer() {
         let value = serde_json::json!({
             "core": [{"id": "a", "content": "Alex"}, {"id": "b", "content": "Lives in Toronto"}],
-            "block": "## Core memory — who the user is\n\n- Alex (id=a)\n- Lives in Toronto (id=b)",
+            "block": "## Profile — who the user is\n\n- Alex (id=a)\n- Lives in Toronto (id=b)",
         });
         let c = session_block(&value).unwrap();
-        assert!(c.facts.starts_with("## Core memory"));
+        assert!(c.facts.starts_with("## Profile"));
         assert!(c.facts.contains("- Lives in Toronto (id=b)"));
         assert!(c.facts.ends_with(RECONCILE_FOOTER));
 

@@ -15,7 +15,7 @@ export const MemoryStartMessage: React.FC<{ text: string }> = ({ text }) => {
   const m = text.match(HEADER_RE);
   const body = m ? text.slice(m[0].length) : text;
   const label = m
-    ? `Memory at session start: ${m[1]} core · ${m[2]} index`
+    ? `Memory at session start: ${m[1]} about you · ${m[2]} index`
     : 'Memory at session start';
 
   return (

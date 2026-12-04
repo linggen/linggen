@@ -240,7 +240,7 @@ fn render(core: &[Row]) -> String {
         return String::new();
     }
     let rows: Vec<String> = core.iter().map(line).collect();
-    format!("## Core memory — who the user is\n\n{}", rows.join("\n"))
+    format!("## Profile — who the user is\n\n{}", rows.join("\n"))
 }
 
 /// The index, nearest directory first, newest first within one; cut at
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(
             s.block,
             format!(
-                "## Core memory — who the user is\n\n- Alex — founder (id={})",
+                "## Profile — who the user is\n\n- Alex — founder (id={})",
                 core.id
             )
         );

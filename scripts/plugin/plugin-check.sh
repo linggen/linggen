@@ -203,7 +203,7 @@ PY
     out="$(cd "$rundir" && printf '%s' "$(jq -nc --arg c "$PROJ/story" '{session_id:"pc-1", hook_event_name:"SessionStart", source:"startup", cwd:$c}')" \
       | "${hook_env[@]}" CLAUDE_PLUGIN_ROOT="$root" ${CC_PROJECT:+CLAUDE_PROJECT_DIR="$PROJ"} bash "$root/hooks/autostart.sh" 2>&1)"
     expect "$host autostart: valid JSON, core + candidates + index" "$out" \
-      '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("## Core memory") and test("Memory scopes here") and test("## Index — "))' \
+      '.hookSpecificOutput.hookEventName == "SessionStart" and (.hookSpecificOutput.additionalContext | test("## (Profile|Core memory) — who the user is") and test("Memory scopes here") and test("## Index — "))' \
       "SessionStart context incomplete"
     expect "$host autostart: sends op=session_start, cwd + root" "$(sent session_start)" \
       '.op == "session_start" and .cwd == "'"$PROJ/story"'" and .root == "'"$PROJ"'"' "session_start args"

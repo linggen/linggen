@@ -6,7 +6,7 @@ import { ModalShell } from './ModalShell';
 import { dangerBtn, ghostBtn } from './memoryStyle';
 
 const REACH: Reach[] = ['all', 'core', 'semantic', 'episodic'];
-const REACH_LABEL: Record<Reach, string> = { all: 'Every tier', core: 'Core', semantic: 'Long-term', episodic: 'Episodic' };
+const REACH_LABEL: Record<Reach, string> = { all: 'Every tier', core: 'About you', semantic: 'Long-term', episodic: 'Episodic' };
 
 /** Forget every row a filter reaches. It counts first and shows the number;
  *  nothing is forgotten without a type, a source or a date. */

@@ -52,7 +52,7 @@ export const AddRowDialog: React.FC<{
       <TextField
         label="Scope"
         disabled={core}
-        placeholder={core ? 'Core rows are about the person.' : '~/workspace/project, or empty for the person'}
+        placeholder={core ? 'These memories are about you.' : '~/workspace/project, or empty for the person'}
         value={core ? '' : row.scope ?? ''}
         onChange={(v) => set({ scope: v })}
       />

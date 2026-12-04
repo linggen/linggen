@@ -280,7 +280,7 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
         .await;
     let prompt = export_prompt(&w, &at_home, &home).await;
     assert!(
-        prompt.contains("## Core memory — who the user is"),
+        prompt.contains("## Profile — who the user is"),
         "no core block:\n{prompt}"
     );
     assert!(

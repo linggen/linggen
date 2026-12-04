@@ -19,6 +19,7 @@ type Dialog = 'add' | 'forget' | null;
 function emptyWhy(q: Query): string {
   if (q.text) return `Nothing matches “${q.text}”.`;
   if (q.type || q.from) return 'Nothing matches these filters.';
+  if (q.tab === 'core') return 'Nothing about you yet.';
   return q.tab === 'all' ? 'Memory is empty.' : `No ${tierLabel(q.tab).toLowerCase()} rows yet.`;
 }
 

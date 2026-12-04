@@ -295,7 +295,7 @@ async fn session_start_answers_core_memory_as_a_block() {
     m.add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
     let block = format!(
-        "## Core memory — who the user is\n\n- Alex lives in Lisbon (id={})",
+        "## Profile — who the user is\n\n- Alex lives in Lisbon (id={})",
         id(&core)
     );
     assert_eq!(

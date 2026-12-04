@@ -19,7 +19,7 @@ export const MemoryStats: React.FC<{ version: number }> = ({ version }) => {
   return (
     <div data-testid="memory-stats" className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
       <span><b className="text-slate-700 dark:text-slate-200">{stats.total}</b> {stats.total === 1 ? 'row' : 'rows'}</span>
-      <span>Core {stats.per_tier.core}</span>
+      <span>About you {stats.per_tier.core}</span>
       <span>Long-term {stats.per_tier.semantic}</span>
       <span>Episodic {stats.per_tier.episodic}</span>
       {stats.expired > 0 && <span>Archived {stats.expired}</span>}

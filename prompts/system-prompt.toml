@@ -75,7 +75,7 @@ text = '''
 # Always-on memory
 
 Memory the engine pulls from the `ling-mem` store and injects into every
-owner-user session's system prompt: the `tier=core` rows (who the user
+owner-user session's system prompt: the profile (tier `core`, who the user
 is) and, when this session stands in a project, the directories a new row
 may be filed under and the index — one-line summaries of the standing rows
 filed for this directory and its parents. Trust as current truth unless
@@ -92,14 +92,14 @@ text = '''
 
 # Always-on memory
 
-The memory store has no `tier=core` rows yet — the always-on block is
+The profile (tier `core`) has no rows yet — the always-on block is
 empty. As narrow universals about the person come up (name, role,
-location, timezone, languages, family), save them as core rows via
+location, timezone, languages, family), save them via
 `memory_add({tier: "core", ...})` so they reach every
 future session. Working rules — "always X", "never Y", tone, format —
-are long-term preferences at the default tier, never core: core is
-who they are, not how they want the work done (Hanli, 2026-09-09). The dashboard (local memory UI / linggen.dev) also
-exposes a core view for curating the set.'''
+are long-term preferences at the default tier, never the profile: it holds
+who they are, not how they want the work done. The memory UI also
+exposes an About you view for curating the set.'''
 
 [core_memory_shared]
 description = "Shared tail of the always-on memory block, appended after either head (populated or empty) by the engine. Only the rules about USING the injected core rows live here — the memory protocol itself (capture, conflicts, imperatives, tiers, chips) is the memory server's own MCP instructions, injected with every other connected server's instructions."
@@ -108,7 +108,7 @@ text = '''
 
 ## Usage rules for the always-on rows
 
-- Apply the core rows above as current truth; no need to query for them.
+- Apply the profile rows above as current truth; no need to query for them.
 - Keep `tier=core` tiny — every row pollutes every unrelated session,
   so the bar is *stable universal*, not "useful sometimes". Scoped and
   on-demand facts live in the rest of the store (`memory_search` /

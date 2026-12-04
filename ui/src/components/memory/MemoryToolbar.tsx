@@ -7,7 +7,7 @@ import { rowWord } from './memoryFormat.mts';
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: 'all', label: 'All' },
-  { key: 'core', label: 'Core' },
+  { key: 'core', label: 'About you' },
   { key: 'semantic', label: 'Long-term' },
   { key: 'episodic', label: 'Episodic' },
 ];

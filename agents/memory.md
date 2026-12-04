@@ -77,7 +77,7 @@ direct request. The procedure for each is below.
 
 ## The three tiers
 
-- **`core`** — tiny, always-injected universals about the person:
+- **profile** (tier `core`) — tiny, always-injected universals about the person:
   name, role, location, languages, family/pets. How they work and what they
   prefer is never core. If in doubt, it's not core.
 - **`semantic`** — the curated long-term pool. Your promotion target.

@@ -394,7 +394,7 @@ section "Memory in the prompt"
 # prompt/core_block.rs) as a timeout note. Either is a retry, never a pass —
 # the checks below still demand the core heading.
 WARM="$(export_prompt "$SID_C" ling)"
-CORE_MISSED='has no `tier=core` rows yet|Core memory did not load in time for this turn'
+CORE_MISSED='has no `tier=core` rows yet|The profile \(tier `core`\) has no rows yet|The profile did not load in time for this turn|Core memory did not load in time for this turn'
 memory_export() { # sid agent root → the export, retried once if core did not load
   local e
   e="$(export_prompt "$@")"
@@ -405,10 +405,10 @@ memory_export() { # sid agent root → the export, retried once if core did not 
 }
 E="$(memory_export "$SID_C" ling)"
 SP="$(printf '%s' "$E" | jq -r '.system_prompt // empty')"
-grep -q '^## Core memory — who the user is' <<<"$SP" \
+grep -qE '^## (Profile|Core memory) — who the user is' <<<"$SP" \
   && ! grep -q '^Memory scopes here: ' <<<"$SP" && ! grep -q '^## Index — ' <<<"$SP"
 check "\$HOME session: core rows only (no candidates, no index)" $? \
-  "core=$(grep -c '^## Core memory' <<<"$SP") candidates=$(grep -c '^Memory scopes here: ' <<<"$SP") index=$(grep -c '^## Index — ' <<<"$SP")"
+  "core=$(grep -cE '^## (Profile|Core memory)' <<<"$SP") candidates=$(grep -c '^Memory scopes here: ' <<<"$SP") index=$(grep -c '^## Index — ' <<<"$SP")"
 SID_R="$(new_session "$(jq -nc --arg r "$REPO" '{title:"live-check repo", project_root:$r}')")"
 E="$(memory_export "$SID_R" ling)"
 SP="$(printf '%s' "$E" | jq -r '.system_prompt // empty')"

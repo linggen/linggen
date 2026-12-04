@@ -87,7 +87,7 @@ export const MemoryDetail: React.FC<Props> = ({ row, onSaved, onDeleted, onClose
         <PickField label="From" value={draft.from} options={ORIGINS} onChange={(v) => set('from', v)} />
         <PickField label="Outcome" value={draft.outcome} options={OUTCOMES} none="—" onChange={(v) => set('outcome', v)} />
         <TextField label="Summary" value={draft.summary} hint="One line, shown in the index." onChange={(v) => set('summary', v)} />
-        <TextField label="Scope" value={isCore ? '' : draft.scope} disabled={isCore} hint={isCore ? 'Core rows are about the person.' : 'A directory. Empty means the person.'} onChange={(v) => set('scope', v)} />
+        <TextField label="Scope" value={isCore ? '' : draft.scope} disabled={isCore} hint={isCore ? 'These memories are about you.' : 'A directory. Empty means the person.'} onChange={(v) => set('scope', v)} />
       </div>
 
       <label className="flex items-center gap-2 min-h-11 md:min-h-0 text-xs text-slate-600 dark:text-slate-300">
