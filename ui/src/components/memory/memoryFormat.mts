@@ -61,3 +61,18 @@ export function fmtTime(iso: string | null | undefined): string {
   const t = iso ? new Date(iso) : null;
   return t && !Number.isNaN(t.getTime()) ? t.toLocaleString(uiLocale()) : '';
 }
+
+/** A row to check in two parts: what it says, and the dated lines the store
+ *  wrote under it (`[2026-12-04] …`) — its doubt is the last of them. */
+export function textAndLog(content: string): { text: string; log: string[] } {
+  const lines = content.split('\n');
+  const dated = (line: string) => /^\[\d{4}-\d{2}-\d{2}\]/.test(line);
+  return { text: lines.filter((l) => !dated(l)).join('\n').trim(), log: lines.filter(dated) };
+}
+
+/** The other rows a doubt names: words shaped like a row's id (ten letters
+ *  and digits, not a plain word). */
+export function namedRows(log: string[], own: string): string[] {
+  const words = log.join(' ').match(/\b[A-Za-z0-9]{10}\b/g) ?? [];
+  return [...new Set(words)].filter((w) => w !== own && /[A-Z0-9]/.test(w.slice(1)) && /[a-z]/.test(w));
+}

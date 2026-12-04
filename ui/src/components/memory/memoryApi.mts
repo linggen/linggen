@@ -25,6 +25,8 @@ export interface MemoryRow {
   scope?: string | null;
   summary?: string | null;
   indexed?: boolean;
+  /** `solve` = not settled, `solved` = settled; absent = an ordinary row. */
+  status?: 'solve' | 'solved' | null;
   created_at?: string;
   updated_at?: string | null;
   occurred_at?: string | null;
@@ -33,10 +35,8 @@ export interface MemoryRow {
   [field: string]: unknown;
 }
 
-export interface ReviewIssue {
-  id: string; kind: string; note: string; row_ids: string[]; created_at: string; status: string;
-}
-export interface ReviewQueue { open_count: number; issues: ReviewIssue[] }
+/** The old rows to check, the same list `/linggen:solve` works through. */
+export interface ToCheck { total: number; rows: MemoryRow[] }
 
 export interface MemoryDay {
   date: string; state?: string; dreamed?: boolean; scanned?: boolean; rows: number; unjudged: number; past_ttl: number;
@@ -203,13 +203,15 @@ export interface Patch {
   tier?: Tier;
   outcome?: string | null;
   scope?: string | null;
+  /** The row is checked: corrected, or fine as it is. */
+  status?: 'solved';
 }
 
 export function updateBody(id: string, patch: Patch): Record<string, unknown> {
   // This page is the person's own hands: an edit here is directed by them,
   // which the store's guard on rewriting a user-voiced row asks to be told.
   const body: Record<string, unknown> = { id, user_directed: true };
-  for (const key of ['content', 'indexed', 'type', 'from', 'tier'] as const) {
+  for (const key of ['content', 'indexed', 'type', 'from', 'tier', 'status'] as const) {
     if (patch[key] !== undefined) body[key] = patch[key];
   }
   for (const key of ['summary', 'outcome', 'scope'] as const) {
@@ -225,9 +227,8 @@ export function updateBody(id: string, patch: Patch): Record<string, unknown> {
 export const memory = {
   stats: () => call<MemoryStats>('stats'),
   days: () => call<MemoryDays>('days', {}),
-  issues: () => call<ReviewQueue>('issues', { status: 'open', limit: 1000 }),
+  toCheck: () => call<ToCheck>('chains', { kind: 'solve', limit: 1000 }),
   get: (id: string) => call<MemoryRow | null>('get', { id }),
-  dismiss: (id: string) => call<unknown>('issue_resolve', { id, outcome: 'dismissed', note: 'dismissed from the browse page' }),
 
   list: (tab: TabKey, f: Filter, sort: Sort, offset: number) =>
     call<MemoryRow[]>('list', listBody(tab, f, sort, offset)),

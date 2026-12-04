@@ -41,7 +41,7 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
   const selected = rows.rows.find((r) => r.id === selectedId) ?? null;
   const changed = () => setStatsVersion((v) => v + 1);
 
-  useEffect(() => { void memory.issues().then((q) => setReviewCount(q.open_count)).catch(() => {}); }, []);
+  useEffect(() => { void memory.toCheck().then((q) => setReviewCount(q.total)).catch(() => {}); }, []);
 
   // Ticks follow the rows that are still listed.
   useEffect(() => {
@@ -103,7 +103,7 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
       </div>
       {/* SUBVIEW MOUNT */}
       {subview === 'Days' && <MemoryDays canOpenRun={canOpenRun} />}
-      {subview === 'Review' && <MemoryReview canOpenRun={canOpenRun} onCount={setReviewCount} />}
+      {subview === 'Review' && <MemoryReview canOpenRun={canOpenRun} onCount={setReviewCount} onSettled={() => { void rows.reload(); }} />}
       {subview === 'Settings' && <MemorySettings />}
       {subview === 'Rows' && <div data-testid="memory-subview-rows" className="space-y-3">
         <MemoryToolbar

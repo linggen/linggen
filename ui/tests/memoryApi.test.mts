@@ -135,14 +135,16 @@ test('other failures say what was being done', () => {
 
 test('review and days use the expected memory requests', async () => {
   const sent = door(() => ({ envelope: { ok: true, data: { id: 'a1', vector } } }));
-  await memory.issues();
+  await memory.toCheck();
   const row = await memory.get('a1');
-  await memory.dismiss('issue1');
+  await memory.update('a1', { status: 'solved' });
+  await memory.update('a1', { content: 'Alex keeps four hives', status: 'solved' });
   await memory.days();
   assert.deepEqual(sent, [
-    { path: '/api/memory/issues', body: { status: 'open', limit: 1000 } },
+    { path: '/api/memory/chains', body: { kind: 'solve', limit: 1000 } },
     { path: '/api/memory/get', body: { id: 'a1' } },
-    { path: '/api/memory/issue_resolve', body: { id: 'issue1', outcome: 'dismissed', note: 'dismissed from the browse page' } },
+    { path: '/api/memory/update', body: { id: 'a1', user_directed: true, status: 'solved' } },
+    { path: '/api/memory/update', body: { id: 'a1', user_directed: true, content: 'Alex keeps four hives', status: 'solved' } },
     { path: '/api/memory/days', body: {} },
   ]);
   assert.ok(row && !('vector' in row));
