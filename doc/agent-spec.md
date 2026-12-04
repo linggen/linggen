@@ -84,9 +84,9 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 
 **Built:** Ling's typed Mac turns on native-tool models carry the directory,
 `find_tools` and `use_tool`. Every tool is Ling's; her context does not carry
-every manual. **Not built:** reach by default, an app place that adds to her
-tools, search by meaning (it matches words today), the voice's list, and the
-phone's catalogue.
+every manual. At an ordinary app she carries the same beside the app's own
+tools. **Not built:** reach by default, search by meaning (it matches words
+today), the voice's list, and the phone's catalogue.
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
@@ -121,7 +121,7 @@ index and the skills listing; it is not a fifth way beside them.
   Linggen.
 - An ordinary app place adds its tools to Ling's; it does not replace them.
   Missions, delegates, one-offs, the companion, private apps and people with
-  limits keep the narrow sets of the [occasion table](session.md#the-session-spec).
+  limits keep narrow sets: [The app's tools and hers](session.md#the-apps-tools-and-hers).
 - Keep it thin: a directory and two tools, no ranking or recommendation. The
   search uses memory's embedding.
 - The phone's toolboxes already find before they load; they join the
@@ -189,9 +189,9 @@ a private app is not reachable from the day. App schemas do not all load at
 home, and app instructions load only when taken up. See
 [Reach](skill-spec.md#reach-offered-anywhere) and the [MCP app tool](mcp-spec.md#the-app-tool).
 
-Today `allowed-tools` (or a member override, with narrow engine exceptions)
-selects the app-place set, and the lead is not offered the reach tool there.
-[The tool catalogue](#the-tool-catalogue) replaces both.
+At an ordinary app Ling reaches the other apps as she does at home, through
+[the tool catalogue](#the-tool-catalogue). A turn held to the app's set
+(`allowed-tools`, or a member override) is not offered the reach tool there.
 
 ### The symmetry rule
 

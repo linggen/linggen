@@ -48,13 +48,13 @@ fn pair_friends_phone(w: &World) {
 }
 
 /// The engine as the friend's phone reaches it over the LAN.
-struct Lan {
+pub(crate) struct Lan {
     base: String,
     client: reqwest::Client,
 }
 
 impl Lan {
-    fn new(w: &World) -> Self {
+    pub(crate) fn new(w: &World) -> Self {
         Self {
             base: format!("http://{}:{}", lan_address(), w.engine.port),
             client: reqwest::Client::new(),
@@ -345,7 +345,7 @@ async fn with_the_setting_off_the_lan_path_is_as_before() {
 
 impl Lan {
     /// One request with the friend's token: its status and body.
-    async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
+    pub(crate) async fn send(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> (u16, Value) {
         let mut req = self
             .client
             .request(method, format!("{}{path}", self.base))
@@ -542,7 +542,7 @@ async fn a_body_past_the_limit_is_answered_over_the_lan_as_here() {
 
 /// The friend's phone row with `extra` fields (its contract, its level); its
 /// account is vouched for by the relay unless `extra` says otherwise.
-fn pair_friends_phone_with(w: &World, extra: Value) {
+pub(crate) fn pair_friends_phone_with(w: &World, extra: Value) {
     let mut row = json!({
         "id": "phone-friend", "name": "Friend's phone", "secret": TOKEN, "created_at": 0,
         "kind": "phone", "account": {"id": "u-friend", "name": "Friend"},
@@ -746,14 +746,14 @@ async fn a_phones_turn_runs_at_its_level() {
 
 /// Write what the owner chose for each person (`people.json`) and wait out
 /// the engine's re-read of the file.
-async fn set_people(w: &World, people: Value) {
+pub(crate) async fn set_people(w: &World, people: Value) {
     let owner = people.get("owner").cloned().unwrap_or(json!({"mine_only": []}));
     let file = json!({"version": 1, "owner": owner, "people": people["people"].clone()});
     std::fs::write(w.home.linggen_home().join("people.json"), file.to_string()).unwrap();
     tokio::time::sleep(std::time::Duration::from_millis(1300)).await;
 }
 
-async fn wait_for_the_phone(lan: &Lan) {
+pub(crate) async fn wait_for_the_phone(lan: &Lan) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while lan.status("/api/pair/me", Some(TOKEN)).await != 200 {
         assert!(std::time::Instant::now() < deadline, "the phone is not known");

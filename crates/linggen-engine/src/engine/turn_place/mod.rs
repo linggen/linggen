@@ -154,6 +154,8 @@ pub mod entrance;
 pub(crate) mod held;
 pub use held::Held;
 pub mod running;
+pub(crate) mod toolset;
+pub(crate) use toolset::PlaceTools;
 pub mod turn;
 pub use turn::{Kickoff, RunSetup, TurnSettings};
 

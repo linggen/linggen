@@ -28,12 +28,12 @@ mod task_tests {
         let private = cwd.join("private");
         for modes in [
             vec![
-                PathMode { path: "*".into(), mode: PermissionMode::Admin },
-                PathMode { path: private.to_string_lossy().into_owned(), mode: PermissionMode::Read },
+                PathMode { path: "*".into(), mode: PermissionMode::Admin, declared: false },
+                PathMode { path: private.to_string_lossy().into_owned(), mode: PermissionMode::Read, declared: false },
             ],
             vec![
-                PathMode { path: private.to_string_lossy().into_owned(), mode: PermissionMode::Read },
-                PathMode { path: "*".into(), mode: PermissionMode::Admin },
+                PathMode { path: private.to_string_lossy().into_owned(), mode: PermissionMode::Read, declared: false },
+                PathMode { path: "*".into(), mode: PermissionMode::Admin, declared: false },
             ],
         ] {
             let mut child = SessionPermissions::default();
@@ -357,10 +357,11 @@ pub(crate) async fn run_delegation(
     parent_allowed_tools: Option<std::collections::HashSet<String>>,
     parent_path_modes: Vec<crate::engine::permission::PathMode>,
     parent_interactive: bool,
-    (parent_work, parent_ceiling, read_origin): (
+    (parent_work, parent_ceiling, read_origin, beside_app): (
         Option<crate::engine::session_spec::Work>,
         Option<crate::engine::permission::PermissionMode>,
         crate::engine::permission::ReadOrigin,
+        Option<Vec<PathBuf>>,
     ),
     background: bool,
     started: Option<tokio::sync::oneshot::Sender<String>>,
@@ -456,6 +457,7 @@ pub(crate) async fn run_delegation(
         parent_ceiling,
     );
     spec.read_origin = read_origin;
+    spec.beside_app = beside_app;
     spec.apply(&mut engine);
     // The parent's model unless the agent declares its own; under a guest's
     // policy a model the room shares.

@@ -24,8 +24,9 @@ const NARROWS: &[&str] = &["narrow_for_creator(", "scope_to_app("];
 const LISTED: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/turn_place/bind.rs",
-        6,
-        "a turn's place narrows the turn and puts it back (the skill's tool scope among it)",
+        8,
+        "a turn's place narrows the turn and puts it back (the skill's tool scope among it); \
+         where the agent keeps its own tools, a scope left by an earlier turn is lifted",
     ),
     (
         "crates/linggen-engine/src/engine/skill_activation.rs",
@@ -166,7 +167,7 @@ fn permission_flag_writers_are_accounted_for() {
 }
 
 /// Calls that write a session's grant table.
-const GRANTS: &[&str] = &["set_path_mode(", "apply_grants("];
+const GRANTS: &[&str] = &["set_path_mode(", "declare_path_mode(", "apply_grants("];
 
 /// The grant writers allowed outside the spec's preset grants (`grants.rs`),
 /// by file: how many, and why. A skill's, a mission's and a delegate's
@@ -174,8 +175,8 @@ const GRANTS: &[&str] = &["set_path_mode(", "apply_grants("];
 const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/permission/store.rs",
-        1,
-        "the writer itself",
+        3,
+        "the writers themselves: the person's answer, and a skill's block",
     ),
     (
         "crates/linggen-engine/src/engine/permission/manifest.rs",
@@ -220,6 +221,11 @@ const GRANT_WRITERS: &[(&str, usize, &str)] = &[
         "crates/linggen-engine/src/engine/turn_place/bind/grants_tests.rs",
         1,
         "a test",
+    ),
+    (
+        "crates/linggen-engine/src/engine/turn_place/toolset/tests.rs",
+        7,
+        "tests",
     ),
     (
         "crates/linggen-engine/src/engine/permission/mod.rs",

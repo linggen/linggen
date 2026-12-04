@@ -113,6 +113,7 @@ fn delegated_inspection(cmd: &str) -> PermissionCheckResult {
     perms.path_modes.push(PathMode {
         path: root.to_str().unwrap().into(),
         mode: PermissionMode::Read,
+        declared: false,
     });
     check_permission_for(
         "Bash",

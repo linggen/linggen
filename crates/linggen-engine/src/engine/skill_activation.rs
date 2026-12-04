@@ -6,6 +6,7 @@
 
 use crate::engine::session_spec::PresetGrants;
 use crate::engine::skill::Skill;
+use crate::engine::turn_place::PlaceTools;
 use crate::engine::AgentEngine;
 use std::collections::HashSet;
 use std::path::Path;
@@ -88,6 +89,15 @@ impl AgentEngine {
             tracing::info!("{} keeps a session of its own: not taken up", skill.name);
             return ActivationOutcome::Refused;
         }
+        // Where she has her own tools beside the app's, what she takes up
+        // with `Skill` is lent to her: the place stays the app's.
+        if matches!(mode, ActivationMode::ToolInvocation) && self.place_tools() == PlaceTools::WithHers {
+            register_skill_tools(self, &skill);
+            return ActivationOutcome::Activated { grants_changed: false };
+        }
+        if matches!(mode, ActivationMode::SlashCommand | ActivationMode::Trigger) {
+            self.skill_takes_the_turn(&skill.name);
+        }
         // The session's own skill (bound at creation; an export renders
         // only that one) is the agent's place; one taken up mid-chat is not.
         self.skill_bound = matches!(mode, ActivationMode::SessionBound | ActivationMode::Export);
@@ -102,9 +112,7 @@ impl AgentEngine {
         // (2026-10-05 live check: export 3 tools, live turn 37).
         if matches!(mode, ActivationMode::Export) {
             register_skill_tools(self, &skill);
-            apply_skill_app_scope(self, &skill);
-            apply_skill_tool_scope(self, &skill);
-            apply_member_tool_scope(self, &skill);
+            apply_skill_scopes(self, &skill);
             return taken_up(self.take_up(skill, false).await, false);
         }
 
@@ -134,9 +142,7 @@ impl AgentEngine {
             false
         };
         register_skill_tools(self, &skill);
-        apply_skill_app_scope(self, &skill);
-        apply_skill_tool_scope(self, &skill);
-        apply_member_tool_scope(self, &skill);
+        apply_skill_scopes(self, &skill);
         seed_session_cwd_from_skill(self, &skill);
         taken_up(self.take_up(skill, true).await, grants_changed)
     }
@@ -259,6 +265,19 @@ fn seed_session_cwd_from_skill(engine: &AgentEngine, skill: &Skill) {
     );
 }
 
+/// Hold the turn to what the skill names — unless the place adds the
+/// skill's tools to hers (`turn_place::toolset`), where nothing narrows.
+fn apply_skill_scopes(engine: &mut AgentEngine, skill: &Skill) {
+    match engine.place_tools() {
+        PlaceTools::WithHers => {}
+        PlaceTools::AppOnly => {
+            apply_skill_app_scope(engine, skill);
+            engine.cfg.skill_allowed_tools = engine.skill_tool_scope(skill);
+            apply_member_tool_scope(engine, skill);
+        }
+    }
+}
+
 /// Scope the agent's reachable-skill list to the active skill's
 /// `allow-skills` declaration. Mirrors the mission scoping path so skill
 /// app sessions don't see every installed skill in the daemon — important
@@ -276,32 +295,28 @@ fn apply_skill_app_scope(engine: &mut AgentEngine, skill: &Skill) {
     engine.cfg.consumer_allowed_skills = Some(scoped);
 }
 
-/// Restrict the session's tool surface to the skill's declared
-/// `allowed-tools`. ling supplies the personality/soul; the active skill
-/// supplies the tools. An empty/absent list means no restriction (inherit
-/// ling's full set). Only for session-entering activations (SessionBound /
-/// SlashCommand / Trigger) — NOT the transient `ToolInvocation` borrow,
-/// where ling keeps its own tools, nor `Export` (read-only snapshot).
-///
-/// `allowed-tools` gates only the shared ENGINE tools. A skill's OWN
-/// provided tools — its `tools:` capabilities plus the auto-injected
-/// `PageUpdate` for app-skills — are intrinsic to the skill and are always
-/// available, so they're unioned into the scope. (Without this an app
-/// skill that declares `allowed-tools` could never render its dashboard.)
-fn apply_skill_tool_scope(engine: &mut AgentEngine, skill: &Skill) {
-    let mut scope = crate::engine::tool_scope::compute_tool_scope(
-        skill.allowed_tools.as_deref().unwrap_or(&[]),
-    );
-    let companion = is_companion(engine);
-    if let Some(set) = scope.as_mut() {
-        for td in skill.tool_defs.iter().filter(|t| offered(t, companion)) {
-            set.insert(td.name.clone());
-        }
+impl AgentEngine {
+    /// The tool surface of a turn held to `skill`'s declared
+    /// `allowed-tools`. ling supplies the personality/soul; the active skill
+    /// supplies the tools. An empty/absent list means no restriction (inherit
+    /// ling's full set). Only for session-entering activations (SessionBound /
+    /// SlashCommand / Trigger) and their `Export` — NOT the transient
+    /// `ToolInvocation` borrow, where ling keeps its own tools.
+    ///
+    /// `allowed-tools` gates only the shared ENGINE tools. A skill's OWN
+    /// provided tools — its `tools:` capabilities plus the auto-injected
+    /// `PageUpdate` for app-skills — are intrinsic to the skill and are always
+    /// available, so they're unioned into the scope. (Without this an app
+    /// skill that declares `allowed-tools` could never render its dashboard.)
+    pub(crate) fn skill_tool_scope(&self, skill: &Skill) -> Option<HashSet<String>> {
+        let mut set = crate::engine::tool_scope::compute_tool_scope(skill.allowed_tools.as_deref().unwrap_or(&[]))?;
+        let companion = is_companion(self);
+        set.extend(skill.tool_defs.iter().filter(|t| offered(t, companion)).map(|t| t.name.clone()));
         // A person can ask anyone to mute Yinyue — in an app's chat too.
         set.insert("Voice".to_string());
-        add_own_notes(engine, set);
+        add_own_notes(self, &mut set);
+        Some(set)
     }
-    engine.cfg.skill_allowed_tools = scope;
 }
 
 /// An agent's own notes follow it into a skill's scope when its own spec

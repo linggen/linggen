@@ -42,6 +42,7 @@ mod notes;
 mod person_lan;
 mod pictures;
 mod place_rules;
+mod place_tools;
 mod plan;
 mod presence;
 mod private_app;

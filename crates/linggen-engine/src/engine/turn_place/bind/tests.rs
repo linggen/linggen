@@ -31,6 +31,17 @@ fn engine() -> AgentEngine {
     engine
 }
 
+/// The same for a turn held to what the app names: one from a device below
+/// the owner (`turn_place::toolset`).
+fn limited_engine() -> AgentEngine {
+    use crate::engine::session_spec::{Memory, SessionSpec};
+    let mut engine = engine();
+    SessionSpec::unclaimed(None)
+        .typed(crate::engine::session_policy::SessionPolicy::owner(), Memory::Full, Some(crate::engine::permission::PermissionMode::Edit))
+        .apply(&mut engine);
+    engine
+}
+
 /// A made-up app: its own rules, tools, folder and memory.
 fn x_app(folder: &Path) -> Skill {
     let text = format!(
@@ -110,11 +121,21 @@ fn seen(engine: &AgentEngine) -> Seen {
     }
 }
 
+/// Ling has her own tools at both, and each app's only there.
 #[tokio::test]
 async fn a_second_place_sees_nothing_of_the_first() {
+    two_places(engine(), true).await;
+}
+
+#[tokio::test]
+async fn a_second_place_of_a_limited_turn_sees_nothing_of_the_first() {
+    two_places(limited_engine(), false).await;
+}
+
+/// `hers`: whether the turn holds its own tools beside each app's.
+async fn two_places(mut engine: AgentEngine, hers: bool) {
     let dir = tempfile::tempdir().unwrap();
     let (x_dir, y_dir) = (dir.path().join("x"), dir.path().join("y"));
-    let mut engine = engine();
     let at_home = seen(&engine);
     let ws_root_before = engine.cfg.ws_root.clone();
 
@@ -123,7 +144,7 @@ async fn a_second_place_sees_nothing_of_the_first() {
         .enter_place(place("zz-x", true), Some(x_app(&x_dir)), ActivationMode::SessionBound)
         .await;
     let in_x = seen(&engine);
-    assert!(in_x.prompt_has_x && in_x.offers_xlook && in_x.offers_read && !in_x.offers_grep, "{in_x:?} {:?}", offered(&engine));
+    assert!(in_x.prompt_has_x && in_x.offers_xlook && in_x.offers_read && in_x.offers_grep == hers, "{in_x:?} {:?}", offered(&engine));
     assert_eq!(in_x.cwd, x_dir);
     assert!(in_x.memory_app_dir.is_some() && !in_x.include_memory);
     assert_eq!(in_x.params.get("save").map(String::as_str), Some("main"));
@@ -137,7 +158,7 @@ async fn a_second_place_sees_nothing_of_the_first() {
     let in_y = seen(&engine);
     assert!(!in_y.prompt_has_x, "x's rules in y's prompt");
     assert!(in_y.prompt_has_y);
-    assert!(!in_y.offers_xlook && !in_y.offers_read, "x's tools offered in y");
+    assert!(!in_y.offers_xlook && in_y.offers_read == hers, "x's tools offered in y");
     assert!(in_y.offers_grep);
     assert_eq!(in_y.cwd, y_dir, "y works in its own folder");
     // The prompt's workspace (environment, project instructions) is y's.

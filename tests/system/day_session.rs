@@ -1140,25 +1140,36 @@ async fn an_apps_edit_tool_runs_under_its_own_grant_in_the_day() {
     w.assert_all_scripted();
 }
 
-/// A zero-tool app (`allowed-tools: []`), from its page in the day, offers
-/// only the agent's own notes (`skills::zero_tool_skill_offers_no_tools`).
+/// A zero-tool app (`allowed-tools: []`), from its page in the day, adds no
+/// tool to Ling's own and takes none away: she is offered what she is at
+/// home. Held to the app alone: `skills::zero_tool_skill_offers_no_tools`.
 #[tokio::test]
-async fn a_zero_tool_app_offers_no_tools_in_the_day() {
-    let setup = Setup::default().script(Agent::Ling, vec![text("Hello.")]);
+async fn a_zero_tool_app_adds_none_to_hers_in_the_day() {
+    let setup = Setup::default().script(Agent::Ling, vec![text("Home."), text("Hello.")]);
     let (w, _) = day_world_at(12, setup).await;
     let day = w.api.create_session(json!({"title": "quiet", "skill": "quiet"})).await;
+    turn_at(&w, &day, None, "Hi.", Agent::Ling).await;
     turn_at(&w, &day, Some("quiet"), "Hi.", Agent::Ling).await;
-    let mut offered = w.model.calls_of(Agent::Ling).pop().expect("his call").tool_names();
-    offered.sort();
-    assert_eq!(offered, ["note_done", "note_write"], "the call offered {offered:?}");
+    let offered: Vec<Vec<String>> = w
+        .model
+        .calls_of(Agent::Ling)
+        .iter()
+        .map(|call| {
+            let mut names = call.tool_names();
+            names.sort();
+            names
+        })
+        .collect();
+    assert!(offered[0].contains(&"Read".to_string()), "{:?}", offered[0]);
+    assert_eq!(offered[1], offered[0]);
     w.assert_all_scripted();
 }
 
-/// Not signed in, on a machine the picture lane refuses: a turn at an app
-/// whose tools never had GenerateImage lists nothing as not available
+/// Not signed in, on a machine the picture lane refuses: at an app Ling has
+/// her own tools, so GenerateImage is named as not available there too, once
 /// (`prompt::a_tool_this_machine_cannot_run_is_named_with_what_it_needs`).
 #[tokio::test]
-async fn at_an_app_in_the_day_a_tool_it_never_had_is_not_listed() {
+async fn at_an_app_in_the_day_a_tool_of_hers_that_cannot_run_is_listed() {
     let setup = Setup {
         signed_out: true,
         machine_memory_gb: Some(8),
@@ -1169,7 +1180,8 @@ async fn at_an_app_in_the_day_a_tool_it_never_had_is_not_listed() {
     let day = w.api.create_session(json!({"title": "table", "skill": "dice"})).await;
     turn_at(&w, &day, Some("dice"), "Roll", Agent::Ling).await;
     let call = w.model.calls_of(Agent::Ling).pop().expect("his call");
-    assert!(!call.text().contains("# Not available here"), "a tool it never had: {}", call.text());
+    let prompt = call.body["messages"][0]["content"].as_str().unwrap_or_default();
+    assert_eq!(prompt.matches("# Not available here\n- GenerateImage: ").count(), 1, "{prompt}");
 }
 
 /// At an app's place in the day each member is handed what the app's own

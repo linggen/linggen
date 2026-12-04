@@ -109,7 +109,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | :---- | :------ |
 | `name` | Lowercase, hyphens, ≤64 chars. Becomes `/slash-command`. |
 | `description` | What the skill does and when to use it. Model reads this to decide. |
-| `allowed-tools` | Tools permitted when the skill is active. |
+| `allowed-tools` | The shared tools this skill works with. In an app's chat Ling has her own too; everyone else is held to these (`session.md` § The app's tools and hers). |
 
 ### Claude Code extensions (also supported)
 
@@ -633,7 +633,7 @@ permission:
   warning: "Pulse writes session JSON inside its own data dir; reads /tmp."
 ```
 
-`mode` is `read`, `edit` (alias `write`), or `admin`. On approval, each `(path, mode)` pair is added to the session's grants — the cwd is not silently broadened. See `permission-spec.md`.
+`mode` is `read`, `edit` (alias `write`), or `admin`. On approval, each `(path, mode)` pair is added to the session's grants — the cwd is not silently broadened. The block is the reach of the skill's own tools and of those its `allowed-tools` names; at an app's place Ling's other tools have of it the app's folder only. See `permission-spec.md` § At an app's place.
 
 ### Runtime grants for user-configured paths
 
@@ -664,7 +664,7 @@ Skill tools are available only while the skill is active (transient invocation o
 | **Transient** | `/skill-name` in chat | Single invocation, then restored |
 | **Session-bound** | Session created with `skill:` field | Each turn whose place is the skill — today every turn of the session (`session.md` § A turn's place) |
 
-Session-bound effective tools are `intersection(agent.tools, skill.allowed-tools)`. When that intersection is empty, tool-related prompt sections (schemas, delegation, plan mode) are skipped — the agent runs as a pure conversational skill.
+Session-bound, the skill's tools stand beside Ling's own in the owner's talk at an ordinary app: `allowed-tools` adds there and takes nothing away, and `[]` adds nothing. Every other turn at the skill's place — the companion, a mission, a subagent, a one-off, a private app, a person or device with limits, a model without native tools — holds `intersection(agent.tools, skill.allowed-tools)` and the skill's own tools. When that is empty, tool-related prompt sections (schemas, delegation, plan mode) are skipped — the agent runs as a pure conversational skill. `session.md` § The app's tools and hers decides which.
 
 ## Discovery
 

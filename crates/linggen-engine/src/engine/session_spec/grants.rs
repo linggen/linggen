@@ -5,10 +5,10 @@
 
 use super::SessionSpec;
 use crate::engine::permission::{
-    effective_mode_for_path, Grants, PermissionMode, SessionPermissions,
+    effective_mode_for_path, Grants, PathMode, PermissionMode, SessionPermissions,
 };
 use crate::engine::AgentEngine;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// The grants a session is made with, in the order they are written: a
 /// later path can narrow or replace an earlier one (`set_path_mode`).
@@ -63,10 +63,12 @@ fn stamp(grants: &PresetGrants, perms: &mut SessionPermissions) -> bool {
     let mut changed = false;
     for (path, mode) in &grants.paths {
         let current = effective_mode_for_path(&perms.path_modes, Path::new(path));
-        if grants.covered == Covered::Kept && current == Some(*mode) {
-            continue;
+        match grants.covered {
+            Covered::Kept if current == Some(*mode) => continue,
+            // A skill's block, beside what the person set in the same table.
+            Covered::Kept => perms.declare_path_mode(path, *mode),
+            Covered::Written => perms.set_path_mode(path, *mode),
         }
-        perms.set_path_mode(path, *mode);
         changed = true;
     }
     changed
@@ -82,6 +84,45 @@ pub(crate) fn with_skill_grants(perms: &SessionPermissions, skill: &crate::engin
         stamp(&PresetGrants::of_skill(declared), &mut copy);
     }
     copy
+}
+
+/// The grants Ling's own tools are judged under at an app's place, where she
+/// has them beside the app's (`turn_place::toolset`): what the person gave
+/// there, and of the app's own block what it says of the app's folders —
+/// at most `reach`, never admin. Outside its folders the block is the app's
+/// reach, not hers. The session's own table is never changed.
+pub(crate) fn beside_the_apps_grants(
+    perms: &SessionPermissions,
+    app_folders: &[PathBuf],
+    reach: PermissionMode,
+) -> SessionPermissions {
+    let in_app = |path: &str| app_folders.iter().any(|folder| covers(folder, path));
+    let mut hers = perms.clone();
+    hers.path_modes.retain(|grant| !grant.declared || in_app(&grant.path));
+    for grant in hers.path_modes.iter_mut().filter(|grant| grant.declared) {
+        grant.mode = grant.mode.min(reach);
+    }
+    for folder in app_folders {
+        let declared = effective_mode_for_path(&perms.path_modes, folder).map(|mode| mode.min(reach));
+        if declared > effective_mode_for_path(&hers.path_modes, folder) {
+            hers.path_modes.extend(declared.map(|mode| PathMode {
+                path: folder.to_string_lossy().into_owned(),
+                mode,
+                declared: true,
+            }));
+        }
+    }
+    hers
+}
+
+/// Whether `path` is `folder` or inside it, as a grant on `folder` covers it.
+fn covers(folder: &Path, path: &str) -> bool {
+    let grant = PathMode {
+        path: folder.to_string_lossy().into_owned(),
+        mode: PermissionMode::Read,
+        declared: true,
+    };
+    path != "*" && effective_mode_for_path(&[grant], Path::new(path)).is_some()
 }
 
 impl SessionSpec {

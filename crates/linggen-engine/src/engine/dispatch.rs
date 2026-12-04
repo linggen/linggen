@@ -105,6 +105,7 @@ impl AgentEngine {
             work: Option<crate::engine::session_spec::Work>,
             ceiling: Option<crate::engine::permission::PermissionMode>,
             read_origin: crate::engine::permission::ReadOrigin,
+            beside_app: Option<Vec<std::path::PathBuf>>,
             background: bool,
             started: Option<tokio::sync::oneshot::Sender<String>>,
         }
@@ -126,12 +127,13 @@ impl AgentEngine {
                         session_id: self.tools.builtins.session_id.clone(),
                         place: (*self.tools.builtins.turn_place).clone(),
                         policy: self.tools.builtins.session_policy.clone(),
-                        allowed_tools: allowed_tools.clone(),
+                        allowed_tools: self.tools_for_a_subagent(allowed_tools),
                         path_modes: self.session_permissions.path_modes.clone(),
                         interactive: self.session_permissions.interactive,
                         work: self.tools.builtins.parent_work,
                         ceiling: self.tools.builtins.parent_ceiling,
                         read_origin: self.child_read_origin(),
+                        beside_app: self.app_a_subagent_works_beside(),
                         background: da.run_in_background,
                         started: None,
                     });
@@ -210,7 +212,12 @@ impl AgentEngine {
                     spawn.allowed_tools,
                     spawn.path_modes,
                     spawn.interactive,
-                    (spawn.work, spawn.ceiling, spawn.read_origin),
+                    (
+                        spawn.work,
+                        spawn.ceiling,
+                        spawn.read_origin,
+                        spawn.beside_app,
+                    ),
                     true,
                     spawn.started,
                 ))
@@ -278,7 +285,12 @@ impl AgentEngine {
                     spawn.allowed_tools,
                     spawn.path_modes,
                     spawn.interactive,
-                    (spawn.work, spawn.ceiling, spawn.read_origin),
+                    (
+                        spawn.work,
+                        spawn.ceiling,
+                        spawn.read_origin,
+                        spawn.beside_app,
+                    ),
                     false,
                     Some(started_tx),
                 ))

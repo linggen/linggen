@@ -113,12 +113,7 @@ pub(crate) fn in_hand(name: &str) -> bool {
 
 impl AgentEngine {
     pub fn uses_catalogue(&self, allowed: Option<&HashSet<String>>) -> bool {
-        use super::session_spec::Preset;
-        self.model_manager.supports_tools(&self.model_id)
-            && self.role == super::AgentRole::Lead
-            && self.agent_id.as_deref() != Some(super::agent::COMPANION_AGENT_ID)
-            && self.active_mission.is_none()
-            && matches!(self.session_spec.preset, Preset::Chat | Preset::App | Preset::Daily | Preset::Handoff)
+        self.may_hold_whole_set()
             && allowed.is_none_or(|set| set.contains("AppTool"))
             && !self.is_withheld("AppTool")
     }

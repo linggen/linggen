@@ -614,6 +614,7 @@ pub(super) fn granted_on(skill: &Skill, cwd: &Path) -> PermissionMode {
                 .to_string_lossy()
                 .to_string(),
             mode,
+            declared: false,
         })
         .collect();
     effective_mode_for_path(&grants, cwd).unwrap_or(PermissionMode::Chat)

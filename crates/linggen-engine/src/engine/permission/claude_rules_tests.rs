@@ -60,6 +60,7 @@ fn grants(path: &str, mode: PermissionMode) -> SessionPermissions {
         path_modes: vec![PathMode {
             path: path.into(),
             mode,
+            declared: false,
         }],
         ..Default::default()
     }

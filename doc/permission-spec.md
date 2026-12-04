@@ -102,6 +102,24 @@ These levels apply uniformly to individual directories and all directories. All-
 
 A new user session starts with the configured default level on its starting directory, normally `read`. A place's first turn in a session starts the same way, on the place's folder. Session grants survive reopening the same session; they are not automatically inherited from another session. Missions and skills may provide their own grants. Skills may also persist and reapply user-configured grants across sessions; this is distinct from inheriting another session's grants.
 
+### At an app's place
+
+Where Ling has her own tools beside the app's (`session.md` § The app's tools
+and hers), the app's `permission:` block does not stretch them:
+
+- The app's own tools, and the tools its `allowed-tools` names, have the whole
+  block.
+- Any other tool of hers has only the app's folders from it: to edit, at most,
+  with one that names its path (`Read`, `Write`, `Edit`, `Glob`, `Grep`,
+  `Bash`); to read with one that acts elsewhere. Beyond that it asks.
+- A subagent held to the app's set has the app's block with it; where the app
+  names no set, it is judged as her own tools are.
+- What the person allows on a question there counts for all of them, and is
+  asked once.
+
+A grant written from the block is marked `declared` in the session's
+permission file; one the person gave is not.
+
 ## Outward commands
 
 A command whose effect is off this machine, where the path check cannot see it and from where it cannot be undone, is asked whatever the session's grants — admin on its folder or on all directories included. It is asked of whoever answers for the session (the person; the caller of a delegated run; refused at once when nobody can answer), and one answer covers that one command: the only choices are allow once and deny, never a grant. The deny floor is checked first. When the command also needs a level the grants do not give (a path outside them), that need is part of the same one-time ask. The kinds, kept in one table:
