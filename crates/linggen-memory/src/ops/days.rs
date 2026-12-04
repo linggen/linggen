@@ -326,7 +326,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
             .is_some_and(|r| r.has_judged(&row));
         let bucket = live.entry(day).or_default();
         bucket.rows += 1;
-        if !judged {
+        if !judged && !crate::ops::memory::settle::unsettled(&row) {
             bucket.unjudged += 1;
         }
         // The life clock of `memory::expiry`, the one the sweep uses.
@@ -518,7 +518,7 @@ async fn remember_page(
     let rows: Vec<_> = all_episodic(state, whose)
         .await?
         .into_iter()
-        .filter(|row| local_day(row.effective_timestamp()) == key)
+        .filter(|row| local_day(row.effective_timestamp()) == key && !crate::ops::memory::settle::unsettled(row))
         .collect();
     let live = |id: &String| rows.iter().any(|row| &row.id == id);
     // A row promoted (or removed) since its page opened is gone; it is
@@ -642,7 +642,7 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
         let Some(rec) = days_state.days.get(&day) else {
             continue;
         };
-        if !rec.is_sweepable(&row) {
+        if crate::ops::memory::settle::unsettled(&row) || !rec.is_sweepable(&row) {
             continue;
         }
         match expiry::verdict(&row, now, cfg.episodic_ttl_days) {
@@ -904,6 +904,25 @@ mod tests {
         )
         .await
         .unwrap();
+    }
+
+    #[tokio::test]
+    async fn unsettled_rows_never_reach_the_dream_or_sweep() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut row = staged_aged(&state, 90, 0).await;
+        row.status = crate::memory::Status::Solve;
+        state.episodic.update_full_public(&row.id, &row).await.unwrap();
+        let date = local_day(row.effective_timestamp());
+        let open = page(&state, &date, PageStep::Open).await;
+        assert!(ids(&open).is_empty());
+        assert_eq!(open["remaining"], 0);
+        let pending = days(&state, DaysRequest { undreamed_only: true, ..Default::default() }).await.unwrap();
+        assert!(pending["days"].as_array().unwrap().is_empty());
+        judge(&state, &row).await;
+        let out = sweep(&state, SweepRequest::default()).await.unwrap();
+        assert_eq!(out["removed"], 0);
+        assert!(state.episodic.get(&row.id).await.unwrap().is_some());
     }
 
     /// The sweep, run as the home account, looks only at the home account's

@@ -91,6 +91,14 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if !req.scope.scope().admits(&existing) {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
     }
+    if super::settle::reopening(&existing, patch.status) {
+        voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
+    }
+    patch.status = super::settle::changed_status(&existing, patch.status, patch.content.as_deref());
+    if let Some(content) = patch.content.as_mut() {
+        *content = super::settle::preserve(&existing, content);
+    }
+    super::settle::raise(&existing, patch.status.unwrap_or(existing.status), patch.tier.unwrap_or(existing.tier), warrant)?;
     // A content rewrite of an existing row is the same violation class
     // as an add-with-replace_ids; metadata-only patches stay unguarded.
     // Checked after the account, so the guard never quotes another
@@ -278,6 +286,50 @@ mod tests {
 
     async fn patch(state: &Memory, args: serde_json::Value) -> Result<Value, MemError> {
         update(state, serde_json::from_value(args).unwrap()).await
+    }
+
+    #[tokio::test]
+    async fn an_unsettled_row_cannot_be_raised_by_the_dream() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let added = call(&state, "add", serde_json::json!({"content": "未完成", "status": "solve"}))
+            .await
+            .unwrap();
+        let id = added["fact"]["id"].as_str().unwrap();
+        let result = call(&state, "update", serde_json::json!({"id": id, "tier": "semantic", "dream": true})).await;
+        assert!(result.is_err(), "an unsettled row must stay short-term: {result:?}");
+    }
+
+    #[tokio::test]
+    async fn settlement_updates_keep_logs_and_protect_user_voice() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let added = call(&state, "add", serde_json::json!({"content":"原文", "from":"user"})).await.unwrap();
+        let id = added["fact"]["id"].as_str().unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"status":"solve","content":"篡改"})).await.is_err());
+        assert!(call(&state, "add", serde_json::json!({"content":"原文","status":"solve"})).await.is_err());
+        call(&state, "update", serde_json::json!({"id":id,"status":"solve","user_directed":true})).await.unwrap();
+        call(&state, "update", serde_json::json!({"id":id,"content":"现状\n[2026-12-01] 第一次\n[2026-12-02] 第二次"})).await.unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"content":"梦改", "dream":true})).await.is_err());
+        let result = call(&state, "update", serde_json::json!({"id":id,"content":"新现状\n[2026-12-03] 第三次", "status":"solved"})).await.unwrap();
+        assert_eq!(result["content"], "新现状\n[2026-12-01] 第一次\n[2026-12-02] 第二次\n[2026-12-03] 第三次");
+        let result = call(&state, "update", serde_json::json!({"id":id,"content":"修订", "user_directed":true})).await.unwrap();
+        assert!(result.get("status").is_none());
+    }
+
+    #[tokio::test]
+    async fn unsettled_log_lines_survive_all_some_and_no_drops() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        for (n, input) in ["现在", "现在\n[2026-12-02] 第二次", "现在\n[2026-12-01] 第一次\n[2026-12-02] 第二次"].iter().enumerate() {
+            let old = format!("初始 {n}\n[2026-12-01] 第一次\n[2026-12-02] 第二次");
+            let added = call(&state, "add", serde_json::json!({"content":old,"status":"solve"})).await.unwrap();
+            let id = added["fact"]["id"].as_str().unwrap();
+            let result = call(&state, "update", serde_json::json!({"id":id,"content":input})).await.unwrap();
+            assert_eq!(result["content"], "现在\n[2026-12-01] 第一次\n[2026-12-02] 第二次");
+        }
     }
 
     /// A content change re-embeds the row in the same update — in its own

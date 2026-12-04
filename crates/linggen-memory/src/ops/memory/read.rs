@@ -199,7 +199,11 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
         let rows = store.list(&filters, sort, take, 0).await?;
         combined.extend(
             rows.into_iter()
-                .filter(|row| day_record.as_ref().is_none_or(|rec| !rec.has_judged(row))),
+                .filter(|row| {
+                    day_record
+                        .as_ref()
+                        .is_none_or(|rec| !rec.has_judged(row) && !super::settle::unsettled(row))
+                }),
         );
     }
     sort_combined(&mut combined, sort);

@@ -796,9 +796,7 @@ pub(crate) fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 /// can no longer find it.
 fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     let mut merged = existing.clone();
-    if !candidate.status.is_new() {
-        merged.status = candidate.status;
-    }
+    merged.status = crate::ops::memory::settle::candidate_status(existing.status, candidate.status);
 
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();

@@ -5,7 +5,7 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
-use crate::memory::{AccountScope, InsertOutcome, MemoryType, Status, Tier};
+use crate::memory::{AccountScope, InsertOutcome, MemoryType, Tier};
 use crate::ops::memory::dto::{fact_public, AddBatchRequest, AddRequest};
 use crate::ops::memory::place::{
     clean_summary, floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
@@ -39,13 +39,10 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     let scope = resolve_scope(&req, &losers, tier);
     let mut fact = Row::new(req.content, ty, from);
     fact.tier = tier;
-    fact.status = req.status.unwrap_or_else(|| {
-        if losers.iter().any(|row| row.status == Status::Solve) {
-            Status::Solve
-        } else {
-            Status::New
-        }
-    });
+    fact.status = req.status.unwrap_or_else(|| super::settle::inherited(&losers));
+    for row in &losers {
+        super::settle::raise(row, fact.status, tier, warrant)?;
+    }
     fact.outcome = req.outcome;
     fact.scope = scope;
     fact.summary = clean_summary(req.summary);
@@ -67,6 +64,18 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
         .map_err(MemError::internal)?;
     fact.vector = Some(vector);
 
+    // The text may be that of a row already there, which this write then
+    // changes: the same rules as an update of that row.
+    if !skip_dedup {
+        for store in stores_for_read(state, None) {
+            if let Some(existing) = store.find_exact_content_public(&fact.content, fact.r#type, &replace_ids, &whose).await? {
+                if super::settle::reopening(&existing, Some(fact.status)) {
+                    super::voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
+                }
+                super::settle::raise(&existing, super::settle::candidate_status(existing.status, fact.status), fact.tier, warrant)?;
+            }
+        }
+    }
     let mut data = write_row(state, fact, &replace_ids, skip_dedup, &whose).await?;
     if let Some(line) = placed {
         data["placed"] = json!(line);
@@ -320,9 +329,7 @@ fn merge_with_existing(
     candidate: &crate::memory::Memory,
 ) -> crate::memory::Memory {
     let mut merged = existing.clone();
-    if !candidate.status.is_new() {
-        merged.status = candidate.status;
-    }
+    merged.status = super::settle::candidate_status(existing.status, candidate.status);
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
         merged.vector = candidate.vector.clone();
@@ -635,6 +642,50 @@ mod tests {
         assert_eq!(r["fact"]["tier"], "episodic");
     }
 
+    /// A status a replacement inherits reopens no ordinary row of the
+    /// person's whose words it happens to have.
+    #[tokio::test]
+    async fn an_inherited_status_is_no_way_around_the_voice_guard() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let id = |v: &Value| v["fact"]["id"].as_str().unwrap().to_string();
+        let his = id(&call_add(&state, "add", json!({"content": "他定了周三", "from": "user"})).await.unwrap());
+        let open = id(&call_add(&state, "add", json!({"content": "还没定", "status": "solve"})).await.unwrap());
+        let call = json!({"content": "他定了周三", "replace_ids": [open]});
+        assert!(call_add(&state, "add", call).await.is_err());
+        assert!(state.episodic.get(&his).await.unwrap().unwrap().status.is_new());
+        assert!(state.episodic.get(&open).await.unwrap().is_some());
+    }
+
+    /// An import carries each row's status.
+    #[tokio::test]
+    async fn a_batch_keeps_each_rows_status() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut facts = Vec::new();
+        for status in ["new", "solve", "solved"] {
+            let mut row = Row::new(format!("row {status}"), MemoryType::Fact, Default::default());
+            row.status = status.parse().unwrap();
+            row.tier = Tier::Episodic;
+            facts.push(serde_json::to_value(&row).unwrap());
+        }
+        let out = call_add(&state, "add_batch", json!({"facts": facts})).await.unwrap();
+        let got: Vec<&str> = out["facts"].as_array().unwrap().iter().map(|f| f["status"].as_str().unwrap_or("new")).collect();
+        assert_eq!(got, ["new", "solve", "solved"]);
+    }
+
+    #[tokio::test]
+    async fn unsettled_replacements_and_duplicate_promotions_are_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let a = call_add(&state, "add", json!({"content":"未完成", "status":"solve"})).await.unwrap();
+        let id = a["fact"]["id"].as_str().unwrap();
+        for args in [json!({"content":"后续", "replace_ids":[id], "tier":"semantic", "dream":true}), json!({"content":"未完成", "tier":"semantic", "dream":true})] {
+            assert!(call_add(&state, "add", args).await.is_err());
+            assert!(state.episodic.get(id).await.unwrap().is_some());
+        }
+    }
+
     #[tokio::test]
     async fn status_roundtrips_and_merges() {
         let dir = tempfile::tempdir().unwrap();
@@ -656,7 +707,7 @@ mod tests {
             let moved = call_add(
                 &state,
                 "update",
-                json!({"id": id, "tier": "semantic", "dream": true}),
+                json!({"id": id, "tier": "semantic", "user_directed": true}),
             )
             .await
             .unwrap();
