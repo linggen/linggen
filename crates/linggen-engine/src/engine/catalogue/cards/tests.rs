@@ -43,14 +43,9 @@ fn real_schema(name: &str) -> Value {
 fn the_voices_hand_and_the_tools_with_a_card_are_the_same_set() {
     let hand: BTreeSet<String> = VOICE_HAND.iter().map(|n| n.to_string()).collect();
     assert_eq!(hand.len(), VOICE_HAND.len());
-    let built_in = tools::json_schema::oai_tool_definitions(None)
-        .iter()
-        .filter_map(|d| d["function"]["name"].as_str().map(str::to_string))
-        .chain(["find_tools".to_string(), "use_tool".to_string()])
-        .filter(|name| crate::engine::tools::builtin_card(name).is_some())
-        .collect::<Vec<_>>();
+    let built_in = tools::carded_builtins().map(str::to_string);
     let memory = ling_mem::catalog::memory::CARDS.iter().map(|(tool, _)| format!("{MEMORY}{tool}"));
-    let carded: BTreeSet<String> = built_in.into_iter().chain(memory).collect();
+    let carded: BTreeSet<String> = built_in.chain(memory).collect();
     assert_eq!(hand, carded);
 }
 

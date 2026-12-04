@@ -38,7 +38,7 @@ fn names(export: &Value) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|t| t["function"]["name"].as_str().unwrap().to_string())
+        .map(|t| t["name"].as_str().unwrap().to_string())
         .collect();
     names.sort();
     names
@@ -78,6 +78,8 @@ async fn a_voice_is_given_the_cards_and_one_instruction() {
     assert_eq!(names(&voice), CARDS);
     assert_eq!(voice["beside_turn"], json!([]));
     assert_eq!(voice["driver"], "live_voice");
+    let search = voice["tools"].as_array().unwrap().iter().find(|t| t["name"] == "memory_search").unwrap();
+    assert_eq!(search["parameters"]["required"], json!(["query"]), "the plain form: {search}");
     assert!(voice.get("model_id").is_none(), "the session's text model is not the voice's");
     let said = voice["system_prompt"].as_str().unwrap();
     for part in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "## Your other tools"] {

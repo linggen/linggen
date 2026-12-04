@@ -213,6 +213,12 @@ pub(crate) fn builtin_card(name: &str) -> Option<Card> {
     registry().iter().find(|t| t.name() == name)?.card()
 }
 
+/// Every built-in with a card, the listed-only ones too.
+#[cfg(test)]
+pub(crate) fn carded_builtins() -> impl Iterator<Item = &'static str> {
+    registry().iter().filter(|t| t.card().is_some()).map(|t| t.name())
+}
+
 /// Cache/redundancy-gate participation, used by `engine::tool_exec`.
 ///
 /// Only a built-in that opts in (a pure workspace read) is cacheable. Unknown
