@@ -13,7 +13,9 @@ use serde_json::json;
 /// The name an app lists, the call its model makes, and what it is told: an
 /// app naming `Browser_click` reaches `browser_act` (and, with no extension
 /// in this world, is told the browser is not connected); an app naming only
-/// `Read` is told the tool is not allowed for it.
+/// `Read` is told the tool is not allowed for it. Both keep their talk to
+/// themselves, so each is held to what it names
+/// (`engine::turn_place::toolset`).
 #[tokio::test]
 async fn an_app_naming_an_old_browser_tool_reaches_the_tool_that_holds_it() {
     let click = || tool("browser_act", json!({"op": "click", "ref": "n1"}));
@@ -22,8 +24,8 @@ async fn an_app_naming_an_old_browser_tool_reaches_the_tool_that_holds_it() {
         vec![click(), text("Done."), click(), text("Done.")],
     );
     let (w, _) = day_world_at(12, setup).await;
-    install_app(&w, "webby", "Browser_click", false).await;
-    install_app(&w, "closed", "Read", false).await;
+    install_app(&w, "webby", "Browser_click", true).await;
+    install_app(&w, "closed", "Read", true).await;
 
     let mine = w.api.create_session(json!({"title": "Webby", "skill": "webby"})).await;
     let mark = w.mark();

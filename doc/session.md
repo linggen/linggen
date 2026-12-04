@@ -27,7 +27,7 @@ memory decisions called out below. A listed tool still needs permission.
 | Occasion | Lead and tools | Memory in the prompt | Thread | Beyond the grants |
 | --- | --- | --- | --- | --- |
 | A person's chat | Ling; home tools, narrowed by place | Home recall, scoped by workspace | Own | Ask the person |
-| An app's chat | App's declared members, Ling by default; app-place tools | Core and app recall | The day's, or own if the day is off | Ask the person |
+| An app's chat | App's declared members, Ling by default; [the app's tools beside hers](#the-apps-tools-and-hers) | Core and app recall | The day's, or own if the day is off | Ask the person |
 | Linggen's daily session | Ling leads, Yinyue sits with Ling; tools follow speaker and place | Home recall at home; core and app recall in an app | One per person per day | Ask the person |
 | Companion's own thread | Yinyue; companion tools | Core and personal recall | Rolling when the day is off | Ask the person if interactive; otherwise refuse |
 | Hand-off | Ling continues at the receiving place; its tools | Home or app scope | The day's where eligible, otherwise own | Ask the person |
@@ -72,6 +72,38 @@ with `Skill` is not changing the turn's place. See the
 [skill spec](skill-spec.md) for app instructions, member overrides and bound
 values, and [AppTool](agent-spec.md#apptool) for the app-place tool design.
 
+### The app's tools and hers
+
+Ling is the same in every app. In the owner's own talk at an ordinary app she
+has her whole set as at home: some in hand, the rest through the directory,
+`find_tools` and `use_tool`. The app adds its own tools, instructions, folder, values and
+recall scope. A task's end or an approved plan in that talk has the same set.
+
+| Who, at an app's place | Tools |
+| --- | --- |
+| Ling, leading the owner's own talk | Hers, and the app's beside them |
+| The companion | What `place.<agent>.tools` names, else the app's set |
+| A mission, an `agent_run` delegate, a subagent, a one-off or an NPC | The app's narrow set |
+| Anyone at a private app (`private-talk: true`) | The app's narrow set |
+| Another person, or a device below the owner | The app's narrow set, within their limits |
+| A model without native tools | The app's narrow set |
+
+- It is decided once, as the turn enters the place
+  (`engine/turn_place/toolset.rs`). What is offered, what may be called, the
+  catalogue, the prompt, the grants and the prompt export all ask there.
+- Another skill she takes up with `Skill` lends her its tools; the place stays
+  the app's. `/name` of another skill runs that turn on that skill's set, as
+  at home.
+- Offering is not permitting. The app's `permission:` block is the reach of
+  the app's tools, not of hers: see [permissions](permission-spec.md#at-an-apps-place).
+- In hand at an app that names its tools (`allowed-tools`): the app's, those of
+  a skill she takes up there, her memory and notes, `AskUser` and `Voice`. Her
+  other tools are a line each in the directory, under the same gate. At an app
+  that names none, hers are in hand as at home.
+- Her prompt carries the owner's memory part, and the manuals of the tools in
+  hand only: a game's talk stays a talk, not a coding session. What is put
+  before her words is the app's recall only.
+
 ### System prompt assembly
 
 Start with the answering member's persona and its place, then add the work
@@ -114,9 +146,10 @@ are live context, not thread history. See [perception](perception-spec.md)
 for the world, presence and the activity log.
 
 Core memory rides every owner's turn; recall follows the scope in the table
-and the place. **Decided 2026-12-01, not built:** both Ling and Yinyue can
-read and write memory in every conversational place, a lesson included,
-within its scope and privacy boundary. Apps report facts; agents decide
+and the place. At an ordinary app Ling reads and writes memory as at home; a
+row she saves stands in the app's folder unless it is about the person.
+**Decided 2026-12-01, not built:** the same for Yinyue, and for both at a
+private app, within its privacy boundary. Apps report facts; agents decide
 what is worth keeping and what to say. Apps never write agent memory. See
 [memory](memory-spec.md) for capture, recall and scope.
 
@@ -290,9 +323,11 @@ new native coding session with a carryover summary and leaves the record alone.
   `server/day_session`; shared replay and compaction in `server/chat/thread`
   and `compact_rows`; run ids, queue and place-aware events in `run_scope`,
   `server/chat/handler` and `server/ui_events/place`.
-- **Not built:** ordinary app places with Ling's core tools plus reach, and
-  the every-place memory and privacy policy above. Today app-place tools
-  are selected by `allowed-tools` (or a member override, with narrow engine
-  exceptions), and app recall is scoped. See [AppTool](agent-spec.md#apptool).
+- **Built (system-tested, `tests/system/place_tools.rs`):** the app's tools
+  beside Ling's, every narrow row of the table above, the grants, and home
+  whole again after a finished, failed or stopped turn.
+- **Not built:** memory for Yinyue in every place and at private apps. No rule
+  in the engine tells what a game or a lesson says in play from a fact about
+  the person; the app's own text must say it.
 - **Not checked:** all restart and rollover edge cases, nightly scan
   eligibility, and end-to-end delivery across surfaces.

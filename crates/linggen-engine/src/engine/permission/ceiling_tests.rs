@@ -13,6 +13,7 @@ fn granted() -> SessionPermissions {
         path_modes: vec![PathMode {
             path: "*".into(),
             mode: PermissionMode::Admin,
+            declared: false,
         }],
         ..Default::default()
     }

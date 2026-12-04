@@ -9,6 +9,7 @@ fn scope(root: &Path) -> InstructionScope {
             path_modes: vec![permission::PathMode {
                 path: root.display().to_string(),
                 mode: PermissionMode::Edit,
+                declared: false,
             }],
             ..Default::default()
         },
@@ -125,6 +126,7 @@ fn protected_places_are_not_imported_even_with_a_named_grant() {
     scope.permissions.path_modes.push(permission::PathMode {
         path: root.join(".env").display().to_string(),
         mode: PermissionMode::Read,
+        declared: false,
     });
     let text = rendered(&scope.load());
     assert!(

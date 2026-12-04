@@ -135,6 +135,24 @@ impl SessionPolicy {
         }
     }
 
+    /// Whether this is the owner's own use of this Mac, held to nothing: no
+    /// list of tools, apps or models, no lock, no other account.
+    pub fn is_unlimited(&self) -> bool {
+        let Self {
+            allowed_tools,
+            allowed_skills,
+            allowed_models,
+            locked,
+            prompt_profile: _,
+            whose,
+        } = self;
+        allowed_tools.is_none()
+            && allowed_skills.is_none()
+            && allowed_models.is_none()
+            && !locked
+            && *whose == Whose::ThisMac
+    }
+
     /// Check if a skill is allowed by this policy.
     pub fn is_skill_allowed(&self, name: &str) -> bool {
         self.allowed_skills

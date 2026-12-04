@@ -38,6 +38,7 @@ pub enum PromptPurpose {
 
 use super::types::*;
 use crate::engine::tools;
+use crate::engine::turn_place::PlaceTools;
 use crate::message::ChatMessage;
 use std::collections::HashSet;
 use std::sync::OnceLock;
@@ -674,29 +675,32 @@ impl AgentEngine {
         // store reaches the model through the memory server's own tools
         // (`mcp__memory__memory_search`) — not through here.
         tracing::info!(
-            "prompt build: include_memory={} active_mission={} agent={:?}",
-            self.prompt_profile.include_memory,
+            "prompt build: owner_memory={} active_mission={} agent={:?}",
+            self.carries_owner_memory(),
             self.active_mission.is_some(),
             self.spec.as_ref().map(|s| s.name.clone()),
         );
-        if self.prompt_profile.include_memory {
+        if self.carries_owner_memory() {
             // Head differs by whether the store has `tier=core` rows; the
             // shared tail (save triggers, retrieval-visibility, usage rules)
             // is one fragment so the two heads can't drift apart. Where the
             // session stands (its cwd, read fresh each build, so a cd reloads
-            // the index) adds the scope candidates and the index.
-            stable.push_str(&core_block::owner_block(
-                &self.prompt_store,
-                &self.tools.builtins.cwd(),
-            ));
+            // the index) adds the scope candidates and the index. At an app
+            // that keeps memory that is the app's own dir, where her memory
+            // tools stand too (`memory_mcp::memory_place`).
+            let stands = match &self.prompt_profile.memory_app_dir {
+                Some(app_dir) => app_dir.clone(),
+                None => self.tools.builtins.cwd(),
+            };
+            stable.push_str(&core_block::owner_block(&self.prompt_store, &stands));
             // The memory *protocol* is no longer engine text: the memory
             // server ships it as MCP `initialize.instructions`, injected in
             // `prepare_loop_messages` alongside every other connected
             // server's instructions — one doctrine source for every host.
         }
 
-        // --- An app's session: core and the app's own memory, nothing else ---
-        if !self.prompt_profile.include_memory {
+        // --- A turn held to its app: core and the app's own memory, read-only ---
+        if !self.carries_owner_memory() {
             let dir = self.prompt_profile.memory_app_dir.as_deref();
             let place = dir.and_then(crate::engine::tools::place_of);
             if let Some(text) = core_block::load_app_start(
@@ -781,6 +785,10 @@ impl AgentEngine {
         // lean block's "just reply / never end with a status line" voice
         // countermands a mission's turn protocol (observed derailing the
         // dream mission's memory agent, whose tools are Memory-only).
+        // At an app's place it goes by what she has in hand there, not by what
+        // the directory reaches: she plays or teaches, she does not code.
+        let in_hand = self.offered_names_at_an_app(allowed_tools);
+        let held_tools = in_hand.as_ref().or(allowed_tools);
         let conversational = self.active_mission.is_none()
             && ![
                 "Read",
@@ -794,7 +802,7 @@ impl AgentEngine {
                 "UpdatePlan",
             ]
             .iter()
-            .any(|t| allowed_tools.is_none_or(|s| s.contains(*t)));
+            .any(|t| held_tools.is_none_or(|s| s.contains(*t)));
 
         // Dynamic content appended after cached stable prefix.
 
@@ -826,7 +834,7 @@ impl AgentEngine {
                 // are actually in `allowed_tools`. Advertising a tool the session can't
                 // call wastes tokens and invites failed calls.
                 let tool_allowed = |name: &str| -> bool {
-                    allowed_tools.is_none_or(|s| s.contains(name))
+                    held_tools.is_none_or(|s| s.contains(name))
                 };
                 if conversational {
                     if let Some(lean) = self
@@ -944,7 +952,7 @@ impl AgentEngine {
             && self.prompt_profile.include_delegation
             && !self.available_agents_metadata.is_empty()
         {
-            let task_available = allowed_tools.is_none_or(|s| s.contains("Task"));
+            let task_available = held_tools.is_none_or(|s| s.contains("Task"));
             if task_available {
                 system.push_str(
                     &self
@@ -1294,7 +1302,9 @@ impl AgentEngine {
         }
         // When a skill is active and declares allowed-tools, those take
         // precedence — the agent can only use the tools the skill permits.
-        if let Some(skill) = &*self.active_skill {
+        // Not where the place adds them to hers (`turn_place::toolset`).
+        let place_tools = self.place_tools();
+        if let Some(skill) = self.active_skill.as_ref().filter(|_| place_tools == PlaceTools::AppOnly) {
             if let Some(ref tools_list) = skill.allowed_tools {
                 if tools_list.is_empty() {
                     // allowed-tools: [] → no tools at all (not even Skill)
@@ -1342,6 +1352,9 @@ impl AgentEngine {
             .flat_map(|tool| self.resolve_declared_tool(tool))
             .collect::<HashSet<String>>();
         self.add_owner_extras(&mut allowed);
+        if place_tools == PlaceTools::WithHers {
+            allowed.extend(self.tools.skill_tools.keys().cloned());
+        }
         Some(allowed)
     }
 
@@ -1374,9 +1387,10 @@ impl AgentEngine {
     /// server's (`mcp__memory`) — is withheld from this turn.
     pub fn is_withheld(&self, tool: &str) -> bool {
         let name = crate::engine::tools::canonical_tool_name(tool).unwrap_or(tool);
-        // A mission, and the lead of an app's own session, reach no app
-        // from outside the one they stand in.
-        (name == "AppTool" && (self.active_mission.is_some() || self.is_app_session()))
+        // A mission, and the lead of an app's session held to that app's
+        // tools, reach no app from outside the one they stand in.
+        let held_to_app = self.is_app_session() && self.place_tools() == PlaceTools::AppOnly;
+        (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || self.turn_tool_allowlist.as_ref().is_some_and(|allowed| !allowed.contains(name))
             || self
                 .withheld_tools
@@ -1394,7 +1408,7 @@ impl AgentEngine {
         let mut defs = self.callable_tool_definitions(allowed);
         if self.uses_catalogue(allowed) {
             defs.retain(|d| d.pointer("/function/name").and_then(|n| n.as_str())
-                .is_some_and(super::catalogue::in_hand));
+                .is_some_and(|name| super::catalogue::in_hand(name) && self.in_hand_here(name)));
             let wrappers = ["find_tools".to_string(), "use_tool".to_string()].into_iter().collect();
             defs.extend(self.tools.oai_tool_definitions(Some(&wrappers)));
         }
@@ -1452,9 +1466,18 @@ impl AgentEngine {
         Vec::new()
     }
 
+    /// Whether this turn keeps memory as the owner's own chat does — its
+    /// section of the prompt, its tools, the reminder to save what is worth
+    /// keeping: the session's memory is on, or the turn has Ling's whole set
+    /// at an app's place. What is *recalled* there stays the app's
+    /// (`PromptProfile::memory_app_dir`).
+    pub fn carries_owner_memory(&self) -> bool {
+        self.prompt_profile.include_memory || self.place_tools() == PlaceTools::WithHers
+    }
+
     /// Memory tools are cross-cutting — they live outside any single agent's
     /// declared tool list, so owner sessions get them auto-injected. Mission /
-    /// consumer sessions opt out via `prompt_profile.include_memory == false`.
+    /// consumer sessions opt out ([`Self::carries_owner_memory`]).
     ///
     /// Which tools those *are* is read from the connected memory server, not
     /// listed here: ling-mem owns its own surface, and a version that adds a
@@ -1462,7 +1485,7 @@ impl AgentEngine {
     /// isn't connected injects nothing, which is the honest answer — the model
     /// is offered what actually exists.
     fn inject_memory_tools(&self, allowed: &mut HashSet<String>) {
-        if !self.prompt_profile.include_memory {
+        if !self.carries_owner_memory() {
             return;
         }
         for tool in crate::mcp_client::registry().advertised() {

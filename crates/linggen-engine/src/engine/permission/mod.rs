@@ -103,6 +103,7 @@ mod tests {
         sp.path_modes.push(PathMode {
             path: "~/workspace/linggen".to_string(),
             mode: PermissionMode::Edit,
+            declared: false,
         });
         let json = serde_json::to_string_pretty(&sp).unwrap();
         let loaded: SessionPermissions = serde_json::from_str(&json).unwrap();
@@ -201,20 +202,24 @@ mod tests {
                 PathMode {
                     path: "*".into(),
                     mode: PermissionMode::Admin,
+                    declared: false,
                 },
                 PathMode {
                     path: "/wildcard-test/private".into(),
                     mode: PermissionMode::Read,
+                    declared: false,
                 },
             ],
             vec![
                 PathMode {
                     path: "/wildcard-test/private".into(),
                     mode: PermissionMode::Read,
+                    declared: false,
                 },
                 PathMode {
                     path: "*".into(),
                     mode: PermissionMode::Admin,
+                    declared: false,
                 },
             ],
         ] {
@@ -717,10 +722,12 @@ mod tests {
             PathMode {
                 path: "~/workspace/linggen".to_string(),
                 mode: PermissionMode::Edit,
+                declared: false,
             },
             PathMode {
                 path: "~/workspace/other".to_string(),
                 mode: PermissionMode::Read,
+                declared: false,
             },
         ];
 
@@ -757,10 +764,12 @@ mod tests {
             PathMode {
                 path: "~/workspace".to_string(),
                 mode: PermissionMode::Read,
+                declared: false,
             },
             PathMode {
                 path: "~/workspace/linggen".to_string(),
                 mode: PermissionMode::Admin,
+                declared: false,
             },
         ];
         if let Some(home) = dirs::home_dir() {
@@ -1196,7 +1205,7 @@ mod tests {
     fn a_session_reads_its_task_log_alongside_workspace_commands() {
         let cwd = Path::new("/permission-test/work");
         let mut perms = SessionPermissions::load(Path::new("/permission-test/sessions/own"));
-        perms.path_modes = vec![PathMode { path: cwd.display().to_string(), mode: PermissionMode::Edit }];
+        perms.path_modes = vec![PathMode { path: cwd.display().to_string(), mode: PermissionMode::Edit, declared: false }];
         let log = "/permission-test/sessions/own/tasks/sh-1.log";
         let other = "/permission-test/sessions/other/tasks/sh-1.log";
         for coding in [false, true] {

@@ -151,6 +151,9 @@ pub(crate) async fn get_system_prompt_api(
     // shows a "cold engine" view missing SKILL.md / mission body.
     if let Some(meta) = session_meta {
         engine.withhold_session_tools(&state.manager.global_sessions, Some(&meta.id));
+        // A place's folder is kept by session: unnamed, it would not be the
+        // app's. The folders are this throwaway engine's own.
+        engine.tools.builtins.set_session_id(Some(meta.id.clone()));
         // The page's place, entered as a real turn enters it (its memory
         // index, its tools, its SKILL.md, its folder).
         let skill = crate::engine::turn_place::skill_at(&state.manager, &meta.id, &place).await;

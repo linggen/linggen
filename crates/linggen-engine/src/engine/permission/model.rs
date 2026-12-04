@@ -40,6 +40,11 @@ pub enum PermissionAction {
 pub struct PathMode {
     pub path: String,
     pub mode: PermissionMode,
+    /// Written from the `permission:` block of a skill taken up here, not by
+    /// the person: at an app's place it is the app's reach, not Ling's
+    /// (`session_spec::beside_the_apps_grants`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub declared: bool,
 }
 
 /// Bash command classification for permission tier mapping.
@@ -1282,7 +1287,7 @@ fn check_read_target(
             if let PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { scoped_read, directories, path, .. }) = &mut request {
                 *scoped_read = true;
                 directories.retain(|dir| matches!(read_scope::decide(target, &SessionPermissions {
-                    path_modes: vec![super::PathMode { path: dir.clone(), mode: PermissionMode::Read }],
+                    path_modes: vec![super::PathMode { path: dir.clone(), mode: PermissionMode::Read, declared: false }],
                     ..perms.clone()
                 }, origin, false, ceiling.is_some()), ReadDecision::Allow));
                 if !directories.contains(path) {

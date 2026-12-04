@@ -35,6 +35,20 @@ impl Preset {
     pub fn takes_work(self) -> bool {
         matches!(self, Self::Chat | Self::Delegate | Self::Handoff)
     }
+
+    /// Whether the agent that leads a session of this kind talks in it with
+    /// its whole set of tools in reach — the directory beside the ones in
+    /// hand (`catalogue`), and at an app's place the app's beside hers
+    /// (`turn_place::toolset`). Every other kind holds the set it is made
+    /// with. A new kind does not compile until it says.
+    pub fn is_open_talk(self) -> bool {
+        match self {
+            Self::Chat | Self::App | Self::Daily | Self::Handoff => true,
+            Self::Companion | Self::Mission | Self::Delegate | Self::OneOff | Self::OldClaude => {
+                false
+            }
+        }
+    }
 }
 
 /// The id prefix of a hand-off's session.

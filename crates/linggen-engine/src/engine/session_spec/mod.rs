@@ -13,7 +13,7 @@ mod grants;
 mod preset;
 
 pub use grants::{Covered, PresetGrants};
-pub(crate) use grants::with_skill_grants;
+pub(crate) use grants::{beside_the_apps_grants, with_skill_grants};
 
 pub use preset::{is_companion_thread, is_kept_apart, preset_of, Preset, HANDOFF_PREFIX};
 
@@ -63,6 +63,10 @@ pub struct SessionSpec {
     pub ceiling: Option<PermissionMode>,
     /// Trusted admission of this turn, never loaded from session metadata.
     pub read_origin: super::permission::ReadOrigin,
+    /// The folders of the app a `Task` child works beside with its parent's
+    /// own tools, not the app's: its calls are judged as the parent's are
+    /// (`turn_place::toolset`). Never loaded from session metadata.
+    pub beside_app: Option<Vec<std::path::PathBuf>>,
     /// What it may do without asking, set by whoever makes it; empty from
     /// its meta. An `agent_run` delegate's are seeded before its run
     /// ([`SessionSpec::seed`]); a skill's and a mission's are stamped as
@@ -309,6 +313,7 @@ impl SessionSpec {
             policy,
             ceiling: None,
             read_origin: Default::default(),
+            beside_app: None,
             grants: PresetGrants::default(),
         }
     }
@@ -331,6 +336,7 @@ impl SessionSpec {
             policy: None,
             ceiling: None,
             read_origin: Default::default(),
+            beside_app: None,
             grants: PresetGrants::default(),
         }
     }

@@ -180,6 +180,15 @@ impl SessionPermissions {
         Ok(saved)
     }
 
+    /// [`Self::set_path_mode`] from a skill's `permission:` block
+    /// (`PathMode::declared`).
+    pub(crate) fn declare_path_mode(&mut self, path: &str, mode: PermissionMode) {
+        self.set_path_mode(path, mode);
+        if let Some(written) = self.path_modes.last_mut() {
+            written.declared = true;
+        }
+    }
+
     /// Add or update a path-mode grant. If a grant for the exact path exists, update it.
     /// Prunes child entries that are now redundant or that conflict with a downgrade.
     pub fn set_path_mode(&mut self, path: &str, mode: PermissionMode) {
@@ -190,6 +199,7 @@ impl SessionPermissions {
             self.path_modes.push(PathMode {
                 path: path.to_string(),
                 mode,
+                declared: false,
             });
             return;
         }
@@ -197,6 +207,6 @@ impl SessionPermissions {
         self.path_modes.retain(|pm| {
             pm.path == "*" || !Path::new(&super::model::normalize_path(&pm.path)).starts_with(&path)
         });
-        self.path_modes.push(PathMode { path, mode });
+        self.path_modes.push(PathMode { path, mode, declared: false });
     }
 }

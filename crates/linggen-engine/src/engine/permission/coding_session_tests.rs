@@ -73,10 +73,12 @@ fn a_read_granted_target_gets_the_command_reason() {
             PathMode {
                 path: WD.into(),
                 mode: PermissionMode::Edit,
+                declared: false,
             },
             PathMode {
                 path: "/granted".into(),
                 mode: PermissionMode::Read,
+                declared: false,
             },
         ],
         ..Default::default()

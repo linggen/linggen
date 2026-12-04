@@ -566,8 +566,7 @@ pub(crate) async fn recall_into_thread(
     } else if let Some(app_dir) = engine.prompt_profile.memory_app_dir.clone() {
         // Scoped per-app recall — ONLY the rows under this app's dir and only
         // the person's facts and preferences, at the app's own threshold/count.
-        // No core block, no capture nudge (include_memory is off) → lean,
-        // isolated, no cross-app pollution.
+        // Nothing of another app or project.
         auto_recall_memory(
             state,
             prompt,
@@ -602,11 +601,11 @@ pub(crate) async fn recall_into_thread(
 
     // Always-on per-turn capture nudge — model-only, fires every owner turn
     // (including zero-recall turns, which often produce the new memory).
-    // Gated on the same include_memory check as recall so skill/mission
-    // sessions stay out. Not persisted to the recall widget: it's an
-    // instruction to the agent, not a recalled row. Mirrors CC/Codex
-    // recall.sh so the per-turn reminder is identical across hosts.
-    if engine.prompt_profile.include_memory {
+    // For every turn that keeps memory as the owner's chat does, so a mission
+    // and a turn held to its app stay out. Not persisted to the recall
+    // widget: it's an instruction to the agent, not a recalled row. Mirrors
+    // CC/Codex recall.sh so the per-turn reminder is identical across hosts.
+    if engine.carries_owner_memory() {
         super::thread::add(
             engine,
             crate::message::ChatMessage::new(

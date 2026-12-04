@@ -751,9 +751,10 @@ impl AgentEngine {
             let origin = self.read_origin();
             let cwd = self.tools.builtins.cwd();
             let call_cwd = app_folder.clone().unwrap_or_else(|| cwd.clone());
+            let held = self.grants_for(t.canonical);
             let grants = match skill_action.as_ref().and_then(|a| a.skill.as_ref()) {
-                Some(skill) => std::borrow::Cow::Owned(crate::engine::session_spec::with_skill_grants(&self.session_permissions, skill)),
-                None => std::borrow::Cow::Borrowed(&self.session_permissions),
+                Some(skill) => std::borrow::Cow::Owned(crate::engine::session_spec::with_skill_grants(&held, skill)),
+                None => held,
             };
             let url = t.args.get("url").and_then(JsonValue::as_str).filter(|_| t.canonical == "WebFetch");
             let check = |path: Option<&str>| {
@@ -1591,7 +1592,7 @@ impl AgentEngine {
     pub(crate) fn tools_for_call(&self, exec: &ReadyExec) -> crate::engine::tool_registry::ToolRegistry {
         let mut tools = self.tools.clone();
         if matches!(exec.canonical_tool.as_str(), "Read" | "Glob" | "Grep") {
-            let perms = self.session_permissions.clone();
+            let perms = self.grants_for(&exec.canonical_tool).into_owned();
             let ceiling = self.session_spec.ceiling;
             let origin = self.read_origin();
             let coding = self.is_coding_session();
@@ -2128,6 +2129,7 @@ mod declined_gate_tests {
             .push(permission::PathMode {
                 path: granted.to_str().unwrap().into(),
                 mode: PermissionMode::Read,
+                declared: false,
             });
         for path in [granted, "../granted/public.txt".into()] {
             let args = serde_json::json!({"query": "fixture-", "path": path});
@@ -2201,6 +2203,7 @@ mod declined_gate_tests {
             .push(permission::PathMode {
                 path: granted.to_str().unwrap().into(),
                 mode: PermissionMode::Read,
+                declared: false,
             });
         for path in paths {
             engine.declined_scopes.clear();

@@ -5,21 +5,19 @@
 //! session values its commands read. The engine outlives the turn; nothing
 //! of one place may reach a turn in another.
 
-use super::TurnPlace;
+use super::{PlaceTools, TurnPlace};
 use crate::engine::skill::Skill;
 use crate::engine::skill_tool::SkillToolDef;
 use crate::engine::skill_activation::{ActivationMode, ActivationOutcome};
 use crate::engine::AgentEngine;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 /// What entering a place changed, kept so leaving puts exactly that back.
 #[derive(Debug, Default)]
 pub(crate) struct Entered {
-    /// The skill tools the place registered that were not there before.
-    registered: Vec<String>,
-    /// The skill tools the place replaced (same name), as they were.
-    displaced: Vec<(String, SkillToolDef)>,
+    /// Whose tools the turn holds here (`toolset` decides and reads it).
+    pub(super) tools: PlaceTools,
     /// The scopes before the skill's were applied — `None` when the place
     /// has no skill and so set none.
     scopes: Option<Scopes>,
@@ -43,6 +41,9 @@ struct Folder {
 /// The engine's settings a skill's place overrides.
 #[derive(Debug)]
 struct Scopes {
+    /// Every skill tool registered before: the place's own go, one it
+    /// replaced comes back, one taken up while standing here stays here.
+    skill_tools: HashMap<String, SkillToolDef>,
     skill_allowed_tools: Option<HashSet<String>>,
     consumer_allowed_skills: Option<HashSet<String>>,
     tools_active_skill: Option<(String, PathBuf)>,
@@ -113,7 +114,9 @@ impl AgentEngine {
                 grants_changed: false,
             };
         };
+        entered.tools = self.tools_at(&skill);
         entered.scopes = Some(Scopes {
+            skill_tools: self.tools.skill_tools.clone(),
             skill_allowed_tools: self.cfg.skill_allowed_tools.clone(),
             consumer_allowed_skills: self.cfg.consumer_allowed_skills.clone(),
             tools_active_skill: (*self.tools.builtins.active_skill).clone(),
@@ -123,23 +126,15 @@ impl AgentEngine {
         // and the app's own memory when it declares `memory-context`.
         self.prompt_profile.include_memory = false;
         self.prompt_profile.scope_to_app(&skill);
-        let before = self.tools.skill_tools.clone();
-        let outcome = self.activate_skill(skill, mode).await;
-        entered.registered = self
-            .tools
-            .skill_tools
-            .keys()
-            .filter(|name| !before.contains_key(*name))
-            .cloned()
-            .collect();
-        entered.displaced = before
-            .into_iter()
-            .filter(|(name, was)| {
-                self.tools.skill_tools.get(name).is_some_and(|now| !same_tool(now, was))
-            })
-            .collect();
+        if entered.tools == PlaceTools::WithHers {
+            // Hers are the session's own: a skill an earlier turn took up
+            // by name may have left its scope.
+            self.cfg.skill_allowed_tools = None;
+            self.cfg.consumer_allowed_skills = None;
+        }
+        // Set first: taking the skill up asks whose tools the turn holds.
         self.entered_place = Some(entered);
-        outcome
+        self.activate_skill(skill, mode).await
     }
 
     /// Put back what [`enter_place`](Self::enter_place) changed: the
@@ -154,13 +149,8 @@ impl AgentEngine {
         self.tools.builtins.turn_place.clear();
         self.tools.builtins.private_app = None;
         self.cached_system_prompt = None;
-        for name in &entered.registered {
-            self.tools.skill_tools.remove(name);
-        }
-        for (name, was) in entered.displaced {
-            self.tools.skill_tools.insert(name, was);
-        }
         if let Some(scopes) = entered.scopes {
+            self.tools.skill_tools = scopes.skill_tools;
             self.cfg.skill_allowed_tools = scopes.skill_allowed_tools;
             self.cfg.consumer_allowed_skills = scopes.consumer_allowed_skills;
             self.tools.builtins.active_skill.set(scopes.tools_active_skill);
@@ -229,14 +219,6 @@ impl AgentEngine {
         self.tools.builtins.set_workspace_root(folder.tools_root);
         self.memory_cwd = folder.memory_cwd;
     }
-}
-
-/// Whether two declarations of a skill tool are the same one: the same
-/// owner and folder (not serialized), and the same declaration.
-fn same_tool(a: &SkillToolDef, b: &SkillToolDef) -> bool {
-    a.skill_name == b.skill_name
-        && a.skill_dir == b.skill_dir
-        && serde_json::to_value(a).ok() == serde_json::to_value(b).ok()
 }
 
 #[cfg(test)]

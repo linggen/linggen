@@ -355,6 +355,76 @@ fn the_agent_loop_is_started_from_the_listed_places() {
     );
 }
 
+/// Who asks whose tools a turn holds at its place (`turn_place::toolset`),
+/// by file: how many, and for what.
+const PLACE_TOOLS_READERS: &[(&str, usize, &str)] = &[
+    (
+        "crates/linggen-engine/src/engine/prompt/mod.rs",
+        5,
+        "what is offered, in hand and may be called, what is withheld, the memory part",
+    ),
+    (
+        "crates/linggen-engine/src/engine/skill_activation.rs",
+        3,
+        "a skill taken up here: lent beside hers, or narrowing the turn",
+    ),
+    (
+        "crates/linggen-engine/src/engine/dispatch.rs",
+        2,
+        "the set a `Task` child is held to, and whose grants it is judged under",
+    ),
+    (
+        "crates/linggen-engine/src/engine/tool_exec.rs",
+        2,
+        "the grants a call is judged under, and the read filter's",
+    ),
+    (
+        "crates/linggen-engine/src/engine/catalogue/mod.rs",
+        1,
+        "who has a directory of tools",
+    ),
+];
+
+/// Whose tools a turn holds at an app's place is decided in
+/// `turn_place::toolset`, once, as the turn enters (`bind`). A new reader is
+/// looked at and listed; a second place that decides it does not pass.
+#[test]
+fn whose_tools_a_place_gives_is_decided_once() {
+    const ASKS: &[&str] = &[
+        ".place_tools()",
+        ".grants_for(",
+        ".tools_for_a_subagent(",
+        ".app_a_subagent_works_beside(",
+        ".skill_takes_the_turn(",
+        ".may_hold_whole_set()",
+        ".in_hand_here(",
+        ".offered_names_at_an_app(",
+    ];
+    let asks = |text: &str| ASKS.iter().map(|ask| text.matches(ask).count()).sum();
+    let wrong = mismatches(asks, PLACE_TOOLS_READERS);
+    assert!(
+        wrong.is_empty(),
+        "a new reader of whose tools a place gives (file, found, listed):\n{wrong:#?}"
+    );
+
+    let decided = [
+        ("bind.rs", include_str!("bind.rs"), 1),
+        ("toolset.rs", include_str!("toolset.rs"), 1),
+        ("turn.rs", include_str!("turn.rs"), 0),
+        ("entrance.rs", include_str!("entrance.rs"), 0),
+        ("mod.rs", include_str!("mod.rs"), 0),
+    ];
+    for (file, text, want) in decided {
+        assert_eq!(
+            text.matches(".tools = ").count(),
+            want,
+            "{file} sets whose tools a turn holds"
+        );
+    }
+    // Outside this folder the field cannot be written at all.
+    assert!(include_str!("bind.rs").contains("pub(super) tools: PlaceTools,"));
+}
+
 #[test]
 fn a_turns_fields_are_private_to_the_engine() {
     let types = include_str!("../types.rs");

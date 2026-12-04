@@ -1,0 +1,231 @@
+//! Whose tools a turn holds at an app's place: the table of who is asked,
+//! and what a call is judged under there. Through the real doors:
+//! `tests/system/place_tools.rs`.
+
+use super::PlaceTools::{AppOnly, WithHers};
+use crate::engine::permission::{effective_mode_for_path, PermissionMode, SessionPermissions};
+use crate::engine::session_policy::{ConsumerCeiling, SessionPolicy};
+use crate::engine::session_spec::{beside_the_apps_grants, Memory, SessionSpec};
+use crate::engine::skill::{Skill, SkillSource};
+use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode};
+use crate::state_fs::sessions::SessionMeta;
+use std::path::{Path, PathBuf};
+
+fn app(more: &str) -> Skill {
+    let text = format!(
+        "---\nname: zz-app\ndescription: An app.\nallowed-tools: [AskUser]\n{more}---\nRULES."
+    );
+    crate::extensions::skills::parse_skill_text(&text, SkillSource::Global).unwrap()
+}
+
+/// `agent` in the session `meta`, typed under `policy` and `ceiling`.
+fn turn_of(
+    agent: &str,
+    meta: &SessionMeta,
+    policy: SessionPolicy,
+    ceiling: Option<PermissionMode>,
+) -> AgentEngine {
+    let cfg = EngineConfig::from_app_config(
+        &crate::config::Config::default(),
+        std::env::temp_dir(),
+        InterfaceMode::Web,
+    );
+    let models = std::sync::Arc::new(crate::provider::models::ModelManager::new_with_credentials(
+        Vec::new(),
+        &crate::credentials::Credentials::default(),
+    ));
+    let mut engine = AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap();
+    engine.agent_id = Some(agent.to_string());
+    SessionSpec::of(meta)
+        .typed(policy, Memory::Full, ceiling)
+        .apply(&mut engine);
+    engine
+}
+
+fn meta(id: &str) -> SessionMeta {
+    SessionMeta {
+        id: id.into(),
+        creator: "user".into(),
+        ..SessionMeta::default()
+    }
+}
+
+fn app_chat() -> SessionMeta {
+    SessionMeta {
+        skill: Some("zz-app".into()),
+        creator: "skill".into(),
+        ..meta("sess-1-app")
+    }
+}
+
+#[test]
+fn only_ling_in_the_owners_own_talk_at_an_ordinary_app_has_hers_too() {
+    let owner = SessionPolicy::owner;
+    let one_off = SessionMeta {
+        withheld_tools: vec!["Roll".into()],
+        ..app_chat()
+    };
+    let mission = SessionMeta {
+        mission_id: Some("zz-mission".into()),
+        ..meta("sess-1-mission")
+    };
+    let delegate = SessionMeta {
+        creator: "external".into(),
+        ..meta("sess-1-delegate")
+    };
+    let guest = SessionPolicy::consumer(ConsumerCeiling {
+        tools: vec![],
+        skills: vec![],
+        models: vec![],
+    });
+    let friend = SessionPolicy::person(vec!["zz-app".into()], vec!["m".into()], None);
+    let rows = [
+        (
+            "a day's page",
+            "ling",
+            meta("sess-day-2026-11-16"),
+            owner(),
+            None,
+            WithHers,
+        ),
+        (
+            "the app's own chat",
+            "ling",
+            app_chat(),
+            owner(),
+            None,
+            WithHers,
+        ),
+        (
+            "a chat at the app's page",
+            "ling",
+            meta("sess-1-chat"),
+            owner(),
+            None,
+            WithHers,
+        ),
+        (
+            "the companion",
+            "yinyue",
+            app_chat(),
+            owner(),
+            None,
+            AppOnly,
+        ),
+        ("another agent", "coder", app_chat(), owner(), None, AppOnly),
+        ("a one-off", "ling", one_off, owner(), None, AppOnly),
+        ("a mission", "ling", mission, owner(), None, AppOnly),
+        ("a delegate", "ling", delegate, owner(), None, AppOnly),
+        ("a room's guest", "ling", app_chat(), guest, None, AppOnly),
+        ("another person", "ling", app_chat(), friend, None, AppOnly),
+        (
+            "a device below the owner",
+            "ling",
+            app_chat(),
+            owner(),
+            Some(PermissionMode::Edit),
+            AppOnly,
+        ),
+    ];
+    for (who, agent, meta, policy, ceiling, want) in rows {
+        let engine = turn_of(agent, &meta, policy, ceiling);
+        assert_eq!(engine.tools_at(&app("")), want, "{who}");
+        assert_eq!(
+            engine.tools_at(&app("private-talk: true\n")),
+            AppOnly,
+            "{who}, at a private app"
+        );
+    }
+
+    // Seated beside another agent, or working for one, she does not lead.
+    let mut beside = turn_of("ling", &app_chat(), owner(), None);
+    beside.parent_agent_id = Some("ling".into());
+    assert_eq!(beside.tools_at(&app("")), AppOnly, "a subagent");
+}
+
+const APP: &str = "/zz/skills/app";
+
+/// The app's block on its folder, on another, and on everything; and what
+/// the person answered for a third.
+fn judged(reach: PermissionMode) -> impl Fn(&str) -> Option<PermissionMode> {
+    let mut perms = SessionPermissions::default();
+    perms.declare_path_mode("/zz", PermissionMode::Read);
+    perms.declare_path_mode(APP, PermissionMode::Admin);
+    perms.declare_path_mode("/zz/photos", PermissionMode::Edit);
+    perms.set_path_mode("/zz/desk", PermissionMode::Edit);
+    let hers = beside_the_apps_grants(&perms, &[PathBuf::from(APP)], reach);
+    move |path: &str| effective_mode_for_path(&hers.path_modes, Path::new(path))
+}
+
+#[test]
+fn of_the_apps_block_a_tool_of_hers_has_the_apps_folder_alone() {
+    let hers = judged(PermissionMode::Edit);
+    assert_eq!(
+        hers("/zz/skills/app/data"),
+        Some(PermissionMode::Edit),
+        "never more than edit"
+    );
+    assert_eq!(
+        hers("/zz/photos"),
+        None,
+        "the block's reach elsewhere is the app's"
+    );
+    assert_eq!(hers("/zz/else"), None);
+    assert_eq!(
+        hers("/zz/desk/a"),
+        Some(PermissionMode::Edit),
+        "the person's answer is hers"
+    );
+    assert_eq!(
+        judged(PermissionMode::Read)(APP),
+        Some(PermissionMode::Read),
+        "a tool that acts elsewhere"
+    );
+}
+
+/// An app whose block grants only a folder above its own still has its own.
+#[test]
+fn a_block_above_the_apps_folder_counts_inside_it_only() {
+    let mut perms = SessionPermissions::default();
+    perms.declare_path_mode("/zz", PermissionMode::Edit);
+    let hers = beside_the_apps_grants(&perms, &[PathBuf::from(APP)], PermissionMode::Edit);
+    let at = |path: &str| effective_mode_for_path(&hers.path_modes, Path::new(path));
+    assert_eq!(
+        (at(APP), at("/zz/photos")),
+        (Some(PermissionMode::Edit), None)
+    );
+}
+
+/// Answering a question about a directory the block names makes it the
+/// person's; the block taken up again does not take it back.
+#[test]
+fn the_persons_answer_is_not_the_blocks() {
+    let mut perms = SessionPermissions::default();
+    perms.declare_path_mode("/zz/photos", PermissionMode::Edit);
+    perms.set_path_mode("/zz/photos", PermissionMode::Edit);
+    assert!(
+        perms.path_modes.iter().all(|grant| !grant.declared),
+        "{perms:?}"
+    );
+}
+
+/// And the other way: the block written over the person's grant on the same
+/// path, whatever stands beside it, is the block's, and only that entry is.
+#[test]
+fn only_the_grant_the_block_wrote_is_marked() {
+    for path in ["/zz/photos", "*"] {
+        let mut perms = SessionPermissions::default();
+        perms.set_path_mode(path, PermissionMode::Read);
+        if path != "*" {
+            perms.set_path_mode("/zz/desk", PermissionMode::Edit);
+        }
+        perms.declare_path_mode(path, PermissionMode::Edit);
+        for grant in &perms.path_modes {
+            assert_eq!(grant.declared, grant.path == path, "{perms:?}");
+        }
+        assert!(
+            perms.path_modes.iter().any(|grant| grant.declared),
+            "{perms:?}"
+        );
+    }
+}

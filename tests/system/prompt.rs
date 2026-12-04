@@ -75,9 +75,10 @@ const NOT_HERE: &str = "# Not available here";
 
 /// Not signed in to ChatGPT, on a machine the picture lane refuses:
 /// GenerateImage is not offered, and the prompt carries its one-line fact
-/// instead; a skill table whose tools never had it lists nothing. The table
-/// is an app's own session, with the setting off; in the day:
-/// `day_session::at_an_app_in_the_day_a_tool_it_never_had_is_not_listed`.
+/// instead; a table held to the tools its app names, which never had it, lists
+/// nothing. The table is a private app's own session, with the setting off;
+/// at an ordinary app in the day, where she has her own:
+/// `day_session::at_an_app_in_the_day_a_tool_of_hers_that_cannot_run_is_listed`.
 #[tokio::test]
 async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
     let w = World::start(Setup {
@@ -120,12 +121,14 @@ async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
         );
     }
 
+    crate::day_session::install_app(&w, "drawer", "AskUser", true).await;
     let table = w
         .api
-        .create_session(json!({"title": "table", "skill": "dice"}))
+        .create_session(json!({"title": "table", "skill": "drawer"}))
         .await;
     let at_table = w.api.export(&table, "ling", "").await;
     let prompt = at_table["system_prompt"].as_str().unwrap_or("");
+    assert!(prompt.contains("Skill: drawer"), "not at the table: {prompt}");
     assert!(!prompt.contains(NOT_HERE), "a tool it never had: {prompt}");
     w.assert_all_scripted();
 }

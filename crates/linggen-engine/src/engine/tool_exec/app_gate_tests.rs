@@ -38,9 +38,9 @@ fn world_granting(work: &std::path::Path, pending: &Pending, agent: &str, admin:
     let mut engine = engine(work, pending, false);
     // Nobody to ask in a session that is not the admin one: a question
     // would wait for ever.
-    let mut path_modes = vec![PathMode { path: work.to_string_lossy().into(), mode: PermissionMode::Read }];
+    let mut path_modes = vec![PathMode { path: work.to_string_lossy().into(), mode: PermissionMode::Read, declared: false }];
     if admin {
-        path_modes.push(PathMode { path: "*".into(), mode: PermissionMode::Admin });
+        path_modes.push(PathMode { path: "*".into(), mode: PermissionMode::Admin, declared: false });
     }
     engine.session_permissions = SessionPermissions { interactive: admin, path_modes, ..Default::default() };
     let (manager, _events) = AgentManager::new(

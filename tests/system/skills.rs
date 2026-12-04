@@ -34,18 +34,20 @@ async fn skill_edit_tool_runs_under_its_own_grant() {
     w.assert_all_scripted();
 }
 
-/// `allowed-tools: []`: a zero-tool session — the skill's tools: none. The
+/// `allowed-tools: []` in an app that keeps its talk to itself, and so is
+/// held to what it names: a zero-tool session — the skill's tools: none. The
 /// agent's own notes are not the skill's (`note_write`, `note_done` follow
 /// the agent to every table), so they are the only tools in the export and on
-/// the model call. An app's own session, with the setting off; in the day:
-/// `day_session::a_zero_tool_app_offers_no_tools_in_the_day`.
+/// the model call. An app's own session, with the setting off; at an ordinary
+/// app: `day_session::a_zero_tool_app_adds_none_to_hers_in_the_day`.
 #[tokio::test]
 async fn zero_tool_skill_offers_no_tools() {
     let setup = Setup::default().setting_off().script(Agent::Ling, vec![text("Hello.")]);
     let w = World::start(setup).await;
+    crate::day_session::install_app(&w, "hushed", "", true).await;
     let sid = w
         .api
-        .create_session(json!({"title": "quiet", "skill": "quiet"}))
+        .create_session(json!({"title": "hushed", "skill": "hushed"}))
         .await;
     let export = w.api.export(&sid, "ling", "").await;
     let mut listed: Vec<&str> = export["tools"]
