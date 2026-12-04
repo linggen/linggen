@@ -8,7 +8,7 @@
 //! A long-term row that is `solve` is an old row to check: the dream (or a
 //! write that lost a conflict) put its doubt on it as such a line, and
 //! `/linggen:solve` goes through them. Which rows a scan reads is decided
-//! here too ([`merge_scan`], [`review_scan`], [`to_check`]).
+//! here too ([`scanned`], [`plain`], [`to_check`]).
 
 use chrono::SubsecRound;
 
@@ -46,17 +46,10 @@ pub(super) fn short_unsettled(row: &Row) -> bool {
     row.tier == Tier::Episodic && unsettled(row)
 }
 
-/// What the merge scans read: rows nobody doubted or ruled on.
-pub(crate) fn merge_scan(whose: AccountScope) -> Filters {
-    Filters {
-        status: Some(Status::New),
-        ..Filters::of(whose)
-    }
-}
-
-/// What the review scan reads: a settled row comes round again, a doubted
-/// one waits for the solve.
-pub(crate) fn review_scan(whose: AccountScope) -> Filters {
+/// What the scans read: a doubted row waits for the solve. A settled one
+/// comes round again in the review, and stands beside a [`plain`] one in a
+/// merge scan: a newer note may well be about it.
+pub(crate) fn scanned(whose: AccountScope) -> Filters {
     Filters {
         not_solve: true,
         ..Filters::of(whose)

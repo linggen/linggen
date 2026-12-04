@@ -142,7 +142,9 @@ a live file carries the old sentences or a fixture drifts from the server text.
   it rules "leave apart" are each set `solved`. It leaves a row for the solve
   (next section) only when a user-voice row would change, the user must
   choose, or the evidence is out of reach.
-- The merge scans read `new` rows only, and none a doubt names.
+- The merge scans read no `solve` row and none a doubt names. What they serve
+  has a `new` row in it: rows ruled on come back only beside a newer one, which
+  may overtake them. The subject scan reads `new` rows alone.
 - **Review** (its own stage, ten rows a night): the dream looks again at
   long-term rows nobody touched for 14 days — those that read as true for a
   period first, then the rest, each the longest untouched first; never a
@@ -288,7 +290,7 @@ not settled; update it, then say it is solved.
   stays short-term, lives its 30 days from that edit, and the dream judges it anew.
 - No list is kept beside the store. A doubt about several rows goes on the
   newest and names the others; rows ruled "leave apart" are each set `solved`.
-- The merge scans read `new` rows only. A later edit of a `solved` row's text
+- What the merge scans serve has a `new` row in it. A later edit of a `solved` row's text
   that does not name a status makes it `new`, so a changed row is looked at
   again. Review reads `new` and `solved`: it goes by the longest untouched.
 - A write that lost a conflict between two machines is kept as a log line on

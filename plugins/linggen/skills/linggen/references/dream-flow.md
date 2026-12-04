@@ -205,8 +205,9 @@ Three capped passes:
    `references/condense-flow.md` for drafting rules.
 2. **Markers** — `memory_upkeep {"op":"chains","kind":"marker","limit":5}` (no
    `derived_only`: user-voice candidates still need judging). The
-   memory excludes rows that are `solve` or `solved` and rows a doubt
-   names (`ruled_skipped` reports how many). Per candidate, in order:
+   memory excludes rows that are `solve`, rows a doubt names and rows all
+   `solved` (`ruled_skipped` reports how many); a `solved` row comes only
+   beside a newer one. Per candidate, in order:
    - **MERGE on the completion bar** — row AND neighbor are agent
      notes (`from=derived`, `tier=semantic`); the neighbor is strictly
      newer, the same subject (the same work, not merely the same

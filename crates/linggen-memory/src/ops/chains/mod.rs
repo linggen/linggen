@@ -9,10 +9,11 @@
 //! actual `replace_ids` merges belong to the caller.
 //!
 //! Five lists, selected by `kind`. Which rows each reads goes by their
-//! `status` (`settle`): the three merge scans read `new` rows only, so a row
-//! doubted (`solve`) or ruled on (`solved`) is not served again until an
-//! edit makes it `new`, nor is one a doubt names (a question about several
-//! rows stands on one of them); `due` reads every row but the doubted ones.
+//! `status` (`settle`): no scan reads a doubted row (`solve`), and no merge
+//! scan one a doubt names (a question about several rows stands on one of
+//! them). What a merge scan serves always has a `new` row in it: rows ruled
+//! on (`solved`) are not served again by themselves, only beside a newer
+//! one. The subject scan reads `new` rows alone.
 //!
 //! - **`cited`** (tier-1) — rows whose content cites another row's id
 //!   verbatim. Citations are provable edges; connected components over
@@ -98,7 +99,7 @@ pub(in crate::ops) async fn chains(state: &Memory, req: ChainsRequest) -> Result
             merge_scan(state, whose, |rows| subject_clusters(rows, limit, offset, own, now)).await
         }
         "due" => {
-            let rows = read(state, &settle::review_scan(whose), SCAN_FETCH_LIMIT, 0).await?;
+            let rows = read(state, &settle::scanned(whose), SCAN_FETCH_LIMIT, 0).await?;
             Ok(due_rows(&rows, limit, chrono::Utc::now()))
         }
         "solve" => {
@@ -123,19 +124,20 @@ pub(in crate::ops) async fn to_check(state: &Memory, whose: AccountScope) -> Res
     count(state, &settle::to_check(whose)).await
 }
 
-/// A merge scan over the rows it may read, saying how many it did not: a
-/// filtered scan never reads as a clean store.
+/// A merge scan over the rows it may read, saying how many are doubted or
+/// ruled on: a filtered scan never reads as a clean store.
 async fn merge_scan(
     state: &Memory,
     whose: AccountScope,
     scan: impl FnOnce(&[Row]) -> Value,
 ) -> Result<Value, MemError> {
-    let mut rows = read(state, &settle::merge_scan(whose.clone()), SCAN_FETCH_LIMIT, 0).await?;
+    let mut rows = read(state, &settle::scanned(whose.clone()), SCAN_FETCH_LIMIT, 0).await?;
     let doubted = read(state, &settle::to_check(whose.clone()), SCAN_FETCH_LIMIT, 0).await?;
     rows.retain(|row| !doubted.iter().any(|d| d.content.contains(&row.id)));
     let all = count(state, &Filters::of(whose)).await?;
     let mut out = scan(&rows);
-    out["ruled_skipped"] = json!(all.saturating_sub(rows.len()));
+    let fresh = rows.iter().filter(|row| settle::plain(row)).count();
+    out["ruled_skipped"] = json!(all.saturating_sub(fresh));
     Ok(out)
 }
 

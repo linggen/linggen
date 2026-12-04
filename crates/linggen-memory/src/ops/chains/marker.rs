@@ -7,6 +7,7 @@ use super::{is_derived_note, public_row};
 use crate::memory::store::cosine_similarity;
 use crate::memory::Memory as Row;
 use crate::memory::Tier;
+use crate::ops::memory::settle::plain;
 
 /// Provisional-state markers, matched case-insensitively. Deliberately a
 /// fixed list, not config: tier-2 hits are LLM-confirmed downstream, so
@@ -38,8 +39,8 @@ const NEIGHBORS_PER_ROW: usize = 5;
 
 // ── Tier-2: marker candidates ───────────────────────────────────────────────
 
-/// Rows carrying provisional-state markers, each with its nearest
-/// stored-vector neighbors. Rows already inside a cited chain are
+/// Rows nobody ruled on that carry provisional-state markers, each with its
+/// nearest stored-vector neighbors (a ruled one may be what completes it). Rows already inside a cited chain are
 /// skipped — the tier-1 pass owns them.
 pub(super) fn marker_candidates(
     rows: &[Row],
@@ -60,7 +61,7 @@ pub(super) fn marker_candidates(
     let marked: Vec<(usize, &'static str)> = rows
         .iter()
         .enumerate()
-        .filter(|(i, row)| !in_cited[*i] && row.tier != Tier::Core)
+        .filter(|(i, row)| !in_cited[*i] && row.tier != Tier::Core && plain(row))
         .filter(|(_, row)| !derived_only || is_derived_note(row))
         .filter_map(|(i, row)| find_marker(&row.content).map(|m| (i, m)))
         .collect();

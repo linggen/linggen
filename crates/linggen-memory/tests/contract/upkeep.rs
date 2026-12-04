@@ -244,9 +244,10 @@ async fn the_old_rows_to_check_are_one_list_and_one_count() {
     assert_eq!(count(&m.ok("stats", json!({})).await), json!(0));
 }
 
-/// The merge scans read `new` rows only: a doubted row, the ones its doubt
-/// names and one ruled on are not served again, and the scan says so; an
-/// edit brings a row back.
+/// A doubted row, the ones its doubt names and rows all ruled on are not
+/// served again by a merge scan, and the scan says so. An edit brings a row
+/// back, and a newer row brings a ruled one back beside it: it may be what
+/// overtakes it.
 #[tokio::test]
 async fn a_doubted_or_settled_row_is_not_served_by_a_merge_scan() {
     let m = Mem::start().await;
@@ -271,7 +272,14 @@ async fn a_doubted_or_settled_row_is_not_served_by_a_merge_scan() {
         assert_eq!(total(kind).await, (0, 3), "{kind}");
     }
     m.ok("update", json!({"id": a, "content": "the hive build is in progress again", "dream": true})).await;
-    assert_eq!(total("marker").await, (1, 2));
+    assert_eq!((total("cited").await, total("marker").await), ((1, 2), (0, 2)));
+    m.ok("update", json!({"id": a, "status": "solved"})).await;
+    let d = id(&m.add(json!({"content": "the hive is not started", "tier": "semantic", "dream": true})).await);
+    assert_eq!((total("cited").await, total("marker").await), ((0, 3), (1, 3)));
+    m.ok("update", json!({"id": d, "content": format!("the hive is done, closes {a}"), "dream": true})).await;
+    assert_eq!(total("cited").await, (1, 3));
+    let chain = m.ok("chains", json!({"kind": "cited"})).await["chains"][0].clone();
+    assert_eq!(chain["rows"].as_array().unwrap().len(), 3, "{chain}");
 }
 
 /// A write that lost on another machine, as it comes to the primary: a line

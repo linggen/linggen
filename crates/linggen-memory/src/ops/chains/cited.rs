@@ -5,10 +5,12 @@ use std::collections::HashMap;
 
 use super::{is_derived_note, public_row};
 use crate::memory::Memory as Row;
+use crate::ops::memory::settle::plain;
 
 // ── Tier-1: citation chains ─────────────────────────────────────────────────
 
-/// Verbatim id-citation edges → connected components of size ≥ 2.
+/// Verbatim id-citation edges → connected components of size ≥ 2, with a row
+/// nobody ruled on among them.
 pub(super) fn cited_chains(rows: &[Row], limit: usize, offset: usize, derived_only: bool) -> Value {
     let edges = citation_edges(rows);
 
@@ -43,7 +45,7 @@ pub(super) fn cited_chains(rows: &[Row], limit: usize, offset: usize, derived_on
     // stable oldest-first order — deterministic pagination for free.
     let mut chains: Vec<Vec<usize>> = components
         .into_values()
-        .filter(|members| members.len() >= 2)
+        .filter(|members| members.len() >= 2 && members.iter().any(|&i| plain(&rows[i])))
         .filter(|members| !derived_only || members.iter().all(|&i| is_derived_note(&rows[i])))
         .collect();
     chains.sort_by_key(|members| members[0]);

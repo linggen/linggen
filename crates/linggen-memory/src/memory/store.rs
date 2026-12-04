@@ -3459,13 +3459,8 @@ mod tests {
                 assert_eq!(&got, row, "an old row reads back as written");
             }
             // With no status at all they are `new`: every scan reads them.
-            for scan in [
-                crate::ops::memory::settle::merge_scan,
-                crate::ops::memory::settle::review_scan,
-            ] {
-                let read = store.count_filtered(&scan(AccountScope::Any)).await.unwrap();
-                assert_eq!(read, old.len());
-            }
+            let scanned = crate::ops::memory::settle::scanned(AccountScope::Any);
+            assert_eq!(store.count_filtered(&scanned).await.unwrap(), old.len());
         }
 
         // The new columns take values, and keep them across a reopen.

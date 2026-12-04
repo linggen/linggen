@@ -280,9 +280,9 @@ After the sweep and the cited condense (a clean-worklist finish-up
 only — each stage is its own turn), run ONE capped pass:
 `memory_upkeep {"op":"chains","kind":"marker","limit":5}` — no
 `derived_only` filter here: user-voice candidates still need judging.
-The daemon already excludes rows that are `solve` or `solved` and rows a
-doubt names (`ruled_skipped` reports how many), so every candidate you
-see is fresh. Take each through the lanes IN ORDER:
+The daemon already excludes rows that are `solve`, rows a doubt names and
+rows all `solved` (`ruled_skipped` reports how many); a `solved` row comes
+only beside a newer one. So every candidate you see is fresh. Take each through the lanes IN ORDER:
 
 - **MERGE on the completion bar** — the candidate row AND the
   neighbor are your own notes (`from=derived`, `tier=semantic`); the

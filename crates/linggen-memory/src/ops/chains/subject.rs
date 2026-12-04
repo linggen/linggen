@@ -7,6 +7,7 @@ use super::{is_derived_note, public_row};
 use crate::memory::store::cosine_similarity;
 use crate::memory::Memory as Row;
 use crate::memory::Tier;
+use crate::ops::memory::settle::plain;
 
 /// Subject clusters need members that genuinely share a subject, not
 /// merely a domain — tighter than [`NEIGHBOR_FLOOR`], looser than the
@@ -36,7 +37,7 @@ const SUBJECT_MAX_ROWS: usize = 12;
 ///
 /// Rows already in a cited chain are excluded — collapse provable
 /// chains (v1) before digesting what remains. A cluster ruled "leave
-/// apart" has ALL its members set `solved`, which takes them out of `rows`:
+/// apart" has ALL its members set `solved`, which takes them out of the pool:
 /// it can't re-form around a neighboring seed and re-serve a settled
 /// ruling. Clusters whose newest member is younger than
 /// [`SUBJECT_QUIET_DAYS`] are skipped: a live subject keeps its detail.
@@ -63,6 +64,7 @@ pub(super) fn subject_clusters(
         .filter(|(i, row)| {
             !in_cited[*i]
                 && row.tier != Tier::Core
+                && plain(row)
                 && row.vector.is_some()
                 && (!derived_only || is_derived_note(row))
         })
