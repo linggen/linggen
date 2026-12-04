@@ -17,6 +17,13 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result<Value, MemError> {
+    if req.log_line.is_some()
+        && (req.content.is_some() || req.from.is_some() || req.bump_recalled > 0 || req.bump_used > 0)
+    {
+        return Err(MemError::bad_request(
+            "log_line adds one line to the row as it is; send it without content or from",
+        ));
+    }
     if req.bump_recalled > 0 || req.bump_used > 0 {
         return bump_heat(state, req).await;
     }
@@ -93,6 +100,12 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if !req.scope.scope().admits(&existing) {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
     }
+    if let Some(text) = &req.log_line {
+        let text = super::settle::line_text(text)?;
+        voice::check(std::slice::from_ref(&existing), VoiceAction::AddLine, warrant)?;
+        let day = crate::ops::days::today_local();
+        patch.content = Some(super::settle::with_line(&existing.content, &day, text));
+    }
     if super::settle::reopening(&existing, patch.status) {
         voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
     }
@@ -143,9 +156,10 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             patch.tier = Some(allowed);
             placement = Some(line);
         }
-    } else if patch.content.is_some() || target_tier != existing.tier {
-        // Metadata-only patches leave an old long row alone.
-        check_cap(target_tier, from, content)?;
+    } else if (patch.content.is_some() && req.log_line.is_none()) || target_tier != existing.tier {
+        // Metadata-only patches leave an old long row alone, and so does an
+        // added line, which has a cap of its own.
+        check_cap(target_tier, from, &super::settle::said(&existing, content))?;
     }
     // Core is who the person is: no scope, no index — ever.
     if target_tier == Tier::Core {
@@ -337,6 +351,89 @@ mod tests {
         assert_eq!(result["content"], "新现状\n[2026-12-01] 第一次\n[2026-12-02] 第二次\n[2026-12-03] 第三次");
         let result = call(&state, "update", serde_json::json!({"id":id,"content":"修订", "user_directed":true})).await.unwrap();
         assert!(result.get("status").is_none());
+    }
+
+    /// The dream's door (`log_line`): the store adds one dated line to a
+    /// long-term row in the person's words and changes no other character
+    /// of it; the new text has its own vector. Nobody else may, and it
+    /// carries nothing but one line.
+    #[tokio::test]
+    async fn the_dream_adds_one_line_to_the_persons_row_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        // Over the cap, with a blank line and trailing space: kept as it is.
+        let words = format!("Alex ships \"3.0\" in May \n\n{}  ", "bees ".repeat(130));
+        let mut rows = Vec::new();
+        for (tier, indexed) in [(Tier::Semantic, false), (Tier::Semantic, true), (Tier::Core, false)] {
+            let mut row = Row::new(&words, MemoryType::Fact, Origin::User);
+            row.tier = tier;
+            row.indexed = indexed;
+            state.store.insert(std::slice::from_ref(&row)).await.unwrap();
+            rows.push(row);
+        }
+        let line = format!("[{}] the tag list says 3.0 is out; closed?", crate::ops::days::today_local());
+        let ask = serde_json::json!({"status": "solve", "log_line": " the tag list says 3.0 is out; closed? "});
+        let with = |id: &str, more: serde_json::Value| {
+            let mut args = ask.clone();
+            args["id"] = serde_json::json!(id);
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            args
+        };
+        for row in &rows {
+            // An everyday caller, and the dream with a rewrite in its hands.
+            for more in [
+                serde_json::json!({}),
+                serde_json::json!({"dream": true, "content": "Alex ships 4.0"}),
+                serde_json::json!({"dream": true, "from": "derived"}),
+                serde_json::json!({"dream": true, "log_line": "one\ntwo"}),
+                serde_json::json!({"dream": true, "log_line": "one\rtwo"}),
+                serde_json::json!({"dream": true, "log_line": "one\u{2028}two"}),
+                serde_json::json!({"dream": true, "log_line": "  "}),
+                serde_json::json!({"dream": true, "log_line": "x".repeat(301)}),
+            ] {
+                let args = with(&row.id, more);
+                assert!(call(&state, "update", args.clone()).await.is_err(), "{args}");
+            }
+            assert_eq!(state.store.get(&row.id).await.unwrap().unwrap().content, words);
+            // Twice: a call sent again says it once.
+            for _ in 0..2 {
+                call(&state, "update", with(&row.id, serde_json::json!({"dream": true}))).await.unwrap();
+            }
+            let now = state.store.get(&row.id).await.unwrap().unwrap();
+            assert_eq!(now.content, format!("{words}\n{line}"));
+            assert!(crate::ops::memory::settle::unsettled(&now));
+            assert_eq!((now.origin, now.tier, now.indexed), (row.origin, row.tier, row.indexed));
+            let want = state.embedder().await.unwrap().embed_passage(now.content.clone()).await.unwrap();
+            assert_eq!(now.vector, Some(want));
+        }
+        // The person's own word opens the same door.
+        call(&state, "update", with(&rows[0].id, serde_json::json!({"user_directed": true, "log_line": "yes, out"}))).await.unwrap();
+        // A short-term row of theirs is not the dream's to write on.
+        let added = call(&state, "add", serde_json::json!({"content":"原文", "from":"user"})).await.unwrap();
+        let id = added["fact"]["id"].as_str().unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id": id, "log_line": "x", "dream": true})).await.is_err());
+    }
+
+    /// The length cap is for what a write says itself: an added line passes
+    /// it, and the log lines an open row holds do not count against the
+    /// correction that settles it.
+    #[tokio::test]
+    async fn a_doubted_rows_lines_do_not_count_against_its_correction() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut row = Row::new("b".repeat(590), MemoryType::Fact, Origin::Derived);
+        row.tier = Tier::Semantic;
+        state.store.insert(std::slice::from_ref(&row)).await.unwrap();
+        let doubt = serde_json::json!({"id": row.id, "status": "solve", "log_line": "l".repeat(200), "dream": true});
+        let doubted = call(&state, "update", doubt).await.unwrap()["content"].as_str().unwrap().to_string();
+        let log = doubted.lines().last().unwrap();
+        let long = format!("{}\n{log}", "c".repeat(601));
+        assert!(call(&state, "update", serde_json::json!({"id": row.id, "content": long})).await.is_err());
+        for text in ["c".repeat(590), format!("{}\n{log}", "d".repeat(590))] {
+            let fixed = call(&state, "update", serde_json::json!({"id": row.id, "content": text})).await.unwrap();
+            assert!(fixed["content"].as_str().unwrap().ends_with(log));
+        }
+        call(&state, "update", serde_json::json!({"id": row.id, "status": "solved"})).await.unwrap();
     }
 
     /// Whose words a row holds is changed by the person alone.

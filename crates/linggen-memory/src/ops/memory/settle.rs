@@ -4,12 +4,17 @@
 //! to long-term, and its text is kept like minutes, with one
 //! `[YYYY-MM-DD] …` line per talk that an edit may not drop
 //! (`doc/memory-spec.md`). Who may change it is `voice`'s.
+//!
+//! A long-term row that is `solve` is an old row to check: the dream (or a
+//! write that lost a conflict) put its doubt on it as such a line, and
+//! `/linggen:solve` goes through them. Which rows a scan reads is decided
+//! here too ([`merge_scan`], [`review_scan`], [`to_check`]).
 
 use chrono::SubsecRound;
 
 use super::place::Warrant;
 use crate::error::MemError;
-use crate::memory::{Memory as Row, Status, Tier};
+use crate::memory::{AccountScope, Filters, Memory as Row, Status, Tier};
 
 /// Not settled yet.
 pub(crate) fn unsettled(row: &Row) -> bool {
@@ -19,6 +24,32 @@ pub(crate) fn unsettled(row: &Row) -> bool {
 /// The person's unfinished business, not an old row to check.
 pub(super) fn short_unsettled(row: &Row) -> bool {
     row.tier == Tier::Episodic && unsettled(row)
+}
+
+/// What the merge scans read: rows nobody doubted or ruled on.
+pub(crate) fn merge_scan(whose: AccountScope) -> Filters {
+    Filters {
+        status: Some(Status::New),
+        ..Filters::of(whose)
+    }
+}
+
+/// What the review scan reads: a settled row comes round again, a doubted
+/// one waits for the solve.
+pub(crate) fn review_scan(whose: AccountScope) -> Filters {
+    Filters {
+        not_solve: true,
+        ..Filters::of(whose)
+    }
+}
+
+/// The old rows to check, asked of the long-term table: what
+/// `/linggen:solve` goes through and the upkeep line counts.
+pub(crate) fn to_check(whose: AccountScope) -> Filters {
+    Filters {
+        status: Some(Status::Solve),
+        ..Filters::of(whose)
+    }
 }
 
 /// Would this status open a short-term row that is not open?
@@ -100,6 +131,48 @@ fn log_line(line: &str) -> bool {
         && [1, 2, 3, 4, 6, 7, 9, 10]
             .iter()
             .all(|&i| b[i].is_ascii_digit())
+}
+
+/// The longest text of one added line, in characters.
+const LINE_MAX_CHARS: usize = 300;
+
+/// A line a caller asks the store to add (`log_line`), or why not: one line
+/// of plain text, so it can carry nothing but itself.
+pub(super) fn line_text(text: &str) -> Result<&str, MemError> {
+    let text = text.trim();
+    let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if text.is_empty() || text.contains(breaks) {
+        return Err(MemError::bad_request("log_line is one line of text, no line breaks"));
+    }
+    let chars = text.chars().count();
+    if chars > LINE_MAX_CHARS {
+        return Err(MemError::bad_request(format!(
+            "log_line is {chars} characters, the limit is {LINE_MAX_CHARS}"
+        )));
+    }
+    Ok(text)
+}
+
+/// `content`, every character as it is, with the line `[day] text` after it;
+/// a line it holds already is not said twice (a call sent again).
+pub(crate) fn with_line(content: &str, day: &str, text: &str) -> String {
+    let line = format!("[{day}] {text}");
+    if content.lines().any(|l| l == line) {
+        return content.to_owned();
+    }
+    format!("{content}\n{line}")
+}
+
+/// What an edit of `row` says itself: `content` without the log lines an
+/// open row already holds. They are the store's to keep ([`preserve`]), so
+/// the length cap does not count them against the edit.
+pub(super) fn said(row: &Row, content: &str) -> String {
+    if !unsettled(row) {
+        return content.to_owned();
+    }
+    let held: Vec<&str> = row.content.lines().filter(|l| log_line(l)).collect();
+    let own: Vec<&str> = content.lines().filter(|l| !held.contains(l)).collect();
+    own.join("\n")
 }
 
 /// `content` with the log lines of an open row it dropped put back, in their

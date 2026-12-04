@@ -321,7 +321,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        hidden: &["bump_recalled", "bump_used", "dream"],
+        // `log_line` is the dream's: its runbook (`agents/memory.md`) names
+        // it, the everyday tool text does not.
+        hidden: &["bump_recalled", "bump_used", "dream", "log_line"],
         stamps: &[],
         fixed: &[],
         check: None,

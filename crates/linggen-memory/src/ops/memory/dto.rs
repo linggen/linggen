@@ -533,6 +533,12 @@ pub struct UpdateRequest {
     #[serde(default)]
     pub bump_used: u32,
     pub content: Option<String>,
+    /// One line the store adds after the row's text as `[today] …`, the
+    /// text itself untouched (`voice::VoiceAction::AddLine`): how the dream
+    /// says its doubt on a row it may not rewrite. It goes with no
+    /// `content`. Not in the advertised schema.
+    #[serde(default)]
+    pub log_line: Option<String>,
     /// New one-line summary; `clear_summary` removes it.
     #[serde(default)]
     pub summary: Option<String>,

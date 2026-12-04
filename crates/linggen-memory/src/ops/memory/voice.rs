@@ -8,13 +8,15 @@
 //!   open, corrected as it goes, its log lines kept (`settle`). So turning
 //!   an ordinary one into `solve` is guarded like a rewrite.
 //! - **The person** (`user_directed`) may do all.
-//! - **The dream** may do one: replace a long-term row that is not a
-//!   standing rule (`semantic`, not `indexed`) with a newer truth. The
+//! - **The dream** may do two. It replaces a long-term row that is not a
+//!   standing rule (`semantic`, not `indexed`) with a newer truth: the
 //!   replaced row is archived (`expired_at` + `superseded_by`), never
-//!   deleted. Anything else of his — a core row, an indexed row, a
-//!   short-term row (replacing deletes it), rewriting his text in place,
-//!   moving it down (the sweep would then delete his words) — it queues
-//!   for the solve instead.
+//!   deleted. And it adds one dated line to a long-term row (`log_line`:
+//!   the store writes it, the person's text stays to the letter). Anything
+//!   else of his — replacing a core row, an indexed row or a short-term row
+//!   (replacing deletes it), rewriting his text in place, moving it down
+//!   (the sweep would then delete his words) — it leaves for the solve, its
+//!   doubt said in such a line.
 //! - **Anyone else** may do no more.
 
 use crate::error::MemError;
@@ -35,6 +37,8 @@ pub(super) enum VoiceAction {
     MoveDown,
     /// Reopen an ordinary short-term row in the person's words.
     Reopen,
+    /// `update` with `log_line`: one dated line after the row's own text.
+    AddLine,
 }
 
 /// May this warrant do this to this row? Rows not in the user's voice are
@@ -45,9 +49,14 @@ pub(super) fn allowed(warrant: Warrant, action: VoiceAction, row: &Row) -> bool 
     }
     match warrant {
         Warrant::Person => true,
-        Warrant::None => action == VoiceAction::Rewrite && super::settle::short_unsettled(row),
+        // Who may rewrite it may add a line to it.
+        Warrant::None => {
+            matches!(action, VoiceAction::Rewrite | VoiceAction::AddLine)
+                && super::settle::short_unsettled(row)
+        }
         Warrant::Dream => match action {
             VoiceAction::Replace => row.tier == Tier::Semantic && !row.indexed,
+            VoiceAction::AddLine => row.tier != Tier::Episodic,
             VoiceAction::Rewrite | VoiceAction::MoveDown | VoiceAction::Reopen => false,
         },
     }
@@ -104,10 +113,11 @@ fn person_needed(rows: &str) -> String {
     )
 }
 
-/// What the dream reads: it may not retry its way past this, it queues.
+/// What the dream reads: it may not retry its way past this, it says its
+/// doubt on the row.
 fn dream_refusal(rows: &str) -> String {
     format!(
-        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, not indexed), with a newer truth — never a core row, an indexed row or a short-term row, never rewrite his text in place, never move it down. Do not retry: queue it for the solve with memory_upkeep op=issue_add kind=review, row_ids, and a note holding the question and your recommendation."
+        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, not indexed), with a newer truth — never a core row, an indexed row or a short-term row, never rewrite his text in place, never move it down. Do not retry: leave a long-term row for the solve with memory_update id, status=solve and log_line = the question and your recommendation in one line; leave a short-term row as it is."
     )
 }
 
@@ -123,7 +133,7 @@ mod tests {
         r
     }
 
-    /// The whole table. A third warrant or a fourth action fails to
+    /// The whole table. A new warrant or a new action fails to
     /// compile in [`allowed`]; a changed answer fails here.
     #[test]
     fn who_may_change_a_row_in_the_users_voice() {
@@ -132,7 +142,7 @@ mod tests {
         let rule = row(Origin::User, Tier::Semantic, true);
         let core = row(Origin::User, Tier::Core, false);
         let staged = row(Origin::User, Tier::Episodic, false);
-        for action in [Replace, Rewrite, MoveDown] {
+        for action in [Replace, Rewrite, MoveDown, AddLine] {
             for r in [&plain, &rule, &core, &staged] {
                 assert!(allowed(Warrant::Person, action, r), "{action:?}");
                 assert!(!allowed(Warrant::None, action, r), "{action:?}");
@@ -146,21 +156,25 @@ mod tests {
             assert!(!allowed(Warrant::Dream, Rewrite, r));
             assert!(!allowed(Warrant::Dream, MoveDown, r));
         }
+        for r in [&plain, &rule, &core] {
+            assert!(allowed(Warrant::Dream, AddLine, r));
+        }
+        assert!(!allowed(Warrant::Dream, AddLine, &staged));
         // Not the user's voice: nobody's concern.
         let note = row(Origin::Derived, Tier::Core, true);
         for w in [Warrant::None, Warrant::Dream, Warrant::Person] {
-            for action in [Replace, Rewrite, MoveDown] {
+            for action in [Replace, Rewrite, MoveDown, AddLine] {
                 assert!(allowed(w, action, &note));
             }
         }
     }
 
     #[test]
-    fn the_dreams_refusal_sends_it_to_the_solve_queue_and_teaches_no_flag() {
+    fn the_dreams_refusal_has_it_say_its_doubt_on_the_row_and_teaches_no_flag() {
         let rule = row(Origin::User, Tier::Semantic, true);
         let err = check(&[rule], VoiceAction::Replace, Warrant::Dream).unwrap_err();
         let text = err.message;
-        assert!(text.contains("kind=review"), "{text}");
+        assert!(text.contains("status=solve and log_line"), "{text}");
         assert!(!text.contains("user_directed"), "{text}");
     }
 }
