@@ -1,0 +1,748 @@
+//! A live talk as one open turn of its session (doc/session.md § Typed or
+//! spoken), with no voice service: this test plays the page, which opens the
+//! talk, sends what a voice asks for and what was said, and stands at `next`.
+//! The text model is asked nothing while a talk is open; every test that has
+//! a typed turn after one counts its calls.
+
+use crate::app_index::{action, install_app_with};
+use crate::person_lan::lan_address;
+use crate::support::model::{Agent, Call};
+use crate::support::peer::Peer;
+use crate::support::{text, tool, Setup, World};
+use serde_json::{json, Value};
+use std::time::{Duration, Instant};
+
+/// A page holding a talk in `sid`, at `app` or at home.
+struct Page<'w> {
+    w: &'w World,
+    sid: String,
+    app: Option<&'static str>,
+    /// What OPEN answered.
+    opened: Value,
+}
+
+impl<'w> Page<'w> {
+    async fn open(w: &'w World, sid: &str, app: Option<&'static str>, more: Value) -> Page<'w> {
+        let (status, opened) = try_open(w, sid, app, more).await;
+        assert_eq!(status, 200, "{opened}");
+        Page { w, sid: sid.to_string(), app, opened }
+    }
+
+    fn talk(&self) -> &str {
+        self.opened["talk"].as_str().unwrap()
+    }
+
+    async fn post(&self, door: &str, mut body: Value) -> Value {
+        body["session_id"] = json!(self.sid);
+        body["talk"] = self.opened["talk"].clone();
+        let (status, got) = self.w.api.post_with_status(&format!("/api/live/{door}"), body).await;
+        assert_eq!(status, 200, "{door}: {got}");
+        got
+    }
+
+    async fn call(&self, id: &str, name: &str, args: Value) -> Value {
+        self.post("call", json!({"id": id, "name": name, "args": args})).await
+    }
+
+    async fn say(&self, lines: &[(&str, &str, &str)]) -> Value {
+        let rows: Vec<Value> = lines.iter().map(|(id, who, text)| json!({"id": id, "who": who, "text": text})).collect();
+        self.post("rows", json!({"rows": rows})).await
+    }
+
+    /// Stand at `next` until it tells something after event `after`.
+    async fn next(&self, after: u64) -> Value {
+        for _ in 0..3 {
+            let got = self.post("next", json!({"after": after})).await;
+            if got["events"] != json!([]) || got.get("ended").is_some() {
+                return got;
+            }
+        }
+        panic!("nothing was told after {after}");
+    }
+
+    /// Stand at `next` until the talk is over: why it is.
+    async fn ended(&self) -> Value {
+        let mut after = 0;
+        loop {
+            let got = self.next(after).await;
+            if let Some(why) = got.get("ended") {
+                return why.clone();
+            }
+            after = got["events"].as_array().unwrap().last().unwrap()["n"].as_u64().unwrap();
+        }
+    }
+
+    /// A command that runs for two minutes, running once this returns.
+    async fn stall(&self) {
+        let cmd = json!({"cmd": "echo started > stalling.txt; sleep 120", "timeout_ms": 180_000});
+        let begun = self.call("stall", "use_tool", using("Bash", cmd)).await;
+        assert!(begun["state"] == "working" || begun["state"] == "waiting_for_yes", "{begun}");
+        until("the command running", async || {
+            for card in self.w.api.pending(&self.sid, None).await {
+                self.w.api.answer(&card, "grant:all").await;
+            }
+            !bench_file(self.w, "stalling.txt").is_empty()
+        })
+        .await;
+    }
+
+    /// Ended, and its session let go.
+    async fn end(&self) {
+        let mark = self.w.mark();
+        assert_eq!(self.post("end", json!({})).await["state"], "ended");
+        self.w.finish_run(&self.sid, Agent::Ling, mark).await;
+    }
+}
+
+async fn try_open(w: &World, sid: &str, app: Option<&str>, more: Value) -> (u16, Value) {
+    let mut body = json!({"session_id": sid, "app": app});
+    for (key, value) in more.as_object().unwrap() {
+        body[key] = value.clone();
+    }
+    w.api.post_with_status("/api/live/open", body).await
+}
+
+/// `use_tool`, as a voice calls what it has no card of.
+fn using(name: &str, args: Value) -> Value {
+    json!({"name": name, "args": args})
+}
+
+/// The fixture app: a read, an edit and a slow action, and one that is always
+/// asked about.
+async fn install_bench(w: &World) {
+    let tools = [
+        action("Look", "read", false, "echo looked at {{what}}"),
+        action("Saw", "read", false, "echo started >> sawing.txt; sleep 3; echo sawed {{what}}"),
+        action("Burn", "destructive", false, "echo burned {{what}} >> burned.txt; echo burned {{what}}"),
+    ];
+    install_app_with(w, "bench", "A test workbench.", "", &tools.concat()).await;
+}
+
+fn bench_file(w: &World, name: &str) -> String {
+    std::fs::read_to_string(w.home.linggen_home().join("skills/bench").join(name)).unwrap_or_default()
+}
+
+async fn until(what: &str, mut seen: impl AsyncFnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !seen().await {
+        assert!(Instant::now() < deadline, "never: {what}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
+async fn card_in(w: &World, sid: &str) -> Value {
+    let mut card = Value::Null;
+    until("a card on the screen", async || {
+        card = w.api.pending(sid, Some("ling")).await.first().cloned().unwrap_or_default();
+        !card.is_null()
+    })
+    .await;
+    card
+}
+
+/// The tools of a call and its system prompt, without the memory server's
+/// tools, which join when it has connected.
+fn told(call: &Call) -> (Vec<String>, String) {
+    let mut names: Vec<String> = call.tool_names().into_iter().filter(|n| !n.starts_with("mcp__")).collect();
+    names.sort();
+    let system = &call.body["messages"][0];
+    assert_eq!(system["role"], "system");
+    (names, system["content"].to_string())
+}
+
+/// What was said and done in `sid`, in the file's order: who, and the words
+/// (or the tool) of each row that is not a note.
+fn kept(w: &World, sid: &str) -> Vec<String> {
+    let rows = w.rows(sid);
+    let line = |r: &crate::support::rows::Row| match r.call_by("ling") {
+        Some(tool) => Some(format!("call {tool}")),
+        None if r.is_observation => None,
+        None if matches!(r.from_id.as_str(), "user" | "ling") => Some(format!("{}: {}", r.from_id, r.content)),
+        None => None,
+    };
+    rows.iter().filter_map(line).collect()
+}
+
+/// At home: the talk is given slice 1's instruction and cards, its calls run,
+/// what was said is in the next typed turn, and that turn is told what a typed
+/// turn before the talk was.
+#[tokio::test]
+async fn a_talk_at_home_is_a_turn_the_next_typed_one_goes_on_from() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Hello."), text("You told me: figs.")])).await;
+    std::fs::write(format!("{}/fruit.txt", w.work()), "the fruit is a fig").unwrap();
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    w.turn(&sid, &w.work(), "Hi there.", Agent::Ling).await;
+
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let export = w.api.export_for_a_voice(&sid, "ling", &w.work(), None).await;
+    let names = |tools: &Value| -> Vec<String> {
+        let own = tools.as_array().unwrap().iter().filter_map(|t| t["name"].as_str());
+        own.filter(|n| !n.starts_with("memory") && !n.starts_with("recent")).map(str::to_string).collect()
+    };
+    assert_eq!(names(&page.opened["tools"]), names(&export["tools"]));
+    let said = page.opened["instruction"].as_str().unwrap();
+    for part in ["## Who you are", "## How you speak here", "## Your other tools", "This talk was opened on"] {
+        assert!(said.contains(part), "{part}\n{said}");
+    }
+    assert!(!said.contains("What goes on here now"));
+    assert_eq!(page.opened["rows"], json!([{"who": "person", "text": "Hi there."}, {"who": "ling", "text": "Hello."}]));
+
+    let kept_ids = page.say(&[("l1", "person", "What fruit did I write down?"), ("l2", "ling", "Let me look.")]).await;
+    assert_eq!(kept_ids, json!({"kept": ["l1", "l2"]}));
+    let path = format!("{}/fruit.txt", w.work());
+    let read = page.call("c1", "use_tool", using("Read", json!({"path": path}))).await;
+    assert_eq!(read["state"], "done", "{read}");
+    assert!(read["result"].as_str().unwrap().contains("the fruit is a fig"), "{read}");
+    // A line sent again is one row, and the first words stay.
+    page.say(&[("l2", "ling", "Other words."), ("l3", "ling", "A fig.")]).await;
+    page.end().await;
+    assert_eq!(page.next(0).await, json!({"events": [], "ended": "ended"}));
+    assert_eq!(w.model.calls_of(Agent::Ling).len(), 1, "no text model is asked while a voice talks");
+
+    w.turn(&sid, &w.work(), "What was it?", Agent::Ling).await;
+    let want = ["user: Hi there.", "ling: Hello.", "user: What fruit did I write down?", "ling: Let me look.", "call Read", "ling: A fig."];
+    assert_eq!(kept(&w, &sid)[..6], want);
+    let calls = w.model.calls_of(Agent::Ling);
+    assert_eq!(calls.len(), 2);
+    let thread: Vec<String> = calls[1].thread().into_iter().map(|(role, text)| format!("{role}: {text}")).collect();
+    let at = |what: &str| thread.iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}: {thread:#?}"));
+    let (asked, read) = (at("What fruit did I write down?"), at("tool: Read: "));
+    assert!(asked < read && read < at("assistant: A fig."), "{thread:#?}");
+    assert!(at("assistant: A fig.") < at("What was it?"), "{thread:#?}");
+    assert_eq!(told(&calls[1]), told(&calls[0]), "a typed turn is as it was before the talk");
+
+    // The person's line is marked as heard, hers is the run's, as a typed
+    // reply is; the chat's history draws the call above her words.
+    let raw = w.raw_rows(&sid);
+    let row = |id: &str| raw.iter().find(|r| r["client_id"] == id).unwrap_or_else(|| panic!("{id}")).clone();
+    assert_eq!((&row("l1")["heard"], &row("l1")["from_id"]), (&json!(true), &json!("user")));
+    assert!(row("l3")["run_id"].is_string() && row("l3").get("heard").is_none_or(|h| h == false), "{}", row("l3"));
+    let history = w.api.history(&sid, &w.work()).await.to_string();
+    assert!(history.contains("A fig.") && !history.contains("interrupted"), "{history}");
+    w.assert_all_scripted();
+}
+
+/// At an ordinary app: its own tools beside the cards, the page's text after
+/// who she is, every row at the app's place, and the same tool card, row and
+/// refusal as a typed turn leaves. A call the place does not give is refused.
+#[tokio::test]
+async fn at_an_app_the_talk_has_its_tools_its_text_and_its_place() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Yes.")])).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let long = "x".repeat(12_001);
+    let (status, refused) = try_open(&w, &sid, Some("bench"), json!({"place_text": long})).await;
+    assert_eq!((status, &refused["error"]), (400, &json!("place_too_long")));
+
+    let page = Page::open(&w, &sid, Some("bench"), json!({"place_text": "LESSON FOUR: asking for a saw."})).await;
+    let said = page.opened["instruction"].as_str().unwrap();
+    let at = |what: &str| said.find(what).unwrap_or_else(|| panic!("{what}\n{said}"));
+    assert!(at("## Who you are") < at("You run bench.") && at("You run bench.") < at("LESSON FOUR"));
+    let tools = page.opened["tools"].to_string();
+    assert!(tools.contains("\"Look\"") && tools.contains("\"use_tool\""), "{tools}");
+
+    page.say(&[("a1", "person", "Look at the oak.")]).await;
+    let looked = page.call("c1", "Look", json!({"what": "oak"})).await;
+    assert!(looked["state"] == "done" && looked["result"].as_str().unwrap().contains("looked at oak"), "{looked}");
+    // Arguments as the JSON text a service sends.
+    let looked = page.call("c2", "Look", json!("{\"what\": \"ash\"}")).await;
+    assert!(looked["result"].as_str().unwrap().contains("looked at ash"), "{looked}");
+    for (id, name) in [("c3", "EnterPlanMode"), ("c4", "NoSuchTool")] {
+        let refused = page.call(id, name, json!({})).await;
+        assert_ne!(refused["state"], "done", "{name}: {refused}");
+    }
+    page.say(&[("a2", "ling", "It is a fine oak.")]).await;
+
+    let cards: Vec<Value> = w.events().into_iter().filter(|e| e["kind"] == "content_block" && e["data"]["tool"] == "Look").collect();
+    assert!(!cards.is_empty(), "no tool card on the page");
+    page.end().await;
+    let raw = w.raw_rows(&sid);
+    let places: Vec<&str> = raw.iter().filter(|r| r["client_id"].is_string()).map(|r| r["place"].as_str().unwrap_or("-")).collect();
+    assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
+    w.turn(&sid, &w.work(), "Is it?", Agent::Ling).await;
+    let calls = w.model.calls_of(Agent::Ling);
+    assert!(!told(&calls[0]).1.contains("LESSON FOUR"), "the page's text was the talk's alone");
+    w.assert_all_scripted();
+}
+
+/// What one call of `Look` left in `sid`: its rows, and what the page was
+/// told of it, with ids, times and counts of the run taken out.
+fn left_by_a_look(w: &World, sid: &str) -> (Vec<Value>, Vec<Value>) {
+    fn plain(v: &Value) -> Value {
+        match v {
+            Value::Object(o) => {
+                let id = |k: &str| k == "id" || k.ends_with("_id") || k.ends_with("_ms") || ["ts", "timestamp", "seq", "rev", "at"].contains(&k);
+                o.iter().filter(|(k, _)| !id(k)).map(|(k, v)| (k.clone(), plain(v))).collect::<serde_json::Map<_, _>>().into()
+            }
+            Value::Array(a) => a.iter().map(plain).collect(),
+            other => other.clone(),
+        }
+    }
+    let of_it = |v: &&Value| v.to_string().contains("Look") || v.to_string().contains("looked at");
+    let rows = w.raw_rows(sid).iter().filter(of_it).map(plain).collect();
+    let events = w.events();
+    let events = events.iter().filter(|e| e["session_id"] == sid && e["kind"] != "token").filter(of_it);
+    (rows, events.map(plain).collect())
+}
+
+/// A call leaves the same rows and the same cards on the page, typed or
+/// spoken.
+#[tokio::test]
+async fn a_call_leaves_what_a_typed_one_leaves() {
+    let script = vec![tool("Look", json!({"what": "oak"})), text("A fine one.")];
+    let w = World::start(Setup::default().setting_off().script(Agent::Ling, script)).await;
+    install_bench(&w).await;
+    let typed = w.api.create_session(json!({"title": "Typed", "skill": "bench"})).await;
+    crate::day_session::turn_at(&w, &typed, Some("bench"), "What is there?", Agent::Ling).await;
+    let spoken = w.api.create_session(json!({"title": "Spoken", "skill": "bench"})).await;
+    let page = Page::open(&w, &spoken, Some("bench"), json!({})).await;
+    assert_eq!(page.call("c1", "Look", json!({"what": "oak"})).await["state"], "done");
+    page.end().await;
+    let (rows, events) = left_by_a_look(&w, &typed);
+    assert!(rows.len() >= 2 && !events.is_empty(), "{rows:#?}\n{events:#?}");
+    let (spoken_rows, spoken_events) = left_by_a_look(&w, &spoken);
+    assert_eq!(spoken_rows, rows);
+    assert_eq!(spoken_events, events);
+    w.assert_all_scripted();
+}
+
+/// In the day, a line said at an app's page is that place's, as a typed one.
+#[tokio::test]
+async fn in_the_day_what_is_said_stands_in_the_talks_place() {
+    let (w, _) = crate::day_session::day_world_at(12, Setup::default().script(Agent::Ling, vec![text("Morning.")])).await;
+    install_bench(&w).await;
+    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    crate::day_session::turn_at(&w, &day, None, "Good morning.", Agent::Ling).await;
+    let page = Page::open(&w, &day, Some("bench"), json!({})).await;
+    page.say(&[("d1", "person", "And here?"), ("d2", "ling", "Here too.")]).await;
+    page.end().await;
+    let place = |id: &str| w.raw_rows(&day).iter().find(|r| r["client_id"] == id).unwrap()["place"].clone();
+    assert_eq!((place("d1"), place("d2")), (json!("bench"), json!("bench")));
+    assert_eq!(crate::day_session::user_places(&w, &day).last().unwrap(), "bench");
+}
+
+/// A slow call is `working`, and its end comes by `next`; the same id runs
+/// once; a row is written while it runs; a second call waits its turn; and
+/// what was said meanwhile does not part the call from its result.
+#[tokio::test]
+async fn a_slow_call_comes_late_runs_once_and_holds_up_no_row() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Sawn.")])).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    let begun = Instant::now();
+    assert_eq!(page.call("c1", "Saw", json!({"what": "oak"})).await, json!({"state": "working"}));
+    assert!(begun.elapsed() < Duration::from_millis(2500), "{:?}", begun.elapsed());
+    let written = Instant::now();
+    page.say(&[("r1", "person", "Still at it?"), ("r2", "ling", "Nearly.")]).await;
+    assert!(written.elapsed() < Duration::from_millis(1000), "a row waited behind the call");
+    let (again, behind) = tokio::join!(
+        page.call("c1", "Saw", json!({"what": "oak"})),
+        page.call("c2", "Look", json!({"what": "pine"})),
+    );
+    assert!(again["state"] == "working" || again["state"] == "done", "{again}");
+    let first = page.next(0).await;
+    assert_eq!((&first["events"][0]["call_id"], &first["events"][0]["state"]), (&json!("c1"), &json!("done")), "{first}");
+    assert!(first["events"][0]["result"].as_str().unwrap().contains("sawed oak"), "{first}");
+    if behind["state"] == "working" {
+        let n = first["events"].as_array().unwrap().len();
+        let rest = if n > 1 { first["events"][1].clone() } else { page.next(1).await["events"][0].clone() };
+        assert_eq!((&rest["call_id"], &rest["state"]), (&json!("c2"), &json!("done")), "{rest}");
+    }
+    assert_eq!(page.call("c1", "Saw", json!({"what": "oak"})).await["state"], "done");
+    assert_eq!(bench_file(&w, "sawing.txt").lines().count(), 1, "the same call ran again");
+    page.end().await;
+
+    w.turn(&sid, &w.work(), "Done?", Agent::Ling).await;
+    let thread = w.model.calls_of(Agent::Ling)[0].thread();
+    let text: Vec<&str> = thread.iter().map(|(_, t)| t.as_str()).collect();
+    let at = |what: &str| text.iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}: {text:#?}"));
+    assert!(at("sawed oak") < at("Still at it?") && at("Still at it?") < at("Nearly."), "{text:#?}");
+    assert!(!text.iter().any(|t| t.contains("(result not kept)")), "{text:#?}");
+    w.assert_all_scripted();
+}
+
+/// A call that needs a yes waits for the card on the screen: allowed, it runs;
+/// declined, it is refused and the talk goes on. Words said aloud answer
+/// nothing.
+#[tokio::test]
+async fn a_call_waits_for_the_card_and_no_spoken_yes_answers_it() {
+    let w = World::start(Setup::default()).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    assert_eq!(page.call("c1", "Burn", json!({"what": "scraps"})).await, json!({"state": "waiting_for_yes"}));
+    assert_eq!(page.next(0).await["events"], json!([{"n": 1, "kind": "card_open", "call_id": "c1"}]));
+    page.say(&[("y1", "person", "Yes, do it."), ("y2", "ling", "Please answer on the screen.")]).await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let card = card_in(&w, &sid).await;
+    assert_eq!(bench_file(&w, "burned.txt"), "", "a spoken yes ran it");
+    w.api.answer(&card, "allow").await;
+    let done = page.next(1).await;
+    assert_eq!((&done["events"][0]["call_id"], &done["events"][0]["state"]), (&json!("c1"), &json!("done")), "{done}");
+    assert_eq!(bench_file(&w, "burned.txt").trim(), "burned scraps");
+
+    // The yes was for that call alone: the next is asked, and declined.
+    assert_eq!(page.call("c2", "Burn", json!({"what": "oak"})).await["state"], "waiting_for_yes");
+    w.api.answer(&card_in(&w, &sid).await, "deny").await;
+    let refused = page.next(3).await;
+    assert_eq!((&refused["events"][0]["call_id"], &refused["events"][0]["state"]), (&json!("c2"), &json!("refused")), "{refused}");
+    let looked = page.call("c3", "Look", json!({"what": "ash"})).await;
+    assert_eq!(looked["state"], "done", "{looked}");
+    assert_eq!(bench_file(&w, "burned.txt").lines().count(), 1);
+    page.end().await;
+}
+
+/// A typed message ends the talk, stops the call that runs, and is answered —
+/// the spoken rows before it in the file and in the model's thread.
+#[tokio::test]
+async fn a_typed_message_ends_the_talk_and_is_answered() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Typed answer.")])).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    page.say(&[("t1", "person", "SPOKEN-WORDS")]).await;
+    page.stall().await;
+    let standing = page.ended();
+    let mark = w.mark();
+    let typed = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        w.api.chat(&sid, &w.work(), "TYPED-WORDS").await
+    };
+    let (told_of_it, sent) = tokio::join!(standing, typed);
+    assert_eq!(told_of_it, "typed_message");
+    assert_eq!(sent["agent_id"], "ling");
+    until("the typed message answered", async || w.model.calls_of(Agent::Ling).len() == 1).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    until("her answer kept", async || kept(&w, &sid).last().is_some_and(|l| l == "ling: Typed answer.")).await;
+    assert_eq!(kept(&w, &sid), ["user: SPOKEN-WORDS", "call Bash", "user: TYPED-WORDS", "ling: Typed answer."]);
+    let thread = w.model.calls_of(Agent::Ling)[0].text();
+    assert!(thread.find("SPOKEN-WORDS").unwrap() < thread.find("TYPED-WORDS").unwrap());
+
+    // What the page still had, it sends with its next talk; nothing more is
+    // taken by this one.
+    let late = page.say(&[("t2", "person", "LAST-WORDS")]).await;
+    assert_eq!(late, json!({"state": "ended", "reason": "typed_message"}));
+    assert_eq!(page.call("c2", "Look", json!({"what": "oak"})).await["state"], "ended");
+    let lines = json!({"rows": [
+        {"id": "t1", "who": "person", "text": "SPOKEN-WORDS"},
+        {"id": "t2", "who": "person", "text": "LAST-WORDS"},
+    ]});
+    let again = Page::open(&w, &sid, Some("bench"), lines).await;
+    let count = |words: &str| kept(&w, &sid).iter().filter(|l| l.contains(words)).count();
+    assert_eq!((count("SPOKEN-WORDS"), count("LAST-WORDS")), (1, 1), "{:?}", kept(&w, &sid));
+    assert_eq!(again.opened["rows"].as_array().unwrap().last().unwrap()["text"], "LAST-WORDS");
+    again.end().await;
+    w.assert_all_scripted();
+}
+
+/// The newest open has the session, and the older page is told; a talk
+/// opened again in its middle is given the same parts.
+#[tokio::test]
+async fn a_second_open_takes_the_talk_over() {
+    let w = World::start(Setup::default()).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let lesson = json!({"place_text": "LESSON FOUR"});
+    let first = Page::open(&w, &sid, Some("bench"), lesson.clone()).await;
+    first.stall().await;
+    let (told_of_it, second) = tokio::join!(first.ended(), Page::open(&w, &sid, Some("bench"), lesson));
+    assert_eq!(told_of_it, "opened_again");
+    assert_ne!(first.talk(), second.talk());
+    let parts = |page: &Page| -> Vec<String> {
+        let said = page.opened["instruction"].as_str().unwrap();
+        said.lines().filter(|l| l.starts_with("## ") || l.contains("LESSON")).map(str::to_string).collect()
+    };
+    assert_eq!(parts(&first), parts(&second));
+    assert_eq!(first.opened["tools"], second.opened["tools"]);
+    assert_eq!(second.call("c1", "Look", json!({"what": "ash"})).await["state"], "done", "another talk's id");
+    second.end().await;
+}
+
+/// A page that stops standing at `next` is gone: after twenty seconds its
+/// talk ends and the session is free.
+#[tokio::test]
+async fn a_talk_nobody_stands_at_ends_and_lets_the_session_go() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Here.")])).await;
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    // An empty answer after about twenty seconds, the talk alive all along.
+    let stood = Instant::now();
+    assert_eq!(page.post("next", json!({"after": 0})).await, json!({"events": []}));
+    assert!(stood.elapsed() > Duration::from_secs(19), "{:?}", stood.elapsed());
+    tokio::time::sleep(Duration::from_secs(10)).await;
+    assert_eq!(page.call("c1", "find_tools", json!({"name": "Read"})).await["state"], "done", "gone too soon");
+    tokio::time::sleep(Duration::from_secs(12)).await;
+    assert_eq!(page.next(0).await["ended"], "page_gone");
+    w.turn(&sid, &w.work(), "Still there?", Agent::Ling).await;
+    w.assert_all_scripted();
+}
+
+/// Ended with a card open: the card leaves the screen, what it asked for does
+/// not happen, and the next typed turn runs.
+#[tokio::test]
+async fn an_end_with_a_card_open_drops_the_card_and_holds_nothing() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Go on.")])).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    assert_eq!(page.call("c1", "Burn", json!({"what": "oak"})).await["state"], "waiting_for_yes");
+    page.end().await;
+    until("the card gone", async || w.api.pending(&sid, None).await.is_empty()).await;
+    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    assert_eq!(bench_file(&w, "burned.txt"), "");
+    w.assert_all_scripted();
+}
+
+/// Stop in the chat ends a talk, whether a call runs or not.
+#[tokio::test]
+async fn stop_in_the_chat_ends_the_talk() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Yes.")])).await;
+    install_bench(&w).await;
+    for (title, busy) in [("idle", false), ("busy", true)] {
+        let sid = w.api.create_session(json!({"title": title, "skill": "bench"})).await;
+        let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
+        if busy {
+            page.stall().await;
+        }
+        let run = w.events().iter().rev().find_map(|e| {
+            (e["session_id"] == sid.as_str()).then(|| e["run_id"].as_str().map(str::to_string)).flatten()
+        });
+        w.api.post("/api/agent-cancel", json!({"run_id": run.expect("the talk's run on the page")})).await;
+        assert_eq!(page.ended().await, "stopped", "{title}");
+    }
+    let sid = w.api.create_session(json!({"title": "after", "skill": "bench"})).await;
+    w.turn(&sid, &w.work(), "There?", Agent::Ling).await;
+    w.assert_all_scripted();
+}
+
+/// A page's hidden kickoff and a background task's end wait for the talk's
+/// end; neither ends it, and both run after it.
+#[tokio::test]
+async fn a_kickoff_and_a_task_end_wait_for_the_talk() {
+    let background = tool("Bash", json!({"cmd": "sleep 2; echo TASK-DONE", "run_in_background": true}));
+    let script = vec![background, text("Started."), text("First after."), text("Second after.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Run it behind.").await;
+    let mut finished = false;
+    while !finished {
+        match w.wait_run(&sid, Agent::Ling, mark).await {
+            crate::support::engine::RunEnd::Finished => finished = true,
+            crate::support::engine::RunEnd::Asked(card) => w.api.answer(&card, "grant").await,
+        }
+    }
+    let before = w.model.calls_of(Agent::Ling).len();
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    w.api.chat(&sid, &w.work(), "[HIDDEN] The page says good morning.").await;
+    tokio::time::sleep(Duration::from_secs(4)).await;
+    assert_eq!(page.call("c1", "find_tools", json!({"name": "Read"})).await["state"], "done", "the talk went on");
+    assert_eq!(w.model.calls_of(Agent::Ling).len(), before, "a turn ran under the talk");
+    page.end().await;
+    until("both turns after the talk", async || w.model.calls_of(Agent::Ling).len() == before + 2).await;
+    let after: String = w.model.calls_of(Agent::Ling)[before..].iter().map(Call::text).collect();
+    assert!(after.contains("good morning") && after.contains("TASK-DONE"), "{after}");
+    let calls = w.model.calls_of(Agent::Ling);
+    for later in &calls[before..] {
+        let (now, then) = (told(later), told(&calls[before - 1]));
+        assert_eq!(now.0, then.0);
+        let new: Vec<&str> = now.1.split("\\n").filter(|l| !then.1.contains(l)).collect();
+        // The one line every turn that nobody typed is given.
+        assert!(
+            new.iter().all(|l| l.starts_with("The person did not type this turn")),
+            "a turn after the talk is told something else: {new:#?}"
+        );
+    }
+    w.assert_all_scripted();
+}
+
+/// The engine restarts in the middle of a talk: the page is told so, and the
+/// session has no turn to go on with.
+#[tokio::test]
+async fn a_restart_ends_the_talk_and_continues_nothing() {
+    let mut w = World::start(Setup::default().script(Agent::Ling, vec![text("Back.")])).await;
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    page.say(&[("r1", "person", "BEFORE-THE-RESTART")]).await;
+    let talk = page.talk().to_string();
+    drop(page);
+    w.engine.restart(&w.home).await;
+    let body = json!({"session_id": sid, "talk": talk, "after": 0});
+    assert_eq!(w.api.post("/api/live/next", body).await, json!({"events": [], "ended": "engine_restart"}));
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    assert!(w.model.calls_of(Agent::Ling).is_empty(), "the talk was gone on with");
+    w.turn(&sid, &w.work(), "Hello again.", Agent::Ling).await;
+    assert!(w.model.calls_of(Agent::Ling)[0].text().contains("BEFORE-THE-RESTART"));
+    w.assert_all_scripted();
+}
+
+/// What the restarting engine itself does: it does not wait for a talk, ends
+/// it, and its plan names no turn of it — a message that waited behind it is
+/// kept as any queued one. (The restart is stopped just before its helper
+/// would start, by a status file that cannot be cleared; the plan it wrote is
+/// read through a second name of the file.)
+#[tokio::test]
+async fn a_restarts_plan_has_no_turn_for_a_talk() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Good morning.")])).await;
+    let talked = w.api.create_session(json!({"title": "Talked"})).await;
+    let waited = w.api.create_session(json!({"title": "Waited"})).await;
+    let one = Page::open(&w, &talked, None, json!({})).await;
+    let two = Page::open(&w, &waited, None, json!({})).await;
+    w.api.chat(&waited, &w.work(), "[HIDDEN] The page says good morning.").await;
+
+    let dir = w.home.linggen_home().join("restart");
+    std::fs::create_dir_all(dir.join("status.json")).unwrap();
+    std::fs::write(dir.join("resume.json.new"), "").unwrap();
+    std::fs::hard_link(dir.join("resume.json.new"), dir.join("seen.json")).unwrap();
+    let build = w.home.root.join("a-build");
+    std::fs::write(&build, "#!/bin/sh\necho ling 9.9.9\n").unwrap();
+    std::fs::set_permissions(&build, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let begun = Instant::now();
+    let ask = json!({"binary": build, "session_id": talked, "wait_secs": 60});
+    let (status, said) = w.api.post_for_bytes("/api/engine/restart", ask).await;
+    let said = String::from_utf8_lossy(&said);
+    assert!(status == 500 && said.contains("restart status"), "{status} {said}");
+    assert!(begun.elapsed() < Duration::from_secs(20), "it waited for a talk: {:?}", begun.elapsed());
+
+    for page in [&one, &two] {
+        assert_eq!(page.ended().await, "engine_restart");
+    }
+    let plan: Value = serde_json::from_slice(&std::fs::read(dir.join("seen.json")).unwrap()).unwrap();
+    let sessions = plan["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1, "{plan}");
+    assert_eq!(sessions[0]["session_id"], waited.as_str());
+    assert!(sessions[0].get("agent_id").is_none() && sessions[0]["queued"][0]["text"].is_string(), "{plan}");
+    until("the message that waited", async || w.model.calls_of(Agent::Ling).len() == 1).await;
+}
+
+/// No session, another's, one where another page's talk would be, one where a
+/// turn runs: refused, with a word for each, and nothing is started.
+#[tokio::test]
+async fn a_talk_is_held_only_where_the_page_itself_talks() {
+    let (w, _) = crate::day_session::day_world_at(12, Setup::default().script(
+        Agent::Ling,
+        vec![text("Morning."), tool("Bash", json!({"cmd": "rm -rf there"})), text("As you like.")],
+    ))
+    .await;
+    let look = action("Look", "read", false, "echo {{what}}");
+    install_app_with(&w, "purse", "A test purse.", "private-talk: true\n", &look).await;
+    let plain = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let theirs = w.api.create_session(json!({"title": "Theirs"})).await;
+    let file = w.home.linggen_home().join(format!("sessions/{theirs}/session.yaml"));
+    let meta: String = std::fs::read_to_string(&file).unwrap().lines().filter(|l| !l.starts_with("user_id:")).map(|l| format!("{l}\n")).collect();
+    std::fs::write(&file, format!("{meta}user_id: u-friend\n")).unwrap();
+    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    crate::day_session::turn_at(&w, &day, None, "Good morning.", Agent::Ling).await;
+
+    let refused = async |sid: &str, app: Option<&str>| {
+        let (status, body) = try_open(&w, sid, app, json!({})).await;
+        (status, body["error"].as_str().unwrap_or_default().to_string())
+    };
+    assert_eq!(refused("sess-nobody-made", None).await, (404, "no_session".into()));
+    // Judged before the route, where every request's session is.
+    assert_eq!(refused(&theirs, None).await.0, 403);
+    assert_eq!(refused("", None).await, (403, "not_theirs".into()));
+    assert_eq!(refused(&day, Some("purse")).await, (409, "wrong_session".into()), "a private app's talk is its own");
+
+    let mark = w.mark();
+    w.api.chat(&plain, &w.work(), "Remove it.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&plain, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    assert_eq!(refused(&plain, None).await, (409, "busy".into()));
+    w.api.answer(&card, "deny").await;
+    w.finish_run(&plain, Agent::Ling, mark).await;
+    Page::open(&w, &plain, None, json!({})).await.end().await;
+
+    let bad_line = json!({"session_id": plain, "rows": [{"id": "has space", "who": "person", "text": "x"}]});
+    for body in [json!({}), bad_line, json!([1])] {
+        let (got, said) = w.api.post_with_status("/api/live/open", body).await;
+        assert_eq!((got, &said["error"]), (400, &json!("bad_request")), "{said}");
+    }
+    w.assert_all_scripted();
+}
+
+/// Over the data channel the owner's own phone may hold a talk; another
+/// account's, a signed-out one and a peer that named no device may not, at any
+/// of the five doors. Over plain HTTP from the network nobody may, the owner's
+/// phone included.
+#[tokio::test]
+async fn only_the_owner_and_never_over_the_networks_own_socket() {
+    let phones = [("owner", "u-owner"), ("friend", "u-friend")];
+    let w = World::start_with_home(Setup { lan: true, ..Setup::default() }, |home| {
+        let root = home.linggen_home();
+        let mut rows: Vec<Value> = phones
+            .iter()
+            .map(|(id, account)| {
+                json!({
+                    "id": format!("phone-{id}"), "name": id, "secret": format!("tok-live-{id}"), "created_at": 0,
+                    "kind": "phone", "contract": 2, "account": {"id": account, "name": account}, "verified_account": account,
+                })
+            })
+            .collect();
+        rows.push(json!({"id": "phone-nobody", "name": "nobody", "secret": "tok-live-nobody", "created_at": 0, "kind": "phone", "contract": 2}));
+        std::fs::write(root.join("paired-devices.json"), json!(rows).to_string()).unwrap();
+        let people = json!({"version": 1, "owner": {"mine_only": []}, "people": {"u-friend": {"level": "edit"}}});
+        std::fs::write(root.join("people.json"), people.to_string()).unwrap();
+        std::fs::write(root.join("account.toml"), "api_token = ''\nuser_id = 'u-owner'\n").unwrap();
+    })
+    .await;
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let doors = |talk: &str| {
+        [
+            ("call", json!({"session_id": sid, "talk": talk, "id": "x", "name": "find_tools", "args": {"name": "Read"}})),
+            ("rows", json!({"session_id": sid, "talk": talk, "rows": [{"id": "x", "who": "person", "text": "NOT-THEIRS"}]})),
+            ("next", json!({"session_id": sid, "talk": talk})),
+            ("end", json!({"session_id": sid, "talk": talk})),
+            ("open", json!({"session_id": sid})),
+        ]
+    };
+    let base = format!("http://{}:{}", lan_address(), w.engine.port);
+    for token in [Some("tok-live-nobody"), Some("tok-live-friend")] {
+        let mut peer = Peer::connect(&base, token).await;
+        for (door, body) in doors(page.talk()) {
+            let (status, said) = over(&mut peer, door, body).await;
+            assert_eq!(status, 403, "{token:?} at {door}: {said}");
+        }
+    }
+    let http = reqwest::Client::new();
+    for token in [None, Some("tok-live-friend"), Some("tok-live-owner")] {
+        for (door, body) in doors(page.talk()) {
+            let mut req = http.post(format!("{base}/api/live/{door}")).json(&body);
+            if let Some(token) = token {
+                req = req.header("x-linggen-device", token);
+            }
+            let status = req.send().await.unwrap().status().as_u16();
+            assert!(status == 401 || status == 403, "{token:?} at {door} over plain HTTP: {status}");
+        }
+    }
+    // As the channel sends on a request of a peer that named no device, and
+    // of a room's guest.
+    for level in ["chat", "admin"] {
+        for (door, body) in doors(page.talk()) {
+            let req = http.post(format!("{}/api/live/{door}", w.engine.base_url())).json(&body);
+            let req = req.header("x-linggen-tunnel", "1").header("x-linggen-level", level);
+            let status = req.send().await.unwrap().status().as_u16();
+            assert_eq!(status, 403, "no one at {level} at {door}");
+        }
+    }
+    assert!(!kept(&w, &sid).iter().any(|l| l.contains("NOT-THEIRS")));
+    assert_eq!(page.call("c1", "find_tools", json!({"name": "Read"})).await["state"], "done", "the talk is untouched");
+
+    let mut own = Peer::connect(&base, Some("tok-live-owner")).await;
+    let (status, opened) = over(&mut own, "open", json!({"session_id": sid})).await;
+    assert!(status == 200 && opened["talk"].is_string(), "{status} {opened}");
+    assert_eq!(page.next(0).await["ended"], "opened_again");
+    let end = json!({"session_id": sid, "talk": opened["talk"]});
+    assert_eq!(over(&mut own, "end", end).await.1["state"], "ended");
+}
+
+async fn over(peer: &mut Peer, door: &str, body: Value) -> (u64, Value) {
+    let rid = format!("live-{door}");
+    peer.send(json!({"type": "http_request", "request_id": rid, "method": "POST", "url": format!("/api/live/{door}"), "body": body}));
+    let msg = peer.message(|m| m["request_id"] == rid.as_str()).await;
+    let body = msg["data"]["body"].as_str().map_or(Value::Null, |b| serde_json::from_str(b).unwrap_or(json!(b)));
+    (msg["data"]["status"].as_u64().unwrap_or(0), body)
+}

@@ -312,6 +312,9 @@ mod tests {
                 PermissionMode::Chat,
                 "{method} {path}"
             );
+            // A room's guest reaches none of them, whatever the room allows.
+            let guest = crate::server::routes::classes::tunnel_allows(PermissionMode::Edit, method, path);
+            assert!(!guest, "{method} {path} is open to a room");
         }
     }
 

@@ -1,7 +1,8 @@
 //! Who lets a message into a session while the engine restarts itself
 //! (doc/background-tasks-spec.md § Engine restart). Every way a turn starts
 //! — a person's message (native or Claude), a task's end, a turn of
-//! Yinyue's — passes [`admit`] or [`admit_in_line`]. The restart snapshot
+//! Yinyue's — passes [`admit`] or [`admit_in_line`]; a live talk, which has
+//! no message to keep, passes [`enter`]. The restart snapshot
 //! holds the gate while it reads the turns and queues, so no message is half
 //! admitted then; once the plan is kept (`frozen`), every new message joins
 //! the plan's queue instead of a turn the restart would end. If this engine

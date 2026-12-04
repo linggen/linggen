@@ -36,6 +36,7 @@ mod memory_ops;
 mod met;
 mod model_kinds;
 mod leftovers;
+mod live_talk;
 mod live_token;
 mod missions;
 mod notes;

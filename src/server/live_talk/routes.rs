@@ -12,6 +12,7 @@ use super::rows::Line;
 use super::turn::{open, Asked};
 use super::{ended_answer, find, told, Ended, Found, Refusal, Talk};
 use crate::engine::live_loop::LiveCall;
+use crate::server::chat::TurnedAway;
 use crate::server::person::Person;
 use crate::server::ServerState;
 use axum::body::Bytes;
@@ -211,6 +212,7 @@ impl IntoResponse for Refusal {
     fn into_response(self) -> Response {
         let (status, error) = match self {
             Self::NotOwner(refused) => return refused,
+            Self::TurnedAway(TurnedAway::With { status, .. }) => (StatusCode::CONFLICT, status),
             Self::TurnedAway(away) => return away.into_response(),
             // No failure: the talk is over, and why.
             Self::Ended(why) => return Json(ended_answer(why.unwrap_or(Ended::ByPage))).into_response(),
