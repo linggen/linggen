@@ -247,6 +247,8 @@ A skill's page runs the skill's declared shell tools through `POST /api/skills/{
 
 ### Reach: offered anywhere
 
+**Decided 2026-12-04, not built:** the default turns round. An action is Ling's to use from any place unless the app marks it for use inside the app only; a private app and an agent outside Linggen still need it opened. See [the tool catalogue](agent-spec.md#the-tool-catalogue). What follows is what runs today.
+
 `reach: here | anywhere` on a tool says where it is offered. `here` (the default, and what a tool with no `reach` is) is the app's own session only. `anywhere` also offers it from any other session of the owner's — through `AppTool`, which a plain chat, the daily session and Yinyue have — and to Yinyue:
 
 ```yaml

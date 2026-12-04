@@ -80,6 +80,44 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 | `agent_chat`, `Express`, `Voice`, `answer_prompt` | Forward once, move the avatar, set mute, relay a person's answer |
 | `lock_paths`, `unlock_paths` | Internal file locks, not model-facing |
 
+### The tool catalogue
+
+**Decided 2026-12-04, not built.** Every tool is Ling's; her context does not
+carry every manual. The set must hold at hundreds and thousands of tools.
+
+One catalogue lists built-in tools, app actions, skills and MCP tools. An
+entry has a name, a folder, one line, its full use, its class and where it may
+be used. Every list, search and call reads it. It replaces `AppTool`, the app
+index and the skills listing; it is not a fifth way beside them.
+
+| Level | What the turn carries | Size |
+| --- | --- | --- |
+| In hand | The few tools most turns need, ready to call | Fixed: one declared list per driver (typed, live voice) |
+| Directory | Folders, each with its tools' names while they fit, then a count and a few examples | Has a ceiling |
+| Full use | Description and arguments, or a skill's instructions | Read when needed |
+
+- **`find_tools`**: with nothing, the directory; with a folder, its tools;
+  with words, a search by meaning; with a name, that entry's full use.
+- **`use_tool`**: runs one by name. The gate judges the named tool, never
+  the wrapper; a call with missing arguments is answered with its arguments.
+- A live voice has in hand: `find_tools`, `use_tool`, `WebSearch`,
+  `WebFetch`, `memory_search`, `memory_add`, `RunApp`, `recent_activity`.
+  Each has a one-line card beside its full description, held by a test.
+  Measured: with the long descriptions a voice model often did not look
+  things up; with nothing in hand it missed plain needs.
+- **Where an action may be used.** By default Ling may use an app's action
+  from any place. An app marks the ones that make sense only inside it (a
+  game's moves, a lesson's record); `page_only` ones stay the page's. Two stay
+  closed unless the app opens an action: a private app, and an agent outside
+  Linggen.
+- An ordinary app place adds its tools to Ling's; it does not replace them.
+  Missions, delegates, one-offs, the companion, private apps and people with
+  limits keep the narrow sets of the [occasion table](session.md#the-session-spec).
+- Keep it thin: a directory and two tools, no ranking or recommendation. The
+  search uses memory's embedding.
+- The phone's toolboxes already find before they load; they join the
+  catalogue later.
+
 ### Effective tools and permissions
 
 Offering a tool and permitting a call are separate decisions. The effective
@@ -142,13 +180,9 @@ a private app is not reachable from the day. App schemas do not all load at
 home, and app instructions load only when taken up. See
 [Reach](skill-spec.md#reach-offered-anywhere) and the [MCP app tool](mcp-spec.md#the-app-tool).
 
-**Decided 2026-12-01, not built:** in an ordinary app place, Ling keeps a
-small core tool set and the index with `AppTool` for other apps, plus the
-current app's tools. The companion keeps her own role and the place's
-member restrictions. The [occasion table](session.md#the-session-spec)
-keeps missions, delegates, NPC one-offs and private apps narrow. Today
-`allowed-tools` (or a member override, with narrow engine exceptions)
+Today `allowed-tools` (or a member override, with narrow engine exceptions)
 selects the app-place set, and the lead is not offered the reach tool there.
+[The tool catalogue](#the-tool-catalogue) replaces both.
 
 ### The symmetry rule
 

@@ -79,6 +79,25 @@ tag, environment, applicable workspace instructions, memory and only the
 tools this turn can use. Keep discovery short: load an app's instructions
 when the turn enters it or takes it up, not on every turn at home.
 
+### Typed or spoken: the turn's driver
+
+**Decided 2026-12-04, not built.** A live voice model is another way to
+assemble the same session, as a change of model or the `work` tag is; it is
+not another agent or another session. Who answers, the place, memory, the gate,
+the thread and the tag are the same. The driver decides three things only: a
+leaner prompt (one row of the prompt profile), which tools are
+[in hand](agent-spec.md#the-tool-catalogue) with short cards, and who runs the
+loop: the voice service asks for a call, the engine runs it.
+
+- The engine assembles the voice's instruction and tools; an app adds its
+  part as the place's text and never writes who Ling is.
+- What is said is kept as rows of the same thread, so typing goes on from it.
+- A slow call is answered at once with "working"; its result is told when
+  nobody is speaking.
+- What needs the person's yes is asked on the screen, as for a typed turn. A
+  spoken yes comes later.
+- The phone does the same on its own thread with its own tools.
+
 ### Beside the turn
 
 One world, one memory. Each app may declare a **world line**, a short,
