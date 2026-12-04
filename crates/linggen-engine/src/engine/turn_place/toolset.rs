@@ -70,6 +70,33 @@ impl AgentEngine {
         }
     }
 
+    /// Whether one of her tools is sent with its full description at the
+    /// place she is in, or reached through the directory. At an app that
+    /// names its tools she carries those, the app's own, whatever she takes
+    /// up there, her memory and notes and the ways to ask and to be heard; a game's
+    /// turn does not carry the manual of every tool she has.
+    pub(crate) fn in_hand_here(&self, name: &str) -> bool {
+        let app = match self.place_tools() {
+            PlaceTools::AppOnly => return true,
+            PlaceTools::WithHers => self.active_skill.as_ref(),
+        };
+        app.is_none_or(|app| app.allowed_tools.is_none() || self.is_the_apps(app, name))
+            || self.tools.skill_tools.contains_key(name)
+            || name.starts_with("mcp__memory__")
+            || self.own_note_tools().any(|note| note == name)
+            || matches!(name, "AskUser" | "Voice")
+    }
+
+    /// The names of the tools sent in full at an app's place where she has
+    /// hers too; `None` anywhere else.
+    pub(crate) fn offered_names_at_an_app(&self, allowed: Option<&HashSet<String>>) -> Option<HashSet<String>> {
+        (self.place_tools() == PlaceTools::WithHers).then(|| {
+            let defs = self.offered_tool_definitions(allowed);
+            let name = |d: &serde_json::Value| d.pointer("/function/name").and_then(|n| n.as_str()).map(str::to_owned);
+            defs.iter().filter_map(name).collect()
+        })
+    }
+
     /// The grants a call of `tool` is judged under. Where she has her own
     /// tools beside the app's, the app's `permission:` block is the reach of
     /// what the app names and of its own tools; a tool of hers has of it only

@@ -13,7 +13,7 @@
               "list",
               "get"
             ],
-            "description": "omit op for semantic · semantic: query, tier?, scope_root?, limit? · list: tier?, types?, scope_root?, indexed?, past_ttl?, day?, unjudged?, sort?, limit?, offset? · get: id"
+            "description": "omit op for semantic · semantic: query, tier?, scope_root?, limit? · list: tier?, types?, status?, scope_root?, indexed?, past_ttl?, day?, unjudged?, sort?, limit?, offset? · get: id"
           },
           "query": {
             "type": "string",
@@ -52,6 +52,14 @@
             },
             "description": "Only rows of these types."
           },
+          "status": {
+            "type": "string",
+            "enum": [
+              "new",
+              "solve",
+              "solved"
+            ]
+          },
           "indexed": {
             "type": "boolean",
             "description": "Only indexed rows (true) or only the rest (false)."
@@ -87,13 +95,21 @@
     },
     {
       "name": "memory_add",
-      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
+      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
       "inputSchema": {
         "type": "object",
         "properties": {
           "content": {
             "type": "string",
             "description": "The fact text the model will see when this row is recalled."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "solve",
+              "solved"
+            ],
+            "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -185,7 +201,7 @@
     },
     {
       "name": "memory_update",
-      "description": "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids.",
+      "description": "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -195,6 +211,14 @@
           "content": {
             "type": "string",
             "description": "Replacement fact text."
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "solve",
+              "solved"
+            ],
+            "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -286,7 +310,7 @@
               "dream_status",
               "dream_run"
             ],
-            "description": "session_start: cwd?, root? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
+            "description": "session_start: cwd?, root?, upkeep? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
           },
           "cwd": {
             "type": "string",
@@ -295,6 +319,14 @@
           "root": {
             "type": "string",
             "description": "HOST-FILLED — the session's root (git root, or where it started)."
+          },
+          "upkeep": {
+            "type": "string",
+            "enum": [
+              "local",
+              "remote"
+            ],
+            "description": "A host that loads the block once at session start asks for the upkeep line: local = its Linggen runs on its own machine, remote = another machine's. Leave it out otherwise."
           },
           "date": {
             "type": "string",

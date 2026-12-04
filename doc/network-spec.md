@@ -156,7 +156,7 @@ cannot point it elsewhere.
 | `ling`, as a program | HTTP REST | `POST /api/memory/<verb>` — dream rollup, scheduler stats, core block, skill pages, the phone's passthrough. *2.3:* no edge — an in-process call on memory's runtime |
 | A second machine on the LAN | HTTP MCP, JSON-RPC | `/mcp` with `x-linggen-device`. *2.3:* not on the network — the engine's port, `/mcp/memory` (retired in 2.5); *2.5:* `/mcp` |
 | `ling-mem` CLI | HTTP REST | port read from `daemon.json`. *2.3:* `ling mem <verb>` — the engine's port from the lock file, `/mem/api/memory/<verb>`; engine down, the store directly under the lock |
-| Plugin hooks | HTTP MCP, JSON-RPC | `memory_search` per turn, `memory_search op=list` for core, `memory_upkeep op=days` for upkeep. *2.3:* the engine's port, `/mcp/memory` (retired in 2.5); *2.5:* `/mcp`; 9528 no longer answers |
+| Plugin hooks | HTTP MCP, JSON-RPC | `memory_search` per turn, `memory_upkeep op=session_start` once at session start (core, open rows, index, the upkeep line). *2.3:* the engine's port, `/mcp/memory` (retired in 2.5); *2.5:* `/mcp`; 9528 no longer answers |
 | Plugin hooks (local only) | spawn the CLI | `ling-mem status`, `start` — daemon lifecycle, skipped on a remote host. *2.3:* `~/.local/bin/ling-mem` is the engine's stand-in: `status` says running at the engine's version, `start`/`restart` do nothing |
 | Linggen UI | WebRTC | Settings → Memory — rows, days and review queue; scan via `/linggen:scan` in the Claude Code / Codex plugin |
 

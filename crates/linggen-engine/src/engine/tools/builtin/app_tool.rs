@@ -1,16 +1,15 @@
 //! AppTool — a model reaches an app's actions from a session that is not
-//! the app's own. What it may reach is what the app offers it: any model
-//! what the app declares `reach: anywhere`, the companion also what the
-//! app marks `pet: true` to read (`skill::reach::Offer`). Whether it may
+//! the app's own. What it may reach is what the app offers it
+//! (`skill::reach::Offer::to`). Whether it may
 //! run one is `engine::skill::judge`'s, asked at the permission gate with
 //! the app, the action and its class (`AppTool::call`) — not the prompt's.
 
 use super::super::{ToolCall, ToolResult, Tools};
 use super::Tool;
 use crate::engine::permission::{ActionClass, PermissionMode};
-use crate::engine::skill::reach::Offer;
+use crate::engine::skill::reach::{Caller, Offer};
 use crate::engine::skill::tools::{
-    action_row, anywhere_tools, model_may_start, pet_tools, resolve_offered, run, run_for_pet, Refusal,
+    action_row, model_may_start, offered_tools, pet_tools, resolve_offered, run, run_for_pet, Refusal,
 };
 use crate::engine::skill::Skill;
 use crate::engine::skill_tool::SkillToolDef;
@@ -140,7 +139,7 @@ impl Tools {
             .get_manager()
             .ok_or_else(|| Refusal::NoSkill("no apps to reach here".into()))?;
         let skill = manager.skills.get_skill(app).await.ok_or_else(|| Refusal::no_skill(app))?;
-        let (def, offer) = resolve_offered(&skill, tool, self.is_companion(), |offer| {
+        let (def, offer) = resolve_offered(&skill, tool, self.app_caller(), |offer| {
             self.app_reachable(&skill, offer)
         })?;
         let def = def.clone();
@@ -161,8 +160,37 @@ impl Tools {
         }
     }
 
+    /// Who this run is to an app that is not its own.
+    fn app_caller(&self) -> Caller {
+        match self.is_companion() {
+            true => Caller::Companion,
+            false => Caller::Ling,
+        }
+    }
+
+    /// `skill`'s actions this run's model is offered from where it stands:
+    /// what the prompt's index, the catalogue and `AppTool` list. The
+    /// companion's are judged too (`pet_tools`): she is shown what she may
+    /// call in this turn.
+    pub(crate) fn offered_here<'a>(&self, skill: &'a Skill) -> Vec<&'a SkillToolDef> {
+        let caller = self.app_caller();
+        let offered: Vec<(&SkillToolDef, Offer)> = match caller {
+            Caller::Companion => pet_tools(skill, self.person_spoke)
+                .map(|t| (t, Offer::to(t, skill.private_talk, caller)))
+                .collect(),
+            Caller::Ling | Caller::Outside => offered_tools(skill, caller).collect(),
+        };
+        offered
+            .into_iter()
+            .filter(|(_, offer)| self.app_reachable(skill, *offer).is_ok())
+            .map(|(tool, _)| tool)
+            .collect()
+    }
+
     /// Whether this session's model may reach `skill`'s actions offered as
-    /// `offer`. What is offered anywhere is also the
+    /// `offer`. What is Ling's is the owner's talks' alone: a person held to
+    /// the apps they were given reaches of them what is offered anywhere.
+    /// What is offered anywhere is also the
     /// person's to use (`People::may_use_app`, as the turn's policy holds
     /// it), and a model's to start; and not a private app's, which keeps a
     /// session of its own out of the day — as the Skill tool refuses it.
@@ -173,11 +201,17 @@ impl Tools {
         if offer == Offer::Anywhere && !given {
             return Err(Refusal::NotYours(format!("'{app}' is not one of the apps you may use")));
         }
+        let limited = self.session_policy.as_ref().is_some_and(|p| p.allowed_skills.is_some());
+        if offer == Offer::Ling && limited {
+            return Err(Refusal::NotYours(format!(
+                "'{app}' offers you only what it offers anywhere"
+            )));
+        }
         // Whose use this is reaches the app's data, whatever it is offered as.
         if self.reach_app(app).is_none() {
             return Err(Refusal::NotYours(crate::account::data::not_your_app(app)));
         }
-        if offer != Offer::Anywhere {
+        if !matches!(offer, Offer::Anywhere | Offer::Ling) {
             return Ok(());
         }
         model_may_start(skill)?;
@@ -224,24 +258,11 @@ async fn list_for(tools: &Tools, app: Option<&str>) -> Result<String> {
     Ok(rows_or_none(rows))
 }
 
-/// What the apps offer this caller, as JSON lines: the companion what she
-/// may call in this turn, any other model what is offered anywhere and is
-/// not closed to it ([`Tools::app_reachable`]).
+/// What the apps offer this caller, as JSON lines ([`Tools::offered_here`]).
 fn listing(tools: &Tools, skills: &[Skill]) -> Vec<String> {
-    let companion = tools.is_companion();
     skills
         .iter()
-        .flat_map(|s| {
-            let offered: Vec<&SkillToolDef> = match companion {
-                true => pet_tools(s, tools.person_spoke).collect(),
-                false => anywhere_tools(s).collect(),
-            };
-            offered
-                .into_iter()
-                .filter(|t| tools.app_reachable(s, Offer::to_caller(t, companion)).is_ok())
-                .map(|t| action_row(s, t).to_string())
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|s| tools.offered_here(s).into_iter().map(move |t| action_row(s, t).to_string()))
         .collect()
 }
 
@@ -269,15 +290,15 @@ mod tests {
     }
 
     /// An app with a read, an edit and a destructive action offered
-    /// anywhere, a read offered to her alone, and one kept here.
+    /// anywhere, one kept here that she may read, and one kept here.
     fn jukebox(dir: &std::path::Path, extra: &str) -> Skill {
         let text = format!(
             "---\nname: jukebox\ndescription: Plays music.\n{extra}permission:\n  paths:\n    - {{ path: \"{dir}\", mode: edit }}\ntools:\n\
              \x20 - name: List\n    description: What is in the library.\n    cmd: \"echo listing\"\n    tier: read\n    reach: anywhere\n\
              \x20 - name: Play\n    description: Play a song.\n    cmd: \"echo playing\"\n    tier: edit\n    reach: anywhere\n\
              \x20 - name: Delete\n    description: Delete a song.\n    cmd: \"echo deleted\"\n    tier: destructive\n    reach: anywhere\n\
-             \x20 - name: Peek\n    description: Hers.\n    cmd: \"echo peeked\"\n    tier: read\n    pet: true\n\
-             \x20 - name: Tune\n    description: Here only.\n    cmd: \"echo tuned\"\n    tier: read\n---\nbody\n",
+             \x20 - name: Peek\n    description: Hers.\n    cmd: \"echo peeked\"\n    tier: read\n    pet: true\n    reach: here\n\
+             \x20 - name: Tune\n    description: Here only.\n    cmd: \"echo tuned\"\n    tier: read\n    reach: here\n---\nbody\n",
             dir = dir.display()
         );
         let mut skill = crate::extensions::skills::parse_skill_text(&text, SkillSource::Project).unwrap();
@@ -404,5 +425,44 @@ mod tests {
         assert_eq!(why, "no skill 'jukebox'");
         let his = tools_for(dir.path(), "ling", skills);
         assert!(call(&his, json!({"app": "jukebox", "tool": "List"})).await.is_ok());
+    }
+
+    /// An app whose one action carries no `reach:`.
+    fn radio(dir: &std::path::Path, extra: &str) -> Skill {
+        let text = format!(
+            "---\nname: radio\ndescription: Plays stations.\n{extra}permission:\n  paths:\n    - {{ path: \"{dir}\", mode: edit }}\ntools:\n\
+             \x20 - name: Tune\n    description: Pick a station.\n    cmd: \"echo tuned\"\n    tier: read\n---\nbody\n",
+            dir = dir.display()
+        );
+        let mut skill = crate::extensions::skills::parse_skill_text(&text, SkillSource::Project).unwrap();
+        skill.skill_dir = Some(dir.to_path_buf());
+        skill
+    }
+
+    /// An action with no `reach:` is Ling's from any of the owner's talks —
+    /// and nobody else's: not Yinyue's, not out of a private app, not a
+    /// person's who is held to the apps they were given.
+    #[tokio::test]
+    async fn an_unmarked_action_is_lings_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let tune = json!({"app": "radio", "tool": "Tune"});
+        let mut ling = tools_for(dir.path(), "ling", vec![radio(dir.path(), "")]);
+        assert_eq!(tools_named(&call(&ling, json!({})).await.unwrap()), ["Tune"]);
+        assert!(call(&ling, tune.clone()).await.unwrap().contains("tuned"));
+        ling.session_id = Some("sess-day-2026-12-04".into());
+        assert!(call(&ling, tune.clone()).await.is_ok(), "from the day's session too");
+
+        let this_mac = Some(crate::account::data::this_mac());
+        let given = crate::engine::session_policy::SessionPolicy::person(vec!["radio".into()], vec![], this_mac);
+        let mut limited = tools_for(dir.path(), "ling", vec![radio(dir.path(), "")]);
+        limited.session_policy = Some(given);
+        let mut yinyue = tools_for(dir.path(), "yinyue", vec![radio(dir.path(), "")]);
+        yinyue.person_spoke = true;
+        let private = tools_for(dir.path(), "ling", vec![radio(dir.path(), "private-talk: true\n")]);
+        let user_only = tools_for(dir.path(), "ling", vec![radio(dir.path(), "disable-model-invocation: true\n")]);
+        for (who, tools) in [("limited", limited), ("yinyue", yinyue), ("private", private), ("user only", user_only)] {
+            assert!(tools_named(&call(&tools, json!({})).await.unwrap()).is_empty(), "{who} is listed it");
+            assert!(call(&tools, tune.clone()).await.is_err(), "{who} ran it");
+        }
     }
 }

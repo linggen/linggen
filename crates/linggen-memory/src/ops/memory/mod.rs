@@ -8,6 +8,7 @@ use std::sync::Arc;
 pub mod admin;
 pub mod dto;
 mod place;
+pub(crate) mod settle;
 pub mod read;
 pub mod update;
 mod voice;

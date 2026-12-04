@@ -7,7 +7,7 @@
  * can see exactly what context the model received that turn.
  *
  * Content shape (one row per line, format mirrors CC's `recall.sh`):
- *   From memory (<type>, from=<who>, <host>, <YYYY-MM-DD>, score=0.NN, id=<uuid>): <content>
+ *   From memory (<type>, from=<who>, <host>, <YYYY-MM-DD>[, not settled], score=0.NN, id=<uuid>): <content>
  *   ...
  *   Note: ... (optional reconcile footer when ≥2 rows)
  *
@@ -36,7 +36,7 @@ interface ParsedRecall {
 
 // `from=` and `score=` are optional so old persisted messages from before
 // those fields were added still parse. New backend output carries both.
-const ROW_RE = /^From memory \(([^,]+), (?:from=([^,]+), )?([^,]+), ([^,]+)(?:, score=([0-9.]+))?, id=([^)]+)\): (.+)$/;
+const ROW_RE = /^From memory \(([^,]+), (?:from=([^,]+), )?([^,]+), ([^,]+)(?:, not settled)?(?:, score=([0-9.]+))?, id=([^)]+)\): (.+)$/;
 
 function parseRecallText(text: string): ParsedRecall {
   const rows: ParsedRow[] = [];

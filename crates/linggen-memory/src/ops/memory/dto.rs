@@ -3,7 +3,7 @@
 //! public shape of a row on output (no embedding vector).
 
 use crate::memory::Memory as Row;
-use crate::memory::{AccountScope, Hit, MemoryType, Origin, Outcome, SortOrder, Tier};
+use crate::memory::{AccountScope, Hit, MemoryType, Origin, Outcome, SortOrder, Status, Tier};
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -192,6 +192,8 @@ pub struct AddRequest {
     /// dropped — `tier=core` over HTTP/MCP never worked.
     #[serde(default, deserialize_with = "deserialize_optional_lenient")]
     pub tier: Option<Tier>,
+    #[serde(default, deserialize_with = "deserialize_optional_lenient")]
+    pub status: Option<Status>,
     /// Bypass dedup: insert as a new row even if a near-duplicate exists.
     /// Accepts `skip_dedup` (canonical) or `force` (alias).
     #[serde(default, alias = "force")]
@@ -346,6 +348,8 @@ pub struct FilterDTO {
     /// don't carry a meaningful tier.
     #[serde(default, deserialize_with = "deserialize_optional_lenient")]
     pub tier: Option<Tier>,
+    #[serde(default, deserialize_with = "deserialize_optional_lenient")]
+    pub status: Option<Status>,
     #[serde(
         default,
         alias = "origin",
@@ -541,6 +545,8 @@ pub struct UpdateRequest {
     pub r#type: Option<MemoryType>,
     #[serde(default, deserialize_with = "deserialize_optional_lenient")]
     pub tier: Option<Tier>,
+    #[serde(default, deserialize_with = "deserialize_optional_lenient")]
+    pub status: Option<Status>,
     #[serde(
         default,
         alias = "origin",

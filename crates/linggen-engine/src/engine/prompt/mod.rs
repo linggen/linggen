@@ -785,6 +785,10 @@ impl AgentEngine {
         // lean block's "just reply / never end with a status line" voice
         // countermands a mission's turn protocol (observed derailing the
         // dream mission's memory agent, whose tools are Memory-only).
+        // At an app's place it goes by what she has in hand there, not by what
+        // the directory reaches: she plays or teaches, she does not code.
+        let in_hand = self.offered_names_at_an_app(allowed_tools);
+        let held_tools = in_hand.as_ref().or(allowed_tools);
         let conversational = self.active_mission.is_none()
             && ![
                 "Read",
@@ -798,7 +802,7 @@ impl AgentEngine {
                 "UpdatePlan",
             ]
             .iter()
-            .any(|t| allowed_tools.is_none_or(|s| s.contains(*t)));
+            .any(|t| held_tools.is_none_or(|s| s.contains(*t)));
 
         // Dynamic content appended after cached stable prefix.
 
@@ -830,7 +834,7 @@ impl AgentEngine {
                 // are actually in `allowed_tools`. Advertising a tool the session can't
                 // call wastes tokens and invites failed calls.
                 let tool_allowed = |name: &str| -> bool {
-                    allowed_tools.is_none_or(|s| s.contains(name))
+                    held_tools.is_none_or(|s| s.contains(name))
                 };
                 if conversational {
                     if let Some(lean) = self
@@ -948,7 +952,7 @@ impl AgentEngine {
             && self.prompt_profile.include_delegation
             && !self.available_agents_metadata.is_empty()
         {
-            let task_available = allowed_tools.is_none_or(|s| s.contains("Task"));
+            let task_available = held_tools.is_none_or(|s| s.contains("Task"));
             if task_available {
                 system.push_str(
                     &self
@@ -1404,7 +1408,7 @@ impl AgentEngine {
         let mut defs = self.callable_tool_definitions(allowed);
         if self.uses_catalogue(allowed) {
             defs.retain(|d| d.pointer("/function/name").and_then(|n| n.as_str())
-                .is_some_and(super::catalogue::in_hand));
+                .is_some_and(|name| super::catalogue::in_hand(name) && self.in_hand_here(name)));
             let wrappers = ["find_tools".to_string(), "use_tool".to_string()].into_iter().collect();
             defs.extend(self.tools.oai_tool_definitions(Some(&wrappers)));
         }

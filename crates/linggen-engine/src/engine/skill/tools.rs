@@ -23,7 +23,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::engine::permission::{effective_mode_for_path, ActionClass, PathMode, PermissionMode};
 use crate::engine::skill::judge::{judge, not_offered, Action, Asker};
-use crate::engine::skill::reach::{Offer, Reach};
+use crate::engine::skill::reach::{Caller, Offer};
 use crate::engine::skill::params::SessionParams;
 use crate::engine::skill::Skill;
 use crate::engine::skill_tool::{SkillToolDef, SkillToolKind};
@@ -419,7 +419,7 @@ fn pet_gate(skill: &Skill, tool_name: &str, person_asked: bool) -> Result<(), Re
 /// The companion as asker of `tool`: what it is offered as, and whether the
 /// person asked in this turn.
 fn companion_of(tool: &SkillToolDef, person_asked: bool) -> Asker<'static> {
-    Asker::Companion { offer: Offer::of(tool), person_asked }
+    Asker::Companion { offer: Offer::to(tool, false, Caller::Companion), person_asked }
 }
 
 /// The tools a skill offers the companion that she may actually call in a
@@ -432,14 +432,16 @@ pub fn pet_tools(skill: &Skill, person_asked: bool) -> impl Iterator<Item = &Ski
     })
 }
 
-/// The tools a skill offers any session's model outside its own
-/// (`reach: anywhere`): shell tools of a skill a model may start.
-pub fn anywhere_tools(skill: &Skill) -> impl Iterator<Item = &SkillToolDef> {
-    skill.tool_defs.iter().filter(|t| {
-        !skill.disable_model_invocation
-            && t.reach == Reach::Anywhere
-            && t.kind() == SkillToolKind::Shell
-    })
+/// The actions a skill offers `caller` outside its own session, each with
+/// what it is offered as: shell tools of a skill a model may start. The
+/// companion's are [`pet_tools`], which also judges them.
+pub fn offered_tools(skill: &Skill, caller: Caller) -> impl Iterator<Item = (&SkillToolDef, Offer)> {
+    skill
+        .tool_defs
+        .iter()
+        .filter(|t| !skill.disable_model_invocation && t.kind() == SkillToolKind::Shell)
+        .map(move |t| (t, Offer::to(t, skill.private_talk, caller)))
+        .filter(|(_, offer)| *offer != Offer::Nobody)
 }
 
 /// An action of an app as a caller who asked for the app's listing reads
@@ -511,11 +513,11 @@ pub fn model_may_start(skill: &Skill) -> Result<(), Refusal> {
 pub fn resolve_offered<'a>(
     skill: &'a Skill,
     tool: &str,
-    companion: bool,
+    caller: Caller,
     reachable: impl FnOnce(Offer) -> Result<(), Refusal>,
 ) -> Result<(&'a SkillToolDef, Offer), Refusal> {
     let def = declared(skill, tool)?;
-    let offer = Offer::to_caller(def, companion);
+    let offer = Offer::to(def, skill.private_talk, caller);
     reachable(offer)?;
     if offer == Offer::Nobody {
         return Err(not_offered(&skill.name, tool));

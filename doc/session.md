@@ -75,8 +75,8 @@ values, and [AppTool](agent-spec.md#apptool) for the app-place tool design.
 ### The app's tools and hers
 
 Ling is the same in every app. In the owner's own talk at an ordinary app she
-has her whole set as at home: the tools in hand, the directory, `find_tools`
-and `use_tool`. The app adds its own tools, instructions, folder, values and
+has her whole set as at home: some in hand, the rest through the directory,
+`find_tools` and `use_tool`. The app adds its own tools, instructions, folder, values and
 recall scope. A task's end or an approved plan in that talk has the same set.
 
 | Who, at an app's place | Tools |
@@ -96,8 +96,13 @@ recall scope. A task's end or an approved plan in that talk has the same set.
   at home.
 - Offering is not permitting. The app's `permission:` block is the reach of
   the app's tools, not of hers: see [permissions](permission-spec.md#at-an-apps-place).
-- Her prompt carries the owner's memory part and the manuals of her tools, as
-  at home. What is put before her words is the app's recall only.
+- In hand at an app that names its tools (`allowed-tools`): the app's, those of
+  a skill she takes up there, her memory and notes, `AskUser` and `Voice`. Her
+  other tools are a line each in the directory, under the same gate. At an app
+  that names none, hers are in hand as at home.
+- Her prompt carries the owner's memory part, and the manuals of the tools in
+  hand only: a game's talk stays a talk, not a coding session. What is put
+  before her words is the app's recall only.
 
 ### System prompt assembly
 

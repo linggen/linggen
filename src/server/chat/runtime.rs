@@ -199,6 +199,9 @@ pub(super) struct RecallRow {
     pub date: String,
     pub content: String,
     pub score: f32,
+    /// The row is `status = solve`: talked about and not settled. Its line
+    /// says so, and the turn's recall ends with the solve note.
+    pub not_settled: bool,
 }
 
 impl RecallRow {
@@ -207,8 +210,13 @@ impl RecallRow {
     /// with an added `score=0.NN` field — the UI parses it for a badge
     /// and the model can use it to gauge confidence.
     fn to_line(&self) -> String {
+        let unsettled = if self.not_settled {
+            ", not settled"
+        } else {
+            ""
+        };
         format!(
-            "From memory ({}, from={}, {}, {}, score={:.2}, id={}): {}",
+            "From memory ({}, from={}, {}, {}{unsettled}, score={:.2}, id={}): {}",
             self.r#type, self.from, self.host, self.date, self.score, self.id, self.content
         )
     }
@@ -226,6 +234,18 @@ fn format_recall_for_model(rows: &[RecallRow]) -> String {
         .join("\n");
     if rows.len() > 1 {
         out.push_str(crate::engine::prompt::core_block::RECONCILE_FOOTER);
+    }
+    let unsettled: Vec<&str> = rows
+        .iter()
+        .filter(|r| r.not_settled)
+        .map(|r| r.id.as_str())
+        .collect();
+    if !unsettled.is_empty() {
+        // The plugin's recall.sh ends its output the same way (solve-note.txt).
+        out.push_str("\n\n");
+        out.push_str(
+            &crate::engine::prompt::core_block::SOLVE_NOTE.replace("<ids>", &unsettled.join(", ")),
+        );
     }
     out
 }
@@ -419,6 +439,7 @@ async fn auto_recall_memory(
             continue;
         }
         let score = row_score(row);
+        let not_settled = row.get("status").and_then(|v| v.as_str()) == Some("solve");
         hits.push(RecallRow {
             id,
             r#type: typ,
@@ -427,6 +448,7 @@ async fn auto_recall_memory(
             date,
             content,
             score,
+            not_settled,
         });
     }
 
@@ -777,7 +799,7 @@ pub(crate) async fn close_turn(
 
 #[cfg(test)]
 mod tests {
-    use super::{merge_by_score, RecallRow};
+    use super::{format_recall_for_model, merge_by_score, RecallRow};
     use serde_json::json;
 
     /// The day's session recalls from `$HOME` (every scope, by relevance),
@@ -825,10 +847,41 @@ mod tests {
             date: "2026-05-20".into(),
             content: "User prefers ~150-word replies.".into(),
             score: 0.7150189,
+            not_settled: false,
         };
         assert_eq!(
             row.to_line(),
             "From memory (fact, from=user, linggen, 2026-05-20, score=0.72, id=abc12345-aaaa-bbbb-cccc-deadbeef0000): User prefers ~150-word replies."
+        );
+    }
+
+    /// A row not settled says so inside the brackets (the UI reads the line
+    /// with a regex: `MemoryRecallMessage.tsx`), and the turn's recall ends
+    /// with the solve note naming such rows, once.
+    #[test]
+    fn a_recalled_row_not_settled_is_said_so_and_ends_the_recall_with_the_note() {
+        let row = |id: &str, not_settled: bool| RecallRow {
+            id: id.into(),
+            r#type: "decision".into(),
+            from: "agent".into(),
+            host: "linggen".into(),
+            date: "2026-12-02".into(),
+            content: "move the vet visit".into(),
+            score: 0.8,
+            not_settled,
+        };
+        assert_eq!(
+            row("r1", true).to_line(),
+            "From memory (decision, from=agent, linggen, 2026-12-02, not settled, score=0.80, id=r1): move the vet visit"
+        );
+        let text = format_recall_for_model(&[row("r1", true), row("r2", false), row("r3", true)]);
+        let note = "Not settled: r1, r3. If this turn moves one on, memory_update that row (correct the top, add one \"[date] what changed\" line); finished or given up: status=solved.";
+        assert!(text.ends_with(note), "{text}");
+        assert_eq!(text.matches("Not settled:").count(), 1);
+        let plain = format_recall_for_model(&[row("r2", false)]);
+        assert!(
+            !plain.contains("Not settled") && !plain.contains("not settled"),
+            "{plain}"
         );
     }
 }

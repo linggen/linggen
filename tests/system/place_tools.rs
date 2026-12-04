@@ -15,6 +15,10 @@ use serde_json::json;
 /// The tools she has at home that no app here names.
 const HERS: &[&str] = &["Read", "Bash", "WebSearch", "find_tools", "use_tool"];
 
+/// What says she has them at an app that names its own tools: the way to the
+/// directory, and her memory.
+const AT_AN_APP: &[&str] = &["find_tools", "use_tool", "mcp__memory__memory_search"];
+
 /// An ordinary app with one tool of its own and `AskUser` named, editing in
 /// its own folder, with the companion seated beside her.
 async fn install_bench(w: &World) {
@@ -78,7 +82,7 @@ fn results(w: &World) -> String {
 #[tokio::test]
 async fn at_an_app_she_has_her_whole_set_and_the_apps_own() {
     let script = vec![
-        tool("Read", json!({"path": "plan.txt"})),
+        tool("use_tool", json!({"name": "Read", "args": {"path": "plan.txt"}})),
         tool("find_tools", json!({"what": "jukebox"})),
         tool(
             "use_tool",
@@ -112,18 +116,15 @@ async fn at_an_app_she_has_her_whole_set_and_the_apps_own() {
     turn_at(&w, &day, None, "And at home?", Agent::Ling).await;
 
     let calls = w.model.calls_of(Agent::Ling);
-    has(&calls[0], HERS);
-    has(
-        &calls[0],
-        &[
-            "Saw",
-            "AskUser",
-            "Write",
-            "browser_open",
-            "mcp__memory__memory_search",
-        ],
-    );
+    has(&calls[0], &["Saw", "AskUser", "find_tools", "use_tool", "mcp__memory__memory_search"]);
     let sent = calls[0].text();
+    // In hand are the app's and her memory; the rest is a line each, and she
+    // is not told to work as on code.
+    for hers in ["Read", "Write", "WebSearch", "browser_open"] {
+        assert!(!calls[0].tool_names().iter().any(|n| n == hers), "{hers} is sent in full");
+        assert!(sent.contains(hers), "{hers} is not in the directory");
+    }
+    assert!(sent.contains("## How to respond") && !sent.contains("Tool Usage Guidelines"));
     assert!(sent.contains("You run bench."), "the app's text");
     assert!(
         sent.contains("Your other tools") && sent.contains("jukebox/Play"),
@@ -162,6 +163,17 @@ async fn in_an_apps_own_chat_she_has_her_whole_set_too() {
         .create_session(json!({"title": "Bench", "skill": "bench"}))
         .await;
     turn_at(&w, &sid, Some("bench"), "Hello.", Agent::Ling).await;
+    let call = &w.model.calls_of(Agent::Ling)[0];
+    has(call, &["Saw", "find_tools", "use_tool"]);
+}
+
+/// An app that names no tools works with hers: they are in hand as at home.
+#[tokio::test]
+async fn at_an_app_that_names_no_tools_hers_are_in_hand() {
+    let (w, _) = day_world_at(12, Setup::default().script(Agent::Ling, vec![text("Here.")])).await;
+    install_bench_with(&w, "").await;
+    let day = the_day(&w).await;
+    turn_at(&w, &day, Some("bench"), "Hello.", Agent::Ling).await;
     let call = &w.model.calls_of(Agent::Ling)[0];
     has(call, HERS);
     has(call, &["Saw"]);
@@ -436,7 +448,7 @@ async fn home_is_whole_after(replies: Vec<Reply>, at_the_app: impl AsyncFnOnce(&
     at_the_app(&w, &day).await;
     turn_at(&w, &day, None, "Hello again.", Agent::Ling).await;
     let calls = w.model.calls_of(Agent::Ling);
-    has(&calls[1], HERS);
+    has(&calls[1], AT_AN_APP);
     has(&calls[1], &["Saw"]);
     assert_eq!(sent_home(&calls[0]), sent_home(calls.last().unwrap()));
 }
@@ -455,7 +467,7 @@ async fn home_is_whole_after_a_turn_at_the_app() {
         turn_at(w, day, Some("bench"), "Saw.", Agent::Ling).await;
         let calls = w.model.calls_of(Agent::Ling);
         let after_skill = &calls[2];
-        has(after_skill, HERS);
+        has(after_skill, AT_AN_APP);
         has(after_skill, &["Saw", "Tune"]);
         let seen = results(w);
         assert!(
@@ -531,7 +543,7 @@ async fn a_slash_command_at_the_app_runs_on_that_skills_set() {
     turn_at(&w, &day, Some("bench"), "And now?", Agent::Ling).await;
     let calls = w.model.calls_of(Agent::Ling);
     lacks_hers(&calls[0], "the slash turn");
-    has(&calls[1], HERS);
+    has(&calls[1], AT_AN_APP);
     has(&calls[1], &["Saw"]);
 }
 

@@ -35,12 +35,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
         implicit_op: None,
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids.",
+        description: "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
         implicit_op: None,
     },
     ToolDoc {
@@ -167,6 +167,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "properties": {
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"]},
                     "types":    {"type": "array", "items": {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]}, "description": "Only rows of these types."},
+                    "status": {"type": "string", "enum": ["new", "solve", "solved"]},
                     "scope_root": {"type": "string", "description": "A session root: rows whose stored scope is under it or at its parents, and rows about the person (no scope). A skill's dir sees only its own rows."},
                     "indexed":  {"type": "boolean", "description": "Only indexed rows (true) or only the rest (false)."},
                     "past_ttl": {"type": "boolean", "description": "Return only rows past the configured episodic TTL. Implies tier=episodic."},
@@ -199,7 +200,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "cwd":  {"type": "string", "description": "HOST-FILLED — the session's working directory."},
-                    "root": {"type": "string", "description": "HOST-FILLED — the session's root (git root, or where it started)."}
+                    "root": {"type": "string", "description": "HOST-FILLED — the session's root (git root, or where it started)."},
+                    "upkeep": {"type": "string", "enum": ["local", "remote"], "description": "A host that loads the block once at session start asks for the upkeep line: local = its Linggen runs on its own machine, remote = another machine's. Leave it out otherwise."}
                 }
             })
         },
@@ -241,6 +243,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "content":  {"type": "string", "description": "The fact text the model will see when this row is recalled."},
+                    "status": {"type": "string", "enum": ["solve", "solved"], "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "from":     {"type": "string", "enum": ["user", "agent", "derived"], "description": "Whose words: user = the user stated it (a preference, a decision, a fact about them); agent = you did or observed it; derived (default) = your inference."},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"))},
@@ -304,6 +307,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "properties": {
                     "id":       {"type": "string"},
                     "content":  {"type": "string", "description": "Replacement fact text."},
+                    "status": {"type": "string", "enum": ["solve", "solved"], "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."},
                     "scope":    {"type": "string", "description": "Move the row: its stored scope, the absolute directory it is about (~/… allowed)."},

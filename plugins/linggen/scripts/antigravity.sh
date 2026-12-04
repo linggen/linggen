@@ -52,6 +52,7 @@ STAGE=(
   "hooks/mcp.sh hooks/mcp.sh"
   "hooks/scope.sh hooks/scope.sh"
   "hooks/recall-note.txt hooks/recall-note.txt"
+  "hooks/solve-note.txt hooks/solve-note.txt"
   "hooks/memory-rule.txt hooks/memory-rule.txt"
   "skills/linggen/scripts/install.sh skills/linggen/scripts/install.sh"
 )

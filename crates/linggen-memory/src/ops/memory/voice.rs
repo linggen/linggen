@@ -4,7 +4,10 @@
 //! [`allowed`], a table over a closed set of actions, so a new way to
 //! change such a row is a compile error here, not a gap.
 //!
-//! - **The person** (`user_directed`) may do all three.
+//! - **Anyone** may rewrite a short-term row that is `solve`: a talk still
+//!   open, corrected as it goes, its log lines kept (`settle`). So turning
+//!   an ordinary one into `solve` is guarded like a rewrite.
+//! - **The person** (`user_directed`) may do all.
 //! - **The dream** may do one: replace a long-term row that is not a
 //!   standing rule (`semantic`, not `indexed`) with a newer truth. The
 //!   replaced row is archived (`expired_at` + `superseded_by`), never
@@ -12,7 +15,7 @@
 //!   short-term row (replacing deletes it), rewriting his text in place,
 //!   moving it down (the sweep would then delete his words) — it queues
 //!   for the solve instead.
-//! - **Anyone else** may do none.
+//! - **Anyone else** may do no more.
 
 use crate::error::MemError;
 use crate::handle::Memory;
@@ -30,6 +33,8 @@ pub(super) enum VoiceAction {
     Rewrite,
     /// `update` with a lower `tier`: the row leaves long-term.
     MoveDown,
+    /// Reopen an ordinary short-term row in the person's words.
+    Reopen,
 }
 
 /// May this warrant do this to this row? Rows not in the user's voice are
@@ -40,10 +45,10 @@ pub(super) fn allowed(warrant: Warrant, action: VoiceAction, row: &Row) -> bool 
     }
     match warrant {
         Warrant::Person => true,
-        Warrant::None => false,
+        Warrant::None => action == VoiceAction::Rewrite && super::settle::short_unsettled(row),
         Warrant::Dream => match action {
             VoiceAction::Replace => row.tier == Tier::Semantic && !row.indexed,
-            VoiceAction::Rewrite | VoiceAction::MoveDown => false,
+            VoiceAction::Rewrite | VoiceAction::MoveDown | VoiceAction::Reopen => false,
         },
     }
 }
@@ -95,7 +100,7 @@ pub(super) async fn guard_user_voice(
 /// What a caller with no warrant reads: how to get the person's word.
 fn person_needed(rows: &str) -> String {
     format!(
-        "BLOCKED by the user-voice merge guard: this write replaces/rewrites rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
+        "BLOCKED by the user-voice merge guard: this write replaces, rewrites or reopens (status=solve) rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
     )
 }
 

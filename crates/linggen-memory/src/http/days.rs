@@ -15,7 +15,7 @@
 //!   (Linggen mission, skill page, CC/Codex host agent).
 //! - **`sweep`** — the forget stage: mechanical, zero-LLM eviction of
 //!   episodic rows that are past TTL, belong to a remembered day, and
-//!   were created before that day's `remembered_at` (i.e. were judged).
+//!   were last written before that day's `remembered_at` (i.e. were judged).
 //!   Rows arriving after the stamp survive and re-pend their day.
 //!
 //! State is **stored, not derived**, because remembering keeps rows —
@@ -24,9 +24,10 @@
 //! pattern as `.config.json`); it is not a LanceDB table, so the frozen
 //! store schema is untouched.
 //!
-//! Day attribution: a row belongs to the **local calendar day** of its
-//! `effective_timestamp()` (`occurred_at ?? created_at`) — the calendar
-//! is a human-facing surface, so local days, not UTC.
+//! Day attribution: a short-term row belongs to the **local calendar day**
+//! of its life clock (`updated_at ?? occurred_at ?? created_at`,
+//! `ops::days::day_of`) — the calendar is a human-facing surface, so local
+//! days, not UTC.
 
 use super::state::SharedState;
 use super::verb;

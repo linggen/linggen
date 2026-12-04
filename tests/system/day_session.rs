@@ -1141,8 +1141,8 @@ async fn an_apps_edit_tool_runs_under_its_own_grant_in_the_day() {
 }
 
 /// A zero-tool app (`allowed-tools: []`), from its page in the day, adds no
-/// tool to Ling's own and takes none away: she is offered what she is at
-/// home. Held to the app alone: `skills::zero_tool_skill_offers_no_tools`.
+/// tool to Ling's own and takes none away: what is not in her hand there is
+/// in the directory. Held to the app alone: `skills::zero_tool_skill_offers_no_tools`.
 #[tokio::test]
 async fn a_zero_tool_app_adds_none_to_hers_in_the_day() {
     let setup = Setup::default().script(Agent::Ling, vec![text("Home."), text("Hello.")]);
@@ -1161,7 +1161,11 @@ async fn a_zero_tool_app_adds_none_to_hers_in_the_day() {
         })
         .collect();
     assert!(offered[0].contains(&"Read".to_string()), "{:?}", offered[0]);
-    assert_eq!(offered[1], offered[0]);
+    assert!(offered[1].iter().all(|name| offered[0].contains(name)), "{:?}", offered[1]);
+    let at_the_app = w.model.calls_of(Agent::Ling)[1].text();
+    for name in offered[0].iter().filter(|name| !offered[1].contains(name)) {
+        assert!(at_the_app.contains(name.as_str()), "{name} is out of her reach at the app");
+    }
     w.assert_all_scripted();
 }
 

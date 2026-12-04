@@ -360,8 +360,8 @@ fn the_agent_loop_is_started_from_the_listed_places() {
 const PLACE_TOOLS_READERS: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/prompt/mod.rs",
-        3,
-        "what is offered and may be called, what is withheld, the memory part",
+        5,
+        "what is offered, in hand and may be called, what is withheld, the memory part",
     ),
     (
         "crates/linggen-engine/src/engine/skill_activation.rs",
@@ -397,6 +397,8 @@ fn whose_tools_a_place_gives_is_decided_once() {
         ".app_a_subagent_works_beside(",
         ".skill_takes_the_turn(",
         ".may_hold_whole_set()",
+        ".in_hand_here(",
+        ".offered_names_at_an_app(",
     ];
     let asks = |text: &str| ASKS.iter().map(|ask| text.matches(ask).count()).sum();
     let wrong = mismatches(asks, PLACE_TOOLS_READERS);

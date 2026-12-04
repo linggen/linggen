@@ -285,6 +285,7 @@ async fn session_start_answers_core_memory_as_a_block() {
         json!({
             "block": "", "candidates": [], "candidates_line": "", "chars": 0,
             "core": [], "core_block": "", "index": [], "index_block": "", "index_skipped": 0,
+            "open": [], "open_block": "", "open_skipped": 0, "upkeep": "",
         })
     );
     let core = m
@@ -303,6 +304,7 @@ async fn session_start_answers_core_memory_as_a_block() {
         json!({
             "block": block, "candidates": [], "candidates_line": "", "chars": block.chars().count(),
             "core": [core], "core_block": block, "index": [], "index_block": "", "index_skipped": 0,
+            "open": [], "open_block": "", "open_skipped": 0, "upkeep": "",
         })
     );
     let guests = m
@@ -312,6 +314,161 @@ async fn session_start_answers_core_memory_as_a_block() {
     assert_eq!(
         m.ok("session_start", json!({"core": false})).await["core"],
         json!([])
+    );
+}
+
+/// The rows not settled that a session sees: short-term `solve` rows under
+/// its root, at its parents and about the person; none of another project,
+/// another account, a `solved` row, an ordinary row or a long-term one.
+#[tokio::test]
+async fn session_start_lists_the_open_rows_this_session_could_recall() {
+    let m = Mem::start().await;
+    let solve =
+        |content: &str, cwd: &str| json!({"content": content, "cwd": cwd, "status": "solve"});
+    let here = m
+        .add(solve("move the vet visit to Wednesday", "/opt/alex/proj"))
+        .await;
+    let below = m
+        .add(solve("pick the router brand", "/opt/alex/proj/sub"))
+        .await;
+    let above = m
+        .add(solve("renew the passport in spring", "/opt/alex"))
+        .await;
+    let person = m
+        .add(json!({"content": "learn to bake sourdough", "global": true, "status": "solve"}))
+        .await;
+    m.add(solve("sell the old bicycle", "/opt/other/shed"))
+        .await;
+    m.add(
+        json!({"content": "water the ferns on Sunday", "cwd": "/opt/alex/proj", "status": "solve"}),
+    )
+    .await;
+    let done = m.add(solve("book the dentist", "/opt/alex/proj")).await;
+    m.ok("update", json!({"id": id(&done), "status": "solved"}))
+        .await;
+    m.add(json!({"content": "Alex keeps goats", "cwd": "/opt/alex/proj"}))
+        .await;
+    let long_term = m
+        .add(json!({"content": "Alex plans a long hike", "cwd": "/opt/alex/proj", "tier": "semantic", "user_directed": true, "status": "solve"}))
+        .await;
+    // It was stored as not settled: leaving it out below is the tier's doing.
+    assert_eq!(long_term["tier"], "semantic");
+    assert_eq!(long_term["status"], "solve");
+    m.add_given(json!({"content": "the guest plans a boat trip", "cwd": "/opt/alex/proj", "status": "solve", "account_id": "u-guest"}))
+        .await;
+
+    let start = m
+        .ok(
+            "session_start",
+            json!({"cwd": "/opt/alex/proj/sub", "root": "/opt/alex/proj"}),
+        )
+        .await;
+    let mut shown: Vec<String> = start["open"].as_array().unwrap().iter().map(id).collect();
+    shown.sort();
+    let mut want = vec![id(&here), id(&below), id(&above), id(&person)];
+    want.sort();
+    // The ferns row is the fifth: same directory as the vet row, also open.
+    assert_eq!(shown.len(), 5, "{start}");
+    for w in &want {
+        assert!(shown.contains(w), "{w} missing from {start}");
+    }
+    let block = start["open_block"].as_str().unwrap();
+    assert!(
+        block.starts_with("## Not settled yet\nWhen one of these moves on:"),
+        "{block}"
+    );
+    assert!(
+        block.contains(&format!(
+            "- move the vet visit to Wednesday ({}, id={})",
+            local_day_of(&here),
+            id(&here)
+        )),
+        "{block}"
+    );
+    for gone in [
+        "sell the old bicycle",
+        "book the dentist",
+        "Alex keeps goats",
+        "long hike",
+        "boat trip",
+    ] {
+        assert!(!block.contains(gone), "{gone} in {block}");
+    }
+    assert!(start["block"].as_str().unwrap().contains(block));
+    // The scope rule is recall's: no cwd, no open rows; another root sees its own.
+    assert_eq!(m.ok("session_start", json!({})).await["open"], json!([]));
+    let other = m
+        .ok(
+            "session_start",
+            json!({"cwd": "/opt/other/shed", "root": "/opt/other/shed"}),
+        )
+        .await;
+    assert!(other["open_block"]
+        .as_str()
+        .unwrap()
+        .contains("sell the old bicycle"));
+    assert!(!other["open_block"].as_str().unwrap().contains("vet visit"));
+    // The guest sees the guest's row only.
+    let guest = m
+        .ok_given(
+            "session_start",
+            json!({"account": "u-guest", "cwd": "/opt/alex/proj", "root": "/opt/alex/proj"}),
+        )
+        .await;
+    let text = guest["open_block"].as_str().unwrap();
+    assert!(
+        text.contains("boat trip") && !text.contains("vet visit"),
+        "{text}"
+    );
+}
+
+fn local_day_of(row: &Value) -> String {
+    let at: chrono::DateTime<chrono::Utc> = row["updated_at"]
+        .as_str()
+        .or(row["created_at"].as_str())
+        .unwrap()
+        .parse()
+        .unwrap();
+    at.with_timezone(&chrono::Local)
+        .format("%Y-%m-%d")
+        .to_string()
+}
+
+/// The upkeep line comes only when the host asks, and an engine on another
+/// machine is not offered `dream_run`.
+#[tokio::test]
+async fn session_start_says_the_upkeep_line_only_when_asked() {
+    let m = Mem::start().await;
+    let (d3, d2) = (days_ago(3), days_ago(2));
+    m.add(json!({"content": "Alex hiked", "occurred_at": local_noon(&d3)}))
+        .await;
+    m.add(json!({"content": "Alex swam", "occurred_at": local_noon(&d2)}))
+        .await;
+    assert_eq!(m.ok("session_start", json!({})).await["upkeep"], "");
+    let local = m.ok("session_start", json!({"upkeep": "local"})).await;
+    let line = local["upkeep"].as_str().unwrap();
+    assert_eq!(
+        line,
+        format!("memory upkeep: 2 days undreamed (oldest {d3}) — offer to run the dream: /linggen:dream runs it with this session's model; memory_upkeep op=dream_run offloads it to the Linggen engine")
+    );
+    assert_eq!(local["block"], json!(line));
+    let remote = m.ok("session_start", json!({"upkeep": "remote"})).await;
+    assert!(
+        !remote["upkeep"].as_str().unwrap().contains("dream_run"),
+        "{remote}"
+    );
+    assert!(remote["upkeep"]
+        .as_str()
+        .unwrap()
+        .starts_with("memory upkeep: 2 days undreamed"));
+    // One day is noise.
+    let quiet = Mem::start().await;
+    quiet
+        .add(json!({"content": "Alex hiked", "occurred_at": local_noon(&d3)}))
+        .await;
+    assert_eq!(
+        quiet.ok("session_start", json!({"upkeep": "local"})).await["upkeep"],
+        ""
     );
 }
 

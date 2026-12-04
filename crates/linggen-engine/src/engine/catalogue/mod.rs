@@ -1,5 +1,5 @@
 use super::skill::reach::Offer;
-use super::skill::tools::{action_row, anywhere_tools};
+use super::skill::tools::action_row;
 use super::AgentEngine;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, HashSet};
@@ -187,7 +187,7 @@ impl AgentEngine {
                 .as_ref()
                 .is_none_or(|s| s.contains(&skill.name));
             if has("AppTool") {
-                for action in anywhere_tools(skill) {
+                for action in self.tools.builtins.offered_here(skill) {
                     let row = action_row(skill, action);
                     let required: Vec<String> = action
                         .args

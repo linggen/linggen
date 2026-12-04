@@ -83,7 +83,7 @@ fn place(skill: &str, own: bool) -> TurnPlace {
 
 fn offered(engine: &AgentEngine) -> Vec<String> {
     engine
-        .offered_tool_definitions(engine.allowed_tool_names().as_ref())
+        .callable_tool_definitions(engine.allowed_tool_names().as_ref())
         .iter()
         .filter_map(|d| d.pointer("/function/name")?.as_str().map(String::from))
         .collect()

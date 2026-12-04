@@ -50,6 +50,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ),
     ("crates/linggen-engine/src/engine/tool_exec.rs", 1, "a test"),
     ("crates/linggen-engine/src/engine/permission/ceiling_tests.rs", 1, "a test"),
+    ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 1, "a test"),
     ("crates/linggen-engine/src/engine/mod.rs", 4, "tests"),
     ("crates/linggen-engine/src/engine/types.rs", 3, "tests"),
     (
