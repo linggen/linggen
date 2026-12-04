@@ -207,6 +207,40 @@ fn catalogue_an_absent_agent_cannot_reach_app() {
 }
 
 #[test]
+fn catalogue_offering_and_prompt_follow_the_same_allowed_set() {
+    let mut e = engine();
+    e.available_skills_metadata = vec![("music".into(), "songs".into(), true)];
+    let names = |e: &AgentEngine, allowed: Option<&HashSet<String>>| -> HashSet<String> {
+        e.offered_tool_definitions(allowed).iter().filter_map(|d| d["function"]["name"].as_str().map(str::to_owned)).collect()
+    };
+    let offered = names(&e, None);
+    assert!(offered.contains("find_tools") && offered.contains("use_tool"));
+    assert!(!["AppTool", "RunApp", "Skill"].iter().any(|n| offered.contains(*n)));
+    let prompt = e.system_message("", true, None);
+    assert!(prompt.contains("## Your other tools") && !prompt.contains("## Available Skills"));
+    assert!(prompt.contains("music/Search"));
+    let limited: HashSet<String> = ["Read".to_string()].into();
+    assert_eq!(e.offered_tool_definitions(Some(&limited)), e.callable_tool_definitions(Some(&limited)));
+    let prompt = e.system_message("", true, Some(&limited));
+    assert!(!prompt.contains("## Your other tools") && prompt.contains("## Available Skills"));
+    for preset in [crate::engine::session_spec::Preset::Mission, crate::engine::session_spec::Preset::Delegate, crate::engine::session_spec::Preset::OneOff, crate::engine::session_spec::Preset::Companion] {
+        e.session_spec.preset = preset;
+        assert_eq!(e.offered_tool_definitions(None), e.callable_tool_definitions(None));
+        assert!(!e.system_message("", true, None).contains("## Your other tools"));
+    }
+}
+
+#[test]
+fn catalogue_prompt_directory_with_many_skills_is_bounded() {
+    let mut e = engine();
+    e.installed_skills = (0..300).map(|n| skill(&format!("skill{n}"), "")).collect();
+    let prompt = e.system_message("", true, None);
+    let section = prompt.split("## Your other tools").nth(1).unwrap();
+    let directory = section.split("\n\n## ").next().unwrap();
+    assert!(directory.chars().count() < 6250, "{}", directory.chars().count());
+}
+
+#[test]
 fn catalogue_mcp_translation() {
     let c = Catalogue { entries: vec![entry("mcp__example__read".into(), "mcp/example".into(), "Read".into(), Kind::Tool, json!({}), json!({"type":"object"}))] };
     assert_eq!(c.call("mcp__example__read", json!({"key":"v"})).unwrap(), ("mcp__example__read".into(), json!({"key":"v"})));

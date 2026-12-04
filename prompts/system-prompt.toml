@@ -23,6 +23,10 @@ description = "One line per app with actions offered anywhere"
 vars = ["name", "about", "actions"]
 text = "\n- **{name}**: {about} Actions: {actions}."
 
+[catalogue_header]
+description = "Directory of further tools available on a catalogue turn"
+text = "\n\n## Your other tools\n\nThese are further tools of yours, organized by folder. Run one by name with `use_tool`; `find_tools` shows a named tool's arguments or searches with a few words.\n\n"
+
 [active_skill_frame]
 description = "Wraps the active skill content injected into the system prompt"
 vars = ["name", "description", "content"]

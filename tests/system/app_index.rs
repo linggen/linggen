@@ -100,12 +100,12 @@ async fn the_prompt_indexes_the_apps_with_actions_offered_anywhere() {
     w.turn(&sid, &w.work(), "Hello again.", Agent::Ling).await;
 
     let calls = w.model.calls_of(Agent::Ling);
-    assert!(!calls[0].text().contains("Apps you can reach"), "a section with no app to list");
+    assert!(calls[0].text().contains("Your other tools"));
     let seen = calls[1].text();
-    assert!(seen.contains("Apps you can reach"), "no index");
-    assert!(seen.contains("jukebox") && seen.contains("Plays music on this Mac."), "{seen}");
-    assert!(seen.contains("List, Play, Delete"), "the actions' names: {seen}");
-    assert!(!seen.contains("Only plays in its own page.") || seen.matches("radio").count() <= 1, "radio is indexed");
+    assert!(seen.contains("Your other tools"), "no directory");
+    assert!(!seen.contains("Apps you can reach"));
+    assert!(seen.contains("jukebox/List") && seen.contains("jukebox/Play") && seen.contains("jukebox/Delete"), "{seen}");
+    assert!(!seen.contains("radio/Tune"), "private action is indexed");
     w.assert_all_scripted();
 }
 

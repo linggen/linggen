@@ -304,6 +304,10 @@ impl AgentEngine {
     /// the agent is → the skills it may take up → the active skill.
     /// A mission frame keeps its own shape ([`Self::mission_prompt`]).
     pub(crate) fn system_prompt(&self) -> String {
+        self.system_prompt_for(self.allowed_tool_names().as_ref())
+    }
+
+    fn system_prompt_for(&self, allowed: Option<&HashSet<String>>) -> String {
         let personality = self
             .spec
             .as_ref()
@@ -331,7 +335,7 @@ impl AgentEngine {
             prompt.push_str("\n\n");
             prompt.push_str(&section);
         }
-        prompt.push_str(&self.skills_listing());
+        prompt.push_str(&self.skills_listing(allowed));
         // The skill's SKILL.md is its lead's place and rules; another member
         // at the table has its own place instead.
         if let Some(skill) = self.active_skill.as_ref().filter(|_| self.is_lead()) {
@@ -515,8 +519,11 @@ impl AgentEngine {
 
     /// The skills this agent may take up. None in an app session — the model
     /// should focus entirely on the active skill.
-    fn skills_listing(&self) -> String {
+    fn skills_listing(&self, allowed: Option<&HashSet<String>>) -> String {
         use crate::prompts::keys;
+        if self.uses_catalogue(allowed) {
+            return String::new();
+        }
         let at_skill_table = self.active_skill.is_some() && !self.is_lead();
         if self.is_app_session() || at_skill_table || self.available_skills_metadata.is_empty() {
             return String::new();
@@ -610,12 +617,12 @@ impl AgentEngine {
 
     /// Build the stable portion of the system prompt (agent spec + project context + memory)
     /// and return (content, hash). This is the cacheable prefix.
-    fn build_stable_system_content(&self, instructions: &super::instruction_files::Instructions) -> (String, u64) {
+    fn build_stable_system_content(&self, instructions: &super::instruction_files::Instructions, allowed: Option<&HashSet<String>>) -> (String, u64) {
         use crate::prompts::keys;
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
 
-        let mut stable = self.system_prompt();
+        let mut stable = self.system_prompt_for(allowed);
 
         // --- Environment block (owner only) ---
         if self.prompt_profile.include_environment {
@@ -748,7 +755,7 @@ impl AgentEngine {
         // Build stable system content with caching.
         self.sync_session_grants();
         let instructions = self.instruction_scope().load();
-        let (stable_content, hash) = self.build_stable_system_content(&instructions);
+        let (stable_content, hash) = self.build_stable_system_content(&instructions, allowed_tools);
         let cache_hit = self
             .cached_system_prompt
             .as_ref()
@@ -959,7 +966,15 @@ impl AgentEngine {
 
         // The apps whose actions `AppTool` reaches from here.
         if has_tools {
-            system.push_str(&self.app_index(allowed_tools));
+            if self.uses_catalogue(allowed_tools) {
+                let in_hand = self.offered_tool_definitions(allowed_tools).iter()
+                    .filter_map(|d| d.pointer("/function/name").and_then(|n| n.as_str()).map(str::to_owned))
+                    .collect();
+                system.push_str(&self.prompt_store.render_or_fallback("system-prompt.catalogue_header", &[]));
+                system.push_str(&self.catalogue(allowed_tools).directory(6000, &in_hand));
+            } else {
+                system.push_str(&self.app_index(allowed_tools));
+            }
         }
 
         // If executing an approved plan, inject the plan into the prompt.
@@ -1373,6 +1388,20 @@ impl AgentEngine {
     /// The native tool definitions offered this turn: the allowed set's,
     /// less what is withheld — an unrestricted set (`None`) included.
     pub fn offered_tool_definitions(
+        &self,
+        allowed: Option<&HashSet<String>>,
+    ) -> Vec<serde_json::Value> {
+        let mut defs = self.callable_tool_definitions(allowed);
+        if self.uses_catalogue(allowed) {
+            defs.retain(|d| d.pointer("/function/name").and_then(|n| n.as_str())
+                .is_some_and(super::catalogue::in_hand));
+            let wrappers = ["find_tools".to_string(), "use_tool".to_string()].into_iter().collect();
+            defs.extend(self.tools.oai_tool_definitions(Some(&wrappers)));
+        }
+        defs
+    }
+
+    pub(crate) fn callable_tool_definitions(
         &self,
         allowed: Option<&HashSet<String>>,
     ) -> Vec<serde_json::Value> {

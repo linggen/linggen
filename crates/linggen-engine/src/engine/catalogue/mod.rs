@@ -100,10 +100,17 @@ fn entry(
     }
 }
 
+pub(crate) fn in_hand(name: &str) -> bool {
+    name.starts_with("mcp__memory__")
+        || (super::tools::canonical_tool_name(name).is_some()
+            && !matches!(name, "AppTool" | "RunApp" | "Skill"))
+}
+
 impl AgentEngine {
     pub fn uses_catalogue(&self, allowed: Option<&HashSet<String>>) -> bool {
         use super::session_spec::Preset;
-        self.role == super::AgentRole::Lead
+        self.model_manager.supports_tools(&self.model_id)
+            && self.role == super::AgentRole::Lead
             && self.agent_id.as_deref() != Some(super::agent::COMPANION_AGENT_ID)
             && self.active_mission.is_none()
             && matches!(self.session_spec.preset, Preset::Chat | Preset::App | Preset::Daily | Preset::Handoff)
@@ -133,7 +140,7 @@ impl AgentEngine {
     }
 
     pub fn catalogue(&self, allowed: Option<&HashSet<String>>) -> Catalogue {
-        let defs = self.offered_tool_definitions(allowed);
+        let defs = self.callable_tool_definitions(allowed);
         let has = |name: &str| defs.iter().any(|d| d["function"]["name"] == name);
         let mut entries = Vec::new();
         for def in &defs {

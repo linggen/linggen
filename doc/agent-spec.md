@@ -82,8 +82,11 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 
 ### The tool catalogue
 
-**Decided 2026-12-04, not built.** Every tool is Ling's; her context does not
-carry every manual. The set must hold at hundreds and thousands of tools.
+**Built:** Ling's typed Mac turns on native-tool models carry the directory,
+`find_tools` and `use_tool`. Every tool is Ling's; her context does not carry
+every manual. **Not built:** reach by default, an app place that adds to her
+tools, search by meaning, the voice's list, and the phone catalogue. Search
+ currently matches words rather than meaning.
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
