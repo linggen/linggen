@@ -100,11 +100,17 @@ index and the skills listing; it is not a fifth way beside them.
   with words, a search by meaning; with a name, that entry's full use.
 - **`use_tool`**: runs one by name. The gate judges the named tool, never
   the wrapper; a call with missing arguments is answered with its arguments.
+- A listed name called directly, without `use_tool`, is the same call: models
+  do it, and the gate sees no difference.
 - A live voice has in hand: `find_tools`, `use_tool`, `WebSearch`,
-  `WebFetch`, `memory_search`, `memory_add`, `RunApp`, `recent_activity`.
-  Each has a one-line card beside its full description, held by a test.
-  Measured: with the long descriptions a voice model often did not look
-  things up; with nothing in hand it missed plain needs.
+  `WebFetch`, `memory_search`, `memory_add`, `recent_activity`. Each has a
+  one-line card beside its full description, held by a test. Measured: with
+  the long descriptions a voice model often did not look things up; with
+  nothing in hand it missed plain needs; with `RunApp` in hand it opened the
+  music app instead of playing. So opening an app is an entry in the app's
+  own folder.
+- The prompt says in a few lines what Linggen is and names the entry that
+  holds its guide; without them she said she did not know.
 - **Where an action may be used.** By default Ling may use an app's action
   from any place. An app marks the ones that make sense only inside it (a
   game's moves, a lesson's record); `page_only` ones stay the page's. Two stay
