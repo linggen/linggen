@@ -772,7 +772,7 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         crate::engine::skill::params::usable(&frontmatter.name, frontmatter.session_params);
     if let Some(bad) = tool_defs
         .iter()
-        .find(|t| t.page_only && t.reach == crate::engine::skill::reach::Reach::Anywhere)
+        .find(|t| t.reach.contradicts(t.page_only))
     {
         anyhow::bail!(
             "skill '{}': tool '{}' is page_only and reach: anywhere — a page's own door is never offered elsewhere; drop one of the two",
@@ -1317,7 +1317,7 @@ This is the skill content."#;
         };
         let skill = parse_skill_text(&tools("    reach: anywhere\n"), SkillSource::Global).unwrap();
         assert_eq!(skill.tool_defs[0].reach, Reach::Anywhere);
-        assert_eq!(skill.tool_defs[1].reach, Reach::Here, "absent is here");
+        assert_eq!(skill.tool_defs[1].reach, Reach::Ling, "absent is Ling's");
         let both = parse_skill_text(&tools("    reach: anywhere\n    page_only: true\n"), SkillSource::Global);
         let why = both.err().expect("refused").to_string();
         assert!(why.contains("'Play'") && why.contains("page_only") && why.contains("anywhere"), "{why}");

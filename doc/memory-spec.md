@@ -282,6 +282,8 @@ below, one line per talk: `[2026-12-02] moved to Wednesday, "a few days later"`.
 - While a row is `solve`, the store puts back log lines an edit dropped.
 - A short-term `solve` row is updated without asking the person; their
   quoted words stay in the log. A long-term row in their words is still asked.
+  Turning an ordinary short-term row in their words into `solve` asks like a
+  rewrite does, or it would be the way around it.
 
 **No new tool.** `memory_add` and `memory_update` carry `status`; listing can
 filter on it.
@@ -311,7 +313,9 @@ always there and is not read):
   text: what came of it, "until 2026-12-19"). Retired columns stay in the
   table, empty and unread, while older builds may open it.
 - The dream goes by `updated_at`, else `occurred_at`, else `created_at`: the
-  clock the sweep already uses. Review takes dated-looking long-term rows
+  clock the sweep already uses. A row the dream itself edits or moves down, and
+  one the sweep renews, stays judged; any other edit of its text or status has
+  it judged once more. Review takes dated-looking long-term rows
   first, then the longest untouched.
 
 **Order.** Clear the summaries of rows that are not indexed before a summary
