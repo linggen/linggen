@@ -12,8 +12,7 @@
 //! quiet turn of Yinyue's.
 
 use super::AgentEngine;
-use crate::engine::skill::reach::Offer;
-use crate::engine::skill::tools::{anywhere_tools, app_line};
+use crate::engine::skill::tools::app_line;
 use std::collections::HashSet;
 
 impl AgentEngine {
@@ -29,8 +28,7 @@ impl AgentEngine {
             .installed_skills
             .iter()
             .filter(|skill| Some(skill.name.as_str()) != own)
-            .filter(|skill| self.tools.builtins.app_reachable(skill, Offer::Anywhere).is_ok())
-            .filter_map(|skill| app_line(skill, anywhere_tools(skill)))
+            .filter_map(|skill| app_line(skill, self.tools.builtins.offered_here(skill).into_iter()))
             .map(|line| {
                 self.prompt_store.render_or_fallback(
                     keys::SYSTEM_APP_ENTRY,
@@ -63,7 +61,7 @@ mod tests {
             "---\nname: {name}\ndescription: Plays music\n  on this Mac.\n{extra}tools:\n\
              \x20 - name: List\n    description: d\n    cmd: \"echo\"\n    tier: read\n    reach: anywhere\n\
              \x20 - name: Play\n    description: d\n    cmd: \"echo\"\n    tier: edit\n    reach: anywhere\n\
-             \x20 - name: Tune\n    description: d\n    cmd: \"echo\"\n    tier: read\n---\nbody\n"
+             \x20 - name: Tune\n    description: d\n    cmd: \"echo\"\n    tier: read\n    reach: here\n---\nbody\n"
         );
         crate::extensions::skills::parse_skill_text(&text, SkillSource::Project).unwrap()
     }

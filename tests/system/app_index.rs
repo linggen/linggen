@@ -27,11 +27,17 @@ pub(crate) async fn install_app_with(w: &World, name: &str, about: &str, front: 
     w.api.post("/api/skills/reload", json!({})).await;
 }
 
-/// One declared action: its class word, whether it is offered `anywhere`.
+/// One declared action: its class word, whether it is offered `anywhere` or
+/// kept `here`, in its app.
 pub(crate) fn action(name: &str, class: &str, anywhere: bool, cmd: &str) -> String {
-    let reach = if anywhere { "    reach: anywhere\n" } else { "" };
+    let word = if anywhere { "anywhere" } else { "here" };
+    unmarked(name, class, cmd).replace("    args:\n", &format!("    reach: {word}\n    args:\n"))
+}
+
+/// One declared action with no `reach:`: Ling's, and nobody else's.
+pub(crate) fn unmarked(name: &str, class: &str, cmd: &str) -> String {
     format!(
-        "  - name: {name}\n    description: The {name} action.\n    cmd: \"{cmd}\"\n    tier: {class}\n{reach}    args:\n      what:\n        type: string\n        description: What to {name}.\n"
+        "  - name: {name}\n    description: The {name} action.\n    cmd: \"{cmd}\"\n    tier: {class}\n    args:\n      what:\n        type: string\n        description: What to {name}.\n"
     )
 }
 
@@ -126,5 +132,25 @@ async fn asked_to_play_yinyue_runs_the_action_in_two_model_calls() {
     assert!(calls[1].text().contains("playing jazz"), "the result did not reach her: {}", calls[1].text());
     assert!(calls[0].text().contains("Apps you can reach"), "she was not shown the index");
     assert!(w.model.calls_of(Agent::Ling).is_empty(), "no message went to Ling");
+    w.assert_all_scripted();
+}
+
+/// An action with no `reach:` is Ling's from a plain chat: in the directory,
+/// and run through `use_tool`; one marked `here` is neither.
+#[tokio::test]
+async fn ling_uses_an_unmarked_action_from_a_plain_chat() {
+    let tune = |name: &str| tool("use_tool", json!({"name": name, "args": {"what": "jazz"}}));
+    let script = vec![tune("radio/Tune"), tune("radio/Lock"), text("Tuned.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let tools = unmarked("Tune", "read", "echo tuned {{what}}") + &action("Lock", "read", false, "echo locked {{what}}");
+    install_app(&w, "radio", "Plays stations.", &tools).await;
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    w.turn(&sid, &w.work(), "Tune to jazz.", Agent::Ling).await;
+
+    let calls = w.model.calls_of(Agent::Ling);
+    assert!(calls[0].text().contains("radio/Tune"), "not in the directory");
+    assert!(!calls[0].text().contains("radio/Lock"), "what is kept here is listed");
+    assert!(calls[1].text().contains("tuned jazz"), "{}", calls[1].text());
+    assert!(!calls[2].text().contains("locked jazz"), "what is kept here ran: {}", calls[2].text());
     w.assert_all_scripted();
 }

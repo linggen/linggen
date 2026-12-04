@@ -1,7 +1,7 @@
 //! What an agent outside Linggen — Claude Code, Codex — is offered of an
 //! app, through the MCP door's `app` tool, for the owner at this Mac. The
-//! same list a session's `AppTool` lists (`reach: anywhere`, through
-//! `tools::anywhere_tools`) and the same judge (`judge::judge`, with
+//! actions an app offers anywhere (`reach: anywhere`, `reach::Caller::Outside`
+//! through `tools::offered_tools`) and the same judge (`judge::judge`, with
 //! `Asker::OutsideHost`); this module adds only what is closed to it.
 //!
 //! An app that keeps its talk private (`private-talk: true`) is closed to
@@ -12,9 +12,9 @@
 
 use super::judge::{judge, Asker};
 use super::params::SessionParams;
-use super::reach::Offer;
+use super::reach::{Caller, Offer};
 use super::tools::{
-    action_of, anywhere_tools, granted_on, model_may_start, resolve_offered, run, working_folder,
+    action_of, granted_on, model_may_start, offered_tools, resolve_offered, run, working_folder,
     Refusal,
 };
 use super::Skill;
@@ -31,7 +31,7 @@ fn kept_from_outside(skill: &Skill) -> bool {
 /// is kept from them and offers an action anywhere. The Settings list is
 /// these.
 pub fn can_be_opened(skill: &Skill) -> bool {
-    kept_from_outside(skill) && anywhere_tools(skill).next().is_some()
+    kept_from_outside(skill) && offered_tools(skill, Caller::Outside).next().is_some()
 }
 
 /// Why `skill` is no app to an outside host, or `Ok`: an app only the
@@ -67,8 +67,9 @@ pub fn host_tools<'a>(skill: &'a Skill, opened: &[String]) -> Vec<&'a SkillToolD
     if open_to_host(skill, opened).is_err() {
         return Vec::new();
     }
-    anywhere_tools(skill)
-        .filter(|def| judged(skill, def, Offer::to_caller(def, false)).is_ok())
+    offered_tools(skill, Caller::Outside)
+        .filter(|(def, offer)| judged(skill, def, *offer).is_ok())
+        .map(|(def, _)| def)
         .collect()
 }
 
@@ -83,7 +84,7 @@ pub async fn run_for_host(
     reach: &crate::account::data::AppReach,
 ) -> Result<ToolResult, Refusal> {
     open_to_host(skill, opened)?;
-    let (def, offer) = resolve_offered(skill, tool_name, false, |_| Ok(()))?;
+    let (def, offer) = resolve_offered(skill, tool_name, Caller::Outside, |_| Ok(()))?;
     judged(skill, def, offer)?;
     run(skill, tool_name, args, &SessionParams::new(), reach).await
 }
@@ -101,6 +102,6 @@ mod tests {
             crate::extensions::skills::parse_skill_text(text, super::super::SkillSource::Project)
                 .unwrap();
         assert!(host_tools(&skill, &[]).is_empty());
-        assert_eq!(Offer::to_caller(&skill.tool_defs[0], false), Offer::Nobody);
+        assert_eq!(Offer::to(&skill.tool_defs[0], false, Caller::Outside), Offer::Nobody);
     }
 }
