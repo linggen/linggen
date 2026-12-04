@@ -839,14 +839,15 @@ async fn the_dream_and_the_solve_run() {
     assert_eq!(w.model.calls_of(Agent::Memory).len(), 2);
 }
 
-/// Settings → Memory's Solve: the run reads the queue, asks the user (it is
-/// attended), and a second Solve while it waits is refused with 409; the
-/// answer closes the item.
+/// Settings → Memory's Solve: the run reads the old rows to check, asks the
+/// user (it is attended), and a second Solve while it waits is refused with
+/// 409; the answer settles the row, its words and its doubt as they were.
 #[tokio::test]
-async fn a_solve_run_asks_once_refuses_a_second_start_and_closes_the_item() {
+async fn a_solve_run_asks_once_refuses_a_second_start_and_settles_the_row() {
+    let id = "harbor-db-1";
     let script = vec![
         tool("mcp__memory__memory_upkeep", json!({"op": "role"})),
-        tool("mcp__memory__memory_upkeep", json!({"op": "issues"})),
+        tool("mcp__memory__memory_upkeep", json!({"op": "chains", "kind": "solve"})),
         tool(
             "AskUser",
             json!({"questions": [{
@@ -856,24 +857,32 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_closes_the_item() {
             }]}),
         ),
         tool(
-            "mcp__memory__memory_upkeep",
-            json!({"op": "issue_resolve", "id": "iss-harbor-db", "outcome": "resolved", "note": "Alex said SQLite"}),
+            "mcp__memory__memory_update",
+            json!({"id": id, "status": "solved"}),
         ),
-        text("SOLVED iss-harbor-db \"SQLite\"\nSolved 1, dismissed 0, left open 0.\nDONE"),
+        text("KEPT harbor-db-1 \"SQLite it is\"\nSolved 0, kept 1, left open 0.\nDONE"),
     ];
     // She is told the run waits on the user; she stays quiet here.
     let setup = Setup::default()
         .script(Agent::Memory, script)
         .script(Agent::Yinyue, vec![text("SILENT")]);
     let w = World::start(setup).await;
-    let issues = json!({"issues": [{
-        "id": "iss-harbor-db", "kind": "contradiction", "row_ids": [],
-        "note": "Harbor uses SQLite, or Postgres?", "created_at": "2026-11-10T12:00:00Z",
-        "status": "open",
-    }]});
-    let sidecar = w.home.linggen_home().join("memory/.issues.json");
-    std::fs::create_dir_all(sidecar.parent().unwrap()).unwrap();
-    std::fs::write(&sidecar, issues.to_string()).unwrap();
+    // Seeded directly, so the test needs no embedding model.
+    let store = ling_mem::memory::MemoryStore::open_semantic(&w.home.linggen_home())
+        .await
+        .unwrap();
+    let said = "Harbor uses SQLite\n[2026-11-10] SQLite, or Postgres?";
+    let mut row = ling_mem::memory::Memory::new(
+        said,
+        ling_mem::memory::MemoryType::Decision,
+        ling_mem::memory::Origin::User,
+    );
+    row.id = id.into();
+    row.tier = ling_mem::memory::Tier::Semantic;
+    row.status = ling_mem::memory::Status::Solve;
+    store.insert(&[row]).await.unwrap();
+    let left = w.memory.call("chains", json!({"kind": "solve"})).await;
+    assert_eq!(left["rows"][0]["id"], id, "{left}");
 
     let sid = trigger(&w, "memory-solve", json!({"attended": true})).await;
     let start = Instant::now();
@@ -902,11 +911,11 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_closes_the_item() {
     assert!(run.get("failure_count").is_none(), "{run}");
     assert!(run.get("hit_limit").is_none(), "{run}");
     w.assert_all_scripted();
-    let open = w.memory.call("issues", json!({})).await;
-    assert!(
-        !open.to_string().contains("iss-harbor-db"),
-        "still open: {open}"
-    );
+    let left = w.memory.call("chains", json!({"kind": "solve"})).await;
+    assert_eq!(left["total"], 0, "still to check: {left}");
+    let row = w.memory.call("get", json!({"id": id})).await;
+    assert_eq!(row["status"], "solved", "{row}");
+    assert_eq!(row["content"], said, "{row}");
 }
 
 /// Which of Linggen's own sessions the scan reads: a session the person

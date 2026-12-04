@@ -154,7 +154,7 @@ fn this_machines_rows_are_stamped_with_the_account_signed_in() {
 }
 
 /// Another account at this machine runs only the verbs kept per account —
-/// the upkeep records and the review queue are the home account's — and
+/// the upkeep records are the home account's — and
 /// the home account runs every verb.
 #[test]
 fn another_account_here_runs_only_the_verbs_kept_per_account() {

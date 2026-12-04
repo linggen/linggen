@@ -165,7 +165,7 @@ pub(crate) fn store_state_line(stats: &serde_json::Value) -> Option<String> {
     ))
 }
 
-/// Review-queue line from the daemon's `stats` response — only when
+/// The old rows to check (`status: solve`) from memory's `stats` — only when
 /// items await the user, so quiet stores stay quiet:
 /// `needs review: 3 item(s) — solve with /linggen:solve or the memory app`.
 pub(crate) fn review_line(stats: &serde_json::Value) -> Option<String> {

@@ -253,8 +253,7 @@ async fn upkeep_stays_with_the_home_account() {
         ("harvest_day", json!({"date": day})),
         ("sweep", json!({"dry_run": true})),
         ("chains", json!({"kind": "subject"})),
-        ("issues", json!({})),
-        ("issue_add", json!({"kind": "chain", "note": "n"})),
+        ("issue_add", json!({"row_ids": [id(&homes)], "note": "n"})),
         ("accounts", json!({})),
         ("restamp", json!({"from": "device:x"})),
     ] {

@@ -10,7 +10,8 @@
 //!
 //! Tools that were published before the tools were folded (`memory_list`,
 //! `browser_click`) are [`Retired`] names: listed so a call by one is
-//! answered "update the plugin", never run and never forwarded.
+//! answered "update the plugin", never run and never forwarded. So are the
+//! ops a folded tool no longer has ([`Catalog::with_retired_ops`]).
 //!
 //! The shape lives in the memory crate because the engine depends on memory
 //! and never the other way: memory defines its own branches here
@@ -221,11 +222,17 @@ pub struct Retired {
     pub now: &'static str,
 }
 
+/// An op as a call writes it.
+fn op_name(tool: &str, op: &str) -> String {
+    format!("{tool} op={op}")
+}
+
 /// The tools and their branches, checked once when composed.
 pub struct Catalog<D: Copy + 'static> {
     tools: Vec<ToolDoc>,
     branches: Vec<Branch<D>>,
     retired: Vec<Retired>,
+    retired_ops: Vec<Retired>,
 }
 
 impl<D: Copy + 'static> Catalog<D> {
@@ -276,7 +283,24 @@ impl<D: Copy + 'static> Catalog<D> {
             tools,
             branches,
             retired,
+            retired_ops: Vec::new(),
         })
+    }
+
+    /// The same catalogue, answering for ops its tools had once: each named
+    /// as a call wrote it (`memory_upkeep op=issues`). One that is an op
+    /// again, or named twice, is refused.
+    pub fn with_retired_ops(mut self, ops: Vec<Retired>) -> Result<Self, String> {
+        for r in &ops {
+            if self.branches.iter().any(|b| op_name(b.tool, b.op) == r.name) {
+                return Err(format!("retired `{}` is an op again", r.name));
+            }
+            if ops.iter().filter(|o| o.name == r.name).count() > 1 {
+                return Err(format!("retired `{}` is named twice", r.name));
+            }
+        }
+        self.retired_ops = ops;
+        Ok(self)
     }
 
     pub fn tools(&self) -> &[ToolDoc] {
@@ -295,6 +319,17 @@ impl<D: Copy + 'static> Catalog<D> {
     /// The retired name `name`, if it is one.
     pub fn retired_name(&self, name: &str) -> Option<&Retired> {
         self.retired.iter().find(|r| r.name == name)
+    }
+
+    /// Every retired op, with what does its work now.
+    pub fn retired_ops(&self) -> &[Retired] {
+        &self.retired_ops
+    }
+
+    /// The retired op `op` of tool `name`, if it is one.
+    pub(crate) fn retired_op(&self, name: &str, op: &str) -> Option<Retired> {
+        let called = op_name(name, op);
+        self.retired_ops.iter().copied().find(|r| r.name == called)
     }
 
     /// Every branch of tool `name`, whoever is looking.
@@ -409,7 +444,7 @@ mod tests {
         assert!(why.contains("retired `o` is named twice"), "{why}");
     }
 
-    /// Memory's own catalogue: the five tools, eleven upkeep ops the store
+    /// Memory's own catalogue: the five tools, eight upkeep ops the store
     /// runs, and the thirteen names its tools were published under before
     /// they were folded.
     #[test]
@@ -445,9 +480,6 @@ mod tests {
                 "dream_lease",
                 "role",
                 "sweep",
-                "issues",
-                "issue_add",
-                "issue_resolve",
                 "chains"
             ]
         );
@@ -487,6 +519,30 @@ mod tests {
             };
             assert!(!why.contains("dream_lease"), "{why}");
         }
+    }
+
+    /// An op that is gone — the review queue's — runs nothing in any view,
+    /// is named in no text, and is answered with what does its work now.
+    #[test]
+    fn a_gone_op_is_answered_with_what_replaced_it() {
+        let cat = memory::catalog();
+        assert_eq!(cat.retired_ops().len(), 3);
+        for view in [View::Local, View::Remote] {
+            let listed = serde_json::to_string(&cat.tools_list(view)).unwrap();
+            for op in ["issues", "issue_add", "issue_resolve"] {
+                assert!(!listed.contains(op), "{view:?} {op}");
+                let args = serde_json::json!({"op": op, "id": "x", "kind": "review", "note": "n"});
+                let Resolved::Retired(gone) = cat.resolve(view, "memory_upkeep", args) else {
+                    panic!("{op} is answered as retired");
+                };
+                assert_eq!(gone.name, format!("memory_upkeep op={op}"));
+                assert!(gone.now.starts_with("memory_up"), "{}", gone.now);
+            }
+        }
+        let again = Catalog::new(vec![doc("t")], vec![branch("t", "a")], vec![])
+            .unwrap()
+            .with_retired_ops(vec![Retired { name: "t op=a", now: "" }]);
+        assert!(again.err().unwrap().contains("is an op again"));
     }
 
     /// `{ops}` in a tool's text is the view's own op list, and a branch's

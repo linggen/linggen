@@ -1,6 +1,6 @@
-//! A long-term row that is true only for a period carries a date on which
-//! the nightly dream looks at it again (`review_at`): what writes it, what
-//! reads it back, and what the dream's review turn is handed and may do.
+//! What the dream's review turn is handed (`chains` kind `due`), and what it
+//! may do to the person's own rows. A row's old `review_at` is kept and read
+//! back, and decides nothing.
 
 use crate::support::*;
 use serde_json::{json, Value};
@@ -67,33 +67,30 @@ async fn a_row_keeps_the_date_it_is_to_be_looked_at_again() {
     assert_eq!(m.ok("count", json!({})).await["count"], 2);
 }
 
-/// The dream carries the date forward when it promotes a staged row.
-#[tokio::test]
-async fn a_promote_carries_the_staged_rows_date() {
-    let m = Mem::start().await;
-    let staged = m
-        .add(json!({"content": "Price is $9 until the 3.0 release", "tier": "episodic", "review_at": "2026-12-15"}))
-        .await;
-    assert_eq!(staged["review_at"], "2026-12-15T00:00:00Z");
-    let promoted = m
-        .ok(
-            "add",
-            json!({"content": "Price is $9 until the 3.0 release", "tier": "semantic", "dream": true, "review_at": staged["review_at"]}),
-        )
-        .await;
-    assert_eq!(promoted["fact"]["tier"], "semantic", "{promoted}");
-    assert_eq!(promoted["fact"]["review_at"], "2026-12-15T00:00:00Z");
-}
-
 // ── The review list (`chains` kind `due`) ───────────────────────────────────
 
-/// A long-term row dated `days` from today (negative = already due).
-async fn dated(m: &Mem, content: &str, days: i64) -> Value {
-    m.add(json!({"content": content, "tier": "semantic", "dream": true, "review_at": days_ago(-days)}))
-        .await
+/// Put a row straight into the store, last touched `days` ago.
+async fn untouched(m: &Mem, content: &str, days: i64) -> String {
+    row_touched(m, content, days, |_| ()).await
 }
 
-fn due_ids(data: &Value) -> Vec<String> {
+async fn row_touched(
+    m: &Mem,
+    content: &str,
+    days: i64,
+    with: impl FnOnce(&mut ling_mem::memory::Memory),
+) -> String {
+    use ling_mem::memory::{Memory, MemoryType, Origin, Tier};
+    let mut row = Memory::new(content, MemoryType::Fact, Origin::User);
+    row.tier = Tier::Semantic;
+    row.created_at = chrono::Utc::now() - chrono::Duration::days(days);
+    with(&mut row);
+    m.state.store.insert(&[row.clone()]).await.unwrap();
+    row.id
+}
+
+async fn due(m: &Mem) -> Vec<String> {
+    let data = m.ok("chains", json!({"kind": "due", "limit": 50})).await;
     data["candidates"]
         .as_array()
         .unwrap()
@@ -102,96 +99,34 @@ fn due_ids(data: &Value) -> Vec<String> {
         .collect()
 }
 
-/// Oldest date first; a date still ahead waits; and a night is never more
-/// than ten rows, whatever the caller asks.
+/// Each ruling takes the row off the front of the list: still true (also
+/// the second time, on a row already `solved`), a doubt, new words, a move
+/// down. Never more than ten a night; the rest are reached as they go.
 #[tokio::test]
-async fn the_review_list_is_oldest_first_and_never_more_than_ten() {
+async fn a_ruled_row_leaves_the_front_of_the_review_list() {
     let m = Mem::start().await;
-    let mut ids = Vec::new();
-    for i in 0..12 {
-        // Row i is due i days ago... written newest-date first on purpose.
-        ids.push(id(&dated(&m, &format!("plan number {i}"), -(i + 1)).await));
+    // Ruled on once already, and its old review date has come and gone.
+    let still = row_touched(&m, "the plan for May", 500, |row| {
+        let ago = |days| Some(chrono::Utc::now() - chrono::Duration::days(days));
+        row.status = ling_mem::memory::Status::Solved;
+        row.updated_at = ago(400);
+        row.review_at = ago(390);
+    })
+    .await;
+    let doubted = untouched(&m, "the plan for June", 300).await;
+    let moved = untouched(&m, "the plan for July", 200).await;
+    let mut rest = Vec::new();
+    for i in 0..9 {
+        rest.push(untouched(&m, &format!("Alex likes tea number {i}"), 100 - i).await);
     }
-    let later = dated(&m, "plan later", 30).await;
+    let front = due(&m).await;
+    assert_eq!(front[..3], [still.clone(), doubted.clone(), moved.clone()]);
+    assert_eq!(front[3..], rest[..7]);
 
-    let data = m.ok("chains", json!({"kind": "due", "limit": 50})).await;
-    let got = due_ids(&data);
-    assert_eq!(got.len(), 10, "{data}");
-    assert!(!got.contains(&id(&later)));
-    // Row 11 has the oldest date, row 2 the tenth oldest.
-    let want: Vec<String> = ids.iter().rev().take(10).cloned().collect();
-    assert_eq!(got, want, "{data}");
-    assert_eq!(data["total"], 12);
-    assert_eq!(data["candidates"][0]["why"], "review_at");
-    assert_eq!(
-        m.ok("chains", json!({"kind": "due", "limit": 3})).await["candidates"]
-            .as_array()
-            .unwrap()
-            .len(),
-        3
-    );
-}
-
-/// Each ruling takes the row out of the next night's list: a new date, an
-/// open item, a closed item, a move down, an update that gives it new words
-/// and a new date.
-#[tokio::test]
-async fn a_ruled_row_leaves_the_review_list() {
-    let m = Mem::start().await;
-    let still = dated(&m, "plan still true", -5).await;
-    let queued = dated(&m, "plan cannot be told", -4).await;
-    let closed = dated(&m, "plan was replaced", -3).await;
-    let moved = dated(&m, "plan is just a progress note", -2).await;
-    let waiting = dated(&m, "plan waiting for nobody", -1).await;
-    assert_eq!(
-        due_ids(&m.ok("chains", json!({"kind": "due"})).await).len(),
-        5
-    );
-
-    // Still true: a later date.
-    m.ok(
-        "update",
-        json!({"id": id(&still), "review_at": days_ago(-60), "dream": true}),
-    )
-    .await;
-    // Cannot tell: an open item names it.
-    m.ok(
-        "issue_add",
-        json!({"kind": "review", "row_ids": [id(&queued)], "note": "is the plan finished?"}),
-    )
-    .await;
-    // Ruled: a closed item.
-    let issue = m
-        .ok(
-            "issue_add",
-            json!({"kind": "review", "row_ids": [id(&closed)], "note": "replaced by a newer plan"}),
-        )
-        .await;
-    m.ok(
-        "issue_resolve",
-        json!({"id": issue["issue"]["id"], "outcome": "resolved"}),
-    )
-    .await;
-    // Moved down: no longer long-term.
-    m.ok(
-        "update",
-        json!({"id": id(&moved), "tier": "episodic", "dream": true}),
-    )
-    .await;
-
-    let left = due_ids(&m.ok("chains", json!({"kind": "due"})).await);
-    assert_eq!(left, vec![id(&waiting)]);
-
-    // The solve answers the open item: closed, the row's date still past —
-    // the item was filed after its date came, so it stays ruled.
-    let open = m.ok("issues", json!({})).await;
-    let item = open["issues"][0]["id"].clone();
-    m.ok("issue_resolve", json!({"id": item, "outcome": "dismissed"}))
-        .await;
-    assert_eq!(
-        due_ids(&m.ok("chains", json!({"kind": "due"})).await),
-        vec![id(&waiting)]
-    );
+    m.ok("update", json!({"id": still, "status": "solved", "dream": true})).await;
+    m.ok("update", json!({"id": doubted, "status": "solve", "log_line": "held?", "dream": true})).await;
+    m.ok("update", json!({"id": moved, "tier": "episodic", "user_directed": true})).await;
+    assert_eq!(due(&m).await, rest);
 }
 
 /// A row moved down from long-term is a row the dream judged: its day is
@@ -309,7 +244,7 @@ async fn an_expired_row_of_his_is_archived_behind_a_staged_note() {
 }
 
 /// The dream's replace of `victim` with a newer truth, refused in its own
-/// words and sent to the solve queue; nothing changes.
+/// words and sent to say its doubt on the row; nothing changes.
 async fn the_dream_cannot_replace(m: &Mem, victim: &Value, tier: &str, text: &str) {
     let got = m
         .call(
@@ -320,7 +255,7 @@ async fn the_dream_cannot_replace(m: &Mem, victim: &Value, tier: &str, text: &st
         .await;
     let why = error_of(&got);
     assert!(why.starts_with("NOT FOR THE DREAM"), "{why}");
-    assert!(why.contains("kind=review"), "{why}");
+    assert!(why.contains("status=solve and log_line"), "{why}");
     assert!(
         !why.contains("user_directed"),
         "teaches no retry flag: {why}"

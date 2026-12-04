@@ -6,13 +6,15 @@
 //! nothing is guessed — not an `op`, a date or a permission.
 
 use super::schema::form;
-use super::{Branch, Catalog, View};
+use super::{Branch, Catalog, Retired, View};
 use serde_json::{json, Map, Value};
 
 /// What a folded call resolved to.
 pub enum Resolved<'a, D: Copy + 'static> {
     /// No such tool for this view.
     Unknown,
+    /// An op the tool had once: nothing ran, and this does its work now.
+    Retired(Retired),
     /// Refused before anything ran; the text is for the caller.
     Refused(String),
     /// Run `branch` with `args` (`op` removed, fixed arguments added).
@@ -34,6 +36,9 @@ pub(super) fn resolve<'a, D: Copy + 'static>(
         _ => return Resolved::Refused(format!("{name}: arguments must be an object")),
     };
     obj.retain(|_, v| !v.is_null());
+    if let Some(gone) = obj.get("op").and_then(Value::as_str).and_then(|op| cat.retired_op(name, op)) {
+        return Resolved::Retired(gone);
+    }
     let branch = match choose(cat, name, implicit, &visible, &mut obj) {
         Ok(b) => b,
         Err(why) => return Resolved::Refused(why),
@@ -346,7 +351,7 @@ mod tests {
         match catalog().resolve(View::Local, tool, args.clone()) {
             Resolved::Call { branch, args } => (branch.op, args),
             Resolved::Refused(why) => panic!("{tool} {args}: refused: {why}"),
-            Resolved::Unknown => panic!("{tool}: unknown"),
+            Resolved::Unknown | Resolved::Retired(_) => panic!("{tool}: unknown"),
         }
     }
 
@@ -354,7 +359,7 @@ mod tests {
         match catalog().resolve(View::Local, tool, args.clone()) {
             Resolved::Refused(why) => why,
             Resolved::Call { branch, .. } => panic!("{tool} {args}: ran as {}", branch.op),
-            Resolved::Unknown => panic!("{tool}: unknown"),
+            Resolved::Unknown | Resolved::Retired(_) => panic!("{tool}: unknown"),
         }
     }
 
@@ -558,9 +563,6 @@ mod tests {
             ("dream_lease", json!({"day": "2026-11-01", "holder": "h"})),
             ("role", json!({})),
             ("sweep", json!({})),
-            ("issues", json!({})),
-            ("issue_add", json!({"kind": "chain", "note": "n"})),
-            ("issue_resolve", json!({"id": "i", "outcome": "resolved"})),
             ("chains", json!({})),
         ];
         for (op, args) in minimal {
@@ -578,20 +580,7 @@ mod tests {
                 json!({"op": "remember_day", "date": "d", "page_no": -1}),
                 "`page_no` must not be negative",
             ),
-            (
-                json!({"op": "issues", "status": "closed"}),
-                "`status` must be one of",
-            ),
-            (json!({"op": "issues", "limit": -5}), "must not be negative"),
-            (
-                json!({"op": "issue_add", "kind": "rumour", "note": "n"}),
-                "`kind` must be one of",
-            ),
-            (json!({"op": "issue_add", "kind": "chain"}), "needs `note`"),
-            (
-                json!({"op": "issue_resolve", "id": "i", "outcome": "maybe"}),
-                "`outcome` must be one of",
-            ),
+            (json!({"op": "chains", "limit": -5}), "must not be negative"),
             (
                 json!({"op": "chains", "kind": "chain"}),
                 "`kind` must be one of",
@@ -642,14 +631,14 @@ mod tests {
         let upkeep = &tools[4]["inputSchema"];
         assert_eq!(upkeep["required"], json!(["op"]));
         let kinds = upkeep["properties"]["kind"]["enum"].as_array().unwrap();
-        for k in ["chain", "contradiction", "cited", "subject"] {
+        for k in ["cited", "subject", "solve"] {
             assert!(kinds.contains(&json!(k)), "{k}");
         }
-        let text = upkeep["properties"]["kind"]["description"]
+        let text = search["properties"]["scope_root"]["description"]
             .as_str()
             .unwrap();
         assert!(
-            text.contains("op=issue_add:") && text.contains("op=chains:"),
+            text.contains("op=semantic:") && text.contains("op=list:"),
             "{text}"
         );
     }

@@ -264,7 +264,7 @@ async fn tools_list_is_the_views_catalogue() {
         ]
     );
     // memory_upkeep's text names exactly the ops its view can call.
-    for (view, count) in [(View::Local, 12), (View::Remote, 11)] {
+    for (view, count) in [(View::Local, 9), (View::Remote, 8)] {
         let upkeep = &catalog().tools_list(view)[4];
         let ops: Vec<&str> = upkeep["inputSchema"]["properties"]["op"]["enum"]
             .as_array()
@@ -374,10 +374,10 @@ async fn the_published_surface_is_locked() {
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
         ("memory_search", "d754e3d8dfef7bb3"),
-        ("memory_add", "1225e7726b17fe82"),
-        ("memory_update", "4dba52d1c8cf09e6"),
+        ("memory_add", "6c8d1ccf94121e21"),
+        ("memory_update", "48dd07f1bbfa3700"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "c7cf19fec45630f5"),
+        ("memory_upkeep", "96d8175b39478318"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -391,10 +391,10 @@ async fn the_published_surface_is_locked() {
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
         ("memory_search", "d754e3d8dfef7bb3"),
-        ("memory_add", "1225e7726b17fe82"),
-        ("memory_update", "4dba52d1c8cf09e6"),
+        ("memory_add", "6c8d1ccf94121e21"),
+        ("memory_update", "48dd07f1bbfa3700"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "e05c615e5da4a474"),
+        ("memory_upkeep", "befb5585d9e3c30e"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (
@@ -466,6 +466,27 @@ async fn a_retired_name_is_told_to_update_and_runs_nothing() {
     }
     let res = call(View::Remote, "memory_get", json!({"id": "x"})).await;
     assert_eq!(res["result"]["structuredContent"]["code"], "UPGRADE_PLUGIN");
+}
+
+/// The last plugin's solve runbook asks for the review queue by op: the
+/// same answer as a retired name, and the row's own form that does it now.
+#[tokio::test]
+async fn a_retired_op_is_told_to_update_and_runs_nothing() {
+    for (args, now) in [
+        (json!({"op": "issues"}), "memory_upkeep op=chains kind=solve"),
+        (json!({"op": "issue_add", "kind": "review", "note": "n"}), "memory_update status=solve"),
+        (json!({"op": "issue_resolve", "id": "i", "outcome": "dismissed"}), "memory_update status=solved"),
+    ] {
+        for view in [View::Local, View::Remote] {
+            let res = call(view, "memory_upkeep", args.clone()).await;
+            assert_eq!(res["result"]["isError"], true, "{args}");
+            let code = &res["result"]["structuredContent"];
+            assert_eq!(code["code"], "UPGRADE_PLUGIN", "{args}");
+            assert_eq!(code["retired"], format!("memory_upkeep op={}", args["op"].as_str().unwrap()));
+            let said = text(&res);
+            assert!(said.contains("nothing ran") && said.contains(now), "{said}");
+        }
+    }
 }
 
 /// A current name called in an older shape — `agent_status` with only a

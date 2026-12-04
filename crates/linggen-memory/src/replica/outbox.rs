@@ -8,8 +8,9 @@
 //! The primary wins. A queued write whose target rows the primary changed in
 //! the meantime is NOT applied; nor is one the primary refuses (its own
 //! guards — the user-voice rule among them — run on every forwarded or
-//! replayed write). Either way a review item is filed on the primary and the
-//! touched rows are restored here from the primary's copy. Rows the local
+//! replayed write). Either way what the write said is kept on the primary
+//! (`ops::memory::lost`: a log line on the row that won, set to `solve`) and
+//! the touched rows are restored here from the primary's copy. Rows the local
 //! apply created are always dropped after replay; the pull brings the
 //! primary's own.
 
@@ -194,34 +195,128 @@ async fn replay_one(state: &SharedState, base: &str, token: &str, e: &Queued) ->
     settle_refused(state, base, token, e, &targets, &note).await
 }
 
-/// Primary wins: file a review item there, and put the touched rows back the
-/// way the primary has them.
+/// Primary wins: what the write said is kept there, and the touched rows
+/// are put back here the way the primary has them.
 async fn settle_refused(
     state: &SharedState,
     base: &str,
     token: &str,
     e: &Queued,
     targets: &[String],
-    note: &str,
+    why: &str,
 ) -> Result<()> {
-    let issue = json!({
-        "kind": super::forward::CONFLICT_KIND,
-        "row_ids": targets,
-        "note": format!("{note} ({} from replica {})", e.verb, e.replica_id),
-    });
-    super::http()
-        .post(format!("{base}/api/memory/issue_add"))
-        .header(super::DEVICE_HEADER, token)
-        .json(&issue)
-        .send()
-        .await
-        .map_err(|_| Offline)?;
+    if let Some(said) = said(&e.verb, &e.args) {
+        let note = format!("{why} ({} from replica {}) — it said: {said}", e.verb, e.replica_id);
+        keep_there(base, token, &lost(e, targets, &note)).await?;
+    } else {
+        tracing::info!("replica: {why}: {} had no words to keep", e.verb);
+    }
     drop_local(state, &e.local_ids).await;
     restore(state, base, token, targets).await
 }
 
-/// Rows a write would change on the primary: what it replaces or edits.
+/// Post a lost write. Its words leave this machine's copy next, so a primary
+/// that cannot take them now (warming up, failing) leaves the write queued.
+async fn keep_there(base: &str, token: &str, lost: &Value) -> Result<()> {
+    let resp = super::write_http()
+        .post(format!("{base}/api/memory/issue_add"))
+        .header(super::DEVICE_HEADER, token)
+        .json(lost)
+        .send()
+        .await
+        .map_err(|_| Offline)?;
+    let status = resp.status();
+    if status.is_success() {
+        return Ok(());
+    }
+    let body: Value = resp.json().await.unwrap_or(Value::Null);
+    if body["code"].as_str() == Some(crate::ErrorCode::WarmingUp.code()) {
+        return Err(WarmupRefusal(crate::call::Reply::Primary {
+            status: status.as_u16(),
+            body,
+        })
+        .into());
+    }
+    if status.is_server_error() {
+        return Err(Offline.into());
+    }
+    tracing::warn!("replica: the primary did not keep a lost write ({status}): {lost}");
+    Ok(())
+}
+
+/// A lost write as the primary takes it (`ops::memory::lost`): the rows it
+/// named, the line, and its own words as a row — with the account this
+/// machine's fitting put on it, which decides whose rows it may touch there.
+fn lost(e: &Queued, targets: &[String], note: &str) -> Value {
+    const OF_THE_ROW: [&str; 11] = [
+        "type", "from", "cwd", "root", "global", "host", "source_session", "account_id",
+        "account_name", "account", "home",
+    ];
+    let mut row = serde_json::Map::new();
+    for key in OF_THE_ROW {
+        if let Some(v) = e.args.get(key).filter(|v| !v.is_null()) {
+            row.insert(key.into(), v.clone());
+        }
+    }
+    if let Some(words) = words(&e.args) {
+        row.insert("content".into(), json!(words));
+    }
+    let mut out = json!({
+        "kind": super::forward::CONFLICT_KIND,
+        "row_ids": targets,
+        "note": note,
+    });
+    for key in ["account", "home"] {
+        if let Some(v) = row.get(key) {
+            out[key] = v.clone();
+        }
+    }
+    out["row"] = Value::Object(row);
+    out
+}
+
+/// The text a write carried: one row's, or every row's of a batch.
+fn words(args: &Value) -> Option<String> {
+    if let Some(content) = args["content"].as_str() {
+        return Some(content.to_string());
+    }
+    let facts = args["facts"].as_array()?;
+    let all: Vec<&str> = facts.iter().filter_map(|f| f["content"].as_str()).collect();
+    (!all.is_empty()).then(|| all.join("\n"))
+}
+
+/// What a write asked for, in words for its log line: its text, else the
+/// fields it set. `None` for one that says nothing about a row (a heat
+/// count, a day's stamp).
+fn said(verb: &str, args: &Value) -> Option<String> {
+    if let Some(words) = words(args) {
+        return Some(words);
+    }
+    match verb {
+        "/api/memory/delete" => Some("delete this row".into()),
+        "/api/memory/issue_add" => args["note"].as_str().map(str::to_string),
+        "/api/memory/update" => {
+            const FIELDS: [&str; 10] = [
+                "log_line", "status", "tier", "type", "from", "scope", "global", "summary",
+                "indexed", "outcome",
+            ];
+            let set: Vec<String> = FIELDS
+                .iter()
+                .filter_map(|f| args.get(*f).filter(|v| !v.is_null()).map(|v| format!("{f} = {v}")))
+                .collect();
+            (!set.is_empty()).then(|| set.join(", "))
+        }
+        _ => None,
+    }
+}
+
+/// Rows a write would change on the primary: what it replaces or edits. A
+/// heat count edits none: it adds to the row whatever happened to it.
 pub fn target_ids(verb: &str, args: &Value) -> Vec<String> {
+    let counts = |field: &str| args[field].as_u64().is_some_and(|n| n > 0);
+    if counts("bump_recalled") || counts("bump_used") {
+        return Vec::new();
+    }
     let mut ids: Vec<String> = args["replace_ids"]
         .as_array()
         .map(|a| {

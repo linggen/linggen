@@ -14,11 +14,31 @@ use chrono::SubsecRound;
 
 use super::place::Warrant;
 use crate::error::MemError;
-use crate::memory::{AccountScope, Filters, Memory as Row, Status, Tier};
+use crate::memory::{AccountScope, Filters, Memory as Row, MemoryPatch, Status, Tier};
 
 /// Not settled yet.
 pub(crate) fn unsettled(row: &Row) -> bool {
     row.status == Status::Solve
+}
+
+/// Nobody doubted it or ruled on it.
+pub(crate) fn plain(row: &Row) -> bool {
+    row.status.is_new()
+}
+
+/// A machine's doubt put on a row: the line added, the row `solve`. (An
+/// agent's goes through `update`.)
+pub(crate) fn doubt(row: &Row, day: &str, text: &str) -> MemoryPatch {
+    MemoryPatch {
+        content: Some(with_line(&row.content, day, text)),
+        status: Some(Status::Solve),
+        ..Default::default()
+    }
+}
+
+/// Text of any shape as one line: what [`doubt`] takes.
+pub(crate) fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The person's unfinished business, not an old row to check.

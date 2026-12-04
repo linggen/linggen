@@ -20,7 +20,6 @@ pub(crate) mod connect;
 pub(crate) mod days;
 pub mod envelope;
 mod health;
-pub(crate) mod issues;
 pub(crate) mod lease;
 pub(crate) mod local;
 mod mcp;
@@ -52,7 +51,6 @@ pub fn build_hosted_router(state: SharedState) -> Router {
         .merge(memory::router())
         .merge(days::router())
         .merge(chains::router())
-        .merge(issues::router())
         .merge(stats::router())
         .merge(session::router())
         .merge(mcp::router())

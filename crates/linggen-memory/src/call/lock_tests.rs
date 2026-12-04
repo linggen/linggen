@@ -92,6 +92,12 @@ const STAMPS: &[(&str, &str)] = &[
         "ops/memory/write.rs",
         "fact.account_id = r.account_id.filter(|a| !a.trim().is_empty());",
     ),
+    // A write that lost, kept as a row: the account its own machine's
+    // fitting named as its scope (`ops::memory::lost`).
+    (
+        "ops/memory/write.rs",
+        "req.account_id = req.writer.account.clone();",
+    ),
     // A device's rows moved to the account it signed in to (`restamp`,
     // this machine's home use alone).
     (
@@ -203,6 +209,17 @@ const UNFILTERED: &[(&str, &str)] = &[
     (
         "cli/mod.rs",
         "Ok(store.get(id).await?.filter(|f| self.rows.admits(f)))",
+    ),
+    // The row a lost write is kept on: `admits` before it is touched.
+    (
+        "ops/memory/lost.rs",
+        "if let Some(row) = store.get(&id).await? {",
+    ),
+    // The old review queue's rows, at the store's open: no caller, and each
+    // row stays its own account's.
+    (
+        "ops/queue_move.rs",
+        "if let Some(row) = store.get(id).await? {",
     ),
     // The user-voice guard reads only rows the write already admitted.
     (

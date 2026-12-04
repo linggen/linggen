@@ -36,7 +36,7 @@ fn call(tool: &str, args: Value) -> (&'static Branch<Dispatch>, Value) {
     match catalog().resolve(View::Local, tool, args.clone()) {
         Resolved::Call { branch, args } => (branch, args),
         Resolved::Refused(why) => panic!("{tool} {args}: refused: {why}"),
-        Resolved::Unknown => panic!("{tool}: unknown"),
+        Resolved::Unknown | Resolved::Retired(_) => panic!("{tool}: unknown"),
     }
 }
 
@@ -44,7 +44,7 @@ fn refused(tool: &str, args: Value) -> String {
     match catalog().resolve(View::Local, tool, args.clone()) {
         Resolved::Refused(why) => why,
         Resolved::Call { branch, .. } => panic!("{tool} {args}: ran as {}", branch.op),
-        Resolved::Unknown => panic!("{tool}: unknown"),
+        Resolved::Unknown | Resolved::Retired(_) => panic!("{tool}: unknown"),
     }
 }
 
@@ -77,7 +77,7 @@ fn each_caller_sees_its_view() {
     assert!(local.as_array().unwrap().contains(&json!("dream_run")));
     assert!(!remote.as_array().unwrap().contains(&json!("dream_run")));
     assert!(remote.as_array().unwrap().contains(&json!("dream_status")));
-    assert_eq!(remote.as_array().unwrap().len(), 11);
+    assert_eq!(remote.as_array().unwrap().len(), 8);
 
     let row = |kind| crate::state_fs::devices::PairedDevice {
         kind: Some(kind),

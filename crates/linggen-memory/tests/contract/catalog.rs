@@ -25,6 +25,7 @@ async fn folded(m: &Mem, tool: &str, args: Value) -> Result<Value, String> {
     match catalog().resolve(View::Local, tool, args) {
         Resolved::Call { branch, args } => run(&m.state, branch, args).await.map_err(|e| e.message),
         Resolved::Refused(why) => Err(format!("refused: {why}")),
+        Resolved::Retired(gone) => panic!("{} is gone", gone.name),
         Resolved::Unknown => panic!("{tool} is not a folded tool"),
     }
 }
@@ -174,47 +175,7 @@ async fn the_tools_answer_and_write_as_the_routes() {
         );
     }
 
-    let a = route(
-        &old,
-        "issue_add",
-        json!({"kind": "chain", "row_ids": [o], "note": "n"}),
-    )
-    .await
-    .unwrap();
-    let b = folded(
-        &new,
-        "memory_upkeep",
-        json!({"op": "issue_add", "kind": "chain", "row_ids": [n], "note": "n"}),
-    )
-    .await
-    .unwrap();
-    old_ids.push(id_of(&a, "/issue/id"));
-    new_ids.push(id_of(&b, "/issue/id"));
-    assert_eq!(
-        scrub(&same(&a, &old_ids)),
-        scrub(&same(&b, &new_ids)),
-        "issue_add"
-    );
-    let (oi, ni) = (old_ids[2].clone(), new_ids[2].clone());
     let steps: Vec<(&str, Value, &str, Value)> = vec![
-        (
-            "issues",
-            json!({}),
-            "memory_upkeep",
-            json!({"op": "issues"}),
-        ),
-        (
-            "issue_resolve",
-            json!({"id": oi, "outcome": "resolved", "note": "done"}),
-            "memory_upkeep",
-            json!({"op": "issue_resolve", "id": ni, "outcome": "resolved", "note": "done"}),
-        ),
-        (
-            "issues",
-            json!({"status": "all"}),
-            "memory_upkeep",
-            json!({"op": "issues", "status": "all"}),
-        ),
         (
             "delete",
             json!({"id": o}),

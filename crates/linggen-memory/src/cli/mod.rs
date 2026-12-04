@@ -149,26 +149,10 @@ pub enum Command {
     /// same-subject chains in long-term memory. `--kind cited` (default)
     /// groups rows that cite another row's id verbatim; `--kind marker`
     /// lists rows with provisional-state language plus their nearest
-    /// neighbors for LLM confirmation. Judgment and merges belong to the
+    /// neighbors for LLM confirmation; `--kind solve` lists the long-term
+    /// rows waiting for `/linggen:solve`. Judgment and merges belong to the
     /// caller (the condense mission / host agent).
     Chains(ChainsArgs),
-
-    /// Review queue — the leftovers the dream could not settle itself (a
-    /// user-voice row that would change, a pick between rows, evidence it
-    /// could not read); `--status all` also lists what it settled, with
-    /// its why. Listing is read-only; solving happens in a host agent
-    /// (`/linggen:solve`).
-    Issues(IssuesArgs),
-
-    /// Queue one review item — only what needs the user; a ruling the
-    /// audit settled itself is queued and closed at once as its record.
-    /// Idempotent per (kind, row_ids) while open — re-queueing returns the
-    /// existing item.
-    IssueAdd(IssueAddArgs),
-
-    /// Close one review-queue item by id after solving (or dismissing)
-    /// it.
-    IssueResolve(IssueResolveArgs),
 
     /// Run the store's gated schema step (v1 → v2, `doc/schema-versioning.md`):
     /// back the store up, then drop `contexts`/`tags` and rename `hook` →
@@ -490,9 +474,10 @@ pub struct DaysArgs {
 pub struct ChainsArgs {
     /// `cited` = id-citation chains (auto-accept quality); `marker` =
     /// provisional-state candidates needing confirmation; `subject` =
-    /// same-subject vector clusters for the v2 digest pass; `due` = rows
-    /// whose review date has come (at most 10).
-    #[arg(long, default_value = "cited", value_parser = ["cited", "marker", "subject", "due"])]
+    /// same-subject vector clusters for the v2 digest pass; `due` = rows to
+    /// look at again (at most 10); `solve` = the old rows to check, which
+    /// `/linggen:solve` goes through.
+    #[arg(long, default_value = "cited", value_parser = ["cited", "marker", "subject", "due", "solve"])]
     pub kind: String,
 
     /// Clusters per page.
@@ -507,49 +492,6 @@ pub struct ChainsArgs {
     /// (`from=derived`, `tier=semantic`). What the condense mission uses.
     #[arg(long)]
     pub derived_only: bool,
-}
-
-#[derive(Debug, Args)]
-pub struct IssuesArgs {
-    /// Which items to list.
-    #[arg(long, default_value = "open", value_parser = ["open", "resolved", "dismissed", "all"])]
-    pub status: String,
-
-    /// Max items.
-    #[arg(long, default_value_t = 50)]
-    pub limit: usize,
-}
-
-#[derive(Debug, Args)]
-pub struct IssueAddArgs {
-    /// What the audit saw: `chain` (uncertain merge candidate),
-    /// `stale-status` (claim likely overtaken by the world),
-    /// `contradiction` (conflicting rows needing the user's pick), or
-    /// `subject` (digest cluster of doubtful subject coherence), or
-    /// `review` (a dated row the dream could not rule on).
-    #[arg(long, value_parser = ["chain", "stale-status", "contradiction", "subject", "review"])]
-    pub kind: String,
-
-    /// Memory row id(s) the item is about (repeatable).
-    #[arg(long = "row", value_name = "ROW_ID")]
-    pub row_ids: Vec<String>,
-
-    /// What a solver should check — the item's whole context, in plain words.
-    pub note: String,
-}
-
-#[derive(Debug, Args)]
-pub struct IssueResolveArgs {
-    /// The issue id (from `ling-mem issues`).
-    pub id: String,
-
-    /// `resolved` (fixed in the store) or `dismissed` (not worth fixing).
-    #[arg(long, default_value = "resolved", value_parser = ["resolved", "dismissed"])]
-    pub outcome: String,
-
-    /// One-line record of what was done.
-    #[arg(long)]
-    pub note: Option<String>,
 }
 
 #[derive(Debug, Args)]
@@ -869,9 +811,6 @@ fn only_over_http(cmd: &Command) -> bool {
             | Command::Sweep { .. }
             | Command::Stats
             | Command::Chains(_)
-            | Command::Issues(_)
-            | Command::IssueAdd(_)
-            | Command::IssueResolve(_)
             | Command::ApplySchema(_)
     ) || matches!(cmd, Command::List(args) if args.unjudged)
 }
@@ -931,9 +870,6 @@ async fn run_data_at(
                 Command::HarvestDay { date } => client::harvest_day(&base_url, &date, format).await,
                 Command::Stats => client::stats(&base_url, format).await,
                 Command::Chains(args) => client::chains(&base_url, args, format).await,
-                Command::Issues(args) => client::issues(&base_url, args, format).await,
-                Command::IssueAdd(args) => client::issue_add(&base_url, args, format).await,
-                Command::IssueResolve(args) => client::issue_resolve(&base_url, args, format).await,
                 Command::ApplySchema(args) => client::apply_schema(&base_url, args, format).await,
                 Command::Export { .. } | Command::Import { .. } | Command::Scan(_) => {
                     unreachable!("handled above")
@@ -974,9 +910,6 @@ async fn run_data_at(
         | Command::Sweep { .. }
         | Command::Stats
         | Command::Chains(_)
-        | Command::Issues(_)
-        | Command::IssueAdd(_)
-        | Command::IssueResolve(_)
         | Command::ApplySchema(_) => Err(anyhow!("this verb has no --episodic form")),
         Command::Export { .. } | Command::Import { .. } | Command::Scan(_) => {
             unreachable!("handled above")
@@ -1678,7 +1611,7 @@ mod tests {
     async fn a_handler_only_verb_runs_without_an_engine() {
         let dir = tempfile::tempdir().unwrap();
         let data_dir = dir.path().to_string_lossy().to_string();
-        for verb in ["stats", "days", "issues"] {
+        for verb in ["stats", "days", "chains"] {
             let cli = Cli::parse_from(["ling mem", "--data-dir", &data_dir, verb]);
             run_data(cli, None, Machine::default())
                 .await

@@ -3,7 +3,7 @@
 //! (`/api/connect/{id}/allow`), B picks the token up on its own 2 s poll.
 //! Then a write on B is forwarded to A, B pulls A's rows, and B's write
 //! while A is unreachable waits in B's outbox and replays when A returns;
-//! a queued edit of a row A changed meanwhile ends as a conflict issue.
+//! a queued edit of a row A changed meanwhile ends as a log line on it.
 //!
 //! What this does not cover: B's 30 s background loop (`replica::spawn`
 //! is not started by `open_quiet`; this test calls `replica::sync_once`
@@ -168,8 +168,8 @@ async fn a_replica_forwards_pulls_and_replays_its_outbox() {
 }
 
 /// An edit B queued while A was unreachable, of a row A changed in the
-/// meantime: A's version stands, B gets it back, and A's review queue
-/// holds a `replica-conflict` issue naming the row.
+/// meantime: A's version stands with what B's edit said in a log line under
+/// it, `solve`, and B gets that row back.
 #[tokio::test]
 async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
     let (a, b, front) = paired().await;
@@ -202,26 +202,56 @@ async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
     front.set_up(true);
     ling_mem::replica::sync_once(&b.state).await;
     assert_eq!(outbox_len(&b), 0);
-    assert_eq!(
-        a.ok("get", json!({"id": id})).await["content"],
-        "Alex keeps four hives"
-    );
-    assert_eq!(
-        b.ok("get", json!({"id": id})).await["content"],
-        "Alex keeps four hives"
-    );
-    let issues = a.ok("issues", json!({})).await;
-    assert_eq!(issues["open_count"], 1, "{issues}");
-    let issue = &issues["issues"][0];
-    assert_eq!(issue["kind"], "replica-conflict");
-    assert_eq!(issue["row_ids"], json!([id]));
     let device = b.state.replica.snapshot().device_id.unwrap();
+    let won = a.ok("get", json!({"id": id})).await;
     assert_eq!(
-        issue["note"],
+        won["content"],
         json!(format!(
-            "changed on the primary while this machine was offline; the primary's version stands (/api/memory/update from replica {device})"
+            "Alex keeps four hives\n[{}] changed on the primary while this machine was offline; the primary's version stands (/api/memory/update from replica {device}) — it said: Alex keeps three hives",
+            days_ago(0)
         ))
     );
+    assert_eq!(won["status"], "solve");
+    let back = b.ok("get", json!({"id": id})).await;
+    assert_eq!((&back["content"], &back["status"]), (&won["content"], &won["status"]));
+    assert!(!b.data_dir().join(format!("memory/.{}.json", "issues")).exists());
+}
+
+/// What B queued is kept whatever became of it at A: the words of an edit of
+/// a row deleted there and of a write A refuses become open rows of their
+/// own, in the account they were written in; a heat count is no conflict.
+#[tokio::test]
+async fn no_queued_words_are_thrown_away() {
+    use ling_mem::{Home, Machine, Person};
+    let (a, b, front) = paired().await;
+    let home = || Machine {
+        signed_in: Some(Person { id: "u-home".into(), name: None }),
+        home: Home::Account("u-home".into()),
+    };
+    a.state.set_machine(std::sync::Arc::new(home));
+    b.state.set_machine(std::sync::Arc::new(home));
+    let long_term = |content: &str| json!({"content": content, "tier": "semantic", "user_directed": true});
+    let gone = a.add(long_term("Alex keeps two hives")).await["id"].clone();
+    let hot = a.add(long_term("Alex sells honey")).await["id"].clone();
+    ling_mem::replica::sync_once(&b.state).await;
+
+    front.set_up(false);
+    b.ok("update", json!({"id": gone, "content": "Alex keeps three hives"})).await;
+    b.ok("update", json!({"id": hot, "bump_recalled": 1})).await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    a.ok("delete", json!({"id": gone})).await;
+    a.ok("update", json!({"id": hot, "summary": "honey"})).await;
+    front.set_up(true);
+    ling_mem::replica::sync_once(&b.state).await;
+
+    assert_eq!(outbox_len(&b), 0);
+    let sold = a.ok("get", json!({"id": hot})).await;
+    assert_eq!((&sold["content"], &sold["recalled"]), (&json!("Alex sells honey"), &json!(1)));
+    assert_eq!(sold.get("status"), None, "{sold}");
+    let open = a.ok("list", json!({"episodic": true, "status": "solve"})).await;
+    assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
+    assert!(open[0]["content"].as_str().unwrap().starts_with("Alex keeps three hives\n["), "{open}");
+    assert_eq!(contents(&b).await, contents(&a).await);
 }
 
 /// The primary names its home account on every pull; a replica that was

@@ -4,9 +4,9 @@
 //! The answer names every row changed after `since` (from the change log,
 //! `memory::changes`) with its CURRENT body, vector included, and the table
 //! it lives in now; a row that no longer exists comes back as a tombstone.
-//! It also carries the two small sidecars a replica mirrors whole (the day
-//! records and the review queue), and the embedding model, so a replica with
-//! a different model refuses to mix vectors.
+//! It also carries the day records, which a replica mirrors whole, and the
+//! embedding model, so a replica with a different model refuses to mix
+//! vectors.
 //!
 //! Who may ask: the gate's rule — this machine, or a paired device.
 

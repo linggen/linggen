@@ -428,9 +428,9 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
         }));
     }
 
-    // Open review items ride along so one `days` call feeds every
+    // The old rows to check ride along so one `days` call feeds every
     // "is memory upkeep due?" surface (recall footer, dream status).
-    let open_issues = crate::ops::issues::open_count(&state.data_dir).await;
+    let open_issues = crate::ops::chains::to_check(state, whose).await?;
 
     Ok(json!({
         "today": today,

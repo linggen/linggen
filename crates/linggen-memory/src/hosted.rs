@@ -213,6 +213,7 @@ async fn open_with(
         data_dir.to_path_buf(),
         bound,
     );
+    crate::ops::queue_move::run(&state).await;
     Ok(Arc::new(state))
 }
 

@@ -1,4 +1,4 @@
-//! The day calendar, the dream pass's verbs, the review queue, the session
+//! The day calendar, the dream pass's verbs, the old rows to check, the session
 //! block, stats, config, the sync protocol, the schema step, health.
 
 use crate::support::*;
@@ -168,7 +168,7 @@ async fn chains_finds_rows_that_cite_each_other() {
     let m = Mem::start().await;
     assert_eq!(
         m.ok("chains", json!({})).await,
-        json!({"chains": [], "kind": "cited", "offset": 0, "scanned": 0, "total": 0})
+        json!({"chains": [], "kind": "cited", "offset": 0, "scanned": 0, "total": 0, "ruled_skipped": 0})
     );
     let first = m
         .add(json!({"content": "OPEN: the backup job fails on Sundays", "tier": "semantic", "user_directed": true}))
@@ -193,87 +193,143 @@ async fn chains_finds_rows_that_cite_each_other() {
         &m.call("chains", json!({"kind": "loops"})).await,
         400,
         "BAD_REQUEST",
-        "invalid kind \"loops\": expected \"cited\", \"marker\", \"subject\", or \"due\"",
+        "invalid kind \"loops\": expected \"cited\", \"marker\", \"subject\", \"due\", or \"solve\"",
     );
 }
 
+/// The long-term rows with `status: solve`, whatever directory they are
+/// about: one list, and one count under the name hosts read — in `days`,
+/// `stats` and the session's upkeep line. A short-term one is the person's
+/// unfinished business and in neither.
 #[tokio::test]
-async fn issues_open_dedup_and_resolve() {
+async fn the_old_rows_to_check_are_one_list_and_one_count() {
     let m = Mem::start().await;
-    assert_eq!(
-        m.ok("issues", json!({})).await,
-        json!({"open_count": 0, "issues": []})
-    );
-    let added = m
-        .ok(
-            "issue_add",
-            json!({"kind": "contradiction", "row_ids": ["b", "a"], "note": "  two cities  "}),
-        )
-        .await;
-    let issue = json!({"id": "<id>", "kind": "contradiction", "row_ids": ["b", "a"], "note": "two cities", "created_at": "<time>", "status": "open"});
-    assert_eq!(scrub(&added), json!({"issue": issue, "deduped": false}));
-    let again = m
-        .ok(
-            "issue_add",
-            json!({"kind": "contradiction", "row_ids": ["a", "b"], "note": "same"}),
-        )
-        .await;
-    assert_eq!(scrub(&again), json!({"issue": issue, "deduped": true}));
-    assert_eq!(
-        scrub(&m.ok("issues", json!({})).await),
-        json!({"open_count": 1, "issues": [issue]})
-    );
-
-    let iid = id(&added["issue"]);
-    let resolved = m
-        .ok(
-            "issue_resolve",
-            json!({"id": iid, "outcome": "resolved", "note": "Lisbon stands"}),
-        )
-        .await;
-    let mut closed = issue.clone();
-    closed["status"] = json!("resolved");
-    closed["resolved_at"] = json!("<time>");
-    closed["resolution"] = json!("Lisbon stands");
-    assert_eq!(
-        scrub(&resolved),
-        json!({"issue": closed, "already_closed": false})
-    );
-    let twice = m
-        .ok("issue_resolve", json!({"id": iid, "outcome": "dismissed"}))
-        .await;
-    assert_eq!(
-        scrub(&twice),
-        json!({"issue": closed, "already_closed": true})
-    );
-    assert_eq!(
-        m.ok("issues", json!({})).await,
-        json!({"open_count": 0, "issues": []})
-    );
-    assert_eq!(
-        scrub(&m.ok("issues", json!({"status": "all"})).await)["issues"],
-        json!([closed])
-    );
-
-    let refusals = [
-        (json!({"kind": "rumour", "note": "x"}), "issue_add", "invalid kind \"rumour\": expected one of [\"chain\", \"stale-status\", \"contradiction\", \"subject\", \"review\", \"replica-conflict\"]"),
-        (json!({"kind": "chain", "note": " "}), "issue_add", "note is required"),
-        (json!({"id": iid, "outcome": "fixed"}), "issue_resolve", "invalid outcome \"fixed\": expected resolved | dismissed"),
-        (json!({"status": "closed"}), "issues", "invalid status \"closed\": expected open | resolved | dismissed | all"),
-    ];
-    for (body, verb, why) in refusals {
-        assert_refused(&m.call(verb, body).await, 400, "BAD_REQUEST", why);
+    let mut ids = Vec::new();
+    for (content, extra) in [
+        ("Alex lives in Lisbon", json!({"tier": "core"})),
+        ("Alex keeps two hives", json!({"tier": "semantic", "cwd": "/srv/hives"})),
+        ("Alex sells honey", json!({"tier": "semantic"})),
+        ("Alex talks of a new smoker", json!({"tier": "episodic"})),
+    ] {
+        let mut body = json!({"content": content, "from": "user", "user_directed": true, "type": "fact"});
+        body.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ids.push(id(&m.add(body).await));
     }
-    // Today a missing issue id is a 400, not a 404.
+    let count = |v: &Value| v["open_issues"].clone();
+    assert_eq!(count(&m.ok("days", json!({})).await), json!(0));
+    for (row, doubt) in [(0, "still Lisbon?"), (1, "two or four?")] {
+        m.ok("update", json!({"id": ids[row], "status": "solve", "log_line": doubt, "dream": true}))
+            .await;
+    }
+    m.ok("update", json!({"id": ids[3], "status": "solve", "user_directed": true})).await;
+
+    let list = m.ok("chains", json!({"kind": "solve"})).await;
+    assert_eq!((&list["kind"], &list["total"]), (&json!("solve"), &json!(2)), "{list}");
+    let rows: Vec<&str> = list["rows"].as_array().unwrap().iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(rows, [&ids[0], &ids[1]]);
+    let doubted = list["rows"][1]["content"].as_str().unwrap();
+    assert!(doubted.ends_with("] two or four?"), "{doubted}");
+    assert_eq!(count(&m.ok("days", json!({})).await), json!(2));
+    assert_eq!(count(&m.ok("stats", json!({})).await), json!(2));
+    let upkeep = m.ok("session_start", json!({"upkeep": "local"})).await["upkeep"].clone();
+    assert_eq!(
+        upkeep,
+        json!("memory upkeep: 2 item(s) awaiting review — offer /linggen:solve (memory_upkeep op=chains kind=solve has the facts)")
+    );
+
+    // Settled: the person's answer, then the word that it is fine as it is.
+    m.ok("update", json!({"id": ids[1], "content": "Alex keeps four hives", "status": "solved", "user_directed": true})).await;
+    m.ok("update", json!({"id": ids[0], "status": "solved"})).await;
+    assert_eq!(m.ok("chains", json!({"kind": "solve"})).await["total"], 0);
+    assert_eq!(count(&m.ok("stats", json!({})).await), json!(0));
+}
+
+/// The merge scans read `new` rows only: a doubted row, the ones its doubt
+/// names and one ruled on are not served again, and the scan says so; an
+/// edit brings a row back.
+#[tokio::test]
+async fn a_doubted_or_settled_row_is_not_served_by_a_merge_scan() {
+    let m = Mem::start().await;
+    let a = id(&m.add(json!({"content": "the hive build is in progress", "tier": "semantic", "dream": true})).await);
+    let b = id(&m.add(json!({"content": format!("the hive stands (see {a})"), "tier": "semantic", "dream": true})).await);
+    let c = id(&m.add(json!({"content": "the smoker is uncommitted", "tier": "semantic", "dream": true})).await);
+    let total = |kind: &'static str| {
+        let m = &m;
+        async move {
+            let data = m.ok("chains", json!({"kind": kind})).await;
+            (data["total"].as_u64().unwrap(), data["ruled_skipped"].as_u64().unwrap())
+        }
+    };
+    assert_eq!((total("cited").await, total("marker").await), ((1, 0), (1, 0)));
+    let doubt = json!({"id": b, "status": "solve", "log_line": format!("one with {c}?"), "dream": true});
+    m.ok("update", doubt).await;
+    assert_eq!((total("marker").await, total("cited").await), ((0, 3), (0, 3)));
+    for (row, status) in [(&a, "solved"), (&b, "solved"), (&c, "solve")] {
+        m.ok("update", json!({"id": row, "status": status, "dream": true})).await;
+    }
+    for kind in ["cited", "marker", "subject"] {
+        assert_eq!(total(kind).await, (0, 3), "{kind}");
+    }
+    m.ok("update", json!({"id": a, "content": "the hive build is in progress again", "dream": true})).await;
+    assert_eq!(total("marker").await, (1, 2));
+}
+
+/// A write that lost on another machine, as it comes to the primary: a line
+/// on the row that won (an archived one's successor), which turns `solve`
+/// without counting as an edit; with no such row, an open short-term row of
+/// its own words; nothing when it had none. Sent twice, kept once.
+#[tokio::test]
+async fn a_lost_write_is_kept_on_the_row_that_won_or_on_its_own() {
+    let m = Mem::start().await;
+    let said = json!({"tier": "semantic", "from": "user", "user_directed": true});
+    let add = |content: &str| {
+        let mut body = said.clone();
+        body["content"] = json!(content);
+        body
+    };
+    let old = id(&m.add(add("Alex keeps two hives")).await);
+    let now = m.ok("add", {
+        let mut body = add("Alex keeps four hives");
+        body["replace_ids"] = json!([old]);
+        body
+    }).await["fact"].clone();
+
+    let lost = json!({"kind": "replica-conflict", "row_ids": [old], "note": "it said:\nthree hives"});
+    for _ in 0..2 {
+        let kept = m.ok("issue_add", lost.clone()).await;
+        assert_eq!(kept["fact"]["id"], now["id"], "{kept}");
+    }
+    let won = m.ok("get", json!({"id": now["id"]})).await;
+    assert_eq!(
+        won["content"],
+        json!(format!("Alex keeps four hives\n[{}] it said: three hives", days_ago(0)))
+    );
+    assert_eq!((&won["status"], &won["updated_at"]), (&json!("solve"), &now["updated_at"]));
+
+    // Deleted here: kept as the write said it, in its writer's words.
+    let gone = json!({"row_ids": ["deleted"], "note": "not taken — it said: three hives",
+        "row": {"content": "Alex keeps three hives", "from": "user", "type": "preference"}});
+    for _ in 0..2 {
+        m.ok("issue_add", gone.clone()).await;
+    }
+    let open = m.ok("list", json!({"episodic": true, "status": "solve"})).await;
+    assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
+    assert_eq!((&open[0]["from"], &open[0]["type"]), (&json!("user"), &json!("preference")));
+    assert_eq!(
+        open[0]["content"],
+        json!(format!("Alex keeps three hives\n[{}] not taken — it said: three hives", days_ago(0)))
+    );
+    // A change of fields alone has no words of its own.
+    let none = m.ok("issue_add", json!({"row_ids": ["deleted"], "note": "delete this row", "row": {}})).await;
+    assert_eq!(none["action"], "none");
+    // An older replica sends its note alone.
+    m.ok("issue_add", json!({"kind": "replica-conflict", "row_ids": [], "note": "refused: too long"})).await;
+    assert_eq!(m.ok("count", json!({"episodic": true})).await["count"], 2);
     assert_refused(
-        &m.call(
-            "issue_resolve",
-            json!({"id": "nope", "outcome": "resolved"}),
-        )
-        .await,
+        &m.call("issue_add", json!({"note": " "})).await,
         400,
         "BAD_REQUEST",
-        "no issue with id \"nope\"",
+        "note is required",
     );
 }
 
@@ -551,7 +607,7 @@ async fn config_reads_and_writes_the_two_knobs() {
 }
 
 /// What a replica pulls: rows with their vectors and table, tombstones,
-/// the calendar and the queue, paged by sequence.
+/// the calendar, paged by sequence.
 #[tokio::test]
 async fn sync_serves_changes_rows_and_role() {
     let m = Mem::start().await;
@@ -569,9 +625,6 @@ async fn sync_serves_changes_rows_and_role() {
         .await;
     let b = m.add(json!({"content": "Alex checked the hive"})).await;
     m.ok("delete", json!({"id": id(&b)})).await;
-    m.ok("issue_add", json!({"kind": "chain", "note": "n"}))
-        .await;
-
     let (_, env) = m.get("/api/sync/changes?since=0&limit=1").await;
     let page = &env["data"];
     assert_eq!(page["model"], "Qwen/Qwen3-Embedding-0.6B");
@@ -590,7 +643,8 @@ async fn sync_serves_changes_rows_and_role() {
         1024
     );
     assert_eq!(page["days"], Value::Null);
-    assert_eq!(page["issues"]["issues"][0]["kind"], "chain");
+    // What a replica one release older reads: an empty review queue.
+    assert_eq!(page["issues"], json!({"issues": []}));
 
     let (_, env) = m.get("/api/sync/changes?since=1").await;
     let page = &env["data"];

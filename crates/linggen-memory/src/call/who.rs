@@ -19,8 +19,8 @@
 //!
 //! A person's call (a phone) runs only a verb the table keeps per person
 //! (`ops::verbs`, [`Reach::Person`]); so does this machine's own use when
-//! another account than home is signed in here: the upkeep records and the
-//! review queue are the home account's.
+//! another account than home is signed in here: the upkeep records are
+//! the home account's.
 
 use crate::error::MemError;
 use crate::memory::AccountScope;

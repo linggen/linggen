@@ -145,6 +145,10 @@ async fn handle_tools_call(state: &SharedState, params: Value) -> Result<Value, 
     let args = params.get("arguments").cloned().unwrap_or(json!({}));
     match catalog().resolve(View::Local, name, args) {
         Resolved::Unknown => Err(rpc_error(-32602, format!("unknown tool: {name}"))),
+        Resolved::Retired(gone) => Ok(json!({
+            "content": [{ "type": "text", "text": format!("{} is gone and nothing ran; now: {}", gone.name, gone.now) }],
+            "isError": true,
+        })),
         Resolved::Refused(why) => Ok(json!({
             "content": [{ "type": "text", "text": why }],
             "isError": true,
@@ -272,7 +276,7 @@ mod tests {
         match catalog().resolve(View::Local, tool, args.clone()) {
             Resolved::Call { args, .. } => args,
             Resolved::Refused(why) => panic!("{tool} {args}: refused: {why}"),
-            Resolved::Unknown => panic!("{tool}: unknown"),
+            Resolved::Unknown | Resolved::Retired(_) => panic!("{tool}: unknown"),
         }
     }
     fn refused(tool: &str, args: Value) -> String {
@@ -460,7 +464,7 @@ mod tests {
     }
 
     /// A verb nobody can reach is a capability the model cannot use — which
-    /// is exactly how `issue_add` once went missing while every other verb
+    /// is exactly how a verb once went missing while every other verb
     /// had a tool. Every verb the store routes is one branch of a published
     /// tool, and every branch runs a verb.
     #[test]
@@ -486,26 +490,35 @@ mod tests {
             "dream_lease",
             "role",
             "chains",
-            "issues",
-            "issue_add",
-            "issue_resolve",
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 17, "{reached:?}");
+        assert_eq!(reached.len(), 14, "{reached:?}");
     }
 
-    /// The audit queues what it cannot solve; without this op the whole
-    /// review queue is write-only from a model's point of view. `kind` +
-    /// `note` are what /api/memory/issue_add rejects a call for missing.
+    /// The audit says what it cannot settle on the row itself: the line is
+    /// taken with the status, and shown in no tool's text.
     #[test]
-    fn the_audit_can_queue_a_review_item() {
-        let ok = ran("memory_upkeep", json!({"op": "issue_add", "kind": "chain", "note": "n"}));
-        assert_eq!(ok, json!({"kind": "chain", "note": "n"}));
-        let why = refused("memory_upkeep", json!({"op": "issue_add", "note": "n"}));
-        assert!(why.contains("needs `kind`"), "{why}");
-        let why = refused("memory_upkeep", json!({"op": "issue_add", "kind": "chain"}));
-        assert!(why.contains("needs `note`"), "{why}");
+    fn the_dream_can_say_its_doubt_on_a_row() {
+        let sent = json!({"id": "a", "status": "solve", "log_line": "is it still so?"});
+        assert_eq!(ran("memory_update", sent.clone()), sent);
+        let shown = serde_json::to_string(&tool_defs()).unwrap();
+        assert!(!shown.contains("log_line"), "{shown}");
+        let why = refused("memory_add", json!({"content": "x", "log_line": "y"}));
+        assert!(why.contains("unknown field `log_line`"), "{why}");
+    }
+
+    /// An op the review queue had: nothing runs, the agent is told what to
+    /// call now.
+    #[tokio::test]
+    async fn a_gone_op_tells_the_agent_what_replaced_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let params = json!({"name": "memory_upkeep", "arguments": {"op": "issues"}});
+        let said = handle_tools_call(&state, params).await.unwrap();
+        assert_eq!(said["isError"], true);
+        let text = said["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("memory_upkeep op=chains kind=solve"), "{text}");
     }
 
     /// Claude Code cuts server instructions at 2048 characters and drops the
@@ -603,10 +616,10 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "d754e3d8dfef7bb3"),
-            ("memory_add", "1225e7726b17fe82"),
-            ("memory_update", "4dba52d1c8cf09e6"),
+            ("memory_add", "6c8d1ccf94121e21"),
+            ("memory_update", "48dd07f1bbfa3700"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "7e02b217588e136a"),
+            ("memory_upkeep", "05079f51f03078ed"),
         ];
         let shown: Vec<String> = actual
             .iter()
@@ -635,7 +648,7 @@ mod tests {
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(ops.len(), 10, "{ops:?}");
+        assert_eq!(ops.len(), 7, "{ops:?}");
         let text = defs[4]["description"].as_str().unwrap();
         assert!(text.contains(&format!("Ops here: {}.", ops.join(", "))), "{text}");
         let all = serde_json::to_string(&defs).unwrap();

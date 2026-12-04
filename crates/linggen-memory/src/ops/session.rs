@@ -183,8 +183,8 @@ async fn upkeep_line(state: &Memory, scope: AccountScopeDTO, offer: UpkeepOffer)
     };
     let undreamed = days["days"].as_array().map_or(0, Vec::len);
     let oldest = days["days"][0]["date"].as_str().unwrap_or("");
-    let issues = days["open_issues"].as_u64().unwrap_or(0);
-    render_upkeep(undreamed, oldest, issues, offer)
+    let to_check = days["open_issues"].as_u64().unwrap_or(0);
+    render_upkeep(undreamed, oldest, to_check, offer)
 }
 
 /// Where a session stands, resolved from the paths its host sent. `None`
@@ -423,7 +423,7 @@ fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
 /// days, and review items awaiting a solve. `dream_run` is offered only
 /// when Linggen is on the host's own machine. Empty when there is nothing
 /// to say.
-fn render_upkeep(undreamed: usize, oldest: &str, issues: u64, offer: UpkeepOffer) -> String {
+fn render_upkeep(undreamed: usize, oldest: &str, to_check: u64, offer: UpkeepOffer) -> String {
     let mut lines = Vec::new();
     if undreamed >= 2 {
         let mut l = format!(
@@ -434,9 +434,9 @@ fn render_upkeep(undreamed: usize, oldest: &str, issues: u64, offer: UpkeepOffer
         }
         lines.push(l);
     }
-    if issues >= 1 {
+    if to_check >= 1 {
         lines.push(format!(
-            "memory upkeep: {issues} item(s) awaiting review — offer /linggen:solve (memory_upkeep op=issues has the facts)"
+            "memory upkeep: {to_check} item(s) awaiting review — offer /linggen:solve (memory_upkeep op=chains kind=solve has the facts)"
         ));
     }
     lines.join("\n")
@@ -770,7 +770,7 @@ mod tests {
         let remote = render_upkeep(2, "2026-12-01", 4, UpkeepOffer::Remote);
         assert_eq!(
             remote,
-            "memory upkeep: 2 days undreamed (oldest 2026-12-01) — offer to run the dream: /linggen:dream runs it with this session's model\nmemory upkeep: 4 item(s) awaiting review — offer /linggen:solve (memory_upkeep op=issues has the facts)"
+            "memory upkeep: 2 days undreamed (oldest 2026-12-01) — offer to run the dream: /linggen:dream runs it with this session's model\nmemory upkeep: 4 item(s) awaiting review — offer /linggen:solve (memory_upkeep op=chains kind=solve has the facts)"
         );
         assert!(!remote.contains("dream_run"));
     }

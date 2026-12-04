@@ -12,6 +12,7 @@
 use super::state::SharedState;
 use super::verb;
 pub(crate) use crate::ops::memory::dto::AddRequest;
+use crate::ops::memory::lost::LostWriteRequest;
 use crate::ops::memory::dto::{
     AddBatchRequest, CountRequest, DeleteRequest, ForgetRequest, GetRequest, ListRequest,
     RestampRequest, SearchRequest, UpdateRequest,
@@ -35,6 +36,7 @@ pub fn router() -> Router<SharedState> {
         .route("/api/memory/forget", post(forget))
         .route("/api/memory/restamp", post(restamp))
         .route("/api/memory/accounts", post(accounts))
+        .route("/api/memory/issue_add", post(lost_write))
 }
 
 // ── Handlers ────────────────────────────────────────────────────────────────
@@ -53,6 +55,11 @@ async fn get(State(state): State<SharedState>, req: Request) -> Response {
 
 async fn search(State(state): State<SharedState>, req: Request) -> Response {
     verb::serve::<SearchRequest>(state, "search", req).await
+}
+
+/// A replica's write that lost (`ops::memory::lost`).
+async fn lost_write(State(state): State<SharedState>, req: Request) -> Response {
+    verb::serve::<LostWriteRequest>(state, "lost_write", req).await
 }
 
 async fn list(State(state): State<SharedState>, req: Request) -> Response {

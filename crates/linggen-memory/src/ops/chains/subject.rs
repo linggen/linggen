@@ -1,7 +1,6 @@
 //! V2 scan: subject clusters over stored vectors.
 
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 use super::cited::citation_edges;
 use super::{is_derived_note, public_row};
@@ -36,18 +35,16 @@ const SUBJECT_MAX_ROWS: usize = 12;
 /// members stay available to later seeds).
 ///
 /// Rows already in a cited chain are excluded — collapse provable
-/// chains (v1) before digesting what remains. Rows a `subject` issue
-/// names (`ruled`) leave the pool entirely: a rejected cluster is
-/// recorded on ALL its member ids, so it can't re-form around a
-/// neighboring seed and re-serve a settled ruling. Clusters whose newest
-/// member is younger than [`SUBJECT_QUIET_DAYS`] are skipped: a live
-/// subject keeps its detail.
+/// chains (v1) before digesting what remains. A cluster ruled "leave
+/// apart" has ALL its members set `solved`, which takes them out of `rows`:
+/// it can't re-form around a neighboring seed and re-serve a settled
+/// ruling. Clusters whose newest member is younger than
+/// [`SUBJECT_QUIET_DAYS`] are skipped: a live subject keeps its detail.
 pub(super) fn subject_clusters(
     rows: &[Row],
     limit: usize,
     offset: usize,
     derived_only: bool,
-    ruled: &HashSet<String>,
     now: chrono::DateTime<chrono::Utc>,
 ) -> Value {
     let in_cited: Vec<bool> = {
@@ -60,15 +57,10 @@ pub(super) fn subject_clusters(
         flags
     };
 
-    let mut ruled_skipped = 0usize;
     let pool: Vec<usize> = rows
         .iter()
         .enumerate()
         .filter(|(i, row)| {
-            if ruled.contains(&row.id) {
-                ruled_skipped += 1;
-                return false;
-            }
             !in_cited[*i]
                 && row.tier != Tier::Core
                 && row.vector.is_some()
@@ -148,11 +140,8 @@ pub(super) fn subject_clusters(
         "scanned": rows.len(),
         "total": total,
         "offset": offset,
-        // Reported so a filtered scan never reads as a clean store:
-        // rows already covered by a subject ruling (excluded from the
-        // pool), and clusters still accreting rows (newest member inside
-        // the quiet window).
-        "ruled_skipped": ruled_skipped,
+        // Clusters still accreting rows (newest member inside the quiet
+        // window), reported so a filtered scan never reads as a clean store.
         "live_skipped": live_skipped,
         "clusters": page,
     })
@@ -204,7 +193,7 @@ mod tests {
                 vec![0.0, 1.0],
             ),
         ];
-        let out = subject_clusters(&rows, 10, 0, true, &HashSet::new(), later());
+        let out = subject_clusters(&rows, 10, 0, true, later());
         assert_eq!(out["total"], 1);
         let cluster = &out["clusters"][0];
         assert_eq!(cluster["rows"].as_array().unwrap().len(), 3);
@@ -224,7 +213,7 @@ mod tests {
             ),
             vrow("dddddddddd", "unrelated", Origin::Derived, vec![0.0, 1.0]),
         ];
-        let out = subject_clusters(&rows, 10, 0, true, &HashSet::new(), later());
+        let out = subject_clusters(&rows, 10, 0, true, later());
         assert_eq!(out["total"], 0);
     }
 
@@ -241,10 +230,10 @@ mod tests {
             ),
         ];
         // With the user row excluded, only 2 remain — below min → no cluster.
-        let out = subject_clusters(&rows, 10, 0, true, &HashSet::new(), later());
+        let out = subject_clusters(&rows, 10, 0, true, later());
         assert_eq!(out["total"], 0);
         // Without derived_only, the mixed cluster forms and is flagged.
-        let out = subject_clusters(&rows, 10, 0, false, &HashSet::new(), later());
+        let out = subject_clusters(&rows, 10, 0, false, later());
         assert_eq!(out["total"], 1);
         assert_eq!(out["clusters"][0]["derived_only"], false);
     }
@@ -273,44 +262,12 @@ mod tests {
                 vec![0.95, 0.312],
             ),
         ];
-        let out = subject_clusters(&rows, 10, 0, true, &HashSet::new(), chrono::Utc::now());
+        let out = subject_clusters(&rows, 10, 0, true, chrono::Utc::now());
         assert_eq!(out["total"], 0);
         assert_eq!(out["live_skipped"], 1);
         // Once the subject has been quiet past the window, it serves.
-        let out = subject_clusters(&rows, 10, 0, true, &HashSet::new(), later());
+        let out = subject_clusters(&rows, 10, 0, true, later());
         assert_eq!(out["total"], 1);
         assert_eq!(out["live_skipped"], 0);
-    }
-
-    #[test]
-    fn ruled_cluster_cannot_reform_around_a_neighbor() {
-        let rows = vec![
-            vrow(
-                "aaaaaaaaaa",
-                "ruled topic one",
-                Origin::Derived,
-                vec![1.0, 0.0],
-            ),
-            vrow(
-                "bbbbbbbbbb",
-                "ruled topic two",
-                Origin::Derived,
-                vec![0.98, 0.199],
-            ),
-            vrow(
-                "cccccccccc",
-                "ruled topic three",
-                Origin::Derived,
-                vec![0.95, 0.312],
-            ),
-        ];
-        // A keep-separate ruling records ALL member ids — excluding only
-        // the seed would let the same cluster re-form around a neighbor.
-        let ruled: HashSet<String> = ["aaaaaaaaaa", "bbbbbbbbbb", "cccccccccc"]
-            .map(String::from)
-            .into();
-        let out = subject_clusters(&rows, 10, 0, true, &ruled, later());
-        assert_eq!(out["total"], 0);
-        assert_eq!(out["ruled_skipped"], 3);
     }
 }

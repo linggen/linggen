@@ -41,14 +41,11 @@ const MEMORY_REACH: &[(&str, PlaceReach)] = &[
     ("get", PlaceReach::Stays),
     ("session_start", PlaceReach::Stays),
     ("days", PlaceReach::Stays),
-    ("issues", PlaceReach::Stays),
     ("chains", PlaceReach::Stays),
     ("role", PlaceReach::Stays),
     ("delete", PlaceReach::ScopedWrite),
     ("add", PlaceReach::ScopedWrite),
     ("update", PlaceReach::ScopedWrite),
-    ("issue_add", PlaceReach::CarriesOut),
-    ("issue_resolve", PlaceReach::CarriesOut),
     ("remember_day", PlaceReach::CarriesOut),
     ("harvest_day", PlaceReach::CarriesOut),
     ("dream_lease", PlaceReach::CarriesOut),
@@ -162,10 +159,10 @@ mod tests {
     #[test]
     fn a_folded_call_is_classed_by_its_op() {
         let upkeep = |op: &str| memory_reach("memory_upkeep", &json!({"op": op}));
-        for op in ["days", "issues", "chains", "role", "session_start"] {
+        for op in ["days", "chains", "role", "session_start"] {
             assert_eq!(upkeep(op), PlaceReach::Stays, "{op}");
         }
-        for op in ["sweep", "remember_day", "harvest_day", "dream_lease", "issue_add", "issue_resolve"] {
+        for op in ["sweep", "remember_day", "harvest_day", "dream_lease"] {
             assert_eq!(upkeep(op), PlaceReach::CarriesOut, "{op}");
         }
         assert_eq!(upkeep("dream_run"), PlaceReach::CarriesOut, "not memory's: fails closed");
@@ -190,7 +187,7 @@ mod tests {
             PlaceReach::ScopedWrite => memory_mcp::widens_memory("add", Some("current"), &args),
             reach => leaves(reach, &args),
         };
-        assert!(mem("memory_upkeep", json!({"op": "issue_add", "kind": "chain", "note": "x"})));
+        assert!(mem("memory_upkeep", json!({"op": "harvest_day", "date": "2026-11-01"})));
         assert!(mem("memory_add", json!({"content": "x", "global": true})));
         assert!(mem("memory_add", json!({"content": "x", "tier": "core"})));
         assert!(mem("memory_add", json!({"content": "x", "source_session": "other"})));

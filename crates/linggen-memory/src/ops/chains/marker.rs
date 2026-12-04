@@ -1,7 +1,6 @@
 //! Tier-2 scan: provisional-state marker candidates.
 
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 use super::cited::citation_edges;
 use super::{is_derived_note, public_row};
@@ -41,16 +40,12 @@ const NEIGHBORS_PER_ROW: usize = 5;
 
 /// Rows carrying provisional-state markers, each with its nearest
 /// stored-vector neighbors. Rows already inside a cited chain are
-/// skipped — the tier-1 pass owns them. Rows named by a review issue
-/// (`issued`, any status) are skipped too — queueing consumes nothing,
-/// so without this the same oldest candidates re-queue as "already
-/// queued" forever and the scan never reaches the rest of the store.
+/// skipped — the tier-1 pass owns them.
 pub(super) fn marker_candidates(
     rows: &[Row],
     limit: usize,
     offset: usize,
     derived_only: bool,
-    issued: &HashSet<String>,
 ) -> Value {
     let in_cited: Vec<bool> = {
         let edges = citation_edges(rows);
@@ -62,24 +57,13 @@ pub(super) fn marker_candidates(
         flags
     };
 
-    let (marked, queued_skipped): (Vec<(usize, &'static str)>, usize) = {
-        let mut kept = Vec::new();
-        let mut skipped = 0usize;
-        let candidates = rows
-            .iter()
-            .enumerate()
-            .filter(|(i, row)| !in_cited[*i] && row.tier != Tier::Core)
-            .filter(|(_, row)| !derived_only || is_derived_note(row))
-            .filter_map(|(i, row)| find_marker(&row.content).map(|m| (i, m)));
-        for (i, marker) in candidates {
-            if issued.contains(&rows[i].id) {
-                skipped += 1;
-            } else {
-                kept.push((i, marker));
-            }
-        }
-        (kept, skipped)
-    };
+    let marked: Vec<(usize, &'static str)> = rows
+        .iter()
+        .enumerate()
+        .filter(|(i, row)| !in_cited[*i] && row.tier != Tier::Core)
+        .filter(|(_, row)| !derived_only || is_derived_note(row))
+        .filter_map(|(i, row)| find_marker(&row.content).map(|m| (i, m)))
+        .collect();
 
     let total = marked.len();
     // Neighbors are computed for the requested page only — the O(N)
@@ -103,10 +87,6 @@ pub(super) fn marker_candidates(
         "scanned": rows.len(),
         "total": total,
         "offset": offset,
-        // Marker rows hidden because a review issue already names them —
-        // reported so a caller never mistakes a filtered scan for a clean
-        // store.
-        "queued_skipped": queued_skipped,
         "candidates": page,
     })
 }
@@ -168,33 +148,10 @@ mod tests {
                 Origin::Derived,
             ),
         ];
-        let out = marker_candidates(&rows, 10, 0, false, &HashSet::new());
+        let out = marker_candidates(&rows, 10, 0, false);
         // aaaaaaaaaa is in a cited chain → excluded; cccccccccc matches.
         assert_eq!(out["total"], 1);
         assert_eq!(out["candidates"][0]["row"]["id"], "cccccccccc");
         assert_eq!(out["candidates"][0]["marker"], "not started");
-        assert_eq!(out["queued_skipped"], 0);
-    }
-
-    #[test]
-    fn marker_rows_named_by_issues_are_skipped_and_counted() {
-        let rows = vec![
-            row(
-                "aaaaaaaaaa",
-                "migration deferred until the schema lands",
-                Origin::Derived,
-            ),
-            row(
-                "bbbbbbbbbb",
-                "feature X design locked, impl not started",
-                Origin::Derived,
-            ),
-        ];
-        let issued: HashSet<String> = ["aaaaaaaaaa".to_string()].into();
-        let out = marker_candidates(&rows, 10, 0, false, &issued);
-        // The queued row no longer burns a slot; the fresh one surfaces.
-        assert_eq!(out["total"], 1);
-        assert_eq!(out["queued_skipped"], 1);
-        assert_eq!(out["candidates"][0]["row"]["id"], "bbbbbbbbbb");
     }
 }

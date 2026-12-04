@@ -56,7 +56,9 @@ pub async fn changes(state: &Memory, q: ChangesQuery) -> Result<Value, MemError>
         "rows": rows,
         "tombstones": tombstones,
         "days": read_sidecar(&crate::ops::days::days_path(&state.data_dir)),
-        "issues": read_sidecar(&crate::ops::issues::issues_path(&state.data_dir)),
+        // The review queue is gone (a doubt comes with its row); a replica
+        // one release older still asks, and empties its copy.
+        "issues": { "issues": [] },
         // Whose the unstamped rows are: a replica reads them as this home's.
         "home": state.machine().home.id(),
     }))

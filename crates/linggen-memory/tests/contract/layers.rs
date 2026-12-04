@@ -39,9 +39,9 @@ async fn a_write_with_the_primary_unreachable_is_queued_in_the_outbox() {
         "Alex keeps bees"
     );
 
-    let issue = json!({"kind": "chain", "note": "n"});
+    let lost = json!({"kind": "replica-conflict", "row_ids": [local], "note": "n"});
     let (_, headers, _) = m
-        .post_with_headers("/api/memory/issue_add", issue.clone())
+        .post_with_headers("/api/memory/issue_add", lost.clone())
         .await;
     assert_eq!(headers.get("x-ling-mem-queued").unwrap(), "1");
     // A read is answered here and queues nothing.
@@ -62,7 +62,7 @@ async fn a_write_with_the_primary_unreachable_is_queued_in_the_outbox() {
         q,
         json!([
             {"seq": 1, "verb": "/api/memory/add", "args": body, "replica_id": "dev-b-0001", "local_ids": [local]},
-            {"seq": 2, "verb": "/api/memory/issue_add", "args": issue, "replica_id": "dev-b-0001", "local_ids": []},
+            {"seq": 2, "verb": "/api/memory/issue_add", "args": lost, "replica_id": "dev-b-0001", "local_ids": []},
         ])
     );
     let role = m.ok("role", json!({})).await;
@@ -132,7 +132,7 @@ async fn a_request_stamps_the_activity_clock() {
     }
 }
 
-/// All nine write routes, as literals: each is answered locally and queued
+/// All eight write routes, as literals: each is answered locally and queued
 /// in order; no other POST verb is.
 #[tokio::test]
 async fn every_write_route_and_only_those_is_queued() {
@@ -140,10 +140,6 @@ async fn every_write_route_and_only_those_is_queued() {
     let row = m
         .add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
-    let issue = m
-        .ok("issue_add", json!({"kind": "chain", "note": "n"}))
-        .await["issue"]["id"]
-        .clone();
     std::fs::remove_file(m.data_dir().join("memory/.outbox.json")).unwrap();
     let writes = [
         ("/api/memory/add", json!({"content": "Alex sells honey"})),
@@ -160,11 +156,7 @@ async fn every_write_route_and_only_those_is_queued() {
         ("/api/memory/restamp", json!({"from": "device:zz"})),
         (
             "/api/memory/issue_add",
-            json!({"kind": "subject", "note": "m"}),
-        ),
-        (
-            "/api/memory/issue_resolve",
-            json!({"id": issue, "outcome": "resolved"}),
+            json!({"row_ids": [row["id"]], "note": "m"}),
         ),
         ("/api/memory/harvest_day", json!({"date": days_ago(1)})),
     ];
@@ -182,7 +174,6 @@ async fn every_write_route_and_only_those_is_queued() {
         ("days", json!({})),
         ("session_start", json!({})),
         ("chains", json!({})),
-        ("issues", json!({})),
         ("stats", json!({})),
         ("role", json!({})),
     ];

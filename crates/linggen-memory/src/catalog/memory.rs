@@ -1,4 +1,4 @@
-//! Memory's branches: the seventeen verbs a host reaches over MCP, each one
+//! Memory's branches: the verbs a host reaches over MCP, each one
 //! entry that is its `op` of one of the five memory tools (`memory_search`
 //! op `list`), the names those verbs had before the tools were folded, and
 //! the adapters every caller of a memory branch shares — the arguments
@@ -50,8 +50,30 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_upkeep",
-        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. issues lists the review queue; you solve each item from evidence and close it with issue_resolve.",
+        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=solved.",
         implicit_op: None,
+    },
+];
+
+// What does the review queue's work, since a doubt is on its row.
+const NOW_ISSUES: &str = "memory_upkeep op=chains kind=solve";
+const NOW_ISSUE_ADD: &str =
+    "memory_update status=solve on the row, the doubt added to its text as one \"[date] …\" line";
+const NOW_ISSUE_RESOLVE: &str = "memory_update status=solved on the row";
+
+/// The ops `memory_upkeep` had for the review queue.
+pub const RETIRED_OPS: &[Retired] = &[
+    Retired {
+        name: "memory_upkeep op=issues",
+        now: NOW_ISSUES,
+    },
+    Retired {
+        name: "memory_upkeep op=issue_add",
+        now: NOW_ISSUE_ADD,
+    },
+    Retired {
+        name: "memory_upkeep op=issue_resolve",
+        now: NOW_ISSUE_RESOLVE,
     },
 ];
 
@@ -96,15 +118,15 @@ pub const RETIRED: &[Retired] = &[
     },
     Retired {
         name: "memory_issues",
-        now: "memory_upkeep op=issues",
+        now: NOW_ISSUES,
     },
     Retired {
         name: "memory_issue_add",
-        now: "memory_upkeep op=issue_add",
+        now: NOW_ISSUE_ADD,
     },
     Retired {
         name: "memory_issue_resolve",
-        now: "memory_upkeep op=issue_resolve",
+        now: NOW_ISSUE_RESOLVE,
     },
     Retired {
         name: "memory_chains",
@@ -263,8 +285,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: Some(add_extra),
         // `dream` is the engine's stamp for its `memory` agent — accepted,
-        // never shown to a model (`place::Warrant`).
-        hidden: &["outcome", "skip_dedup", "force", "dream"],
+        // never shown to a model (`place::Warrant`). `review_at` is kept as
+        // an older caller sends it; nothing reads it.
+        hidden: &["outcome", "skip_dedup", "force", "dream", "review_at"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -314,7 +337,6 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "summary":  {"type": "string", "description": "New one-line summary (≤ 80 chars) — what the index shows for an indexed row."},
                     "indexed":  {"type": "boolean", "description": "Put the row in (true) or take it out of (false) its scope's index."},
                     "global":   {"type": "boolean", "description": "true = clear the row's stored scope so it applies everywhere."},
-                    "review_at": {"type": "string", "description": "YYYY-MM-DD: the next date the dream looks at this row again; set it after a check that the row still holds."},
                     "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."}
                 },
                 "required": ["id"]
@@ -323,7 +345,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         extra: None,
         // `log_line` is the dream's: its runbook (`agents/memory.md`) names
         // it, the everyday tool text does not.
-        hidden: &["bump_recalled", "bump_used", "dream", "log_line"],
+        hidden: &["bump_recalled", "bump_used", "dream", "log_line", "review_at"],
         stamps: &[],
         fixed: &[],
         check: None,
@@ -464,84 +486,14 @@ pub const BRANCHES: &[Branch<&str>] = &[
     },
     Branch {
         tool: "memory_upkeep",
-        op: "issues",
-        note: "",
-        schema: || {
-            json!({
-                "type": "object",
-                "properties": {
-                    "status": {"type": "string", "enum": ["open", "resolved", "dismissed", "all"], "description": "Which items to list (default open)."},
-                    "limit":  {"type": "integer", "description": "Max items (default 50)."}
-                }
-            })
-        },
-        extra: None,
-        hidden: &[],
-        stamps: &[],
-        fixed: &[],
-        check: Some(page_rule),
-        timeout_ms: CALL_TIMEOUT_MS,
-        views: Views::ALL,
-        dispatch: "issues",
-    },
-    Branch {
-        tool: "memory_upkeep",
-        op: "issue_add",
-        note: "",
-        schema: || {
-            json!({
-                "type": "object",
-                "properties": {
-                    "kind":    {"type": "string", "enum": ["chain", "stale-status", "contradiction", "subject", "review"], "description": "What you saw: `chain` = uncertain merge candidate; `stale-status` = a status claim likely overtaken by the world (verify against git/files at solve time); `contradiction` = conflicting rows needing the user's pick; `subject` = digest cluster of doubtful subject coherence (list ALL member ids); `review` = a row whose review date came that you cannot rule on (or, closed at once, the record of a ruling you made). Scope, index and summary fixes are not queued — the dream applies them itself."},
-                    "row_ids": {"type": "array", "items": {"type": "string"}, "description": "The memory row ids this item is about."},
-                    "note":    {"type": "string", "description": "What you saw and what a solver should check — the item's whole context, since the solver starts from this line alone. Write it in plain words; it may become the user's question."}
-                },
-                "required": ["kind", "note"]
-            })
-        },
-        extra: None,
-        hidden: &[],
-        stamps: &[],
-        fixed: &[],
-        check: None,
-        timeout_ms: CALL_TIMEOUT_MS,
-        views: Views::ALL,
-        dispatch: "issue_add",
-    },
-    Branch {
-        tool: "memory_upkeep",
-        op: "issue_resolve",
-        note: "",
-        schema: || {
-            json!({
-                "type": "object",
-                "properties": {
-                    "id":      {"type": "string", "description": "The issue id from op=issues."},
-                    "outcome": {"type": "string", "enum": ["resolved", "dismissed"]},
-                    "note":    {"type": "string", "description": "One-line record of what was done."}
-                },
-                "required": ["id", "outcome"]
-            })
-        },
-        extra: None,
-        hidden: &[],
-        stamps: &[],
-        fixed: &[],
-        check: None,
-        timeout_ms: CALL_TIMEOUT_MS,
-        views: Views::ALL,
-        dispatch: "issue_resolve",
-    },
-    Branch {
-        tool: "memory_upkeep",
         op: "chains",
         note: "",
         schema: || {
             json!({
                 "type": "object",
                 "properties": {
-                    "kind":   {"type": "string", "enum": ["cited", "marker", "subject", "due"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows whose review date has come (oldest first, then rows never reviewed; at most 10 a call)."},
-                    "limit":  {"type": "integer", "description": "Clusters per page (default 10)."},
+                    "kind":   {"type": "string", "enum": ["cited", "marker", "subject", "due", "solve"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=solve, whatever directory they are about."},
+                    "limit":  {"type": "integer", "description": "Clusters (kind=solve: rows) per page (default 10)."},
                     "offset": {"type": "integer", "description": "Pagination offset over the cluster list."},
                     "derived_only": {"type": "boolean", "description": "Only clusters mergeable unattended (every row from=derived, tier=semantic). Unattended condense passes MUST set true."}
                 }
@@ -561,8 +513,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
 /// Fields only the folded `memory_add` advertises.
 fn add_extra() -> Value {
     json!({
-        "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."},
-        "review_at": {"type": "string", "description": "YYYY-MM-DD: when the nightly dream looks at this row again. Set it on a plan, price, version or event that is true only for a period; leave it out on what holds for good."}
+        "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."}
     })
 }
 
@@ -602,6 +553,7 @@ fn page_rule(obj: &Map<String, Value>) -> Result<(), String> {
 pub fn catalog() -> &'static Catalog<&'static str> {
     static CATALOG: LazyLock<Catalog<&'static str>> = LazyLock::new(|| {
         Catalog::new(TOOLS.to_vec(), BRANCHES.to_vec(), RETIRED.to_vec())
+            .and_then(|c| c.with_retired_ops(RETIRED_OPS.to_vec()))
             .expect("memory's catalogue is consistent")
     });
     &CATALOG

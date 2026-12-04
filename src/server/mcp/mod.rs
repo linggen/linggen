@@ -162,7 +162,7 @@ fn tools_list_result(view: View) -> Value {
 /// `tools/call`: resolved against the branches `view` can call — the same
 /// filter as its `tools/list` — checked, then run by the branch's
 /// dispatcher. A refusal is a tool error carrying the form that works; a
-/// retired name, or a call without the `op` its tool needs (an old
+/// retired name or op, or a call without the `op` its tool needs (an old
 /// plugin's shape), is told to update; a tool the view cannot see is
 /// unknown.
 async fn call_tool(
@@ -177,6 +177,7 @@ async fn call_tool(
             Some(retired) => Ok(upgrade(retired)),
             None => Err(format!("unknown tool: {name}")),
         },
+        Resolved::Retired(op) => Ok(upgrade(&op)),
         Resolved::Refused(why) if !sent_op && needs_op(view, name) => Ok(old_shape(name, &why)),
         Resolved::Refused(why) => Ok(tool_content(why, true)),
         Resolved::Call { branch, args } => Ok(dispatch::run(deps, branch, args).await),
@@ -193,7 +194,7 @@ fn needs_op(view: View, name: &str) -> bool {
     !implicit && catalog().visible(view, name).len() > 1
 }
 
-/// The answer to a retired tool name: nothing ran; update the plugin.
+/// The answer to a retired tool name or op: nothing ran; update the plugin.
 fn upgrade(retired: &Retired) -> Value {
     let text = format!(
         "`{}` is a retired Linggen tool and nothing ran. {UPGRADE} (Its work is now {}.)",
@@ -220,7 +221,7 @@ fn old_shape(name: &str, why: &str) -> Value {
 }
 
 /// One status object answering "is memory upkeep due, and did the last
-/// run succeed?" — daemon days rollup (undreamed worklist + open issues)
+/// run succeed?" — daemon days rollup (undreamed worklist + old rows to check)
 /// merged with the engine's own run state. Engine-side failures are
 /// carried as `last_run_error` so MCP callers can show the user WHY a
 /// dream failed (model not configured, sign-in expired, quota) instead
@@ -435,7 +436,7 @@ fn note_host_turn(state: &ServerState, headers: &HeaderMap) {
     }
 }
 
-/// A retired tool name answered "update the plugin": the host that called
+/// A retired tool name or op answered "update the plugin": the host that called
 /// it is noted (`perception::old_plugin`), so the person hears of it.
 fn note_old_plugin(headers: &HeaderMap, response: &Value) {
     let Some(retired) = response["result"]["structuredContent"]["retired"].as_str() else {

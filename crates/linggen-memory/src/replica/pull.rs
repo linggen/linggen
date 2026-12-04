@@ -3,7 +3,7 @@
 //! Idempotent by row id: a row is written exactly as the primary has it (in
 //! the table it lives in there, and removed from the other — an episodic row
 //! promoted to long-term moves), a tombstone removes the id from both. The
-//! day records and the review queue are mirrored whole; the primary wins.
+//! day records are mirrored whole; the primary wins.
 //! A primary whose embedding model differs is not followed at all: vectors
 //! from two models in one table would make search quietly wrong.
 
@@ -29,8 +29,6 @@ struct Page {
     tombstones: Vec<String>,
     #[serde(default)]
     days: Value,
-    #[serde(default)]
-    issues: Value,
     /// The primary's home account; absent from a primary that names none.
     #[serde(default)]
     home: Option<String>,
@@ -129,15 +127,8 @@ async fn fetch(base: &str, token: &str, cursor: u64) -> Result<Page, UpstreamErr
 
 async fn apply(state: &SharedState, page: &Page) -> Result<(), UpstreamError> {
     apply_rows(state, &page.rows, &page.tombstones).await?;
-    {
-        let _days = crate::ops::days::lock().await;
-        mirror(&crate::ops::days::days_path(&state.data_dir), &page.days)?;
-    }
-    let _issues = crate::ops::issues::lock().await;
-    mirror(
-        &crate::ops::issues::issues_path(&state.data_dir),
-        &page.issues,
-    )?;
+    let _days = crate::ops::days::lock().await;
+    mirror(&crate::ops::days::days_path(&state.data_dir), &page.days)?;
     Ok(())
 }
 

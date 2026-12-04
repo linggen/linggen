@@ -187,10 +187,6 @@
           "occurred_at": {
             "type": "string",
             "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."
-          },
-          "review_at": {
-            "type": "string",
-            "description": "YYYY-MM-DD: when the nightly dream looks at this row again. Set it on a plan, price, version or event that is true only for a period; leave it out on what holds for good."
           }
         },
         "additionalProperties": false,
@@ -257,10 +253,6 @@
             "type": "boolean",
             "description": "true = clear the row's stored scope so it applies everywhere."
           },
-          "review_at": {
-            "type": "string",
-            "description": "YYYY-MM-DD: the next date the dream looks at this row again; set it after a check that the row still holds."
-          },
           "user_directed": {
             "type": "boolean",
             "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."
@@ -290,7 +282,7 @@
     },
     {
       "name": "memory_upkeep",
-      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, role, sweep, issues, issue_add, issue_resolve, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. issues lists the review queue; you solve each item from evidence and close it with issue_resolve. dream_status: undreamed days, first_unscanned, open_issues, in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
+      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, role, sweep, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=solved. dream_status: undreamed days, first_unscanned, open_issues (the old rows to check), in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -303,14 +295,11 @@
               "remember_day",
               "role",
               "sweep",
-              "issues",
-              "issue_add",
-              "issue_resolve",
               "chains",
               "dream_status",
               "dream_run"
             ],
-            "description": "session_start: cwd?, root?, upkeep? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · issues: status?, limit? · issue_add: kind, row_ids?, note · issue_resolve: id, outcome, note? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
+            "description": "session_start: cwd?, root?, upkeep? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
           },
           "cwd": {
             "type": "string",
@@ -364,55 +353,20 @@
             "type": "boolean",
             "description": "Report what would be evicted without deleting."
           },
-          "status": {
-            "type": "string",
-            "enum": [
-              "open",
-              "resolved",
-              "dismissed",
-              "all"
-            ],
-            "description": "Which items to list (default open)."
-          },
-          "limit": {
-            "type": "integer",
-            "description": "op=issues: Max items (default 50). · op=chains: Clusters per page (default 10)."
-          },
           "kind": {
             "type": "string",
             "enum": [
-              "chain",
-              "stale-status",
-              "contradiction",
-              "subject",
-              "review",
               "cited",
               "marker",
-              "due"
+              "subject",
+              "due",
+              "solve"
             ],
-            "description": "op=issue_add: What you saw: `chain` = uncertain merge candidate; `stale-status` = a status claim likely overtaken by the world (verify against git/files at solve time); `contradiction` = conflicting rows needing the user's pick; `subject` = digest cluster of doubtful subject coherence (list ALL member ids); `review` = a row whose review date came that you cannot rule on (or, closed at once, the record of a ruling you made). Scope, index and summary fixes are not queued — the dream applies them itself. · op=chains: cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows whose review date has come (oldest first, then rows never reviewed; at most 10 a call)."
+            "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=solve, whatever directory they are about."
           },
-          "row_ids": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "The memory row ids this item is about."
-          },
-          "note": {
-            "type": "string",
-            "description": "op=issue_add: What you saw and what a solver should check — the item's whole context, since the solver starts from this line alone. Write it in plain words; it may become the user's question. · op=issue_resolve: One-line record of what was done."
-          },
-          "id": {
-            "type": "string",
-            "description": "The issue id from op=issues."
-          },
-          "outcome": {
-            "type": "string",
-            "enum": [
-              "resolved",
-              "dismissed"
-            ]
+          "limit": {
+            "type": "integer",
+            "description": "Clusters (kind=solve: rows) per page (default 10)."
           },
           "offset": {
             "type": "integer",

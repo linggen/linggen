@@ -11,12 +11,12 @@ use crate::handle::Memory;
 use crate::ops;
 use crate::ops::chains::ChainsRequest;
 use crate::ops::days::{DaysRequest, HarvestDayRequest, RememberDayRequest, SweepRequest};
-use crate::ops::issues::{IssueAddRequest, IssueResolveRequest, IssuesRequest};
 use crate::ops::lease::RetiredLeaseRequest;
 use crate::ops::memory::dto::{
     AddBatchRequest, AddRequest, CountRequest, DeleteRequest, ForgetRequest, GetRequest,
     ListRequest, RestampRequest, SearchRequest, UpdateRequest,
 };
+use crate::ops::memory::lost::LostWriteRequest;
 use crate::ops::migration::ApplySchemaRequest;
 use crate::ops::session::SessionStartRequest;
 use crate::ops::stats::StatsRequest;
@@ -192,29 +192,16 @@ pub(crate) const VERBS: &[Verb] = &[
         ThisMachine,
         memory::admin::accounts
     ),
+    // Between machines, never a caller's: what a replica's write that lost
+    // said. At the path (and with the fields) the review queue had, which
+    // machines one release apart still speak.
     verb!(
-        "issues",
-        "/api/memory/issues",
-        Read,
-        Owner,
-        issues::issues,
-        IssuesRequest
-    ),
-    verb!(
-        "issue_add",
+        "lost_write",
         "/api/memory/issue_add",
         Write,
         Owner,
-        issues::issue_add,
-        IssueAddRequest
-    ),
-    verb!(
-        "issue_resolve",
-        "/api/memory/issue_resolve",
-        Write,
-        Owner,
-        issues::issue_resolve,
-        IssueResolveRequest
+        memory::lost::lost_write,
+        LostWriteRequest
     ),
     verb!(
         "days",

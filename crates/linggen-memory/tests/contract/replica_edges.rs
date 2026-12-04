@@ -222,7 +222,6 @@ async fn a_read_on_a_replica_never_leaves_the_machine() {
         ("days", json!({})),
         ("session_start", json!({})),
         ("chains", json!({})),
-        ("issues", json!({})),
         ("stats", json!({})),
         ("role", json!({})),
     ];

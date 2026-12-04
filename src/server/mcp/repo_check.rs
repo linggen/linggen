@@ -464,7 +464,7 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             match catalog().resolve(view, tool, args.clone()) {
                 Resolved::Call { .. } => {}
                 Resolved::Refused(why) => panic!("{view:?}: {tool} {args} refused: {why}"),
-                Resolved::Unknown => panic!("{view:?}: {tool} unknown"),
+                Resolved::Unknown | Resolved::Retired(_) => panic!("{view:?}: {tool} unknown"),
             }
         }
     }

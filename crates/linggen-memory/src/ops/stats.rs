@@ -10,6 +10,7 @@ use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::store::Filters;
 use crate::memory::types::Tier;
+use crate::memory::AccountScope;
 use crate::ops::memory::dto::AccountScopeDTO;
 
 /// `stats`' body: whose rows are counted, as the call was fitted.
@@ -20,7 +21,7 @@ pub struct StatsRequest {
 }
 
 /// Counts per tier and the archive — the asker's own rows — disk bytes, and
-/// for the home account its upkeep (dream progress, open issues), with the
+/// for the home account its upkeep (dream progress, old rows to check), with the
 /// store's constants, in one answer. Another account is told its counts
 /// alone: the upkeep records are the home account's.
 pub(in crate::ops) async fn stats(state: &Memory, req: StatsRequest) -> Result<Value, MemError> {
@@ -50,7 +51,7 @@ pub(in crate::ops) async fn stats(state: &Memory, req: StatsRequest) -> Result<V
 
     // Last completed remember pass across all days — "last dream".
     let upkeep = match whose.is_home() {
-        true => Some(upkeep_of(state).await),
+        true => Some(upkeep_of(state, whose.clone()).await?),
         false => None,
     };
     let config = crate::ops::config::load(&state.data_dir).await;
@@ -94,8 +95,11 @@ async fn count(
 }
 
 /// The home account's upkeep: days remembered, the last remember pass,
-/// open review items.
-async fn upkeep_of(state: &Memory) -> (usize, Option<String>, usize) {
+/// old rows to check.
+async fn upkeep_of(
+    state: &Memory,
+    whose: AccountScope,
+) -> Result<(usize, Option<String>, usize), MemError> {
     let days = crate::ops::days::load(&state.data_dir).await;
     let last_remembered_at = days
         .days
@@ -108,8 +112,8 @@ async fn upkeep_of(state: &Memory) -> (usize, Option<String>, usize) {
         .values()
         .filter(|r| r.remembered_at.is_some())
         .count();
-    let open_issues = crate::ops::issues::open_count(&state.data_dir).await;
-    (remembered_days, last_remembered_at, open_issues)
+    let open_issues = crate::ops::chains::to_check(state, whose).await?;
+    Ok((remembered_days, last_remembered_at, open_issues))
 }
 
 /// Recursive on-disk size of a directory tree; 0 for a missing path.

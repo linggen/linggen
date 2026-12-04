@@ -340,9 +340,9 @@ pub(crate) fn is_safe_verb(verb: &str) -> bool {
 /// no promise: it is a knob that reads as a fence.
 pub(crate) fn verb_mutates(verb: &str) -> Option<bool> {
     match verb {
-        "search" | "list" | "get" | "count" | "days" | "chains" | "issues" | "stats" => Some(false),
+        "search" | "list" | "get" | "count" | "days" | "chains" | "stats" => Some(false),
         "add" | "add_batch" | "update" | "delete" | "forget" | "sweep" | "remember_day"
-        | "harvest_day" | "issue_add" | "issue_resolve" | "restamp" => Some(true),
+        | "harvest_day" | "issue_add" | "restamp" => Some(true),
         "accounts" => Some(false),
         _ => None,
     }
@@ -735,9 +735,7 @@ mod tests {
             "harvest_day",
             "sweep",
             "chains",
-            "issues",
             "issue_add",
-            "issue_resolve",
             "stats",
         ] {
             assert!(is_safe_verb(verb), "{verb} should be forwardable");
@@ -757,7 +755,6 @@ mod tests {
             "count",
             "days",
             "chains",
-            "issues",
             "stats",
             "add",
             "add_batch",
@@ -768,7 +765,6 @@ mod tests {
             "remember_day",
             "harvest_day",
             "issue_add",
-            "issue_resolve",
         ] {
             assert!(is_safe_verb(verb), "{verb} should be forwardable");
             assert!(verb_mutates(verb).is_some(), "{verb} should be classified");
@@ -780,7 +776,7 @@ mod tests {
     #[test]
     fn reads_and_writes_are_told_apart() {
         for verb in [
-            "search", "list", "get", "count", "days", "chains", "issues", "stats",
+            "search", "list", "get", "count", "days", "chains", "stats",
         ] {
             assert_eq!(verb_mutates(verb), Some(false), "{verb} does not mutate");
         }
@@ -790,7 +786,6 @@ mod tests {
             "delete",
             "forget",
             "sweep",
-            "issue_resolve",
         ] {
             assert_eq!(verb_mutates(verb), Some(true), "{verb} mutates");
         }

@@ -62,16 +62,13 @@ async fn a_first_install_with_no_config_reaches_its_own_memory() {
     let added = w
         .api
         .post(
-            "/api/memory/issue_add",
-            json!({"kind": "subject", "row_ids": ["r-no-config"], "note": note}),
+            "/api/memory/add",
+            json!({"content": note, "type": "fact"}),
         )
         .await;
     assert_eq!(added["ok"], json!(true), "{added}");
-    let issues = w.memory.call("issues", json!({})).await.to_string();
-    assert!(
-        issues.contains(&note),
-        "not in the world's memory: {issues}"
-    );
+    let rows = w.memory.call("list", json!({})).await.to_string();
+    assert!(rows.contains(&note), "not in the world's memory: {rows}");
 
     assert!(
         !w.home.linggen_home().join("config").exists(),

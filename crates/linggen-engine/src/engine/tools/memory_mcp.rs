@@ -620,7 +620,7 @@ mod tests {
         );
         assert!(stamped("memory_update", json!({"id": "a"})).is_empty(), "an edit re-authors nothing");
         assert_eq!(stamped("memory_upkeep", json!({"op": "session_start"})), ["cwd", "root"]);
-        for op in ["days", "harvest_day", "sweep", "chains", "issues", "role"] {
+        for op in ["days", "harvest_day", "sweep", "chains", "role"] {
             assert!(stamped("memory_upkeep", json!({"op": op})).is_empty(), "{op}");
         }
         // A delegate's search filter `from` is hidden on a search: never
@@ -821,7 +821,7 @@ mod tests {
                     args
                 }
                 ling_mem::catalog::Resolved::Refused(why) => panic!("{sent}: {why}"),
-                ling_mem::catalog::Resolved::Unknown => panic!("memory_add is folded"),
+                ling_mem::catalog::Resolved::Unknown | ling_mem::catalog::Resolved::Retired(_) => panic!("memory_add is folded"),
             };
             for field in ["source_session", "cwd", "occurred_at", "from", "tier"] {
                 assert_eq!(ran[field], sent[field], "{field}");
@@ -1049,8 +1049,9 @@ mod tests {
     /// End to end through the engine's own pre-flight and a real store: the
     /// dream replaces one of the person's plain long-term rows (the engine
     /// adds no rule of its own; the store's warrant decides), is refused a
-    /// standing rule with the line that sends it to the solve queue, and an
-    /// ordinary agent is still stopped by the engine's guard. This is the
+    /// standing rule with the line that has it say its doubt there, says it
+    /// (one line under his words, no word of them changed), and an ordinary
+    /// agent is still stopped by the engine's guard. This is the
     /// test that fails if the pre-flight blocks the dream before the store
     /// sees it.
     #[tokio::test]
@@ -1126,6 +1127,19 @@ mod tests {
         .unwrap();
         let text = refused.to_string();
         assert!(text.contains("NOT FOR THE DREAM"), "{text}");
+
+        // Its doubt, on the rule itself; another agent may not add one.
+        let update = qualify(BUILTIN_MEMORY, "memory_update");
+        let doubt = json!({"id": rule, "status": "solve", "log_line": "still first? a newer note says last"});
+        let sent = augment_in(&reg, &as_agent("ling"), &update, doubt.clone()).await.unwrap();
+        let said = reg.call(&update, sent).await.unwrap_or_else(|e| format!("{e:#}"));
+        assert!(said.contains("BLOCKED by the user-voice merge guard"), "{said}");
+        let sent = augment_in(&reg, &as_agent(dream), &update, doubt).await.unwrap();
+        let row: Value = serde_json::from_str(&reg.call(&update, sent).await.unwrap()).unwrap();
+        assert_eq!(row["status"], "solve", "{row}");
+        let content = row["content"].as_str().unwrap();
+        assert!(content.starts_with("Always run the tests first\n["), "{content}");
+        assert!(content.ends_with("] still first? a newer note says last"), "{content}");
 
         // The plain row: replaced, his row archived.
         let replaced = write(

@@ -645,7 +645,7 @@ async fn dispatch_mission_prompt(
     }
 
     // Memory's upkeep (the `memory` agent's missions) is the home account's:
-    // its day records and review queue are kept once, so it is held while
+    // its day records are kept once, so it is held while
     // another account is signed in at this Mac (`memory_host::is_home_use`).
     if agent_id == crate::agent_ids::MEMORY_AGENT_ID && !crate::memory_host::is_home_use() {
         info!(

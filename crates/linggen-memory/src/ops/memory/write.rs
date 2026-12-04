@@ -274,6 +274,18 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     Ok(Some(fact))
 }
 
+/// The row a write that lost is kept as (`lost`), and whose it is:
+/// short-term, with the account it was fitted to on its machine — an edit
+/// names that as its scope alone.
+pub(super) fn lost_row(mut req: AddRequest) -> Result<Option<(Row, AccountScope)>, MemError> {
+    if req.account_id.is_none() && !req.writer.home {
+        req.account_id = req.writer.account.clone();
+    }
+    let whose = req.writers_scope();
+    (req.tier, req.episodic) = (None, true);
+    Ok(batch_row(req)?.map(|row| (row, whose)))
+}
+
 /// Apply the caller's `replace_ids` deletion sweep across both tables and
 /// fold the outcome into `body`.
 ///

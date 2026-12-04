@@ -257,7 +257,7 @@ const OWN_BRANCHES: &[Branch<Dispatch>] = &[
     Branch {
         tool: "memory_upkeep",
         op: "dream_status",
-        note: "dream_status: undreamed days, first_unscanned, open_issues, in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it.",
+        note: "dream_status: undreamed days, first_unscanned, open_issues (the old rows to check), in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it.",
         schema: || json!({
             "type": "object",
             "properties": {}
@@ -456,12 +456,14 @@ static BRANCHES: LazyLock<Vec<Branch<Dispatch>>> = LazyLock::new(|| {
         .collect()
 });
 
-/// One side's part of the catalogue: its tools, branches and retired names.
+/// One side's part of the catalogue: its tools, branches, retired names and
+/// the ops its tools no longer have.
 #[derive(Clone, Copy)]
 pub(super) struct Side<'a, D: Copy + 'static> {
     pub tools: &'a [ToolDoc],
     pub branches: &'a [Branch<D>],
     pub retired: &'a [Retired],
+    pub retired_ops: &'a [Retired],
 }
 
 /// Memory's side as the memory crate defines it.
@@ -471,6 +473,7 @@ pub(super) fn memory_side() -> Side<'static, &'static str> {
         tools: memory::TOOLS,
         branches: memory::BRANCHES,
         retired: memory::RETIRED,
+        retired_ops: memory::RETIRED_OPS,
     }
 }
 
@@ -480,6 +483,7 @@ pub(super) fn engine_side() -> Side<'static, Dispatch> {
         tools: published_tools(),
         branches: &BRANCHES,
         retired: RETIRED,
+        retired_ops: &[],
     }
 }
 
@@ -502,7 +506,8 @@ pub(super) fn compose(
         .chain(engine.retired)
         .copied()
         .collect();
-    Catalog::new(tools, branches, retired)
+    let gone = memory.retired_ops.iter().chain(engine.retired_ops).copied().collect();
+    Catalog::new(tools, branches, retired)?.with_retired_ops(gone)
 }
 
 /// The door's catalogue.

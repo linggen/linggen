@@ -8,7 +8,11 @@
 //! store through its context. Read-only, zero-LLM — judgment and the
 //! actual `replace_ids` merges belong to the caller.
 //!
-//! Four scan kinds, selected by `kind`:
+//! Five lists, selected by `kind`. Which rows each reads goes by their
+//! `status` (`settle`): the three merge scans read `new` rows only, so a row
+//! doubted (`solve`) or ruled on (`solved`) is not served again until an
+//! edit makes it `new`, nor is one a doubt names (a question about several
+//! rows stands on one of them); `due` reads every row but the doubted ones.
 //!
 //! - **`cited`** (tier-1) — rows whose content cites another row's id
 //!   verbatim. Citations are provable edges; connected components over
@@ -16,19 +20,19 @@
 //! - **`marker`** (tier-2) — rows carrying provisional-state language
 //!   ("OPEN:", "uncommitted", "pending", …), each with its nearest
 //!   stored-vector neighbors. Candidates only: the caller must confirm
-//!   a real supersession before merging. Rows already named by a review
-//!   issue (any status) are excluded, so each capped page surfaces fresh
-//!   candidates instead of re-serving the queue.
+//!   a real supersession before merging.
 //! - **`subject`** (v2) — star clusters over stored vectors: a seed row
 //!   plus every row within `SUBJECT_FLOOR` cosine of it, minimum
 //!   [`SUBJECT_MIN_ROWS`] members. Feeds the digest pass — N same-subject
 //!   rows condensed into one focused per-subject row (never one mega
 //!   state row: clusters are seed-anchored and size-capped, not
 //!   transitive-closure blobs).
-//! - **`due`** — the review worklist: long-term rows whose `review_at`
-//!   date has come (oldest first), then rows nobody ever looked at. At
-//!   most [`due::DUE_NIGHTLY_CAP`] a call; a row leaves it when it is
-//!   ruled (a new date, a move, a `review` item).
+//! - **`due`** — the review worklist: long-term rows that read as true for
+//!   a period, then the rest, each the longest untouched first. At most
+//!   [`due::DUE_NIGHTLY_CAP`] a call; a ruling moves the row to the back
+//!   (`status: solved`), gives it new words, or takes it out (`solve`).
+//! - **`solve`** — the old rows to check, whatever directory they are about:
+//!   what `/linggen:solve` goes through.
 //!
 //! Every cluster carries `derived_only` — true when all member rows are
 //! the agent's own notes (`from=derived`, `tier=semantic`). The merge
@@ -38,7 +42,8 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
-use crate::memory::{Filters, Origin, SortOrder, Tier};
+use crate::memory::{AccountScope, Filters, Origin, SortOrder, Tier};
+use crate::ops::memory::settle;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -59,7 +64,7 @@ const SCAN_FETCH_LIMIT: usize = 100_000;
 
 #[derive(Debug, Deserialize)]
 pub struct ChainsRequest {
-    /// `cited` (default), `marker`, `subject` or `due`.
+    /// `cited` (default), `marker`, `subject`, `due` or `solve`.
     #[serde(default)]
     kind: Option<String>,
     #[serde(default)]
@@ -80,49 +85,70 @@ pub(in crate::ops) async fn chains(state: &Memory, req: ChainsRequest) -> Result
     let kind = req.kind.as_deref().unwrap_or("cited");
     let limit = req.limit.unwrap_or(DEFAULT_LIMIT).max(1);
     let offset = req.offset.unwrap_or(0);
-
-    let rows = state
-        .store
-        .list(
-            &Filters::of(req.scope.scope()),
-            SortOrder::Oldest,
-            SCAN_FETCH_LIMIT,
-            0,
-        )
-        .await
-        .map_err(|e| MemError::internal(e.context("listing semantic rows")))?;
+    let whose = req.scope.scope();
+    let own = req.derived_only;
 
     match kind {
-        "cited" => Ok(cited_chains(&rows, limit, offset, req.derived_only)),
+        "cited" => merge_scan(state, whose, |rows| cited_chains(rows, limit, offset, own)).await,
         "marker" => {
-            let issued = crate::ops::issues::issued_row_ids(&state.data_dir).await;
-            Ok(marker_candidates(
-                &rows,
-                limit,
-                offset,
-                req.derived_only,
-                &issued,
-            ))
+            merge_scan(state, whose, |rows| marker_candidates(rows, limit, offset, own)).await
         }
         "subject" => {
-            let ruled = crate::ops::issues::subject_ruled_ids(&state.data_dir).await;
-            Ok(subject_clusters(
-                &rows,
-                limit,
-                offset,
-                req.derived_only,
-                &ruled,
-                chrono::Utc::now(),
-            ))
+            let now = chrono::Utc::now();
+            merge_scan(state, whose, |rows| subject_clusters(rows, limit, offset, own, now)).await
         }
         "due" => {
-            let ruled = crate::ops::issues::review_ruled(&state.data_dir).await;
-            Ok(due_rows(&rows, limit, chrono::Utc::now(), &ruled))
+            let rows = read(state, &settle::review_scan(whose), SCAN_FETCH_LIMIT, 0).await?;
+            Ok(due_rows(&rows, limit, chrono::Utc::now()))
+        }
+        "solve" => {
+            let page = read(state, &settle::to_check(whose.clone()), limit, offset).await?;
+            Ok(json!({
+                "kind": "solve",
+                "total": to_check(state, whose).await?,
+                "offset": offset,
+                "rows": page.iter().map(public_row).collect::<Vec<_>>(),
+            }))
         }
         other => Err(MemError::bad_request(format!(
-            "invalid kind {other:?}: expected \"cited\", \"marker\", \"subject\", or \"due\""
+            "invalid kind {other:?}: expected \"cited\", \"marker\", \"subject\", \"due\", or \"solve\""
         ))),
     }
+}
+
+/// How many old rows of `whose` wait to be checked (`settle::to_check`):
+/// the count the upkeep line, `days` and `stats` give (as `open_issues`, the
+/// name hosts read), of the rows kind `solve` lists.
+pub(in crate::ops) async fn to_check(state: &Memory, whose: AccountScope) -> Result<usize, MemError> {
+    count(state, &settle::to_check(whose)).await
+}
+
+/// A merge scan over the rows it may read, saying how many it did not: a
+/// filtered scan never reads as a clean store.
+async fn merge_scan(
+    state: &Memory,
+    whose: AccountScope,
+    scan: impl FnOnce(&[Row]) -> Value,
+) -> Result<Value, MemError> {
+    let mut rows = read(state, &settle::merge_scan(whose.clone()), SCAN_FETCH_LIMIT, 0).await?;
+    let doubted = read(state, &settle::to_check(whose.clone()), SCAN_FETCH_LIMIT, 0).await?;
+    rows.retain(|row| !doubted.iter().any(|d| d.content.contains(&row.id)));
+    let all = count(state, &Filters::of(whose)).await?;
+    let mut out = scan(&rows);
+    out["ruled_skipped"] = json!(all.saturating_sub(rows.len()));
+    Ok(out)
+}
+
+async fn read(state: &Memory, rows: &Filters, limit: usize, offset: usize) -> Result<Vec<Row>, MemError> {
+    state
+        .store
+        .list(rows, SortOrder::Oldest, limit, offset)
+        .await
+        .map_err(|e| MemError::internal(e.context("listing semantic rows")))
+}
+
+async fn count(state: &Memory, rows: &Filters) -> Result<usize, MemError> {
+    state.store.count_filtered(rows).await.map_err(MemError::internal)
 }
 
 // ── Shared helpers ──────────────────────────────────────────────────────────
@@ -145,6 +171,7 @@ fn public_row(row: &Row) -> Value {
         "summary": row.summary,
         "indexed": row.indexed,
         "created_at": row.created_at,
+        "updated_at": row.updated_at,
         "occurred_at": row.occurred_at,
         "review_at": row.review_at,
     })

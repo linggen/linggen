@@ -226,6 +226,7 @@ impl Tool for BrowserTool {
         {
             Resolved::Call { branch, args } => (branch, args),
             Resolved::Refused(why) => anyhow::bail!(why),
+            Resolved::Retired(gone) => anyhow::bail!("{} is gone; now: {}", gone.name, gone.now),
             Resolved::Unknown => anyhow::bail!("unknown tool: {}", self.name),
         };
         let data = tools

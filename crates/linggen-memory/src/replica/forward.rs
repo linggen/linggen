@@ -23,7 +23,8 @@ use crate::http::state::SharedState;
 use crate::ops::verbs;
 use crate::replica::outbox;
 
-/// The review-queue kind for a queued write the primary did not take.
+/// What a lost write is called on its way to the primary: a primary one
+/// release older files it under this kind (`ops::memory::lost` reads none).
 pub const CONFLICT_KIND: &str = "replica-conflict";
 
 /// Writes a replica forwards (or queues) — with the pull and the connect
