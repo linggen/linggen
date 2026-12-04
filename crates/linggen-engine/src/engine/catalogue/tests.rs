@@ -230,6 +230,51 @@ fn catalogue_offering_and_prompt_follow_the_same_allowed_set() {
     }
 }
 
+/// A skill taken up in the chat brings its own tools; they stay in hand, and
+/// so does plan mode. What leaves is only what grows with what is installed.
+#[test]
+fn catalogue_in_hand_keeps_the_running_skills_tools_and_plan_mode() {
+    let mut e = engine();
+    let running = skill("running", "");
+    e.tools.register_skill_tool(running.tool_defs[0].clone());
+    let names = |defs: Vec<Value>| -> HashSet<String> {
+        defs.iter().filter_map(|d| d["function"]["name"].as_str().map(str::to_owned)).collect()
+    };
+    let callable = names(e.callable_tool_definitions(None));
+    let offered = names(e.offered_tool_definitions(None));
+    assert!(offered.contains("Search") && offered.contains("ExitPlanMode"));
+    let mut left: Vec<&String> = callable.difference(&offered).filter(|n| !n.starts_with("mcp__")).collect();
+    left.sort();
+    assert_eq!(left, ["AppTool", "RunApp", "Skill"]);
+    assert!(in_hand("mcp__memory__memory_search") && !in_hand("mcp__example__read"));
+}
+
+/// Installing more adds lines to the directory, never a definition.
+#[test]
+fn catalogue_definitions_do_not_grow_with_what_is_installed() {
+    let mut e = engine();
+    let before = e.offered_tool_definitions(None);
+    e.installed_skills.push(skill("gallery", "app:\n  launcher: web\n  entry: index.html\n"));
+    assert_eq!(e.offered_tool_definitions(None), before);
+    let directory = e.catalogue(None).directory(6000, &HashSet::new());
+    for name in ["gallery/Search", "gallery/open", "skill/gallery"] {
+        assert!(directory.contains(name), "{name}: {directory}");
+    }
+}
+
+/// A person allowed some skills reads no other in the directory, to open or
+/// to take up.
+#[test]
+fn catalogue_of_a_limited_person_names_only_their_skills() {
+    let mut e = engine();
+    e.installed_skills.push(skill("gallery", "app:\n  launcher: web\n  entry: index.html\n"));
+    e.cfg.consumer_allowed_skills = Some(["music".to_string()].into());
+    let cat = e.catalogue(None);
+    let has = |name: &str| cat.entries.iter().any(|x| x.name == name);
+    assert!(has("music/open") && has("skill/music"));
+    assert!(!has("gallery/open") && !has("skill/gallery"));
+}
+
 #[test]
 fn catalogue_prompt_directory_with_many_skills_is_bounded() {
     let mut e = engine();

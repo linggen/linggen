@@ -96,6 +96,27 @@ async fn catalogue_calls_reach_the_same_permission_gate() {
     }
 }
 
+/// The two wrappers pass where the turn has a directory, and nowhere else.
+#[tokio::test]
+async fn the_catalogue_tools_run_only_on_a_turn_with_a_directory() {
+    let work = tempfile::tempdir().unwrap();
+    let pending: Pending = Default::default();
+    let mut e = world(work.path(), &pending, "ling", false);
+    let args = serde_json::json!({});
+    let id = Some("c1".to_string());
+    for allowed in [None, Some(HashSet::from(["Read".to_string()]))] {
+        for name in ["find_tools", "use_tool"] {
+            let t = ToolTurn { tool: name, canonical: name, args: &args, session_id: None, tool_call_id: &id };
+            for directory in [false, true] {
+                e.tools.builtins.catalogue = directory.then(Default::default);
+                let refused = e.gate_pet_scoped(&t, &allowed, &mut Vec::new()).await.is_some()
+                    || e.gate_allowed_list(&t, &allowed, &mut Vec::new()).await.is_some();
+                assert_eq!(refused, !directory, "{name}, allowed {allowed:?}");
+            }
+        }
+    }
+}
+
 /// Answer the first question with `answer`; the question as it was put.
 fn answer_first(pending: &Pending, answer: &'static str) -> tokio::sync::oneshot::Receiver<String> {
     let (tx, rx) = tokio::sync::oneshot::channel();

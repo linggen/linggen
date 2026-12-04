@@ -85,8 +85,8 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 **Built:** Ling's typed Mac turns on native-tool models carry the directory,
 `find_tools` and `use_tool`. Every tool is Ling's; her context does not carry
 every manual. **Not built:** reach by default, an app place that adds to her
-tools, search by meaning, the voice's list, and the phone catalogue. Search
- currently matches words rather than meaning.
+tools, search by meaning (it matches words today), the voice's list, and the
+phone's catalogue.
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may

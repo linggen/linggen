@@ -100,10 +100,15 @@ fn entry(
     }
 }
 
+/// Whether a tool this turn may call is sent with its full description. All
+/// are — the built-ins, plan mode, the memory server's, the running skill's
+/// own — except the sets that grow with what is installed: other MCP servers'
+/// tools, and the three calls that the directory's entries translate to.
 pub(crate) fn in_hand(name: &str) -> bool {
-    name.starts_with("mcp__memory__")
-        || (super::tools::canonical_tool_name(name).is_some()
-            && !matches!(name, "AppTool" | "RunApp" | "Skill"))
+    if name.starts_with("mcp__") {
+        return name.starts_with("mcp__memory__");
+    }
+    !matches!(name, "AppTool" | "RunApp" | "Skill")
 }
 
 impl AgentEngine {
