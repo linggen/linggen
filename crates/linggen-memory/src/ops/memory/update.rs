@@ -21,7 +21,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         return bump_heat(state, req).await;
     }
     let warrant = Warrant::of(req.user_directed, req.dream);
-    let rewrites = req.content.is_some();
+    // To call the person's words someone else's is the first step of
+    // rewriting them.
+    let rewrites = req.content.is_some() || req.from.is_some_and(|from| from != crate::memory::Origin::User);
     let outcome_patch = match (req.outcome, req.clear_outcome) {
         (Some(o), _) => Some(Some(o)),
         (None, true) => Some(None),
@@ -168,6 +170,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             .update(&req.id, &patch)
             .await?
             .ok_or_else(|| MemError::not_found(format!("no fact with id {}", req.id)))?;
+        if target_is_episodic {
+            judged_after(state, &existing, &updated, warrant).await?;
+        }
         let mut result = fact_public(&updated);
         if let Some(line) = placement {
             result["placed"] = serde_json::json!(line);
@@ -190,14 +195,29 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     target_store.insert(std::slice::from_ref(&moved)).await?;
     current_store.delete(&req.id).await?;
     if target_is_episodic {
-        // Down from long-term: the dream judged this row; see `mark_moved`.
-        crate::ops::days::mark_moved(&state.data_dir, &moved).await?;
+        // Down from long-term: it was judged before; see `mark_kept`.
+        crate::ops::days::mark_kept(&state.data_dir, &[&moved]).await?;
     }
     let mut result = fact_public(&moved);
     if let Some(line) = placement {
         result["placed"] = serde_json::json!(line);
     }
     Ok(result)
+}
+
+/// After a write onto a short-term row: the dream's own leaves it judged,
+/// anyone else's change of its words or its status has it judged once more.
+pub(super) async fn judged_after(state: &Memory, was: &Row, now: &Row, warrant: Warrant) -> Result<(), MemError> {
+    if was.updated_at == now.updated_at {
+        return Ok(());
+    }
+    if warrant == Warrant::Dream {
+        return crate::ops::days::mark_kept(&state.data_dir, &[now]).await;
+    }
+    if was.content != now.content || was.status != now.status {
+        return crate::ops::days::unmark_kept(&state.data_dir, &now.id).await;
+    }
+    Ok(())
 }
 
 /// Heat bookkeeping: add to the counters of the row, wherever it lives.
@@ -317,6 +337,21 @@ mod tests {
         assert_eq!(result["content"], "新现状\n[2026-12-01] 第一次\n[2026-12-02] 第二次\n[2026-12-03] 第三次");
         let result = call(&state, "update", serde_json::json!({"id":id,"content":"修订", "user_directed":true})).await.unwrap();
         assert!(result.get("status").is_none());
+    }
+
+    /// Whose words a row holds is changed by the person alone.
+    #[tokio::test]
+    async fn a_row_is_not_taken_out_of_the_persons_voice_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let added = call(&state, "add", serde_json::json!({"content":"原文", "from":"user"})).await.unwrap();
+        let id = added["fact"]["id"].as_str().unwrap();
+        for more in [serde_json::json!({}), serde_json::json!({"dream": true})] {
+            let mut args = serde_json::json!({"id": id, "from": "derived"});
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            assert!(call(&state, "update", args).await.is_err());
+        }
+        call(&state, "update", serde_json::json!({"id": id, "from": "derived", "user_directed": true})).await.unwrap();
     }
 
     #[tokio::test]

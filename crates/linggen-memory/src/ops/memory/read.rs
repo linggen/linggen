@@ -54,6 +54,7 @@ impl FilterDTO {
             no_skills: false,
             legacy_contexts: false,
             legacy_cwd: false,
+            short_term: false,
             account: self.scope.scope(),
             types,
             exclude_types: self.exclude_types,
@@ -62,9 +63,10 @@ impl FilterDTO {
             since: self.since,
             until: self.until,
             life_before: None,
-            created_since: None,
+            written_since: None,
             tier: self.tier,
             status: self.status,
+            not_solve: false,
             source_session: self.source_session,
             scope_root: self.scope_root,
             include_expired: self.include_expired,
@@ -182,9 +184,10 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     if req.filters.past_ttl && req.episodic.is_none() {
         req.episodic = Some(true);
     }
-    let day_record = unjudged_record(state, &req).await?;
+    let unjudged = unjudged_day(state, &req).await?;
     let mut filters = req.filters.into_filters()?;
-    filters.created_since = day_record.as_ref().and_then(|r| r.remembered_at);
+    filters.written_since = unjudged.as_ref().and_then(|(rec, _)| rec.remembered_at);
+    filters.not_solve = unjudged.is_some();
     filters.life_before = life_before;
     let sort = req.sort.into();
     let mut combined = Vec::new();
@@ -194,16 +197,12 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     let take = req
         .limit
         .saturating_add(req.offset)
-        .saturating_add(day_record.as_ref().map_or(0, |rec| rec.judged_ids.len()));
+        .saturating_add(unjudged.as_ref().map_or(0, |(rec, kept)| rec.judged_ids.len() + kept.len()));
     for store in stores_for_read(state, req.episodic) {
         let rows = store.list(&filters, sort, take, 0).await?;
         combined.extend(
             rows.into_iter()
-                .filter(|row| {
-                    day_record
-                        .as_ref()
-                        .is_none_or(|rec| !rec.has_judged(row) && !super::settle::unsettled(row))
-                }),
+                .filter(|row| unjudged.as_ref().is_none_or(|(rec, kept)| !rec.has_judged(row, kept))),
         );
     }
     sort_combined(&mut combined, sort);
@@ -215,11 +214,12 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     Ok(Value::Array(facts_public(&paged)))
 }
 
-/// Resolve `unjudged` to the day's stamp and partial checkpoints.
-async fn unjudged_record(
+/// Resolve `unjudged` to the day's stamp and partial checkpoints, and the
+/// rows judged whatever their day says.
+async fn unjudged_day(
     state: &Memory,
     req: &ListRequest,
-) -> Result<Option<crate::ops::days::DayRecord>, MemError> {
+) -> Result<Option<(crate::ops::days::DayRecord, std::collections::BTreeSet<String>)>, MemError> {
     if !req.unjudged {
         return Ok(None);
     }
@@ -228,7 +228,7 @@ async fn unjudged_record(
     };
     let key = crate::ops::days::day_key(day)?;
     let days = crate::ops::days::load(&state.data_dir).await;
-    Ok(days.days.get(&key).cloned())
+    Ok(Some((days.days.get(&key).cloned().unwrap_or_default(), days.kept())))
 }
 
 fn sort_combined(rows: &mut [crate::memory::Memory], sort: crate::memory::SortOrder) {

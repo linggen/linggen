@@ -5,6 +5,8 @@
 //! `[YYYY-MM-DD] …` line per talk that an edit may not drop
 //! (`doc/memory-spec.md`). Who may change it is `voice`'s.
 
+use chrono::SubsecRound;
+
 use super::place::Warrant;
 use crate::error::MemError;
 use crate::memory::{Memory as Row, Status, Tier};
@@ -46,11 +48,21 @@ pub(super) fn raise(
 
 /// The status of a row an equal text was written onto: the one the write
 /// names, else its own.
-pub(crate) fn candidate_status(existing: Status, candidate: Status) -> Status {
+pub(super) fn candidate_status(existing: Status, candidate: Status) -> Status {
     if candidate == Status::New {
         existing
     } else {
         candidate
+    }
+}
+
+/// [`candidate_status`] onto the row itself; a change of it is an edit, and
+/// the row's life starts again.
+pub(crate) fn merge_status(merged: &mut Row, candidate: &Row) {
+    let status = candidate_status(merged.status, candidate.status);
+    if status != merged.status {
+        merged.status = status;
+        merged.updated_at = Some(chrono::Utc::now().trunc_subsecs(6));
     }
 }
 

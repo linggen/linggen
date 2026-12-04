@@ -132,6 +132,9 @@ pub struct Filters {
     /// Set by the store, never by callers: the table still names the scope
     /// column `cwd` (the v1 name), so the SQL says `cwd`.
     pub(crate) legacy_cwd: bool,
+    /// The table is the short-term one, whose rows are dated by their life
+    /// clock. Set by the store, never by a caller.
+    pub(crate) short_term: bool,
     /// Whose rows; see [`AccountScope`].
     pub account: AccountScope,
     pub types: Vec<MemoryType>,
@@ -142,16 +145,18 @@ pub struct Filters {
     pub outcome: Option<Outcome>,
     pub tier: Option<Tier>,
     pub status: Option<Status>,
+    /// Leave out rows that are not settled yet (`ops::memory::settle`).
+    pub not_solve: bool,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
     /// Only rows whose episodic life clock (`memory::expiry::life_clock`:
     /// `updated_at`, else occurred/created) is before this instant — what
     /// `list past_ttl` asks, so it agrees with the sweep.
     pub life_before: Option<DateTime<Utc>>,
-    /// Only rows written at or after this instant — `created_at`, never the
-    /// back-dated `occurred_at`. A judged day's new work is exactly its rows
-    /// created since the day's `remembered_at`.
-    pub created_since: Option<DateTime<Utc>>,
+    /// Only rows last written at or after this instant (`updated_at`, else
+    /// `created_at`, never the back-dated `occurred_at`). A judged day's new
+    /// work is exactly its rows written since the day's `remembered_at`.
+    pub written_since: Option<DateTime<Utc>>,
     /// Narrow to a single `source_session` id. Used by dashboard
     /// deep-links (`?session=<sid>`) to show only rows the agent wrote
     /// during one engine session.
@@ -195,6 +200,7 @@ impl Filters {
             no_skills: false,
             legacy_contexts: false,
             legacy_cwd: false,
+            short_term: false,
             account,
             types: Vec::new(),
             exclude_types: Vec::new(),
@@ -202,10 +208,11 @@ impl Filters {
             outcome: None,
             tier: None,
             status: None,
+            not_solve: false,
             since: None,
             until: None,
             life_before: None,
-            created_since: None,
+            written_since: None,
             source_session: None,
             scope_root: None,
             include_expired: false,
@@ -231,10 +238,11 @@ impl Filters {
             && self.outcome.is_none()
             && self.tier.is_none()
             && self.status.is_none()
+            && !self.not_solve
             && self.since.is_none()
             && self.until.is_none()
             && self.life_before.is_none()
-            && self.created_since.is_none()
+            && self.written_since.is_none()
             && self.source_session.is_none()
             && self.scope_root.is_none()
             && self.superseded_by.is_none()
@@ -252,8 +260,9 @@ impl Filters {
     /// archive gate means an otherwise-empty filter still renders
     /// `expired_at IS NULL`.
     ///
-    /// Time fields compare against `COALESCE(occurred_at, created_at)` so
-    /// `since` / `until` match whichever timestamp the fact actually carries.
+    /// `since` / `until` (and a `day`) compare against the table's own
+    /// clock: long-term rows by when it happened, short-term ones by their
+    /// life clock, the day the dream judges them on.
     fn to_sql(&self) -> Option<String> {
         let mut clauses: Vec<String> = Vec::new();
         let home = super::scope::home();
@@ -348,31 +357,40 @@ impl Filters {
             }
         }
 
+        if self.not_solve {
+            clauses.push("(status IS NULL OR status <> 'solve')".to_string());
+        }
+
+        // The SQL twin of the dates in `memory::expiry::life_clock`
+        // (short-term) and `Memory::effective_timestamp` (long-term).
+        let life = "COALESCE(updated_at, occurred_at, created_at)";
+        let dated = if self.short_term { life } else { "COALESCE(occurred_at, created_at)" };
+
         if let Some(since) = self.since {
             clauses.push(format!(
-                "COALESCE(occurred_at, created_at) >= TIMESTAMP '{}'",
+                "{dated} >= TIMESTAMP '{}'",
                 since.format("%Y-%m-%d %H:%M:%S%.6f")
             ));
         }
 
         if let Some(until) = self.until {
             clauses.push(format!(
-                "COALESCE(occurred_at, created_at) < TIMESTAMP '{}'",
+                "{dated} < TIMESTAMP '{}'",
                 until.format("%Y-%m-%d %H:%M:%S%.6f")
             ));
         }
 
         if let Some(before) = self.life_before {
             clauses.push(format!(
-                "COALESCE(updated_at, occurred_at, created_at) < TIMESTAMP '{}'",
+                "{life} < TIMESTAMP '{}'",
                 before.format("%Y-%m-%d %H:%M:%S%.6f")
             ));
         }
 
-        if let Some(created) = self.created_since {
+        if let Some(written) = self.written_since {
             clauses.push(format!(
-                "created_at >= TIMESTAMP '{}'",
-                created.format("%Y-%m-%d %H:%M:%S%.6f")
+                "COALESCE(updated_at, created_at) >= TIMESTAMP '{}'",
+                written.format("%Y-%m-%d %H:%M:%S%.6f")
             ));
         }
 
@@ -796,7 +814,7 @@ pub(crate) fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 /// can no longer find it.
 fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     let mut merged = existing.clone();
-    merged.status = crate::ops::memory::settle::candidate_status(existing.status, candidate.status);
+    crate::ops::memory::settle::merge_status(&mut merged, candidate);
 
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
@@ -1036,10 +1054,8 @@ impl MemoryStore {
     /// column still exists and what the scope column is called.
     fn sql(&self, filters: &Filters) -> Option<String> {
         let layout = self.layout();
-        if layout.lists == filters.legacy_contexts && layout.cwd == filters.legacy_cwd {
-            return filters.to_sql();
-        }
         let mut f = filters.clone();
+        f.short_term = self.table.name() == EPISODIC_TABLE_NAME;
         f.legacy_contexts = layout.lists;
         f.legacy_cwd = layout.cwd;
         f.to_sql()
@@ -2218,16 +2234,18 @@ mod tests {
             no_skills: true,
             legacy_contexts: false,
             legacy_cwd: false,
+            short_term: false,
             types: vec![MemoryType::Fixed],
             exclude_types: Vec::new(),
             origin: Some(Origin::User),
             outcome: Some(Outcome::Positive),
             tier: Some(Tier::Core),
             status: None,
+            not_solve: false,
             since: None,
             until: None,
             life_before: None,
-            created_since: None,
+            written_since: None,
             source_session: None,
             scope_root: None,
             include_expired: false,
@@ -2784,7 +2802,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn created_since_ignores_the_back_dated_occurred_at() {
+    async fn written_since_ignores_the_back_dated_occurred_at() {
         // A late row about an old day — the shape that reopens a judged day.
         let (store, _dir) = fresh_store().await;
         let now = Utc::now();
@@ -2801,7 +2819,7 @@ mod tests {
         let unjudged = store
             .list(
                 &Filters {
-                    created_since: Some(stamp),
+                    written_since: Some(stamp),
                     ..Default::default()
                 },
                 SortOrder::Oldest,

@@ -48,11 +48,12 @@ pub struct DayRecord {
     /// The number of the open (or last) page; `done` names it to close it.
     #[serde(default, skip_serializing_if = "is_zero")]
     page_no: u32,
-    /// Rows the dream moved from long-term back to staging: judged by the
-    /// dream itself, whatever their `created_at`. Kept until the sweep
-    /// removes the row (see [`mark_moved`]).
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    moved_ids: BTreeSet<String>,
+    /// Rows whose last write was upkeep's own: judged, whatever their clock
+    /// says (see [`mark_kept`]). Which day a mark lies under means nothing —
+    /// a row's day moves with its edits — so it is read over all days
+    /// ([`DaysState::kept`]). On disk under its first name.
+    #[serde(default, rename = "moved_ids", skip_serializing_if = "BTreeSet::is_empty")]
+    kept_ids: BTreeSet<String>,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -60,16 +61,18 @@ fn is_zero(n: &u32) -> bool {
 }
 
 impl DayRecord {
-    pub(crate) fn has_judged(&self, row: &Row) -> bool {
-        self.is_sweepable(row) || self.judged_ids.contains(&row.id)
+    /// Asked of the record of the row's own day ([`day_of`]), with the marks
+    /// of all days ([`DaysState::kept`]).
+    pub(crate) fn has_judged(&self, row: &Row, kept: &BTreeSet<String>) -> bool {
+        self.is_sweepable(row, kept) || self.judged_ids.contains(&row.id)
     }
 
     /// Judged and past the day's pass: what the forget sweep may look at.
     /// A row checkpointed in a page of a day not yet stamped is judged but
     /// not sweepable — nothing of a day goes while its pass is open — except
-    /// a row the dream moved down, which is sweepable by its own say.
-    fn is_sweepable(&self, row: &Row) -> bool {
-        self.remembered_at.is_some_and(|at| row.created_at < at) || self.moved_ids.contains(&row.id)
+    /// a row upkeep itself wrote last, which is sweepable by its own say.
+    fn is_sweepable(&self, row: &Row, kept: &BTreeSet<String>) -> bool {
+        self.remembered_at.is_some_and(|at| row.activity_timestamp() < at) || kept.contains(&row.id)
     }
 
     /// The record as a reply shows it, with the day's promoted count.
@@ -78,6 +81,14 @@ impl DayRecord {
         v["promoted"] = json!(promoted);
         v
     }
+}
+
+/// The day a short-term row belongs to, for the dream, the sweep and the
+/// calendar alike: the day of its life clock, so an edited row is today's
+/// and is judged with today's rows. (The `day` filter's SQL says the same:
+/// `Filters::since`.)
+fn day_of(row: &Row) -> String {
+    local_day(expiry::life_clock(row))
 }
 
 /// The one rule for what a dream promoted: a long-term row about a day
@@ -106,24 +117,31 @@ async fn promoted_on(state: &Memory, day: &str, whose: &AccountScope) -> Result<
         .count() as u32)
 }
 
-/// A row moved from long-term back to staging (the dream's ruling) is a row
-/// the dream already judged. Its `created_at` is the day it was promoted
-/// (or written) — maybe after its day's stamp, maybe on a day never stamped —
-/// so without this its day is pending again and the dream is handed the row,
-/// and promotes it, every night. Named by id on the day it belongs to, it is
-/// judged and sweepable (`DayRecord::has_judged`): it lives one more TTL
-/// period (the move sets `updated_at`), then ages out like any judged row.
-pub(crate) async fn mark_moved(data_dir: &Path, row: &Row) -> Result<(), MemError> {
-    let day = local_day(row.effective_timestamp());
+/// Upkeep wrote this short-term row: the dream moved it down from long-term
+/// or edited it, or the sweep gave it one more period. The write moved its
+/// clock to now, so without a mark its new day is pending and the dream is
+/// handed the row again, every night. Marked, it is judged and sweepable
+/// until someone else edits it ([`unmark_kept`]) or the sweep removes it.
+pub(crate) async fn mark_kept(data_dir: &Path, rows: &[&Row]) -> Result<(), MemError> {
+    if rows.is_empty() {
+        return Ok(());
+    }
     modify(data_dir, |days_state| {
-        days_state
-            .days
-            .entry(day)
-            .or_default()
-            .moved_ids
-            .insert(row.id.clone());
+        for row in rows {
+            let rec = days_state.days.entry(day_of(row)).or_default();
+            rec.kept_ids.insert(row.id.clone());
+        }
     })
     .await
+}
+
+/// Someone changed what the row says or whether it is settled: it is to be
+/// judged once more.
+pub(crate) async fn unmark_kept(data_dir: &Path, id: &str) -> Result<(), MemError> {
+    if !load(data_dir).await.kept().contains(id) {
+        return Ok(());
+    }
+    modify(data_dir, |days_state| days_state.drop_kept(id)).await
 }
 
 /// The `.days.json` sidecar — `{"days": {"YYYY-MM-DD": record}}`.
@@ -131,6 +149,19 @@ pub(crate) async fn mark_moved(data_dir: &Path, row: &Row) -> Result<(), MemErro
 pub struct DaysState {
     #[serde(default)]
     pub days: BTreeMap<String, DayRecord>,
+}
+
+impl DaysState {
+    /// The rows marked by [`mark_kept`], over all days.
+    pub(crate) fn kept(&self) -> BTreeSet<String> {
+        self.days.values().flat_map(|rec| rec.kept_ids.iter().cloned()).collect()
+    }
+
+    fn drop_kept(&mut self, id: &str) {
+        for rec in self.days.values_mut() {
+            rec.kept_ids.remove(id);
+        }
+    }
 }
 
 pub(crate) fn days_path(data_dir: &Path) -> PathBuf {
@@ -292,9 +323,9 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
     // Rows per local day across BOTH tables — which days hold rows at
     // all. Feeds the console calendar's "rows ▸" jump; kept OUT of the
     // dream-pipeline `days` union below so a semantic row from May never
-    // creates a phantom scan/dream worklist day. Counted on the same
-    // COALESCE(occurred_at, created_at) clock the `day` list filter
-    // matches, so the jump lands on exactly this many rows.
+    // creates a phantom scan/dream worklist day. Counted on the clock the
+    // `day` list filter matches (long-term: occurred_at ?? created_at;
+    // short-term: `day_of`), so the jump lands on exactly this many rows.
     let mut row_days: BTreeMap<String, u32> = BTreeMap::new();
     let mut promoted: BTreeMap<String, u32> = BTreeMap::new();
     for row in state
@@ -316,14 +347,13 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
     }
 
     // Bucket live episodic rows per local day.
+    let kept = days_state.kept();
+    let unrecorded = DayRecord::default();
     let mut live: BTreeMap<String, DayLive> = BTreeMap::new();
     for row in all_episodic(state, &whose).await? {
-        let day = local_day(row.effective_timestamp());
+        let day = day_of(&row);
         *row_days.entry(day.clone()).or_default() += 1;
-        let judged = days_state
-            .days
-            .get(&day)
-            .is_some_and(|r| r.has_judged(&row));
+        let judged = days_state.days.get(&day).unwrap_or(&unrecorded).has_judged(&row, &kept);
         let bucket = live.entry(day).or_default();
         bucket.rows += 1;
         if !judged && !crate::ops::memory::settle::unsettled(&row) {
@@ -514,11 +544,12 @@ async fn remember_page(
     // them, so the stamp below never covers it.
     let boundary = Utc::now();
     let mut days = load(&state.data_dir).await;
+    let kept = days.kept();
     let rec = days.days.entry(key.to_owned()).or_default();
     let rows: Vec<_> = all_episodic(state, whose)
         .await?
         .into_iter()
-        .filter(|row| local_day(row.effective_timestamp()) == key && !crate::ops::memory::settle::unsettled(row))
+        .filter(|row| day_of(row) == key && !crate::ops::memory::settle::unsettled(row))
         .collect();
     let live = |id: &String| rows.iter().any(|row| &row.id == id);
     // A row promoted (or removed) since its page opened is gone; it is
@@ -534,10 +565,10 @@ async fn remember_page(
         rec.opened = false;
     }
 
-    let remaining = rows.iter().filter(|row| !rec.has_judged(row)).count();
+    let remaining = rows.iter().filter(|row| !rec.has_judged(row, &kept)).count();
     let done = remaining == 0 && !rec.opened;
     if done && (rec.remembered_at.is_none() || !rec.judged_ids.is_empty()) {
-        // Stamped once: every row read here was created before `boundary`.
+        // Stamped once: every row read here was written before `boundary`.
         rec.remembered_at = Some(
             rec.remembered_at
                 .map_or(boundary, |prev| prev.max(boundary)),
@@ -548,7 +579,7 @@ async fn remember_page(
         rec.page_no += 1;
         rec.page_ids = rows
             .iter()
-            .filter(|row| !rec.has_judged(row))
+            .filter(|row| !rec.has_judged(row, &kept))
             .take(DREAM_PAGE_SIZE)
             .map(|row| row.id.clone())
             .collect();
@@ -631,18 +662,18 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
     let cfg = crate::ops::config::load(&state.data_dir).await;
     let now = Utc::now();
 
+    let kept = days_state.kept();
+    let unrecorded = DayRecord::default();
     // Only rows of a day a remember pass judged (day remembered AND the row
-    // created before the stamp), or rows the dream moved down, are looked
+    // written before the stamp), or rows upkeep wrote last, are looked
     // at; nothing is ever touched un-judged. What happens to a judged row is
     // `memory::expiry::verdict`.
     let mut victims: Vec<(String, String)> = Vec::new(); // (id, day)
     let mut renewed: Vec<String> = Vec::new();
     for row in all_episodic(state, &req.scope.scope()).await? {
-        let day = local_day(row.effective_timestamp());
-        let Some(rec) = days_state.days.get(&day) else {
-            continue;
-        };
-        if crate::ops::memory::settle::unsettled(&row) || !rec.is_sweepable(&row) {
+        let day = day_of(&row);
+        let rec = days_state.days.get(&day).unwrap_or(&unrecorded);
+        if crate::ops::memory::settle::unsettled(&row) || !rec.is_sweepable(&row, &kept) {
             continue;
         }
         match expiry::verdict(&row, now, cfg.episodic_ttl_days) {
@@ -652,9 +683,11 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
         }
     }
     if !req.dry_run {
+        let mut rows = Vec::new();
         for id in &renewed {
-            state.episodic.renew(id, now).await?;
+            rows.extend(state.episodic.renew(id, now).await?);
         }
+        mark_kept(&state.data_dir, &rows.iter().collect::<Vec<_>>()).await?;
     }
 
     let mut per_day: BTreeMap<String, u32> = BTreeMap::new();
@@ -675,11 +708,9 @@ pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<V
                 let rec = now.days.entry(day.clone()).or_default();
                 rec.forgotten = rec.forgotten.saturating_add(*n);
             }
-            // A swept row needs no `moved_ids` mark any more.
-            for (id, day) in &victims {
-                if let Some(rec) = now.days.get_mut(day) {
-                    rec.moved_ids.remove(id);
-                }
+            // A swept row needs no mark any more.
+            for (id, _) in &victims {
+                now.drop_kept(id);
             }
         })
         .await?;
@@ -1055,7 +1086,6 @@ mod tests {
             .insert(std::slice::from_ref(&row))
             .await
             .unwrap();
-        let day = local_day(row.effective_timestamp());
 
         let moved = crate::ops::memory::update::update(
             &state,
@@ -1075,9 +1105,7 @@ mod tests {
         .await
         .unwrap();
         assert!(listed["days"].as_array().unwrap().is_empty(), "{listed}");
-        assert!(load(dir.path()).await.days[&day]
-            .moved_ids
-            .contains(&row.id));
+        assert!(load(dir.path()).await.kept().contains(&row.id));
 
         // Its one more period has not passed: kept. Then it has: gone.
         sweep(
@@ -1109,7 +1137,171 @@ mod tests {
         .unwrap();
         assert_eq!(out["removed"], 1, "{out}");
         assert!(state.episodic.get(&row.id).await.unwrap().is_none());
-        assert!(load(dir.path()).await.days[&day].moved_ids.is_empty());
+        assert!(load(dir.path()).await.kept().is_empty());
+    }
+
+    // ── the clock ───────────────────────────────────────────────────────────
+
+    async fn store_of(dir: &tempfile::TempDir) -> std::sync::Arc<Memory> {
+        crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap()
+    }
+
+    async fn edit(state: &Memory, mut patch: Value, id: &str) -> Row {
+        patch["id"] = json!(id);
+        crate::ops::memory::update::update(state, serde_json::from_value(patch).unwrap()).await.unwrap();
+        state.episodic.get(id).await.unwrap().unwrap()
+    }
+
+    /// As if the row had been written last `days` ago.
+    async fn written_ago(state: &Memory, id: &str, days: i64) -> Row {
+        let mut row = state.episodic.get(id).await.unwrap().unwrap();
+        row.updated_at = Some(Utc::now() - chrono::Duration::days(days));
+        state.episodic.update_full_public(id, &row).await.unwrap();
+        row
+    }
+
+    /// The days that owe the dream a pass, and the rows each owes.
+    async fn worklist(state: &Memory) -> Vec<(String, u64)> {
+        let req = DaysRequest { undreamed_only: true, ..Default::default() };
+        let out = days(state, req).await.unwrap();
+        let listed = out["days"].as_array().unwrap().iter();
+        listed.map(|d| (d["date"].as_str().unwrap().to_owned(), d["unjudged"].as_u64().unwrap())).collect()
+    }
+
+    async fn swept(state: &Memory) -> i64 {
+        sweep(state, SweepRequest::default()).await.unwrap()["removed"].as_i64().unwrap()
+    }
+
+    /// Opened 90 days ago, settled 10 days ago: it is judged with the day it
+    /// was settled, and lives its period from there.
+    #[tokio::test]
+    async fn a_settled_row_is_judged_on_the_day_it_was_settled() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = store_of(&dir).await;
+        let row = staged_aged(&state, 90, 0).await;
+        edit(&state, json!({"status": "solve"}), &row.id).await;
+        written_ago(&state, &row.id, 80).await;
+        assert!(worklist(&state).await.is_empty(), "open: not the dream's");
+        assert_eq!(swept(&state).await, 0);
+
+        edit(&state, json!({"status": "solved"}), &row.id).await;
+        let settled = written_ago(&state, &row.id, 10).await;
+        assert_eq!(worklist(&state).await, [(day_of(&settled), 1)]);
+        let opened = page(&state, &day_of(&settled), PageStep::Open).await;
+        assert_eq!(ids(&opened), [row.id.clone()]);
+        page_call(&state, &day_of(&settled), PageStep::Done, page_no(&opened)).await;
+        assert!(worklist(&state).await.is_empty());
+        assert_eq!(swept(&state).await, 0, "its period runs from the settling");
+
+        // The same, its period over: not before the dream judged that day.
+        let aged = written_ago(&state, &row.id, 40).await;
+        assert_eq!(swept(&state).await, 0);
+        let opened = page(&state, &day_of(&aged), PageStep::Open).await;
+        page_call(&state, &day_of(&aged), PageStep::Done, page_no(&opened)).await;
+        assert_eq!(swept(&state).await, 1);
+    }
+
+    /// What upkeep wrote itself is not handed to the dream again; what
+    /// anyone else then changes is, once.
+    #[tokio::test]
+    async fn upkeeps_own_write_stays_judged_until_someone_edits_the_row() {
+        for how in ["the dream edits it", "the sweep renews it"] {
+            let dir = tempfile::tempdir().unwrap();
+            let state = store_of(&dir).await;
+            let row = staged_aged(&state, 60, u32::from(how.contains("sweep"))).await;
+            let first = page(&state, &day_of(&row), PageStep::Open).await;
+            if how.contains("dream") {
+                edit(&state, json!({"global": true, "content": "shorter", "dream": true}), &row.id).await;
+            }
+            page_call(&state, &day_of(&row), PageStep::Done, page_no(&first)).await;
+            assert_eq!(swept(&state).await, 0, "{how}");
+            assert!(load(dir.path()).await.kept().contains(&row.id), "{how}");
+            written_ago(&state, &row.id, 2).await;
+            assert!(worklist(&state).await.is_empty(), "{how}");
+
+            // A change of where it belongs only is no reason to judge it.
+            edit(&state, json!({"host": "mac"}), &row.id).await;
+            written_ago(&state, &row.id, 2).await;
+            assert!(worklist(&state).await.is_empty(), "{how}");
+
+            edit(&state, json!({"content": "what was said since"}), &row.id).await;
+            let edited = written_ago(&state, &row.id, 1).await;
+            assert_eq!(worklist(&state).await, [(day_of(&edited), 1)], "{how}");
+            let opened = page(&state, &day_of(&edited), PageStep::Open).await;
+            page_call(&state, &day_of(&edited), PageStep::Done, page_no(&opened)).await;
+            assert!(worklist(&state).await.is_empty(), "{how}");
+        }
+    }
+
+    /// The same text written again with a new status is an edit too.
+    #[tokio::test]
+    async fn a_status_written_onto_the_same_text_dates_the_row_anew() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = store_of(&dir).await;
+        let row = staged_aged(&state, 60, 0).await;
+        mark_kept(dir.path(), &[&row]).await.unwrap();
+        let add = |status: &str| serde_json::from_value(json!({"content": row.content, "status": status})).unwrap();
+        crate::ops::memory::write::add(&state, add("solve")).await.unwrap();
+        let now = state.episodic.get(&row.id).await.unwrap().unwrap();
+        assert_eq!((now.status, day_of(&now)), (crate::memory::Status::Solve, today_local()));
+        assert!(load(dir.path()).await.kept().is_empty());
+    }
+
+    /// A row edited while its page is open is today's; page and day close.
+    #[tokio::test]
+    async fn a_row_edited_while_its_page_is_open_leaves_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = store_of(&dir).await;
+        let row = staged_aged(&state, 3, 0).await;
+        let opened = page(&state, &day_of(&row), PageStep::Open).await;
+        let edited = edit(&state, json!({"content": "changed meanwhile"}), &row.id).await;
+        let out = page_call(&state, &day_of(&row), PageStep::Done, page_no(&opened)).await;
+        assert_eq!((out["done"].as_bool(), out["judged"].as_u64()), (Some(true), Some(0)));
+        let file = load(dir.path()).await;
+        assert!(!file.days.get(&day_of(&edited)).is_some_and(|r| r.has_judged(&edited, &file.kept())));
+    }
+
+    /// `.days.json` of an older build: its marks lie under `moved_ids`, on
+    /// the day the row had then.
+    #[tokio::test]
+    async fn a_mark_under_an_older_day_holds() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = store_of(&dir).await;
+        let row = staged_aged(&state, 40, 0).await;
+        written_ago(&state, &row.id, 5).await;
+        let old = json!({"days": {"2026-01-02": {"moved_ids": [row.id]}}});
+        save(dir.path(), &serde_json::from_value(old).unwrap()).await.unwrap();
+        assert!(worklist(&state).await.is_empty());
+        let on_disk = serde_json::to_value(load(dir.path()).await).unwrap();
+        assert_eq!(on_disk["days"]["2026-01-02"]["moved_ids"][0], row.id);
+    }
+
+    /// The calendar's count of a day is what the `day` filter lists, and the
+    /// unjudged list is what the day owes.
+    #[tokio::test]
+    async fn the_calendar_counts_what_the_day_filter_lists() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = store_of(&dir).await;
+        staged_aged(&state, 5, 0).await;
+        let moved = staged_aged(&state, 9, 1).await;
+        let moved = written_ago(&state, &moved.id, 5).await;
+        let open = staged_aged(&state, 8, 2).await;
+        edit(&state, json!({"status": "solve"}), &open.id).await;
+        written_ago(&state, &open.id, 5).await;
+        let mut long = Row::new("long-term", crate::memory::MemoryType::Fact, Default::default());
+        long.created_at = Utc::now() - chrono::Duration::days(5);
+        long.updated_at = Some(Utc::now());
+        state.store.insert(std::slice::from_ref(&long)).await.unwrap();
+
+        let date = day_of(&moved);
+        let list = |req: Value| crate::ops::memory::read::list(&state, serde_json::from_value(req).unwrap());
+        let all = list(json!({"day": date})).await.unwrap();
+        let calendar = days(&state, DaysRequest::default()).await.unwrap();
+        assert_eq!(calendar["row_days"][&date], 4);
+        assert_eq!(all.as_array().unwrap().len(), 4);
+        let owed = list(json!({"day": date, "unjudged": true, "episodic": true})).await.unwrap();
+        assert_eq!(owed.as_array().unwrap().len(), 2);
+        assert_eq!(worklist(&state).await, [(date, 2)]);
     }
 
     // ── remember_day pages ──────────────────────────────────────────────────
@@ -1221,7 +1413,7 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
             .unwrap();
-        let row = staged_aged(&state, 3, 0).await;
+        let row = staged_aged(&state, 90, 0).await;
         let date = local_day(row.effective_timestamp());
         let opened = page(&state, &date, PageStep::Open).await;
         assert_eq!(ids(&opened), [row.id.clone()]);
@@ -1232,7 +1424,7 @@ mod tests {
             (Some(false), Some(1))
         );
         let rec = &load(dir.path()).await.days[&date];
-        assert!(!rec.has_judged(&late), "the late row is unjudged");
+        assert!(!rec.has_judged(&late, &Default::default()), "the late row is unjudged");
         assert!(rec.remembered_at.is_none(), "no stamp over an unjudged row");
         // The sweep leaves it, however old it looks.
         sweep(
@@ -1256,7 +1448,6 @@ mod tests {
         );
         late.tier = crate::memory::Tier::Episodic;
         late.occurred_at = Some(like.created_at);
-        late.updated_at = Some(Utc::now() - chrono::Duration::days(90));
         state
             .episodic
             .insert(std::slice::from_ref(&late))
@@ -1301,7 +1492,7 @@ mod tests {
             (Some(false), Some(1))
         );
         assert!(
-            !load(dir.path()).await.days[&date].has_judged(&late),
+            !load(dir.path()).await.days[&date].has_judged(&late, &Default::default()),
             "B never saw it"
         );
         // A closes page 2: the day is stamped.
@@ -1353,7 +1544,7 @@ mod tests {
             page_call(&state, &date, PageStep::Done, page_no(&opened)).await["done"],
             true
         );
-        assert!(load(dir.path()).await.days[&date].has_judged(&late));
+        assert!(load(dir.path()).await.days[&date].has_judged(&late, &Default::default()));
     }
 
     /// An older client's calls: `dream_lease` (any action) is answered ok

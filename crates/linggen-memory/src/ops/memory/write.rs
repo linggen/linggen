@@ -66,6 +66,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
 
     // The text may be that of a row already there, which this write then
     // changes: the same rules as an update of that row.
+    let mut same_text = Vec::new();
     if !skip_dedup {
         for store in stores_for_read(state, None) {
             if let Some(existing) = store.find_exact_content_public(&fact.content, fact.r#type, &replace_ids, &whose).await? {
@@ -73,10 +74,17 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
                     super::voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
                 }
                 super::settle::raise(&existing, super::settle::candidate_status(existing.status, fact.status), fact.tier, warrant)?;
+                same_text.push(existing);
             }
         }
     }
     let mut data = write_row(state, fact, &replace_ids, skip_dedup, &whose).await?;
+    for was in same_text {
+        match locate_row(state, &was.id).await? {
+            Some(now) if now.tier == Tier::Episodic => super::update::judged_after(state, &was, &now, warrant).await?,
+            _ => {}
+        }
+    }
     if let Some(line) = placed {
         data["placed"] = json!(line);
     }
@@ -329,7 +337,7 @@ fn merge_with_existing(
     candidate: &crate::memory::Memory,
 ) -> crate::memory::Memory {
     let mut merged = existing.clone();
-    merged.status = super::settle::candidate_status(existing.status, candidate.status);
+    super::settle::merge_status(&mut merged, candidate);
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
         merged.vector = candidate.vector.clone();
