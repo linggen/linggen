@@ -84,6 +84,7 @@ async fn catalogue_calls_reach_the_same_permission_gate() {
             let direct_args = if name.starts_with("jukebox/") { serde_json::json!({"app":"jukebox", "tool":name.split('/').last().unwrap(), "args":args}) } else { args };
             let direct_tool = if name.starts_with("jukebox/") { "AppTool" } else { "Bash" };
             assert_eq!(translated.action.tool, direct_tool);
+            assert_eq!(translated.action.args, direct_args, "{name}: the gate must judge the real call");
             let id = Some("id".to_string());
             let mut messages = Vec::new();
             let direct = ToolTurn { tool: direct_tool, canonical: direct_tool, args: &direct_args, session_id: None, tool_call_id: &id };
