@@ -374,10 +374,10 @@ async fn the_published_surface_is_locked() {
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
         ("memory_search", "d754e3d8dfef7bb3"),
-        ("memory_add", "314368bddd42cf86"),
-        ("memory_update", "46f7c2c8ad2a43bd"),
+        ("memory_add", "1225e7726b17fe82"),
+        ("memory_update", "4dba52d1c8cf09e6"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "8fe2fac06218ec97"),
+        ("memory_upkeep", "c7cf19fec45630f5"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -391,10 +391,10 @@ async fn the_published_surface_is_locked() {
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
         ("memory_search", "d754e3d8dfef7bb3"),
-        ("memory_add", "314368bddd42cf86"),
-        ("memory_update", "46f7c2c8ad2a43bd"),
+        ("memory_add", "1225e7726b17fe82"),
+        ("memory_update", "4dba52d1c8cf09e6"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "6e37f39da23a7650"),
+        ("memory_upkeep", "e05c615e5da4a474"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (

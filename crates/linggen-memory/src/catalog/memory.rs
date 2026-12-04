@@ -35,12 +35,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
         implicit_op: None,
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids.",
+        description: "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
         implicit_op: None,
     },
     ToolDoc {
@@ -200,7 +200,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "cwd":  {"type": "string", "description": "HOST-FILLED — the session's working directory."},
-                    "root": {"type": "string", "description": "HOST-FILLED — the session's root (git root, or where it started)."}
+                    "root": {"type": "string", "description": "HOST-FILLED — the session's root (git root, or where it started)."},
+                    "upkeep": {"type": "string", "enum": ["local", "remote"], "description": "A host that loads the block once at session start asks for the upkeep line: local = its Linggen runs on its own machine, remote = another machine's. Leave it out otherwise."}
                 }
             })
         },

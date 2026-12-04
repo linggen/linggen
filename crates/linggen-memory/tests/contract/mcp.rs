@@ -265,3 +265,29 @@ async fn the_folded_surface_is_five_tools_and_memory_alone() {
     let why = folded(&m, "memory_add", json!({"content": " "})).await.unwrap_err();
     assert_eq!(why, "content must not be empty", "the store's own refusal");
 }
+
+/// The hooks and the engine's recall read `status` off a `memory_search`
+/// answer: a row not settled arrives with `status: "solve"`, an ordinary one
+/// without the field.
+#[tokio::test]
+async fn a_searched_row_carries_its_status() {
+    let m = Mem::start().await;
+    call(
+        &m,
+        "memory_add",
+        json!({"content": "move the vet visit to Wednesday", "status": "solve"}),
+    )
+    .await;
+    call(&m, "memory_add", json!({"content": "Alex keeps goats"})).await;
+    let hits = call(&m, "memory_search", json!({"query": "Alex keeps goats; move the vet visit to Wednesday", "limit": 10, "min_score": 0})).await;
+    let hit = |word: &str| {
+        hits.as_array()
+            .unwrap()
+            .iter()
+            .find(|h| h["content"].as_str().unwrap().contains(word))
+            .unwrap_or_else(|| panic!("{word} not in {hits}"))
+            .clone()
+    };
+    assert_eq!(hit("vet visit")["status"], "solve", "{hits}");
+    assert!(hit("goats").get("status").is_none(), "{hits}");
+}

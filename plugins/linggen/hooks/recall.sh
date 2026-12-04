@@ -77,7 +77,7 @@ hits="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score
   | map(select((.hybrid_score // .score // 0) >= $min))
   | .[:$k]
   | .[]
-  | "From memory (\(.type), from=\(.from // "derived"), \(.host // "unknown"), \((.created_at // "")[0:10]), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
+  | "From memory (\(.type), from=\(.from // "derived"), \(.host // "unknown"), \((.created_at // "")[0:10])\(if .status == "solve" then ", not settled" else "" end), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
 ' 2>/dev/null || true)"
 
 # Heat (memory::heat): remember which rows this turn pushed, so the Stop hook
@@ -93,36 +93,16 @@ if [ -n "$session_id" ] && [ "${LINGGEN_CLIENT:-}" != "codex" ]; then
   ' > "$pushed_file" 2>/dev/null || true
 fi
 
+# The rows this turn pushed that are not settled (status solve), by id: the
+# turn's recall ends with solve-note.txt naming them.
+solve_ids="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score" '
+  (if type == "array" then . else [] end)
+  | map(select((.hybrid_score // .score // 0) >= $min)) | .[:$k]
+  | map(select(.status == "solve" and .id) | .id) | join(", ")
+' 2>/dev/null || true)"
+
 hit_count="$(printf '%s\n' "$hits" | grep -c .)"
 [ -n "$hits" ] && printf '%s\n' "$hits"
-
-# Memory-upkeep nudge — undreamed days + open review items, from ONE
-# `memory_upkeep` op=days call. Cached (default 5 min, so a solve or dream shows within minutes) so the recall path stays
-# fast. Thresholds: ≥2 undreamed days (the
-# engine's own 3am cron usually covers yesterday; nagging about one day
-# is noise) and ≥1 open review item.
-upkeep_ttl_min="${LINGGEN_UPKEEP_CACHE_MIN:-5}"
-upkeep_cache="${TMPDIR:-/tmp}/linggen-upkeep-$(id -u)"
-upkeep=""
-if [ -f "$upkeep_cache" ] && [ -n "$(find "$upkeep_cache" -mmin "-$upkeep_ttl_min" 2>/dev/null)" ]; then
-  upkeep="$(cat "$upkeep_cache" 2>/dev/null || true)"
-else
-  days_out="$(mcp_call memory_upkeep '{"op":"days","undreamed_only":true}' "$to")"
-  if [ -n "$days_out" ]; then
-    # dream_run is this machine's alone: another machine's host is offered
-    # only the dream with its own model.
-    upkeep="$(printf '%s' "$days_out" | jq -r --argjson here "${LINGGEN_LOCAL:-1}" '
-      (.days // [] | length) as $p |
-      (.open_issues // 0) as $i |
-      ((.days // [])[0].date // "") as $o |
-      [ (if $p >= 2 then "memory upkeep: \($p) days undreamed (oldest \($o)) — offer to run the dream: /linggen:dream runs it with this session'\''s model" + (if $here == 1 then "; memory_upkeep op=dream_run offloads it to the Linggen engine" else "" end) else empty end),
-        (if $i >= 1 then "memory upkeep: \($i) item(s) awaiting review — offer /linggen:solve (memory_upkeep op=issues has the facts)" else empty end) ]
-      | join("\n")
-    ' 2>/dev/null || true)"
-    printf '%s' "$upkeep" > "$upkeep_cache" 2>/dev/null || true
-  fi
-fi
-[ -n "$upkeep" ] && printf '\n%s\n' "$upkeep"
 
 # Always-on capture nudge — fires EVERY turn, including zero-hit turns
 # (often the very turns that produce new memory). Tier definitions / routing
@@ -140,4 +120,10 @@ if [ "$hit_count" -ge 1 ]; then
   # engine's RECONCILE_FOOTER (core_block.rs) include_str!s the same file.
   # Fires on ANY hit: a single recalled row can be wrong too.
   printf '\n%s\n' "$(cat "$hooks_dir/recall-note.txt" 2>/dev/null)"
+fi
+if [ -n "$solve_ids" ]; then
+  # THE not-settled line is solve-note.txt, beside this script, `<ids>` filled
+  # here; the engine's SOLVE_NOTE (core_block.rs) include_str!s the same file.
+  note="$(cat "$hooks_dir/solve-note.txt" 2>/dev/null)"
+  [ -n "$note" ] && printf '\n%s\n' "${note//<ids>/$solve_ids}"
 fi

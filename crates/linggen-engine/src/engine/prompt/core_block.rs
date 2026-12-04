@@ -69,6 +69,12 @@ pub const RECONCILE_FOOTER: &str = concat!(
     include_str!("../../../../../plugins/linggen/hooks/recall-note.txt")
 );
 
+/// The line a turn's recall ends with when it pushed a row that is not
+/// settled (`status = solve`): `<ids>` is filled by the caller. The text is
+/// one file, `plugins/linggen/hooks/solve-note.txt`, which the plugin's
+/// `recall.sh` prints too; a repo check holds the two together.
+pub const SOLVE_NOTE: &str = include_str!("../../../../../plugins/linggen/hooks/solve-note.txt");
+
 /// Per-turn capture nudge, injected model-only every owner turn (NOT
 /// rendered in the recall widget — it's an instruction to the agent, not a
 /// recalled memory). Word-for-word aligned with CC/Codex `recall.sh` so the

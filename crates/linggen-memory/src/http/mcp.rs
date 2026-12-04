@@ -603,10 +603,10 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "d754e3d8dfef7bb3"),
-            ("memory_add", "314368bddd42cf86"),
-            ("memory_update", "46f7c2c8ad2a43bd"),
+            ("memory_add", "1225e7726b17fe82"),
+            ("memory_update", "4dba52d1c8cf09e6"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "f1529b0d39f7809d"),
+            ("memory_upkeep", "7e02b217588e136a"),
         ];
         let shown: Vec<String> = actual
             .iter()
