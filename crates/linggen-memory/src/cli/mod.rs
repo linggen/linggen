@@ -14,8 +14,9 @@
 //!   carry a vector, so the row is immediately searchable.
 
 use crate::call::{Machine, Person};
+use crate::memory::index::Asked;
 use crate::memory::{
-    AccountScope, Filters, MemoryPatch, MemoryStore, MemoryType, Origin, Outcome, Recall,
+    AccountScope, Filters, MemoryPatch, MemoryStore, MemoryType, Origin, Recall,
     SortOrder, Tier,
 };
 use anyhow::{anyhow, Context, Result};
@@ -231,24 +232,26 @@ pub struct AddArgs {
     #[arg(long)]
     pub root: Option<String>,
 
-    /// One line (≤ 80 chars) saying what the row is for — what the index
-    /// shows for an indexed row.
+    /// One line (≤ 80 chars) saying what a standing rule is for: puts the
+    /// row in its directory's index, which every session there starts with.
     #[arg(long)]
     pub summary: Option<String>,
 
-    /// Put the row in its directory's index.
-    #[arg(long)]
+    /// Accepted from older scripts: in the index, under the row's opening
+    /// when no `--summary` is given.
+    #[arg(long, hide = true)]
     pub indexed: bool,
 
     /// Store the row with no scope: it is about the person.
     #[arg(long)]
     pub global: bool,
 
-    #[arg(long, value_enum, default_value_t = CliOrigin::Derived)]
+    #[arg(long, value_enum, default_value_t = CliOrigin::Agent)]
     pub from: CliOrigin,
 
-    #[arg(long, value_enum)]
-    pub outcome: Option<CliOutcome>,
+    /// Accepted from older scripts and ignored: a row has no outcome.
+    #[arg(long = "outcome", hide = true)]
+    pub _outcome: Option<String>,
 
     #[arg(long)]
     pub cwd: Option<String>,
@@ -380,9 +383,10 @@ pub struct FilterArgs {
     #[arg(long = "app", value_name = "NAME")]
     pub apps: Vec<String>,
 
-    /// Only indexed rows (`--indexed true`) or only the rest (`false`).
-    #[arg(long, value_name = "BOOL")]
-    pub indexed: Option<bool>,
+    /// Only rows with a summary, the standing rules in their directory's
+    /// index (`--has-summary true`), or only the rest (`false`).
+    #[arg(long, alias = "indexed", value_name = "BOOL")]
+    pub has_summary: Option<bool>,
 
     /// Only rows written by this session.
     #[arg(long = "source-session", value_name = "ID")]
@@ -400,8 +404,10 @@ pub struct FilterArgs {
     #[arg(long, value_enum)]
     pub from: Option<CliOrigin>,
 
-    #[arg(long, value_enum)]
-    pub outcome: Option<CliOutcome>,
+    /// Accepted from older scripts: a row has no outcome. Ignored by a
+    /// read; `forget` refuses it, as it would delete more than was asked.
+    #[arg(long, hide = true)]
+    pub outcome: Option<String>,
 
     /// RFC-3339 lower bound on `COALESCE(occurred_at, created_at)`.
     #[arg(long)]
@@ -489,7 +495,7 @@ pub struct ChainsArgs {
     pub offset: usize,
 
     /// Only clusters mergeable unattended — every row an agent note
-    /// (`from=derived`, `tier=semantic`). What the condense mission uses.
+    /// (`from=agent`, `tier=semantic`). What the condense mission uses.
     #[arg(long)]
     pub derived_only: bool,
 }
@@ -524,12 +530,13 @@ pub struct UpdateArgs {
     #[arg(long)]
     pub summary: Option<String>,
 
-    /// Remove the summary.
+    /// Remove the summary: the row leaves its directory's index.
     #[arg(long)]
     pub clear_summary: bool,
 
-    /// Put the row in (`true`) or take it out of (`false`) its dir's index.
-    #[arg(long, value_name = "BOOL")]
+    /// Accepted from older scripts: `true` is a summary (the row's opening
+    /// when none is given), `false` is `--clear-summary`.
+    #[arg(long, value_name = "BOOL", hide = true)]
     pub indexed: Option<bool>,
 
     #[arg(long, value_enum)]
@@ -548,12 +555,11 @@ pub struct UpdateArgs {
     #[arg(long, value_enum)]
     pub from: Option<CliOrigin>,
 
-    #[arg(long, value_enum)]
-    pub outcome: Option<CliOutcome>,
-
-    /// Clear the outcome (set to null). Ignored if `--outcome` is also given.
-    #[arg(long)]
-    pub clear_outcome: bool,
+    /// Both accepted from older scripts and ignored: a row has no outcome.
+    #[arg(long = "outcome", hide = true)]
+    pub _outcome: Option<String>,
+    #[arg(long = "clear-outcome", hide = true)]
+    pub _clear_outcome: bool,
 
     /// The stored scope: the absolute directory the row is about.
     /// `--cwd` is its pre-v2 name, accepted for one release.
@@ -613,8 +619,9 @@ impl From<CliMemoryType> for MemoryType {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum CliOrigin {
     User,
+    /// `derived` is what older scripts call it.
+    #[value(alias = "derived")]
     Agent,
-    Derived,
 }
 
 impl From<CliOrigin> for Origin {
@@ -622,24 +629,6 @@ impl From<CliOrigin> for Origin {
         match v {
             CliOrigin::User => Origin::User,
             CliOrigin::Agent => Origin::Agent,
-            CliOrigin::Derived => Origin::Derived,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, ValueEnum)]
-pub enum CliOutcome {
-    Positive,
-    Negative,
-    Neutral,
-}
-
-impl From<CliOutcome> for Outcome {
-    fn from(v: CliOutcome) -> Outcome {
-        match v {
-            CliOutcome::Positive => Outcome::Positive,
-            CliOutcome::Negative => Outcome::Negative,
-            CliOutcome::Neutral => Outcome::Neutral,
         }
     }
 }
@@ -702,10 +691,9 @@ impl FilterArgs {
         }
         Ok(Filters {
             apps: self.apps,
-            indexed: self.indexed,
+            in_index: self.has_summary,
             types: self.types.into_iter().map(Into::into).collect(),
             origin: self.from.map(Into::into),
-            outcome: self.outcome.map(Into::into),
             since,
             until,
             tier: self.tier.map(Into::into),
@@ -996,14 +984,13 @@ async fn cmd_add(
         .map(str::parse)
         .transpose()?
         .unwrap_or_default();
-    fact.outcome = args.outcome.map(Into::into);
     fact.scope = if args.global || fact.tier == Tier::Core {
         None
     } else {
         args.scope.clone().or(args.cwd)
     };
-    fact.summary = args.summary;
-    fact.indexed = args.indexed;
+    fact.summary = Asked::of(args.summary.as_deref(), args.indexed.then_some(true), false)
+        .summary(None, fact.tier, &fact.content);
     fact.occurred_at = args.occurred_at;
     fact.source_session = args.source_session;
     fact.host = args.host.or_else(detect_host);
@@ -1207,13 +1194,8 @@ async fn cmd_update(
     format: OutputFormat,
     own: &Own,
 ) -> Result<()> {
-    if own.row(store, &args.id).await?.is_none() {
+    let Some(row) = own.row(store, &args.id).await? else {
         return Err(not_found("no fact with that id"));
-    }
-    let outcome_patch = match (args.outcome, args.clear_outcome) {
-        (Some(o), _) => Some(Some(o.into())),
-        (None, true) => Some(None),
-        (None, false) => None,
     };
     let scope_patch = match (args.scope, args.clear_scope) {
         (Some(v), _) => Some(Some(v)),
@@ -1221,20 +1203,19 @@ async fn cmd_update(
         (None, false) => None,
     };
 
-    let summary_patch = match (args.summary, args.clear_summary) {
-        (Some(h), _) => Some(Some(h)),
-        (None, true) => Some(None),
-        (None, false) => None,
-    };
+    let tier = args.tier.map_or(row.tier, Into::into);
+    let summary = Asked::of(args.summary.as_deref(), args.indexed, args.clear_summary).summary(
+        row.summary.as_deref(),
+        tier,
+        args.content.as_deref().unwrap_or(&row.content),
+    );
     let patch = MemoryPatch {
         content: args.content,
-        summary: summary_patch,
-        indexed: args.indexed,
+        summary: Some(summary),
         r#type: args.r#type.map(Into::into),
         tier: args.tier.map(Into::into),
         status: args.status.as_deref().map(str::parse).transpose()?,
         origin: args.from.map(Into::into),
-        outcome: outcome_patch,
         scope: scope_patch,
         ..Default::default()
     };
@@ -1280,6 +1261,9 @@ async fn cmd_forget(
         return Err(anyhow!(
             "refusing to forget without --yes (bulk delete requires explicit confirmation)"
         ));
+    }
+    if args.filters.outcome.is_some() {
+        return Err(anyhow!("forget cannot go by outcome any more: rows have none"));
     }
     let filters = args.filters.into_filters(&own.rows)?;
     let removed = store.forget(&filters).await?;
@@ -1446,17 +1430,11 @@ fn emit_fact(fact: &crate::memory::Memory, format: OutputFormat) -> Result<()> {
             println!("type:       {}", fact.r#type);
             println!("from:       {}", fact.origin);
             println!("tier:       {}", fact.tier);
-            if let Some(o) = fact.outcome {
-                println!("outcome:    {o}");
-            }
             if let Some(scope) = &fact.scope {
                 println!("scope:      {scope}");
             }
             if let Some(summary) = &fact.summary {
                 println!("summary:    {summary}");
-            }
-            if fact.indexed {
-                println!("indexed:    yes");
             }
             println!("created_at: {}", fact.created_at.to_rfc3339());
             if let Some(t) = fact.occurred_at {
@@ -1534,6 +1512,27 @@ mod tests {
         ));
     }
 
+    /// What the plugins of the last release say to this command still parses
+    /// and means what it did; the help names none of it.
+    #[test]
+    fn an_older_scripts_flags_are_accepted() {
+        let parse = |args: &[&str]| Cli::parse_from(["ling mem"].iter().chain(args)).cmd;
+        let add = parse(&["add", "a rule", "--indexed", "--from", "derived", "--outcome", "positive"]);
+        assert!(matches!(add, Command::Add(AddArgs { indexed: true, from: CliOrigin::Agent, .. })));
+        let list = parse(&["list", "--indexed", "true", "--from", "derived", "--outcome", "positive"]);
+        assert!(matches!(list, Command::List(ListArgs { filters: FilterArgs { has_summary: Some(true), .. }, .. })));
+        let edit = parse(&["update", "x", "--indexed", "false", "--clear-outcome", "--outcome", "neutral"]);
+        assert!(matches!(edit, Command::Edit(UpdateArgs { indexed: Some(false), .. })));
+        parse(&["chains", "--derived-only"]);
+        use clap::CommandFactory;
+        for verb in ["add", "list", "search", "edit", "forget", "chains"] {
+            let help = Cli::command().find_subcommand_mut(verb).unwrap().render_long_help().to_string();
+            for gone in ["--indexed", "outcome", "from=derived", "review_at"] {
+                assert!(!help.contains(gone), "{verb} --help says {gone}");
+            }
+        }
+    }
+
     /// With the engine down an add lands where the engine would put it.
     #[test]
     fn a_direct_add_is_staged_as_the_engine_would_stage_it() {
@@ -1561,13 +1560,13 @@ mod tests {
     fn filter_args_into_filters_preserves_fields() {
         let fa = FilterArgs {
             apps: vec!["dj".into()],
-            indexed: Some(true),
+            has_summary: Some(true),
             source_session: Some("sess-1".into()),
             types: vec![CliMemoryType::Fixed, CliMemoryType::Tried],
             tier: Some(CliTier::Core),
             status: None,
             from: Some(CliOrigin::User),
-            outcome: Some(CliOutcome::Positive),
+            outcome: None,
             since: None,
             until: None,
             older_than: None,
@@ -1578,12 +1577,11 @@ mod tests {
         };
         let filters = fa.into_filters(&AccountScope::Home(None)).unwrap();
         assert_eq!(filters.apps, vec!["dj".to_string()]);
-        assert_eq!(filters.indexed, Some(true));
+        assert_eq!(filters.in_index, Some(true));
         assert_eq!(filters.source_session.as_deref(), Some("sess-1"));
         assert_eq!(filters.types.len(), 2);
         assert_eq!(filters.tier, Some(Tier::Core));
         assert_eq!(filters.origin, Some(Origin::User));
-        assert_eq!(filters.outcome, Some(Outcome::Positive));
     }
 
     /// A duration ending in a multi-byte character is refused, not a panic.

@@ -18,6 +18,7 @@ use crate::ops::memory::dto::{
 };
 use crate::ops::memory::lost::LostWriteRequest;
 use crate::ops::migration::ApplySchemaRequest;
+use crate::ops::recalls::RecalledRequest;
 use crate::ops::session::SessionStartRequest;
 use crate::ops::stats::StatsRequest;
 use futures::future::BoxFuture;
@@ -202,6 +203,15 @@ pub(crate) const VERBS: &[Verb] = &[
         Owner,
         memory::lost::lost_write,
         LostWriteRequest
+    ),
+    // Between machines too: what a replica's searches handed to a model.
+    verb!(
+        "recalled",
+        "/api/memory/recalled",
+        Write,
+        Owner,
+        recalls::recalled,
+        RecalledRequest
     ),
     verb!(
         "days",

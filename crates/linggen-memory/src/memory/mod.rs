@@ -3,8 +3,8 @@
 //! v0.1 memory-store primitives for `ling-mem`. See `doc/tech-spec.md` for the
 //! locked schema and CLI contract.
 //!
-//! This module is deliberately thin: a [`Memory`] struct, three validated enums
-//! ([`MemoryType`], [`Outcome`], [`Origin`]), and the Arrow/LanceDB plumbing
+//! This module is deliberately thin: a [`Memory`] struct, its validated enums
+//! ([`MemoryType`], [`Origin`], …), and the Arrow/LanceDB plumbing
 //! that stores and retrieves them. CLI parsing, embedding, and extraction
 //! pipelines live in sibling modules.
 
@@ -12,6 +12,7 @@ pub mod backups;
 pub mod changes;
 pub mod expiry;
 pub mod hybrid;
+pub mod index;
 pub mod maintenance;
 pub mod recall;
 pub mod schema;
@@ -31,4 +32,4 @@ pub use store::{
     AccountScope, Filters, InsertOutcome, MemoryPatch, MemoryStore, ScopeWeigher, SortOrder,
     DEDUP_SIMILARITY_THRESHOLD,
 };
-pub use types::{Memory, MemoryType, Origin, Outcome, ParseEnumError, Status, Tier};
+pub use types::{Memory, MemoryType, Origin, ParseEnumError, Status, Tier};

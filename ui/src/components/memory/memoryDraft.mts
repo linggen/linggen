@@ -6,11 +6,9 @@ import type { MemoryRow, Patch, Tier } from './memoryApi.mts';
 export interface Draft {
   content: string;
   summary: string;
-  indexed: boolean;
   type: string;
   from: string;
   tier: Tier;
-  outcome: string;
   scope: string;
 }
 
@@ -18,11 +16,9 @@ export function draftOf(row: MemoryRow): Draft {
   return {
     content: row.content ?? '',
     summary: row.summary ?? '',
-    indexed: row.indexed === true,
     type: row.type ?? 'fact',
-    from: row.from ?? 'derived',
+    from: row.from ?? 'agent',
     tier: row.tier ?? 'semantic',
-    outcome: row.outcome ?? '',
     scope: row.scope ?? '',
   };
 }
@@ -38,14 +34,11 @@ export function patchOf(row: MemoryRow, draft: Draft): Patch | null {
   const was = draftOf(row);
   const patch: Patch = {};
   if (draft.content !== was.content) patch.content = draft.content;
-  if (draft.indexed !== was.indexed) patch.indexed = draft.indexed;
   if (draft.type !== was.type) patch.type = draft.type;
   if (draft.from !== was.from) patch.from = draft.from;
   if (draft.tier !== was.tier) patch.tier = draft.tier;
-  const summary = nullable(was.summary, draft.summary);
+  const summary = nullable(was.summary, draft.summary.trim());
   if (summary !== undefined) patch.summary = summary;
-  const outcome = nullable(was.outcome, draft.outcome);
-  if (outcome !== undefined) patch.outcome = outcome;
   const scope = nullable(was.scope, draft.scope.trim());
   if (scope !== undefined) patch.scope = scope;
   return Object.keys(patch).length ? patch : null;
@@ -58,6 +51,6 @@ export function problemWith(draft: Draft): string | null {
 
 /** Fields the editor shows itself; the rest go under "All fields". */
 export const SHOWN_FIELDS = new Set([
-  'id', 'content', 'summary', 'indexed', 'type', 'from', 'tier', 'outcome', 'scope',
+  'id', 'content', 'summary', 'type', 'from', 'tier', 'scope',
   'created_at', 'updated_at', 'occurred_at', 'host', 'source_session',
 ]);

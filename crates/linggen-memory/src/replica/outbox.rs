@@ -286,7 +286,7 @@ fn words(args: &Value) -> Option<String> {
 }
 
 /// What a write asked for, in words for its log line: its text, else the
-/// fields it set. `None` for one that says nothing about a row (a heat
+/// fields it set. `None` for one that says nothing about a row (a recall
 /// count, a day's stamp).
 fn said(verb: &str, args: &Value) -> Option<String> {
     if let Some(words) = words(args) {
@@ -296,9 +296,9 @@ fn said(verb: &str, args: &Value) -> Option<String> {
         "/api/memory/delete" => Some("delete this row".into()),
         "/api/memory/issue_add" => args["note"].as_str().map(str::to_string),
         "/api/memory/update" => {
-            const FIELDS: [&str; 10] = [
+            const FIELDS: [&str; 9] = [
                 "log_line", "status", "tier", "type", "from", "scope", "global", "summary",
-                "indexed", "outcome",
+                "clear_summary",
             ];
             let set: Vec<String> = FIELDS
                 .iter()
@@ -311,12 +311,8 @@ fn said(verb: &str, args: &Value) -> Option<String> {
 }
 
 /// Rows a write would change on the primary: what it replaces or edits. A
-/// heat count edits none: it adds to the row whatever happened to it.
+/// recall count names none here: it adds to the row whatever happened to it.
 pub fn target_ids(verb: &str, args: &Value) -> Vec<String> {
-    let counts = |field: &str| args[field].as_u64().is_some_and(|n| n > 0);
-    if counts("bump_recalled") || counts("bump_used") {
-        return Vec::new();
-    }
     let mut ids: Vec<String> = args["replace_ids"]
         .as_array()
         .map(|a| {

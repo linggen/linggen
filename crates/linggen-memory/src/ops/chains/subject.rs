@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::cited::citation_edges;
-use super::{is_derived_note, public_row};
+use super::{is_own_note, public_row};
 use crate::memory::store::cosine_similarity;
 use crate::memory::Memory as Row;
 use crate::memory::Tier;
@@ -66,7 +66,7 @@ pub(super) fn subject_clusters(
                 && row.tier != Tier::Core
                 && plain(row)
                 && row.vector.is_some()
-                && (!derived_only || is_derived_note(row))
+                && (!derived_only || is_own_note(row))
         })
         .map(|(i, _)| i)
         .collect();
@@ -127,7 +127,7 @@ pub(super) fn subject_clusters(
         .map(|(seed, members)| {
             json!({
                 "seed_id": rows[seed].id,
-                "derived_only": members.iter().all(|&(_, i)| is_derived_note(&rows[i])),
+                "derived_only": members.iter().all(|&(_, i)| is_own_note(&rows[i])),
                 "rows": members.iter().map(|&(score, i)| {
                     let mut row = public_row(&rows[i]);
                     row["score"] = json!((score * 1000.0).round() / 1000.0);
@@ -173,25 +173,25 @@ mod tests {
             vrow(
                 "aaaaaaaaaa",
                 "sanji planner one",
-                Origin::Derived,
+                Origin::Agent,
                 vec![1.0, 0.0],
             ),
             vrow(
                 "bbbbbbbbbb",
                 "sanji planner two",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.98, 0.199],
             ),
             vrow(
                 "cccccccccc",
                 "sanji planner three",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.95, 0.312],
             ),
             vrow(
                 "dddddddddd",
                 "unrelated topic",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.0, 1.0],
             ),
         ];
@@ -206,14 +206,14 @@ mod tests {
     #[test]
     fn subject_pair_below_min_rows_dissolves() {
         let rows = vec![
-            vrow("aaaaaaaaaa", "topic a", Origin::Derived, vec![1.0, 0.0]),
+            vrow("aaaaaaaaaa", "topic a", Origin::Agent, vec![1.0, 0.0]),
             vrow(
                 "bbbbbbbbbb",
                 "topic a again",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.99, 0.141],
             ),
-            vrow("dddddddddd", "unrelated", Origin::Derived, vec![0.0, 1.0]),
+            vrow("dddddddddd", "unrelated", Origin::Agent, vec![0.0, 1.0]),
         ];
         let out = subject_clusters(&rows, 10, 0, true, later());
         assert_eq!(out["total"], 0);
@@ -223,11 +223,11 @@ mod tests {
     fn subject_derived_only_excludes_user_rows_from_pool() {
         let rows = vec![
             vrow("aaaaaaaaaa", "pref one", Origin::User, vec![1.0, 0.0]),
-            vrow("bbbbbbbbbb", "pref two", Origin::Derived, vec![0.98, 0.199]),
+            vrow("bbbbbbbbbb", "pref two", Origin::Agent, vec![0.98, 0.199]),
             vrow(
                 "cccccccccc",
                 "pref three",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.95, 0.312],
             ),
         ];
@@ -248,19 +248,19 @@ mod tests {
             vrow(
                 "aaaaaaaaaa",
                 "hot topic one",
-                Origin::Derived,
+                Origin::Agent,
                 vec![1.0, 0.0],
             ),
             vrow(
                 "bbbbbbbbbb",
                 "hot topic two",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.98, 0.199],
             ),
             vrow(
                 "cccccccccc",
                 "hot topic three",
-                Origin::Derived,
+                Origin::Agent,
                 vec![0.95, 0.312],
             ),
         ];

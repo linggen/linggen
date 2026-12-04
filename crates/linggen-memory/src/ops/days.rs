@@ -658,6 +658,8 @@ pub struct SweepRequest {
 }
 
 pub(in crate::ops) async fn sweep(state: &Memory, req: SweepRequest) -> Result<Value, MemError> {
+    // What the verdict goes by, up to this moment.
+    crate::ops::recalls::flush_here(state).await?;
     let days_state = load(&state.data_dir).await;
     let cfg = crate::ops::config::load(&state.data_dir).await;
     let now = Utc::now();
@@ -906,15 +908,15 @@ mod tests {
 
     // ── sweep: the second-chance rule (`memory::expiry`) ────────────────────
 
-    async fn staged_aged(state: &Memory, age_days: i64, used: u32) -> Row {
+    async fn staged_aged(state: &Memory, age_days: i64, recalled: u32) -> Row {
         let mut row = Row::new(
-            format!("row {age_days} {used}"),
+            format!("row {age_days} {recalled}"),
             crate::memory::MemoryType::Fact,
-            crate::memory::Origin::Derived,
+            crate::memory::Origin::Agent,
         );
         row.tier = crate::memory::Tier::Episodic;
         row.created_at = Utc::now() - chrono::Duration::days(age_days);
-        row.used = used;
+        row.recalled = recalled;
         state
             .episodic
             .insert(std::slice::from_ref(&row))
@@ -968,7 +970,7 @@ mod tests {
         let mut theirs = Row::new(
             "their row",
             crate::memory::MemoryType::Fact,
-            crate::memory::Origin::Derived,
+            crate::memory::Origin::Agent,
         );
         theirs.tier = crate::memory::Tier::Episodic;
         theirs.created_at = homes.created_at;
@@ -999,7 +1001,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_sweep_gives_a_used_row_one_more_period_then_deletes_it() {
+    async fn the_sweep_gives_a_recalled_row_one_more_period_then_deletes_it() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
@@ -1033,7 +1035,7 @@ mod tests {
             .await
             .unwrap()
             .expect("warm survives");
-        assert_eq!(renewed.used, 0);
+        assert_eq!(renewed.recalled, 0);
         assert!(Utc::now() - renewed.updated_at.unwrap() < chrono::Duration::minutes(1));
         assert!(
             state.episodic.get(&fresh.id).await.unwrap().is_some(),
@@ -1044,7 +1046,7 @@ mod tests {
             "unjudged day untouched"
         );
 
-        // One period later, still unused: gone.
+        // One period later, not recalled again: gone.
         let mut later = renewed.clone();
         later.updated_at = Some(Utc::now() - chrono::Duration::days(31));
         state.episodic.delete(&warm.id).await.unwrap();
@@ -1078,7 +1080,7 @@ mod tests {
         let mut row = Row::new(
             "the 3.0 plan ships Friday",
             crate::memory::MemoryType::Fact,
-            crate::memory::Origin::Derived,
+            crate::memory::Origin::Agent,
         );
         row.created_at = Utc::now() - chrono::Duration::days(60);
         state
@@ -1444,7 +1446,7 @@ mod tests {
         let mut late = Row::new(
             "filed late",
             crate::memory::MemoryType::Fact,
-            crate::memory::Origin::Derived,
+            crate::memory::Origin::Agent,
         );
         late.tier = crate::memory::Tier::Episodic;
         late.occurred_at = Some(like.created_at);
@@ -1630,7 +1632,7 @@ mod tests {
         let mut live = Row::new(
             "written that day",
             crate::memory::MemoryType::Fact,
-            crate::memory::Origin::Derived,
+            crate::memory::Origin::Agent,
         );
         live.tier = crate::memory::Tier::Semantic;
         live.created_at = staged.created_at;

@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 
 use super::cited::citation_edges;
-use super::{is_derived_note, public_row};
+use super::{is_own_note, public_row};
 use crate::memory::store::cosine_similarity;
 use crate::memory::Memory as Row;
 use crate::memory::Tier;
@@ -62,7 +62,7 @@ pub(super) fn marker_candidates(
         .iter()
         .enumerate()
         .filter(|(i, row)| !in_cited[*i] && row.tier != Tier::Core && plain(row))
-        .filter(|(_, row)| !derived_only || is_derived_note(row))
+        .filter(|(_, row)| !derived_only || is_own_note(row))
         .filter_map(|(i, row)| find_marker(&row.content).map(|m| (i, m)))
         .collect();
 
@@ -76,7 +76,7 @@ pub(super) fn marker_candidates(
         .map(|(i, marker)| {
             json!({
                 "marker": marker,
-                "derived_only": is_derived_note(&rows[i]),
+                "derived_only": is_own_note(&rows[i]),
                 "row": public_row(&rows[i]),
                 "neighbors": neighbors_of(rows, i),
             })
@@ -140,13 +140,13 @@ mod tests {
             row(
                 "aaaaaaaaaa",
                 "condense build OPEN: chains verb pending",
-                Origin::Derived,
+                Origin::Agent,
             ),
-            row("bbbbbbbbbb", "merged, see aaaaaaaaaa", Origin::Derived),
+            row("bbbbbbbbbb", "merged, see aaaaaaaaaa", Origin::Agent),
             row(
                 "cccccccccc",
                 "feature X design locked, impl not started",
-                Origin::Derived,
+                Origin::Agent,
             ),
         ];
         let out = marker_candidates(&rows, 10, 0, false);

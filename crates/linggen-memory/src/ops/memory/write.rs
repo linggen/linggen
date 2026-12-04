@@ -4,11 +4,12 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::memory::index::{self, Asked};
 use crate::memory::Memory as Row;
 use crate::memory::{AccountScope, InsertOutcome, MemoryType, Tier};
 use crate::ops::memory::dto::{fact_public, AddBatchRequest, AddRequest};
 use crate::ops::memory::place::{
-    clean_summary, floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
+    floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
     Warrant,
 };
 use crate::ops::memory::voice::{guard_user_voice, VoiceAction};
@@ -43,12 +44,9 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     for row in &losers {
         super::settle::raise(row, fact.status, tier, warrant)?;
     }
-    fact.outcome = req.outcome;
     fact.scope = scope;
-    fact.summary = clean_summary(req.summary);
-    fact.indexed = req.indexed && tier != Tier::Core;
+    fact.summary = Asked::of(req.summary.as_deref(), req.indexed, false).summary(None, tier, &fact.content);
     fact.occurred_at = req.occurred_at;
-    fact.review_at = req.review_at;
     fact.source_session = req.source_session;
     fact.host = req.host;
     fact.account_id = account_id;
@@ -261,12 +259,9 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     let mut fact = Row::new(r.content, ty, from);
     fact.tier = tier;
     fact.status = r.status.unwrap_or_default();
-    fact.outcome = r.outcome;
     fact.scope = written_scope(r.scope.or(r.cwd), r.global || tier == Tier::Core);
-    fact.summary = clean_summary(r.summary);
-    fact.indexed = r.indexed && tier != Tier::Core;
+    fact.summary = Asked::of(r.summary.as_deref(), r.indexed, false).summary(None, tier, &fact.content);
     fact.occurred_at = r.occurred_at;
-    fact.review_at = r.review_at;
     fact.source_session = r.source_session;
     fact.host = r.host;
     fact.account_id = r.account_id.filter(|a| !a.trim().is_empty());
@@ -354,16 +349,10 @@ fn merge_with_existing(
         merged.content = candidate.content.clone();
         merged.vector = candidate.vector.clone();
     }
-    if candidate.outcome.is_some() {
-        merged.outcome = candidate.outcome;
-    }
     if merged.scope.is_none() && merged.tier != crate::memory::Tier::Core {
         merged.scope = candidate.scope.clone();
     }
-    if merged.summary.is_none() {
-        merged.summary = candidate.summary.clone();
-    }
-    merged.indexed |= candidate.indexed;
+    index::merge(&mut merged, candidate);
     if candidate.occurred_at.is_some() {
         merged.occurred_at = candidate.occurred_at;
     }
@@ -372,9 +361,6 @@ fn merge_with_existing(
     }
     if candidate.host.is_some() {
         merged.host = candidate.host.clone();
-    }
-    if candidate.review_at.is_some() {
-        merged.review_at = candidate.review_at;
     }
     merged
 }
@@ -424,8 +410,8 @@ mod tests {
     async fn a_replacement_never_retires_the_row_it_wrote_into() {
         let dir = tempfile::TempDir::new().unwrap();
         let state = scratch_state(dir.path()).await;
-        let kept = Row::new("kept", MemoryType::Fact, Origin::Derived);
-        let other = Row::new("other", MemoryType::Fact, Origin::Derived);
+        let kept = Row::new("kept", MemoryType::Fact, Origin::Agent);
+        let other = Row::new("other", MemoryType::Fact, Origin::Agent);
         state
             .store
             .insert(&[kept.clone(), other.clone()])
@@ -450,7 +436,7 @@ mod tests {
     async fn a_person_may_replace_their_own_row() {
         let dir = tempfile::TempDir::new().unwrap();
         let state = scratch_state(dir.path()).await;
-        let alex = Row::new("Alex prefers tea", MemoryType::Fact, Origin::Derived);
+        let alex = Row::new("Alex prefers tea", MemoryType::Fact, Origin::Agent);
         let alex = Row {
             account_id: Some("u-alex".into()),
             ..alex
@@ -520,11 +506,11 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let state = scratch_state(dir.path()).await;
         let mut kept = row_of("owner words", None, Tier::Semantic);
-        kept.origin = Origin::Derived;
+        kept.origin = Origin::Agent;
         let mut staged = row_of("staged words", None, Tier::Episodic);
-        staged.origin = Origin::Derived;
+        staged.origin = Origin::Agent;
         let mut loser = row_of("old words", None, Tier::Semantic);
-        loser.origin = Origin::Derived;
+        loser.origin = Origin::Agent;
         state
             .store
             .insert(&[kept.clone(), loser.clone()])
@@ -562,11 +548,11 @@ mod tests {
         let dir = tempfile::TempDir::new().unwrap();
         let state = scratch_state(dir.path()).await;
         let mut staged = row_of("staged words", None, Tier::Episodic);
-        staged.origin = Origin::Derived;
+        staged.origin = Origin::Agent;
         state.episodic.insert(&[staged.clone()]).await.unwrap();
 
         let mut promoted = row_of("staged words", None, Tier::Semantic);
-        promoted.origin = Origin::Derived;
+        promoted.origin = Origin::Agent;
         // Not the table's vector width: the long-term write fails.
         promoted.vector = Some(vec![0.5; 3]);
         assert!(

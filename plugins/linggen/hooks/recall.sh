@@ -27,8 +27,9 @@ cwd="$(printf '%s' "$input"   | jq -r '.cwd    // empty' 2>/dev/null || true)"
 
 [ "${#prompt}" -lt 8 ] && exit 0
 
+# Asked for = printed: memory counts every row it answers with as recalled
+# (its `ops::recalls`), and ranks before it cuts.
 topk="${LINGGEN_RECALL_TOPK:-3}"
-limit="${LINGGEN_RECALL_LIMIT:-8}"
 to="${LINGGEN_RECALL_TIMEOUT:-3}"
 # No hardcoded floor: with no `min_score` memory applies its store-wide
 # `recall_min_score` (one selectivity shared by all hosts). Set
@@ -60,7 +61,7 @@ scope=""
 if [ -n "$cwd" ] && command -v session_root >/dev/null 2>&1; then
   scope="$(session_root "$cwd")"
 fi
-search_args="$(jq -nc --arg q "$prompt" --argjson l "$limit" --arg c "$scope" '
+search_args="$(jq -nc --arg q "$prompt" --argjson l "$topk" --arg c "$scope" '
   {query:$q, limit:$l, skip_if_warming:true}
   + (if ($c | length) > 0 then {scope_root: $c} else {} end)
 ')"
@@ -77,21 +78,8 @@ hits="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score
   | map(select((.hybrid_score // .score // 0) >= $min))
   | .[:$k]
   | .[]
-  | "From memory (\(.type), from=\(.from // "derived"), \(.host // "unknown"), \((.created_at // "")[0:10])\(if .status == "solve" then ", not settled" else "" end), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
+  | "From memory (\(.type), from=\(.from // "agent"), \(.host // "unknown"), \((.created_at // "")[0:10])\(if .status == "solve" then ", not settled" else "" end), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
 ' 2>/dev/null || true)"
-
-# Heat (memory::heat): remember which rows this turn pushed, so the Stop hook
-# (heat-stop.sh) can count them as recalled, and as used when the reply cites
-# one. Claude Code only: Codex has no Stop hook with a transcript, so its
-# pushes would never be matched with a use and must not be counted at all.
-session_id="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null || true)"
-pushed_file="${TMPDIR:-/tmp}/linggen-pushed-$(id -u)-${session_id//[^A-Za-z0-9_-]/}"
-if [ -n "$session_id" ] && [ "${LINGGEN_CLIENT:-}" != "codex" ]; then
-  printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score" '
-    (if type == "array" then . else [] end)
-    | map(select((.hybrid_score // .score // 0) >= $min)) | .[:$k] | .[] | select(.id) | "\(.id)\t\((.content // "")[0:30] | gsub("[\\t\\n]"; " "))"
-  ' > "$pushed_file" 2>/dev/null || true
-fi
 
 # The rows this turn pushed that are not settled (status solve), by id: the
 # turn's recall ends with solve-note.txt naming them.

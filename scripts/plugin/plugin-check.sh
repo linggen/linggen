@@ -209,7 +209,7 @@ PY
       '.op == "session_start" and .cwd == "'"$PROJ/story"'" and .root == "'"$PROJ"'"' "session_start args"
     out="$(cd "$rundir" && jq -nc --arg c "$PROJ" '{session_id:"pc-1", hook_event_name:"UserPromptSubmit", prompt:"what is the central artifact in the nine bronze cauldrons novel?", cwd:$c}' \
       | "${hook_env[@]}" CLAUDE_PLUGIN_ROOT="$root" bash "$root/hooks/recall.sh" 2>&1)"
-    if printf '%s' "$out" | grep -q '^From memory (.*from=\(user\|derived\|agent\).*id=' && printf '%s' "$out" | grep -q 'Memory capture:'; then
+    if printf '%s' "$out" | grep -q '^From memory (.*from=\(user\|agent\).*id=' && printf '%s' "$out" | grep -q 'Memory capture:'; then
       pass "$host recall: lines carry from=, capture nudge" "$(printf '%s' "$out" | grep -c '^From memory') hits"
     else
       fail "$host recall: lines carry from=, capture nudge" "$(printf '%s' "$out" | head -c 200 | tr '\n' ' ')"
@@ -231,12 +231,12 @@ PY
   }
   STAMP_PROJECT="$PROJ"
   T=mcp__plugin_linggen_linggen__memory_add
-  out="$(stamp "$T" '{"content":"x","scope":"~/workspace","summary":"s","indexed":false}' "$PROJ/story")"
+  out="$(stamp "$T" '{"content":"x","scope":"~/workspace","summary":"s","global":false}' "$PROJ/story")"
   expect "stamp add: fills cwd/root/source_session/host" "$out" \
     '.hookSpecificOutput.permissionDecision == "allow" and (.hookSpecificOutput.updatedInput | .cwd == "'"$PROJ/story"'" and .root == "'"$PROJ"'" and .source_session == "pc-1" and .host == "claude-code")' \
     "missing stamps"
-  expect "stamp add: scope ~, summary, indexed:false intact" "$out" \
-    '.hookSpecificOutput.updatedInput | .scope == "~/workspace" and .summary == "s" and .indexed == false and (.indexed | type) == "boolean"' \
+  expect "stamp add: scope ~, summary, global:false intact" "$out" \
+    '.hookSpecificOutput.updatedInput | .scope == "~/workspace" and .summary == "s" and .global == false and (.global | type) == "boolean"' \
     "model fields changed"
   # No output = nothing to stamp = the call goes through as the caller wrote it.
   out="$(stamp "$T" '{"content":"x","cwd":"/elsewhere","root":"/elsewhere","source_session":"other","host":"codex"}' "$PROJ")"

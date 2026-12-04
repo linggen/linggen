@@ -60,9 +60,12 @@ impl Memory {
     }
 
     /// [`call`](Self::call) for args already fitted to their caller.
-    pub(crate) async fn run(self: &Arc<Self>, verb: &str, args: Value) -> Result<Reply, MemError> {
+    pub(crate) async fn run(self: &Arc<Self>, verb: &str, mut args: Value) -> Result<Reply, MemError> {
         self.mark_request();
         let verb = find(verb)?;
+        // Before it is run here or sent on: an older primary reads its index
+        // in its own words.
+        crate::memory::index::in_older_words(verb.name, &mut args);
         // Before forwarding or applying a write, including updates that
         // only patch metadata: a call waits for the warm-up up to its bound
         // (the automatic recall, `skip_if_warming`, is answered at once);

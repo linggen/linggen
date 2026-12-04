@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { describeError, memory, ORIGINS, OUTCOMES, TYPES, type MemoryRow, type NewRow, type Tier } from './memoryApi.mts';
+import { describeError, memory, ORIGINS, TYPES, type MemoryRow, type NewRow, type Tier } from './memoryApi.mts';
 import { tierLabel } from './memoryFormat.mts';
 import { ModalShell } from './ModalShell';
 import { PickField, TextField } from './Fields';
@@ -47,7 +47,6 @@ export const AddRowDialog: React.FC<{
         <PickField label="Tier" value={row.tier} options={TIERS} show={tierLabel} onChange={(v) => set({ tier: v as Tier })} />
         <PickField label="Type" value={row.type} options={TYPES} onChange={(v) => set({ type: v })} />
         <PickField label="From" value={row.from} options={ORIGINS} onChange={(v) => set({ from: v })} />
-        <PickField label="Outcome" value={row.outcome ?? ''} options={OUTCOMES} none="—" onChange={(v) => set({ outcome: v })} />
       </div>
       <TextField
         label="Scope"

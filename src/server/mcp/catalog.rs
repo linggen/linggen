@@ -507,7 +507,8 @@ pub(super) fn compose(
         .copied()
         .collect();
     let gone = memory.retired_ops.iter().chain(engine.retired_ops).copied().collect();
-    Catalog::new(tools, branches, retired)?.with_retired_ops(gone)
+    let catalog = Catalog::new(tools, branches, retired)?.with_retired_ops(gone)?;
+    Ok(catalog.with_older_words(ling_mem::catalog::memory::older_words))
 }
 
 /// The door's catalogue.

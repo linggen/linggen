@@ -100,13 +100,13 @@ fn episodic_as_flag(obj: &mut serde_json::Map<String, Value>) {
 }
 
 /// TTL-sweep guard: when the caller is doing a `past_ttl: true` list
-/// (the dream consolidator's worklist query), strip `type`, `from`,
-/// and `outcome` filters. Observed failure mode: `gpt-5.5` ignores
+/// (the dream consolidator's worklist query), strip the `type` and
+/// `from` filters. Observed failure mode: `gpt-5.5` ignores
 /// the schema's "DEFAULT: do not pass" hints and fills these in with
-/// arbitrary defaults (`type=fact, from=derived, outcome=neutral`),
+/// arbitrary defaults (`type=fact, from=agent`),
 /// which over-constrains the query to 0 rows. The dream is a
 /// bulk-eviction sweep — it wants every past-TTL episodic row
-/// regardless of type/origin/outcome. Scope fields (`scope_root`) stay
+/// regardless of type and origin. Scope fields (`scope_root`) stay
 /// intact for callers that legitimately scope by path.
 fn unnarrow_ttl_sweep(obj: &mut serde_json::Map<String, Value>) {
     let is_ttl_sweep = obj
@@ -116,7 +116,7 @@ fn unnarrow_ttl_sweep(obj: &mut serde_json::Map<String, Value>) {
     if !is_ttl_sweep {
         return;
     }
-    for k in ["type", "from", "outcome"] {
+    for k in ["type", "from"] {
         if obj.remove(k).is_some() {
             tracing::debug!("ling-mem client: dropped over-constraining `{k}` on past_ttl sweep");
         }

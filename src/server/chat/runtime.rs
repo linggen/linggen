@@ -192,8 +192,8 @@ pub(super) async fn persist_and_emit_last_assistant_text(
 pub(super) struct RecallRow {
     pub id: String,
     pub r#type: String,
-    /// Whose words: `user`, `agent` or `derived` — a recalled preference in
-    /// the user's own voice is not the agent's guess.
+    /// Whose words: `user` or `agent` — a recalled preference in the user's
+    /// own voice is not the agent's guess.
     pub from: String,
     pub host: String,
     pub date: String,
@@ -311,14 +311,10 @@ async fn auto_recall_memory(
 ) -> Option<Vec<RecallRow>> {
     use std::time::Duration;
     const RECALL_BUDGET: Duration = Duration::from_secs(3);
-    // Fetch wide so the client-side min-score cut has headroom before the
-    // top-K cap (Settings → General → Recall Count) kicks in. Project
-    // scoping is NOT the reason: that's applied in the daemon, pre-ranking.
-    const FETCH_LIMIT: usize = 30;
     const MIN_PROMPT_CHARS: usize = 8;
 
     let trimmed = prompt.trim();
-    if trimmed.chars().count() < MIN_PROMPT_CHARS {
+    if trimmed.chars().count() < MIN_PROMPT_CHARS || top_k == 0 {
         return None;
     }
 
@@ -360,9 +356,12 @@ async fn auto_recall_memory(
     // separate aggregate gate.
     // `skip_if_warming`: a recall never holds the turn — while memory warms
     // its embedder the search is refused at once and this turn goes without.
+    // `limit`: what is asked for is what the model is shown (Settings →
+    // General → Recall Count): memory counts each row it answers with as
+    // recalled. The floor and the scope are applied there, before the cut.
     let mut args = serde_json::json!({
         "query": trimmed,
-        "limit": FETCH_LIMIT,
+        "limit": top_k,
         "skip_if_warming": true,
     });
     if let Some(s) = min_score {
@@ -383,20 +382,16 @@ async fn auto_recall_memory(
         app_dir,
         scope_root
     );
-    let rows = match app_dir {
-        Some(_) => search_app_rows(&args, RECALL_BUDGET).await?,
-        None => search_rows(args, RECALL_BUDGET).await?,
-    };
+    if app_dir.is_some() {
+        args["types"] = serde_json::json!(APP_RECALL_TYPES);
+    }
+    let rows = search_rows(args, RECALL_BUDGET).await?;
     if rows.is_empty() {
         return None;
     }
 
     let mut hits: Vec<RecallRow> = Vec::new();
     for row in &rows {
-        if hits.len() >= top_k {
-            break;
-        }
-
         let id = row
             .get("id")
             .and_then(|v| v.as_str())
@@ -416,7 +411,7 @@ async fn auto_recall_memory(
         let from = row
             .get("from")
             .and_then(|v| v.as_str())
-            .unwrap_or("derived")
+            .unwrap_or("agent")
             .to_string();
         let host = row
             .get("host")
@@ -498,31 +493,6 @@ async fn search_rows(
         return None;
     };
     result.as_array().cloned()
-}
-
-/// An app's recall: one search per [`APP_RECALL_TYPES`] type, side by side —
-/// the daemon filters one type per search, and filtering there (not on the
-/// returned list) keeps work notes from crowding the person's rows out of
-/// the fetch.
-async fn search_app_rows(
-    args: &serde_json::Value,
-    budget: std::time::Duration,
-) -> Option<Vec<serde_json::Value>> {
-    let searches = APP_RECALL_TYPES.iter().map(|t| {
-        let mut typed = args.clone();
-        typed["type"] = serde_json::json!(t);
-        search_rows(typed, budget)
-    });
-    let answers = futures_util::future::join_all(searches).await;
-    let answers: Vec<Vec<serde_json::Value>> = answers.into_iter().collect::<Option<_>>()?;
-    Some(merge_by_score(answers))
-}
-
-/// Rows from several searches as one list, best first.
-fn merge_by_score(answers: Vec<Vec<serde_json::Value>>) -> Vec<serde_json::Value> {
-    let mut rows: Vec<serde_json::Value> = answers.into_iter().flatten().collect();
-    rows.sort_by(|a, b| row_score(b).total_cmp(&row_score(a)));
-    rows
 }
 
 /// Surface the HYBRID score (cosine + keyword boost) — it's the number
@@ -799,8 +769,7 @@ pub(crate) async fn close_turn(
 
 #[cfg(test)]
 mod tests {
-    use super::{format_recall_for_model, merge_by_score, RecallRow};
-    use serde_json::json;
+    use super::{format_recall_for_model, RecallRow};
 
     /// The day's session recalls from `$HOME` (every scope, by relevance),
     /// wherever its cwd is; a project session keeps its own root; an app its dir.
@@ -819,20 +788,6 @@ mod tests {
         );
         let app = std::path::Path::new("/a/skill");
         assert_eq!(recall_scope_root(Some(app), Some(day), None), Some("/a/skill".to_string()));
-    }
-
-    #[test]
-    fn an_apps_typed_searches_merge_best_first() {
-        let facts = vec![
-            json!({"id": "f1", "hybrid_score": 0.71}),
-            json!({"id": "f2", "score": 0.9}),
-        ];
-        let prefs = vec![json!({"id": "p1", "hybrid_score": 0.8})];
-        let ids: Vec<String> = merge_by_score(vec![facts, prefs])
-            .iter()
-            .map(|r| r["id"].as_str().unwrap().to_string())
-            .collect();
-        assert_eq!(ids, vec!["f2", "p1", "f1"]);
     }
 
     /// The injected line shape is a contract with `MemoryRecallMessage.tsx`

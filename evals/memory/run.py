@@ -106,7 +106,7 @@ class Stack:
                     "tags": [],
                     "type": r.get("type", "fact"),
                     "tier": r.get("tier", "semantic"),
-                    "from": r.get("from", "derived"),
+                    "from": r.get("from", "agent"),
                     "created_at": ts,
                     "occurred_at": ts,
                     "host": "memeval-fixture",

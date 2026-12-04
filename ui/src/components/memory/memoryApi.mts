@@ -11,8 +11,7 @@ export type Tier = 'core' | 'semantic' | 'episodic';
 export type TabKey = 'all' | Tier;
 
 export const TYPES = ['fact', 'preference', 'decision', 'tried', 'fixed', 'learned', 'built'] as const;
-export const ORIGINS = ['user', 'agent', 'derived'] as const;
-export const OUTCOMES = ['positive', 'negative', 'neutral'] as const;
+export const ORIGINS = ['user', 'agent'] as const;
 
 /** A row as the door returns it — the embedding vector is never kept. */
 export interface MemoryRow {
@@ -21,10 +20,9 @@ export interface MemoryRow {
   type: string;
   tier: Tier;
   from: string;
-  outcome?: string | null;
   scope?: string | null;
+  /** A standing rule's one line: a row with one is in its scope's index. */
   summary?: string | null;
-  indexed?: boolean;
   /** `solve` = not settled, `solved` = settled; absent = an ordinary row. */
   status?: 'solve' | 'solved' | null;
   created_at?: string;
@@ -138,9 +136,10 @@ export function listBody(tab: TabKey, f: Filter, sort: Sort, offset: number): Re
 }
 
 /** Search for people: every match ranked, never an empty list for a terse
- *  query (`min_score: 0` lifts the recall floor meant for the agents). */
+ *  query (`min_score: 0` lifts the recall floor meant for the agents).
+ *  `uncounted`: a person looking is no recall, and does not keep a row alive. */
 export function searchBody(text: string, tab: TabKey, f: Filter): Record<string, unknown> {
-  return { query: text, ...tabScope(tab), ...filterBody(f), limit: PAGE, min_score: 0 };
+  return { query: text, ...tabScope(tab), ...filterBody(f), limit: PAGE, min_score: 0, uncounted: true };
 }
 
 /** Where a forget or count looks: one table, with the tier that picks core or
@@ -169,9 +168,7 @@ export interface NewRow {
   tier: Tier;
   type: string;
   from: string;
-  outcome?: string;
   summary?: string;
-  indexed?: boolean;
   /** A directory the row is about; empty = about the person. */
   scope?: string;
 }
@@ -185,9 +182,7 @@ export function addBody(row: NewRow): Record<string, unknown> {
   // core or semantic only for that (or the dream), so say so.
   if (row.tier === 'episodic') body.episodic = true;
   else { body.tier = row.tier; body.user_directed = true; }
-  if (row.outcome) body.outcome = row.outcome;
-  if (row.summary) body.summary = row.summary;
-  if (row.indexed && row.tier !== 'core') body.indexed = true;
+  if (row.summary && row.tier !== 'core') body.summary = row.summary;
   if (row.scope && row.tier !== 'core') body.scope = row.scope;
   else body.global = true;
   return body;
@@ -197,11 +192,9 @@ export function addBody(row: NewRow): Record<string, unknown> {
 export interface Patch {
   content?: string;
   summary?: string | null;
-  indexed?: boolean;
   type?: string;
   from?: string;
   tier?: Tier;
-  outcome?: string | null;
   scope?: string | null;
   /** The row is checked: corrected, or fine as it is. */
   status?: 'solved';
@@ -211,10 +204,10 @@ export function updateBody(id: string, patch: Patch): Record<string, unknown> {
   // This page is the person's own hands: an edit here is directed by them,
   // which the store's guard on rewriting a user-voiced row asks to be told.
   const body: Record<string, unknown> = { id, user_directed: true };
-  for (const key of ['content', 'indexed', 'type', 'from', 'tier', 'status'] as const) {
+  for (const key of ['content', 'type', 'from', 'tier', 'status'] as const) {
     if (patch[key] !== undefined) body[key] = patch[key];
   }
-  for (const key of ['summary', 'outcome', 'scope'] as const) {
+  for (const key of ['summary', 'scope'] as const) {
     if (patch[key] === undefined) continue;
     if (patch[key] === null) body[`clear_${key}`] = true;
     else body[key] = patch[key];

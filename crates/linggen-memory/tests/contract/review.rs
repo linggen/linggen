@@ -1,6 +1,5 @@
 //! What the dream's review turn is handed (`chains` kind `due`), and what it
-//! may do to the person's own rows. A row's old `review_at` is kept and read
-//! back, and decides nothing.
+//! may do to the person's own rows.
 
 use crate::support::*;
 use serde_json::{json, Value};
@@ -10,8 +9,9 @@ fn id(v: &Value) -> String {
 }
 
 /// A write carrying a key this build does not know is taken, the key
-/// ignored: how an older primary answers a replica that forwards `review_at`
-/// (the row is written, the date is not) — never a refusal. The MCP door is
+/// ignored: how an older primary answers a replica that forwards what it
+/// does not know, and this build a field rows no longer have — never a
+/// refusal. The MCP door is
 /// the strict one, and a host only sends what its tool list showed it.
 #[tokio::test]
 async fn a_write_with_a_key_from_a_later_build_is_taken() {
@@ -26,45 +26,6 @@ async fn a_write_with_a_key_from_a_later_build_is_taken() {
         )
         .await;
     assert_eq!(edited["summary"], "bees");
-}
-
-/// A date alone is a date: the writer says it the way a model does, the
-/// row keeps it as that day's start, an update moves it, and a row with no
-/// date reads exactly as it did before the field existed.
-#[tokio::test]
-async fn a_row_keeps_the_date_it_is_to_be_looked_at_again() {
-    let m = Mem::start().await;
-    let plan = m
-        .add(json!({"content": "3.0 ships in December", "tier": "semantic", "dream": true, "review_at": "2026-12-30"}))
-        .await;
-    assert_eq!(plan["review_at"], "2026-12-30T00:00:00Z");
-    assert_eq!(
-        m.ok("get", json!({"id": id(&plan)})).await["review_at"],
-        "2026-12-30T00:00:00Z"
-    );
-
-    let moved = m
-        .ok(
-            "update",
-            json!({"id": id(&plan), "review_at": "2027-02-01"}),
-        )
-        .await;
-    assert_eq!(moved["review_at"], "2027-02-01T00:00:00Z");
-    assert_eq!(moved["content"], "3.0 ships in December");
-
-    let plain = m
-        .add(json!({"content": "Alex keeps bees", "tier": "semantic", "dream": true}))
-        .await;
-    assert!(
-        plain.get("review_at").is_none(),
-        "a row without a date reads as before: {plain}"
-    );
-    // Not a date: refused, never stored as something else.
-    let (status, _) = m
-        .call("add", json!({"content": "x", "review_at": "next spring"}))
-        .await;
-    assert!(status >= 400, "{status}");
-    assert_eq!(m.ok("count", json!({})).await["count"], 2);
 }
 
 // ── The review list (`chains` kind `due`) ───────────────────────────────────
@@ -105,12 +66,11 @@ async fn due(m: &Mem) -> Vec<String> {
 #[tokio::test]
 async fn a_ruled_row_leaves_the_front_of_the_review_list() {
     let m = Mem::start().await;
-    // Ruled on once already, and its old review date has come and gone.
+    // Ruled on once already.
     let still = row_touched(&m, "the plan for May", 500, |row| {
         let ago = |days| Some(chrono::Utc::now() - chrono::Duration::days(days));
         row.status = ling_mem::memory::Status::Solved;
         row.updated_at = ago(400);
-        row.review_at = ago(390);
     })
     .await;
     let doubted = untouched(&m, "the plan for June", 300).await;
@@ -191,7 +151,7 @@ async fn the_dream_replaces_a_plain_row_of_his_and_archives_it() {
             "add",
             json!({
                 "content": "3.0 shipped on 2026-12-02 (was, 2026-11-20: ship 3.0 in December)",
-                "from": "derived", "tier": "semantic", "dream": true,
+                "from": "agent", "tier": "semantic", "dream": true,
                 "replace_ids": [id(&old)],
             }),
         )
@@ -232,7 +192,7 @@ async fn an_expired_row_of_his_is_archived_behind_a_staged_note() {
             "add",
             json!({
                 "content": "The offer ended on the 30th (was, 2026-11-01: offer ends on the 30th)",
-                "from": "derived", "tier": "episodic", "dream": true,
+                "from": "agent", "tier": "episodic", "dream": true,
                 "replace_ids": [id(&old)],
             }),
         )
@@ -249,7 +209,7 @@ async fn the_dream_cannot_replace(m: &Mem, victim: &Value, tier: &str, text: &st
     let got = m
         .call(
             "add",
-            json!({"content": "something newer", "from": "derived", "tier": "semantic",
+            json!({"content": "something newer", "from": "agent", "tier": "semantic",
                 "dream": true, "replace_ids": [id(victim)]}),
         )
         .await;
@@ -281,7 +241,7 @@ async fn the_dream_cannot_replace_a_standing_rule_of_his() {
     let rule = his(
         &m,
         "Always run the tests first",
-        json!({"indexed": true, "summary": "tests first"}),
+        json!({"summary": "tests first"}),
     )
     .await;
     the_dream_cannot_replace(&m, &rule, "semantic", "Always run the tests first").await;
@@ -341,7 +301,7 @@ async fn nobody_else_can_replace_his_words() {
     let got = m
         .call(
             "add",
-            json!({"content": "Ship 3.0 in January", "from": "derived", "tier": "semantic",
+            json!({"content": "Ship 3.0 in January", "from": "agent", "tier": "semantic",
                 "replace_ids": [id(&plain)]}),
         )
         .await;
@@ -390,7 +350,7 @@ async fn the_person_may_change_his_words_and_outranks_the_dream() {
     let data = m
         .ok(
             "add",
-            json!({"content": "Run the tests thrice", "from": "derived", "tier": "semantic",
+            json!({"content": "Run the tests thrice", "from": "agent", "tier": "semantic",
                 "replace_ids": [id(&rule)], "user_directed": true, "dream": true}),
         )
         .await;

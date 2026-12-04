@@ -327,7 +327,7 @@ fn stamped(content: &str, account: Option<&str>) -> ling_mem::memory::Memory {
     let mut row = ling_mem::memory::Memory::new(
         content,
         ling_mem::MemoryType::Fact,
-        ling_mem::Origin::Derived,
+        ling_mem::Origin::Agent,
     );
     row.tier = ling_mem::memory::Tier::Semantic;
     row.account_id = account.map(str::to_string);

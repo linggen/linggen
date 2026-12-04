@@ -11,7 +11,8 @@
 //! Tools that were published before the tools were folded (`memory_list`,
 //! `browser_click`) are [`Retired`] names: listed so a call by one is
 //! answered "update the plugin", never run and never forwarded. So are the
-//! ops a folded tool no longer has ([`Catalog::with_retired_ops`]).
+//! ops a folded tool no longer has ([`Catalog::with_retired_ops`]), and the
+//! fields its tools had ([`Catalog::with_older_words`]).
 //!
 //! The shape lives in the memory crate because the engine depends on memory
 //! and never the other way: memory defines its own branches here
@@ -224,6 +225,10 @@ pub struct Retired {
     pub now: &'static str,
 }
 
+/// A call's fields as an older release named them, put in today's: the tool
+/// called, and its arguments.
+pub type OlderWords = fn(&str, &mut Map<String, Value>);
+
 /// An op as a call writes it.
 fn op_name(tool: &str, op: &str) -> String {
     format!("{tool} op={op}")
@@ -235,6 +240,7 @@ pub struct Catalog<D: Copy + 'static> {
     branches: Vec<Branch<D>>,
     retired: Vec<Retired>,
     retired_ops: Vec<Retired>,
+    older_words: OlderWords,
 }
 
 impl<D: Copy + 'static> Catalog<D> {
@@ -286,6 +292,7 @@ impl<D: Copy + 'static> Catalog<D> {
             branches,
             retired,
             retired_ops: Vec::new(),
+            older_words: |_, _| {},
         })
     }
 
@@ -303,6 +310,13 @@ impl<D: Copy + 'static> Catalog<D> {
         }
         self.retired_ops = ops;
         Ok(self)
+    }
+
+    /// The same catalogue, reading what callers of an older release say:
+    /// `words` puts a call of a tool in today's fields before it is checked.
+    pub fn with_older_words(mut self, words: OlderWords) -> Self {
+        self.older_words = words;
+        self
     }
 
     pub fn tools(&self) -> &[ToolDoc] {

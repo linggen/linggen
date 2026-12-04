@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-use super::{is_derived_note, public_row};
+use super::{is_own_note, public_row};
 use crate::memory::Memory as Row;
 use crate::ops::memory::settle::plain;
 
@@ -46,7 +46,7 @@ pub(super) fn cited_chains(rows: &[Row], limit: usize, offset: usize, derived_on
     let mut chains: Vec<Vec<usize>> = components
         .into_values()
         .filter(|members| members.len() >= 2 && members.iter().any(|&i| plain(&rows[i])))
-        .filter(|members| !derived_only || members.iter().all(|&i| is_derived_note(&rows[i])))
+        .filter(|members| !derived_only || members.iter().all(|&i| is_own_note(&rows[i])))
         .collect();
     chains.sort_by_key(|members| members[0]);
 
@@ -62,7 +62,7 @@ pub(super) fn cited_chains(rows: &[Row], limit: usize, offset: usize, derived_on
                 .map(|&(citer, cited)| json!({ "citer": rows[citer].id, "cited": rows[cited].id }))
                 .collect();
             json!({
-                "derived_only": members.iter().all(|&i| is_derived_note(&rows[i])),
+                "derived_only": members.iter().all(|&i| is_own_note(&rows[i])),
                 "rows": members.iter().map(|&i| public_row(&rows[i])).collect::<Vec<_>>(),
                 "edges": chain_edges,
             })
@@ -141,12 +141,12 @@ mod tests {
             row(
                 "aaaaaaaaaa",
                 "design locked, impl not started",
-                Origin::Derived,
+                Origin::Agent,
             ),
             row(
                 "bbbbbbbbbb",
                 "build shipped (supersedes aaaaaaaaaa)",
-                Origin::Derived,
+                Origin::Agent,
             ),
             row("cccccccccc", "unrelated fact", Origin::User),
         ];
@@ -163,7 +163,7 @@ mod tests {
     fn user_voice_row_breaks_derived_only() {
         let rows = vec![
             row("aaaaaaaaaa", "pref v1", Origin::User),
-            row("bbbbbbbbbb", "updates aaaaaaaaaa", Origin::Derived),
+            row("bbbbbbbbbb", "updates aaaaaaaaaa", Origin::Agent),
         ];
         let out = cited_chains(&rows, 10, 0, false);
         assert_eq!(out["chains"][0]["derived_only"], false);

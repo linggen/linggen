@@ -20,4 +20,4 @@ pub mod replica;
 pub use call::{Home, Machine, Person, Reply, Who};
 pub use error::{ErrorCode, MemError};
 pub use handle::Memory;
-pub use memory::{MemoryType, Origin, Outcome};
+pub use memory::{MemoryType, Origin};

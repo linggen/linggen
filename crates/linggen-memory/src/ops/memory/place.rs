@@ -1,5 +1,5 @@
-//! Where a written row lands: its tier, its scope and its one-line summary
-//! (`add`, `add_batch` and `update` share these rules).
+//! Where a written row lands: its tier and its scope (`add`, `add_batch` and
+//! `update` share these rules).
 
 use crate::error::MemError;
 use crate::memory::Memory as Row;
@@ -40,7 +40,7 @@ impl Warrant {
 /// The tier a write asks for. Asked-for wins (`episodic: true` or `tier`);
 /// a replacement keeps its losers' highest tier; anything else is episodic —
 /// the protocol's default per-turn capture, which the nightly dream promotes
-/// from. `indexed` does not raise a tier: the index reads both tables.
+/// from. A `summary` does not raise a tier: the index reads both tables.
 pub(super) fn resolve_tier(asked: Option<Tier>, episodic: bool, losers: &[Row]) -> Tier {
     if episodic {
         return Tier::Episodic;
@@ -166,22 +166,6 @@ pub(super) fn resolve_scope(req: &AddRequest, losers: &[Row], tier: Tier) -> Opt
     session.map(|s| s.to_string_lossy().to_string())
 }
 
-/// The longest a summary may be, in characters.
-const SUMMARY_MAX_CHARS: usize = 80;
-
-/// One line, trimmed, at most [`SUMMARY_MAX_CHARS`] — cut with `…` beyond.
-pub(super) fn clean_summary(raw: Option<String>) -> Option<String> {
-    let line = raw?.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.is_empty() {
-        return None;
-    }
-    if line.chars().count() <= SUMMARY_MAX_CHARS {
-        return Some(line);
-    }
-    let cut: String = line.chars().take(SUMMARY_MAX_CHARS - 1).collect();
-    Some(format!("{}…", cut.trim_end()))
-}
-
 /// The `scope` a batch-imported row is stored with: `global` wins, an empty
 /// string is no scope.
 pub(super) fn written_scope(scope: Option<String>, global: bool) -> Option<String> {
@@ -236,7 +220,7 @@ mod tests {
     }
 
     fn row(tier: Tier, cwd: Option<&str>) -> Row {
-        let mut m = Row::new("x", MemoryType::Fact, Origin::Derived);
+        let mut m = Row::new("x", MemoryType::Fact, Origin::Agent);
         m.tier = tier;
         m.scope = cwd.map(str::to_string);
         m
@@ -271,7 +255,7 @@ mod tests {
     #[test]
     fn a_row_rises_above_its_floor_only_with_a_warrant() {
         use Tier::*;
-        for from in [Origin::Derived, Origin::Agent, Origin::User] {
+        for from in [Origin::Agent, Origin::User] {
             assert_eq!(
                 lock(Semantic, Episodic, from, Warrant::None),
                 (Episodic, true)
@@ -294,7 +278,7 @@ mod tests {
     #[test]
     fn core_rises_reserve_non_facts_for_the_person() {
         let place = |floor, ty, warrant| {
-            lock_tier(Tier::Core, floor, ty, Origin::Derived, "one conclusion", warrant).unwrap()
+            lock_tier(Tier::Core, floor, ty, Origin::Agent, "one conclusion", warrant).unwrap()
         };
         let line = Some("semantic: core holds only facts of who the person is".to_string());
         assert_eq!(place(Tier::Episodic, MemoryType::Preference, Warrant::Dream), (Tier::Semantic, line.clone()));
@@ -303,7 +287,7 @@ mod tests {
         assert_eq!(place(Tier::Episodic, MemoryType::Preference, Warrant::Person), (Tier::Core, None));
         assert_eq!(place(Tier::Core, MemoryType::Preference, Warrant::Dream), (Tier::Core, None));
         assert_eq!(place(Tier::Episodic, MemoryType::Preference, Warrant::None), (Tier::Episodic, Some(placed_no_warrant(Tier::Episodic))));
-        assert!(lock_tier(Tier::Core, Tier::Episodic, MemoryType::Preference, Origin::Derived, &"x".repeat(601), Warrant::Dream).is_err());
+        assert!(lock_tier(Tier::Core, Tier::Episodic, MemoryType::Preference, Origin::Agent, &"x".repeat(601), Warrant::Dream).is_err());
     }
 
     #[test]
@@ -448,18 +432,6 @@ mod tests {
         assert_eq!(resolve_scope(&r, &[], Tier::Semantic), None);
         let r = add_req(json!({"content": "x", "scope": "relative/dir"}));
         assert_eq!(resolve_scope(&r, &[], Tier::Semantic), None);
-    }
-
-    #[test]
-    fn hooks_are_one_short_line() {
-        assert_eq!(
-            clean_summary(Some("  a\n b  ".into())).as_deref(),
-            Some("a b")
-        );
-        assert_eq!(clean_summary(Some("   ".into())), None);
-        let long = clean_summary(Some("x".repeat(200))).unwrap();
-        assert_eq!(long.chars().count(), 80);
-        assert!(long.ends_with('…'));
     }
 
     #[test]

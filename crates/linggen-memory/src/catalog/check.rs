@@ -36,6 +36,7 @@ pub(super) fn resolve<'a, D: Copy + 'static>(
         _ => return Resolved::Refused(format!("{name}: arguments must be an object")),
     };
     obj.retain(|_, v| !v.is_null());
+    (cat.older_words)(name, &mut obj);
     if let Some(gone) = obj.get("op").and_then(Value::as_str).and_then(|op| cat.retired_op(name, op)) {
         return Resolved::Retired(gone);
     }
@@ -508,7 +509,7 @@ mod tests {
         );
         assert_eq!(
             args,
-            json!({"types": ["fact"], "indexed": true, "offset": 10})
+            json!({"types": ["fact"], "has_summary": true, "offset": 10})
         );
         let (_, args) = call(
             "memory_add",

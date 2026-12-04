@@ -145,7 +145,10 @@ pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     // Beside the answers, not before them: a long queue takes minutes.
     tokio::spawn({
         let state = Arc::clone(&state);
-        async move { crate::ops::queue_move::run(&state).await }
+        async move {
+            crate::ops::summary_move::run(&state).await;
+            crate::ops::queue_move::run(&state).await
+        }
     });
     Ok(state)
 }

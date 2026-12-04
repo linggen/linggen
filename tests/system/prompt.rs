@@ -323,11 +323,11 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
     assert!(prompt.contains("Dock plan"), "the project's open row is missing");
     assert!(
         prompt.contains("Harbor: tabs, not spaces"),
-        "the project's indexed row is missing"
+        "the project's rule is missing"
     );
     assert!(
         prompt.contains("Commit to main, never branch"),
-        "the workspace's indexed row is missing"
+        "the workspace's rule is missing"
     );
     assert!(
         !prompt.contains("Lantern"),

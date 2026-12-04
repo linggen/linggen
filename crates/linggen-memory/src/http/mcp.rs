@@ -56,17 +56,17 @@ const INSTRUCTIONS: &str = concat!(
 
 # Saving
 - Before a core/semantic add, memory_search the subject; same claim in other words = conflict.
-- Your own rows (from=derived): merge into one current-truth row via memory_add + replace_ids, never add then delete.
+- Your own rows (from=agent): merge into one current-truth row via memory_add + replace_ids, never add then delete.
 - The user's rows (from=user): ask first, showing each row's full text and date; then replace_ids + user_directed:true. Never from your own inference.
 - What the user said is from=user. A status row goes to episodic, even when it replaces a semantic one.
 - "remember / forget / update X", in any language: search, act, user_directed:true.
 - Anchor relative time to dates ("last month" → "2026-08").
 - A row's scope is the directory it is about (default: the host's cwd); pass scope (one of "Memory scopes here") otherwise, global:true when it is about the person.
-- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true, indexed:true and a one-line summary (≤ 80 chars); the index loads it at session start.
+- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true and a one-line summary (≤ 80 chars); the index loads it at session start. No other row has a summary.
 - Never save secrets or file bodies you can re-read.
 
 # Recall
-Search when the question may touch past preferences, decisions or gotchas. Show each fact you use: "From memory (3 months ago): …". Never pass type, from or outcome to memory_search unless asked.
+Search when the question may touch past preferences, decisions or gotchas. Show each fact you use: "From memory (3 months ago): …". Never pass type or from to memory_search unless asked.
 
 Full rules and examples: the memory skill."#,
 );
@@ -334,7 +334,7 @@ mod tests {
         let search = ran("memory_search", json!({"query": "q", "limit": "5"}));
         assert_eq!(search["limit"], json!(5));
         let list = ran("memory_search", json!({"op": "list", "indexed": "true", "offset": "10"}));
-        assert_eq!(list["indexed"], json!(true));
+        assert_eq!(list["has_summary"], json!(true));
         assert_eq!(list["offset"], json!(10));
 
         let ids = ran("memory_add", json!({"content": "x", "replace_ids": "[\"a\",\"b\"]"}));
@@ -427,13 +427,11 @@ mod tests {
             "past_ttl": true,
             "type": "fact",
             "from": "user",
-            "outcome": "positive",
             "scope_root": "/keep/me"
         });
         apply_dispatch_fixes(&mut args);
         assert!(args.get("type").is_none());
         assert!(args.get("from").is_none());
-        assert!(args.get("outcome").is_none());
         // A caller legitimately scoping by path keeps it.
         assert_eq!(args["scope_root"], json!("/keep/me"));
 
@@ -546,9 +544,9 @@ mod tests {
     }
 
     /// `from` was missing from the add schema, so every row a model wrote
-    /// defaulted to derived — the user's own words included.
+    /// defaulted to the agent's — the user's own words included.
     #[test]
-    fn add_takes_from_scope_summary_and_indexed() {
+    fn add_takes_from_scope_and_summary_and_no_retired_field() {
         let def = tool_defs()
             .into_iter()
             .find(|t| t["name"] == json!("memory_add"))
@@ -558,7 +556,6 @@ mod tests {
             "from",
             "scope",
             "summary",
-            "indexed",
             "cwd",
             "root",
             "source_session",
@@ -568,6 +565,11 @@ mod tests {
             assert!(props.contains_key(f), "memory_add lacks {f}");
         }
         assert!(!props.contains_key("contexts"));
+        // Gone 2026-12 (an older caller's are read, `older_words`).
+        let texts = format!("{INSTRUCTIONS}{}", serde_json::to_string(&tool_defs()).unwrap());
+        for gone in ["indexed", "outcome", "review_at", "derived (", "from=derived", "bump_"] {
+            assert!(!texts.contains(gone), "an agent still reads `{gone}`");
+        }
         let all = serde_json::to_string(&tool_defs()).unwrap();
         assert!(
             !all.contains("\"contexts\""),
@@ -615,11 +617,11 @@ mod tests {
             .map(|t| (t["name"].as_str().unwrap().to_string(), fingerprint(t)))
             .collect();
         let expected: &[(&str, &str)] = &[
-            ("memory_search", "372aedfaf6e05b17"),
-            ("memory_add", "6c8d1ccf94121e21"),
-            ("memory_update", "48dd07f1bbfa3700"),
+            ("memory_search", "8ad293ffcb0e2326"),
+            ("memory_add", "acd7ed1bcbd0328d"),
+            ("memory_update", "0ac37669a644720f"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "05079f51f03078ed"),
+            ("memory_upkeep", "8a5b19b57d2bebfb"),
         ];
         let shown: Vec<String> = actual
             .iter()
@@ -631,7 +633,7 @@ mod tests {
             .collect();
         assert_eq!(actual, want, "actual:\n{}", shown.join("\n"));
         let text = fingerprint(&Value::String(INSTRUCTIONS.to_string()));
-        assert_eq!(text, "4f7f333a70934f20", "instructions changed: {text}");
+        assert_eq!(text, "dc7c75a2d4af2b99", "instructions changed: {text}");
     }
 
     /// `/mcp` publishes memory's five tools and nothing of the engine: no

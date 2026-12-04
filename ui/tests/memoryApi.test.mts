@@ -39,29 +39,28 @@ test('a list asks one page at an offset, with the tab, filters and sort', () => 
   assert.deepEqual(listBody('all', {}, 'newest', 0), { sort: 'newest', limit: 50, offset: 0 });
 });
 
-test('a search lifts the recall floor and has no offset', () => {
+test('a search by a person lifts the recall floor, is no recall, and has no offset', () => {
   assert.deepEqual(searchBody('where does Alex live', 'episodic', { type: 'fact' }), {
-    query: 'where does Alex live', episodic: true, type: 'fact', limit: 50, min_score: 0,
+    query: 'where does Alex live', episodic: true, type: 'fact', limit: 50, min_score: 0, uncounted: true,
   });
 });
 
 test('an add always names its tier (long-term is the person\'s own hands), and a row about the person is global', () => {
-  assert.deepEqual(addBody({ content: 'Alex likes tea.', tier: 'core', type: 'fact', from: 'user', scope: '~/x', indexed: true }), {
+  assert.deepEqual(addBody({ content: 'Alex likes tea.', tier: 'core', type: 'fact', from: 'user', scope: '~/x', summary: 'Tea' }), {
     content: 'Alex likes tea.', type: 'fact', from: 'user', tier: 'core', user_directed: true, global: true,
   });
   assert.deepEqual(addBody({ content: 'Ran the tests.', tier: 'episodic', type: 'built', from: 'user' }), {
     content: 'Ran the tests.', type: 'built', from: 'user', episodic: true, global: true,
   });
-  assert.deepEqual(addBody({ content: 'Tabs here.', tier: 'semantic', type: 'preference', from: 'user', scope: '~/harbor', indexed: true, summary: 'Tabs', outcome: 'positive' }), {
-    content: 'Tabs here.', type: 'preference', from: 'user', tier: 'semantic', user_directed: true, indexed: true, summary: 'Tabs', outcome: 'positive', scope: '~/harbor',
+  assert.deepEqual(addBody({ content: 'Tabs here.', tier: 'semantic', type: 'preference', from: 'user', scope: '~/harbor', summary: 'Tabs' }), {
+    content: 'Tabs here.', type: 'preference', from: 'user', tier: 'semantic', user_directed: true, summary: 'Tabs', scope: '~/harbor',
   });
 });
 
 test('an update is directed by the person, and clears a field with its clear_ twin', () => {
-  assert.deepEqual(updateBody('a1', { content: 'New', tier: 'core', summary: null, scope: '~/x', outcome: null }), {
-    id: 'a1', user_directed: true, content: 'New', tier: 'core', clear_summary: true, scope: '~/x', clear_outcome: true,
+  assert.deepEqual(updateBody('a1', { content: 'New', tier: 'core', summary: null, scope: '~/x' }), {
+    id: 'a1', user_directed: true, content: 'New', tier: 'core', clear_summary: true, scope: '~/x',
   });
-  assert.deepEqual(updateBody('a1', { indexed: false }), { id: 'a1', user_directed: true, indexed: false });
 });
 
 test('count and forget address one table at a time, with the same filter', () => {

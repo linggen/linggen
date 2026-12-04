@@ -13,7 +13,7 @@
 //!   `$HOME`. Shown to the model once at session start.
 //! - **recall scope**: which rows a session may recall ([`RecallScope`]),
 //!   and how much a row's directory weighs on its score ([`Kin`]).
-//! - **index chain**: the directories whose indexed rows load at start.
+//! - **index chain**: the directories whose index loads at start.
 
 use std::path::{Component, Path, PathBuf};
 
@@ -296,7 +296,7 @@ pub fn find_root(cwd: &Path, home: &Path) -> PathBuf {
     cwd.to_path_buf()
 }
 
-/// The directories whose indexed rows a session at `cwd` loads: `cwd` and
+/// The directories whose index a session at `cwd` loads: `cwd` and
 /// each parent that can hold rows, nearest first. A skill session stops at
 /// its skill's dir.
 pub fn index_chain(cwd: &Path, home: &Path) -> Vec<PathBuf> {

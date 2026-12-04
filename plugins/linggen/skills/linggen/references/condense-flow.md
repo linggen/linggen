@@ -52,7 +52,7 @@ Three kinds, one law:
 
 **Always pass `derived_only`** on an unattended or semi-attended pass —
 it filters to clusters that are entirely the agent's own notes
-(`from=derived`, `tier=semantic`), which the merge law allows merging
+(`from=agent`, `tier=semantic`), which the merge law allows merging
 without the user. A user-voice cluster is the user's to resolve
 (surface it in chat; never auto-merge).
 
@@ -65,15 +65,15 @@ memory_add {
   "content": "<current state first; history as a short dated span; keep lessons, drop dead provisional markers>",
   "type": "<most current member's type>",
   "tier": "semantic",
-  "indexed": true,
-  "summary": "<one line — only when a member was indexed>",
+  "summary": "<one line — only when a member has one>",
   "replace_ids": ["<every member id>"]
 }
 ```
 
 No `cwd` / `scope`: with `replace_ids` memory files the survivor
 under the members' common directory (none when any member has none).
-Pass `indexed` and `summary` only when a member was indexed.
+Pass `summary` only when a member has one: it is a standing rule's, and
+puts the survivor in its directory's index.
 CLI: `ling mem add "<survivor>" --tier semantic --replace <id>` per
 member — the same atomic call.
 
@@ -86,7 +86,7 @@ Drafting rules (same as the memory agent's):
   keep the newest claim and note the change.
 - **Never cite raw row ids in the new content** — members are being
   deleted; a dangling id re-chains the survivor on the next scan.
-- `replace_ids` may list only `from=derived, tier=semantic` rows.
+- `replace_ids` may list only `from=agent, tier=semantic` rows.
   Never a user-voice row, a core row, or an episodic id — one in the
   cluster means skip the whole cluster.
 

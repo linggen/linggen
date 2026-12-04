@@ -64,7 +64,7 @@ a live file carries the old sentences or a fixture drifts from the server text.
   words it carries, and the answer says `placed: "episodic: the nightly dream
   decides what becomes long-term"` (an update is refused with the same line).
   A dream's non-fact raised toward core lands in semantic; the person's own warrant may raise it to core.
-  `indexed` raises nothing. Log types are placed in episodic whatever tier was
+  A `summary` raises nothing. Log types are placed in episodic whatever tier was
   asked; a semantic/core row over 600 chars is refused (`from=user` exempt).
   A merge into long-term rows keeps their tier. An import with `ling mem add
   --stdin --user-directed` keeps its tiers; restore and the engine-down CLI
@@ -82,7 +82,7 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - **Cite:** a fact used in a reply is cited ("From memory: …").
 - **Fix on read:** a recalled row that disagrees with the user's turn, with
   what you see now (files, git, a tool result) or with another row is wrong.
-  Fix it that turn and say so in one line. Own rows (derived/agent) are
+  Fix it that turn and say so in one line. Own rows (`from=agent`) are
   replaced freely (`memory_add` + `replace_ids`); the user's own words change
   only after asking them.
 
@@ -99,7 +99,9 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - Each session shows what it started with — core rows and index — as a folded
   chip (`memory-start` row, never read back to the model), again only when the
   block changes; each turn's recall is a folded `memory-recall` chip.
-- Standing rules carry `indexed` and a one-line summary; each session loads the
+- A row with a `summary` is in its scope's index, a row without one is not:
+  only a standing rule has one (one line). Taking it out = clearing the
+  summary. `memory/index.rs` decides it for every reader. Each session loads the
   summaries of its directory and parents, nearest first, within 3000 chars, and
   reads a row in full when its summary bears on the task.
 - The dream fixes scope, index and summary itself when sure (≤ 10 per run,
@@ -152,20 +154,24 @@ a live file carries the old sentences or a fixture drifts from the server text.
   true (`solved`, which moves it to the back), finished or no longer true
   (what is true now, or moved down), cannot tell (left for the solve). It may replace one of the user's own long-term rows that is not a
   standing rule with a newer truth — the old row is archived, recoverable
-  (`ops::memory::voice` decides who may do what to such a row); a core row, an
-  indexed row, rewriting his words in place and moving them down are the
+  (`ops::memory::voice` decides who may do what to such a row); a core row, a
+  row with a summary, rewriting his words in place and moving them down are the
   person's, or the solve's with the person's answer.
 - Runs only on the primary's engine, once a day.
 
 ## Expiry (episodic) — built 2026-11-26
 
 - An episodic row lives 30 days by default; the user sets it on the settings page.
-- Each row has **heat** (times it was actually *used* — cited in a reply; being
-  pushed by recall without use does not count) and an updated-at time.
-- The sweep: a row past its life (now − updated-at > TTL) with heat 0 is
-  deleted; with heat > 0, heat resets to 0 and updated-at to now (one more period).
+- Each row has one counter, `recalled`: times it was handed to a model as
+  recall — a turn's automatic recall and an agent's own search. The store
+  counts, for every host (`ops/recalls.rs`). A person browsing the settings
+  page, the CLI, the `memory` agent's upkeep reading, a list and a get by id
+  do not count. A search writes nothing: counts are kept in memory and written
+  every ten minutes; a crash loses a few.
+- The sweep: a row past its life (now − updated-at > TTL) with `recalled` 0 is
+  deleted; otherwise `recalled` resets to 0 and updated-at to now (one more period).
 - Rows of a day the dream has not judged are never deleted.
-- Heat is used ONLY here — not for recall ranking, not for the prompt, not for
+- The counter is used ONLY here — not for recall ranking, not for the prompt, not for
   promotion to semantic.
 
 ## Scan
@@ -265,14 +271,12 @@ LongMemEval is a retrieval regression check only; it rewards hoarding — never
 optimize toward it. The real scorecard is the write-side eval (extraction,
 routing, dedup, reconcile, decay, secrets) against a throwaway store.
 
-## Decided 2026-12-04: solve on the row (built), fewer fields (not built)
+## Decided 2026-12-04: solve on the row, fewer fields (both built)
 
 The sections above describe what runs today. **Built:** `status`, the text
-kept like minutes, when the agent is told, the dream's clock, and the review
-queue gone (a doubt is on its row; review goes by the longest untouched).
-**Still not built:** the fields below — `indexed`, `used`, `outcome` and `review_at`
-still exist (`review_at` is neither written by the dream nor read), and heat
-is still counted from citations.
+kept like minutes, when the agent is told, the dream's clock, the review
+queue gone (a doubt is on its row; review goes by the longest untouched), and
+the fewer fields below.
 
 **Why.** Talk that ended without a decision, or a decision with no code yet,
 leaves no trace in git and is lost unless a wrap-up row names it. Doubts about
@@ -333,15 +337,25 @@ always there and is not read):
   `recalled` counts, kept by the store for every host; a row recalled in its
   30 days gets one more period), `outcome` and `review_at` (both go in the
   text: what came of it, "until 2026-12-19"). Retired columns stay in the
-  table, empty and unread, while older builds may open it.
+  table while older builds may open it: `used`, `outcome` and `review_at`
+  empty and unread; `indexed` as a copy of "has a summary", also on the sync
+  wire and in an export, so a person who goes back a version, and a replica one
+  version older, keep their index.
+- An older caller is not refused: `indexed: true` with no summary gives the row
+  its opening as one, `indexed: false` clears it, `derived` reads as `agent`,
+  the other retired names are dropped. Only a `forget` by `outcome` is refused:
+  without its filter it would delete more.
 - The dream goes by `updated_at`, else `occurred_at`, else `created_at`: the
   clock the sweep already uses. A row the dream itself edits or moves down, and
   one the sweep renews, stays judged; any other edit of its text or status has
   it judged once more. Review takes dated-looking long-term rows
   first, then the longest untouched.
 
-**Order.** Clear the summaries of rows that are not indexed before a summary
-means "indexed". (Done: the open review items are on their rows.)
+**Order.** A stored summary counts only where the old `indexed` column stands,
+so nothing enters the index by itself. In the background after the store is
+opened, rows not indexed lose their summary and indexed rows with none get
+their opening (`ops/summary_move.rs`); done = no such row is left. Never on a
+replica: it gets the result. (Also done: the open review items are on their rows.)
 
 **Measured before the build** (2026-12-04, a mock store, pieces of one real
 session, Sonnet 5.5 and Opus 5.5, 30 runs; the author wrote both the cases and
@@ -369,7 +383,7 @@ tidied away once the row is `solved`.
 
 ## Where the detail lives
 
-Tier lock, heat, scope, index, recall: `crates/linggen-memory/src/` ·
+Tier lock, recall counter, scope, index, recall: `crates/linggen-memory/src/` ·
 tools and doors: `doc/mcp-spec.md`, `src/server/mcp/` · hooks and runbooks:
 `plugins/linggen/` · dream / scan / solve: `missions/`, `agents/memory.md` ·
 scan CLI: `crates/linggen-memory/src/cli/` · layout: `storage-spec.md` ·

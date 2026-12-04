@@ -35,12 +35,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
         implicit_op: None,
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
+        description: "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
         implicit_op: None,
     },
     ToolDoc {
@@ -180,18 +180,20 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // relevance threshold to a model invites exactly the over-fill
         // failure these narrow schemas exist to prevent: a guessed value
         // silently narrows recall to zero rows. Omitted here, the daemon's
-        // store-wide `recall_min_score` applies. `type` is the same: an
-        // app's auto-recall searches one row type at a time; a model is
-        // told never to pass it. `skip_if_warming` too: only the automatic
+        // store-wide `recall_min_score` applies. `type` and `types` are the
+        // same: an app's auto-recall names the types it wants; a model is
+        // told never to pass them. `skip_if_warming` too: only the automatic
         // recall sets it, so it is refused at once while memory warms
-        // instead of waiting for the warm-up.
+        // instead of waiting for the warm-up. `uncounted` is for a reader
+        // whose search is no recall (`ops::recalls`).
         extra: None,
         hidden: &[
             "min_score",
             "from",
-            "outcome",
             "type",
+            "types",
             "skip_if_warming",
+            "uncounted",
             "push",
         ],
         stamps: &[Stamp::always("scope_root")],
@@ -213,7 +215,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "types":    {"type": "array", "items": {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]}, "description": "Only rows of these types."},
                     "status": {"type": "string", "enum": ["new", "solve", "solved"], "description": "solve = not settled yet. Asked what is left, list these: a short-term one is the person's unfinished business; the long-term ones are old rows to check, said as one count (/linggen:solve goes through them)."},
                     "scope_root": {"type": "string", "description": "A session root: rows whose stored scope is under it or at its parents, and rows about the person (no scope). A skill's dir sees only its own rows."},
-                    "indexed":  {"type": "boolean", "description": "Only indexed rows (true) or only the rest (false)."},
+                    "has_summary": {"type": "boolean", "description": "Only rows with a summary (true): the standing rules, each in its scope's index. Or only the rest (false)."},
                     "past_ttl": {"type": "boolean", "description": "Return only rows past the configured episodic TTL. Implies tier=episodic."},
                     "day":      {"type": "string", "description": "One local calendar day, YYYY-MM-DD — the remember stage lists a single day's worklist with this."},
                     "unjudged": {"type": "boolean", "description": "With day: only the rows no remember pass has judged yet — a re-opened day's new rows, not the whole day."},
@@ -224,7 +226,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        hidden: &["from", "outcome"],
+        hidden: &["from"],
         stamps: &[Stamp {
             field: "scope_root",
             unless: Some("day"),
@@ -289,11 +291,10 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "content":  {"type": "string", "description": "The fact text the model will see when this row is recalled."},
                     "status": {"type": "string", "enum": ["solve", "solved"], "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
-                    "from":     {"type": "string", "enum": ["user", "agent", "derived"], "description": "Whose words: user = the user stated it (a preference, a decision, a fact about them); agent = you did or observed it; derived (default) = your inference."},
+                    "from":     {"type": "string", "enum": ["user", "agent"], "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"))},
                     "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."},
-                    "summary":  {"type": "string", "description": "One line, ≤ 80 chars: what this row is for — what the index shows in its place. Matters on indexed rows; without one the index shows the row's opening."},
-                    "indexed":  {"type": "boolean", "description": "true = put the row in its scope's index: its summary loads at every session start in that directory or below. For standing rules the user states (\"always…\", \"from now on…\")."},
+                    "summary":  {"type": "string", "description": "For a standing rule the user states (\"always…\", \"from now on…\"), and for nothing else: one line, ≤ 80 chars, saying what the rule is. It puts the row in its scope's index: the line loads at every session start in that directory or below. Leave it out on an ordinary row."},
                     "host":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the committing runtime."},
                     "source_session": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps this session. Only a promote pass carrying an original row's session forward passes it."},
                     "cwd":      {"type": "string", "description": "HOST-FILLED, request only — leave it out; the host stamps the session's working directory: the stored scope when you name none, and the base a named one is checked against. Never stored under this name."},
@@ -307,9 +308,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: Some(add_extra),
         // `dream` is the engine's stamp for its `memory` agent — accepted,
-        // never shown to a model (`place::Warrant`). `review_at` is kept as
-        // an older caller sends it; nothing reads it.
-        hidden: &["outcome", "skip_dedup", "force", "dream", "review_at"],
+        // never shown to a model (`place::Warrant`). `indexed` is an older
+        // caller's (`memory::index`).
+        hidden: &["skip_dedup", "force", "dream", "indexed"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -356,8 +357,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."},
                     "scope":    {"type": "string", "description": "Move the row: its stored scope, the absolute directory it is about (~/… allowed)."},
-                    "summary":  {"type": "string", "description": "New one-line summary (≤ 80 chars) — what the index shows for an indexed row."},
-                    "indexed":  {"type": "boolean", "description": "Put the row in (true) or take it out of (false) its scope's index."},
+                    "summary":  {"type": "string", "description": "A standing rule's one line (≤ 80 chars): puts the row in its scope's index, or changes its line there. An empty string, with nothing else to change, clears it: the row leaves the index."},
                     "global":   {"type": "boolean", "description": "true = clear the row's stored scope so it applies everywhere."},
                     "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."}
                 },
@@ -366,8 +366,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: None,
         // `log_line` is the dream's: its runbook (`agents/memory.md`) names
-        // it, the everyday tool text does not.
-        hidden: &["bump_recalled", "bump_used", "dream", "log_line", "review_at"],
+        // it, the everyday tool text does not. `indexed` is an older
+        // caller's, `clear_summary` what an empty `summary` becomes.
+        hidden: &["dream", "log_line", "indexed", "clear_summary"],
         stamps: &[],
         fixed: &[],
         check: None,
@@ -517,7 +518,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "kind":   {"type": "string", "enum": ["cited", "marker", "subject", "due", "solve"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=solve, whatever directory they are about."},
                     "limit":  {"type": "integer", "description": "Clusters (kind=solve: rows) per page (default 10)."},
                     "offset": {"type": "integer", "description": "Pagination offset over the cluster list."},
-                    "derived_only": {"type": "boolean", "description": "Only clusters mergeable unattended (every row from=derived, tier=semantic). Unattended condense passes MUST set true."}
+                    "derived_only": {"type": "boolean", "description": "Only clusters mergeable unattended (every row your own note: from=agent, tier=semantic). Unattended condense passes MUST set true."}
                 }
             })
         },
@@ -576,9 +577,38 @@ pub fn catalog() -> &'static Catalog<&'static str> {
     static CATALOG: LazyLock<Catalog<&'static str>> = LazyLock::new(|| {
         Catalog::new(TOOLS.to_vec(), BRANCHES.to_vec(), RETIRED.to_vec())
             .and_then(|c| c.with_retired_ops(RETIRED_OPS.to_vec()))
+            .map(|c| c.with_older_words(older_words))
             .expect("memory's catalogue is consistent")
     });
     &CATALOG
+}
+
+/// The fields rows had until 2026-12 and nothing reads any more, with the
+/// counts the last release's hook sends after a turn.
+const DROPPED: [&str; 5] = ["outcome", "clear_outcome", "review_at", "bump_recalled", "bump_used"];
+
+/// What the plugins of the last release say, in today's fields; so their
+/// calls are not refused for a field or a value the tools no longer show.
+/// `indexed` on a write stays as it is: the store reads it
+/// (`memory::index::Asked`).
+pub fn older_words(tool: &str, args: &mut Map<String, Value>) {
+    if !matches!(tool, "memory_search" | "memory_add" | "memory_update") {
+        return;
+    }
+    args.retain(|field, _| !DROPPED.contains(&field.as_str()));
+    if args.get("from").and_then(Value::as_str) == Some("derived") {
+        args.insert("from".into(), json!("agent"));
+    }
+    match tool {
+        "memory_search" => {
+            if let Some(flag) = args.remove("indexed") {
+                args.entry("has_summary").or_insert(flag);
+            }
+        }
+        // Said before the empty fields a model fills in are dropped.
+        "memory_update" => crate::memory::index::read_empty_summary(args),
+        _ => {}
+    }
 }
 
 /// Dispatch-boundary fixes ported from `linggen/src/engine/tools/memory_tool.rs`.
@@ -613,10 +643,9 @@ pub fn prepare(args: &mut Value) {
     }
 
     // 3. `past_ttl=true` is a bulk-eviction sweep — it wants every past-TTL
-    //    episodic row regardless of `type`/`from`/`outcome`. gpt-5.5 has
-    //    been observed to over-fill these with hallucinated defaults
-    //    (`type=fact, from=user, outcome=positive`) which narrows the
-    //    sweep to zero rows. Strip them at the dispatch boundary; the
+    //    episodic row regardless of `type`/`from`. gpt-5.5 has been observed to
+    //    over-fill these with hallucinated defaults (`type=fact,
+    //    from=user`) which narrows the sweep to zero rows. Strip them at the dispatch boundary; the
     //    schema doesn't expose them on list, but defend defensively.
     //    Not gated on `verb == "list"`: `past_ttl` is only meaningful on a
     //    sweep, so stripping it wherever it appears costs nothing and covers
@@ -626,7 +655,7 @@ pub fn prepare(args: &mut Value) {
         .and_then(|v| v.as_bool())
         .unwrap_or(false);
     if is_ttl_sweep {
-        for k in ["type", "from", "outcome"] {
+        for k in ["type", "from"] {
             let _ = obj.remove(k);
         }
     }

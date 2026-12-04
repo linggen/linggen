@@ -3,7 +3,7 @@
 //! public shape of a row on output (no embedding vector).
 
 use crate::memory::Memory as Row;
-use crate::memory::{AccountScope, Hit, MemoryType, Origin, Outcome, SortOrder, Status, Tier};
+use crate::memory::{AccountScope, Hit, MemoryType, Origin, SortOrder, Status, Tier};
 use chrono::{DateTime, Utc};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
@@ -82,10 +82,15 @@ where
 /// it bloats every response by ~13 KB / row (noisy for the model, for logs,
 /// and for the data UI). The CLI's NDJSON output keeps vectors — they
 /// matter for `add --stdin` round-trips.
+///
+/// The flag another machine's older build reads (`memory::index`) is left
+/// out too: whoever is answered here sees the summary, and nothing that
+/// reads an answer (the phone, the skills) asks for more.
 pub(crate) fn fact_public(fact: &Row) -> Value {
     let mut v = serde_json::to_value(fact).unwrap_or_else(|_| Value::Null);
     if let Some(obj) = v.as_object_mut() {
         obj.remove("vector");
+        obj.remove("indexed");
     }
     v
 }
@@ -137,8 +142,6 @@ pub struct AddRequest {
         deserialize_with = "deserialize_optional_lenient"
     )]
     pub from: Option<Origin>,
-    #[serde(default, deserialize_with = "deserialize_optional_lenient")]
-    pub outcome: Option<Outcome>,
     /// HOST-FILLED, request only: the session's cwd — the row's stored
     /// `scope` when the model names none, and the base the named one is
     /// checked against. Never stored under this name.
@@ -153,13 +156,14 @@ pub struct AddRequest {
     /// HOST-FILLED: the session's root (git root, or where it started).
     #[serde(default)]
     pub root: Option<String>,
-    /// One line (≤ 80 chars) saying what the row is for — what the index
-    /// shows for an indexed row.
+    /// One line (≤ 80 chars) saying what the row is for: puts it in its
+    /// directory's index under that line (`memory::index`).
     #[serde(default)]
     pub summary: Option<String>,
-    /// Put the row in its directory's index.
+    /// An older caller's way to say the same: true alone takes the row's
+    /// opening as its line, false takes it out.
     #[serde(default)]
-    pub indexed: bool,
+    pub indexed: Option<bool>,
     /// The row is about the person, not the project: store it with no
     /// `scope`, whatever a host stamped. Wins over `cwd` — the stamp hooks
     /// fill `cwd` mechanically, and this is the model saying the stamp is
@@ -168,14 +172,10 @@ pub struct AddRequest {
     pub global: bool,
     #[serde(default, deserialize_with = "deserialize_optional_datetime")]
     pub occurred_at: Option<DateTime<Utc>>,
-    /// The date the dream looks at this row again: set on a row that is true
-    /// only for a period, carried forward when the dream promotes one.
-    #[serde(default, deserialize_with = "deserialize_optional_datetime")]
-    pub review_at: Option<DateTime<Utc>>,
     pub source_session: Option<String>,
     /// Writing host identifier (`linggen`, `claude-code`, `codex`, …).
     /// Distinct from `from` (which captures whether the content came
-    /// from `user` / `agent` / `derived`); this records which tool
+    /// from `user` or `agent`); this records which tool
     /// runtime committed the row. Optional — older callers omit it.
     pub host: Option<String>,
     /// Route the write to the **episodic** staging store instead of the
@@ -215,7 +215,7 @@ pub struct AddRequest {
     /// `replace_ids` targets rows in the user's voice (`from=user`); the
     /// daemon refuses such writes otherwise (the merge law's floor,
     /// enforced at the store so no frontend can silently rewrite the
-    /// user's voice). Derived-row replaces never need it. It is also the
+    /// user's voice). Replacing the agent's own rows never needs it. It is also the
     /// person's own "remember this": without it (or `dream`) a write that
     /// asks for `core` or `semantic` lands episodic.
     #[serde(default)]
@@ -312,7 +312,7 @@ impl AccountScopeDTO {
 
 /// Filter block shared by `search`, `list`, and `forget`. All fields
 /// optional; an empty block matches every row. Every enum-typed field
-/// accepts the lowercase variant name (`"fact"`, `"positive"`, …).
+/// accepts the lowercase variant name (`"fact"`, `"user"`, …).
 #[derive(Debug, Default, Deserialize)]
 pub struct FilterDTO {
     /// Rows of any of these skills (`~/.linggen/skills/<name>` and below).
@@ -324,9 +324,10 @@ pub struct FilterDTO {
     /// whole store.
     #[serde(default)]
     pub contexts_any: Vec<String>,
-    /// Only rows with this `indexed` flag.
-    #[serde(default)]
-    pub indexed: Option<bool>,
+    /// Only the rows in their directory's index, or only the rest: what the
+    /// tools call `has_summary`, and every caller before them `indexed`.
+    #[serde(default, rename = "indexed", alias = "has_summary")]
+    pub in_index: Option<bool>,
     /// Whose rows. Absent = the store owner's; an account id = that
     /// person's; `all_accounts: true` = everyone's (maintenance only).
     #[serde(flatten)]
@@ -356,8 +357,6 @@ pub struct FilterDTO {
         deserialize_with = "deserialize_optional_lenient"
     )]
     pub from: Option<Origin>,
-    #[serde(default, deserialize_with = "deserialize_optional_lenient")]
-    pub outcome: Option<Outcome>,
     #[serde(default, deserialize_with = "deserialize_optional_datetime")]
     pub since: Option<DateTime<Utc>>,
     /// Upper bound on `COALESCE(occurred_at, created_at)`. `older_than`
@@ -444,6 +443,11 @@ pub struct SearchRequest {
     /// like `min_score`.
     #[serde(default)]
     pub skip_if_warming: bool,
+    /// The search is no recall: a person looking, or the memory agent's own
+    /// reading. Its rows are not counted as handed to a model
+    /// (`ops::recalls`). Not in the advertised schema.
+    #[serde(default)]
+    pub uncounted: bool,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -520,18 +524,11 @@ pub struct CountRequest {
 }
 
 /// Update semantics mirror the CLI: explicit set-vs-clear via twin
-/// fields (`outcome` / `clear_outcome`, `scope` / `clear_scope`). Absent
+/// fields (`summary` / `clear_summary`, `scope` / `clear_scope`). Absent
 /// fields mean "leave unchanged." Set wins over clear if both are given.
 #[derive(Debug, Deserialize)]
 pub struct UpdateRequest {
     pub id: String,
-    /// Heat bookkeeping (`memory::expiry`), from the hooks: add to the row's
-    /// `recalled` / `used` counters. Alone it changes nothing else — not
-    /// even `updated_at`. Not in the advertised schema.
-    #[serde(default)]
-    pub bump_recalled: u32,
-    #[serde(default)]
-    pub bump_used: u32,
     pub content: Option<String>,
     /// One line the store adds after the row's text as `[today] …`, the
     /// text itself untouched (`voice::VoiceAction::AddLine`): how the dream
@@ -539,12 +536,14 @@ pub struct UpdateRequest {
     /// `content`. Not in the advertised schema.
     #[serde(default)]
     pub log_line: Option<String>,
-    /// New one-line summary; `clear_summary` removes it.
+    /// New one-line summary, which puts the row in its directory's index;
+    /// `clear_summary` takes it out, and so does an empty one that is the
+    /// whole change (`memory::index::in_older_words`).
     #[serde(default)]
     pub summary: Option<String>,
     #[serde(default)]
     pub clear_summary: bool,
-    /// Put the row in (true) or take it out of (false) its dir's index.
+    /// See [`AddRequest::indexed`].
     #[serde(default)]
     pub indexed: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_optional_lenient")]
@@ -559,10 +558,6 @@ pub struct UpdateRequest {
         deserialize_with = "deserialize_optional_lenient"
     )]
     pub from: Option<Origin>,
-    #[serde(default, deserialize_with = "deserialize_optional_lenient")]
-    pub outcome: Option<Outcome>,
-    #[serde(default)]
-    pub clear_outcome: bool,
     /// The stored scope: the absolute directory the row is about. `cwd` is
     /// its pre-v2 name, accepted for one release.
     #[serde(default, rename = "scope", alias = "cwd")]
@@ -584,10 +579,6 @@ pub struct UpdateRequest {
     pub occurred_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub clear_occurred_at: bool,
-    /// The next date the dream looks at the row again (a "still true" ruling
-    /// moves it forward). Never cleared: a row either has a date or none.
-    #[serde(default, deserialize_with = "deserialize_optional_datetime")]
-    pub review_at: Option<DateTime<Utc>>,
     /// `Some(true)` = episodic only, `Some(false)` = semantic only,
     /// **`None` (default) = locate the id in whichever table holds it**
     /// before applying the patch.
@@ -595,7 +586,7 @@ pub struct UpdateRequest {
     pub episodic: Option<bool>,
     /// See [`AddRequest::user_directed`]. Required when this update
     /// rewrites `content` on a `from=user` row, and to raise `tier`;
-    /// other metadata-only patches (scope, summary, indexed) stay unguarded.
+    /// other metadata-only patches (scope, summary) stay unguarded.
     #[serde(default)]
     pub user_directed: bool,
     /// See [`AddRequest::dream`].
@@ -636,6 +627,9 @@ pub struct RestampRequest {
 pub struct ForgetRequest {
     #[serde(flatten)]
     pub filters: FilterDTO,
+    /// A filter until 2026-12; a delete that names it is refused.
+    #[serde(default)]
+    pub outcome: Option<Value>,
     /// Target the episodic table instead of the default semantic table.
     #[serde(default)]
     pub episodic: bool,
@@ -644,6 +638,19 @@ pub struct ForgetRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What callers of the last release still send is read past: the two
+    /// retired fields, the counts, `derived`.
+    #[test]
+    fn an_older_callers_fields_are_no_error() {
+        let add: AddRequest = serde_json::from_value(json!({
+            "content": "x", "from": "derived", "outcome": "positive", "review_at": "2026-12-30", "indexed": true
+        }))
+        .unwrap();
+        assert_eq!((add.from, add.indexed), (Some(Origin::Agent), Some(true)));
+        let edit = json!({"id": "x", "bump_recalled": 1, "bump_used": 1, "clear_outcome": true, "review_at": "soon"});
+        assert!(serde_json::from_value::<UpdateRequest>(edit).is_ok());
+    }
 
     #[test]
     fn update_takes_scope_and_its_old_name() {

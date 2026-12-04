@@ -236,7 +236,7 @@ async fn no_queued_words_are_thrown_away() {
 
     front.set_up(false);
     b.ok("update", json!({"id": gone, "content": "Alex keeps three hives"})).await;
-    b.ok("update", json!({"id": hot, "bump_recalled": 1})).await;
+    b.ok("recalled", json!({"counts": {hot.as_str().unwrap(): 1}})).await;
     tokio::time::sleep(Duration::from_millis(5)).await;
     a.ok("delete", json!({"id": gone})).await;
     a.ok("update", json!({"id": hot, "summary": "honey"})).await;
@@ -251,6 +251,32 @@ async fn no_queued_words_are_thrown_away() {
     assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
     assert!(open[0]["content"].as_str().unwrap().starts_with("Alex keeps three hives\n["), "{open}");
     assert_eq!(contents(&b).await, contents(&a).await);
+}
+
+/// A replica's searches are counted on its primary's rows: the sweep that
+/// reads the count is there. While it is away they wait in the queue.
+#[tokio::test]
+async fn what_a_replica_recalls_is_counted_on_the_primary() {
+    let (a, b, front) = paired().await;
+    let row = a.add(json!({"content": "Alex sells honey", "tier": "semantic", "user_directed": true})).await;
+    ling_mem::replica::sync_once(&b.state).await;
+    let count = |m: &Mem| {
+        let state = std::sync::Arc::clone(&m.state);
+        let id = row["id"].as_str().unwrap().to_string();
+        async move { state.store.get(&id).await.unwrap().unwrap().recalled }
+    };
+    // What `ops::recalls` sends after a while.
+    let counted = json!({"counts": {row["id"].as_str().unwrap(): 1}});
+    b.ok("recalled", counted.clone()).await;
+    assert_eq!((count(&a).await, count(&b).await), (1, 1));
+
+    front.set_up(false);
+    b.ok("recalled", counted).await;
+    assert_eq!((count(&a).await, outbox_len(&b)), (1, 1));
+    front.set_up(true);
+    ling_mem::replica::sync_once(&b.state).await;
+    assert_eq!((count(&a).await, outbox_len(&b)), (2, 0));
+    assert_eq!(count(&b).await, 2);
 }
 
 /// The primary names its home account on every pull; a replica that was

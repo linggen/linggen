@@ -108,7 +108,7 @@ async fn replace_ids_expires_semantic_rows_and_deletes_staged_ones() {
             "Alex uses vim",
             "fact",
             "semantic",
-            "derived",
+            "agent",
             json!({
                 "expired_at": "<time>",
                 "superseded_by": winner,
@@ -151,7 +151,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
     let again = m
         .ok(
             "add",
-            json!({"content": "Alex bakes sourdough", "outcome": "positive", "summary": "bakes", "source_session": "s-9"}),
+            json!({"content": "Alex bakes sourdough", "summary": "bakes", "source_session": "s-9"}),
         )
         .await;
     assert_eq!(
@@ -160,8 +160,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
             "action": "merged",
             "similarity": 1.0,
             "previous_id": id(&promoted["fact"]),
-            "fact": row("Alex bakes sourdough", "fact", "semantic", "derived", json!({
-                "outcome": "positive",
+            "fact": row("Alex bakes sourdough", "fact", "semantic", "agent", json!({
                 "summary": "bakes",
                 "source_session": "s-9",
                 "host": "codex",
@@ -198,19 +197,13 @@ async fn a_core_row_has_no_scope_and_no_index() {
         .await;
     assert_eq!(
         scrub(&core),
-        row(
-            "Alex lives in Lisbon",
-            "fact",
-            "core",
-            "derived",
-            json!({"summary": "Lisbon"})
-        )
+        row("Alex lives in Lisbon", "fact", "core", "agent", json!({}))
     );
     let scoped = m
         .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "indexed": true, "tier": "semantic", "user_directed": true}))
         .await;
     assert_eq!(scoped["scope"], "/opt/alex/go");
-    assert_eq!(scoped["indexed"], true);
+    assert_eq!(scoped["summary"], "Alex uses tabs in Go");
     assert_eq!(scoped["tier"], "semantic");
     let raised = m
         .ok(
@@ -219,7 +212,7 @@ async fn a_core_row_has_no_scope_and_no_index() {
         )
         .await;
     assert!(raised.get("scope").is_none(), "{raised}");
-    assert!(raised.get("indexed").is_none(), "{raised}");
+    assert!(raised.get("summary").is_none(), "{raised}");
 }
 
 #[tokio::test]
@@ -227,7 +220,7 @@ async fn forget_refuses_an_empty_filter() {
     let m = Mem::start().await;
     m.add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))
         .await;
-    let why = "forget refuses an empty filter — supply at least one of apps, type, tier, from, outcome, since, until, source_session";
+    let why = "forget refuses an empty filter — supply at least one of apps, type, tier, from, since, until, source_session";
     for body in [
         json!({}),
         json!({"scope_root": "/opt/alex"}),
@@ -236,6 +229,9 @@ async fn forget_refuses_an_empty_filter() {
     ] {
         assert_refused(&m.call("forget", body).await, 400, "BAD_REQUEST", why);
     }
+    // A filter that is gone narrows nothing: refused, not read past.
+    let gone = m.call("forget", json!({"type": "fact", "outcome": "negative"})).await;
+    assert_refused(&gone, 400, "BAD_REQUEST", "forget cannot go by outcome any more: rows have none. Narrow it another way");
     assert_eq!(m.ok("count", json!({})).await["count"], 1);
 }
 

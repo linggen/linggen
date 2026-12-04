@@ -53,17 +53,21 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
 
 - **`memory_search`** — `op` omitted or `semantic`: `query` (required), `tier`,
   `scope_root` (filled by the host), `limit`. `op: get`: `id`. `op: list`:
-  `tier`, `types`, `scope_root`, `indexed`, `past_ttl`, `day`, `unjudged`,
+  `tier`, `types`, `status`, `scope_root`, `has_summary`, `past_ttl`, `day`, `unjudged`,
   `sort`, `limit`, `offset`. A call with only `query` is a semantic search. An
   `id` or list filters without `op` are refused with the form that works.
 - **`memory_add`** — `content` (required), `type`, `from`, `tier`, `scope`,
-  `summary`, `indexed`, `global`, `replace_ids`, `user_directed`,
+  `summary`, `status`, `global`, `replace_ids`, `user_directed`,
   `occurred_at`, and `host`, `source_session`, `cwd`, `root` (filled by the
   host).
 - **`memory_update`** — `id` (required), `content`, `type`, `tier`, `scope`,
-  `summary`, `indexed`, `global`, `status`, `user_directed`. It takes no `host`, `cwd`,
+  `summary` (an empty string on its own clears it), `global`, `status`,
+  `user_directed`. It takes no `host`, `cwd`,
   `root` or `source_session`; a stamped one is refused.
 - **`memory_delete`** — `id`.
+- Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
+  `bump_used`, `from: derived`) are not listed, but an older plugin's call still
+  works: `catalog/memory.rs` `older_words` (memory-spec.md § Decided).
 - **`memory_upkeep`** — `op` is required: `session_start`, `harvest_day`,
   `days`, `remember_day`, `role`, `sweep`, `chains`, `dream_status`,
   `dream_run`.
@@ -241,7 +245,7 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
   `autostart.sh` and `recall.sh`, recall once per user message since the event
   fires before every model call) and `rules/AGENTS.md` (the few memory rules).
   Not covered: cwd stamping of writes (Antigravity's matchers name its own
-  tools) and the heat count (no Stop adapter). Hooks run in the CLI and, per
+  tools). Hooks run in the CLI and, per
   its docs, the App; a forum report says the IDE ran none on older builds, so
   there only the tools and the rules apply. `config.sh` re-points the entry
   (`sync`) when `/linggen:config` changes the address. Engine side: the
