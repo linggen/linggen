@@ -198,8 +198,9 @@ a live file carries the old sentences or a fixture drifts from the server text.
   after their answer. Runs on the primary. Started from Settings → Memory or
   `/linggen:solve`; the settings page shows each row with its doubt, to correct
   or to leave as it is. Session start counts them in the upkeep line.
-- The old queue's file (`.issues.json`) was moved onto the rows once, when the
-  store was first opened by this version, and kept as `.issues.json.moved`.
+- The old queue's file (`.issues.json`) was moved onto the rows once, in the
+  background after this version first opened the store, and kept as
+  `.issues.json.moved`.
 - Scan, solve and dream are separate missions; one of each may run at once.
   Missions never prompt: a call outside their grants is refused.
 

@@ -142,6 +142,11 @@ pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     let _warmup = start_embedding_warmup(&state);
     crate::ops::upkeep::spawn(Arc::clone(&state));
     crate::replica::spawn(Arc::clone(&state));
+    // Beside the answers, not before them: a long queue takes minutes.
+    tokio::spawn({
+        let state = Arc::clone(&state);
+        async move { crate::ops::queue_move::run(&state).await }
+    });
     Ok(state)
 }
 
@@ -205,16 +210,14 @@ async fn open_with(
     let recall = Arc::new(Recall::new(Arc::clone(&semantic), Arc::clone(&episodic)));
     let embedder = Arc::new(LoadOnce::new(load));
     let bound = self_addr(&self_base);
-    let state = Memory::new(
+    Ok(Arc::new(Memory::new(
         semantic,
         episodic,
         recall,
         embedder,
         data_dir.to_path_buf(),
         bound,
-    );
-    crate::ops::queue_move::run(&state).await;
-    Ok(Arc::new(state))
+    )))
 }
 
 /// Serve memory's routes on a free loopback port of this process, for as

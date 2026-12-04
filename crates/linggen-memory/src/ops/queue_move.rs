@@ -1,4 +1,5 @@
-//! The old review queue's way onto the rows, once, at the store's open.
+//! The old review queue's way onto the rows, once, beside the engine's first
+//! answers after it opened the store (a long queue takes minutes).
 //!
 //! Until 2026-12 the dream's doubts stood in a file beside the store
 //! (`.issues.json`). A doubt is on the row now (`status: solve` and a dated
@@ -50,8 +51,8 @@ fn queue_path(data_dir: &Path) -> PathBuf {
 
 /// Move what the queue's file holds onto the rows. Only for a store that is
 /// its own: a replica's file is its old primary's copy, and the rows come
-/// with the pull. Never in the way of opening the store: what fails is said
-/// in the log and tried again at the next open.
+/// with the pull. What fails is said in the log and tried again at the next
+/// open.
 pub(crate) async fn run(state: &Memory) {
     let path = queue_path(&state.data_dir);
     if !path.exists() || state.replica.role() == crate::replica::state::Role::Replica {
@@ -69,12 +70,13 @@ async fn move_all(state: &Memory, path: &Path) -> anyhow::Result<()> {
     let queue: Queue = serde_json::from_slice(&tokio::fs::read(path).await?).context("reading it")?;
     let (open, closed): (Vec<Item>, Vec<Item>) =
         queue.issues.into_iter().partition(|i| i.status == "open");
-    // The closed ones first: a row named by both ends up `solve`.
-    for item in &closed {
-        settle_rows(state, item).await?;
-    }
+    // The open ones first: they are few, and a row named by both is `solve`
+    // by then, which a closed item leaves alone.
     for item in &open {
         doubt_newest(state, item).await?;
+    }
+    for item in &closed {
+        settle_rows(state, item).await?;
     }
     tokio::fs::rename(path, path.with_extension("json.moved")).await?;
     tracing::info!(
@@ -158,8 +160,11 @@ mod tests {
     use chrono::{Duration, SubsecRound};
     use serde_json::{json, Value};
 
+    /// The store as the engine has it once the move is through.
     async fn opened(dir: &Path) -> crate::http::state::SharedState {
-        crate::hosted::open_quiet_fake(dir, String::new()).await.unwrap()
+        let state = crate::hosted::open_quiet_fake(dir, String::new()).await.unwrap();
+        run(&state).await;
+        state
     }
 
     fn at(days_ago: i64) -> DateTime<Utc> {
