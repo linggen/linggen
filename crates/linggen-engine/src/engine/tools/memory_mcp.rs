@@ -297,8 +297,8 @@ impl<'a> Takes<'a> {
     }
 }
 
-/// A delegated brief is not the person's words. File such a claim as a
-/// derived row, and leave authorization of changes to user rows to the guard.
+/// A delegated brief is not the person's words. File such a claim as the
+/// agent's row, and leave authorization of changes to user rows to the guard.
 fn attribute_row(tools: &Tools, takes: &Takes, args: &mut Value) {
     if !tools.delegated_session || tools.person_spoke {
         return;
@@ -306,7 +306,7 @@ fn attribute_row(tools: &Tools, takes: &Takes, args: &mut Value) {
     if takes.field("from")
         && args.get("from").and_then(Value::as_str).is_some_and(|s| s.eq_ignore_ascii_case("user"))
     {
-        set(args, "from", Value::String("derived".into()));
+        set(args, "from", Value::String("agent".into()));
     }
     if let Some(obj) = args.as_object_mut() {
         obj.remove("user_directed");
@@ -321,12 +321,19 @@ fn attribute_row(tools: &Tools, takes: &Takes, args: &mut Value) {
 /// by no person — on a branch that takes the field. Stronger than a flag a
 /// model may type, weaker than a process boundary: it stops an agent that
 /// follows its instructions, as the `user_directed` floor does.
+///
+/// With it goes `uncounted` on its searches: the dream's, the scan's and
+/// the solve's reading is upkeep, not recall, and a row lives on by being
+/// recalled (`ling_mem`'s `ops::recalls`).
 fn stamp_dream(tools: &Tools, takes: &Takes, args: &mut Value) {
-    if let Some(obj) = args.as_object_mut() {
-        obj.remove("dream");
-    }
-    if tools.agent_id() == Some(crate::agent_ids::MEMORY_AGENT_ID) && takes.accepts("dream") {
-        set(args, "dream", Value::Bool(true));
+    let upkeep = tools.agent_id() == Some(crate::agent_ids::MEMORY_AGENT_ID);
+    for field in ["dream", "uncounted"] {
+        if let Some(obj) = args.as_object_mut() {
+            obj.remove(field);
+        }
+        if upkeep && takes.accepts(field) {
+            set(args, field, Value::Bool(true));
+        }
     }
 }
 
@@ -458,7 +465,7 @@ async fn bound_skill_dir(tools: &Tools) -> Option<std::path::PathBuf> {
 ///
 /// Which writes are guarded is read off the **shape of the request**, not the
 /// tool's name: `replace_ids` retires rows, and new `content` on an existing
-/// `id` rewrites one. A metadata-only edit (tier, scope, summary, indexed) changes
+/// `id` rewrites one. A metadata-only edit (tier, scope, summary) changes
 /// nothing the row says and stays unguarded.
 ///
 /// Each target's voice is read through `reg`.
@@ -567,7 +574,7 @@ mod tests {
 
         tools.delegated_session = true;
         attribute_row(&tools, &takes, &mut args);
-        assert_eq!(args["from"], "derived");
+        assert_eq!(args["from"], "agent");
         assert!(!has(&args, "user_directed"));
 
         tools.person_spoke = true;
@@ -780,7 +787,7 @@ mod tests {
             }
         };
         let theirs = add("Alex takes green tea", "user").await;
-        let mine = add("Alex's kettle is in the left cupboard", "derived").await;
+        let mine = add("Alex's kettle is in the left cupboard", "agent").await;
         let tools = Tools::new(std::env::temp_dir()).unwrap();
 
         let mut replace = json!({"content": "Alex takes black tea", "replace_ids": [theirs]});
@@ -963,6 +970,14 @@ mod tests {
         let takes = Takes::of(&search_tool, &search);
         stamp_dream(&keeper, &takes, &mut search);
         assert!(search.get("dream").is_none());
+        // Its search is upkeep's reading; anyone else's is a recall.
+        let mut search = json!({"query": "q"});
+        let takes = Takes::of(&search_tool, &search);
+        stamp_dream(&keeper, &takes, &mut search);
+        assert_eq!(search["uncounted"], json!(true));
+        assert!(update.get("uncounted").is_none());
+        stamp_dream(&as_agent("ling"), &takes, &mut search);
+        assert!(search.get("uncounted").is_none(), "ling claimed it");
     }
 
     /// The model is never shown the field: the stamp is the host's.
@@ -1104,14 +1119,14 @@ mod tests {
             args
         };
         let plain = write("ling", his("Ship 3.0 in December", json!({}))).await.unwrap();
-        let rule = write("ling", his("Always run the tests first", json!({"indexed": true}))).await.unwrap();
+        let rule = write("ling", his("Always run the tests first", json!({"summary": "tests first"}))).await.unwrap();
         let (plain, rule) = (plain["fact"]["id"].clone(), rule["fact"]["id"].clone());
         assert_eq!(plain.is_string() && rule.is_string(), true);
 
         // Any other agent: the engine's guard stops the replace.
         let blocked = write(
             "ling",
-            json!({"content": "Ship 3.0 in January", "from": "derived", "replace_ids": [plain]}),
+            json!({"content": "Ship 3.0 in January", "from": "agent", "replace_ids": [plain]}),
         )
         .await
         .unwrap_err()
@@ -1121,7 +1136,7 @@ mod tests {
         // The standing rule: refused by the store, in the dream's own words.
         let refused = write(
             dream,
-            json!({"content": "Run the tests second", "from": "derived", "tier": "semantic", "replace_ids": [rule]}),
+            json!({"content": "Run the tests second", "from": "agent", "tier": "semantic", "replace_ids": [rule]}),
         )
         .await
         .unwrap();
@@ -1145,7 +1160,7 @@ mod tests {
         let replaced = write(
             dream,
             json!({"content": "3.0 shipped on 2026-12-02 (was, 2026-11-20: ship 3.0 in December)",
-                "from": "derived", "tier": "semantic", "replace_ids": [plain]}),
+                "from": "agent", "tier": "semantic", "replace_ids": [plain]}),
         )
         .await
         .unwrap();

@@ -13,7 +13,7 @@
               "list",
               "get"
             ],
-            "description": "omit op for semantic · semantic: query, tier?, scope_root?, limit? · list: tier?, types?, status?, scope_root?, indexed?, past_ttl?, day?, unjudged?, sort?, limit?, offset? · get: id"
+            "description": "omit op for semantic · semantic: query, tier?, scope_root?, limit? · list: tier?, types?, status?, scope_root?, has_summary?, past_ttl?, day?, unjudged?, sort?, limit?, offset? · get: id"
           },
           "query": {
             "type": "string",
@@ -61,9 +61,9 @@
             ],
             "description": "solve = not settled yet. Asked what is left, list these: a short-term one is the person's unfinished business; the long-term ones are old rows to check, said as one count (/linggen:solve goes through them)."
           },
-          "indexed": {
+          "has_summary": {
             "type": "boolean",
-            "description": "Only indexed rows (true) or only the rest (false)."
+            "description": "Only rows with a summary (true): the standing rules, each in its scope's index. Or only the rest (false)."
           },
           "past_ttl": {
             "type": "boolean",
@@ -96,7 +96,7 @@
     },
     {
       "name": "memory_add",
-      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. Default from derived; the user's own words are from=user. scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule gets indexed:true and a one-line summary. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
+      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -128,10 +128,9 @@
             "type": "string",
             "enum": [
               "user",
-              "agent",
-              "derived"
+              "agent"
             ],
-            "description": "Whose words: user = the user stated it (a preference, a decision, a fact about them); agent = you did or observed it; derived (default) = your inference."
+            "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."
           },
           "tier": {
             "type": "string",
@@ -148,11 +147,7 @@
           },
           "summary": {
             "type": "string",
-            "description": "One line, ≤ 80 chars: what this row is for — what the index shows in its place. Matters on indexed rows; without one the index shows the row's opening."
-          },
-          "indexed": {
-            "type": "boolean",
-            "description": "true = put the row in its scope's index: its summary loads at every session start in that directory or below. For standing rules the user states (\"always…\", \"from now on…\")."
+            "description": "For a standing rule the user states (\"always…\", \"from now on…\"), and for nothing else: one line, ≤ 80 chars, saying what the rule is. It puts the row in its scope's index: the line loads at every session start in that directory or below. Leave it out on an ordinary row."
           },
           "host": {
             "type": "string",
@@ -198,7 +193,7 @@
     },
     {
       "name": "memory_update",
-      "description": "Edit one row in place by id (content, type, tier, scope or global, summary, indexed); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
+      "description": "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -244,11 +239,7 @@
           },
           "summary": {
             "type": "string",
-            "description": "New one-line summary (≤ 80 chars) — what the index shows for an indexed row."
-          },
-          "indexed": {
-            "type": "boolean",
-            "description": "Put the row in (true) or take it out of (false) its scope's index."
+            "description": "A standing rule's one line (≤ 80 chars): puts the row in its scope's index, or changes its line there. An empty string, with nothing else to change, clears it: the row leaves the index."
           },
           "global": {
             "type": "boolean",
@@ -375,7 +366,7 @@
           },
           "derived_only": {
             "type": "boolean",
-            "description": "Only clusters mergeable unattended (every row from=derived, tier=semantic). Unattended condense passes MUST set true."
+            "description": "Only clusters mergeable unattended (every row your own note: from=agent, tier=semantic). Unattended condense passes MUST set true."
           },
           "day": {
             "type": "string",

@@ -52,6 +52,47 @@ async fn initialize_and_tools_list() {
     }
 }
 
+/// What the plugins of the last release say works at the door that refuses
+/// what it does not know: their fields are read in today's words or past.
+#[tokio::test]
+async fn the_last_releases_calls_are_taken_at_the_door() {
+    let m = Mem::start().await;
+    let rule = call(
+        &m,
+        "memory_add",
+        json!({"content": "Alex signs commits", "indexed": "true", "from": "derived", "outcome": "positive", "review_at": "2026-12-30"}),
+    )
+    .await["fact"]
+        .clone();
+    assert_eq!((&rule["summary"], &rule["from"]), (&json!("Alex signs commits"), &json!("agent")));
+    let id = &rule["id"];
+    for gone in [json!({"bump_recalled": 1, "bump_used": 1}), json!({"review_at": "2027-01-01"})] {
+        let mut args = gone;
+        args["id"] = id.clone();
+        assert_eq!(call(&m, "memory_update", args).await, rule, "changes nothing");
+    }
+    let rules = |flag: &'static str| json!({"op": "list", flag: true, "from": "derived", "outcome": "positive"});
+    for flag in ["indexed", "has_summary"] {
+        assert_eq!(call(&m, "memory_search", rules(flag)).await.as_array().unwrap().len(), 1);
+    }
+    let out = call(&m, "memory_update", json!({"id": id, "indexed": false})).await;
+    assert!(out.get("summary").is_none(), "{out}");
+}
+
+/// Out of the index the way the tool's own text says it, and not by an
+/// empty field a model filled in beside a real change.
+#[tokio::test]
+async fn an_empty_summary_takes_a_row_out_of_the_index() {
+    let m = Mem::start().await;
+    let rule = call(&m, "memory_add", json!({"content": "Alex signs commits", "summary": "sign commits"})).await;
+    let id = &rule["fact"]["id"];
+    let kept = call(&m, "memory_update", json!({"id": id, "type": "preference", "summary": "", "status": ""})).await;
+    assert_eq!(kept["summary"], "sign commits");
+    let out = call(&m, "memory_update", json!({"id": id, "summary": "", "content": ""})).await;
+    assert!(out.get("summary").is_none(), "{out}");
+    assert_eq!(out["content"], "Alex signs commits");
+}
+
 #[tokio::test]
 async fn add_search_list_and_delete_through_tools_call() {
     let m = Mem::start().await;
@@ -63,7 +104,7 @@ async fn add_search_list_and_delete_through_tools_call() {
     .await;
     assert_eq!(
         scrub(&added),
-        json!({"action": "added", "fact": row("Alex prefers green tea", "fact", "semantic", "derived", json!({}))})
+        json!({"action": "added", "fact": row("Alex prefers green tea", "fact", "semantic", "agent", json!({}))})
     );
     let id = added["fact"]["id"].clone();
 

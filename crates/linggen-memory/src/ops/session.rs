@@ -9,7 +9,7 @@
 //!   session's recall could see, one line each, within [`OPEN_BUDGET_CHARS`].
 //!   The agent updates THAT row when one moves on (`doc/memory-spec.md`
 //!   "When the agent is told": said here once, never as a count per turn).
-//! - **index** — given a `cwd`, the summaries of `indexed` rows filed at that
+//! - **index** — given a `cwd`, the summaries of the rows filed at that
 //!   directory or a parent, nearest first, within [`INDEX_BUDGET_CHARS`].
 //!   One line each; the agent reads a row in full by its id (`memory_search` op=get).
 //! - **upkeep** — only when the host asks (`upkeep`): the one line about
@@ -133,7 +133,7 @@ pub(in crate::ops) async fn session_start(
     let mut index = Vec::new();
     if let Some(p) = &place {
         let filters = Filters {
-            indexed: Some(true),
+            in_index: Some(true),
             scope_in: p
                 .chain
                 .iter()
@@ -232,17 +232,9 @@ fn line(row: &Row) -> String {
     format!("- {} (id={})", row.content.trim(), row.id)
 }
 
-/// One index line: the summary, or the content's opening when a row has none.
+/// One index line: the row's summary, which is what put it there.
 fn index_line(row: &Row) -> String {
-    let text = row.summary.clone().unwrap_or_else(|| {
-        let flat = row.content.split_whitespace().collect::<Vec<_>>().join(" ");
-        if flat.chars().count() <= 80 {
-            flat
-        } else {
-            format!("{}…", flat.chars().take(79).collect::<String>())
-        }
-    });
-    format!("- {text} (id={})", row.id)
+    format!("- {} (id={})", row.summary.as_deref().unwrap_or_default(), row.id)
 }
 
 pub struct SessionStart {
@@ -503,7 +495,7 @@ const INDEX_FOOTER: &str = "\nThese are standing rows filed for this directory: 
 
 fn skipped_note(skipped: usize) -> String {
     format!(
-        "\n({skipped} more indexed row(s) over the {INDEX_BUDGET_CHARS}-char budget — memory_search reaches them.)"
+        "\n({skipped} more row(s) of this index over the {INDEX_BUDGET_CHARS}-char budget — memory_search reaches them.)"
     )
 }
 
@@ -549,28 +541,27 @@ mod tests {
         }
     }
 
-    fn indexed(content: &str, cwd: &str, summary: Option<&str>) -> Row {
+    fn rule(content: &str, cwd: &str, summary: Option<&str>) -> Row {
         let mut m = Row::new(content, MemoryType::Preference, Origin::User);
         m.scope = Some(cwd.into());
-        m.summary = summary.map(str::to_string);
-        m.indexed = true;
+        m.summary = Some(summary.unwrap_or(content).to_string());
         m
     }
 
     #[test]
     fn the_index_is_nearest_first_under_dir_headings() {
         let p = place("/Users/alex/w/linggen/skills/lingjing");
-        let far = indexed(
+        let far = rule(
             "commit on main",
             "/Users/alex/w",
             Some("commit straight to main"),
         );
-        let near = indexed(
+        let near = rule(
             "rules in DESIGN",
             "/Users/alex/w/linggen/skills/lingjing",
             Some("写作规则见 DESIGN.md"),
         );
-        let elsewhere = indexed("sanji", "/Users/alex/w/rust/sanji", Some("sanji"));
+        let elsewhere = rule("sanji", "/Users/alex/w/rust/sanji", Some("sanji"));
         let (shown, block, skipped) = render_index(vec![far.clone(), elsewhere, near.clone()], &p);
         assert_eq!(shown.len(), 2);
         assert_eq!(skipped, 0);
@@ -586,7 +577,7 @@ mod tests {
         let p = place("/Users/alex/w/linggen/skills");
         let rows: Vec<Row> = (0..200)
             .map(|i| {
-                indexed(
+                rule(
                     &format!("row {i}"),
                     "/Users/alex/w/linggen/skills",
                     Some(&"x".repeat(70)),
@@ -596,7 +587,7 @@ mod tests {
         let (shown, block, skipped) = render_index(rows, &p);
         assert!(skipped > 0);
         assert_eq!(shown.len() + skipped, 200);
-        assert!(block.contains("more indexed row(s)"));
+        assert!(block.contains("more row(s) of this index"));
         // The whole block, footer and note included, stays within budget.
         assert!(
             block.chars().count() <= INDEX_BUDGET_CHARS,
@@ -605,16 +596,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_hookless_row_shows_its_opening() {
-        let r = indexed(&"y".repeat(200), "/x", None);
-        let l = index_line(&r);
-        assert!(l.starts_with("- yyyy"));
-        assert!(l.contains("…"));
-    }
-
     fn open_row(content: &str, at: &str) -> Row {
-        let mut m = Row::new(content, MemoryType::Decision, Origin::Derived);
+        let mut m = Row::new(content, MemoryType::Decision, Origin::Agent);
         m.status = Status::Solve;
         m.updated_at = Some(at.parse().unwrap());
         m
@@ -659,7 +642,7 @@ mod tests {
 
     #[test]
     fn an_unwritten_row_is_dated_by_its_creation() {
-        let mut r = Row::new("never edited", MemoryType::Fact, Origin::Derived);
+        let mut r = Row::new("never edited", MemoryType::Fact, Origin::Agent);
         r.status = Status::Solve;
         assert_eq!(
             written_day(&r),
@@ -721,7 +704,7 @@ mod tests {
         let p = place("/Users/alex/w/linggen/skills");
         let mut core = Row::new("Alex — founder", MemoryType::Fact, Origin::User);
         core.tier = Tier::Core;
-        let idx = indexed("rules", "/Users/alex/w/linggen/skills", Some("the rule"));
+        let idx = rule("rules", "/Users/alex/w/linggen/skills", Some("the rule"));
         let open = open_row("not settled", "2026-12-01T12:00:00Z");
         let upkeep = render_upkeep(3, "2026-12-01", 0, UpkeepOffer::Local);
         let s = SessionStart::build(vec![core], vec![idx], vec![open], upkeep.clone(), Some(&p));

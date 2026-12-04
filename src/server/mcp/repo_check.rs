@@ -399,7 +399,6 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
     let written = [
         ("autostart.sh", "{op: \"session_start\", cwd: $c, upkeep: $u}"),
         ("recall.sh", "{query:$q, limit:$l, skip_if_warming:true}"),
-        ("heat-stop.sh", "{id:$i, bump_recalled:1, bump_used:$u}"),
         (
             "recall-on-delegate.sh",
             "{query:$q, limit:$l, skip_if_warming:true} + (if ($c | length) > 0 then {scope_root:$c} else {} end)",
@@ -430,7 +429,8 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             "memory_search",
             serde_json::json!({"query": "what does Alex drink", "limit": 5, "skip_if_warming": true, "push": true, "scope_root": "/w"}),
         ),
-        // The Stop hook's heat bump.
+        // Not this plugin's: what the last release's Stop hook sends after
+        // every turn (2.7), taken and changing nothing.
         (
             "memory_update",
             serde_json::json!({"id": "a", "bump_recalled": 1, "bump_used": 0}),

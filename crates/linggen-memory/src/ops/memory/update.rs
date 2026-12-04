@@ -4,11 +4,12 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::memory::index::Asked;
 use crate::memory::Memory as Row;
 use crate::memory::{MemoryPatch, MemoryStore, Tier};
 use crate::ops::memory::dto::{fact_public, UpdateRequest};
 use crate::ops::memory::place::{
-    check_cap, clean_summary, lock_tier, scope_patch, tier_rank, Warrant,
+    check_cap, lock_tier, scope_patch, tier_rank, Warrant,
 };
 use crate::ops::memory::stores_for_read;
 use crate::ops::memory::voice::{self, guard_user_voice, VoiceAction};
@@ -17,25 +18,15 @@ use serde_json::Value;
 use std::sync::Arc;
 
 pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result<Value, MemError> {
-    if req.log_line.is_some()
-        && (req.content.is_some() || req.from.is_some() || req.bump_recalled > 0 || req.bump_used > 0)
-    {
+    if req.log_line.is_some() && (req.content.is_some() || req.from.is_some()) {
         return Err(MemError::bad_request(
             "log_line adds one line to the row as it is; send it without content or from",
         ));
-    }
-    if req.bump_recalled > 0 || req.bump_used > 0 {
-        return bump_heat(state, req).await;
     }
     let warrant = Warrant::of(req.user_directed, req.dream);
     // To call the person's words someone else's is the first step of
     // rewriting them.
     let rewrites = req.content.is_some() || req.from.is_some_and(|from| from != crate::memory::Origin::User);
-    let outcome_patch = match (req.outcome, req.clear_outcome) {
-        (Some(o), _) => Some(Some(o)),
-        (None, true) => Some(None),
-        (None, false) => None,
-    };
     // `~/…` expands; a relative path is no directory and is refused.
     let scope_dir = match req.scope_dir.filter(|d| !d.trim().is_empty()) {
         Some(d) => Some(
@@ -62,24 +53,16 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         (None, false) => None,
     };
 
-    let summary_patch = match (clean_summary(req.summary), req.clear_summary) {
-        (Some(h), _) => Some(Some(h)),
-        (None, true) => Some(None),
-        (None, false) => None,
-    };
+    let asked = Asked::of(req.summary.as_deref(), req.indexed, req.clear_summary);
     let mut patch = MemoryPatch {
         content: req.content,
-        summary: summary_patch,
-        indexed: req.indexed,
         r#type: req.r#type,
         tier: req.tier,
         status: req.status,
         origin: req.from,
-        outcome: outcome_patch,
         scope: scope_patch,
         host: host_patch,
         occurred_at: occurred_patch,
-        review_at: req.review_at.map(Some),
         ..Default::default()
     };
 
@@ -99,6 +82,11 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     };
     if !req.scope.scope().admits(&existing) {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
+    }
+    // A write with nothing to change is no edit: the counts an older plugin
+    // sends after a turn, or a retired field alone.
+    if patch == MemoryPatch::default() && asked == Asked::Nothing && req.log_line.is_none() {
+        return Ok(fact_public(&existing));
     }
     if let Some(text) = &req.log_line {
         let text = super::settle::line_text(text)?;
@@ -164,8 +152,8 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     // Core is who the person is: no scope, no index — ever.
     if target_tier == Tier::Core {
         patch.scope = Some(None);
-        patch.indexed = Some(false);
     }
+    patch.summary = Some(asked.summary(existing.summary.as_deref(), target_tier, content));
     if tier_rank(target_tier) < tier_rank(existing.tier) {
         // Down from long-term: for the user's own words the sweep would
         // delete them, so only the person may do it (`voice`).
@@ -234,24 +222,6 @@ pub(super) async fn judged_after(state: &Memory, was: &Row, now: &Row, warrant: 
     Ok(())
 }
 
-/// Heat bookkeeping: add to the counters of the row, wherever it lives.
-async fn bump_heat(state: &Memory, req: UpdateRequest) -> Result<Value, MemError> {
-    for store in stores_for_read(state, None) {
-        let Some(fact) = store.get(&req.id).await? else {
-            continue;
-        };
-        if !req.scope.scope().admits(&fact) {
-            break;
-        }
-        let row = store
-            .bump_heat(&req.id, req.bump_recalled, req.bump_used)
-            .await?
-            .ok_or_else(|| MemError::not_found(format!("no fact with id {}", req.id)))?;
-        return Ok(fact_public(&row));
-    }
-    Err(MemError::not_found(format!("no fact with id {}", req.id)))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -290,7 +260,7 @@ mod tests {
             std::net::SocketAddr::from(([127, 0, 0, 1], 0)),
         )
         .await;
-        let mut staged = Row::new("Alex keeps bees", MemoryType::Fact, Origin::Derived);
+        let mut staged = Row::new("Alex keeps bees", MemoryType::Fact, Origin::Agent);
         staged.tier = Tier::Episodic;
         state.episodic.insert(&[staged.clone()]).await.unwrap();
 
@@ -367,7 +337,7 @@ mod tests {
         for (tier, indexed) in [(Tier::Semantic, false), (Tier::Semantic, true), (Tier::Core, false)] {
             let mut row = Row::new(&words, MemoryType::Fact, Origin::User);
             row.tier = tier;
-            row.indexed = indexed;
+            row.summary = indexed.then(|| "bees".to_string());
             state.store.insert(std::slice::from_ref(&row)).await.unwrap();
             rows.push(row);
         }
@@ -402,7 +372,7 @@ mod tests {
             let now = state.store.get(&row.id).await.unwrap().unwrap();
             assert_eq!(now.content, format!("{words}\n{line}"));
             assert!(crate::ops::memory::settle::unsettled(&now));
-            assert_eq!((now.origin, now.tier, now.indexed), (row.origin, row.tier, row.indexed));
+            assert_eq!((now.origin, now.tier, &now.summary), (row.origin, row.tier, &row.summary));
             let want = state.embedder().await.unwrap().embed_passage(now.content.clone()).await.unwrap();
             assert_eq!(now.vector, Some(want));
         }
@@ -421,7 +391,7 @@ mod tests {
     async fn a_doubted_rows_lines_do_not_count_against_its_correction() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
-        let mut row = Row::new("b".repeat(590), MemoryType::Fact, Origin::Derived);
+        let mut row = Row::new("b".repeat(590), MemoryType::Fact, Origin::Agent);
         row.tier = Tier::Semantic;
         state.store.insert(std::slice::from_ref(&row)).await.unwrap();
         let doubt = serde_json::json!({"id": row.id, "status": "solve", "log_line": "l".repeat(200), "dream": true});
@@ -512,7 +482,7 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
             .unwrap();
-        let mut row = Row::new("Alex keeps bees", MemoryType::Fact, Origin::Derived);
+        let mut row = Row::new("Alex keeps bees", MemoryType::Fact, Origin::Agent);
         row.tier = Tier::Semantic;
         state.store.insert(&[row.clone()]).await.unwrap();
         let (release, warmup) =
@@ -540,7 +510,7 @@ mod tests {
             .await
             .unwrap();
         for tier in [Tier::Episodic, Tier::Semantic, Tier::Core] {
-            let mut row = Row::new("prefers tea", MemoryType::Preference, Origin::Derived);
+            let mut row = Row::new("prefers tea", MemoryType::Preference, Origin::Agent);
             row.tier = tier;
             if tier == Tier::Episodic {
                 state.episodic.insert(&[row.clone()]).await.unwrap();
@@ -578,46 +548,50 @@ mod tests {
         }
     }
 
-    async fn staged(state: &Memory, content: &str, recalled: u32, used: u32) -> Row {
-        let mut row = Row::new(content, MemoryType::Fact, Origin::Derived);
+    /// What the last release's hook sends after a turn, and a retired field
+    /// on its own: the call works and the row is as it was, its age too.
+    #[tokio::test]
+    async fn an_update_that_changes_nothing_is_no_edit() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut row = Row::new("Alex keeps bees", MemoryType::Fact, Origin::User);
         row.tier = Tier::Episodic;
-        row.recalled = recalled;
-        row.used = used;
-        state
-            .episodic
-            .insert(std::slice::from_ref(&row))
-            .await
-            .unwrap();
-        row
+        state.episodic.insert(std::slice::from_ref(&row)).await.unwrap();
+        for more in [
+            serde_json::json!({"bump_recalled": 1, "bump_used": 1}),
+            serde_json::json!({"outcome": "positive"}),
+            serde_json::json!({"review_at": "2026-12-30"}),
+        ] {
+            let mut args = serde_json::json!({"id": row.id});
+            args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            assert_eq!(call(&state, "update", args).await.unwrap()["id"], row.id);
+            assert_eq!(state.episodic.get(&row.id).await.unwrap().unwrap(), row);
+        }
+        assert!(call(&state, "update", serde_json::json!({"id": "nope", "bump_used": 1})).await.is_err());
     }
 
-    /// The counters add up through the update verb, in either table, and
-    /// the bump leaves the row's age alone.
+    /// In and out of the index, in this release's words and the last one's.
     #[tokio::test]
-    async fn a_heat_bump_adds_to_the_counters_and_keeps_the_age() {
+    async fn a_row_enters_the_index_by_its_summary_and_leaves_when_it_is_cleared() {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
-            .await
-            .unwrap();
-        let row = staged(&state, "Alex keeps bees", 0, 0).await;
-        for _ in 0..2 {
-            call(
-                &state,
-                "update",
-                serde_json::json!({"id": row.id, "bump_recalled": 1, "bump_used": 1}),
-            )
-            .await
-            .unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let added = call(&state, "add", serde_json::json!({"content": "Run the tests first, always"})).await.unwrap();
+        let id = added["fact"]["id"].as_str().unwrap().to_string();
+        for (say, want) in [
+            (serde_json::json!({"summary": "tests first"}), Some("tests first")),
+            (serde_json::json!({"summary": ""}), None),
+            (serde_json::json!({"indexed": true}), Some("Run the tests first, always")),
+            (serde_json::json!({"indexed": false}), None),
+            (serde_json::json!({"indexed": true, "summary": "tests first"}), Some("tests first")),
+            // Filled in beside a change, an empty one says nothing.
+            (serde_json::json!({"type": "preference", "summary": ""}), Some("tests first")),
+            (serde_json::json!({"clear_summary": true}), None),
+        ] {
+            let mut args = say.clone();
+            args["id"] = serde_json::json!(id);
+            let row = call(&state, "update", args).await.unwrap();
+            assert_eq!(row.get("summary").and_then(Value::as_str), want, "{say}");
+            assert!(row.get("indexed").is_none(), "{row}");
         }
-        let got = state.episodic.get(&row.id).await.unwrap().unwrap();
-        assert_eq!((got.recalled, got.used), (2, 2));
-        assert_eq!(got.updated_at, None, "a bump is not an edit");
-        let missing = call(
-            &state,
-            "update",
-            serde_json::json!({"id": "nope", "bump_used": 1}),
-        )
-        .await;
-        assert!(missing.is_err());
     }
 }

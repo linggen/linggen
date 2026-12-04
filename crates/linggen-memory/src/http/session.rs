@@ -4,7 +4,7 @@
 //! - **core** — who the user is (`tier = core`). Every session.
 //! - **candidates** — given a `cwd`, the scopes a row written here may take
 //!   (see `memory::scope`), as one line the model reads once.
-//! - **index** — given a `cwd`, the summaries of `indexed` rows filed at that
+//! - **index** — given a `cwd`, the summaries of the rows filed at that
 //!   directory or a parent, nearest first, within [`INDEX_BUDGET_CHARS`].
 //!   One line each; the agent reads a row in full by its id (`memory_search` op=get).
 //!

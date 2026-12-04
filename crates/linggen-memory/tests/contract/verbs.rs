@@ -17,10 +17,8 @@ async fn add_answers_the_row_it_wrote() {
                 "from": "user",
                 "tier": "semantic",
                 "user_directed": true,
-                "outcome": "positive",
                 "cwd": NOTES,
                 "summary": "  tea   in the\nmorning ",
-                "indexed": true,
                 "occurred_at": "2026-11-10T12:00:00Z",
                 "source_session": "s-1",
                 "host": "claude-code",
@@ -32,10 +30,8 @@ async fn add_answers_the_row_it_wrote() {
         json!({
             "action": "added",
             "fact": row("Alex prefers green tea in the morning", "preference", "semantic", "user", json!({
-                "outcome": "positive",
                 "scope": NOTES,
                 "summary": "tea in the morning",
-                "indexed": true,
                 "occurred_at": "2026-11-10T12:00:00Z",
                 "source_session": "s-1",
                 "host": "claude-code",
@@ -46,10 +42,10 @@ async fn add_answers_the_row_it_wrote() {
     assert_eq!(data["fact"]["id"].as_str().unwrap().len(), 10);
 }
 
-/// Today an omitted tier is episodic, an omitted `from` is `derived`, an
+/// Today an omitted tier is episodic, an omitted `from` is `agent`, an
 /// omitted type is `fact`; `episodic: true` and `tier: "episodic"` agree.
 #[tokio::test]
-async fn add_defaults_to_an_episodic_derived_fact() {
+async fn add_defaults_to_an_episodic_fact_of_the_agents() {
     let m = Mem::start().await;
     for body in [
         json!({"content": "Alex walked the dog at noon"}),
@@ -60,7 +56,7 @@ async fn add_defaults_to_an_episodic_derived_fact() {
         let content = body["content"].as_str().unwrap();
         assert_eq!(
             scrub(&fact),
-            row(content, "fact", "episodic", "derived", json!({}))
+            row(content, "fact", "episodic", "agent", json!({}))
         );
     }
     assert_eq!(m.ok("count", json!({"episodic": true})).await["count"], 3);
@@ -88,13 +84,35 @@ async fn add_batch_writes_every_non_blank_row_as_given() {
             "action": "added",
             "count": 4,
             "facts": [
-                row("Alex keeps bees", "fact", "semantic", "derived", json!({"scope": "/opt/alex/bees"})),
-                row("Alex is a beekeeper", "fact", "core", "derived", json!({})),
-                row("Alex sells honey", "fact", "semantic", "derived", json!({})),
-                row("Alex checked the hive today", "fact", "episodic", "derived", json!({})),
+                row("Alex keeps bees", "fact", "semantic", "agent", json!({"scope": "/opt/alex/bees"})),
+                row("Alex is a beekeeper", "fact", "core", "agent", json!({})),
+                row("Alex sells honey", "fact", "semantic", "agent", json!({})),
+                row("Alex checked the hive today", "fact", "episodic", "agent", json!({})),
             ],
         })
     );
+}
+
+/// What the plugins of the last release send over the wire works, and no
+/// answer names a field that is gone.
+#[tokio::test]
+async fn an_older_callers_writes_are_taken() {
+    let m = Mem::start().await;
+    let rule = m
+        .add(json!({"content": "Alex signs commits,\nalways", "indexed": true, "from": "derived", "outcome": "positive", "review_at": "2026-12-30"}))
+        .await;
+    assert_eq!(
+        scrub(&rule),
+        row("Alex signs commits,\nalways", "fact", "episodic", "agent", json!({"summary": "Alex signs commits, always"}))
+    );
+    let same = m.ok("update", json!({"id": rule["id"], "bump_recalled": 1, "bump_used": 1})).await;
+    assert_eq!(same, rule, "a count from a hook changes nothing");
+    let listed = m.ok("list", json!({"episodic": true, "indexed": true, "from": "derived"})).await;
+    assert_eq!(listed[0]["id"], rule["id"]);
+    let out = m.ok("update", json!({"id": rule["id"], "indexed": false})).await;
+    assert!(out.get("summary").is_none(), "{out}");
+    let rest = m.ok("list", json!({"episodic": true, "has_summary": false})).await;
+    assert_eq!(rest.as_array().unwrap().len(), 1);
 }
 
 /// Today `add_batch` does not dedup: the same row twice is two rows.
@@ -324,11 +342,9 @@ async fn update_sets_and_clears_each_field() {
                 "id": id,
                 "content": "Alex runs on Saturdays",
                 "type": "preference",
-                "outcome": "neutral",
                 "scope": "/opt/alex/run",
                 "host": "codex",
                 "summary": "runs Saturdays",
-                "indexed": true,
                 "occurred_at": "2026-11-01",
             }),
         )
@@ -339,13 +355,11 @@ async fn update_sets_and_clears_each_field() {
             "Alex runs on Saturdays",
             "preference",
             "semantic",
-            "derived",
+            "agent",
             json!({
-                "outcome": "neutral",
                 "scope": "/opt/alex/run",
                 "host": "codex",
                 "summary": "runs Saturdays",
-                "indexed": true,
                 "occurred_at": "2026-11-01T00:00:00Z",
                 "updated_at": "<time>",
             })
@@ -356,12 +370,10 @@ async fn update_sets_and_clears_each_field() {
             "update",
             json!({
                 "id": id,
-                "clear_outcome": true,
                 "clear_scope": true,
                 "clear_host": true,
                 "clear_summary": true,
                 "clear_occurred_at": true,
-                "indexed": false,
             }),
         )
         .await;
@@ -371,17 +383,17 @@ async fn update_sets_and_clears_each_field() {
             "Alex runs on Saturdays",
             "preference",
             "semantic",
-            "derived",
+            "agent",
             json!({"updated_at": "<time>"})
         )
     );
     let both = m
         .ok(
             "update",
-            json!({"id": id, "outcome": "positive", "clear_outcome": true, "global": true}),
+            json!({"id": id, "summary": "runs", "clear_summary": true, "global": true}),
         )
         .await;
-    assert_eq!(both["outcome"], "positive");
+    assert_eq!(both["summary"], "runs");
     assert!(both.get("scope").is_none());
     assert_refused(
         &m.call("update", json!({"id": id, "scope": "notes/run"}))

@@ -106,13 +106,13 @@ async fn the_mcp_door_takes_the_persons_remember_this_and_hides_the_dreams_field
 }
 
 #[tokio::test]
-async fn indexed_alone_does_not_raise_a_row() {
+async fn a_summary_alone_does_not_raise_a_row() {
     let m = Mem::start().await;
     let rule = m
-        .ok("add", json!({"content": "Always run the tests first", "indexed": true, "summary": "tests first", "from": "user"}))
+        .ok("add", json!({"content": "Always run the tests first", "summary": "tests first", "from": "user"}))
         .await;
     assert_eq!(rule["fact"]["tier"], "episodic", "{rule}");
-    assert_eq!(rule["fact"]["indexed"], true);
+    assert_eq!(rule["fact"]["summary"], "tests first");
     assert!(
         rule.get("placed").is_none(),
         "nothing asked, nothing moved: {rule}"

@@ -49,7 +49,7 @@ impl FilterDTO {
         }
         Ok(Filters {
             apps,
-            indexed: self.indexed,
+            in_index: self.in_index,
             scope_in: Vec::new(),
             no_skills: false,
             legacy_contexts: false,
@@ -59,7 +59,6 @@ impl FilterDTO {
             types,
             exclude_types: self.exclude_types,
             origin: self.from,
-            outcome: self.outcome,
             since: self.since,
             until: self.until,
             life_before: None,
@@ -131,6 +130,9 @@ pub(in crate::ops) async fn search(state: &Memory, req: SearchRequest) -> Result
         state, &table, &vector, &req.query, &filters, req.limit, min_score,
     )
     .await?;
+    if !req.uncounted {
+        crate::ops::recalls::note(state, &results);
+    }
     Ok(Value::Array(scored_facts_public(&results)))
 }
 

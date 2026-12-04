@@ -150,21 +150,21 @@ async fn add_batch_stamps_each_row_with_its_person() {
                 "Alex likes jazz",
                 "fact",
                 "semantic",
-                "derived",
+                "agent",
                 json!({"account_id": ALEX, "account_name": "Alex"})
             ),
             row(
                 "Alex went to a gig",
                 "fact",
                 "episodic",
-                "derived",
+                "agent",
                 json!({"account_id": ALEX})
             ),
             row(
                 "the owner likes folk",
                 "fact",
                 "episodic",
-                "derived",
+                "agent",
                 json!({})
             ),
         ])

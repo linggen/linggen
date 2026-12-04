@@ -9,11 +9,11 @@
 //!   an ordinary one into `solve` is guarded like a rewrite.
 //! - **The person** (`user_directed`) may do all.
 //! - **The dream** may do two. It replaces a long-term row that is not a
-//!   standing rule (`semantic`, not `indexed`) with a newer truth: the
+//!   standing rule (`semantic`, not in its directory's index) with a newer truth: the
 //!   replaced row is archived (`expired_at` + `superseded_by`), never
 //!   deleted. And it adds one dated line to a long-term row (`log_line`:
 //!   the store writes it, the person's text stays to the letter). Anything
-//!   else of his — replacing a core row, an indexed row or a short-term row
+//!   else of his — replacing a core row, a standing rule or a short-term row
 //!   (replacing deletes it), rewriting his text in place, moving it down
 //!   (the sweep would then delete his words) — it leaves for the solve, its
 //!   doubt said in such a line.
@@ -21,6 +21,7 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::memory::index::in_index;
 use crate::memory::Memory as Row;
 use crate::memory::{Origin, Tier};
 use crate::ops::memory::place::Warrant;
@@ -55,7 +56,7 @@ pub(super) fn allowed(warrant: Warrant, action: VoiceAction, row: &Row) -> bool 
                 && super::settle::short_unsettled(row)
         }
         Warrant::Dream => match action {
-            VoiceAction::Replace => row.tier == Tier::Semantic && !row.indexed,
+            VoiceAction::Replace => row.tier == Tier::Semantic && !in_index(row),
             VoiceAction::AddLine => row.tier != Tier::Episodic,
             VoiceAction::Rewrite | VoiceAction::MoveDown | VoiceAction::Reopen => false,
         },
@@ -117,7 +118,7 @@ fn person_needed(rows: &str) -> String {
 /// doubt on the row.
 fn dream_refusal(rows: &str) -> String {
     format!(
-        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, not indexed), with a newer truth — never a core row, an indexed row or a short-term row, never rewrite his text in place, never move it down. Do not retry: leave a long-term row for the solve with memory_update id, status=solve and log_line = the question and your recommendation in one line; leave a short-term row as it is."
+        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, no summary), with a newer truth — never a core row, a row with a summary or a short-term row, never rewrite his text in place, never move it down. Do not retry: leave a long-term row for the solve with memory_update id, status=solve and log_line = the question and your recommendation in one line; leave a short-term row as it is."
     )
 }
 
@@ -126,10 +127,10 @@ mod tests {
     use super::*;
     use crate::memory::MemoryType;
 
-    fn row(from: Origin, tier: Tier, indexed: bool) -> Row {
+    fn row(from: Origin, tier: Tier, rule: bool) -> Row {
         let mut r = Row::new("Alex keeps bees", MemoryType::Fact, from);
         r.tier = tier;
-        r.indexed = indexed;
+        r.summary = rule.then(|| "bees".to_string());
         r
     }
 
@@ -161,7 +162,7 @@ mod tests {
         }
         assert!(!allowed(Warrant::Dream, AddLine, &staged));
         // Not the user's voice: nobody's concern.
-        let note = row(Origin::Derived, Tier::Core, true);
+        let note = row(Origin::Agent, Tier::Core, true);
         for w in [Warrant::None, Warrant::Dream, Warrant::Person] {
             for action in [Replace, Rewrite, MoveDown, AddLine] {
                 assert!(allowed(w, action, &note));

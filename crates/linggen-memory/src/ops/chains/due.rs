@@ -136,16 +136,14 @@ mod tests {
         assert_eq!(out["total"], 25);
     }
 
-    /// Time-bound readings first, then the rest, each by its last touch; a
-    /// `review_at`, past or to come, and the tier decide nothing.
+    /// Time-bound readings first, then the rest, each by its last touch; the
+    /// tier decides nothing.
     #[test]
     fn the_longest_untouched_come_first_dated_looking_ones_before_the_rest() {
         let mut core = old("core", "Alex lives in Lisbon", 400);
         core.tier = Tier::Core;
-        let mut passed = old("passed", "Alex keeps bees", 300);
-        passed.review_at = Some(Utc::now() - Duration::days(200));
-        let mut to_come = old("to-come", "the plan ships soon", 200);
-        to_come.review_at = Some(Utc::now() + Duration::days(200));
+        let passed = old("passed", "Alex keeps bees", 300);
+        let to_come = old("to-come", "the plan ships soon", 200);
         let mut ruled = old("ruled", "the plan for winter", 500);
         ruled.updated_at = Some(Utc::now() - Duration::days(20));
         let mut touched = old("touched", "the plan for spring", 500);

@@ -16,7 +16,7 @@ use super::schema::{
     SEMANTIC_TABLE_NAME,
 };
 use super::scope::RecallScope;
-use super::types::{Memory, MemoryType, Origin, Outcome, Status, Tier};
+use super::types::{Memory, MemoryType, Origin, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{RecordBatch, RecordBatchIterator, RecordBatchReader};
 use chrono::{DateTime, SubsecRound, Utc};
@@ -27,6 +27,7 @@ use lancedb::{
     table::NewColumnTransform,
     Connection, DistanceType, Table,
 };
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -117,8 +118,8 @@ pub struct Filters {
     /// Rows scoped to any of these skills' dirs (`~/.linggen/skills/<name>`
     /// and below). The phone's pull: "the rows of any app I run".
     pub apps: Vec<String>,
-    /// Only rows with this `indexed` flag.
-    pub indexed: Option<bool>,
+    /// Only the rows in their directory's index, or only the rest (`index`).
+    pub in_index: Option<bool>,
     /// Only rows whose `scope` is exactly one of these — the index query.
     pub scope_in: Vec<String>,
     /// No rows under `~/.linggen/skills` (an app's own rows). Set by
@@ -142,7 +143,6 @@ pub struct Filters {
     /// rows because session start already loaded them.
     pub exclude_types: Vec<MemoryType>,
     pub origin: Option<Origin>,
-    pub outcome: Option<Outcome>,
     pub tier: Option<Tier>,
     pub status: Option<Status>,
     /// Leave out rows that are not settled yet (`ops::memory::settle`).
@@ -195,7 +195,7 @@ impl Filters {
     pub fn of(account: AccountScope) -> Self {
         Self {
             apps: Vec::new(),
-            indexed: None,
+            in_index: None,
             scope_in: Vec::new(),
             no_skills: false,
             legacy_contexts: false,
@@ -205,7 +205,6 @@ impl Filters {
             types: Vec::new(),
             exclude_types: Vec::new(),
             origin: None,
-            outcome: None,
             tier: None,
             status: None,
             not_solve: false,
@@ -230,12 +229,11 @@ impl Filters {
         // "forget everyone this person is" must be a by-id decision, not a
         // filter that reads like a scope.
         self.apps.is_empty()
-            && self.indexed.is_none()
+            && self.in_index.is_none()
             && self.scope_in.is_empty()
             && !self.no_skills
             && self.types.is_empty()
             && self.origin.is_none()
-            && self.outcome.is_none()
             && self.tier.is_none()
             && self.status.is_none()
             && !self.not_solve
@@ -280,12 +278,8 @@ impl Filters {
             clauses.push(format!("({or})"));
         }
 
-        if let Some(flag) = self.indexed {
-            clauses.push(if flag {
-                "indexed = true".to_string()
-            } else {
-                "(indexed IS NULL OR indexed = false)".to_string()
-            });
+        if let Some(wanted) = self.in_index {
+            clauses.push(super::index::sql(wanted).to_string());
         }
 
         if self.no_skills {
@@ -339,10 +333,6 @@ impl Filters {
         // skipping it in SQL avoids the keyword collision entirely. If the
         // upstream parser is fixed later, restore the SQL clause and drop the
         // post-filter for one less Rust pass over the rows.
-
-        if let Some(o) = self.outcome {
-            clauses.push(format!("outcome = '{}'", o.as_str()));
-        }
 
         // Unlike `from`, `tier` is not a SQL keyword, so the plain equality
         // clause is safe to push down — no post-fetch filter needed.
@@ -529,25 +519,22 @@ pub enum SortOrder {
 /// Per-field changes for [`MemoryStore::update`].
 ///
 /// Each field carries **three** states: `None` means "leave unchanged";
-/// `Some(value)` applies the value. For nullable schema fields (`outcome`,
+/// `Some(value)` applies the value. For nullable schema fields (`summary`,
 /// `scope`, `occurred_at`, `source_session`, `vector`) the inner value is
 /// itself an `Option` — `Some(Some(x))` sets, `Some(None)` clears to null.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct MemoryPatch {
     pub content: Option<String>,
     pub summary: Option<Option<String>>,
-    pub indexed: Option<bool>,
     pub r#type: Option<MemoryType>,
     pub tier: Option<Tier>,
     pub status: Option<Status>,
     pub origin: Option<Origin>,
-    pub outcome: Option<Option<Outcome>>,
     pub scope: Option<Option<String>>,
     pub occurred_at: Option<Option<DateTime<Utc>>>,
     pub source_session: Option<Option<String>>,
     pub host: Option<Option<String>>,
     pub vector: Option<Option<Vec<f32>>>,
-    pub review_at: Option<Option<DateTime<Utc>>>,
 }
 
 impl MemoryPatch {
@@ -560,9 +547,6 @@ impl MemoryPatch {
         if let Some(v) = &self.summary {
             f.summary = v.clone();
         }
-        if let Some(v) = self.indexed {
-            f.indexed = v;
-        }
         if let Some(v) = &self.r#type {
             f.r#type = *v;
         }
@@ -574,9 +558,6 @@ impl MemoryPatch {
         }
         if let Some(v) = &self.origin {
             f.origin = *v;
-        }
-        if let Some(v) = &self.outcome {
-            f.outcome = *v;
         }
         if let Some(v) = &self.scope {
             f.scope = v.clone();
@@ -592,9 +573,6 @@ impl MemoryPatch {
         }
         if let Some(v) = &self.vector {
             f.vector = v.clone();
-        }
-        if let Some(v) = &self.review_at {
-            f.review_at = *v;
         }
     }
 }
@@ -711,6 +689,8 @@ struct Layout {
     lists: bool,
     /// The scope column under its v1 name, `cwd`.
     cwd: bool,
+    /// The summary column under its v1 name, `hook`.
+    hook: bool,
     /// Any column under its v1 name (`cwd`, `hook`).
     renamed: bool,
 }
@@ -727,6 +707,7 @@ async fn read_layout(table: &lancedb::Table) -> Result<Layout> {
     Ok(Layout {
         lists: super::schema::LEGACY_LIST_COLUMNS.iter().any(|c| has(c)),
         cwd: has("cwd"),
+        hook: has("hook") && !has("summary"),
         renamed: super::schema::LEGACY_RENAMES
             .iter()
             .any(|(old, _)| has(old)),
@@ -821,16 +802,10 @@ fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
         merged.vector = candidate.vector.clone();
     }
 
-    if candidate.outcome.is_some() {
-        merged.outcome = candidate.outcome;
-    }
     if merged.scope.is_none() {
         merged.scope = candidate.scope.clone();
     }
-    if merged.summary.is_none() {
-        merged.summary = candidate.summary.clone();
-    }
-    merged.indexed |= candidate.indexed;
+    super::index::merge(&mut merged, candidate);
     if candidate.occurred_at.is_some() {
         merged.occurred_at = candidate.occurred_at;
     }
@@ -839,9 +814,6 @@ fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     }
     if candidate.host.is_some() {
         merged.host = candidate.host.clone();
-    }
-    if candidate.review_at.is_some() {
-        merged.review_at = candidate.review_at;
     }
 
     merged
@@ -1119,7 +1091,15 @@ impl MemoryStore {
     /// `update_full_public`) preserve the existing id, so the id-keyed merge
     /// updates the row in place rather than duplicating it.
     async fn upsert(&self, fact: &Memory) -> Result<()> {
-        let batch = self.batch_for_table(std::slice::from_ref(fact)).await?;
+        self.upsert_all(std::slice::from_ref(fact)).await
+    }
+
+    /// [`Self::upsert`] for several rows, in one transaction.
+    async fn upsert_all(&self, facts: &[Memory]) -> Result<()> {
+        if facts.is_empty() {
+            return Ok(());
+        }
+        let batch = self.batch_for_table(facts).await?;
         let schema = batch.schema();
         let batches: Box<dyn RecordBatchReader + Send> =
             Box::new(RecordBatchIterator::new(std::iter::once(Ok(batch)), schema));
@@ -1130,8 +1110,9 @@ impl MemoryStore {
         builder
             .execute(batches)
             .await
-            .context("upserting memory row (merge_insert on id)")?;
-        self.record(super::changes::Op::Upsert, std::slice::from_ref(&fact.id));
+            .context("upserting memory rows (merge_insert on id)")?;
+        let ids: Vec<String> = facts.iter().map(|f| f.id.clone()).collect();
+        self.record(super::changes::Op::Upsert, &ids);
         Ok(())
     }
 
@@ -1687,28 +1668,77 @@ impl MemoryStore {
         Ok(Some(existing))
     }
 
-    /// Add to a row's heat counters (`memory::expiry`). Bookkeeping, not an
-    /// edit: `updated_at` stays, so the row keeps its age and its place.
-    /// `None` when the id is not in this table.
-    pub async fn bump_heat(&self, id: &str, recalled: u32, used: u32) -> Result<Option<Memory>> {
+    /// Add to the `recalled` of these rows (id → how often), as many as this
+    /// table holds, in one version of the table. A count is no edit:
+    /// `updated_at` stays, so a row keeps its age and its place.
+    pub async fn add_recalled(&self, counts: &HashMap<String, u32>) -> Result<()> {
+        if counts.is_empty() {
+            return Ok(());
+        }
         let _guard = self.write_lock.lock().await;
-        let Some(mut row) = self.get(id).await? else {
-            return Ok(None);
-        };
-        row.recalled = row.recalled.saturating_add(recalled);
-        row.used = row.used.saturating_add(used);
-        self.upsert(&row).await?;
-        Ok(Some(row))
+        let ids: Vec<String> = counts.keys().map(|id| format!("'{}'", escape_sql(id))).collect();
+        let mut rows = self
+            .collect_query(self.table.query().only_if(format!("id IN ({})", ids.join(", "))))
+            .await?;
+        for row in &mut rows {
+            row.recalled = row.recalled.saturating_add(counts[&row.id]);
+        }
+        self.upsert_all(&rows).await
     }
 
-    /// The second chance (`memory::expiry`): heat back to 0, life restarts at
-    /// `now`. `None` when the id is not in this table.
+    /// Have every row of a table written before 2026-12 say the same by its
+    /// summary as by the flag beside it (`index`): a summary of a row that
+    /// is not in the index goes, and a row in it that has none gets its
+    /// line, the one it reads with already. Two statements over the table;
+    /// `updated_at` stays. Answers how many rows of each there were: none
+    /// is a table this was done to, and one written by this build only.
+    pub async fn settle_summaries(&self) -> Result<(usize, usize)> {
+        let column = if self.layout().hook { "hook" } else { "summary" };
+        let (stale, bare) = super::index::unsettled_sql(column);
+        let _guard = self.write_lock.lock().await;
+        // Named in the change log first: cut short after the statement, they
+        // would never be. What a replica reads of such a row is the same
+        // before and after.
+        let ids = self.ids_where(Some(&stale)).await?;
+        if !ids.is_empty() {
+            self.record(super::changes::Op::Upsert, &ids);
+            self.table
+                .update()
+                .only_if(stale)
+                .column(column, "CAST(NULL AS STRING)")
+                .execute()
+                .await
+                .context("clearing the summaries of rows that are not in the index")?;
+        }
+        let rows = self.collect_query(self.table.query().only_if(bare)).await?;
+        self.upsert_all(&rows).await?;
+        Ok((ids.len(), rows.len()))
+    }
+
+    /// Put on a row what a build before 2026-12 could: a summary and the
+    /// flag beside it, each as it likes.
+    #[cfg(test)]
+    pub(crate) async fn as_an_older_build(&self, id: &str, summary: Option<&str>, flag: bool) {
+        let column = if self.layout().hook { "hook" } else { "summary" };
+        let summary = summary.map_or("CAST(NULL AS STRING)".to_string(), |s| format!("'{}'", escape_sql(s)));
+        self.table
+            .update()
+            .only_if(format!("id = '{id}'"))
+            .column(column, summary)
+            .column("indexed", flag.to_string())
+            .execute()
+            .await
+            .unwrap();
+    }
+
+    /// The second chance (`memory::expiry`): `recalled` back to 0, life
+    /// restarts at `now`. `None` when the id is not in this table.
     pub async fn renew(&self, id: &str, now: DateTime<Utc>) -> Result<Option<Memory>> {
         let _guard = self.write_lock.lock().await;
         let Some(mut row) = self.get(id).await? else {
             return Ok(None);
         };
-        row.used = 0;
+        row.recalled = 0;
         row.updated_at = Some(now.trunc_subsecs(6));
         self.upsert(&row).await?;
         Ok(Some(row))
@@ -1973,7 +2003,7 @@ impl MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::types::{MemoryType, Origin, Outcome};
+    use crate::memory::types::{MemoryType, Origin};
     use tempfile::TempDir;
 
     async fn fresh_store() -> (MemoryStore, TempDir) {
@@ -2087,9 +2117,7 @@ mod tests {
         let (store, _dir) = fresh_store().await;
         let mut f = make_fact("find me", MemoryType::Learned);
         f.summary = Some("dates on macos".into());
-        f.indexed = true;
         f.scope = Some("/w/p".into());
-        f.outcome = Some(Outcome::Positive);
         let id = f.id.clone();
         store.insert(&[f.clone()]).await.unwrap();
 
@@ -2229,7 +2257,7 @@ mod tests {
     async fn filters_sql_builds_single_clauses() {
         let f = Filters {
             apps: Vec::new(),
-            indexed: Some(true),
+            in_index: Some(true),
             scope_in: vec!["/w/a".into()],
             no_skills: true,
             legacy_contexts: false,
@@ -2238,7 +2266,6 @@ mod tests {
             types: vec![MemoryType::Fixed],
             exclude_types: Vec::new(),
             origin: Some(Origin::User),
-            outcome: Some(Outcome::Positive),
             tier: Some(Tier::Core),
             status: None,
             not_solve: false,
@@ -2272,7 +2299,6 @@ mod tests {
         // because LanceDB returns 0 rows for `"from" = 'user'` even though
         // the column has matching values.
         assert!(!sql.contains("\"from\""));
-        assert!(sql.contains("outcome = 'positive'"));
         // tier IS pushed down — not a SQL keyword, so the plain clause works.
         assert!(sql.contains("tier = 'core'"));
         assert!(sql.contains(" AND "));
@@ -2724,7 +2750,7 @@ mod tests {
 
         let a = make_fact("a", MemoryType::Preference);
         let mut b = make_fact("b", MemoryType::Fixed);
-        b.indexed = true;
+        b.summary = Some("b".into());
         b.scope = Some("/w/linggen".into());
         let mut c = make_fact("c", MemoryType::Fixed);
         c.scope = Some("/w/linggen".into());
@@ -2734,7 +2760,7 @@ mod tests {
         let only_fixed_in_linggen = store
             .list(
                 &Filters {
-                    indexed: Some(true),
+                    in_index: Some(true),
                     scope_in: vec!["/w/linggen".into()],
                     types: vec![MemoryType::Fixed],
                     ..Default::default()
@@ -3044,16 +3070,12 @@ mod tests {
         let patch = MemoryPatch {
             content: Some("edited".into()),
             summary: Some(Some("what it is for".into())),
-            indexed: Some(true),
-            outcome: Some(Some(Outcome::Positive)),
             ..Default::default()
         };
 
         let updated = store.update(&id, &patch).await.unwrap().unwrap();
         assert_eq!(updated.content, "edited");
         assert_eq!(updated.summary.as_deref(), Some("what it is for"));
-        assert!(updated.indexed);
-        assert_eq!(updated.outcome, Some(Outcome::Positive));
 
         // Persisted.
         let got = store.get(&id).await.unwrap().unwrap();
@@ -3065,17 +3087,17 @@ mod tests {
     async fn update_can_clear_optional_field() {
         let (store, _dir) = fresh_store().await;
         let mut f = make_fact("x", MemoryType::Tried);
-        f.outcome = Some(Outcome::Negative);
+        f.summary = Some("a rule".into());
         let id = f.id.clone();
         store.insert(&[f]).await.unwrap();
 
         // Some(None) clears to null.
         let patch = MemoryPatch {
-            outcome: Some(None),
+            summary: Some(None),
             ..Default::default()
         };
         let updated = store.update(&id, &patch).await.unwrap().unwrap();
-        assert_eq!(updated.outcome, None);
+        assert_eq!(updated.summary, None);
     }
 
     #[tokio::test]
@@ -3159,7 +3181,6 @@ mod tests {
         row.scope = Some("/w/dj".into());
         if with_hook {
             row.summary = Some("city pop".into());
-            row.indexed = true;
         }
         let batch = memories_to_record_batch(std::slice::from_ref(&row)).unwrap();
         let utf8_item = Arc::new(Field::new("item", DataType::Utf8, true));
@@ -3284,7 +3305,6 @@ mod tests {
         let mut fresh = make_fact("new row", MemoryType::Fact);
         fresh.summary = Some("a summary".into());
         fresh.scope = Some("/w/new".into());
-        fresh.indexed = true;
         store.insert(std::slice::from_ref(&fresh)).await.unwrap();
         let patch = MemoryPatch {
             summary: Some(Some("edited summary".into())),
@@ -3293,13 +3313,12 @@ mod tests {
         let got = store.update(&fresh.id, &patch).await.unwrap().unwrap();
         assert_eq!(got.summary.as_deref(), Some("edited summary"));
         assert_eq!(got.scope.as_deref(), Some("/w/new"));
-        assert!(got.indexed);
         // A tag survives an update of its row.
         store
             .update_quiet(
                 &tagged.id,
                 &MemoryPatch {
-                    indexed: Some(true),
+                    status: Some(Status::Solved),
                     ..Default::default()
                 },
             )
@@ -3337,7 +3356,6 @@ mod tests {
         let got = reopened.get(&tagged.id).await.unwrap().unwrap();
         assert_eq!(got.scope.as_deref(), Some("/w/dj"));
         assert_eq!(got.summary, tagged.summary);
-        assert!(got.indexed);
         let got = reopened.get(&fresh.id).await.unwrap().unwrap();
         assert_eq!(got.scope.as_deref(), Some("/w/new"));
         assert_eq!(got.summary.as_deref(), Some("edited summary"));
@@ -3387,7 +3405,7 @@ mod tests {
     ];
 
     /// A table from before every late column (the first schema, v2 names):
-    /// opening it adds all ten through lancedb's `add_columns`, the old
+    /// opening it adds them all through lancedb's `add_columns`, the old
     /// rows read back as they were written, and the table takes writes that
     /// fill the new columns — on both tables, and again after a reopen.
     #[tokio::test]
@@ -3400,7 +3418,7 @@ mod tests {
             crate::memory::schema_version::STORE_SCHEMA_VERSION,
         )
         .unwrap();
-        let mut old: Vec<Memory> = (0..3)
+        let old: Vec<Memory> = (0..3)
             .map(|i| {
                 let mut m = make_fact(&format!("early row {i}"), MemoryType::Decision);
                 m.vector = Some(unit_vec_at(i));
@@ -3410,7 +3428,6 @@ mod tests {
                 m
             })
             .collect();
-        old[1].outcome = Some(Outcome::Negative);
         let full = memories_to_record_batch(&old).unwrap();
         let keep: Vec<usize> = full
             .schema()
@@ -3472,8 +3489,6 @@ mod tests {
         fresh.account_id = Some("acct-1".into());
         fresh.account_name = Some("Alex".into());
         fresh.summary = Some("a summary".into());
-        fresh.indexed = true;
-        fresh.review_at = Some(fresh.created_at + chrono::Duration::days(30));
         semantic.insert(std::slice::from_ref(&fresh)).await.unwrap();
         drop(semantic);
         drop(episodic);
@@ -3493,8 +3508,7 @@ mod tests {
     async fn a_column_from_a_later_build_does_not_stop_reads_or_writes() {
         use arrow_schema::{DataType, Field, Schema as ArrowSchema};
         let (store, _dir) = fresh_store().await;
-        let mut before = with_vector(make_fact("before the column", MemoryType::Fact), 1.0);
-        before.review_at = Some(before.created_at + chrono::Duration::days(3));
+        let before = with_vector(make_fact("before the column", MemoryType::Fact), 1.0);
         store.insert(std::slice::from_ref(&before)).await.unwrap();
         let ahead = Arc::new(ArrowSchema::new(vec![Field::new(
             "from_a_later_build",
@@ -3531,6 +3545,86 @@ mod tests {
             .expect("updates");
         assert_eq!(store.count().await.unwrap(), 2);
         assert_eq!(store.get(&after.id).await.unwrap().unwrap(), after);
+    }
+
+    // ── The index, and a store an older build wrote ────────────────────────
+
+    /// What an older build left: rows with a summary that are not in the
+    /// index, rows in it without one, and both at once. The store reads the
+    /// index as that build showed it before anything is done to it, and the
+    /// same after; done again it finds nothing.
+    #[tokio::test]
+    async fn an_older_stores_index_is_the_same_before_and_after_it_is_settled() {
+        let (store, dir) = fresh_store().await;
+        let log = Arc::new(crate::memory::changes::ChangeLog::open(crate::memory::changes::log_path(dir.path())).unwrap());
+        store.attach_changes(Arc::clone(&log));
+        let mut rows = Vec::new();
+        for (content, summary, flag) in [
+            ("a note", Some("what it is for"), false),
+            ("a rule\nin two lines", None, true),
+            ("a named rule", Some("the rule"), true),
+            ("plain", None, false),
+        ] {
+            let mut row = make_fact(content, MemoryType::Fact);
+            row.vector = Some(unit_vec_at(rows.len()));
+            store.insert(std::slice::from_ref(&row)).await.unwrap();
+            store.as_an_older_build(&row.id, summary, flag).await;
+            rows.push(row);
+        }
+        let seen = || async {
+            let mut lines = Vec::new();
+            for row in &rows {
+                let now = store.get(&row.id).await.unwrap().unwrap();
+                assert_eq!((&now.vector, now.updated_at), (&row.vector, None), "no edit");
+                lines.push(now.summary);
+            }
+            let within = Filters { in_index: Some(true), ..Default::default() };
+            (lines, store.count_filtered(&within).await.unwrap())
+        };
+        let want = (vec![None, Some("a rule in two lines".to_string()), Some("the rule".to_string()), None], 2);
+        assert_eq!(seen().await, want);
+        let head = log.head();
+        assert_eq!(store.settle_summaries().await.unwrap(), (1, 1));
+        assert_eq!(seen().await, want);
+        let told: Vec<String> = log.since(head, 10).0.into_iter().map(|e| e.id).collect();
+        assert_eq!(told, [rows[0].id.clone(), rows[1].id.clone()]);
+        let version = store.table.version().await.unwrap();
+        assert_eq!(store.settle_summaries().await.unwrap(), (0, 0));
+        assert_eq!(store.table.version().await.unwrap(), version, "done: nothing is written");
+    }
+
+    /// The same on a table that still calls the summary `hook`.
+    #[tokio::test]
+    async fn a_v1_tables_summaries_are_settled_under_their_old_name() {
+        let dir = TempDir::new().unwrap();
+        let kept = v1_store(dir.path(), true).await;
+        let store = MemoryStore::open_semantic(dir.path()).await.unwrap();
+        let note = make_fact("a note", MemoryType::Fact);
+        store.insert(std::slice::from_ref(&note)).await.unwrap();
+        store.as_an_older_build(&note.id, Some("a note's line"), false).await;
+        assert_eq!(store.settle_summaries().await.unwrap(), (1, 0));
+        assert_eq!(store.get(&note.id).await.unwrap().unwrap().summary, None);
+        assert_eq!(store.get(&kept.id).await.unwrap().unwrap().summary, kept.summary);
+    }
+
+    /// A count is added in one version of the table, to the rows it holds,
+    /// and is no edit.
+    #[tokio::test]
+    async fn recalls_are_added_in_one_version_and_keep_the_rows_age() {
+        let (store, _dir) = fresh_store().await;
+        let (a, b) = (make_fact("a", MemoryType::Fact), make_fact("b", MemoryType::Fact));
+        store.insert(&[a.clone(), b.clone()]).await.unwrap();
+        let version = store.table.version().await.unwrap();
+        let counts = HashMap::from([(a.id.clone(), 2), (b.id.clone(), 1), ("elsewhere".to_string(), 5)]);
+        store.add_recalled(&counts).await.unwrap();
+        assert_eq!(store.table.version().await.unwrap(), version + 1);
+        let got = store.get(&a.id).await.unwrap().unwrap();
+        assert_eq!((got.recalled, got.updated_at), (2, None));
+        assert_eq!(store.get(&b.id).await.unwrap().unwrap().recalled, 1);
+        assert_eq!(store.count().await.unwrap(), 2);
+        let renewed = store.renew(&a.id, Utc::now()).await.unwrap().unwrap();
+        assert_eq!(renewed.recalled, 0);
+        assert!(renewed.updated_at.is_some());
     }
 
     // ── core_facts tests ───────────────────────────────────────────────────
@@ -3588,12 +3682,11 @@ mod tests {
         let existing_id = existing.id.clone();
         store.insert(&[existing.clone()]).await.unwrap();
 
-        // Candidate: byte-identical content (same type), a summary + index flag.
+        // Candidate: byte-identical content (same type), a summary.
         let mut candidate = make_fact("original phrasing", MemoryType::Fact);
         candidate.vector = Some(unit_vec_at(0));
         candidate.scope = Some("/w/other".into());
         candidate.summary = Some("setup".into());
-        candidate.indexed = true;
 
         let outcome = store
             .insert_with_dedup(candidate, &AccountScope::Home(None))
@@ -3621,7 +3714,6 @@ mod tests {
             Some("setup"),
             "an empty summary fills"
         );
-        assert!(merged.indexed);
         assert_eq!(store.count().await.unwrap(), 1);
     }
 

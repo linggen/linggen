@@ -36,9 +36,10 @@
 //!   what `/linggen:solve` goes through.
 //!
 //! Every cluster carries `derived_only` — true when all member rows are
-//! the agent's own notes (`from=derived`, `tier=semantic`). The merge
-//! law gates on it: derived-only chains may be merged unattended;
-//! anything touching the user's voice may not.
+//! the agent's own notes (`from=agent`, `tier=semantic`; the name is from
+//! when such a note could also be `derived`). The merge law gates on it:
+//! those chains may be merged unattended; anything touching the user's
+//! voice may not.
 
 use crate::error::MemError;
 use crate::handle::Memory;
@@ -157,8 +158,8 @@ async fn count(state: &Memory, rows: &Filters) -> Result<usize, MemError> {
 
 /// The merge law's unattended-merge bar: the agent's own note, not the
 /// user's voice, and never a core row.
-fn is_derived_note(row: &Row) -> bool {
-    row.origin == Origin::Derived && row.tier == Tier::Semantic
+fn is_own_note(row: &Row) -> bool {
+    row.origin == Origin::Agent && row.tier == Tier::Semantic
 }
 
 /// Row as the caller sees it — no vector (1024 floats of context noise).
@@ -171,11 +172,9 @@ fn public_row(row: &Row) -> Value {
         "tier": row.tier.as_str(),
         "scope": row.scope,
         "summary": row.summary,
-        "indexed": row.indexed,
         "created_at": row.created_at,
         "updated_at": row.updated_at,
         "occurred_at": row.occurred_at,
-        "review_at": row.review_at,
     })
 }
 

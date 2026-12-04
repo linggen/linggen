@@ -513,14 +513,12 @@ mod tests {
     }
 
     #[test]
-    fn heat_does_not_change_the_rank() {
-        let mut used = cand("used row", 0.50);
-        used.memory.recalled = 3;
-        used.memory.used = 3;
-        let mut idle = cand("idle row", 0.52);
-        idle.memory.recalled = 4;
-        let out = fuse(vec![idle, used], "", 10, None);
-        assert_eq!(out[0].memory.content, "idle row", "only cosine ranks");
+    fn being_recalled_does_not_change_the_rank() {
+        let mut often = cand("recalled often", 0.50);
+        often.memory.recalled = 30;
+        let never = cand("never recalled", 0.52);
+        let out = fuse(vec![often, never], "", 10, None);
+        assert_eq!(out[0].memory.content, "never recalled", "only cosine ranks");
         assert_eq!(out[0].score, 0.52);
         assert_eq!(out[1].score, 0.50);
     }

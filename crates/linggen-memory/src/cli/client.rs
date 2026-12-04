@@ -15,7 +15,7 @@
 //! working without requiring the user to start the daemon manually.
 
 use crate::cli::{
-    AddArgs, CliMemoryType, CliOrigin, CliOutcome, FilterArgs, ForgetArgs, ListArgs, OutputFormat,
+    AddArgs, CliMemoryType, CliOrigin, FilterArgs, ForgetArgs, ListArgs, OutputFormat,
     SearchArgs, UpdateArgs,
 };
 use crate::memory::Memory;
@@ -174,6 +174,8 @@ pub(crate) async fn search(base: &str, args: SearchArgs, format: OutputFormat) -
     push_scope_root(&mut body, &args.filters);
     body["query"] = Value::String(args.query);
     body["limit"] = json!(args.limit);
+    // A person at the terminal, not a model's recall.
+    body["uncounted"] = json!(true);
     if let Some(s) = args.min_score {
         body["min_score"] = json!(s);
     }
@@ -225,12 +227,6 @@ pub(crate) async fn update(base: &str, args: UpdateArgs, format: OutputFormat) -
     }
     if let Some(o) = args.from {
         body["from"] = Value::String(cli_origin_str(o).to_string());
-    }
-    if let Some(o) = args.outcome {
-        body["outcome"] = Value::String(cli_outcome_str(o).to_string());
-    }
-    if args.clear_outcome {
-        body["clear_outcome"] = Value::Bool(true);
     }
     if args.user_directed {
         body["user_directed"] = Value::Bool(true);
@@ -610,9 +606,6 @@ fn build_add_body(args: &AddArgs, content: String, host: Option<String>) -> Valu
     if let Some(status) = &args.status {
         body["status"] = Value::String(status.clone());
     }
-    if let Some(o) = args.outcome {
-        body["outcome"] = Value::String(cli_outcome_str(o).to_string());
-    }
     let strings = [
         ("cwd", &args.cwd),
         ("scope", &args.scope),
@@ -670,7 +663,7 @@ fn filter_body(filters: &FilterArgs) -> Value {
             .collect();
         body["types"] = json!(types);
     }
-    if let Some(flag) = filters.indexed {
+    if let Some(flag) = filters.has_summary {
         body["indexed"] = Value::Bool(flag);
     }
     if let Some(sid) = &filters.source_session {
@@ -685,8 +678,8 @@ fn filter_body(filters: &FilterArgs) -> Value {
     if let Some(o) = filters.from {
         body["from"] = Value::String(cli_origin_str(o).to_string());
     }
-    if let Some(o) = filters.outcome {
-        body["outcome"] = Value::String(cli_outcome_str(o).to_string());
+    if let Some(o) = &filters.outcome {
+        body["outcome"] = Value::String(o.clone());
     }
     if let Some(t) = filters.since {
         body["since"] = Value::String(t.to_rfc3339());
@@ -825,8 +818,8 @@ fn truncate(s: &str, max: usize) -> String {
 
 // ── Enum string mapping ─────────────────────────────────────────────────────
 //
-// Server-side DTOs accept lowercase variant names for MemoryType / Origin /
-// Outcome (via serde's `rename_all = "lowercase"`). Mapping CLI enums to
+// Server-side DTOs accept lowercase variant names for MemoryType / Origin
+// (via serde's `rename_all = "lowercase"`). Mapping CLI enums to
 // strings here keeps the request bodies small and round-trippable.
 
 fn cli_memory_type_str(t: CliMemoryType) -> &'static str {
@@ -845,15 +838,6 @@ fn cli_origin_str(o: CliOrigin) -> &'static str {
     match o {
         CliOrigin::User => "user",
         CliOrigin::Agent => "agent",
-        CliOrigin::Derived => "derived",
-    }
-}
-
-fn cli_outcome_str(o: CliOutcome) -> &'static str {
-    match o {
-        CliOutcome::Positive => "positive",
-        CliOutcome::Negative => "negative",
-        CliOutcome::Neutral => "neutral",
     }
 }
 

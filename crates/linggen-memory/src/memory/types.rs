@@ -1,7 +1,7 @@
 //! Core types for the memory store.
 //!
 //! `Memory` is the in-memory representation of a row in a LanceDB memory table.
-//! The enums (`MemoryType`, `Outcome`, `Origin`) are validated at the CLI
+//! The enums (`MemoryType`, `Origin`, …) are validated at the CLI
 //! boundary and stored as plain Utf8 columns — Arrow does not have a true
 //! enum type, so keeping validation in Rust gives us typo-safety without
 //! migration cost.
@@ -35,7 +35,11 @@ pub fn short_id() -> String {
 /// A single memory — one row in a LanceDB memory table.
 ///
 /// Fields mapping to nullable columns are `Option<T>`.
+///
+/// Its JSON form is [`Sent`]: these fields, and the flag older builds read
+/// their index by.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(remote = "Self")]
 pub struct Memory {
     pub id: String,
     pub content: String,
@@ -57,11 +61,6 @@ pub struct Memory {
     #[serde(default, skip_serializing_if = "Status::is_new")]
     pub status: Status,
 
-    /// Only meaningful for action-flavored types (`tried`, `fixed`,
-    /// `decision`). Nullable — a `preference` fact has no outcome.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub outcome: Option<Outcome>,
-
     /// Who authored the fact — distinguishes user utterances from agent
     /// actions from inferred patterns. Serialized as `"from"` for natural
     /// JSON output; the Rust field is `origin` to avoid the keyword clash.
@@ -75,16 +74,11 @@ pub struct Memory {
     #[serde(skip_serializing_if = "Option::is_none", default, alias = "cwd")]
     pub scope: Option<String>,
 
-    /// One line (≤ 80 chars) saying what the row is for — what the index
-    /// shows in place of an indexed row (without one it shows the content's
-    /// opening). Written by the model. See `doc/scope-index-spec.md`.
+    /// One line (≤ 80 chars) saying what the row is for. A row that has one
+    /// is in its directory's index: every session at `scope` or below loads
+    /// this line at start ([`super::index`]). See `doc/scope-index-spec.md`.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub summary: Option<String>,
-
-    /// Puts the row in its directory's index: every session at `scope` or
-    /// below loads its summary at start.
-    #[serde(skip_serializing_if = "is_false", default)]
-    pub indexed: bool,
 
     /// When the fact entered memory.
     pub created_at: DateTime<Utc>,
@@ -112,8 +106,8 @@ pub struct Memory {
     /// Writing host — which tool runtime committed this row. Values:
     /// `linggen` (Linggen engine: live agent + encoder subagent + dream
     /// mission), `claude-code`, `codex`, etc. Distinct from `origin`
-    /// (which says whether the *content* came from `user`/`agent`/
-    /// `derived`); this says **which host wrote the row**. Nullable —
+    /// (which says whether the *content* is the `user`'s or the
+    /// `agent`'s); this says **which host wrote the row**. Nullable —
     /// rows written before the field was introduced read back as `None`.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub host: Option<String>,
@@ -149,21 +143,45 @@ pub struct Memory {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub account_name: Option<String>,
 
-    /// Heat (see [`super::heat`]): how often the automatic recall pushed this
-    /// row into a turn. Counted only where `used` can be detected too.
+    /// How often the row was handed to a model: by the automatic recall of a
+    /// turn, or by an agent's own search (`ops::recalls`). What a short-term
+    /// row's second period is given for ([`super::expiry`]), nothing else.
     #[serde(skip_serializing_if = "is_zero", default)]
     pub recalled: u32,
+}
 
-    /// Heat: how often a reply cited this row (its id or a "From memory"
-    /// line). Rows recalled often and never used stop being pushed.
-    #[serde(skip_serializing_if = "is_zero", default)]
-    pub used: u32,
+/// A row as JSON, wherever one goes: its fields, and the flag an older build
+/// reads its index by (`index` says why it is still sent).
+impl Serialize for Memory {
+    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Sent<'a> {
+            #[serde(flatten, with = "Memory")]
+            row: &'a Memory,
+            #[serde(skip_serializing_if = "is_false")]
+            indexed: bool,
+        }
+        let sent = Sent {
+            row: self,
+            indexed: super::index::in_index(self),
+        };
+        Serialize::serialize(&sent, to)
+    }
+}
 
-    /// The date a row that is true only for a period (a plan, a price, a
-    /// version, an event) is looked at again: the nightly dream reads the
-    /// rows whose date has come (`ops::chains`, kind `due`). Null = no date.
-    #[serde(skip_serializing_if = "Option::is_none", default)]
-    pub review_at: Option<DateTime<Utc>>,
+impl<'de> Deserialize<'de> for Memory {
+    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Sent {
+            #[serde(flatten, with = "Memory")]
+            row: Memory,
+            #[serde(default)]
+            indexed: bool,
+        }
+        let Sent { mut row, indexed } = <Sent as Deserialize>::deserialize(from)?;
+        row.summary = super::index::stored(row.summary.take(), indexed, &row.content);
+        Ok(row)
+    }
 }
 
 impl Memory {
@@ -181,11 +199,9 @@ impl Memory {
             r#type,
             tier: Tier::default(),
             status: Status::default(),
-            outcome: None,
             origin,
             scope: None,
             summary: None,
-            indexed: false,
             created_at: Utc::now().trunc_subsecs(6),
             updated_at: None,
             occurred_at: None,
@@ -196,8 +212,6 @@ impl Memory {
             account_id: None,
             account_name: None,
             recalled: 0,
-            used: 0,
-            review_at: None,
         }
     }
 
@@ -283,9 +297,9 @@ pub enum MemoryType {
     Preference,
     /// A choice plus its reasoning.
     Decision,
-    /// An attempt — pair with `outcome` to record whether it worked.
+    /// An attempt, and in its text whether it worked.
     Tried,
-    /// A bug with symptoms + fix in `content`; pair with `outcome`.
+    /// A bug with symptoms + fix in `content`.
     Fixed,
     /// A cross-project env / tool gotcha.
     Learned,
@@ -344,81 +358,32 @@ impl FromStr for MemoryType {
     }
 }
 
-// ── Outcome ─────────────────────────────────────────────────────────────────
-
-/// Result of an action-flavored fact. Only meaningful when `type` is one of
-/// `tried`, `fixed`, `decision`. Skipped for `preference`, `fact`, `built`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Outcome {
-    Positive,
-    Negative,
-    Neutral,
-}
-
-impl Outcome {
-    pub const ALL: &'static [Outcome] = &[Outcome::Positive, Outcome::Negative, Outcome::Neutral];
-
-    pub fn as_str(&self) -> &'static str {
-        match self {
-            Outcome::Positive => "positive",
-            Outcome::Negative => "negative",
-            Outcome::Neutral => "neutral",
-        }
-    }
-}
-
-impl fmt::Display for Outcome {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-impl FromStr for Outcome {
-    type Err = ParseEnumError;
-
-    fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.to_ascii_lowercase().as_str() {
-            "positive" | "pos" | "+" | "worked" => Ok(Outcome::Positive),
-            "negative" | "neg" | "-" | "failed" => Ok(Outcome::Negative),
-            "neutral" | "mixed" => Ok(Outcome::Neutral),
-            _ => Err(ParseEnumError {
-                field: "outcome",
-                value: s.to_string(),
-                allowed: Outcome::ALL.iter().map(|o| o.as_str()).collect(),
-            }),
-        }
-    }
-}
-
 // ── Origin (the `from` field) ───────────────────────────────────────────────
 
 /// Who authored the fact. Named `Origin` in Rust to avoid clashing with the
 /// `from` keyword; serialized as `"from"` for natural JSON output.
 ///
-/// - `User`: user stated it (direct utterance).
-/// - `Agent`: the agent did / decided / observed it.
-/// - `Derived`: inferred from patterns across multiple sessions — not
-///   attributable to a single utterance.
+/// - `User`: the person said or decided it.
+/// - `Agent`: everything else. The default.
 ///
-/// Default is `Derived` — the safest choice when the source is ambiguous.
+/// Until 2026-12 there was a third, `derived` (inferred, and the default):
+/// on disk and from older callers it reads as `Agent`.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
     User,
-    Agent,
     #[default]
-    Derived,
+    #[serde(alias = "derived")]
+    Agent,
 }
 
 impl Origin {
-    pub const ALL: &'static [Origin] = &[Origin::User, Origin::Agent, Origin::Derived];
+    pub const ALL: &'static [Origin] = &[Origin::User, Origin::Agent];
 
     pub fn as_str(&self) -> &'static str {
         match self {
             Origin::User => "user",
             Origin::Agent => "agent",
-            Origin::Derived => "derived",
         }
     }
 }
@@ -435,8 +400,7 @@ impl FromStr for Origin {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         match s.to_ascii_lowercase().as_str() {
             "user" => Ok(Origin::User),
-            "agent" | "assistant" | "model" => Ok(Origin::Agent),
-            "derived" | "inferred" => Ok(Origin::Derived),
+            "agent" | "assistant" | "model" | "derived" | "inferred" => Ok(Origin::Agent),
             _ => Err(ParseEnumError {
                 field: "from",
                 value: s.to_string(),
@@ -541,23 +505,19 @@ mod tests {
     }
 
     #[test]
-    fn outcome_accepts_aliases() {
-        assert_eq!(Outcome::from_str("worked").unwrap(), Outcome::Positive);
-        assert_eq!(Outcome::from_str("failed").unwrap(), Outcome::Negative);
-        assert_eq!(Outcome::from_str("+").unwrap(), Outcome::Positive);
-        assert_eq!(Outcome::from_str("mixed").unwrap(), Outcome::Neutral);
-    }
-
-    #[test]
     fn origin_aliases() {
         assert_eq!(Origin::from_str("assistant").unwrap(), Origin::Agent);
         assert_eq!(Origin::from_str("model").unwrap(), Origin::Agent);
-        assert_eq!(Origin::from_str("inferred").unwrap(), Origin::Derived);
+        assert_eq!(Origin::from_str("inferred").unwrap(), Origin::Agent);
     }
 
+    /// The third value there was until 2026-12 reads as the agent's, from a
+    /// table and from a caller; it is never written again.
     #[test]
-    fn origin_default_is_derived() {
-        assert_eq!(Origin::default(), Origin::Derived);
+    fn derived_reads_as_agent() {
+        assert_eq!(Origin::from_str("derived").unwrap(), Origin::Agent);
+        assert_eq!(serde_json::from_str::<Origin>("\"derived\"").unwrap(), Origin::Agent);
+        assert_eq!(serde_json::to_string(&Origin::default()).unwrap(), "\"agent\"");
     }
 
     #[test]
@@ -574,8 +534,6 @@ mod tests {
         assert_eq!(f.tier, Tier::Semantic);
         assert!(f.vector.is_none());
         assert!(f.summary.is_none());
-        assert!(!f.indexed);
-        assert!(f.outcome.is_none());
         assert!(f.scope.is_none());
         assert!(f.updated_at.is_none());
         assert!(f.occurred_at.is_none());
@@ -585,7 +543,7 @@ mod tests {
 
     #[test]
     fn effective_timestamp_falls_back_to_created_at() {
-        let f = Memory::new("c", MemoryType::Fact, Origin::Derived);
+        let f = Memory::new("c", MemoryType::Fact, Origin::Agent);
         assert_eq!(f.effective_timestamp(), f.created_at);
 
         let occurred = Utc::now() - chrono::Duration::hours(6);
@@ -598,11 +556,11 @@ mod tests {
     fn json_roundtrip_preserves_from_rename() {
         let mut f = Memory::new("x", MemoryType::Fact, Origin::User);
         f.summary = Some("why linggen".into());
-        f.indexed = true;
 
         let json = serde_json::to_string(&f).unwrap();
         assert!(json.contains("\"from\":\"user\""));
         assert!(!json.contains("\"origin\""));
+        assert!(json.contains("\"indexed\":true"), "an older build's index: {json}");
 
         let parsed: Memory = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, f);
@@ -610,18 +568,27 @@ mod tests {
 
     #[test]
     fn json_omits_null_optionals() {
-        let f = Memory::new("x", MemoryType::Fact, Origin::Derived);
-        let json = serde_json::to_string(&f).unwrap();
-        assert!(!json.contains("\"vector\""));
-        assert!(!json.contains("\"outcome\""));
-        assert!(!json.contains("\"scope\""));
-        assert!(!json.contains("\"updated_at\""));
-        assert!(!json.contains("\"occurred_at\""));
-        assert!(!json.contains("\"source_session\""));
-        assert!(
-            !json.contains("\"review_at\""),
-            "a row with no date reads as before"
-        );
+        let f = Memory::new("x", MemoryType::Fact, Origin::Agent);
+        let json = serde_json::to_value(&f).unwrap();
+        let mut names: Vec<&String> = json.as_object().unwrap().keys().collect();
+        names.sort();
+        assert_eq!(names, ["content", "created_at", "from", "id", "tier", "type"]);
+    }
+
+    /// A row as an older build sent or exported it: a summary there is a
+    /// line for the index only where its flag says so, and the retired
+    /// fields are read past.
+    #[test]
+    fn an_older_builds_row_is_in_the_index_only_where_its_flag_says_so() {
+        let row = |more: serde_json::Value| {
+            let mut json = serde_json::to_value(Memory::new("Alex drinks tea", MemoryType::Fact, Origin::User)).unwrap();
+            json.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            serde_json::from_value::<Memory>(json).unwrap().summary
+        };
+        let retired = serde_json::json!({"summary": "tea", "outcome": "positive", "used": 3, "review_at": "2026-12-30T00:00:00Z"});
+        assert_eq!(row(retired), None);
+        assert_eq!(row(serde_json::json!({"summary": "tea", "indexed": true})), Some("tea".into()));
+        assert_eq!(row(serde_json::json!({"indexed": true})), Some("Alex drinks tea".into()));
     }
 
     /// A replica or the CLI on another build reads a row with a key it does
@@ -630,16 +597,9 @@ mod tests {
     #[test]
     fn a_row_with_a_key_from_a_later_build_still_parses() {
         let mut f = Memory::new("x", MemoryType::Fact, Origin::User);
-        f.review_at = Some(Utc::now().trunc_subsecs(6));
+        f.vector = Some(vec![0.1, 0.25]);
         let mut json = serde_json::to_value(&f).unwrap();
-        assert!(json.get("review_at").is_some());
         json["from_a_later_build"] = serde_json::json!("y");
-        assert_eq!(serde_json::from_value::<Memory>(json.clone()).unwrap(), f);
-        // And the reverse: a row without the key (an older build's) parses.
-        json.as_object_mut().unwrap().remove("review_at");
-        assert_eq!(
-            serde_json::from_value::<Memory>(json).unwrap().review_at,
-            None
-        );
+        assert_eq!(serde_json::from_value::<Memory>(json).unwrap(), f);
     }
 }

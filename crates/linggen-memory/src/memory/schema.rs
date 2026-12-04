@@ -3,14 +3,15 @@
 //! Defines:
 //! - [`SEMANTIC_TABLE_NAME`] — the curated long-term (semantic) table.
 //! - [`VECTOR_DIM`] — embedding dimension (1024, matches `Qwen3-Embedding-0.6B`).
-//! - [`build_schema`] — the 14-field Arrow schema matching `doc/tech-spec.md`.
+//! - [`build_schema`] — the Arrow schema matching `doc/tech-spec.md`.
 //! - [`memories_to_record_batch`] — encode `&[Memory]` as a single `RecordBatch`.
 //! - [`record_batch_to_memories`] — decode a `RecordBatch` back into `Vec<Memory>`.
 //!
 //! Changes to any field (rename, type change, nullability flip) must be made
 //! in lockstep here and in `types.rs`.
 
-use super::types::{Memory, MemoryType, Origin, Outcome, Status, Tier};
+use super::index::{in_index, stored};
+use super::types::{Memory, MemoryType, Origin, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{
     builder::{FixedSizeListBuilder, Float32Builder, ListBuilder, StringBuilder},
@@ -38,6 +39,12 @@ pub const EPISODIC_TABLE_NAME: &str = "episodic";
 pub const VECTOR_DIM: i32 = 1024;
 
 const TZ_UTC: &str = "UTC";
+
+/// Columns no row has a field for any more (2026-12): what came of it and
+/// until when go in the text, and only `recalled` counts. They stay in the
+/// table, empty in every row written from here on, so a build one release
+/// older opens the store and reads it.
+pub const RETIRED_COLUMNS: [&str; 3] = ["outcome", "used", "review_at"];
 
 /// Build the Arrow schema for a memory table.
 pub fn build_schema() -> Arc<Schema> {
@@ -88,12 +95,12 @@ pub fn build_schema() -> Arc<Schema> {
         Field::new("account_id", DataType::Utf8, true),
         Field::new("account_name", DataType::Utf8, true),
         // Scope pair (2026-10-04, doc/scope-index-spec.md): the one-line
-        // summary the index shows, and whether the row is in its dir's index.
+        // summary the index shows, and the flag that says it does (`index`).
         // A v1 store names the first one `hook` (see [`LEGACY_RENAMES`]).
         Field::new("summary", DataType::Utf8, true),
         Field::new("indexed", DataType::Boolean, true),
-        // Heat pair (2026-11-25, `memory::expiry`): pushed by recall / cited in
-        // a reply. NULL reads as 0.
+        // `recalled` (2026-11-25, `memory::expiry`): handed to a model. NULL
+        // reads as 0. `used` beside it is retired.
         Field::new("recalled", DataType::UInt32, true),
         Field::new("used", DataType::UInt32, true),
         Field::new(
@@ -218,16 +225,14 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let froms = StringArray::from_iter_values(facts.iter().map(|f| f.origin.as_str()));
     let tiers = StringArray::from_iter_values(facts.iter().map(|f| f.tier.as_str()));
 
-    let outcomes = StringArray::from_iter(facts.iter().map(|f| f.outcome.map(|o| o.as_str())));
     let scopes = StringArray::from_iter(facts.iter().map(|f| f.scope.clone()));
     let source_sessions = StringArray::from_iter(facts.iter().map(|f| f.source_session.clone()));
     let hosts = StringArray::from_iter(facts.iter().map(|f| f.host.clone()));
 
     let vectors = build_vector_column(facts)?;
     let summaries = StringArray::from_iter(facts.iter().map(|f| f.summary.clone()));
-    let indexed = BooleanArray::from_iter(facts.iter().map(|f| Some(f.indexed)));
+    let indexed = BooleanArray::from_iter(facts.iter().map(|f| Some(in_index(f))));
     let recalled = UInt32Array::from_iter(facts.iter().map(|f| Some(f.recalled)));
-    let used = UInt32Array::from_iter(facts.iter().map(|f| Some(f.used)));
 
     let created_at = TimestampMicrosecondArray::from_iter_values(
         facts.iter().map(|f| f.created_at.timestamp_micros()),
@@ -257,21 +262,19 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let superseded_bys = StringArray::from_iter(facts.iter().map(|f| f.superseded_by.clone()));
     let account_ids = StringArray::from_iter(facts.iter().map(|f| f.account_id.clone()));
     let account_names = StringArray::from_iter(facts.iter().map(|f| f.account_name.clone()));
-    let review_at = TimestampMicrosecondArray::from_iter(
-        facts
-            .iter()
-            .map(|f| f.review_at.map(|t| t.timestamp_micros())),
-    )
-    .with_timezone(TZ_UTC);
+    let retired = |name: &str| {
+        let field = schema.field_with_name(name).expect("a column of build_schema");
+        arrow_array::new_null_array(field.data_type(), facts.len())
+    };
 
     RecordBatch::try_new(
-        schema,
+        schema.clone(),
         vec![
             Arc::new(ids),
             Arc::new(contents),
             Arc::new(vectors),
             Arc::new(types),
-            Arc::new(outcomes),
+            retired("outcome"),
             Arc::new(froms),
             Arc::new(tiers),
             Arc::new(scopes),
@@ -287,8 +290,8 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(summaries),
             Arc::new(indexed),
             Arc::new(recalled),
-            Arc::new(used),
-            Arc::new(review_at),
+            retired("used"),
+            retired("review_at"),
             Arc::new(StringArray::from_iter(
                 facts
                     .iter()
@@ -308,7 +311,6 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
     let types = col_utf8(batch, "type")?;
     let froms = col_utf8(batch, "from")?;
     let tiers = col_utf8(batch, "tier")?;
-    let outcomes = col_utf8_opt(batch, "outcome")?;
     let scopes = col_utf8_opt_either(batch, "scope")?;
     let source_sessions = col_utf8_opt(batch, "source_session")?;
     // `host` was added after the initial schema. Older tables on disk
@@ -338,9 +340,6 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
         .unwrap_or_else(|| vec![None; n]);
     let indexed = col_bool_missing_ok(batch, "indexed");
     let recalled = col_u32_missing_ok(batch, "recalled");
-    let used = col_u32_missing_ok(batch, "used");
-    // Review date — added 2026-11-30; same leniency.
-    let review_at = col_timestamp_opt_missing_ok(batch, "review_at");
     let statuses = col_utf8_opt_missing_ok(batch, "status");
 
     let mut out = Vec::with_capacity(n);
@@ -355,14 +354,6 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
         let tier_str = tiers.value(i);
         let tier = Tier::from_str(tier_str)
             .with_context(|| format!("unknown tier `{tier_str}` at row {i}"))?;
-        let outcome = match outcomes.get(i).copied().flatten() {
-            Some(s) => Some(
-                Outcome::from_str(s)
-                    .with_context(|| format!("unknown outcome `{s}` at row {i}"))?,
-            ),
-            None => None,
-        };
-
         out.push(Memory {
             id,
             content: contents.value(i).to_string(),
@@ -373,11 +364,9 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
                 .as_deref()
                 .and_then(|s| Status::from_str(s).ok())
                 .unwrap_or_default(),
-            outcome,
             origin,
             scope: scopes.get(i).copied().flatten().map(str::to_string),
-            summary: summaries.get(i).cloned().flatten(),
-            indexed: indexed.get(i).copied().unwrap_or(false),
+            summary: stored(summaries.get(i).cloned().flatten(), indexed[i], contents.value(i)),
             created_at: created_at[i],
             updated_at: updated_at.get(i).copied().flatten(),
             occurred_at: occurred_at.get(i).copied().flatten(),
@@ -392,8 +381,6 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
             account_id: account_ids.get(i).cloned().flatten(),
             account_name: account_names.get(i).cloned().flatten(),
             recalled: recalled[i],
-            used: used[i],
-            review_at: review_at.get(i).copied().flatten(),
         });
     }
     Ok(out)
@@ -641,25 +628,21 @@ mod tests {
             Origin::User,
         );
         f1.summary = Some("reply style".into());
-        f1.indexed = true;
 
         let mut f2 = Memory::new(
             "webrtc dc closes after 30s idle",
             MemoryType::Fixed,
             Origin::Agent,
         );
-        f2.outcome = Some(Outcome::Positive);
         f2.vector = Some(vec![0.1; VECTOR_DIM as usize]);
         f2.scope = Some("/home/u/workspace/linggen".into());
         f2.updated_at = Some(f2.created_at + Duration::minutes(20));
         f2.occurred_at = Some(f2.created_at - Duration::hours(3));
         f2.source_session = Some("sess-abc".into());
         f2.recalled = 4;
-        f2.used = 2;
-        f2.review_at = Some(f2.created_at + Duration::days(30));
 
         // f3 leaves updated_at None — proves the null path round-trips too.
-        let f3 = Memory::new("", MemoryType::Learned, Origin::Derived);
+        let f3 = Memory::new("", MemoryType::Learned, Origin::Agent);
 
         vec![f1, f2, f3]
     }
@@ -745,7 +728,7 @@ mod tests {
 
     #[test]
     fn wrong_vector_dim_is_rejected() {
-        let mut f = Memory::new("x", MemoryType::Fact, Origin::Derived);
+        let mut f = Memory::new("x", MemoryType::Fact, Origin::Agent);
         f.vector = Some(vec![0.0; 128]);
         let err = memories_to_record_batch(&[f]).unwrap_err();
         assert!(err.to_string().contains(&format!("expects {VECTOR_DIM}")));
@@ -756,16 +739,10 @@ mod tests {
         let facts = sample_facts();
         let batch = memories_to_record_batch(&facts).unwrap();
 
-        // f1 and f3 have no outcome; f2 does.
-        let outcomes = batch
-            .column_by_name("outcome")
-            .unwrap()
-            .as_any()
-            .downcast_ref::<StringArray>()
-            .unwrap();
-        assert!(outcomes.is_null(0));
-        assert!(!outcomes.is_null(1));
-        assert!(outcomes.is_null(2));
+        // The retired columns are there, for an older build, and empty.
+        for name in RETIRED_COLUMNS {
+            assert_eq!(batch.column_by_name(name).unwrap().null_count(), facts.len(), "{name}");
+        }
 
         // f2 carries updated_at; f1 and f3 leave it null.
         let updated_at = batch
@@ -864,20 +841,37 @@ mod tests {
         assert!(err.to_string().contains("tier"));
     }
 
-    /// An older build's table has no `review_at`: its rows read back with no
-    /// date, and nothing else about them changes.
+    /// A table without the late columns no row has a field for decodes as
+    /// one with them does.
     #[test]
-    fn a_table_without_the_review_date_still_decodes() {
+    fn a_table_without_the_retired_columns_still_decodes() {
         let facts = sample_facts();
         let batch = memories_to_record_batch(&facts).unwrap();
         let schema = batch.schema();
         let keep: Vec<usize> = (0..schema.fields().len())
-            .filter(|&i| schema.field(i).name() != "review_at")
+            .filter(|&i| !RETIRED_COLUMNS.contains(&schema.field(i).name().as_str()))
             .collect();
         let decoded = record_batch_to_memories(&batch.project(&keep).unwrap()).unwrap();
-        assert!(decoded.iter().all(|m| m.review_at.is_none()));
-        assert_eq!(decoded[1].content, facts[1].content);
-        assert_eq!(decoded[1].used, facts[1].used);
+        assert_eq!(decoded, facts);
+    }
+
+    /// A table as an older build left it: a summary without the flag is no
+    /// line of the index, a flag without a summary is the row's opening,
+    /// and `derived` is the agent's.
+    #[test]
+    fn an_older_builds_rows_read_as_the_index_was() {
+        let facts = sample_facts();
+        let batch = memories_to_record_batch(&facts).unwrap();
+        let schema = batch.schema();
+        let mut cols = batch.columns().to_vec();
+        let at = |name: &str| schema.index_of(name).unwrap();
+        cols[at("summary")] = Arc::new(StringArray::from(vec![Some("reply style"), None, None]));
+        cols[at("indexed")] = Arc::new(BooleanArray::from(vec![Some(false), Some(true), None]));
+        cols[at("from")] = Arc::new(StringArray::from(vec!["user", "derived", "agent"]));
+        let rows = record_batch_to_memories(&RecordBatch::try_new(schema.clone(), cols).unwrap()).unwrap();
+        let lines: Vec<Option<&str>> = rows.iter().map(|r| r.summary.as_deref()).collect();
+        assert_eq!(lines, [None, Some("webrtc dc closes after 30s idle"), None]);
+        assert_eq!(rows[1].origin, Origin::Agent);
     }
 
     /// The other direction, for a build older than this one reading a newer
@@ -915,6 +909,6 @@ mod tests {
             .filter(|&i| !matches!(schema.field(i).name().as_str(), "summary" | "indexed"))
             .collect();
         let decoded = record_batch_to_memories(&batch.project(&keep).unwrap()).unwrap();
-        assert!(decoded.iter().all(|m| m.summary.is_none() && !m.indexed));
+        assert!(!decoded.iter().any(in_index));
     }
 }

@@ -1,4 +1,5 @@
-//! Background storage maintenance — the scheduler half.
+//! Background storage maintenance — the scheduler half. (Its tick also writes
+//! the recall counts, `ops::recalls`.)
 //!
 //! `memory::maintenance` decides *whether* a table needs work; this decides
 //! *when* to ask, and runs the pass. It is deliberately part of memory
@@ -58,6 +59,8 @@ pub fn spawn(state: Arc<Memory>) {
         ticker.tick().await;
         loop {
             run_if_due(&state).await;
+            // After the look at how quiet it is: a count is written as a call.
+            crate::ops::recalls::flush(&state).await;
             ticker.tick().await;
         }
     });

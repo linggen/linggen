@@ -132,7 +132,7 @@ async fn a_request_stamps_the_activity_clock() {
     }
 }
 
-/// All eight write routes, as literals: each is answered locally and queued
+/// All nine write routes, as literals: each is answered locally and queued
 /// in order; no other POST verb is.
 #[tokio::test]
 async fn every_write_route_and_only_those_is_queued() {
@@ -149,7 +149,8 @@ async fn every_write_route_and_only_those_is_queued() {
         ),
         (
             "/api/memory/update",
-            json!({"id": row["id"], "summary": "bees"}),
+            // As sent on: a primary one release older reads the flag.
+            json!({"id": row["id"], "summary": "bees", "indexed": true}),
         ),
         ("/api/memory/delete", json!({"id": "no-such-row"})),
         ("/api/memory/forget", json!({"type": "tried"})),
@@ -158,6 +159,7 @@ async fn every_write_route_and_only_those_is_queued() {
             "/api/memory/issue_add",
             json!({"row_ids": [row["id"]], "note": "m"}),
         ),
+        ("/api/memory/recalled", json!({"counts": {"no-such-row": 1}})),
         ("/api/memory/harvest_day", json!({"date": days_ago(1)})),
     ];
     for (path, body) in &writes {
