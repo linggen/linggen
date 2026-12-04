@@ -94,8 +94,13 @@ loop: the voice service asks for a call, the engine runs it.
 - What is said is kept as rows of the same thread, so typing goes on from it.
 - A slow call is answered at once with "working"; its result is told when
   nobody is speaking.
-- What needs the person's yes is asked on the screen, as for a typed turn. A
-  spoken yes comes later.
+- She says aloud what she does with a tool, in her own words and in the
+  language of the talk: a few words before a lookup ("let me think, you told
+  me once"), "noted" only after the save has succeeded, and a plain failure
+  when it failed. Several calls in a row get one sentence, not one each.
+- What needs the person's yes: she asks for it aloud, naming the one thing
+  ("may I change that file?"), and the answer is given on the screen, as for
+  a typed turn. A spoken yes comes later.
 - The phone does the same on its own thread with its own tools.
 
 ### Beside the turn
