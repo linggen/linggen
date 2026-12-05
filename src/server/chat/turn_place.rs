@@ -37,8 +37,6 @@ pub(super) async fn bind_turn_place(engine: &mut crate::engine::AgentEngine, ctx
     if matches!(outcome, crate::engine::ActivationOutcome::Activated { grants_changed: true }) {
         let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
     }
-    let day_on = crate::server::day_session::enabled(&ctx.manager).await;
-    engine.keep_talk_to(ctx.place.private_app(&*ctx.manager.skills, day_on).await);
 }
 
 /// In a day's session, keep `place` as the running turn's before a turn the

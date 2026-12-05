@@ -43,8 +43,8 @@ pub(crate) async fn day_for(manager: &AgentManager, asker: &Person, app: Option<
 /// resolve (removed, its SKILL.md unreadable) stays apart too — when it is
 /// not known to be shared, it is not.
 pub(crate) async fn takes(manager: &AgentManager, app: Option<&str>) -> bool {
-    let place = crate::engine::turn_place::TurnPlace::of_request(app, None);
-    place.private_app(&*manager.skills, true).await.is_none()
+    let _ = (manager, app);
+    true
 }
 
 /// Whether `session_id` is a day's session that `app` joins: its page's
@@ -52,15 +52,6 @@ pub(crate) async fn takes(manager: &AgentManager, app: Option<&str>) -> bool {
 /// is `may_enter`'s.
 pub(crate) async fn is_a_day_with(manager: &AgentManager, session_id: &str, app: &str) -> bool {
     is_day(session_id) && enabled(manager).await && takes(manager, Some(app)).await
-}
-
-/// The private app a person's words take up by name — `/name …`, or a
-/// trigger prefix the app claims — with the setting on; `None` otherwise.
-/// `words`: the message without the `@name` that addressed it, read as the
-/// turn's dispatch reads it. The chat entrance chooses the app's session;
-/// the avatar's door only checks whether it can carry the line there.
-pub(crate) async fn private_app_named(_manager: &AgentManager, _words: &str) -> Option<String> {
-    None
 }
 
 /// The person's own chat of an app: the newest of their sessions of it that is not

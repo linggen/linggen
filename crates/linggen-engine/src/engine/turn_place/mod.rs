@@ -16,20 +16,6 @@
 pub use crate::state_fs::turn_place::{TurnPlace, HOME_KEY};
 
 impl TurnPlace {
-    /// The app a turn standing here keeps its talk to, with the daily session on (`day_on`): this place's app when it declares
-    /// `private-talk: true`, or does not resolve now — when it is not known
-    /// to be shared, it is kept. Home's never is. Such an app keeps a
-    /// session of its own, and from its turn no tool carries words out
-    /// (`tools::exit_gate`).
-    pub async fn private_app(&self, skills: &dyn crate::engine::skill::SkillRegistry, day_on: bool) -> Option<String> {
-        if !day_on {
-            return None;
-        }
-        let name = self.skill.as_deref()?;
-        let _ = (skills, name);
-        None
-    }
-
     /// The folder a turn standing here works in when this is not the
     /// session's own place: `skill`'s (the place's skill as entered), else
     /// home's default workspace. `None` for the session's own place — its
@@ -71,16 +57,8 @@ pub async fn skill_at(
     session_id: &str,
     place: &TurnPlace,
 ) -> Option<crate::engine::skill::Skill> {
-    let skill = manager.skills.reload_one(place.skill.as_deref()?).await?;
-    let day_on = Some(manager.daily_session());
-    (!kept_out(&skill, Some(session_id), day_on)).then_some(skill)
-}
-
-/// Whether session `session_id` keeps `skill` out: a day's session, with the
-/// daily session on (`day_on`; `None` when it cannot be read, and a day then
-/// keeps it out), keeps a private app (`private-talk: true`) out.
-fn kept_out(_skill: &crate::engine::skill::Skill, _session_id: Option<&str>, _day_on: Option<bool>) -> bool {
-    false
+    let _ = session_id;
+    manager.skills.reload_one(place.skill.as_deref()?).await
 }
 
 /// The place a page is told a turn of session `session_id` stands in — a
@@ -110,39 +88,6 @@ pub fn told_running(
 /// Whether a page viewing `session_id` is told places: a day's, setting on.
 fn told_in(session_id: &str, day_on: bool) -> bool {
     day_on && crate::state_fs::day_session::is_day_session(session_id)
-}
-
-/// The private app a question waiting in session `session_id` is kept to
-/// (`TurnPlace::private_app`): the place of the turn running there, else the
-/// session's own. Its words never reach a turn outside that app's own
-/// session — at most that the app waits. `None` with the setting off.
-pub async fn question_kept_to(
-    manager: &crate::engine::agent::AgentManager,
-    session_id: Option<&str>,
-) -> Option<String> {
-    let sid = session_id?;
-    let place = match manager.global_sessions.running_places.of(sid) {
-        Some(place) => place,
-        None => {
-            let meta = manager.global_sessions.get_session_meta(sid).ok().flatten();
-            TurnPlace::of_session(meta.as_ref())
-        }
-    };
-    let day_on = manager.daily_session();
-    place.private_app(&*manager.skills, day_on).await
-}
-
-impl crate::engine::tools::Tools {
-    /// Whether this session keeps `skill` out: in a day's session, with the daily session on, a private app (`private-talk: true`) never becomes
-    /// a turn's place nor its active skill — it keeps a session of its own.
-    /// The two setters ask here (`AgentEngine::activate_skill`,
-    /// `AgentEngine::enter_place`), and so does the Skill tool before it
-    /// reads the SKILL.md out. With no manager to read the setting from, a
-    /// day keeps it out.
-    pub(crate) fn kept_out_of_day(&self, skill: &crate::engine::skill::Skill) -> bool {
-        let day_on = self.get_manager().map(|m| m.daily_session());
-        kept_out(skill, self.session_id.as_deref(), day_on)
-    }
 }
 
 pub(crate) mod bind;

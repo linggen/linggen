@@ -16,16 +16,6 @@ struct AnswerPromptArgs {
     question_id: Option<String>,
 }
 
-/// The private app a question waiting in `session` is kept to, when this
-/// call is not made from that session (`turn_place::question_kept_to`).
-async fn kept_elsewhere(tools: &Tools, session: Option<&str>) -> Option<String> {
-    let manager = tools.get_manager()?;
-    if session.is_some() && tools.session_id.as_deref() == session {
-        return None;
-    }
-    crate::engine::turn_place::question_kept_to(&manager, session).await
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,11 +418,6 @@ impl Tool for AnswerPromptTool {
                 }
             }
         };
-        if let Some(app) = kept_elsewhere(tools, target.as_ref().and_then(|t| t.1.as_deref())).await {
-            return Ok(ToolResult::Success(format!(
-                "refused: that question is kept to {app}; it is answered in {app}'s own chat."
-            )));
-        }
         // Validate the answer before consuming the waiting prompt.
         let (qid, pending, selected) = {
             let mut waiting = bridge.pending.lock().await;

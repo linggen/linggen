@@ -1,8 +1,7 @@
 //! What a turn takes up from an app — the active skill, the skill dir its
 //! tools resolve against, the turn's place — held so that only this module
 //! sets them: anyone reads one (`Deref`) or clears it, and the compiler
-//! keeps every write here, where a day is asked first
-//! (`Tools::kept_out_of_day`).
+//! keeps every write here.
 
 /// One value only `engine::turn_place` sets.
 #[derive(Debug, Clone)]
@@ -45,9 +44,6 @@ impl crate::engine::AgentEngine {
     /// resolve against when `with_tools` — unless a day keeps it out. The
     /// one setter of both (`activate_skill` calls it).
     pub(crate) async fn take_up(&mut self, skill: crate::engine::skill::Skill, with_tools: bool) -> bool {
-        if self.tools.builtins.kept_out_of_day(&skill) {
-            return false;
-        }
         if with_tools {
             let dir = skill.skill_dir.clone().map(|d| (skill.name.clone(), d));
             self.tools.builtins.active_skill.set(dir);
@@ -60,9 +56,6 @@ impl crate::engine::AgentEngine {
     /// the skill ships): only the dir its tools resolve against — no
     /// SKILL.md — unless a day keeps it out.
     pub(crate) async fn lend_tools_dir(&mut self, skill: &crate::engine::skill::Skill) -> bool {
-        if self.tools.builtins.kept_out_of_day(skill) {
-            return false;
-        }
         let dir = skill.skill_dir.clone().map(|d| (skill.name.clone(), d));
         self.tools.builtins.active_skill.set(dir);
         true

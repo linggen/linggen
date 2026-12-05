@@ -430,11 +430,6 @@ pub struct Tools {
     /// The place the running turn stands in (`turn_place`), set when it
     /// enters and cleared when it leaves; a delegated run gets its parent's.
     pub(crate) turn_place: crate::engine::turn_place::Held<crate::engine::turn_place::TurnPlace>,
-    /// The app the running turn keeps its talk to (`TurnPlace::private_app`),
-    /// set as it enters its place and cleared when it leaves; a delegated
-    /// run gets its parent's. From it no call carries words out
-    /// (`exit_gate`).
-    pub(crate) private_app: Option<String>,
     /// The running turn is Ling's in the owner's own talk at an app, with her
     /// own tools beside the app's (`PlaceTools::WithHers`): her searches read
     /// what they read at home. Set with the place, cleared with it.
@@ -476,7 +471,6 @@ impl Tools {
             browser_bridge: None,
             active_skill: Default::default(),
             turn_place: Default::default(),
-            private_app: None,
             whole_memory: false,
             steer: None,
         })
@@ -755,9 +749,6 @@ impl Tools {
             call.tool,
             summarize_tool_args(&call.tool, &call.args)
         );
-        if let Some(why) = self.exit_refusal(&call).await {
-            return Ok(ToolResult::Success(why));
-        }
         if let Some(tool) = builtin::lookup(&call.tool) {
             return tool.execute(self, call).await;
         }

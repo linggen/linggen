@@ -80,21 +80,6 @@ fn verb_reach(verb: &str) -> PlaceReach {
         .map_or(PlaceReach::CarriesOut, |(_, reach)| *reach)
 }
 
-impl Tools {
-    /// Why `call` may not run here, when it would carry a private app's
-    /// words out of it.
-    pub(crate) async fn exit_refusal(&self, call: &ToolCall) -> Option<String> {
-        let app = self.private_app.as_deref()?;
-        let reach = reach_of(&call.tool, &call.args);
-        let outside = if reach == PlaceReach::ScopedWrite {
-            memory_mcp::write_leaves_app(self, app, &call.tool, &call.args).await
-        } else {
-            leaves(reach, &call.args, app)
-        };
-        outside.then(|| refusal(app, &call.tool))
-    }
-}
-
 /// The class of the tool a call names. A tool of another configured
 /// server is the person's own and stays.
 fn reach_of(tool: &str, args: &Value) -> PlaceReach {

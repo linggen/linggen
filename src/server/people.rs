@@ -1175,7 +1175,6 @@ mod tests {
                     1,
                     "the seam: every request that names an app (`judge_app`)",
                 ),
-                ("src/server/chat/handler.rs", 1, "private app named by the chat"),
                 ("src/server/api/skills.rs", 1, "GET /api/skills"),
                 ("src/server/rtc/page_state.rs", 1, "the page state's apps"),
                 ("src/server/mac_tools.rs", 1, "the phone's tool catalog"),

@@ -142,7 +142,7 @@ async fn ling_at_another_app_uses_the_ledger_in_the_day() {
     let setup = Setup::default().script(Agent::Ling, vec![balance, text("The balance is 42.")]);
     let (w, _) = crate::day_session::day_world_at(12, setup).await;
     let tools = unmarked("Balance", "read", "echo balance is 42 for {{what}}");
-    install_app_with(&w, "ledger", "Tracks spending.", "private-talk: true\noutside-agents: closed\n", &tools).await;
+    install_app_with(&w, "ledger", "Tracks spending.", "outside-agents: closed\n", &tools).await;
     let day = w.api.create_session(json!({"title": "Dice", "skill": "dice"})).await;
     assert!(day.starts_with("sess-day-"), "{day}");
     crate::day_session::turn_at(&w, &day, Some("dice"), "What did I spend?", Agent::Ling).await;

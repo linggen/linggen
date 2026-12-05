@@ -178,7 +178,6 @@ impl AgentEngine {
         // A companion or app turn can speak in someone else's coding session.
         let personal = coding
             && self.agent_id.as_deref() != Some(super::agent::COMPANION_AGENT_ID)
-            && self.tools.builtins.private_app.is_none()
             && self.turn_place().is_none_or(|place| place.skill.is_none());
         InstructionScope {
             root: self.cfg.ws_root.clone(),

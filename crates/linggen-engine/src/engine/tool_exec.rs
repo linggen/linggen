@@ -642,7 +642,7 @@ impl AgentEngine {
     }
 
     pub(crate) fn read_origin(&self) -> permission::ReadOrigin {
-        if self.active_mission.is_some() || self.tools.builtins.private_app.is_some()
+        if self.active_mission.is_some()
             || self.tools.builtins.turn_place.as_ref().is_some_and(|place| place.skill.is_some())
         {
             permission::ReadStart::NoStanding.standing()

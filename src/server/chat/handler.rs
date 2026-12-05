@@ -1221,30 +1221,7 @@ async fn route_chat_session(
     if meta.as_ref().is_some_and(|m| m.is_old_claude()) {
         return Ok(req);
     }
-    let called = private_app_taken_up(state, &req, meta.as_ref()).await;
-    let app = called.as_deref().or_else(|| {
-        req.skill_name.as_deref().map(str::trim).filter(|s| !s.is_empty())
-    });
-    let named_day = req.session_id.as_deref().is_some_and(day::is_day);
-    let own_app = match app {
-        Some(name) if called.is_some() => Some(name),
-        Some(name) if named_day && !day::takes(&state.manager, Some(name)).await => Some(name),
-        _ => None,
-    };
-    if let Some(name) = own_app {
-        if !crate::server::people::current().may_use_app(&person, name) {
-            return Err(Refused::NotYourApp(name.to_string()));
-        }
-        let already_there = !named_day && meta.as_ref().is_some_and(|m| {
-            m.skill.as_deref() == Some(name) && day::may_enter_kept(m, &person)
-        });
-        if !already_there {
-            req.session_id = day::own_chat(&state.manager, name, &person);
-            req.mission_id = None;
-        }
-        req.skill_name = Some(name.to_string());
-        return Ok(req);
-    }
+    let app = req.skill_name.as_deref().map(str::trim).filter(|s| !s.is_empty());
     // A day is its own person's: a request naming another's lands in its own.
     let someone_elses = req
         .session_id
@@ -1259,27 +1236,6 @@ async fn route_chat_session(
         req.session_id = day::day_for(&state.manager, &person, app).await;
     }
     Ok(req)
-}
-
-/// The private app the words take up by slash command or trigger, after
-/// any leading `@name`, using the same names and voice commands as dispatch.
-async fn private_app_taken_up(
-    state: &Arc<ServerState>,
-    req: &ChatRequest,
-    meta: Option<&crate::state_fs::sessions::SessionMeta>,
-) -> Option<String> {
-    if !state.manager.daily_session() {
-        return None;
-    }
-    let root = turn_root(meta, req, None);
-    let names = state.manager.mention_names(&root).await;
-    let words = leading_mention(&req.message, &names).map_or(req.message.as_str(), |(_, w)| w);
-    if crate::server::api::yinyue::voice_command(words).is_some()
-        && state.manager.agent_present(crate::engine::agent::COMPANION_AGENT_ID)
-    {
-        return None;
-    }
-    crate::server::day_session::private_app_named(&state.manager, words).await
 }
 
 /// The person did something here: a message, or a word in a live talk.

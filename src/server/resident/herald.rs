@@ -403,12 +403,7 @@ async fn tell_wait_once(
     if user_sees(state, Sight::Screen) {
         return None;
     }
-    let session = asked.session.as_deref();
-    let kept = crate::engine::turn_place::question_kept_to(&state.manager, session).await;
-    let kickoff = match &kept {
-        Some(app) => kept_ask_kickoff(app),
-        None => ask_kickoff(&asked.agent, question_id, &asked.questions),
-    };
+    let kickoff = ask_kickoff(&asked.agent, question_id, &asked.questions);
     let reply = herald_line(state, kickoff).await?;
     let said = reply.finalize()?;
     // Her turn can queue behind others; an answer meanwhile makes it stale.
@@ -422,7 +417,7 @@ async fn tell_wait_once(
     }
     let about = About::Wait {
         question_id: question_id.to_string(),
-        card: kept.is_none(),
+        card: true,
     };
     Some(say(state, said, "neutral", &about))
 }

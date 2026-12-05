@@ -86,34 +86,6 @@ fn home_has_a_key_no_skill_can_take() {
     assert_ne!(place.key(), HOME_KEY);
 }
 
-/// A registry holding one made-up app that keeps its talk private.
-pub(crate) struct OneApp(crate::engine::skill::Skill);
-
-/// [`OneApp`] holding a made-up app `name` that declares `private-talk: true`.
-pub(crate) async fn skills_with_private(name: &str) -> OneApp {
-    let text = format!("---\nname: {name}\ndescription: Write\nprivate-talk: true\n---\nBody");
-    OneApp(crate::extensions::skills::parse_skill_text(&text, crate::engine::skill::SkillSource::Global).unwrap())
-}
-
-#[async_trait::async_trait]
-impl crate::engine::skill::SkillRegistry for OneApp {
-    async fn get_skill(&self, name: &str) -> Option<crate::engine::skill::Skill> {
-        (name == self.0.name).then(|| self.0.clone())
-    }
-    async fn reload_one(&self, name: &str) -> Option<crate::engine::skill::Skill> {
-        self.get_skill(name).await
-    }
-    async fn list_skills(&self) -> Vec<crate::engine::skill::Skill> {
-        vec![self.0.clone()]
-    }
-    async fn match_trigger(&self, _: &str) -> Option<(String, String)> {
-        None
-    }
-    async fn list_metadata(&self) -> Vec<(String, String, bool)> {
-        Vec::new()
-    }
-}
-
 /// A page is told a place only in a day's session with the setting on:
 /// the place's key, as its rows keep it; never in any other session.
 #[test]

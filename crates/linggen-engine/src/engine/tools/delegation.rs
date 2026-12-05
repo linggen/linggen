@@ -247,12 +247,6 @@ impl Tools {
                 skill.name, skill.name
             );
         }
-        if self.kept_out_of_day(skill) {
-            anyhow::bail!(
-                "refused: {} keeps a session of its own; it is not taken up in the day's session.",
-                skill.name
-            );
-        }
         Ok(reach)
     }
 
@@ -437,13 +431,7 @@ pub(crate) async fn run_delegation(
     engine.set_run_id(Some(run_id.clone()));
     engine.set_task(task);
     engine.tools.builtins.set_session_id(session_id.clone());
-    // It stands where its parent's turn stands: the app's memory, values
-    // and grants are the parent's place's; a private app's subagent keeps
-    // its talk there too (`exit_gate`).
-    if let Some(place) = &parent_place {
-        let day_on = manager.daily_session();
-        engine.tools.builtins.private_app = place.private_app(&*manager.skills, day_on).await;
-    }
+    // It stands where its parent's turn stands.
     engine.tools.builtins.stand_with_parent(parent_place);
     engine.withhold_session_tools(&manager.global_sessions, session_id.as_deref());
 

@@ -173,11 +173,6 @@ pub(super) async fn last_typed_line(state: &Arc<ServerState>, session_id: &str) 
 }
 
 async fn last_person_line(state: &Arc<ServerState>, session_id: &str, typed_only: bool) -> Option<String> {
-    let place = crate::server::chat::turn_place::of_session_id(&state.manager, session_id);
-    let day_on = crate::server::day_session::enabled(&state.manager).await;
-    if place.private_app(&*state.manager.skills, day_on).await.is_some() {
-        return None;
-    }
     let history = state.manager.global_sessions.get_chat_history(session_id).ok()?;
     let line = history
         .iter()

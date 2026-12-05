@@ -225,11 +225,6 @@ impl Tools {
             return Ok(());
         }
         model_may_start(skill)?;
-        if self.kept_out_of_day(skill) {
-            return Err(Refusal::NotYours(format!(
-                "refused: {app} keeps a session of its own; it is not reached from the day's session."
-            )));
-        }
         Ok(())
     }
 }

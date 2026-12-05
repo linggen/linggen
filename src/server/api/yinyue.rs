@@ -433,9 +433,7 @@ fn not_by_voice() -> axum::response::Response {
 /// Where else than her thread the words go: the private app they name, else
 /// the app chat she is presenting in.
 async fn taken_elsewhere(state: &Arc<ServerState>, text: &str, user_id: Option<&str>) -> Option<Elsewhere> {
-    if let Some(app) = crate::server::day_session::private_app_named(&state.manager, text).await {
-        return Some(Elsewhere::PrivateApp(app));
-    }
+    let _ = text;
     presenting_in_chat(state, user_id).await.map(Elsewhere::Table)
 }
 
@@ -488,13 +486,10 @@ async fn frame_with_pending_prompt(state: &Arc<ServerState>, text: &str, aloud: 
             .find(|(_, p)| p.agent_id != crate::engine::agent::COMPANION_AGENT_ID)
             .map(|(qid, p)| (qid.clone(), p.agent_id.clone(), p.session_id.clone(), p.questions.first().cloned()))
     };
-    let Some((qid, agent, session, question)) = first else {
+    let Some((qid, agent, _session, question)) = first else {
         return text.to_string();
     };
-    match crate::engine::turn_place::question_kept_to(&state.manager, session.as_deref()).await {
-        Some(app) => frame_kept(&app, text),
-        None => frame_open(&agent, &qid, question.as_ref(), text, aloud),
-    }
+    frame_open(&agent, &qid, question.as_ref(), text, aloud)
 }
 
 /// The user's message with a question it may answer: what it asks, its

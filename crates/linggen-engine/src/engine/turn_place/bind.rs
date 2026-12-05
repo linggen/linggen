@@ -95,10 +95,8 @@ impl AgentEngine {
         mode: ActivationMode,
     ) -> ActivationOutcome {
         self.leave_place();
-        // A day keeps a private app out, and an account that does not reach
-        // an app's data stands in its place without it — not in its folder.
+        // An account that cannot reach an app's data stands outside its folder.
         let skill = match skill {
-            Some(s) if self.tools.builtins.kept_out_of_day(&s) => None,
             Some(s) if self.tools.builtins.reach_app(&s.name).is_none() => None,
             other => other,
         };
@@ -148,7 +146,6 @@ impl AgentEngine {
         self.active_skill.clear();
         self.skill_bound = false;
         self.tools.builtins.turn_place.clear();
-        self.tools.builtins.private_app = None;
         self.tools.builtins.whole_memory = false;
         self.cached_system_prompt = None;
         if let Some(scopes) = entered.scopes {
@@ -162,12 +159,6 @@ impl AgentEngine {
             self.back_to_folder(folder);
         }
         self.back_to_own_grants();
-    }
-
-    /// The running turn keeps its talk to `app` (`TurnPlace::private_app`)
-    /// until it leaves its place.
-    pub fn keep_talk_to(&mut self, app: Option<String>) {
-        self.tools.builtins.private_app = app;
     }
 
     /// The key of the slot the running turn's grants live in, in the
