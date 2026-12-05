@@ -920,7 +920,7 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_settles_the_row() {
 
 /// Which of Linggen's own sessions the scan reads: a session the person
 /// spoke in, whoever made it — never another person's day, a mission's or a
-/// host-made session, a private app's chat, or the rows said in an app with
+/// host-made session, or the rows said in an app with
 /// `memory-scan: false`. The fixture is a script beside this file
 /// (`memory_scan_day.sh`): the scan is shell, and so is its test.
 #[test]

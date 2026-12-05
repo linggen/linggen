@@ -1,11 +1,11 @@
-// Settings → Tools & MCP → Outside agents: the owner opens a private app to
-// agents outside Linggen with one switch, and it holds — the page shows the
+// Settings → Tools & MCP → Outside agents: the owner opens an app declared
+// `outside-agents: closed` to agents outside Linggen with one switch, and it holds — the page shows the
 // same after a reload, and the MCP door's `app` tool answers for it.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import type { APIRequestContext } from '@playwright/test';
 import { test, expect, expectWebRtc } from '../support/world';
 
-/** A made-up private app with one read action offered anywhere. */
+/** A made-up app closed to outside agents, with one read action offered anywhere. */
 async function installVault(request: APIRequestContext, url: string, home: string) {
   const dir = `${home}/skills/vault`;
   mkdirSync(dir, { recursive: true });
@@ -28,7 +28,7 @@ async function balance(request: APIRequestContext, url: string): Promise<{ text:
   return { text: result.content[0].text, isError: result.isError === true };
 }
 
-test('the owner opens a private app to outside agents, and it holds after a reload', async ({ page, world, request, httpRequests }) => {
+test('the owner opens a closed app to outside agents, and it holds after a reload', async ({ page, world, request, httpRequests }) => {
   await installVault(request, world.url, world.linggenHome);
   expect((await balance(request, world.url)).isError, 'closed until opened').toBe(true);
 

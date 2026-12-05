@@ -76,7 +76,7 @@ const NOT_HERE: &str = "# Not available here";
 /// Not signed in to ChatGPT, on a machine the picture lane refuses:
 /// GenerateImage is not offered, and the prompt carries its one-line fact
 /// instead; a table held to the tools its app names, which never had it, lists
-/// nothing. The table is a private app's own session, with the setting off;
+/// nothing. The table is a session of its own, with the day's session off;
 /// at an ordinary app in the day, where she has her own:
 /// `day_session::at_an_app_in_the_day_a_tool_of_hers_that_cannot_run_is_listed`.
 #[tokio::test]
