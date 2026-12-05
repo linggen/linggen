@@ -23,8 +23,8 @@ test('the Memory tab lists an empty store and asks only over the data channel', 
   await expect(page.getByTestId('memory-empty')).toHaveText('Memory is empty.');
 
   // A tier tab narrows the same list.
-  await page.getByRole('tab', { name: 'Core' }).click();
-  await expect(page.getByTestId('memory-empty')).toHaveText('No core rows yet.');
+  await page.getByRole('tab', { name: 'About you' }).click();
+  await expect(page.getByTestId('memory-empty')).toHaveText('Nothing about you yet.');
 
   const calls = await asked(page);
   expect(calls).toContain('POST /api/memory/stats');
@@ -42,7 +42,7 @@ test('the Memory tab shows review and days', async ({ page, world, httpRequests 
   await openSettings(page, world.url, httpRequests);
   await page.getByRole('button', { name: 'Memory' }).click();
   await page.getByRole('button', { name: 'Review', exact: true }).click();
-  await expect(page.getByText('Nothing waits for review.')).toBeVisible();
+  await expect(page.getByText('No old rows to check.')).toBeVisible();
   await page.getByRole('button', { name: 'Days', exact: true }).click();
   await expect(page.getByTestId('memory-day').first().or(page.getByText('No days yet.'))).toBeVisible();
 });
