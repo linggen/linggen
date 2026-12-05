@@ -119,10 +119,11 @@ and the answer does not say whether the app exists. An approved computer does
 not see the tool. No file, shell or other built-in tool of Linggen's sessions
 is at the door (a test holds the names).
 
-An app that keeps its talk private (`private-talk: true`) is closed to outside
-agents until the owner opens it: not listed, and a call is refused with a
-reason that names the setting. The owner opens it in Settings → Tools & MCP →
-Outside agents, one switch per private app that offers an action anywhere. The
+An app declaring `outside-agents: closed` is closed to outside agents until
+its owner opens it: not listed, and a call is refused with a reason that names
+the setting. The owner opens it in Settings → Tools & MCP → Outside agents,
+one switch per closed app that offers an action anywhere. Other apps default
+to open. The
 list is the engine config's `outside_apps` (absent: none), set only through
 `PUT /api/mcp/outside-apps` at this Mac; a saved config keeps what it holds.
 

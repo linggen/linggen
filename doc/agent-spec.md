@@ -113,7 +113,7 @@ index and the skills listing; it is not a fifth way beside them.
   `WebFetch`, `memory_search`, `memory_add`, `recent_activity`, and the tools
   the app it stands in declares. Each of the seven has a
   one-line card beside its full description, held by a test. A voice always
-  has a directory: at a private app it lists what that app names. Who has what
+  has a directory. Who has what
   in hand is one function, `AgentEngine::in_hand` (`turn_place/toolset.rs`); the
   shorter names a voice calls are mapped in `catalogue/cards.rs`. Measured: with
   the long descriptions a voice model often did not look things up; with
@@ -126,10 +126,9 @@ index and the skills listing; it is not a fifth way beside them.
 - **Where an action may be used.** By default Ling may use an app's action
   from any place. An app marks the ones that make sense only inside it (a
   game's moves, a lesson's record); `page_only` ones stay the page's. Two stay
-  closed unless the app opens an action: a private app, and an agent outside
-  Linggen.
+  closed to an agent outside Linggen unless the app offers an action.
 - An ordinary app place adds its tools to Ling's; it does not replace them.
-  Missions, delegates, one-offs, the companion, private apps and people with
+  Missions, delegates, one-offs, the companion and people with
   limits keep narrow sets: [The app's tools and hers](session.md#the-apps-tools-and-hers).
 - Keep it thin: a directory and two tools, no ranking or recommendation. The
   search uses memory's embedding.
@@ -193,8 +192,8 @@ her. An offer she carries runs only on the person's tap. See
 Home stays light. Where `AppTool` is offered, **Apps you can reach** is one
 line per reachable app: what it is and which verbs it offers. `AppTool`
 lists an app's declared actions or runs one as a typed call. The gate judges
-the named action, not the wrapper. Only apps the person may use are listed;
-a private app is not reachable from the day. App schemas do not all load at
+the named action, not the wrapper. Only apps the person may use are listed.
+App schemas do not all load at
 home, and app instructions load only when taken up. See
 [Reach](skill-spec.md#reach-offered-anywhere) and the [MCP app tool](mcp-spec.md#the-app-tool).
 
@@ -276,7 +275,7 @@ rule decides whether to tell it. Tell only while the person is away; not
 for her own turns, another person's work or an external delegate. A notice
 is a stage cue, not a second chat reply. Mark the item when it was told aloud;
 combine waits from the same turn and suppress stale waits and failure storms.
-A private wait only says that the app waits. She is the courier, never the
+She is the courier, never the
 approver: the person answers the original card, or speaks an exact available
 option for her to relay. Her own failures do not wake her again.
 

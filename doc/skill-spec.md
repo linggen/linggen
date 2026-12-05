@@ -139,7 +139,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `product` | The Linggen Cloud product its turns bill to (see "Product") |
 | `closing-ask` | `true`: the skill's tools hand each turn its closing question; the engine asks it when the model doesn't (see "Closing question") |
 | `queue` | `steer` (default) or `after-turn`: whether a message sent mid-turn steers the turn or waits for it (see "Queue") |
-| `private-talk` | `true`: what is said in this app's turns is private to it (see "Private talk") |
+| `outside-agents` | `closed`: outside agents need the owner's per-app switch; default `open` (see `mcp-spec.md` § The app tool) |
 | `memory-scan` | `false`: what is said in this app's turns is practice or play, not fact, so the nightly scan does not read it (see "Memory scan") |
 | `data` | `per-account`: each account that may use the app keeps its own data of it; absent, the app is the Mac's home account's alone (see "Data per account") |
 | `quests` | Which phone facts stamp which of the skill's quests, and the skill's own writer that stamps them (see "Quests") |
@@ -248,7 +248,7 @@ A skill's page runs the skill's declared shell tools through `POST /api/skills/{
 
 ### Reach: offered anywhere
 
-An action with no `reach:` is Ling's: she is offered it from any of the owner's talks, but not out of a private app (`private-talk: true`). `reach: here` keeps it in the app's own session. `reach: anywhere` also offers it to Yinyue, to an agent outside Linggen, to a person held to the apps they were given, and out of a private app. An unknown word is `here`, and is said in the log. A `page_only` action is the page's. `Offer::to` (`engine/skill/reach.rs`) is the one place that says who is offered what. Mark `here` what makes sense only inside the app: a game's moves, a lesson's record, a mission's own pass. See [the tool catalogue](agent-spec.md#the-tool-catalogue).
+An action with no `reach:` is Ling's: she is offered it from any of the owner's talks. `reach: here` keeps it in the app's own session. `reach: anywhere` also offers it to Yinyue, to an agent outside Linggen, and to a person held to the apps they were given. An unknown word is `here`, and is said in the log. A `page_only` action is the page's. `Offer::to` (`engine/skill/reach.rs`) is the one place that says who is offered what. Mark `here` what makes sense only inside the app: a game's moves, a lesson's record, a mission's own pass. See [the tool catalogue](agent-spec.md#the-tool-catalogue).
 
 ```yaml
   - name: Play
@@ -260,9 +260,9 @@ An action with no `reach:` is Ling's: she is offered it from any of the owner's 
 
 The prompt carries a short index of such apps (`## Apps you can reach`: one line each — name, its description cut to one line, the names of its offered actions), so a model knows that "play" is in this app and asks `AppTool{app}` for the actions' arguments only when it needs them. An app with no offered action adds no line and nothing to any tool schema. What a caller may then run is the tool's class (`tier:`), judged in one place (`permission-spec.md` § App actions), where the app runs — its own folder, under the grants its own `permission` block declares there, as its own session holds them (the caller's session table is not changed): a read passes; a change needs edit there; a destructive action always asks the person. A turn a ceiling holds (another device's, a person's) reaches nothing in Linggen's own folder, which holds every installed app: from such a turn no app is reached through `AppTool`. For Yinyue: a read; a change only in a turn the person started by asking her, never in one she started herself; a destructive action never — the person does that in the app.
 
-What does not reach through `AppTool`, whatever `reach` says: a person's turn is held to the apps the owner gave them; a private app (`private-talk: true`) from the day's session, which keeps it out; a user-only app (`disable-model-invocation: true`); an app that keeps the caller away (`place.<agent>.absent_until`); a mission and an `agent_run` delegate (they have no `AppTool`). A tool that is `page_only` cannot be `anywhere` — the skill is refused at load.
+What does not reach through `AppTool`, whatever `reach` says: a person's turn is held to the apps the owner gave them; a user-only app (`disable-model-invocation: true`); an app that keeps the caller away (`place.<agent>.absent_until`); a mission and an `agent_run` delegate (they have no `AppTool`). A tool that is `page_only` cannot be `anywhere` — the skill is refused at load.
 
-An agent outside Linggen reaches the same `anywhere` actions through the MCP door's `app` tool (`mcp-spec.md` § The app tool), for the owner at this Mac only: a destructive action is refused there, and a private app (`private-talk: true`) answers only once the owner has opened it in Settings → Tools & MCP.
+An agent outside Linggen reaches the same `anywhere` actions through the MCP door's `app` tool (`mcp-spec.md` § The app tool), for the owner at this Mac only: a destructive action is refused there, and an app declaring `outside-agents: closed` answers only once the owner has opened it in Settings → Tools & MCP.
 
 ### Remote tools
 
@@ -381,21 +381,11 @@ A message sent while a session's agent is mid-turn is queued. What happens to th
 - Either way, **a message never cancels an open question**: an AskUser (or a permission prompt) stays on screen until it is answered or skipped, and the message waits behind it.
 - The rule is the skill's of the place both stand in. A message from another app's page than the running turn's waits for that turn to end, whatever either skill declares (`session.md` § A turn's place).
 
-## Private talk
-
-`private-talk: true` declares that what is said in the app's turns is the app's alone. It is read with the rest of the frontmatter (a value that is not `true` or `false` is refused like any wrong frontmatter type) and kept on the skill. It acts with the daily session on (`session.md` § Linggen's daily session):
-
-- **A session of its own.** The app's chat never joins the day's session, by any way in — a new chat, its list, the day's lookup, a hand-off, her moments, a message delivered to an agent in the app. An app that does not resolve (removed, its SKILL.md unreadable) stays apart the same way. In the day it is never the place nor the active skill of a turn: `/<app> …` or its trigger typed there is carried to the app's own chat, and the Skill tool is refused it with a reason the model reads.
-- **Nothing carried out.** From its turns — the person's, hers, a turn the engine starts there (a task's end, an approved plan), a subagent of one — a tool that carries words out is refused with a plain reason: a message to another agent, a note, another turn's question, the memory review queue or a day record, a memory write asking for `global`, `cwd` or `scope`, and `AppTool` or `RunApp` naming another app. Bash, web search and fetch, and other configured servers are the skill's own `allowed-tools` to grant.
-- **Her heralds.** A question waiting there while the person is away reaches her only as that the app waits — never the question, its options or anything said — and her line is made of that alone. Spoken to at home while it waits, she is told the same and nothing more, and `answer_prompt` cannot answer it from outside the app's own chat. A trigger or `/<app>` said to her is carried to the app's own chat.
-
-Its world line stays. With the setting off nothing of this applies: every app's chat is its own session, as before.
-
 ## Memory scan
 
 `memory-scan: false` says that what is said in the app's turns is practice or play: a sentence said to use a tense is not a fact about the person. The nightly scan then leaves out every row whose place is the app, in whatever session it stands, so a day with a lesson in it is read without the lesson; a chat of the app's own is not read at all. What Ling saves with her memory tools during such a turn is kept like any other. Nothing else changes: the app joins the day.
 
-A private app (`private-talk: true`) and an app that is not installed stay out the same way. The one place that decides it is `stays_out` in `crates/linggen-memory/scan/linggen_rows.sh`.
+An app that is not installed stays out the same way. The one place that decides it is `stays_out` in `crates/linggen-memory/scan/linggen_rows.sh`.
 
 ## Data per account
 
@@ -673,7 +663,7 @@ Skill tools are available only while the skill is active (transient invocation o
 | **Transient** | `/skill-name` in chat | Single invocation, then restored |
 | **Session-bound** | Session created with `skill:` field | Each turn whose place is the skill — today every turn of the session (`session.md` § A turn's place) |
 
-Session-bound, the skill's tools stand beside Ling's own in the owner's talk at an ordinary app: `allowed-tools` adds there and takes nothing away, and `[]` adds nothing. Every other turn at the skill's place — the companion, a mission, a subagent, a one-off, a private app, a person or device with limits, a model without native tools — holds `intersection(agent.tools, skill.allowed-tools)` and the skill's own tools. When that is empty, tool-related prompt sections (schemas, delegation, plan mode) are skipped — the agent runs as a pure conversational skill. `session.md` § The app's tools and hers decides which.
+Session-bound, the skill's tools stand beside Ling's own in the owner's talk at an ordinary app: `allowed-tools` adds there and takes nothing away, and `[]` adds nothing. Every other turn at the skill's place — the companion, a mission, a subagent, a one-off, a person or device with limits, a model without native tools — holds `intersection(agent.tools, skill.allowed-tools)` and the skill's own tools. When that is empty, tool-related prompt sections (schemas, delegation, plan mode) are skipped — the agent runs as a pure conversational skill. `session.md` § The app's tools and hers decides which.
 
 ## Discovery
 

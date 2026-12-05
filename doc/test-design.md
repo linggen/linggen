@@ -357,7 +357,7 @@ scratch home (never the real store), with fake embeddings and a fake model:
 9. **The app tool.** On fixture apps (`tests/system/app_door.rs`): `app list`
    names each app with an action offered anywhere and its actions; `app call`
    runs a read and an edit action and returns the result; a destructive, an
-   admin and an unclassed action are refused and do not run; a private app is
+   admin and an unclassed action are refused and do not run; a closed app is
    absent and refused until the owner opens it in Settings (and again after
    closing); a tunnelled owner is refused before an app is looked up; an
    approved computer never sees the tool; a saved config does not move the

@@ -273,7 +273,7 @@ and that turn cannot act.
 Linggen's main page in front (`a_page_is_in_front`, with a fresh beat) — and is
 told only when published there. Her bubble and buttons are drawn only by the
 surface that holds her (the main page's dock, the desktop pet window); an app's
-page draws none, a private app never counts. So nothing is told while only an
+page draws none. So nothing is told while only an
 app's page is in front. Notices of Ling's work are different: told only while the
 person is away (companion spec § Herald).
 

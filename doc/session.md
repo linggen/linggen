@@ -34,7 +34,6 @@ memory decisions called out below. A listed tool still needs permission.
 | Mission | Ling in the mission's role; mission and declared skill tools, no app reach by default | No personal memory for unattended work | Own | Nobody on an unattended run |
 | Delegated run (`agent_run`) | Caller selects the worker, normally Ling; delegate tool set, no general app reach | Owner recall only where caller policy admits it | Own | Ask the caller |
 | App one-off, including NPC talk or a bound save | App's declared cast; only what the job declares, possibly no tools | Core and permitted app recall | Own | Ask only if interactive |
-| Private app (`private-talk: true`) | App's declared cast; app-only tools, no outward relay | Core and private app scope; no export of private facts | Own | Ask the person inside the app |
 | Old Claude sessions | No turn | None | Read-only record | Nobody |
 
 The table sets the baseline; it cannot widen a caller's standing. Path grants
@@ -84,7 +83,6 @@ recall scope. A task's end or an approved plan in that talk has the same set.
 | Ling, leading the owner's own talk | Hers, and the app's beside them |
 | The companion | What `place.<agent>.tools` names, else the app's set |
 | A mission, an `agent_run` delegate, a subagent, a one-off or an NPC | The app's narrow set |
-| Anyone at a private app (`private-talk: true`) | The app's narrow set |
 | Another person, or a device below the owner | The app's narrow set, within their limits |
 | A model without native tools | The app's narrow set |
 
@@ -221,8 +219,7 @@ Core memory rides every owner's turn; recall follows the scope in the table
 and the place. At an ordinary app Ling searches and writes memory as at home, beside the
 app's own rows (never another app's); a
 row she saves stands in the app's folder unless it is about the person.
-**Decided 2026-12-01, not built:** the same for Yinyue, and for both at a
-private app, within its privacy boundary. Apps report facts; agents decide
+**Decided 2026-12-01, not built:** the same for Yinyue. Apps report facts; agents decide
 what is worth keeping and what to say. Apps never write agent memory. See
 [memory](memory-spec.md) for capture, recall and scope.
 
@@ -239,20 +236,9 @@ One person, one day: the engine resolves the person behind the caller and
 allows only that person to enter their day. This Mac's own day is the
 account it stands as now: the home account's plain day, or another
 account's own (see § Whose a session is). An unidentified peer gets no day.
-Missions, delegated runs, a person's New chat, coding sessions, app one-offs
-and private apps stay apart. An app that cannot be resolved does not join.
+Missions, delegated runs, a person's New chat, coding sessions and app one-offs
+stay apart.
 The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-phone).
-
-### Private talk
-
-Use private talk only when the owner's data must not reach the companion
-outside the app (for example, financial amounts), not just because the app
-is a lesson: that one stands in the day and keeps its practice sentences out
-of the nightly scan ([`memory-scan: false`](skill-spec.md#memory-scan)). A private app never becomes a place in the
-day; even a slash invocation from the day goes to the app's own chat. Its
-turns, including child turns, cannot carry private talk out through relay,
-notes, cross-app calls or wider memory writes. Its world line may remain,
-but must disclose nothing private. See [Private talk](skill-spec.md#private-talk).
 
 ## Several members at one table
 
@@ -399,7 +385,7 @@ new native coding session with a carryover summary and leaves the record alone.
 - **Built (system-tested, `tests/system/place_tools.rs`):** the app's tools
   beside Ling's, every narrow row of the table above, the grants, and home
   whole again after a finished, failed or stopped turn.
-- **Not built:** memory for Yinyue in every place and at private apps. What a
+- **Not built:** memory for Yinyue in every place. What a
   game or a lesson says in play is kept from the nightly scan by the app's
   [`memory-scan: false`](skill-spec.md#memory-scan); in the talk itself no rule
   of the engine tells it from a fact, and the app's own text must say it.
