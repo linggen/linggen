@@ -17,8 +17,7 @@ export const connection = createGate();
 export type ViewName = 'main' | 'embed' | 'consumer' | 'channel';
 
 /** What the page shows: its session and folder, its entry, and — for an
- *  app's chat — the app, so a private app's talk streams to its own pages
- *  only. */
+ *  app's chat — the app, so events are routed to the right page. */
 export interface ViewContext {
   sessionId: string | null;
   projectRoot: string | null;

@@ -1,8 +1,8 @@
 //! Where an app's action is offered: `reach:` in a skill's `tools:`.
 //!
 //! No word — Ling's, in any of the owner's talks. `here` — only in the app's
-//! own session. `anywhere` — also to Yinyue, to an agent outside Linggen, and
-//! out of a private app. A closed set held as this type from the moment the
+//! own session. `anywhere` — also to Yinyue and to an agent outside Linggen.
+//! A closed set held as this type from the moment the
 //! skill is read, as the class is (`permission::ActionClass`): the written
 //! word is read here, and who is offered what is [`Offer::to`]'s alone. Who
 //! may then run what is offered is `skill::judge`'s.
@@ -17,7 +17,7 @@ pub enum Reach {
     Ling,
     /// Only in the app's own session.
     Here,
-    /// Everyone's who reaches apps at all, out of a private app too.
+    /// Everyone's who reaches apps at all.
     Anywhere,
 }
 
@@ -92,14 +92,13 @@ pub enum Offer {
 }
 
 impl Offer {
-    /// The one answer to who is offered what. `private` limits the caller's
-    /// reach. A `page_only` action is the page's; the one model that may be
-    /// shown it is Yinyue, to read.
-    pub fn to(tool: &SkillToolDef, private: bool, caller: Caller) -> Self {
+    /// The one answer to who is offered what. A `page_only` action is the
+    /// page's; the one model that may be shown it is Yinyue, to read.
+    pub fn to(tool: &SkillToolDef, caller: Caller) -> Self {
         match (tool.reach, caller) {
             (Reach::Anywhere, _) if !tool.page_only => Self::Anywhere,
             (_, Caller::Companion) if tool.pet => Self::HerRead,
-            (Reach::Ling, Caller::Ling) if !private && !tool.page_only => Self::Ling,
+            (Reach::Ling, Caller::Ling) if !tool.page_only => Self::Ling,
             (Reach::Ling | Reach::Here | Reach::Anywhere, _) => Self::Nobody,
         }
     }
@@ -136,44 +135,31 @@ mod tests {
         }
     }
 
-    /// The whole table: every reach, for every caller, out of an ordinary
-    /// and a private app, with and without `pet` and `page_only`.
+    /// The whole table: every reach and caller, with and without `pet` and `page_only`.
     #[test]
     fn who_is_offered_what() {
         use Caller::{Companion, Ling, Outside};
         let mut tool: SkillToolDef = serde_norway::from_str("name: T\ndescription: d\ncmd: echo\ntier: read\n").unwrap();
-        // (reach, pet, page_only, private) → to Ling, to Yinyue, outside
+        // (reach, pet, page_only) → to Ling, to Yinyue, outside
         let n = Offer::Nobody;
         let (h, l, a) = (Offer::HerRead, Offer::Ling, Offer::Anywhere);
-        for (reach, pet, page_only, private, to) in [
-            (Reach::Ling, false, false, false, [l, n, n]),
-            (Reach::Ling, false, false, true, [n, n, n]),
-            (Reach::Ling, false, true, false, [n, n, n]),
-            (Reach::Ling, false, true, true, [n, n, n]),
-            (Reach::Ling, true, false, false, [l, h, n]),
-            (Reach::Ling, true, false, true, [n, h, n]),
-            (Reach::Ling, true, true, false, [n, h, n]),
-            (Reach::Ling, true, true, true, [n, h, n]),
-            (Reach::Here, false, false, false, [n, n, n]),
-            (Reach::Here, false, false, true, [n, n, n]),
-            (Reach::Here, false, true, false, [n, n, n]),
-            (Reach::Here, false, true, true, [n, n, n]),
-            (Reach::Here, true, false, false, [n, h, n]),
-            (Reach::Here, true, false, true, [n, h, n]),
-            (Reach::Here, true, true, false, [n, h, n]),
-            (Reach::Here, true, true, true, [n, h, n]),
-            (Reach::Anywhere, false, false, false, [a, a, a]),
-            (Reach::Anywhere, false, false, true, [a, a, a]),
-            (Reach::Anywhere, false, true, false, [n, n, n]),
-            (Reach::Anywhere, false, true, true, [n, n, n]),
-            (Reach::Anywhere, true, false, false, [a, a, a]),
-            (Reach::Anywhere, true, false, true, [a, a, a]),
-            (Reach::Anywhere, true, true, false, [n, h, n]),
-            (Reach::Anywhere, true, true, true, [n, h, n]),
+        for (reach, pet, page_only, to) in [
+            (Reach::Ling, false, false, [l, n, n]),
+            (Reach::Ling, false, true, [n, n, n]),
+            (Reach::Ling, true, false, [l, h, n]),
+            (Reach::Ling, true, true, [n, h, n]),
+            (Reach::Here, false, false, [n, n, n]),
+            (Reach::Here, false, true, [n, n, n]),
+            (Reach::Here, true, false, [n, h, n]),
+            (Reach::Here, true, true, [n, h, n]),
+            (Reach::Anywhere, false, false, [a, a, a]),
+            (Reach::Anywhere, false, true, [n, n, n]),
+            (Reach::Anywhere, true, false, [a, a, a]),
+            (Reach::Anywhere, true, true, [n, h, n]),
         ] {
             (tool.reach, tool.pet, tool.page_only) = (reach, pet, page_only);
-            let got = [Ling, Companion, Outside].map(|who| Offer::to(&tool, private, who));
-            assert_eq!(got, to, "{reach:?} pet={pet} page_only={page_only} private={private}");
+            let got = [Ling, Companion, Outside].map(|who| Offer::to(&tool, who));
+            assert_eq!(got, to, "{reach:?} pet={pet} page_only={page_only}");
         }
     }
 

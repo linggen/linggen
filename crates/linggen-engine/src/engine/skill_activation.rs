@@ -48,9 +48,6 @@ pub enum ActivationOutcome {
     /// `session_permissions` was modified — the caller should emit
     /// `ServerEvent::StateUpdated` so the UI's permission badge refreshes.
     Activated { grants_changed: bool },
-    /// Not taken up: this private app keeps a session of its own.
-    /// Nothing of it was set.
-    Refused,
     /// Not taken up: the account whose use this is does not reach the
     /// app's data (`Tools::reach_app`). Nothing of it was set.
     NotReached,
@@ -102,7 +99,8 @@ impl AgentEngine {
         if matches!(mode, ActivationMode::Export) {
             register_skill_tools(self, &skill);
             apply_skill_scopes(self, &skill);
-            return taken_up(self.take_up(skill, false).await, false);
+            self.take_up(skill, false).await;
+            return ActivationOutcome::Activated { grants_changed: false };
         }
 
         // ToolInvocation: agent-driven Skill tool call. Tools-only mode —
@@ -113,7 +111,8 @@ impl AgentEngine {
         if matches!(mode, ActivationMode::ToolInvocation) {
             register_skill_tools(self, &skill);
             apply_skill_app_scope(self, &skill);
-            return taken_up(self.take_up(skill, true).await, false);
+            self.take_up(skill, true).await;
+            return ActivationOutcome::Activated { grants_changed: false };
         }
 
         // All remaining real activations (SessionBound, Trigger, and
@@ -133,7 +132,8 @@ impl AgentEngine {
         register_skill_tools(self, &skill);
         apply_skill_scopes(self, &skill);
         seed_session_cwd_from_skill(self, &skill);
-        taken_up(self.take_up(skill, true).await, grants_changed)
+        self.take_up(skill, true).await;
+        ActivationOutcome::Activated { grants_changed }
     }
 
     /// Lend a skill's tools to a run that is not the skill's own session —
@@ -150,15 +150,6 @@ impl AgentEngine {
         }
         register_skill_tools(self, skill);
         self.lend_tools_dir(skill).await;
-    }
-}
-
-/// The outcome of an activation whose skill was (`held`) or was not taken
-/// up by the one setter (`turn_place::held`).
-fn taken_up(held: bool, grants_changed: bool) -> ActivationOutcome {
-    match held {
-        true => ActivationOutcome::Activated { grants_changed },
-        false => ActivationOutcome::Refused,
     }
 }
 

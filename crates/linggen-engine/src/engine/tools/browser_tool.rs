@@ -195,9 +195,6 @@ impl BrowserTool {
 
 #[async_trait]
 impl Tool for BrowserTool {
-    fn place_reach(&self) -> crate::engine::tools::PlaceReach {
-        crate::engine::tools::PlaceReach::Stays
-    }
     fn name(&self) -> &'static str {
         self.name
     }
@@ -363,7 +360,6 @@ fn console_text(data: &Value) -> String {
 mod pins {
     use super::*;
     use crate::engine::permission::PermissionMode;
-    use crate::engine::tools::PlaceReach;
     use std::sync::Mutex;
 
     /// Every call the tools made over the bridge, and a reply to give.
@@ -756,13 +752,12 @@ mod pins {
 
     /// What the engine knows of each tool around the call.
     #[test]
-    fn each_tool_is_read_tier_stays_in_place_and_is_never_cached() {
+    fn each_tool_is_read_tier_and_is_never_cached() {
         for doc in browser_def::TOOLS {
             let name = doc.name;
             let tool = super::super::builtin::lookup(name).unwrap_or_else(|| panic!("{name}"));
             assert_eq!(tool.name(), name);
             assert_eq!(tool.tier(), PermissionMode::Read, "{name}");
-            assert_eq!(tool.place_reach(), PlaceReach::Stays, "{name}");
             assert!(!tool.cacheable(), "{name}");
             assert!(tool.model_facing() && tool.offered().is_ok(), "{name}");
             assert_eq!(

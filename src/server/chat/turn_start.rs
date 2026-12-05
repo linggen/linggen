@@ -429,7 +429,7 @@ mod structure_lock {
             ),
             // A Task child, a Task tool call's and a batch of delegations' alike.
             ("ReadStart::TaskChild(", vec![want(&format!("{engine}tool_exec.rs"), 1)]),
-            // Not this Mac's door; a mission, a private app's or a skill's page (`read_origin()`);
+            // Not this Mac's door; a mission or a skill's page (`read_origin()`);
             // a check that names no turn (`check_permission_for`, no caller outside tests).
             (
                 "ReadStart::NoStanding",

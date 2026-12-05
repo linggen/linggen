@@ -5,7 +5,7 @@ import { WORDS, openAfterToggle, type OutsideAppsReply } from '../lib/outsideApp
 import { Section } from './settings/kit';
 
 /**
- * The private apps the owner may open to agents outside Linggen, one switch
+ * The closed apps the owner may open to agents outside Linggen, one switch
  * each. The engine's list is the list: nothing here names an app, and with
  * none that may be opened the section is not shown.
  */

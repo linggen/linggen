@@ -145,7 +145,7 @@ const AGENT_TOOLS: &[ToolDoc] = &[
 const APP_TOOLS: &[ToolDoc] = &[
     ToolDoc {
         name: "app",
-        description: "Use what the person's apps do on this Mac, such as playing music: op=list shows each app with what it is for and its actions; with app, that app's actions with their arguments. op=call runs one (app, action, args) and returns its result. A destructive action is refused: the person does it in the app. A private app answers only once the owner opens it to outside agents in Linggen's Settings.",
+        description: "Use what the person's apps do on this Mac, such as playing music: op=list shows each app with what it is for and its actions; with app, that app's actions with their arguments. op=call runs one (app, action, args) and returns its result. A destructive action is refused: the person does it in the app. An app closed to outside agents answers only once the owner opens it in Linggen's Settings.",
         implicit_op: None,
     },
 ];

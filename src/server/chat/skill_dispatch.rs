@@ -59,11 +59,6 @@ pub(super) async fn run_skill_dispatch(ctx: &ChatRunCtx, engine: &mut crate::eng
                 let _ = ctx.events_tx.send(ServerEvent::StateUpdated);
             }
             ActivationOutcome::Activated { .. } => {}
-            ActivationOutcome::Refused => {
-                unwire_inbox(ctx, engine);
-                say_kept_apart(ctx, &name).await;
-                return;
-            }
             ActivationOutcome::NotReached => {
                 unwire_inbox(ctx, engine);
                 say_refused(ctx, &crate::account::data::not_your_app(&name)).await;
@@ -127,24 +122,6 @@ pub(crate) fn slash_command(words: &str) -> (&str, Option<&str>) {
     (cmd, args)
 }
 
-/// The line a turn shows when the day's session keeps the app it named out.
-async fn say_kept_apart(ctx: &ChatRunCtx, skill: &str) {
-    let line = format!("{skill} keeps a session of its own; open it from its page.");
-    persist_and_emit_message(
-        &ctx.manager,
-        &ctx.events_tx,
-        &ctx.root,
-        &ctx.agent_id,
-        &ctx.agent_id,
-        "user",
-        &line,
-        ctx.session_id.as_deref(),
-        false,
-        None,
-    )
-    .await;
-}
-
 /// How a person started a skill: the one difference in what the gate says.
 #[derive(Clone, Copy)]
 enum UserStart<'a> {
@@ -157,8 +134,7 @@ enum UserStart<'a> {
 /// Whether the person may start `skill` here — by `/name` or by a trigger
 /// alike: never one the skill keeps from users (`user-invocable: false`),
 /// nor one this room does not offer. `Err` is the line the turn shows. The
-/// day's session keeping a private app out is decided after this, in
-/// `activate_skill`; the model's side is `model_may_start` (`delegation.rs`).
+/// model's side is `model_may_start` (`delegation.rs`).
 /// `Ok` is the reach a `--web` bash app's entry runs with.
 /// Locked by `the_user_side_skill_gate_is_written_once`.
 fn user_may_start(
@@ -393,14 +369,10 @@ pub(super) async fn run_trigger_dispatch(
                 ));
             }
             // Trigger mode is implicit-approval: prefix opt-in stands in for
-            // the prompt. A day's session keeps a private app out.
+            // the prompt.
             let name = skill.name.clone();
             let outcome = engine.activate_skill(skill, ActivationMode::Trigger).await;
             match outcome {
-                ActivationOutcome::Refused => {
-                    say_kept_apart(ctx, &name).await;
-                    return;
-                }
                 ActivationOutcome::NotReached => {
                     say_refused(ctx, &crate::account::data::not_your_app(&name)).await;
                     return;

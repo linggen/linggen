@@ -33,9 +33,7 @@ impl TurnPlace {
 
 /// The folder a page's own command (a `!` line) starts in at `place` of
 /// session `session_id` — where a turn standing there works
-/// ([`TurnPlace::folder`]): a private app kept out of a day leaves home's
-/// workspace, as entering the place leaves it. `None` for the session's
-/// own place.
+/// ([`TurnPlace::folder`]). `None` for the session's own place.
 pub async fn folder_at(
     manager: &crate::engine::agent::AgentManager,
     session_id: &str,
@@ -50,8 +48,7 @@ pub async fn folder_at(
 
 /// The skill a door that acts at `place` of session `session_id` (a `!`
 /// line, the prompt export) enters, as a turn entering it would: the
-/// place's skill when it resolves, and none for a private app a day keeps
-/// out (`AgentEngine::enter_place`).
+/// place's skill when it resolves (`AgentEngine::enter_place`).
 pub async fn skill_at(
     manager: &crate::engine::agent::AgentManager,
     session_id: &str,
@@ -65,9 +62,7 @@ pub async fn skill_at(
 /// running turn, a waiting message (`doc/session.md` § Linggen's daily
 /// session): the place's key, as its rows keep it, in a day's session with
 /// the daily session on (`day_on`); `None` anywhere else, so no payload of
-/// another session names one. A private app is never a place in a day (it
-/// keeps a session of its own), so none is ever told. Every payload that
-/// tells a page a place asks here.
+/// another session names one. Every payload that tells a page a place asks here.
 pub fn told_place(place: &TurnPlace, session_id: &str, day_on: bool) -> Option<String> {
     told_in(session_id, day_on).then(|| place.key().to_string())
 }

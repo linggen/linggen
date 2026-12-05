@@ -161,8 +161,7 @@ pub(super) fn handle_notification(state: &Arc<ServerState>, payload: Notificatio
 
 /// The user's most recent message in a session — the topic of the reply
 /// Yinyue announces — trimmed to a short quote. Hidden prompts and tool
-/// payloads are skipped. `None` when the session has nothing quotable, and
-/// for a private app's session: its words are never quoted to her.
+/// payloads are skipped. `None` when the session has nothing quotable.
 pub(super) async fn last_user_line(state: &Arc<ServerState>, session_id: &str) -> Option<String> {
     last_person_line(state, session_id, false).await
 }
@@ -239,8 +238,8 @@ pub(crate) fn user_sees(state: &ServerState, sight: Sight<'_>) -> bool {
 /// take. Her bubble and its offer buttons are drawn only by the surface that
 /// holds her — the main page's dock (`MainApp.tsx`, `useYinyuePresenter`)
 /// and the pet window (`PetApp.tsx`); an app's page draws none of a home
-/// line (the desktop app's window holds her there as a bodyless stage, `ui/src/apps/AppTabs.tsx`), and a
-/// private app's page never carries one. Audio alone never counts.
+/// line (the desktop app's window holds her there as a bodyless stage, `ui/src/apps/AppTabs.tsx`).
+/// Audio alone never counts.
 fn line_is_drawn(state: &ServerState, app: Option<&str>) -> bool {
     state.manager.presence_at_page(app)
 }

@@ -1,7 +1,7 @@
-//! Which private apps agents outside Linggen may use (`Config::outside_apps`),
+//! Which apps closed to outside agents agents outside Linggen may use (`Config::outside_apps`),
 //! as the owner sets it in Settings → Tools & MCP:
 //!
-//!   GET /api/mcp/outside-apps    the private apps that offer an action anywhere, each open or not
+//!   GET /api/mcp/outside-apps    the apps closed to outside agents that offer an action anywhere, each open or not
 //!   PUT /api/mcp/outside-apps    `{"apps": [..]}` — the apps now open; set only at this Mac
 //!
 //! Admin class; a setting is made only by someone at this Mac

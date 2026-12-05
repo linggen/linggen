@@ -3,7 +3,7 @@
 //!
 //! The data half, kept below the store: the store holds a running turn's
 //! place (`running_places`) and reads a row's. What an app gives a turn
-//! (its folder, its private talk) needs the skills and is added in
+//! (such as its folder) needs the skills and is added in
 //! `engine::turn_place` as a second `impl TurnPlace`.
 
 use super::sessions::{SessionMeta, SessionParams};

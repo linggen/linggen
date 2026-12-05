@@ -1107,20 +1107,6 @@ pub(crate) async fn say_in_session(
     turn_in_session(state, session_id, agent_id, text.to_string()).await
 }
 
-/// The person's words to `agent_id`, said outside any chat (to her avatar),
-/// that take up the private app `app` by name: a message in the app's own
-/// chat, as one typed there — its turn and its row are the app's, never the
-/// day's.
-pub(crate) async fn say_in_app(state: Arc<ServerState>, app: &str, agent_id: &str, text: &str) {
-    let req = ChatRequest {
-        project_root: crate::paths::ensure_default_workspace().to_string_lossy().to_string(),
-        agent_id: agent_id.to_string(),
-        skill_name: Some(app.to_string()),
-        ..ChatRequest::saying(text)
-    };
-    start_turn(state, req, TurnOrigin::Person).await;
-}
-
 /// A turn for `agent_id` in an existing session, through the chat pipeline.
 async fn turn_in_session(
     state: Arc<ServerState>,
@@ -1204,9 +1190,8 @@ pub(crate) fn resend_chat(
     })
 }
 
-/// Choose the receiving session before keeping any words. A private app
-/// called by name goes to the person's own chat of that app, not the source
-/// chat. Otherwise an app's new chat may join the day (`day_session`).
+/// Choose the receiving session before keeping any words. An app's new chat
+/// may join the person's day (`day_session`).
 async fn route_chat_session(
     state: &Arc<ServerState>,
     mut req: ChatRequest,

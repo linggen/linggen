@@ -67,16 +67,6 @@ fn only_external_sessions_are_delegated() {
     assert!(!is_delegated(None));
 }
 
-/// A question kept to an app reaches her only as that the app waits:
-/// nothing of what it asks, and no way to answer it for the person.
-#[test]
-fn a_kept_question_reaches_her_without_its_words() {
-    let kickoff = kept_ask_kickoff("zz-ledger");
-    assert!(kickoff.contains("zz-ledger"));
-    assert!(!kickoff.contains("answer_prompt"));
-    assert!(!kickoff.contains("options"));
-}
-
 /// The mark of a told reply lands on its run's last row, once.
 #[test]
 fn a_told_reply_marks_its_runs_last_row() {

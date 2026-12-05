@@ -385,7 +385,7 @@ async fn the_published_surface_is_locked() {
         ("browser_open", "97f5d840f195a315"),
         ("browser_read", "f9802d55ffbe79be"),
         ("browser_act", "258452acd0f37bb6"),
-        ("app", "f58f64ed75697d7a"),
+        ("app", "d7101c615c20e622"),
     ];
     assert_eq!(local, want(expected_local), "local:\n{}", print(&local));
     let remote = shown(View::Remote);
@@ -404,7 +404,7 @@ async fn the_published_surface_is_locked() {
     assert_eq!(
         texts,
         (
-            "4a495f6c918349a7".to_string(),
+            "91b427baeb82cb8e".to_string(),
             "b22abd2a79041998".to_string()
         ),
         "server texts changed: {texts:?}"

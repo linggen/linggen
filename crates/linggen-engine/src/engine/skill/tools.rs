@@ -422,7 +422,7 @@ fn pet_gate(skill: &Skill, tool_name: &str, person_asked: bool) -> Result<(), Re
 /// The companion as asker of `tool`: what it is offered as, and whether the
 /// person asked in this turn.
 fn companion_of(tool: &SkillToolDef, person_asked: bool) -> Asker<'static> {
-    Asker::Companion { offer: Offer::to(tool, false, Caller::Companion), person_asked }
+    Asker::Companion { offer: Offer::to(tool, Caller::Companion), person_asked }
 }
 
 /// The tools a skill offers the companion that she may actually call in a
@@ -443,7 +443,7 @@ pub fn offered_tools(skill: &Skill, caller: Caller) -> impl Iterator<Item = (&Sk
         .tool_defs
         .iter()
         .filter(|t| !skill.disable_model_invocation && t.kind() == SkillToolKind::Shell)
-        .map(move |t| (t, Offer::to(t, false, caller)))
+        .map(move |t| (t, Offer::to(t, caller)))
         .filter(|(_, offer)| *offer != Offer::Nobody)
 }
 
@@ -520,7 +520,7 @@ pub fn resolve_offered<'a>(
     reachable: impl FnOnce(Offer) -> Result<(), Refusal>,
 ) -> Result<(&'a SkillToolDef, Offer), Refusal> {
     let def = declared(skill, tool)?;
-    let offer = Offer::to(def, false, caller);
+    let offer = Offer::to(def, caller);
     reachable(offer)?;
     if offer == Offer::Nobody {
         return Err(not_offered(&skill.name, tool));

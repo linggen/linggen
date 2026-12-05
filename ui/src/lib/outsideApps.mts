@@ -1,5 +1,5 @@
 /**
- * Settings → Tools & MCP → Outside agents: the private apps an agent outside
+ * Settings → Tools & MCP → Outside agents: the closed apps an agent outside
  * Linggen (Claude Code, Codex) may use, as the engine answers them
  * (`GET /api/mcp/outside-apps`, `server/api/outside_apps.rs`). The engine says
  * which apps may be opened and which are; the page lists them and sends the
@@ -9,7 +9,7 @@
  * (tests/outsideApps.test.mts holds that, and a Chinese entry for each).
  */
 
-/** A private app that offers an action anywhere, as the engine lists it. */
+/** A closed app that offers an action anywhere, as the engine lists it. */
 export interface OutsideApp {
   name: string;
   description: string;
@@ -25,7 +25,7 @@ export interface OutsideAppsReply {
 /** Everything the section says. */
 export const WORDS = {
   title: 'Outside agents',
-  hint: 'Private apps stay closed to them until you open one.',
+  hint: 'Closed apps stay unavailable until you open them.',
   switch: 'Outside agents may use it',
 };
 

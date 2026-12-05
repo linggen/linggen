@@ -1,4 +1,4 @@
-use super::super::{PlaceReach, ToolCall, ToolResult, Tools};
+use super::super::{ToolCall, ToolResult, Tools};
 use super::{Card, CardArg, Tool};
 use crate::engine::catalogue::{Entry, Found};
 use crate::engine::permission::PermissionMode;
@@ -21,7 +21,6 @@ impl Tool for FindTools {
         })
     }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }
-    fn place_reach(&self) -> PlaceReach { PlaceReach::Stays }
     fn args_schema(&self) -> Value { json!({"type":"object", "properties":{"what":{"type":"string"}}}) }
     fn legacy_schema_entry(&self) -> Value { json!({"name":self.name(), "args":{"what":"string?"}, "returns":"directory or matching tools"}) }
     async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {
@@ -59,7 +58,6 @@ impl Tool for UseTool {
         })
     }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }
-    fn place_reach(&self) -> PlaceReach { PlaceReach::Stays }
     fn args_schema(&self) -> Value { json!({"type":"object", "properties":{"name":{"type":"string"},"args":{"type":"object"}},"required":["name"]}) }
     fn legacy_schema_entry(&self) -> Value { json!({"name":self.name(),"args":{"name":"string","args":"object?"},"returns":"tool result"}) }
     async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {

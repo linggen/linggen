@@ -561,6 +561,6 @@ Linggen browser extension) — one **visible** controlled tab:
 The `app` tool does what the person's apps do on their Mac — "play some jazz"
 plays it. `op=list` names each app and its actions (with `app`, an action's
 arguments); `op=call` with `app`, `action` and `args` runs one. A destructive
-action is refused: tell the person to do it in the app. A private app answers
-only once the owner opens it in Linggen's Settings → Tools & MCP; say so, and
+action is refused: tell the person to do it in the app. An app closed to outside
+agents answers only once the owner opens it in Settings → Tools & MCP; say so, and
 do not retry.

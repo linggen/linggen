@@ -318,7 +318,7 @@ pub(crate) struct ChatRequest {
 
 /// POST /api/yinyue/chat — `{ text, asked_aloud? }`. The user talks to Yinyue directly (e.g.
 /// clicking the desktop avatar). A spoken line (`asked_aloud`) that would go
-/// to another chat (a private app named, her stage on an app's chat) is
+/// to another chat (her stage on an app's chat) is
 /// refused with 422 `not_by_voice` and a reason ([`door_for`]). Her turn runs in the background and her reply
 /// is spoken over the event spine; returns immediately so the UI isn't blocked.
 pub(crate) async fn chat_handler(
@@ -352,15 +352,8 @@ pub(crate) async fn chat_handler(
         run_voice_command(&state, muted).await;
         return (StatusCode::OK, "ok").into_response();
     }
-    match door_for(taken_elsewhere(&state, &text, req.user_id.as_deref()).await, req.asked_aloud) {
+    match door_for(presenting_in_chat(&state, req.user_id.as_deref()).await.map(Elsewhere::Table), req.asked_aloud) {
         Door::NotByVoice => return not_by_voice(),
-        // A private app taken up by name is carried to its own chat, words and
-        // all: nothing of it is a row of her thread.
-        Door::Carry(Elsewhere::PrivateApp(app)) => {
-            let companion = crate::engine::agent::COMPANION_AGENT_ID;
-            crate::server::chat::say_in_app(state.clone(), &app, companion, &text).await;
-            return (StatusCode::OK, "ok").into_response();
-        }
         Door::Carry(Elsewhere::Table(session_id)) => {
             say_at_table(&state, session_id, &text).await;
             return (StatusCode::OK, "ok").into_response();
@@ -390,8 +383,6 @@ pub(crate) async fn chat_handler(
 /// as if typed there.
 #[derive(Debug, PartialEq)]
 enum Elsewhere {
-    /// The private app the words name: its own chat.
-    PrivateApp(String),
     /// The app chat her stage stands in.
     Table(String),
 }
@@ -405,7 +396,7 @@ enum Door {
     Carry(Elsewhere),
     /// It was spoken and that chat is another's: her door says so and keeps
     /// nothing. Those chats take typed lines only — they have no way to hear a
-    /// line back — and a private app's talk is never weakened to make one.
+    /// line back.
     NotByVoice,
 }
 
@@ -428,13 +419,6 @@ fn not_by_voice() -> axum::response::Response {
         })),
     )
         .into_response()
-}
-
-/// Where else than her thread the words go: the private app they name, else
-/// the app chat she is presenting in.
-async fn taken_elsewhere(state: &Arc<ServerState>, text: &str, user_id: Option<&str>) -> Option<Elsewhere> {
-    let _ = text;
-    presenting_in_chat(state, user_id).await.map(Elsewhere::Table)
 }
 
 /// The app chat she is presenting in for the caller `user_id` names — a
@@ -474,9 +458,7 @@ async fn say_at_table(state: &Arc<ServerState>, session_id: String, text: &str) 
 
 /// If another agent is parked on a prompt, wrap the user's message with that
 /// context (question, options, `question_id`) so Yinyue can relay it with
-/// `answer_prompt`. Plain message through when nothing is waiting. A
-/// question kept to a private app (`turn_place::question_kept_to`) is
-/// framed only as that the app waits: nothing of it, and no id to answer.
+/// `answer_prompt`. Plain message through when nothing is waiting.
 /// `aloud`: the words were spoken and heard, not typed (see [`frame_open`]).
 async fn frame_with_pending_prompt(state: &Arc<ServerState>, text: &str, aloud: bool) -> String {
     let first = {
@@ -518,15 +500,6 @@ fn frame_open(agent: &str, qid: &str, q0: Option<&crate::engine::tools::AskUserQ
          (options: {options}; question_id \"{qid}\"). If the user's message below is their \
          answer, relay it with `answer_prompt` — only their actual words, never your own \
          decision.{heard} Otherwise just talk with them normally.]\n\nUser says: {text}"
-    )
-}
-
-/// The user's message beside a question kept to the private app `app`:
-/// only that the app waits, answered in the app's own chat.
-fn frame_kept(app: &str, text: &str) -> String {
-    format!(
-        "[The app \"{app}\" is waiting for the user's answer to a question there; what it asks is \
-         kept to that app and is answered only in its own chat.]\n\nUser says: {text}"
     )
 }
 
@@ -632,22 +605,18 @@ mod one_voice_rule {
 mod voice_tests {
     use super::{door_for, voice_command, Door, Elsewhere};
 
-    /// Rule 3: a spoken line is never carried to another chat — either of the
-    /// two ways there — and a typed one goes exactly where it did.
+    /// A spoken line is never carried to another chat; a typed one is.
     #[test]
     fn a_spoken_line_is_not_carried_to_another_chat_and_a_typed_one_is() {
-        let vault = || Elsewhere::PrivateApp("vault".into());
         let table = || Elsewhere::Table("sess-1".into());
-        assert_eq!(door_for(Some(vault()), true), Door::NotByVoice);
         assert_eq!(door_for(Some(table()), true), Door::NotByVoice);
-        assert_eq!(door_for(Some(vault()), false), Door::Carry(vault()));
         assert_eq!(door_for(Some(table()), false), Door::Carry(table()));
         // Lock: her door sends a line to another chat in one place, after
         // `door_for` has said whether it may go.
         let code = include_str!("yinyue.rs");
         let production = &code[..code.find("#[cfg(test)]").unwrap()];
         let decided = production.find("match door_for(").unwrap();
-        for sends in ["say_in_app(", "say_at_table("] {
+        for sends in ["say_at_table("] {
             let calls: Vec<_> = production.match_indices(sends).map(|(at, _)| at).collect();
             // One call site, plus (for the table) the function's own line.
             assert!(calls.iter().filter(|&&at| at > decided).count() >= 1, "{sends} is called before door_for");

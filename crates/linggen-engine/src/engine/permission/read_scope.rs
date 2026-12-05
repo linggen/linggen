@@ -46,8 +46,8 @@ pub enum ReadStart {
     Unattended(ReadOrigin),
     /// A `Task` child of a turn that stood as the given one: the same.
     TaskChild(ReadOrigin),
-    /// No standing: a door that is not this Mac's, a mission, a private app's
-    /// or a skill's page, a session no start has been put on yet.
+    /// No standing: a door that is not this Mac's, a mission or a skill's
+    /// page, a session no start has been put on yet.
     NoStanding,
 }
 

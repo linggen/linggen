@@ -512,7 +512,7 @@ impl AgentManager {
         Ok(())
     }
 
-    /// Set the private apps the owner opened to agents outside Linggen
+    /// Set the apps the owner opened to agents outside Linggen
     /// (`Config::outside_apps`): the one writer. Saved with the config,
     /// without rebuilding any engine — the MCP door reads it at each call.
     pub async fn set_outside_apps(&self, apps: Vec<String>) -> Result<()> {

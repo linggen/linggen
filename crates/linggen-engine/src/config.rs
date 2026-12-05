@@ -97,7 +97,7 @@ pub struct Config {
     /// `doc/mcp-client-spec.md`.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub mcp_servers: std::collections::BTreeMap<String, crate::mcp_client::McpServerConfig>,
-    /// The private apps the owner opened to agents outside Linggen (Claude
+    /// The apps the owner opened to agents outside Linggen (Claude
     /// Code, Codex) at the MCP door's `app` tool — Settings → Tools & MCP.
     /// Absent: none. Changed only by `PUT /api/mcp/outside-apps` at this
     /// Mac; a saved config keeps what it holds (`api::config`).

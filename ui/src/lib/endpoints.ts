@@ -291,7 +291,7 @@ export const peopleApi = {
   keepForOwner: (apps: string[]) => apiPut<{ owner: PeopleReply['owner'] }>('/api/people/owner', { mine_only: apps }),
 };
 
-/** The private apps agents outside Linggen may use (server/api/outside_apps.rs). */
+/** The closed apps agents outside Linggen may be allowed to use (server/api/outside_apps.rs). */
 export const outsideAppsApi = {
   list: () => apiGet<OutsideAppsReply>('/api/mcp/outside-apps'),
   /** Exactly these apps are open now. */

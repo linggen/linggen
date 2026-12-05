@@ -154,8 +154,7 @@ enum About {
         session: Option<String>,
         run: Option<String>,
     },
-    /// A waiting question. `card`: her bubble carries its card — not for a
-    /// question kept to a private app, whose words stay on its page.
+    /// A waiting question. `card`: her bubble carries its card.
     Wait { question_id: String, card: bool },
 }
 
@@ -348,9 +347,8 @@ pub(crate) fn root_run(manager: &crate::engine::agent::AgentManager, run: &str) 
     id
 }
 
-/// A run waits on the person: once per waiting turn, the question whole —
-/// or, asked from a private app's turn, only that the app waits. A telling
-/// that came to nothing hands the wait to its next question still waiting.
+/// A run waits on the person: tell the whole question once per waiting turn.
+/// A telling that came to nothing hands the wait to its next question still waiting.
 async fn tell_wait(state: &Arc<ServerState>, question_id: String) {
     let (pending, Some(asked)) = pending_now(state, &question_id).await else {
         return; // answered before she could be woken
@@ -509,16 +507,6 @@ fn ask_summary(questions: &[crate::engine::tools::AskUserQuestion]) -> (String, 
         })
         .unwrap_or_default();
     (summary, options)
-}
-
-/// Her kickoff for a question asked in the private app `app`: that it
-/// waits, nothing of it.
-fn kept_ask_kickoff(app: &str) -> String {
-    format!(
-        "The app \"{app}\" is waiting for the user to answer a question there; what it \
-         asks is kept to that app. The user has stepped away from the screen. Call them back \
-         to it in your voice — one brief line."
-    )
 }
 
 mod waits;

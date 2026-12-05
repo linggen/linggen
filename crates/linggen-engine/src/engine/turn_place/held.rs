@@ -26,8 +26,7 @@ impl<T> Held<T> {
         self.0 = None;
     }
 
-    /// Hold `value`. Only this module may: the setters here ask whether a
-    /// day keeps the app out before they call it.
+    /// Hold `value`. Only this module may set it.
     pub(in crate::engine::turn_place) fn set(&mut self, value: Option<T>) {
         self.0 = value;
     }
@@ -41,24 +40,22 @@ impl<T> Held<T> {
 
 impl crate::engine::AgentEngine {
     /// Take up `skill` as the active skill — with the skill dir its tools
-    /// resolve against when `with_tools` — unless a day keeps it out. The
-    /// one setter of both (`activate_skill` calls it).
-    pub(crate) async fn take_up(&mut self, skill: crate::engine::skill::Skill, with_tools: bool) -> bool {
+    /// resolve against when `with_tools`. The one setter of both
+    /// (`activate_skill` calls it).
+    pub(crate) async fn take_up(&mut self, skill: crate::engine::skill::Skill, with_tools: bool) {
         if with_tools {
             let dir = skill.skill_dir.clone().map(|d| (skill.name.clone(), d));
             self.tools.builtins.active_skill.set(dir);
         }
         self.active_skill.set(Some(skill));
-        true
     }
 
     /// Lend `skill`'s tools to a run that is not its own session (a mission
     /// the skill ships): only the dir its tools resolve against — no
-    /// SKILL.md — unless a day keeps it out.
-    pub(crate) async fn lend_tools_dir(&mut self, skill: &crate::engine::skill::Skill) -> bool {
+    /// SKILL.md.
+    pub(crate) async fn lend_tools_dir(&mut self, skill: &crate::engine::skill::Skill) {
         let dir = skill.skill_dir.clone().map(|d| (skill.name.clone(), d));
         self.tools.builtins.active_skill.set(dir);
-        true
     }
 }
 

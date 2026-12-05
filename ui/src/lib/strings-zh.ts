@@ -603,7 +603,7 @@ export const ZH: Record<string, string> = {
   'Something went wrong.': '出错了。',
   // ── Outside agents ──
   'Outside agents': '外部智能体',
-  'Private apps stay closed to them until you open one.': '私密应用对它们保持关闭，直到你打开。',
+  'Closed apps stay unavailable until you open them.': '关闭的应用不可用，直到你开放。',
   'Outside agents may use it': '允许外部智能体使用',
   // ── Open network ──
   'Open network': '开放网络',

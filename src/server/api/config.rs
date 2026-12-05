@@ -29,7 +29,7 @@ pub(crate) async fn update_config_api(
     Json(mut new_config): Json<Config>,
 ) -> impl IntoResponse {
     let _write = state.settings_write.lock().await;
-    // Which private apps outside agents may use is set at this Mac alone
+    // Which closed apps outside agents may use is set at this Mac alone
     // (`outside_apps::set`): a saved config, from any page, keeps it.
     let current = state.manager.get_config_snapshot().await;
     new_config.outside_apps = current.outside_apps.clone();

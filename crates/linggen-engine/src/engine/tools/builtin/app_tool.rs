@@ -30,9 +30,6 @@ struct AppToolArgs {
 pub struct AppTool;
 #[async_trait]
 impl Tool for AppTool {
-    fn place_reach(&self) -> crate::engine::tools::PlaceReach {
-        crate::engine::tools::PlaceReach::IntoApp
-    }
     fn name(&self) -> &'static str {
         "AppTool"
     }
@@ -186,7 +183,7 @@ impl Tools {
         let caller = self.app_caller();
         let offered: Vec<(&SkillToolDef, Offer)> = match caller {
             Caller::Companion => pet_tools(skill, self.person_spoke)
-                .map(|t| (t, Offer::to(t, false, caller)))
+                .map(|t| (t, Offer::to(t, caller)))
                 .collect(),
             Caller::Ling | Caller::Outside => offered_tools(skill, caller).collect(),
         };
@@ -202,8 +199,7 @@ impl Tools {
     /// the apps they were given reaches of them what is offered anywhere.
     /// What is offered anywhere is also the
     /// person's to use (`People::may_use_app`, as the turn's policy holds
-    /// it), and a model's to start; and not a private app's, which keeps a
-    /// session of its own out of the day — as the Skill tool refuses it.
+    /// it), and a model's to start.
     pub(crate) fn app_reachable(&self, skill: &Skill, offer: Offer) -> Result<(), Refusal> {
         self.app_present(skill)?;
         let app = &skill.name;
@@ -430,8 +426,8 @@ mod tests {
     }
 
     /// An action with no `reach:` is Ling's from any of the owner's talks —
-    /// and nobody else's: not Yinyue's, not out of a private app, not a
-    /// person's who is held to the apps they were given.
+    /// and nobody else's: not Yinyue's, nor a person's who is held to the
+    /// apps they were given.
     #[tokio::test]
     async fn an_unmarked_action_is_lings_alone() {
         let dir = tempfile::tempdir().unwrap();

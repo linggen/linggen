@@ -102,6 +102,6 @@ mod tests {
             crate::extensions::skills::parse_skill_text(text, super::super::SkillSource::Project)
                 .unwrap();
         assert!(host_tools(&skill, &[]).is_empty());
-        assert_eq!(Offer::to(&skill.tool_defs[0], false, Caller::Outside), Offer::Nobody);
+        assert_eq!(Offer::to(&skill.tool_defs[0], Caller::Outside), Offer::Nobody);
     }
 }
