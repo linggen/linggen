@@ -4,8 +4,8 @@
 //! through `tools::offered_tools`) and the same judge (`judge::judge`, with
 //! `Asker::OutsideHost`); this module adds only what is closed to it.
 //!
-//! An app that keeps its talk private (`private-talk: true`) is closed to
-//! an outside host until the owner opens it, in Settings → Tools & MCP: the
+//! An app declaring `outside-agents: closed` is closed to an outside host
+//! until the owner opens it, in Settings → Tools & MCP: the
 //! apps they opened are the engine config's `outside_apps`, handed in here
 //! as `opened`. A closed app is not listed and not run; the person's own
 //! apps and what a model may start are `tools::model_may_start`'s.
@@ -24,7 +24,7 @@ use crate::engine::tools::ToolResult;
 /// Whether `skill` reaches an outside host only once the owner has opened
 /// it: the one place that says which apps those are.
 fn kept_from_outside(skill: &Skill) -> bool {
-    skill.private_talk
+    skill.outside_agents == super::record::OutsideAgents::Closed
 }
 
 /// Whether `skill` is an app the owner may open to outside hosts: one that
@@ -35,12 +35,12 @@ pub fn can_be_opened(skill: &Skill) -> bool {
 }
 
 /// Why `skill` is no app to an outside host, or `Ok`: an app only the
-/// person starts, or a private one that is not among the `opened` apps.
+/// person starts, or a closed one that is not among the `opened` apps.
 pub fn open_to_host(skill: &Skill, opened: &[String]) -> Result<(), Refusal> {
     model_may_start(skill)?;
     if kept_from_outside(skill) && !opened.contains(&skill.name) {
         return Err(Refusal::NotYours(format!(
-            "'{}' keeps its talk private; the owner opens it to outside agents in Settings → Tools & MCP",
+            "'{}' is closed to outside agents; the owner opens it in Settings → Tools & MCP → Outside agents",
             skill.name
         )));
     }

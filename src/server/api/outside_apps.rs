@@ -73,7 +73,7 @@ pub(crate) async fn set(
         if !openable {
             return err(
                 StatusCode::BAD_REQUEST,
-                &format!("'{name}' is not a private app that offers an action anywhere"),
+                &format!("'{name}' is not a closed app that offers an action anywhere"),
             );
         }
         if !apps.contains(&name) {

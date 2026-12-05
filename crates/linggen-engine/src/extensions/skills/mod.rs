@@ -391,6 +391,9 @@ struct SkillFrontmatter {
     /// § Private talk.
     #[serde(default, rename = "private-talk")]
     private_talk: bool,
+    /// Whether outside agents need the owner's switch.
+    #[serde(default, rename = "outside-agents")]
+    outside_agents: crate::engine::skill::record::OutsideAgents,
     /// Whose its data is (`data: per-account`) — see `Skill::data`.
     #[serde(default)]
     data: Option<crate::engine::skill::DataScope>,
@@ -823,6 +826,7 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         closing_ask: frontmatter.closing_ask,
         queue: frontmatter.queue,
         private_talk: frontmatter.private_talk,
+        outside_agents: frontmatter.outside_agents,
         data,
         quests: frontmatter.quests,
         notices,
@@ -1337,6 +1341,19 @@ This is the skill content."#;
         assert!(!bare.unwrap().private_talk);
         let wrong = "---\nname: diary\ndescription: Write\nprivate-talk: [yes]\n---\nBody";
         assert!(parse_skill_text(wrong, SkillSource::Global).is_err());
+    }
+
+    #[test]
+    fn outside_agents_defaults_open_and_accepts_only_known_values() {
+        use crate::engine::skill::record::OutsideAgents;
+        let parse = |extra: &str| parse_skill_text(
+            &format!("---\nname: vault\ndescription: d\n{extra}---\nBody"),
+            SkillSource::Global,
+        );
+        assert_eq!(parse("").unwrap().outside_agents, OutsideAgents::Open);
+        assert_eq!(parse("outside-agents: closed\n").unwrap().outside_agents, OutsideAgents::Closed);
+        assert_eq!(parse("outside-agents: open\n").unwrap().outside_agents, OutsideAgents::Open);
+        assert!(parse("outside-agents: unknown\n").is_err());
     }
 
     /// `data: per-account` is read; an installed skill that declares it with

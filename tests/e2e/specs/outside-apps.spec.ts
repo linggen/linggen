@@ -11,7 +11,7 @@ async function installVault(request: APIRequestContext, url: string, home: strin
   mkdirSync(dir, { recursive: true });
   writeFileSync(
     `${dir}/SKILL.md`,
-    `---\nname: vault\ndescription: Keeps the money.\nallowed-tools: []\nprivate-talk: true\ncwd: ${dir}\npermission:\n  paths:\n    - { path: ${dir}, mode: edit }\ntools:\n  - name: Balance\n    description: What is in the vault.\n    cmd: "echo balance is 42"\n    tier: read\n    reach: anywhere\n---\n\nYou keep the vault.\n`,
+    `---\nname: vault\ndescription: Keeps the money.\nallowed-tools: []\noutside-agents: closed\ncwd: ${dir}\npermission:\n  paths:\n    - { path: ${dir}, mode: edit }\ntools:\n  - name: Balance\n    description: What is in the vault.\n    cmd: "echo balance is 42"\n    tier: read\n    reach: anywhere\n---\n\nYou keep the vault.\n`,
   );
   await request.post(`${url}/api/skills/reload`, { data: {} });
 }

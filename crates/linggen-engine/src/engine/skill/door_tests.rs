@@ -346,7 +346,7 @@ async fn an_outside_host_never_runs_above_an_edit_even_where_the_app_grants_admi
 async fn a_private_app_is_closed_to_an_outside_host_until_opened() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = anywhere_skill(dir.path());
-    s.private_talk = true;
+    s.outside_agents = super::record::OutsideAgents::Closed;
     assert!(host_tools(&s, &[]).is_empty());
     assert!(host_tools(&s, &["other".to_string()]).is_empty());
     match run_for_host(&s, "ATRead", &args(), &[], &crate::account::data::AppReach::for_test(&s.name)).await {

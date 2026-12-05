@@ -13,6 +13,15 @@ use crate::engine::skill_tool::SkillToolDef;
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
+/// Whether outside agents need the owner's per-app switch.
+#[derive(Debug, Default, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum OutsideAgents {
+    #[default]
+    Open,
+    Closed,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct AppConfig {
     /// How to launch: "web" (serve static files), "bash" (run script), "url" (open URL).
@@ -565,6 +574,9 @@ pub struct Skill {
     /// words out (`TurnPlace::private_app`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub private_talk: bool,
+    /// Whether outside agents require the owner's switch to use this app.
+    #[serde(default)]
+    pub outside_agents: OutsideAgents,
     /// Whose its data is — see [`DataScope`]. Installed skills only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<DataScope>,

@@ -59,7 +59,7 @@ async fn install_vault(w: &World) {
         w,
         "vault",
         "Keeps the money.",
-        "private-talk: true\n",
+        "outside-agents: closed\n",
         &tools,
     )
     .await;
@@ -264,7 +264,7 @@ async fn the_setting_lists_the_private_apps_and_is_not_moved_by_a_config_save() 
         &w,
         "diary",
         "Private, offers nothing.",
-        "private-talk: true\n",
+        "outside-agents: closed\n",
         &action("Peek", "read", false, "echo"),
     )
     .await;
