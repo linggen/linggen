@@ -338,7 +338,7 @@ names the receiving app place; that does not move the phone's own thread.
   `services/tools` show the two speakers, registry/packs and daily hand-off;
   `services/yinyue/cloud_voice.dart` supplies conditional phone speech.
 - **Not built:** the ordinary app-place core-plus-reach tool set above;
-  every-place memory and private-talk classification are tracked in
+  every-place memory is tracked in
   [Session](session.md#implementation-status).
 - **Not checked:** full per-app action coverage or single-writer adoption,
   deployed phone behavior and cross-device delivery end to end.

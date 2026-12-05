@@ -168,7 +168,8 @@ there), for a session that is theirs:
 
 - **open** takes the session, the app, the page's own text for the place (at
   most 12,000 characters, put after who Ling is) and lines said before. It gives
-  the instruction, the tools and the last rows of the thread. The session must
+  the instruction, the tools and the last rows of the thread (at most 40 and
+  6,000 characters). The session must
   be the one a typed message at that page would land in; an app's session bound
   to a save is one too, with the app's set alone. A turn that is running
   is waited for a few seconds, then the answer is `busy`.

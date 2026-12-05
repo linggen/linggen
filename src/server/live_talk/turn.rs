@@ -33,9 +33,12 @@ const OPENING_WAIT: Duration = Duration::from_secs(20);
 /// The longest text a page may say of its place: a lesson's script, not a
 /// book. A longer one is refused, never cut in the middle of a rule.
 pub(super) const MAX_PLACE_CHARS: usize = 12_000;
-/// What of the thread a voice is given: its last rows, each this long.
-const ROWS_TOLD: usize = 12;
+/// What of the thread a voice is given: its last rows, each this long, and
+/// so much of them. Enough for a talk that broke off to go on by them; a page
+/// that opens a new one may give its voice fewer.
+const ROWS_TOLD: usize = 40;
 const ROW_CHARS: usize = 600;
+const ROWS_CHARS: usize = 6_000;
 /// How often a running talk is looked at: for a question on the screen, a
 /// Stop, a page gone quiet, a call to unwind.
 const TICK: Duration = Duration::from_millis(200);
@@ -236,12 +239,25 @@ pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine)
 async fn last_rows(ctx: &ChatRunCtx) -> Vec<Value> {
     let tail = chat::thread::spoken_tail(ctx, ROWS_TOLD).await;
     let said = tail.iter().filter(|m| m.role != "system" && !is_engine_prompt("user", &m.content));
-    said.map(|m| {
+    let rows = said.map(|m| {
         let who = if m.role == "assistant" { "ling" } else { "person" };
-        let text: String = m.content.chars().take(ROW_CHARS).collect();
-        json!({"who": who, "text": text})
-    })
-    .collect()
+        (who, m.content.chars().take(ROW_CHARS).collect::<String>())
+    });
+    newest(rows.collect(), ROWS_CHARS)
+        .into_iter()
+        .map(|(who, text)| json!({"who": who, "text": text}))
+        .collect()
+}
+
+/// The newest of `rows` that come to `most` characters together, in order.
+pub(super) fn newest(mut rows: Vec<(&'static str, String)>, most: usize) -> Vec<(&'static str, String)> {
+    let mut size = 0;
+    let kept = rows.iter().rev().take_while(|(_, text)| {
+        size += text.chars().count();
+        size <= most
+    });
+    let from = rows.len() - kept.count();
+    rows.split_off(from)
 }
 
 /// Beside the loop, for as long as it runs: what it cannot see of itself.

@@ -180,6 +180,10 @@ async fn a_talk_at_home_is_a_turn_the_next_typed_one_goes_on_from() {
         own.filter(|n| !n.starts_with("memory") && !n.starts_with("recent")).map(str::to_string).collect()
     };
     assert_eq!(names(&page.opened["tools"]), names(&export["tools"]));
+    // The names a page's own tools must keep clear of: the file its tests read.
+    let shared: Value = serde_json::from_str(include_str!("../../src/server/live_talk/page_cases.json")).unwrap();
+    let in_hand = shared["in_hand"].as_array().unwrap();
+    assert!(page.opened["tools"].as_array().unwrap().iter().all(|t| in_hand.contains(&t["name"])), "{}", page.opened["tools"]);
     let said = page.opened["instruction"].as_str().unwrap();
     for part in ["## Who you are", "## How you speak here", "## Your other tools", "This talk was opened on"] {
         assert!(said.contains(part), "{part}\n{said}");

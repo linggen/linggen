@@ -258,3 +258,14 @@ async fn the_shared_file_names_every_reason_and_refusal() {
     assert_eq!(file["limits"]["place_chars"], json!(turn::MAX_PLACE_CHARS));
     assert_eq!(file["limits"]["line_chars"], json!(rows::MAX_LINE_CHARS));
 }
+
+/// The voice goes on by the newest words: whole rows, in their order.
+#[test]
+fn the_newest_rows_that_fit_are_told() {
+    let rows = |sizes: &[usize]| sizes.iter().map(|n| ("ling", "x".repeat(*n))).collect::<Vec<_>>();
+    let sizes = |kept: Vec<(&str, String)>| kept.iter().map(|(_, text)| text.len()).collect::<Vec<_>>();
+    assert_eq!(sizes(turn::newest(rows(&[5, 3, 4]), 12)), [5, 3, 4]);
+    assert_eq!(sizes(turn::newest(rows(&[5, 3, 4]), 8)), [3, 4]);
+    assert_eq!(sizes(turn::newest(rows(&[1, 9, 4]), 8)), [4], "no hole in the talk");
+    assert!(turn::newest(rows(&[9]), 8).is_empty());
+}
