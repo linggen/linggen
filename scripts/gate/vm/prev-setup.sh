@@ -27,9 +27,18 @@ check "prev: old engine first run" $? "no health"
 $HOSTS_MEMORY || is_standin "$(mem_bin)" || mem_health 60 || start_mem 60
 stop_engine
 
-# The fixtures home over it. The old engine's own built-in-mission seed stays.
+# The fixtures home over it. The old engine's own built-in-mission seed stays:
+# the fixtures carry an empty missions/.builtin-missions-installed, and copied
+# over the old engine's it would leave only the empty marker's legacy reading
+# ("dream", extensions/missions/builtin.rs `seeded`) — the release would then
+# never claim memory-scan / memory-solve, and upgrade.sh's built-in checks
+# would fail on the baseline, not on the release.
+SEED_MARKER="$LG/missions/.builtin-missions-installed"
+seed_kept="$(cat "$SEED_MARKER" 2>/dev/null)"
 cp -R "$OUT/home/." "$LG/"
+[ -z "$seed_kept" ] || printf '%s\n' "$seed_kept" >"$SEED_MARKER"
 info "prev: fixtures home" "$(ls "$LG/sessions" | wc -l | tr -d ' ') sessions, skills: $(ls "$LG/skills" | tr '\n' ' ')"
+info "prev: built-in mission marker (the old engine's)" "$(tr '\n' ' ' <"$SEED_MARKER" 2>/dev/null)"
 
 # A memory store written by the old release (needs its embedder: the first
 # add downloads the model, ~1.2 GB).
