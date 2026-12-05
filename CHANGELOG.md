@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### One Ling
+
+- **A spoken lesson is Ling herself.** In 灵语 she can play your music, look
+  something up in your memory, use your other apps' tools and read Linggen's
+  guide, out loud, in the same chat as everything else you did that day. A
+  tool that needs your yes asks on the screen; music pauses the microphone.
+- **At any app she remembers you as at home.** Her memory search there finds
+  what it finds at home, and the app's own memories beside it, never another
+  app's.
+- **No more private apps.** Your data already follows your account, so Money
+  is an ordinary app now: Ling can use it from anywhere you talk to her. An
+  agent outside Linggen (Claude Code, Codex) still reaches it only after you
+  turn it on in Settings → Tools & MCP → Outside agents; an app declares this
+  with `outside-agents: closed`. `private-talk` is no longer read.
+- **Chinese spoken in a lesson is written down as Chinese**, not as English
+  sounds.
+
 ### Memory
 
 - **Fewer fields to fill.** A memory with a one-line summary is in its
