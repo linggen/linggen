@@ -397,8 +397,9 @@ new native coding session with a carryover summary and leaves the record alone.
 - **Built (system-tested, `tests/system/place_tools.rs`):** the app's tools
   beside Ling's, every narrow row of the table above, the grants, and home
   whole again after a finished, failed or stopped turn.
-- **Not built:** memory for Yinyue in every place and at private apps. No rule
-  in the engine tells what a game or a lesson says in play from a fact about
-  the person; the app's own text must say it.
+- **Not built:** memory for Yinyue in every place and at private apps. What a
+  game or a lesson says in play is kept from the nightly scan by the app's
+  [`memory-scan: false`](skill-spec.md#memory-scan); in the talk itself no rule
+  of the engine tells it from a fact, and the app's own text must say it.
 - **Not checked:** all restart and rollover edge cases, nightly scan
   eligibility, and end-to-end delivery across surfaces.
