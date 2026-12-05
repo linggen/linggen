@@ -4,8 +4,9 @@
 //!   body: the tool's args as JSON → { exit_code, stdout, stderr }
 //!
 //! `session` runs the tool as that session of the skill would: with the
-//! values it is bound to (`{{session.<name>}}`). A session of another skill
-//! is refused.
+//! values it is bound to (`{{session.<name>}}`). The day's session is one of
+//! every app that joins the day; it is bound to nothing. A session of another
+//! skill is refused.
 //!
 //! A caller from off this machine is judged by the lower of the skill's own
 //! grant and the level it stands at (`devices::caller_level`, stamped by the
@@ -55,8 +56,8 @@ pub struct DoorQuery {
 }
 
 /// The values the named session is bound to, when it is a session of
-/// `skill`; no session named, none.
-fn bound_params(
+/// `skill`; no session named, and the day's, none.
+async fn bound_params(
     state: &ServerState,
     skill: &str,
     session: Option<&str>,
@@ -64,11 +65,13 @@ fn bound_params(
     let Some(sid) = session.filter(|s| !s.is_empty()) else {
         return Ok(Default::default());
     };
-    state
-        .manager
-        .global_sessions
-        .params_for(sid, skill)
-        .ok_or_else(|| format!("'{sid}' is not a session of '{skill}'"))
+    if let Some(params) = state.manager.global_sessions.params_for(sid, skill) {
+        return Ok(params);
+    }
+    match crate::server::day_session::is_a_day_with(&state.manager, sid, skill).await {
+        true => Ok(Default::default()),
+        false => Err(format!("'{sid}' is not a session of '{skill}'")),
+    }
 }
 
 /// A refusal as the door answers it: the level's fact as JSON, any other
@@ -105,7 +108,7 @@ pub async fn run_tool(
         let refusal = Refusal::no_skill(&skill_name);
         return refuse(status_of(&refusal), refusal.to_string());
     };
-    let params = match bound_params(&state, &skill_name, query.session.as_deref()) {
+    let params = match bound_params(&state, &skill_name, query.session.as_deref()).await {
         Ok(p) => p,
         Err(why) => return refuse(StatusCode::BAD_REQUEST, why),
     };

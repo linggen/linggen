@@ -95,6 +95,7 @@ fn page_update_tool_def() -> SkillToolDef {
         max_output_bytes: crate::engine::tools::DEFAULT_MAX_TOOL_OUTPUT_BYTES,
         page_only: false,
         others_read: Vec::new(),
+        sound: None,
         pet: false,
         remote: false,
         reach: Default::default(),

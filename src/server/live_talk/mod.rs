@@ -19,7 +19,7 @@ pub(crate) mod routes;
 mod rows;
 mod turn;
 
-use crate::engine::live_loop::{CallEnd, LiveCall, LiveOpening, LiveTalk};
+use crate::engine::live_loop::{CallEnd, LiveAnswer, LiveCall, LiveOpening, LiveTalk};
 use crate::util::LockExt;
 use serde_json::{json, Value};
 use std::collections::{HashMap, VecDeque};
@@ -97,16 +97,20 @@ pub(crate) enum Refusal {
 #[derive(Debug, Clone, PartialEq)]
 enum CallState {
     Waiting,
-    /// Over, with what the voice is to read of it.
-    Over(CallEnd, String),
+    Over(LiveAnswer),
 }
 
-/// What a call is answered with, or an event says of it.
-fn end_word(end: CallEnd) -> &'static str {
-    match end {
+/// What a call that is over is answered with, or an event says of it.
+/// `sound` is there only when the call made this Mac play some.
+fn told_of(answer: &LiveAnswer) -> Value {
+    let state = match answer.end {
         CallEnd::Done => "done",
         CallEnd::Refused => "refused",
         CallEnd::Failed => "failed",
+    };
+    match answer.sound {
+        true => json!({"state": state, "result": answer.text, "sound": true}),
+        false => json!({"state": state, "result": answer.text}),
     }
 }
 
@@ -346,9 +350,7 @@ impl Inner {
     fn answer_now(&mut self, id: &str) -> Value {
         let (ended, waits_for_yes) = (self.ended, self.waits_for_yes(id));
         match (self.calls.get_mut(id), ended) {
-            (Some(Call { state: CallState::Over(end, text), .. }), _) => {
-                json!({"state": end_word(*end), "result": text})
-            }
+            (Some(Call { state: CallState::Over(answer), .. }), _) => told_of(answer),
             (_, Some(why)) => ended_answer(why),
             (Some(call), None) => {
                 call.late = true;
@@ -431,13 +433,15 @@ impl LiveTalk for Served {
         }
     }
 
-    fn answered(&mut self, id: &str, end: CallEnd, text: String) {
+    fn answered(&mut self, id: &str, answer: LiveAnswer) {
         self.talk.change(|t| {
             (t.running, t.card) = (None, None);
             let Some(call) = t.calls.get_mut(id) else { return };
-            call.state = CallState::Over(end, text.clone());
+            let mut event = told_of(&answer);
+            call.state = CallState::Over(answer);
             if call.late {
-                t.tell(json!({"kind": "call", "call_id": id, "state": end_word(end), "result": text}));
+                (event["kind"], event["call_id"]) = (json!("call"), json!(id));
+                t.tell(event);
             }
         });
     }

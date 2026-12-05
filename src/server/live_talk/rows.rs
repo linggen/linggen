@@ -37,7 +37,7 @@ pub(super) struct Said {
 }
 
 /// The longest one line may be.
-const MAX_LINE_CHARS: usize = 8_000;
+pub(super) const MAX_LINE_CHARS: usize = 8_000;
 
 /// Lines a page may send: each with an id a row can carry, and words of a
 /// length a person or a voice says.

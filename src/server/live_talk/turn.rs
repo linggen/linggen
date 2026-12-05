@@ -6,7 +6,7 @@ use super::{Ended, Opening, Refusal, Served, Talk};
 use crate::engine::agent::AgentRunStatus;
 use crate::engine::live_loop::talk_was_stopped;
 use crate::engine::permission::PermissionMode;
-use crate::engine::session_spec::SessionSpec;
+use crate::engine::session_spec::takes_a_live_talk;
 use crate::engine::turn_place::entrance::LiveState;
 use crate::engine::turn_place::{RunSetup, TurnSettings};
 use crate::engine::AgentEngine;
@@ -32,7 +32,7 @@ const LOCK_WAIT: Duration = Duration::from_secs(4);
 const OPENING_WAIT: Duration = Duration::from_secs(20);
 /// The longest text a page may say of its place: a lesson's script, not a
 /// book. A longer one is refused, never cut in the middle of a rule.
-const MAX_PLACE_CHARS: usize = 12_000;
+pub(super) const MAX_PLACE_CHARS: usize = 12_000;
 /// What of the thread a voice is given: its last rows, each this long.
 const ROWS_TOLD: usize = 12;
 const ROW_CHARS: usize = 600;
@@ -97,8 +97,8 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
 }
 
 /// Where the talk stands, by the door of a person's typed turn; and it must
-/// be a kept session of their open talk with Ling, the one a message typed at
-/// that page would land in.
+/// be a kept session they talk with Ling in (`takes_a_live_talk`), the one a
+/// message typed at that page would land in.
 async fn stand_to_talk(
     state: &Arc<ServerState>,
     person: &Person,
@@ -119,7 +119,7 @@ async fn stand_to_talk(
         return Err(Refusal::NoSession);
     };
     let hers = crate::server::chat::members::is_companion(&stood.agent_id);
-    match SessionSpec::of(meta).preset.is_open_talk() && !hers {
+    match takes_a_live_talk(meta) && !hers {
         true => Ok(stood),
         false => Err(Refusal::NotHere),
     }

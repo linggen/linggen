@@ -131,6 +131,16 @@ impl Tools {
         }
     }
 
+    /// Whether the AppTool call `args`, which gave `result`, made this Mac
+    /// play sound (`SkillToolDef::started_sound`).
+    pub(crate) async fn app_started_sound(&self, args: &Value, result: &ToolResult) -> bool {
+        let part = |key: &str| named(args.get(key).and_then(Value::as_str));
+        let (Some(app), Some(tool)) = (part("app"), part("tool")) else {
+            return false;
+        };
+        self.app_action(app, tool).await.is_ok_and(|(_, def, _)| def.started_sound(result))
+    }
+
     /// `app`'s action `tool` as this session's model is offered it, or why
     /// it is not: the one place a call is resolved, for the gate and for the
     /// run.

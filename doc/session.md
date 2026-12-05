@@ -114,8 +114,9 @@ when the turn enters it or takes it up, not on every turn at home.
 ### Typed or spoken: the turn's driver
 
 **Decided 2026-12-04. Built: what a live voice is given** (its prompt, its
-tools, the calls' names) **and the talk itself, in the engine** (§ A live talk).
-**Not built:** a page that holds one, and the phone. A live voice model is another way to
+tools, the calls' names), **the talk itself, in the engine** (§ A live talk),
+**and the first page that holds one**, the language lesson on the Mac.
+**Not built:** the phone. A live voice model is another way to
 assemble the same session, as a change of model or the `work` tag is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
 the thread and the tag are the same. The driver decides three things only: a
@@ -168,17 +169,24 @@ there), for a session that is theirs:
 - **open** takes the session, the app, the page's own text for the place (at
   most 12,000 characters, put after who Ling is) and lines said before. It gives
   the instruction, the tools and the last rows of the thread. The session must
-  be the one a typed message at that page would land in. A turn that is running
+  be the one a typed message at that page would land in; an app's session bound
+  to a save is one too, with the app's set alone. A turn that is running
   is waited for a few seconds, then the answer is `busy`.
 - **call** runs one tool, through the same gate as a typed turn's call and one
   at a time. The same call id never runs twice. It answers `done`, `refused` or
   `failed` within about 1.5 s; else `working`, or `waiting_for_yes` when a card
-  is open on the screen.
+  is open on the screen. `sound: true` beside a result says that the
+  call made this Mac play sound
+  ([the tool says so](skill-spec.md#a-tool-that-plays-sound)): the page stops
+  listening.
 - **rows** keeps what was said, by line id: a line sent twice is one row. Hers
   holds only what was heard. A row never waits behind a call.
 - **next** stands for about 20 s and brings late results, "a card is open", and
   the end with its reason. An event comes again until the page has passed it.
 - **end**.
+
+What a page is told, step by step, is one file, `src/server/live_talk/page_cases.json`,
+run by the engine's tests and by those of the pages that hold a talk.
 
 What ends a talk, and the word the page is told:
 
@@ -236,8 +244,8 @@ The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-p
 
 Use private talk only when the owner's data must not reach the companion
 outside the app (for example, financial amounts), not just because the app
-is a lesson. **Decided 2026-12-01, not built:** apply that classification
-alongside the memory rule above. A private app never becomes a place in the
+is a lesson: that one stands in the day and keeps its practice sentences out
+of the nightly scan ([`memory-scan: false`](skill-spec.md#memory-scan)). A private app never becomes a place in the
 day; even a slash invocation from the day goes to the app's own chat. Its
 turns, including child turns, cannot carry private talk out through relay,
 notes, cross-app calls or wider memory writes. Its world line may remain,

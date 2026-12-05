@@ -10,7 +10,7 @@ use std::sync::Arc;
 struct Script {
     calls: VecDeque<LiveCall>,
     opening: Option<LiveOpening>,
-    answers: Vec<(String, CallEnd, String)>,
+    answers: Vec<(String, LiveAnswer)>,
 }
 
 impl Script {
@@ -25,7 +25,7 @@ impl Script {
     }
 
     fn ends(&self) -> Vec<CallEnd> {
-        self.answers.iter().map(|(_, end, _)| *end).collect()
+        self.answers.iter().map(|(_, answer)| answer.end).collect()
     }
 }
 
@@ -36,8 +36,8 @@ impl LiveTalk for Script {
     async fn next_call(&mut self) -> Option<LiveCall> {
         self.calls.pop_front()
     }
-    fn answered(&mut self, id: &str, end: CallEnd, text: String) {
-        self.answers.push((id.to_string(), end, text));
+    fn answered(&mut self, id: &str, answer: LiveAnswer) {
+        self.answers.push((id.to_string(), answer));
     }
 }
 
@@ -70,7 +70,7 @@ async fn a_talk_is_opened_once_and_its_calls_run_one_by_one() {
     assert!(opening.instruction.contains("How you speak here"), "{}", opening.instruction);
     assert!(opening.tools.iter().all(|t| t["name"].is_string() && t.get("function").is_none()), "{:?}", opening.tools);
     assert_eq!(talk.ends(), [CallEnd::Done; 3], "{:?}", talk.answers);
-    for (id, _, text) in &talk.answers {
+    for (id, LiveAnswer { text, .. }) in &talk.answers {
         assert!(text.contains("the word is fig"), "{id}: {text}");
     }
 }

@@ -51,6 +51,15 @@ impl Preset {
     }
 }
 
+/// Whether a live voice may be talked with in the session `meta` keeps: a
+/// person's open talk with Ling, or an app's session bound to its own values
+/// (a save) that withholds nothing. There she has what a typed turn has: the
+/// app's set.
+pub fn takes_a_live_talk(meta: &SessionMeta) -> bool {
+    let preset = preset_of(meta);
+    preset.is_open_talk() || (preset == Preset::OneOff && meta.withheld_tools.is_empty())
+}
+
 /// The id prefix of a hand-off's session.
 pub const HANDOFF_PREFIX: &str = "sess-handoff-";
 

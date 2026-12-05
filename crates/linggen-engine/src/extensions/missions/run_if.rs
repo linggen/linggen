@@ -105,6 +105,7 @@ fn check_tool(
         max_output_bytes: 4096,
         page_only: true,
         others_read: Vec::new(),
+        sound: None,
         pet: false,
         remote: false,
         reach: Default::default(),

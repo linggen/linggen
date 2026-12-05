@@ -1244,6 +1244,7 @@ impl AgentEngine {
         } = exec;
 
         let failed = self.note_run_fault(&canonical_tool, &result);
+        self.note_sound(&canonical_tool, &original_args, &result).await;
         match result {
             Ok(mut result) => {
                 // A Read that succeeded, and only that, counts for the
@@ -1514,6 +1515,17 @@ impl AgentEngine {
             }
             _ => false,
         }
+    }
+
+    /// Keep that a call made this Mac play sound, by the word of the action
+    /// that ran: an app's own tool, or the one an `AppTool` call names.
+    async fn note_sound(&mut self, tool: &str, args: &JsonValue, result: &anyhow::Result<tools::ToolResult>) {
+        let Ok(result) = result else { return };
+        let started = match tool {
+            "AppTool" => self.tools.builtins.app_started_sound(args, result).await,
+            _ => self.tools.skill_tools.get(tool).is_some_and(|def| def.started_sound(result)),
+        };
+        self.made_sound |= started;
     }
 
     /// Build optional extra payload for ContentBlockUpdate (e.g. diff data for Edit/Write).

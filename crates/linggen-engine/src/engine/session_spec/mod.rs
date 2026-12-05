@@ -17,7 +17,7 @@ pub use driver::Driver;
 pub use grants::{Covered, PresetGrants};
 pub(crate) use grants::{beside_the_apps_grants, with_skill_grants};
 
-pub use preset::{is_companion_thread, is_kept_apart, preset_of, Preset, HANDOFF_PREFIX};
+pub use preset::{is_companion_thread, is_kept_apart, preset_of, takes_a_live_talk, Preset, HANDOFF_PREFIX};
 
 use super::permission::PermissionMode;
 use super::session_policy::SessionPolicy;

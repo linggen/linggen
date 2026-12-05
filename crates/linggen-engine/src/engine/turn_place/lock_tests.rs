@@ -32,6 +32,7 @@ const TURN_FIELDS: &[&str] = &[
     "session_tools",
     "run_usage",
     "run_faults",
+    "made_sound",
 ];
 
 /// The turn's fields only the engine may touch: the binary cannot write
@@ -59,6 +60,7 @@ const PRIVATE: &[&str] = &[
     "session_tools",
     "run_usage",
     "run_faults",
+    "made_sound",
 ];
 
 /// Calls that change a field in place.

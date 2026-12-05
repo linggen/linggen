@@ -231,7 +231,7 @@ tools:
 
 ### Page door
 
-A skill's page runs the skill's declared shell tools through `POST /api/skills/{skill}/tools/{tool}` (body: the args object) → `{exit_code, stdout, stderr}` — the same command, PATH and timeout as the model's call, in the skill's `cwd`, one call per skill at a time. `?session=<id>` runs it as that session of the skill would, with the values it is bound to (§ Session parameters); a session of another skill is refused (400). The tool's `tier` must be within the skill's own `permission.paths` grant on that folder (403 otherwise), and, for a caller from off this machine, within the level it stands at (`403 {"error":"beyond_level","level":…,"needs":…}`; `permission-spec.md` § A paired device's standing follows its account); a tool that may write pushes a cloud save afterwards. `page_only: true` keeps a tool off the model's list. An argument of `type: argv` takes a list of words, each passed as its own shell word — a page's generic verb door:
+A skill's page runs the skill's declared shell tools through `POST /api/skills/{skill}/tools/{tool}` (body: the args object) → `{exit_code, stdout, stderr}` — the same command, PATH and timeout as the model's call, in the skill's `cwd`, one call per skill at a time. `?session=<id>` runs it as that session of the skill would, with the values it is bound to (§ Session parameters); the day's session is one of every app that joins the day, bound to nothing; a session of another skill is refused (400). The tool's `tier` must be within the skill's own `permission.paths` grant on that folder (403 otherwise), and, for a caller from off this machine, within the level it stands at (`403 {"error":"beyond_level","level":…,"needs":…}`; `permission-spec.md` § A paired device's standing follows its account); a tool that may write pushes a cloud save afterwards. `page_only: true` keeps a tool off the model's list. An argument of `type: argv` takes a list of words, each passed as its own shell word — a page's generic verb door:
 
 ```yaml
   - name: Verb
@@ -271,6 +271,10 @@ An agent outside Linggen reaches the same `anywhere` actions through the MCP doo
 ### What others read
 
 At a shared table (`session.md`) another member reads a tool's call as labelled text, with the head of its result. A tool whose JSON result opens with words for its caller — instructions, a guide — names the facts others read instead: `others_read: [scene.place, scene.setup, scene.people.name]`. Each entry is a dotted path (through a list, each item's); the reader gets `{"scene.place": …}` with the paths present, in order. Output with none of them (a refusal) falls back to the head.
+
+### A tool that plays sound
+
+`sound: <field>` names the field of the tool's JSON result that is `true` once the call has made this Mac play sound (`sound: playing` for `{"ok": true, "playing": true}`). It is the tool's word after the fact, never a promise. While a page listens through the microphone, as in a live talk (`session.md` § A live talk), it is told, and waits, so that the voice does not hear the sound.
 
 ### Output budget
 

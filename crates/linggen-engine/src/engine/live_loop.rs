@@ -51,6 +51,23 @@ pub enum CallEnd {
     Failed,
 }
 
+/// What a call gave, for the voice and its page.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveAnswer {
+    pub end: CallEnd,
+    /// What the model of a typed turn would read.
+    pub text: String,
+    /// It made this Mac play sound: the page stops listening, so that the
+    /// voice does not hear it.
+    pub sound: bool,
+}
+
+impl LiveAnswer {
+    fn of(end: CallEnd, text: impl Into<String>) -> Self {
+        Self { end, text: text.into(), sound: false }
+    }
+}
+
 /// The talk this loop serves: where its calls come from, and where what they
 /// gave goes.
 pub trait LiveTalk: Send {
@@ -58,8 +75,8 @@ pub trait LiveTalk: Send {
     fn opened(&mut self, opening: LiveOpening);
     /// The next call; `None` once the talk has ended.
     fn next_call(&mut self) -> impl Future<Output = Option<LiveCall>> + Send;
-    /// The call `id` ended so, with what the model of a typed turn would read.
-    fn answered(&mut self, id: &str, end: CallEnd, text: String);
+    /// The call `id` is over, and gave this.
+    fn answered(&mut self, id: &str, answer: LiveAnswer);
 }
 
 impl AgentEngine {
@@ -88,8 +105,8 @@ impl AgentEngine {
         });
         while let Some(call) = talk.next_call().await {
             let id = call.id.clone();
-            let (end, text) = self.run_live_call(call, &mut state, session_id).await?;
-            talk.answered(&id, end, text);
+            let answer = self.run_live_call(call, &mut state, session_id).await?;
+            talk.answered(&id, answer);
             self.emit_working().await;
         }
         Ok(())
@@ -101,9 +118,10 @@ impl AgentEngine {
         call: LiveCall,
         state: &mut LoopState,
         session_id: Option<&str>,
-    ) -> Result<(CallEnd, String)> {
+    ) -> Result<LiveAnswer> {
         forget_the_call_before(state);
         self.take_faults();
+        self.take_sound();
         if call.asked_anew {
             self.declined_scopes.clear();
         }
@@ -116,9 +134,10 @@ impl AgentEngine {
         let text: Vec<String> = state.messages.drain(1..).map(|m| m.content).collect();
         // A question nobody answered ends a typed turn; here it ends the call.
         if stopped_short && text.is_empty() {
-            return Ok((CallEnd::Refused, NO_ONE_ANSWERED.to_string()));
+            return Ok(LiveAnswer::of(CallEnd::Refused, NO_ONE_ANSWERED));
         }
-        Ok((end_of(&self.take_faults()), text.join("\n\n")))
+        let sound = self.take_sound();
+        Ok(LiveAnswer { sound, ..LiveAnswer::of(end_of(&self.take_faults()), text.join("\n\n")) })
     }
 
     /// The tools in hand, in the plain form a page hands to a live service.

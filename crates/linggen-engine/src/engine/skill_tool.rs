@@ -117,6 +117,11 @@ pub struct SkillToolDef {
     /// caller's. Absent: the head of the output.
     #[serde(default)]
     pub others_read: Vec<String>,
+    /// `sound: <field>` — the call may make this Mac play sound. The field
+    /// of its JSON result that is `true` once the sound has started
+    /// ([`Self::started_sound`]): a page that listens is told, and waits.
+    #[serde(default)]
+    pub sound: Option<String>,
     /// `pet: true` — the companion may call it through `AppTool` to read the
     /// skill's state. Only a read-tier shell tool qualifies; the engine
     /// refuses anything else whatever the flag says.
@@ -164,6 +169,15 @@ impl SkillToolDef {
             (Some(app), _) => anyhow::bail!("{}", crate::account::data::not_your_app(app)),
             (None, Some(r)) => anyhow::bail!("'{}' is no tool of {}", self.name, r.app()),
         }
+    }
+
+    /// Whether `result` says the call has made this Mac play sound: the
+    /// tool's own word, after the fact — never that it was only asked to.
+    pub(crate) fn started_sound(&self, result: &ToolResult) -> bool {
+        let (Some(field), ToolResult::CommandOutput { exit_code: Some(0), stdout, .. }) = (&self.sound, result) else {
+            return false;
+        };
+        serde_json::from_str::<Value>(stdout.trim()).is_ok_and(|said| said[field.as_str()] == Value::Bool(true))
     }
 
     /// Classify how this tool should be dispatched based on which fields
@@ -710,6 +724,7 @@ mod tests {
             max_output_bytes,
             page_only: false,
             others_read: Vec::new(),
+            sound: None,
             pet: false,
             remote: false,
             reach: Default::default(),
@@ -1117,6 +1132,7 @@ mod tests {
             max_output_bytes: default_max_output_bytes(),
             page_only: false,
             others_read: Vec::new(),
+            sound: None,
             pet: false,
             remote: false,
             reach: Default::default(),

@@ -526,6 +526,9 @@ pub struct AgentEngine {
     /// record what failed (`run_faults`). Like `run_usage`, a delegated
     /// agent's failures are its own engine's.
     pub(crate) run_faults: crate::engine::run_faults::RunFaults,
+    /// A call has made this Mac play sound since a live voice last asked
+    /// (`live_loop`): it must not hear it.
+    pub(crate) made_sound: bool,
     /// This turn's surface shows the next-prompt hint: once the turn ends, its
     /// last call is forked to predict what the person types next
     /// (`suggestion.rs`). Set for one turn by the web chat handler, which
@@ -811,6 +814,7 @@ impl AgentEngine {
             last_token_usage: None,
             run_usage: Default::default(),
             run_faults: Default::default(),
+            made_sound: false,
             suggest_followups: false,
             last_call: None,
             suggestion_fork: None,

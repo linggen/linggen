@@ -398,6 +398,71 @@ async fn in_the_day_what_is_said_stands_in_the_talks_place() {
     assert_eq!(crate::day_session::user_places(&w, &day).last().unwrap(), "bench");
 }
 
+/// A page's own tools run in the day's session of an app that joins the day;
+/// an app that keeps its talk apart has no session there.
+#[tokio::test]
+async fn a_page_calls_its_tools_in_the_day_as_in_a_chat_of_its_own() {
+    let (w, _) = crate::day_session::day_world_at(12, Setup::default()).await;
+    install_bench(&w).await;
+    let where_it_runs = action("Where", "read", false, "printf %s \\\"$LINGGEN_SESSION_ID\\\"");
+    install_app_with(&w, "ledger", "A private one.", "private-talk: true\n", &where_it_runs).await;
+    install_app_with(&w, "school", "A lesson.", "memory-scan: false\n", &where_it_runs).await;
+    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    let door = |app: &str, sid: &str| format!("/api/skills/{app}/tools/Where?session={sid}");
+    let (status, got) = w.api.post_with_status(&door("school", &day), json!({})).await;
+    assert_eq!((status, &got["stdout"]), (200, &json!(day)), "{got}");
+    assert_eq!(w.api.post_status(&door("ledger", &day), json!({})).await, 400);
+    let other = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    assert_ne!(other, day);
+    assert_eq!(w.api.post_status(&door("school", &other), json!({})).await, 400);
+}
+
+/// An app's session bound to a save is talked in too, with the app's set
+/// alone, as a typed turn has it there; one with tools withheld is a job.
+#[tokio::test]
+async fn a_session_bound_to_a_save_takes_a_talk_with_the_apps_set() {
+    let w = World::start(Setup::default()).await;
+    let front = "session-params:\n  save: { pattern: \"^[a-z]+$\", description: A save. }\nallowed-tools: [Look]\n";
+    let look = action("Look", "read", false, "echo looked in {{session.save}}");
+    install_app_with(&w, "bench", "A test workbench.", front, &look).await;
+    let sid = w.api.create_session(json!({"title": "Try", "skill": "bench", "params": {"save": "scratch"}})).await;
+    let page = Page::open(&w, &sid, Some("bench"), json!({"place_text": "LESSON FOUR"})).await;
+    let looked = page.call("c1", "Look", json!({"what": "x"})).await;
+    assert!(looked["result"].as_str().unwrap().contains("looked in scratch"), "{looked}");
+    let read = page.call("c2", "use_tool", using("Read", json!({"path": "/etc/hosts"}))).await;
+    assert_ne!(read["state"], "done", "{read}");
+    page.end().await;
+    let job = w.api.create_session(json!({"title": "Job", "skill": "bench", "withheld_tools": ["Look"]})).await;
+    let (status, refused) = try_open(&w, &job, Some("bench"), json!({})).await;
+    assert_eq!((status, &refused["error"]), (409, &json!("not_here")));
+}
+
+/// A call that made this Mac play sound says so, by the action's own word and
+/// only once it has: the voice must not hear it.
+#[tokio::test]
+async fn a_call_that_plays_sound_here_says_so() {
+    let w = World::start(Setup::default()).await;
+    let sounds = |name: &str, cmd: &str| action(name, "read", true, cmd).replace("    args:\n", "    sound: playing\n    args:\n");
+    let tools = [
+        sounds("Play", r#"echo '{\"ok\":true,\"playing\":true}'"#),
+        sounds("Late", r#"sleep 3; echo '{\"ok\":true,\"playing\":true}'"#),
+        sounds("Mute", r#"echo '{\"ok\":false,\"playing\":false}'"#),
+        action("Word", "read", true, r#"echo '{\"playing\":true}'"#),
+    ];
+    install_app_with(&w, "tunes", "Music.", "", &tools.concat()).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let play = |tool: &str| using(&format!("tunes/{tool}"), json!({"what": "a song"}));
+    for (id, tool, sound) in [("c1", "Play", json!(true)), ("c2", "Mute", Value::Null), ("c3", "Word", Value::Null)] {
+        let got = page.call(id, "use_tool", play(tool)).await;
+        assert_eq!((&got["state"], &got["sound"]), (&json!("done"), &sound), "{tool}: {got}");
+    }
+    assert_eq!(page.call("c4", "use_tool", play("Late")).await, json!({"state": "working"}));
+    let late = page.next(0).await;
+    assert_eq!((&late["events"][0]["call_id"], &late["events"][0]["sound"]), (&json!("c4"), &json!(true)), "{late}");
+    page.end().await;
+}
+
 /// A slow call is `working`, and its end comes by `next`; the same id runs
 /// once; a row is written while it runs; a second call waits its turn; and
 /// what was said meanwhile does not part the call from its result.

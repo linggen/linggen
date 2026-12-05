@@ -10,6 +10,10 @@ fn served(talk: &Arc<Talk>) -> Served {
     Served { talk: talk.clone(), rows: Vec::new() }
 }
 
+fn gave(end: CallEnd, text: &str) -> LiveAnswer {
+    LiveAnswer { end, text: text.into(), sound: false }
+}
+
 const SOON: Duration = Duration::from_millis(30);
 
 #[tokio::test]
@@ -21,10 +25,10 @@ async fn a_call_runs_once_and_one_at_a_time() {
     talk.ask(call("b"));
     assert_eq!(turn.next_call().await.unwrap().id, "a");
     assert_eq!(talk.answer("a", SOON).await["state"], "working");
-    turn.answered("a", CallEnd::Done, "fig".into());
+    turn.answered("a", gave(CallEnd::Done, "fig"));
     assert_eq!(talk.answer("a", SOON).await, json!({"state": "done", "result": "fig"}));
     assert_eq!(turn.next_call().await.unwrap().id, "b");
-    turn.answered("b", CallEnd::Refused, "no".into());
+    turn.answered("b", gave(CallEnd::Refused, "no"));
     talk.ask(call("a"));
     assert!(tokio::time::timeout(SOON, turn.next_call()).await.is_err(), "nothing runs again");
     assert_eq!(talk.answer("b", SOON).await["state"], "refused");
@@ -42,7 +46,7 @@ async fn a_late_result_comes_by_next_until_the_page_has_it() {
         if id == "slow" {
             assert_eq!(talk.answer(id, SOON).await["state"], "working");
         }
-        turn.answered(id, CallEnd::Done, id.into());
+        turn.answered(id, gave(CallEnd::Done, id));
     }
     let want = json!({"events": [{"n": 1, "kind": "call", "call_id": "slow", "state": "done", "result": "slow"}]});
     assert_eq!(talk.next(0, SOON).await, want);
@@ -64,7 +68,7 @@ async fn a_question_on_the_screen_is_told_at_once_and_once() {
     talk.card_is(Some("q1".into()));
     assert_eq!(waiting.await.unwrap(), json!({"state": "waiting_for_yes"}));
     assert_eq!(talk.next(0, SOON).await["events"], json!([{"n": 1, "kind": "card_open", "call_id": "a"}]));
-    turn.answered("a", CallEnd::Done, "ok".into());
+    turn.answered("a", gave(CallEnd::Done, "ok"));
     assert_eq!(talk.next(1, SOON).await["events"][0]["state"], "done");
 }
 
@@ -156,4 +160,101 @@ async fn every_end_but_a_restarts_stops_the_running_call() {
         talk.end(why);
         assert_eq!(talk.to_unwind(), stops, "{why:?}");
     }
+}
+
+// ---- what a page is told, from the file its own tests read too ----
+
+fn page_cases() -> Value {
+    serde_json::from_str(include_str!("page_cases.json")).unwrap()
+}
+
+fn answer_in(step: &Value) -> LiveAnswer {
+    let end = match step["end"].as_str().unwrap() {
+        "done" => CallEnd::Done,
+        "refused" => CallEnd::Refused,
+        "failed" => CallEnd::Failed,
+        other => panic!("{other}"),
+    };
+    LiveAnswer { sound: step["sound"] == true, ..gave(end, step["text"].as_str().unwrap()) }
+}
+
+/// Every reason, so a new one is in the file before a page can meet it.
+const REASONS: [Ended; 7] = [
+    Ended::ByPage,
+    Ended::Stopped,
+    Ended::PageGone,
+    Ended::TypedMessage,
+    Ended::OpenedAgain,
+    Ended::EngineRestart,
+    Ended::Failed,
+];
+
+#[tokio::test]
+async fn a_page_is_told_what_the_shared_cases_say() {
+    for case in page_cases()["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        let (talk, _opening) = Talk::new("s-cases", "ling");
+        let mut turn = served(&talk);
+        for step in case["steps"].as_array().unwrap() {
+            let id = step["id"].as_str().unwrap_or_default();
+            let got = match (step["page"].as_str(), step["engine"].as_str()) {
+                (Some("call"), _) => {
+                    talk.ask(call(id));
+                    if talk.look(|t| t.running.is_none()) {
+                        let _ = tokio::time::timeout(SOON, turn.next_call()).await;
+                    }
+                    if step.get("in_time").is_some() {
+                        turn.answered(id, answer_in(&step["in_time"]));
+                    }
+                    talk.answer(id, SOON).await
+                }
+                (Some("next"), _) => talk.next(step["after"].as_u64().unwrap(), SOON).await,
+                (_, Some("answers")) => {
+                    turn.answered(id, answer_in(step));
+                    continue;
+                }
+                (_, Some("asks")) => {
+                    talk.card_is(Some("card".into()));
+                    continue;
+                }
+                (_, Some("ends")) => {
+                    talk.end(*REASONS.iter().find(|why| step["why"] == why.word()).unwrap());
+                    continue;
+                }
+                _ => panic!("{name}: {step}"),
+            };
+            assert_eq!(got, step["gets"], "{name}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_shared_file_names_every_reason_and_refusal() {
+    use axum::response::IntoResponse;
+    let file = page_cases();
+    let words: Vec<&str> = REASONS.iter().map(|why| why.word()).collect();
+    assert_eq!(file["ended"], json!(words));
+    let refusals = [
+        Refusal::BadRequest,
+        Refusal::PlaceTooLong,
+        Refusal::NotThisMac,
+        Refusal::NotTheirs,
+        Refusal::NoSession,
+        Refusal::NotHere,
+        Refusal::WrongSession("s".into()),
+        Refusal::Busy,
+        Refusal::NotSaved,
+        Refusal::Restarting,
+    ];
+    let mut told = serde_json::Map::new();
+    for refusal in refusals {
+        let answer = refusal.into_response();
+        let status = answer.status().as_u16();
+        let body = axum::body::to_bytes(answer.into_body(), 4096).await.unwrap();
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        told.insert(body["error"].as_str().unwrap().into(), json!(status));
+    }
+    assert_eq!(file["refusals"], Value::Object(told));
+    assert_eq!(file["limits"]["place_chars"], json!(turn::MAX_PLACE_CHARS));
+    assert_eq!(file["limits"]["line_chars"], json!(rows::MAX_LINE_CHARS));
 }

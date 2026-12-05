@@ -1,0 +1,84 @@
+{
+  "about": "What a page holding a live talk is told, step by step. Run by the engine (src/server/live_talk/tests.rs) and by the fake engine of the skills repo's page tests (lingyu/tests/live-engine-cases.json): the same file in both.",
+  "ended": ["ended", "stopped", "page_gone", "typed_message", "opened_again", "engine_restart", "failed"],
+  "refusals": {
+    "bad_request": 400,
+    "place_too_long": 400,
+    "not_this_mac": 403,
+    "not_theirs": 403,
+    "no_session": 404,
+    "not_here": 409,
+    "wrong_session": 409,
+    "busy": 409,
+    "not_saved": 500,
+    "restarting": 503
+  },
+  "limits": { "place_chars": 12000, "line_chars": 8000 },
+  "cases": [
+    {
+      "name": "a call over in time is answered with what it gave, and tells nothing later",
+      "steps": [
+        { "page": "call", "id": "a", "in_time": { "end": "done", "text": "fig" }, "gets": { "state": "done", "result": "fig" } },
+        { "page": "call", "id": "b", "in_time": { "end": "failed", "text": "no route" }, "gets": { "state": "failed", "result": "no route" } },
+        { "page": "call", "id": "c", "in_time": { "end": "refused", "text": "not allowed" }, "gets": { "state": "refused", "result": "not allowed" } },
+        { "page": "next", "after": 0, "gets": { "events": [] } }
+      ]
+    },
+    {
+      "name": "a call sent again is the same call",
+      "steps": [
+        { "page": "call", "id": "a", "in_time": { "end": "done", "text": "fig" }, "gets": { "state": "done", "result": "fig" } },
+        { "page": "call", "id": "a", "gets": { "state": "done", "result": "fig" } }
+      ]
+    },
+    {
+      "name": "a slow call is answered `working` and told by next, until the page has passed it",
+      "steps": [
+        { "page": "call", "id": "a", "gets": { "state": "working" } },
+        { "engine": "answers", "id": "a", "end": "done", "text": "fig" },
+        { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "call", "call_id": "a", "state": "done", "result": "fig" }] } },
+        { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "call", "call_id": "a", "state": "done", "result": "fig" }] } },
+        { "page": "next", "after": 1, "gets": { "events": [] } }
+      ]
+    },
+    {
+      "name": "a call that needs a yes says so, and its end comes by next",
+      "steps": [
+        { "page": "call", "id": "a", "gets": { "state": "working" } },
+        { "engine": "asks" },
+        { "page": "call", "id": "a", "gets": { "state": "waiting_for_yes" } },
+        { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "card_open", "call_id": "a" }] } },
+        { "engine": "answers", "id": "a", "end": "refused", "text": "They said no." },
+        { "page": "next", "after": 1, "gets": { "events": [{ "n": 2, "kind": "call", "call_id": "a", "state": "refused", "result": "They said no." }] } }
+      ]
+    },
+    {
+      "name": "a call that made this Mac play sound says so, in time and late",
+      "steps": [
+        { "page": "call", "id": "a", "in_time": { "end": "done", "text": "playing", "sound": true }, "gets": { "state": "done", "result": "playing", "sound": true } },
+        { "page": "call", "id": "b", "gets": { "state": "working" } },
+        { "engine": "answers", "id": "b", "end": "done", "text": "playing", "sound": true },
+        { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "call", "call_id": "b", "state": "done", "result": "playing", "sound": true }] } }
+      ]
+    },
+    {
+      "name": "a talk that is over says why at every door, and starts nothing",
+      "steps": [
+        { "page": "call", "id": "a", "gets": { "state": "working" } },
+        { "engine": "ends", "why": "typed_message" },
+        { "page": "next", "after": 0, "gets": { "events": [], "ended": "typed_message" } },
+        { "page": "call", "id": "a", "gets": { "state": "ended", "reason": "typed_message" } },
+        { "page": "call", "id": "b", "gets": { "state": "ended", "reason": "typed_message" } }
+      ]
+    },
+    {
+      "name": "what was told before the end is told with it",
+      "steps": [
+        { "page": "call", "id": "a", "gets": { "state": "working" } },
+        { "engine": "answers", "id": "a", "end": "done", "text": "fig" },
+        { "engine": "ends", "why": "opened_again" },
+        { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "call", "call_id": "a", "state": "done", "result": "fig" }], "ended": "opened_again" } }
+      ]
+    }
+  ]
+}

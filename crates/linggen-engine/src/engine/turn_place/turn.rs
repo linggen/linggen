@@ -112,6 +112,7 @@ impl AgentEngine {
         self.last_assistant_text = None;
         self.run_usage = Default::default();
         self.run_faults = Default::default();
+        self.made_sound = false;
         let TurnSettings {
             person_spoke,
             heard,
@@ -234,6 +235,11 @@ impl AgentEngine {
     /// end apart by it (`live_loop`).
     pub(crate) fn take_faults(&mut self) -> crate::engine::run_faults::RunFaults {
         std::mem::take(&mut self.run_faults)
+    }
+
+    /// Whether a call has made this Mac play sound since this was last asked.
+    pub(crate) fn take_sound(&mut self) -> bool {
+        std::mem::take(&mut self.made_sound)
     }
 
     /// Where this member sits this turn: at `lead`'s table, with the lead's

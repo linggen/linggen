@@ -47,6 +47,13 @@ pub(crate) async fn takes(manager: &AgentManager, app: Option<&str>) -> bool {
     place.private_app(&*manager.skills, true).await.is_none()
 }
 
+/// Whether `session_id` is a day's session that `app` joins: its page's
+/// tools then run in it as in a session of the app's own. Whose day it is,
+/// is `may_enter`'s.
+pub(crate) async fn is_a_day_with(manager: &AgentManager, session_id: &str, app: &str) -> bool {
+    is_day(session_id) && enabled(manager).await && takes(manager, Some(app)).await
+}
+
 /// The private app a person's words take up by name — `/name …`, or a
 /// trigger prefix the app claims — with the setting on; `None` otherwise.
 /// `words`: the message without the `@name` that addressed it, read as the
