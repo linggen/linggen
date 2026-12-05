@@ -2,32 +2,6 @@
 
 ## [Unreleased]
 
-### One Ling
-
-- **A spoken lesson is Ling herself.** In 灵语 she can play your music, look
-  something up in your memory, use your other apps' tools and read Linggen's
-  guide, out loud, in the same chat as everything else you did that day. A
-  tool that needs your yes asks on the screen; music pauses the microphone.
-- **At any app she remembers you as at home.** Her memory search there finds
-  what it finds at home, and the app's own memories beside it, never another
-  app's.
-- **No more private apps.** Your data already follows your account, so Money
-  is an ordinary app now: Ling can use it from anywhere you talk to her. An
-  agent outside Linggen (Claude Code, Codex) still reaches it only after you
-  turn it on in Settings → Tools & MCP → Outside agents; an app declares this
-  with `outside-agents: closed`. `private-talk` is no longer read.
-- **Chinese spoken in a lesson is written down as Chinese**, not as English
-  sounds.
-
-### Memory
-
-- **Fewer fields to fill.** A memory with a one-line summary is in its
-  directory's index; there is no separate switch. Outcome and review date are
-  gone, and a memory is either in your words or the agent's.
-- **Short-term memories that get recalled live longer, on every host.** The
-  store counts recalls itself; looking through Settings → Memory does not count.
-- Your index is kept, also if you go back one version.
-
 ## [3.0.0] - not published yet — 灵语 (Lingyu) on the Mac and the iPhone
 
 Built and tested with fakes and recorded clips; one real spoken lesson on the
@@ -57,6 +31,23 @@ Mac and on the iPhone, with headphones, is still to be heard by a person.
   your yes to this once, before the first spoken lesson.
 - **`/api/stt` can ask for the verbatim record** (`verbatim: true`), written
   down by Linggen Cloud; no sound leaves the Mac unless asked.
+
+### One Ling
+
+- **A spoken lesson is Ling herself.** In 灵语 she can play your music, look
+  something up in your memory, use your other apps' tools and read Linggen's
+  guide, out loud, in the same chat as everything else you did that day. A
+  tool that needs your yes asks on the screen; music pauses the microphone.
+- **At any app she remembers you as at home.** Her memory search there finds
+  what it finds at home, and the app's own memories beside it, never another
+  app's.
+- **No more private apps.** Your data already follows your account, so Money
+  is an ordinary app now: Ling can use it from anywhere you talk to her. An
+  agent outside Linggen (Claude Code, Codex) still reaches it only after you
+  turn it on in Settings → Tools & MCP → Outside agents; an app declares this
+  with `outside-agents: closed`. `private-talk` is no longer read.
+- **Chinese spoken in a lesson is written down as Chinese**, not as English
+  sounds.
 
 ### Linggen Cloud
 
@@ -96,11 +87,15 @@ Mac and on the iPhone, with headphones, is still to be heard by a person.
 
 ### Memory
 
+- **Fewer fields to fill.** A memory with a one-line summary is in its
+  directory's index; there is no separate switch. Outcome is gone,
+  and a memory is either in your words or the agent's.
+- **Short-term memories that get recalled live longer, on every host.** The
+  store counts recalls itself; looking through Settings → Memory does not count.
+- Your index is kept, also if you go back one version.
 - **Long-term memory needs your instruction or the nightly dream.** Without
   either, a new memory stays short-term; oversized long-term entries report
   their length and the limit.
-- **Time-limited memories can carry a review date.** The dream revisits due
-  entries, may move long-term entries down, and queues what it cannot judge.
 - **The dream may replace an ordinary long-term memory in your words with newer truth.**
   The old entry is archived; your core memories and indexed standing rules
   remain protected, as do your words from in-place rewrites or demotion.
