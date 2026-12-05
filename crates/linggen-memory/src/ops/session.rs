@@ -35,8 +35,9 @@ use std::path::{Path, PathBuf};
 const CORE_LIMIT: usize = 200;
 
 /// The index's share of a session's start, in characters, across every
-/// directory. Nearest directories fill it first.
-pub const INDEX_BUDGET_CHARS: usize = 3000;
+/// directory: the nearest fill it first, and what holds in their parents must
+/// still fit. Two full directories of rules do.
+pub const INDEX_BUDGET_CHARS: usize = 7000;
 
 /// Indexed rows fetched per session start before the budget cut.
 const INDEX_FETCH: usize = 500;

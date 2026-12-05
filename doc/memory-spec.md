@@ -102,7 +102,7 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - A row with a `summary` is in its scope's index, a row without one is not:
   only a standing rule has one (one line). Taking it out = clearing the
   summary. `memory/index.rs` decides it for every reader. Each session loads the
-  summaries of its directory and parents, nearest first, within 3000 chars, and
+  summaries of its directory and parents, nearest first, within 7000 chars, and
   reads a row in full when its summary bears on the task.
 - The dream fixes scope, index and summary itself when sure (≤ 10 per run,
   never content); unsure → left alone.

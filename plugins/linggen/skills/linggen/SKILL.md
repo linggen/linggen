@@ -286,7 +286,7 @@ CLAUDE.md: a session sees its directory and every parent.
   root or a parent of the root below `$HOME`, else falls back to the
   session cwd. `global: true` = about the person.
 - **Index.** A `summary` puts the row into every session under its
-  scope at start (nearest dir first, 3000-char budget): `## Index —
+  scope at start (nearest dir first, 7000-char budget): `## Index —
   <dir>` then `- summary (id=…)`. Write one (one line, ≤ 80 chars, what
   the rule is) for standing rules the user states ("always…",
   "以后都…"), and for no other row. `memory_update {"id","summary":""}`,
