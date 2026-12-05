@@ -56,6 +56,9 @@ done
 
 TARGET_DATE="${TARGET_DATE:-$(date +%Y-%m-%d)}"
 
+# `yaml_field`, and the rows of Linggen's own sessions that are read.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/linggen_rows.sh"
+
 HOME_DIR="${HOME:-$(eval echo ~)}"
 CC_DIR="${HOME_DIR}/.claude/projects"
 CODEX_DIR="${HOME_DIR}/.codex/sessions"
@@ -153,21 +156,6 @@ count_user_turns_openclaw() {
                        and (.message.role // "") == "user")] | length' "$1" 2>/dev/null || echo 0
 }
 
-# A top-level scalar of a session.yaml (`creator`, `skill`), unquoted.
-yaml_field() {
-  grep -m1 "^$2:" "$1" 2>/dev/null \
-    | sed -E "s/^$2:[[:space:]]*//; s/[[:space:]]*#.*\$//; s/^\"(.*)\"\$/\\1/; s/^'(.*)'\$/\\1/"
-}
-
-# Whether an app keeps its talk to itself: `private-talk: true` in its
-# SKILL.md's front matter. An app that is not installed is treated so too —
-# what cannot be asked is not handed on.
-keeps_its_talk() {
-  local skill_md="$LING_HOME/skills/$1/SKILL.md"
-  [ -f "$skill_md" ] || return 0
-  sed -n '2,/^---[[:space:]]*$/p' "$skill_md" | grep -Eq '^private-talk:[[:space:]]*true[[:space:]]*$'
-}
-
 count_user_turns_linggen() {
   # `[HIDDEN]`-prefixed rows are the app shell talking to the agent, not the
   # person: skill pages fire a greeting/context trigger through the same send
@@ -179,11 +167,11 @@ count_user_turns_linggen() {
   # Anchored with startswith, NOT contains: the marker also appears mid-string
   # in real content ("Starting autonomous loop for task: [HIDDEN] …"), so a
   # substring test would eat a genuine message that merely quotes the token.
-  jq -s '[.[] | select(.from_id == "user" and .is_observation != true)
+  session_rows "$1" | jq -s '[.[] | select(.from_id == "user" and .is_observation != true)
                 | select(((.content // "") | startswith("[HIDDEN]")) | not)
                 | select((.to_id == "yinyue" and ((.content // "") |
                     contains("only your final paragraph is spoken aloud, the rest is discarded."))) | not)]
-         | length' "$1" 2>/dev/null || echo 0
+         | length' 2>/dev/null || echo 0
 }
 
 file_bytes() {
@@ -311,15 +299,13 @@ if [ -d "$LING_DIR" ]; then
     #     their `user` rows are the job's or the host's prompt, not a
     #     person's words (what the person told that host is read from the
     #     host's own logs);
-    #   - a private app's chat (`private-talk: true`), or an app that cannot
-    #     be found — its talk is kept to itself.
+    #   - the chat of an app that stays out of the scan (linggen_rows.sh):
+    #     none of its rows is read, so the person spoke in none of them.
     if [[ "$session_name" =~ ^sess-day-[0-9]{4}-[0-9]{2}-[0-9]{2}-p- ]] || other_person "$meta"; then
       SKIPPED_OTHER=$((SKIPPED_OTHER + 1))
       continue
     fi
     case "$(yaml_field "$meta" creator)" in mission|external) continue ;; esac
-    skill="$(yaml_field "$meta" skill)"
-    if [ -n "$skill" ] && keeps_its_talk "$skill"; then continue; fi
     user_turns=$(count_user_turns_linggen "$jsonl_file")
     [ "${user_turns:-0}" -gt 0 ] || continue
 

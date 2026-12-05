@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Which of Linggen's own sessions the nightly memory scan reads: a session
 # the person spoke in, whoever made it — never another person's day, a
-# mission's or a host-made session, or a private app's chat.
+# mission's or a host-made session, or the rows said in an app that stays out.
 # Script-only fixture beside memory_ops.rs; no engine or real home needed.
 # Run with: scripts/scratch-test.sh system
 set -euo pipefail
@@ -37,10 +37,10 @@ session() {
   touch -t 202611101200 "$dir/messages.jsonl"
 }
 
-# app <name> [private]: an installed app, private when asked.
+# app <name> [<field>]: an installed app, with a field of its front matter.
 app() {
   mkdir -p "$skills/$1"
-  { echo '---'; echo "name: $1"; [ -z "${2:-}" ] || echo 'private-talk: true'; echo '---'; echo; echo 'An app.'; } \
+  { echo '---'; echo "name: $1"; [ -z "${2:-}" ] || echo "$2"; echo '---'; echo; echo 'An app.'; echo 'memory-scan: false'; } \
     > "$skills/$1/SKILL.md"
 }
 
@@ -58,7 +58,8 @@ expect() {
 }
 
 app tunes
-app ledger private
+app ledger 'private-talk: true'
+app school 'memory-scan: false'
 
 # Nobody's words: none of these is read, though each holds `user` rows.
 chat | session "$ordinary" user
@@ -69,6 +70,9 @@ chat | session "$day-p-752d3433" user
 chat | session sess-mission mission                    # a job's own prompt
 chat | session sess-from-a-host external               # a host's brief
 chat | session sess-ledger skill ledger                # a private app
+chat | session sess-school skill school                # an app whose talk is practice
+{ message user 'I have two brothers.' school; message ling 'Say it again.' school; message user 'I have two brothers.' school; } \
+  | session sess-practice user                         # said at that app's page, in another session
 chat | session sess-gone skill no-such-app             # an app that cannot be asked
 { message user "$(printf '[HIDDEN]%2048s' 'app kickoff')"; message ling 'An automatic greeting.'; } \
   | session sess-tunes-quiet skill tunes               # an app's page spoke; the person did not
@@ -127,6 +131,43 @@ jq -es --arg path "$sessions/$day/messages.jsonl" --arg transcript "$expected" \
   exit 1
 }
 
+# A day with a lesson in it, and with rows of an app that cannot be asked, is
+# read without them; a line for the companion said around them keeps its answer.
+cp "$sessions/$day/messages.jsonl" "$fixture/plain-day.jsonl"
+{
+  message user 'I prefer mornings.'
+  message ling 'Mornings it is.'
+  message user 'I have two brothers.' school
+  message ling 'Good. Now with used to.' school
+  message user 'I used to live on the moon.' school
+  message user 'Where is my blue cup?' :home 1794312000 false yinyue
+  message user 'I has a dog.' school
+  message yinyue 'In the kitchen.' :home 1794312000 false user
+  message user 'Said in an app since removed.' no-such-app
+  message ling 'Its answer.' no-such-app
+} > "$sessions/$day/messages.jsonl"
+touch -t 202611101200 "$sessions/$day/messages.jsonl"
+turns="$(bash "$scan_dir/collect_sessions.sh" "$scan_day" | jq -r --arg p "$sessions/$day/messages.jsonl" 'select(.filepath == $p) | .user_turns')"
+[[ "$turns" == 2 ]] || { echo "FAIL: the mixed day's user turns: $turns" >&2; exit 1; }
+expected='[user]: I prefer mornings.
+[assistant]: Mornings it is.
+[user]: Where is my blue cup?
+[assistant]: In the kitchen.'
+bash "$scan_dir/scan.sh" "$scan_day" > /dev/null
+jq -es --arg path "$sessions/$day/messages.jsonl" --arg transcript "$expected" \
+  'any(.[]; .filepath == $path and .transcript == $transcript)' \
+  "$HOME/.linggen/memory/.scan-output.jsonl" > /dev/null || {
+  echo 'FAIL: the transcript handed on for a day with a lesson in it' >&2
+  jq -r --arg path "$sessions/$day/messages.jsonl" 'select(.filepath == $path) | .transcript' "$HOME/.linggen/memory/.scan-output.jsonl" >&2
+  exit 1
+}
+# One session asked for by name is read the same way.
+[[ -z "$(bash "$scan_dir/extract_session.sh" "$sessions/sess-school/messages.jsonl" Linggen "$scan_day")" ]] || {
+  echo 'FAIL: the chat of an app that stays out was extracted' >&2; exit 1;
+}
+cp "$fixture/plain-day.jsonl" "$sessions/$day/messages.jsonl"
+touch -t 202611101200 "$sessions/$day/messages.jsonl"
+
 # The caller must distinguish a missing handoff from a signed-out Mac.
 unset LINGGEN_SCAN_OWNER_ID
 if bash "$scan_dir/scan.sh" "$scan_day" > "$fixture/stdout" 2> "$fixture/stderr"; then
@@ -169,4 +210,4 @@ jq -es --arg path "$sessions/sess-yinyue-$scan_day/messages.jsonl" --arg transcr
   exit 1
 }
 
-echo 'PASS: a session the person spoke in is read; other people, jobs, hosts and private apps are not'
+echo 'PASS: a session the person spoke in is read; other people, jobs, hosts and apps that stay out are not'

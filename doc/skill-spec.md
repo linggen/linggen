@@ -140,6 +140,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `closing-ask` | `true`: the skill's tools hand each turn its closing question; the engine asks it when the model doesn't (see "Closing question") |
 | `queue` | `steer` (default) or `after-turn`: whether a message sent mid-turn steers the turn or waits for it (see "Queue") |
 | `private-talk` | `true`: what is said in this app's turns is private to it (see "Private talk") |
+| `memory-scan` | `false`: what is said in this app's turns is practice or play, not fact, so the nightly scan does not read it (see "Memory scan") |
 | `data` | `per-account`: each account that may use the app keeps its own data of it; absent, the app is the Mac's home account's alone (see "Data per account") |
 | `quests` | Which phone facts stamp which of the skill's quests, and the skill's own writer that stamps them (see "Quests") |
 | `place` | Where the skill's sessions stand for each agent, and whether an agent is there yet (see "Place") |
@@ -385,6 +386,12 @@ A message sent while a session's agent is mid-turn is queued. What happens to th
 - **Her heralds.** A question waiting there while the person is away reaches her only as that the app waits — never the question, its options or anything said — and her line is made of that alone. Spoken to at home while it waits, she is told the same and nothing more, and `answer_prompt` cannot answer it from outside the app's own chat. A trigger or `/<app>` said to her is carried to the app's own chat.
 
 Its world line stays. With the setting off nothing of this applies: every app's chat is its own session, as before.
+
+## Memory scan
+
+`memory-scan: false` says that what is said in the app's turns is practice or play: a sentence said to use a tense is not a fact about the person. The nightly scan then leaves out every row whose place is the app, in whatever session it stands, so a day with a lesson in it is read without the lesson; a chat of the app's own is not read at all. What Ling saves with her memory tools during such a turn is kept like any other. Nothing else changes: the app joins the day.
+
+A private app (`private-talk: true`) and an app that is not installed stay out the same way. The one place that decides it is `stays_out` in `crates/linggen-memory/scan/linggen_rows.sh`.
 
 ## Data per account
 

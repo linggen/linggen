@@ -3,20 +3,19 @@
 //! `~/.linggen/memory/.scan-output.jsonl`. No model, no network, no store:
 //! it runs the same with the engine up or stopped.
 //!
-//! The work is three bash scripts (`crates/linggen-memory/scan/`), embedded
+//! The work is four bash scripts (`crates/linggen-memory/scan/`), embedded
 //! here. Each run writes them into a private temporary folder (mode 0700,
 //! removed afterwards) and runs `bash scan.sh` there. They are not piped to
-//! bash: `scan.sh` finds the other two beside itself by path and runs each
-//! per session, so they must exist as files — and a folder only this user can
-//! open means nothing can swap one between the write and the run. The output
-//! file, its header line, the summary line on stdout and the exit codes are
-//! the scripts' own.
+//! bash: they find each other beside themselves by path, so they must exist
+//! as files — and a folder only this user can open means nothing can swap one
+//! between the write and the run. The output file, its header line, the
+//! summary line on stdout and the exit codes are the scripts' own.
 
 use clap::Args;
 use std::process::Command;
 
-/// The scripts, by the file name `scan.sh` looks for.
-const SCRIPTS: [(&str, &str); 3] = [
+/// The scripts, by the file names they look for.
+const SCRIPTS: [(&str, &str); 4] = [
     ("scan.sh", include_str!("../../scan/scan.sh")),
     (
         "collect_sessions.sh",
@@ -25,6 +24,10 @@ const SCRIPTS: [(&str, &str); 3] = [
     (
         "extract_session.sh",
         include_str!("../../scan/extract_session.sh"),
+    ),
+    (
+        "linggen_rows.sh",
+        include_str!("../../scan/linggen_rows.sh"),
     ),
 ];
 

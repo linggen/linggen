@@ -31,6 +31,9 @@
 
 set -uo pipefail
 
+# `session_rows`: the rows of Linggen's own sessions that are read.
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/linggen_rows.sh"
+
 if [ "$#" -lt 2 ]; then
   echo "Usage: $0 <filepath> <source> [YYYY-MM-DD] [MAX_CHARS]" >&2
   echo "  source: CC | Codex | OpenClaw | Linggen" >&2
@@ -286,7 +289,7 @@ case "$SOURCE" in
     ;;
   Linggen)
     emit_cwd_header_cc   # Linggen messages also expose .cwd; same heuristic
-    jq -nr --argjson start "$DAY_START" --argjson end "$DAY_END" '
+    session_rows "$FILEPATH" | jq -nr --argjson start "$DAY_START" --argjson end "$DAY_END" '
       def hidden: (.content // "") | startswith("[HIDDEN]");
       # Resident kickoffs are stored as user -> yinyue, even when written by
       # the engine. Before [HIDDEN], they already carried the spoken contract.
@@ -295,7 +298,6 @@ case "$SOURCE" in
       def asked: contract and ((.content // "") |
         endswith("only your final paragraph is spoken aloud, the rest is discarded."));
       def on_day: .timestamp >= $start and .timestamp < $end;
-      def place: .place // ":home";
 
       # Replies have no link to the kickoff in older logs. Take at most one
       # user-facing line after a direct address or the explicit asked kickoff,
@@ -310,9 +312,9 @@ case "$SOURCE" in
                      and ((.to_id == "yinyue" and contract) | not))
             | .pending = (if ($row | on_day and .to_id == "yinyue")
                              and (.emit or ($row | asked))
-                         then ($row | place) else null end)
+                         then $row.place else null end)
           elif $row.from_id == "yinyue" then
-            .emit = (.pending == ($row | place)
+            .emit = (.pending == $row.place
                      and ($row | on_day and .to_id == "user" and (hidden | not)))
             | .pending = null
           else
@@ -323,7 +325,7 @@ case "$SOURCE" in
         | (if .from_id == "user" then "user" else "assistant" end) as $role
         | .content // "" | select(. != "") | "[\($role)]: \(.[0:2000])"
       )
-    ' "$FILEPATH" 2>/dev/null | strip_noise | secret_filter | apply_max
+    ' 2>/dev/null | strip_noise | secret_filter | apply_max
     ;;
   *)
     echo "Error: unknown source '$SOURCE' (expected CC | Codex | OpenClaw | Linggen)" >&2

@@ -185,7 +185,8 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - It never promotes (the next dream judges). It stamps the day scanned, also
   when nothing was staged; a missing/stale input ends failed, unstamped; too
   many sessions for one run ends partial, and scanning again continues.
-- Other people's Linggen sessions are skipped.
+- Other people's Linggen sessions are skipped, and so is every row said in an
+  app that stays out (`skill-spec.md` § Memory scan), whatever session it is in.
 
 ## Solve
 
