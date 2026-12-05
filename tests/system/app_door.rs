@@ -1,6 +1,6 @@
 //! An outside agent uses an app through the MCP door's one `app` tool
 //! (doc/mcp-spec.md § The app tool): the same list and the same judge a
-//! session's `AppTool` uses, for the owner at this Mac alone. A private app
+//! session's `AppTool` uses, for the owner at this Mac alone. A closed app
 //! is closed to it until the owner opens it in Settings.
 //!
 //! Every app here is a made-up fixture installed by its test.
@@ -52,7 +52,7 @@ async fn open_apps(w: &World, apps: &[&str]) -> (u16, Value) {
         .await
 }
 
-/// A private app with one read action offered anywhere.
+/// A closed app with one read action offered anywhere.
 async fn install_vault(w: &World) {
     let tools = action("Balance", "read", true, "echo balance is 42");
     install_app_with(
@@ -215,11 +215,11 @@ async fn a_destructive_admin_or_unclassed_action_is_refused_and_does_not_run() {
     }
 }
 
-/// A private app is not in the list and a call is refused, naming the
+/// A closed app is not in the list and a call is refused, naming the
 /// setting; the owner opens it, and it is listed and runs; closing it
 /// closes it again.
 #[tokio::test]
-async fn a_private_app_is_closed_until_the_owner_opens_it() {
+async fn a_closed_app_is_closed_until_the_owner_opens_it() {
     let w = World::start(Setup::default()).await;
     install_vault(&w).await;
     install_jukebox(&w, "jukebox").await;
@@ -252,11 +252,11 @@ async fn a_private_app_is_closed_until_the_owner_opens_it() {
     assert!(err && why.contains("Settings"), "{why}");
 }
 
-/// The setting lists the private apps that offer an action anywhere,
+/// The setting lists the closed apps that offer an action anywhere,
 /// each with whether it is open; it takes only those; and a saved config
 /// from a stale page does not move it.
 #[tokio::test]
-async fn the_setting_lists_the_private_apps_and_is_not_moved_by_a_config_save() {
+async fn the_setting_lists_the_closed_apps_and_is_not_moved_by_a_config_save() {
     let w = World::start(Setup::default()).await;
     install_vault(&w).await;
     install_jukebox(&w, "jukebox").await;
@@ -282,7 +282,7 @@ async fn the_setting_lists_the_private_apps_and_is_not_moved_by_a_config_save() 
         let (status, _) = open_apps(&w, bad).await;
         assert_eq!(
             status, 400,
-            "{bad:?} is not a private app with an action offered anywhere"
+            "{bad:?} is not a closed app with an action offered anywhere"
         );
     }
     assert_eq!(open_apps(&w, &["vault"]).await.0, 200);

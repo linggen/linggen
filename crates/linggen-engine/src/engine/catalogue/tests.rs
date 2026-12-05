@@ -20,7 +20,7 @@ pub(super) fn engine() -> AgentEngine {
     let mut e = AgentEngine::new(cfg, models, "m".into(), AgentRole::Lead).unwrap();
     e.installed_skills = vec![
         skill("music", "app:\n  launcher: web\n  entry: index.html\n"),
-        skill("secret", "private-talk: true\n"),
+        skill("secret", ""),
         skill("useronly", "disable-model-invocation: true\n"),
     ];
     e

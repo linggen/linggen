@@ -92,9 +92,9 @@ pub enum Offer {
 }
 
 impl Offer {
-    /// The one answer to who is offered what. `private`: the app keeps its
-    /// talk private (`private-talk: true`). A `page_only` action is the
-    /// page's; the one model that may be shown it is Yinyue, to read.
+    /// The one answer to who is offered what. `private` limits the caller's
+    /// reach. A `page_only` action is the page's; the one model that may be
+    /// shown it is Yinyue, to read.
     pub fn to(tool: &SkillToolDef, private: bool, caller: Caller) -> Self {
         match (tool.reach, caller) {
             (Reach::Anywhere, _) if !tool.page_only => Self::Anywhere,

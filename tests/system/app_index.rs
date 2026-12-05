@@ -15,7 +15,7 @@ pub(crate) async fn install_app(w: &World, name: &str, about: &str, tools: &str)
     install_app_with(w, name, about, "", tools).await
 }
 
-/// [`install_app`] with more frontmatter lines (`private-talk: true\n`, say).
+/// [`install_app`] with more frontmatter lines (`outside-agents: closed\n`, say).
 pub(crate) async fn install_app_with(w: &World, name: &str, about: &str, front: &str, tools: &str) {
     let dir = w.home.linggen_home().join(format!("skills/{name}"));
     std::fs::create_dir_all(&dir).expect("app dir");

@@ -2,12 +2,8 @@
 //! in. Every tool says, as a property of its own, whether a call keeps what
 //! is said in the turn's place or carries it out to another
 //! ([`PlaceReach`]): a built-in by `Tool::place_reach`, a call of the
-//! memory server by its operation ([`memory_reach`]). From a private app's turn
-//! (`TurnPlace::private_app`) a call that carries words out is refused with
-//! a reason the model can read. The person's own outside lookups (web
-//! search and fetch, the browser), Bash and other configured servers are
-//! the skill's own `allowed-tools`' to govern, not this gate's. Every tool
-//! call goes through `Tools::execute`, and this is asked there first.
+//! memory server by its operation ([`memory_reach`]). These classifications
+//! are not currently used to refuse tool calls.
 
 use super::{memory_mcp, ToolCall, Tools};
 use serde_json::Value;

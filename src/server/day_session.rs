@@ -37,11 +37,7 @@ pub(crate) async fn day_for(manager: &AgentManager, asker: &Person, app: Option<
     Some(current(manager, person.as_deref()))
 }
 
-/// Whether a chat from `app` may be the day's: home's is; an app's only
-/// when it resolves now and does not declare `private-talk: true`. A private
-/// app keeps a session of its own, as a mission does; an app that does not
-/// resolve (removed, its SKILL.md unreadable) stays apart too — when it is
-/// not known to be shared, it is not.
+/// Whether a chat from `app` may be the day's: home and app chats may join.
 pub(crate) async fn takes(manager: &AgentManager, app: Option<&str>) -> bool {
     let _ = (manager, app);
     true

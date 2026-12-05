@@ -130,19 +130,19 @@ mod tests {
     }
 
     /// What a call would refuse is not indexed: an app the person was not
-    /// given, a private app in the day, a user-only app.
+    /// given and a user-only app.
     #[test]
     fn the_index_leaves_out_what_a_call_would_refuse() {
         let mut e = engine(vec![
             app("jukebox", ""),
-            app("diary", "private-talk: true\n"),
+            app("diary", ""),
             app("tutor", "disable-model-invocation: true\n"),
         ]);
         e.tools.builtins.session_id = Some("sess-day-2026-11-21".into());
         let index = e.app_index(None);
         assert!(index.contains("jukebox") && index.contains("diary") && !index.contains("tutor"), "{index}");
         e.tools.builtins.session_id = Some("sess-1790000009-chat".into());
-        assert!(e.app_index(None).contains("diary"), "outside the day a private app is reached");
+        assert!(e.app_index(None).contains("diary"), "the app is reached outside the day too");
         crate::engine::session_policy::SessionPolicy::person(vec!["diary".into()], vec![], Some(crate::account::data::this_mac())).apply(&mut e);
         let index = e.app_index(None);
         assert!(index.contains("diary") && !index.contains("jukebox"), "{index}");

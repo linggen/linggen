@@ -340,10 +340,9 @@ async fn an_outside_host_never_runs_above_an_edit_even_where_the_app_grants_admi
     }
 }
 
-/// An app kept private is closed to an outside host until it is opened:
-/// not listed, not run, and the reason names the setting.
+/// An app closed to outside agents is not listed or run until opened.
 #[tokio::test]
-async fn a_private_app_is_closed_to_an_outside_host_until_opened() {
+async fn an_app_closed_to_outside_agents_is_closed_until_opened() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = anywhere_skill(dir.path());
     s.outside_agents = super::record::OutsideAgents::Closed;
