@@ -48,8 +48,8 @@ fn catalogue_reach_and_unique_names() {
             && names.contains("skill/music")
     );
     assert!(
-        !names.contains("secret/Search")
-            && !names.contains("skill/secret")
+        names.contains("secret/Search")
+            && names.contains("skill/secret")
             && !names.contains("skill/useronly")
     );
     crate::engine::session_policy::SessionPolicy::person(

@@ -387,10 +387,7 @@ struct SkillFrontmatter {
     /// `steer` (default) or `after-turn` — see `doc/skill-spec.md` § Queue.
     #[serde(default)]
     queue: crate::engine::skill::QueueMode,
-    /// What is said in the app's turns is its own — see `doc/skill-spec.md`
-    /// § Private talk.
-    #[serde(default, rename = "private-talk")]
-    private_talk: bool,
+    // The retired `private-talk` key is ignored, like other unknown keys.
     /// Whether outside agents need the owner's switch.
     #[serde(default, rename = "outside-agents")]
     outside_agents: crate::engine::skill::record::OutsideAgents,
@@ -825,7 +822,6 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         suggestions: frontmatter.suggestions,
         closing_ask: frontmatter.closing_ask,
         queue: frontmatter.queue,
-        private_talk: frontmatter.private_talk,
         outside_agents: frontmatter.outside_agents,
         data,
         quests: frontmatter.quests,
@@ -1328,19 +1324,6 @@ This is the skill content."#;
         assert!(why.contains("'Play'") && why.contains("page_only") && why.contains("anywhere"), "{why}");
         let page = parse_skill_text(&tools("    page_only: true\n"), SkillSource::Global);
         assert!(page.is_ok(), "page_only alone is as it was");
-    }
-
-    /// `private-talk: true` is kept on the skill; absent, its talk is not
-    /// private; a value that is not a boolean is refused as any wrong
-    /// frontmatter type is.
-    #[test]
-    fn a_skill_declares_its_talk_private() {
-        let text = "---\nname: diary\ndescription: Write\nprivate-talk: true\n---\nBody";
-        assert!(parse_skill_text(text, SkillSource::Global).unwrap().private_talk);
-        let bare = parse_skill_text("---\nname: x\ndescription: y\n---\n", SkillSource::Global);
-        assert!(!bare.unwrap().private_talk);
-        let wrong = "---\nname: diary\ndescription: Write\nprivate-talk: [yes]\n---\nBody";
-        assert!(parse_skill_text(wrong, SkillSource::Global).is_err());
     }
 
     #[test]

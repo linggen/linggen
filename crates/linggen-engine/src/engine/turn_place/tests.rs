@@ -114,18 +114,6 @@ impl crate::engine::skill::SkillRegistry for OneApp {
     }
 }
 
-/// A turn's place keeps its talk to its app when the app declares it, or
-/// does not resolve — with the daily session on; off, nothing is kept.
-#[tokio::test]
-async fn a_place_keeps_its_talk_to_a_private_or_unknown_app() {
-    let skills = skills_with_private("zz-diary").await;
-    let place = |name: &str| TurnPlace::of_request(Some(name), None);
-    assert_eq!(place("zz-diary").private_app(&skills, true).await.as_deref(), Some("zz-diary"));
-    assert_eq!(place("zz-gone").private_app(&skills, true).await.as_deref(), Some("zz-gone"));
-    assert_eq!(TurnPlace::home().private_app(&skills, true).await, None);
-    assert_eq!(place("zz-diary").private_app(&skills, false).await, None);
-}
-
 /// A page is told a place only in a day's session with the setting on:
 /// the place's key, as its rows keep it; never in any other session.
 #[test]

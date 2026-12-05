@@ -443,7 +443,7 @@ pub fn offered_tools(skill: &Skill, caller: Caller) -> impl Iterator<Item = (&Sk
         .tool_defs
         .iter()
         .filter(|t| !skill.disable_model_invocation && t.kind() == SkillToolKind::Shell)
-        .map(move |t| (t, Offer::to(t, skill.private_talk, caller)))
+        .map(move |t| (t, Offer::to(t, false, caller)))
         .filter(|(_, offer)| *offer != Offer::Nobody)
 }
 
@@ -520,7 +520,7 @@ pub fn resolve_offered<'a>(
     reachable: impl FnOnce(Offer) -> Result<(), Refusal>,
 ) -> Result<(&'a SkillToolDef, Offer), Refusal> {
     let def = declared(skill, tool)?;
-    let offer = Offer::to(def, skill.private_talk, caller);
+    let offer = Offer::to(def, false, caller);
     reachable(offer)?;
     if offer == Offer::Nobody {
         return Err(not_offered(&skill.name, tool));

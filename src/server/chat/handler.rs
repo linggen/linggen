@@ -1229,14 +1229,6 @@ async fn route_chat_session(
     let own_app = match app {
         Some(name) if called.is_some() => Some(name),
         Some(name) if named_day && !day::takes(&state.manager, Some(name)).await => Some(name),
-        Some(name) if state.manager.daily_session()
-            && meta.as_ref().is_some_and(|m| m.skill.as_deref() != Some(name)) => state
-                .manager
-                .skills
-                .get_skill(name)
-                .await
-                .filter(|skill| skill.private_talk)
-                .map(|_| name),
         _ => None,
     };
     if let Some(name) = own_app {

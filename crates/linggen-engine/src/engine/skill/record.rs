@@ -568,12 +568,6 @@ pub struct Skill {
     /// Whether a busy-time message steers the running turn or waits for it.
     #[serde(default)]
     pub queue: QueueMode,
-    /// What is said in this app's turns is the app's alone
-    /// (`private-talk: true`): with the daily session on it keeps a session
-    /// of its own, never the day's, and from its turns no tool carries
-    /// words out (`TurnPlace::private_app`).
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub private_talk: bool,
     /// Whether outside agents require the owner's switch to use this app.
     #[serde(default)]
     pub outside_agents: OutsideAgents,

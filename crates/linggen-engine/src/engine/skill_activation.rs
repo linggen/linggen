@@ -78,17 +78,6 @@ impl AgentEngine {
             tracing::info!("{}: this account does not reach it; not taken up", skill.name);
             return ActivationOutcome::NotReached;
         }
-        // The chat entrance routes explicit calls. Refuse activation outside
-        // the app's own place before changing tools, grants or active skill.
-        let own_place = self.turn_place().is_some_and(|place| {
-            place.own && place.skill.as_deref() == Some(skill.name.as_str())
-        });
-        let private_talk = skill.private_talk
-            && self.tools.get_manager().is_none_or(|m| m.daily_session());
-        if self.tools.builtins.kept_out_of_day(&skill) || (private_talk && !own_place) {
-            tracing::info!("{} keeps a session of its own: not taken up", skill.name);
-            return ActivationOutcome::Refused;
-        }
         // Where she has her own tools beside the app's, what she takes up
         // with `Skill` is lent to her: the place stays the app's.
         if matches!(mode, ActivationMode::ToolInvocation) && self.place_tools() == PlaceTools::WithHers {

@@ -186,7 +186,7 @@ impl Tools {
         let caller = self.app_caller();
         let offered: Vec<(&SkillToolDef, Offer)> = match caller {
             Caller::Companion => pet_tools(skill, self.person_spoke)
-                .map(|t| (t, Offer::to(t, skill.private_talk, caller)))
+                .map(|t| (t, Offer::to(t, false, caller)))
                 .collect(),
             Caller::Ling | Caller::Outside => offered_tools(skill, caller).collect(),
         };
@@ -383,21 +383,6 @@ mod tests {
         assert!(why.contains("user-only"), "{why}");
     }
 
-    /// A private app keeps a session of its own out of the day: from the
-    /// day's session it is not reached, as the Skill tool refuses it; from
-    /// any other session it is.
-    #[tokio::test]
-    async fn a_private_app_is_not_reached_from_the_day() {
-        let dir = tempfile::tempdir().unwrap();
-        let mut tools = tools_for(dir.path(), "ling", vec![jukebox(dir.path(), "private-talk: true\n")]);
-        tools.session_id = Some("sess-day-2026-11-21".into());
-        let why = call(&tools, json!({"app": "jukebox", "tool": "List"})).await.unwrap_err();
-        assert!(why.contains("keeps a session of its own"), "{why}");
-        assert!(tools_named(&call(&tools, json!({})).await.unwrap()).is_empty());
-        tools.session_id = Some("sess-1790000009-chat".into());
-        assert!(call(&tools, json!({"app": "jukebox", "tool": "List"})).await.is_ok());
-    }
-
     /// The companion runs a read, and an edit action only in a turn the
     /// person started by asking her; a destructive one never.
     #[tokio::test]
@@ -468,9 +453,8 @@ mod tests {
         limited.session_policy = Some(given);
         let mut yinyue = tools_for(dir.path(), "yinyue", vec![radio(dir.path(), "")]);
         yinyue.person_spoke = true;
-        let private = tools_for(dir.path(), "ling", vec![radio(dir.path(), "private-talk: true\n")]);
         let user_only = tools_for(dir.path(), "ling", vec![radio(dir.path(), "disable-model-invocation: true\n")]);
-        for (who, tools) in [("limited", limited), ("yinyue", yinyue), ("private", private), ("user only", user_only)] {
+        for (who, tools) in [("limited", limited), ("yinyue", yinyue), ("user only", user_only)] {
             assert!(tools_named(&call(&tools, json!({})).await.unwrap()).is_empty(), "{who} is listed it");
             assert!(call(&tools, tune.clone()).await.is_err(), "{who} ran it");
         }

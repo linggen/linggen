@@ -26,8 +26,8 @@ impl TurnPlace {
             return None;
         }
         let name = self.skill.as_deref()?;
-        let shared = skills.get_skill(name).await.is_some_and(|s| !s.private_talk);
-        (!shared).then(|| name.to_string())
+        let _ = (skills, name);
+        None
     }
 
     /// The folder a turn standing here works in when this is not the
@@ -79,12 +79,8 @@ pub async fn skill_at(
 /// Whether session `session_id` keeps `skill` out: a day's session, with the
 /// daily session on (`day_on`; `None` when it cannot be read, and a day then
 /// keeps it out), keeps a private app (`private-talk: true`) out.
-fn kept_out(skill: &crate::engine::skill::Skill, session_id: Option<&str>, day_on: Option<bool>) -> bool {
-    let in_day = session_id.is_some_and(crate::state_fs::day_session::is_day_session);
-    if !skill.private_talk || !in_day {
-        return false;
-    }
-    day_on.unwrap_or(true)
+fn kept_out(_skill: &crate::engine::skill::Skill, _session_id: Option<&str>, _day_on: Option<bool>) -> bool {
+    false
 }
 
 /// The place a page is told a turn of session `session_id` stands in — a

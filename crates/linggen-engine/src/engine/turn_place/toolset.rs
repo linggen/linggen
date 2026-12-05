@@ -73,7 +73,7 @@ impl AgentEngine {
         let spec = &self.session_spec;
         let owners_own =
             spec.ceiling.is_none() && spec.policy.as_ref().is_none_or(|p| p.is_unlimited());
-        match ling_leads && owners_own && !skill.private_talk {
+        match ling_leads && owners_own {
             true => PlaceTools::WithHers,
             false => PlaceTools::AppOnly,
         }

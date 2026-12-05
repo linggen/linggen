@@ -130,11 +130,6 @@ fn only_ling_in_the_owners_own_talk_at_an_ordinary_app_has_hers_too() {
     for (who, agent, meta, policy, ceiling, want) in rows {
         let engine = turn_of(agent, &meta, policy, ceiling);
         assert_eq!(engine.tools_at(&app("")), want, "{who}");
-        assert_eq!(
-            engine.tools_at(&app("private-talk: true\n")),
-            AppOnly,
-            "{who}, at a private app"
-        );
     }
 
     // Seated beside another agent, or working for one, she does not lead.

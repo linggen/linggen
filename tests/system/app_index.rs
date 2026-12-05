@@ -135,6 +135,23 @@ async fn asked_to_play_yinyue_runs_the_action_in_two_model_calls() {
     w.assert_all_scripted();
 }
 
+/// In the day's session at another app, Ling can use a CFO-like app's tool.
+#[tokio::test]
+async fn ling_at_another_app_uses_the_ledger_in_the_day() {
+    let balance = tool("use_tool", json!({"name": "ledger/Balance", "args": {"what": "restaurants"}}));
+    let setup = Setup::default().script(Agent::Ling, vec![balance, text("The balance is 42.")]);
+    let (w, _) = crate::day_session::day_world_at(12, setup).await;
+    let tools = unmarked("Balance", "read", "echo balance is 42 for {{what}}");
+    install_app_with(&w, "ledger", "Tracks spending.", "private-talk: true\noutside-agents: closed\n", &tools).await;
+    let day = w.api.create_session(json!({"title": "Dice", "skill": "dice"})).await;
+    assert!(day.starts_with("sess-day-"), "{day}");
+    crate::day_session::turn_at(&w, &day, Some("dice"), "What did I spend?", Agent::Ling).await;
+    let calls = w.model.calls_of(Agent::Ling);
+    assert!(calls[0].text().contains("ledger/Balance"), "{}", calls[0].text());
+    assert!(calls[1].text().contains("balance is 42 for restaurants"), "{}", calls[1].text());
+    w.assert_all_scripted();
+}
+
 /// An action with no `reach:` is Ling's from a plain chat: in the directory,
 /// and run through `use_tool`; one marked `here` is neither.
 #[tokio::test]

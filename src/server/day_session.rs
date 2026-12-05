@@ -59,16 +59,8 @@ pub(crate) async fn is_a_day_with(manager: &AgentManager, session_id: &str, app:
 /// `words`: the message without the `@name` that addressed it, read as the
 /// turn's dispatch reads it. The chat entrance chooses the app's session;
 /// the avatar's door only checks whether it can carry the line there.
-pub(crate) async fn private_app_named(manager: &AgentManager, words: &str) -> Option<String> {
-    if !enabled(manager).await {
-        return None;
-    }
-    let name = match words.trim_start().starts_with('/') {
-        true => crate::server::chat::slash_command(words).0.to_string(),
-        false => manager.skills.match_trigger(words).await?.0,
-    };
-    let skill = manager.skills.reload_one(&name).await?;
-    skill.private_talk.then_some(skill.name)
+pub(crate) async fn private_app_named(_manager: &AgentManager, _words: &str) -> Option<String> {
+    None
 }
 
 /// The person's own chat of an app: the newest of their sessions of it that is not
