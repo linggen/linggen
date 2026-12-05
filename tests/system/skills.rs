@@ -34,37 +34,6 @@ async fn skill_edit_tool_runs_under_its_own_grant() {
     w.assert_all_scripted();
 }
 
-/// `allowed-tools: []` in an app that keeps its talk to itself, and so is
-/// held to what it names: a zero-tool session — the skill's tools: none. The
-/// agent's own notes are not the skill's (`note_write`, `note_done` follow
-/// the agent to every table), so they are the only tools in the export and on
-/// the model call. An app's own session, with the setting off; at an ordinary
-/// app: `day_session::a_zero_tool_app_adds_none_to_hers_in_the_day`.
-#[tokio::test]
-async fn zero_tool_skill_offers_no_tools() {
-    let setup = Setup::default().setting_off().script(Agent::Ling, vec![text("Hello.")]);
-    let w = World::start(setup).await;
-    crate::day_session::install_app(&w, "hushed", "", true).await;
-    let sid = w
-        .api
-        .create_session(json!({"title": "hushed", "skill": "hushed"}))
-        .await;
-    let export = w.api.export(&sid, "ling", "").await;
-    let mut listed: Vec<&str> = export["tools"]
-        .as_array()
-        .map(|all| all.iter().filter_map(|t| t["name"].as_str()).collect())
-        .unwrap_or_default();
-    listed.sort();
-    assert_eq!(listed, ["note_done", "note_write"], "the export lists {export}");
-
-    w.turn(&sid, "", "Hi.", Agent::Ling).await;
-    let call = w.model.calls_of(Agent::Ling).pop().expect("his call");
-    let mut offered = call.tool_names();
-    offered.sort();
-    assert_eq!(offered, ["note_done", "note_write"], "the call offered {offered:?}");
-    w.assert_all_scripted();
-}
-
 /// A skill written, deleted or uninstalled through the API reaches a chat
 /// already under way: its next turn lists exactly the skills on disk. Every
 /// "skills changed" path ends in one follow-up (`api/skills.rs`

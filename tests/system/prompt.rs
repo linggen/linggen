@@ -121,7 +121,7 @@ async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
         );
     }
 
-    crate::day_session::install_app(&w, "drawer", "AskUser", true).await;
+    crate::day_session::install_app(&w, "drawer", "AskUser").await;
     let table = w
         .api
         .create_session(json!({"title": "table", "skill": "drawer"}))
@@ -129,7 +129,7 @@ async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
     let at_table = w.api.export(&table, "ling", "").await;
     let prompt = at_table["system_prompt"].as_str().unwrap_or("");
     assert!(prompt.contains("Skill: drawer"), "not at the table: {prompt}");
-    assert!(!prompt.contains(NOT_HERE), "a tool it never had: {prompt}");
+    assert!(prompt.contains(NOT_HERE), "her unavailable tools are named at the app: {prompt}");
     w.assert_all_scripted();
 }
 

@@ -58,7 +58,7 @@ expect() {
 }
 
 app tunes
-app ledger 'private-talk: true'
+app ledger
 app school 'memory-scan: false'
 
 # Nobody's words: none of these is read, though each holds `user` rows.
@@ -69,7 +69,6 @@ chat | session "$day-p-752d3432" agent                 # another person's day
 chat | session "$day-p-752d3433" user
 chat | session sess-mission mission                    # a job's own prompt
 chat | session sess-from-a-host external               # a host's brief
-chat | session sess-ledger skill ledger                # a private app
 chat | session sess-school skill school                # an app whose talk is practice
 { message user 'I have two brothers.' school; message ling 'Say it again.' school; message user 'I have two brothers.' school; } \
   | session sess-practice user                         # said at that app's page, in another session
@@ -82,6 +81,7 @@ expect "$ordinary " 'a session the person did not speak in, or one kept out, was
 
 # The person's words, whoever made the session: all of these are read.
 chat | session sess-tunes skill tunes                  # an app's own chat
+chat | session sess-ledger skill ledger                # another app's own chat
 {
   message user 'Do you remember my tea?' :home 1794312000 false yinyue
   message yinyue 'You take it without sugar.' :home 1794312000 false user
@@ -109,7 +109,7 @@ chat | session sess-tunes skill tunes                  # an app's own chat
   message ling 'A tool observation.' :home 1794312000 true
   message ling 'After this calendar day.' :home 1794398400
 } | session "$day" agent                               # the day, once the person spoke
-expect "$ordinary $day sess-tunes sess-yinyue-$scan_day " 'the person spoke in these four'
+expect "$ordinary $day sess-ledger sess-tunes sess-yinyue-$scan_day " 'the person spoke in these four'
 
 turns="$(bash "$scan_dir/collect_sessions.sh" "$scan_day" | jq -r --arg p "$sessions/$day/messages.jsonl" 'select(.filepath == $p) | .user_turns')"
 [[ "$turns" == 3 ]] || { echo "FAIL: the day's real user turns: $turns" >&2; exit 1; }
@@ -187,15 +187,15 @@ printf 'consumer_user_id: device:phone\n' >> "$sessions/sess-device/session.yaml
 chat | session sess-local user
 printf 'user_id: __local__\n' >> "$sessions/sess-local/session.yaml"
 export LINGGEN_SCAN_OWNER_ID=u-owner
-expect "$ordinary $day sess-local sess-owner sess-tunes sess-yinyue-$scan_day " 'signed in: both owner forms, no other person'
+expect "$ordinary $day sess-ledger sess-local sess-owner sess-tunes sess-yinyue-$scan_day " 'signed in: both owner forms, no other person'
 summary="$(bash "$scan_dir/scan.sh" "$scan_day")"
-[[ "$summary" == *'found=6 scanned=6 skipped=0 skipped_other_person=4 '* ]] || {
+[[ "$summary" == *'found=7 scanned=7 skipped=0 skipped_other_person=4 '* ]] || {
   echo "FAIL: the signed-in scan summary: $summary" >&2; exit 1;
 }
 export LINGGEN_SCAN_OWNER_ID=''
-expect "$ordinary $day sess-local sess-tunes sess-yinyue-$scan_day " 'signed out: only local ownership'
+expect "$ordinary $day sess-ledger sess-local sess-tunes sess-yinyue-$scan_day " 'signed out: only local ownership'
 summary="$(bash "$scan_dir/scan.sh" "$scan_day")"
-[[ "$summary" == *'found=5 scanned=5 skipped=0 skipped_other_person=5 '* ]] || {
+[[ "$summary" == *'found=6 scanned=6 skipped=0 skipped_other_person=5 '* ]] || {
   echo "FAIL: the signed-out scan summary: $summary" >&2; exit 1;
 }
 

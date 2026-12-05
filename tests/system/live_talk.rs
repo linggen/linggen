@@ -406,20 +406,17 @@ async fn in_the_day_what_is_said_stands_in_the_talks_place() {
     assert_eq!(crate::day_session::user_places(&w, &day).last().unwrap(), "bench");
 }
 
-/// A page's own tools run in the day's session of an app that joins the day;
-/// an app that keeps its talk apart has no session there.
+/// A page's own tools run in the day's session, but not in another chat.
 #[tokio::test]
 async fn a_page_calls_its_tools_in_the_day_as_in_a_chat_of_its_own() {
     let (w, _) = crate::day_session::day_world_at(12, Setup::default()).await;
     install_bench(&w).await;
     let where_it_runs = action("Where", "read", false, "printf %s \\\"$LINGGEN_SESSION_ID\\\"");
-    install_app_with(&w, "ledger", "A private one.", "private-talk: true\n", &where_it_runs).await;
     install_app_with(&w, "school", "A lesson.", "memory-scan: false\n", &where_it_runs).await;
     let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
     let door = |app: &str, sid: &str| format!("/api/skills/{app}/tools/Where?session={sid}");
     let (status, got) = w.api.post_with_status(&door("school", &day), json!({})).await;
     assert_eq!((status, &got["stdout"]), (200, &json!(day)), "{got}");
-    assert_eq!(w.api.post_status(&door("ledger", &day), json!({})).await, 400);
     let other = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
     assert_ne!(other, day);
     assert_eq!(w.api.post_status(&door("school", &other), json!({})).await, 400);
@@ -775,8 +772,6 @@ async fn a_talk_is_held_only_where_the_page_itself_talks() {
         vec![text("Morning."), tool("Bash", json!({"cmd": "rm -rf there"})), text("As you like.")],
     ))
     .await;
-    let look = action("Look", "read", false, "echo {{what}}");
-    install_app_with(&w, "purse", "A test purse.", "private-talk: true\n", &look).await;
     let plain = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
     let theirs = w.api.create_session(json!({"title": "Theirs"})).await;
     let file = w.home.linggen_home().join(format!("sessions/{theirs}/session.yaml"));
@@ -793,7 +788,6 @@ async fn a_talk_is_held_only_where_the_page_itself_talks() {
     // Judged before the route, where every request's session is.
     assert_eq!(refused(&theirs, None).await.0, 403);
     assert_eq!(refused("", None).await, (403, "not_theirs".into()));
-    assert_eq!(refused(&day, Some("purse")).await, (409, "wrong_session".into()), "a private app's talk is its own");
 
     let mark = w.mark();
     w.api.chat(&plain, &w.work(), "Remove it.").await;

@@ -46,7 +46,6 @@ mod place_rules;
 mod place_tools;
 mod plan;
 mod presence;
-mod private_app;
 mod prompt;
 mod providers;
 mod uses;

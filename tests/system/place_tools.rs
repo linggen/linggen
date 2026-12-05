@@ -179,22 +179,18 @@ async fn at_an_app_that_names_no_tools_hers_are_in_hand() {
     has(call, &["Saw"]);
 }
 
-/// The prompt export of the page shows the prompt and the tools its turn is
-/// sent: a page's chat in the day, an app's own chat, and a private app's.
+/// The prompt export of the page shows the prompt and tools its turn is
+/// sent, both in the day and in the app's own chat.
 #[tokio::test]
 async fn the_export_shows_the_set_the_turn_is_sent() {
-    for (daily, private) in [(true, false), (false, false), (false, true)] {
+    for daily in [true, false] {
         let (w, _) = day_world_at(
             12,
             Setup::default().script(Agent::Ling, vec![text("Hello.")]),
         )
         .await;
         set_agent(&w, json!({"daily_session": daily})).await;
-        install_bench_with(
-            &w,
-            &format!("allowed-tools: [AskUser]\nprivate-talk: {private}\n"),
-        )
-        .await;
+        install_bench_with(&w, "allowed-tools: [AskUser]\n").await;
         let sid = w
             .api
             .create_session(json!({"title": "Bench", "skill": "bench"}))
@@ -221,13 +217,13 @@ async fn the_export_shows_the_set_the_turn_is_sent() {
         let mut sent = call.tool_names();
         shown.sort();
         sent.sort();
-        assert_eq!(shown, sent, "daily {daily}, private {private}");
-        assert_eq!(shown.contains(&"find_tools".to_string()), !private);
+        assert_eq!(shown, sent, "daily {daily}");
+        assert!(shown.contains(&"find_tools".to_string()));
         let prompt = export["system_prompt"].as_str().unwrap();
         assert_eq!(
             prompt,
             call.body["messages"][0]["content"].as_str().unwrap(),
-            "daily {daily}, private {private}"
+            "daily {daily}"
         );
     }
 }
@@ -683,37 +679,6 @@ async fn an_apps_one_off_keeps_the_apps_set() {
     let call = &w.model.calls_of(Agent::Ling)[0];
     lacks_hers(call, "the one-off");
     assert!(call.tool_names().contains(&"Saw".to_string()));
-}
-
-/// A private app's own chat keeps its narrow set, with the daily session on
-/// and off.
-#[tokio::test]
-async fn a_private_apps_chat_keeps_its_narrow_set() {
-    for daily in [true, false] {
-        let (w, _) = day_world_at(
-            12,
-            Setup::default().script(Agent::Ling, vec![text("Kept.")]),
-        )
-        .await;
-        set_agent(&w, json!({"daily_session": daily})).await;
-        install_bench_with(&w, "allowed-tools: [AskUser]\nprivate-talk: true\n").await;
-        let mark = w.mark();
-        let sent = w
-            .api
-            .post(
-                "/api/chat",
-                json!({"project_root": w.work(), "message": "Count.", "skill_name": "bench"}),
-            )
-            .await;
-        let sid = sent["session_id"]
-            .as_str()
-            .unwrap_or_else(|| panic!("{sent}"))
-            .to_string();
-        w.finish_run(&sid, Agent::Ling, mark).await;
-        let call = &w.model.calls_of(Agent::Ling)[0];
-        lacks_hers(call, "a private app");
-        assert!(call.tool_names().contains(&"Saw".to_string()));
-    }
 }
 
 /// Another person's phone, held to the apps and models the owner gave them

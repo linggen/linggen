@@ -41,7 +41,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     // A session's settings written by a door, not their owner.
     (
         "src/server/chat/handler.rs",
-        6,
+        5,
         "ChatRequest's session and agent; two tests give their manager a session store",
     ),
     (

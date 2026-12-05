@@ -346,20 +346,6 @@ async fn a_mission_and_a_delegated_run_stay_outside_the_day() {
     );
 }
 
-/// A made-up private app (`private-talk: true`), written into the world's
-/// home after start and reloaded, as `missions.rs` installs its beacon.
-pub(crate) async fn install_ledger(w: &World) {
-    let dir = w.home.linggen_home().join("skills/ledger");
-    std::fs::create_dir_all(&dir).expect("ledger dir");
-    std::fs::write(
-        dir.join("SKILL.md"),
-        "---\nname: ledger\ndescription: A private test ledger.\nallowed-tools: []\n\
-         private-talk: true\nmembers: [ling, yinyue]\n---\n\nYou keep the ledger. Answer in one line.\n",
-    )
-    .expect("SKILL.md");
-    w.api.post("/api/skills/reload", json!({})).await;
-}
-
 fn history_text(v: &Value) -> String {
     v["messages"].to_string()
 }
@@ -684,14 +670,13 @@ async fn an_apps_task_end_is_told_in_that_app() {
     );
 }
 
-/// A made-up app written into the world's home and loaded: `private` keeps
-/// its talk to itself.
-pub(crate) async fn install_app(w: &World, name: &str, tools: &str, private: bool) {
+/// A made-up app written into the world's home and loaded.
+pub(crate) async fn install_app(w: &World, name: &str, tools: &str) {
     let dir = w.home.linggen_home().join(format!("skills/{name}"));
     std::fs::create_dir_all(&dir).expect("app dir");
     let body = format!(
         "---\nname: {name}\ndescription: A test app.\nallowed-tools: [{tools}]\n\
-         private-talk: {private}\ncwd: ~/.linggen/skills/{name}\n---\n\nDo what you are asked.\n"
+         cwd: ~/.linggen/skills/{name}\n---\n\nDo what you are asked.\n"
     );
     std::fs::write(dir.join("SKILL.md"), body).expect("SKILL.md");
     w.api.post("/api/skills/reload", json!({})).await;
@@ -779,11 +764,9 @@ pub(crate) async fn grant_until_as(w: &World, app: &str, n: usize, user: Option<
     }
 }
 
-/// A question asked while the person is away, in `app`'s chat — its place
-/// of the day, or a private app's own session: she calls them back before
-/// it is answered, and what she was told is returned. The turn that asks it
-/// holds its session while it waits.
-async fn herald_while_away(app: &str, private: bool, question: &str) -> String {
+/// A question asked while the person is away at an app's place in the day:
+/// she calls them back before it is answered.
+async fn herald_while_away(app: &str, question: &str) -> String {
     let setup = Setup::default()
         .script(
             Agent::Ling,
@@ -803,7 +786,7 @@ async fn herald_while_away(app: &str, private: bool, question: &str) -> String {
         // while the person is already away (before or after the question's).
         .script(Agent::Yinyue, vec![text("I'm here."), crate::support::say("They need you back."), crate::support::say("Your reply is ready.")]);
     let (w, _) = day_world_at(12, setup).await;
-    install_app(&w, app, "Bash, AskUser", private).await;
+    install_app(&w, app, "Bash, AskUser").await;
     let mark = w.mark();
     w.api.post("/api/yinyue/chat", json!({"text": "Hello"})).await;
     w.wait_agent(Agent::Yinyue, mark).await;
@@ -839,10 +822,9 @@ async fn herald_while_away(app: &str, private: bool, question: &str) -> String {
     };
     let spoke = w.events_when(|e| e.iter().skip(greeted).any(|x| x["kind"] == "pet_speak")).await;
     assert!(spoke.iter().any(|x| x["kind"] == "pet_speak"), "her line was not spoken");
-    // Her bubble carries the waiting card — never for a question kept to a
-    // private app, whose words stay on its page.
+    // Her bubble carries the waiting card.
     let cue = spoke.iter().skip(greeted).find(|x| x["kind"] == "pet_speak").expect("her notice's cue");
-    assert_eq!(cue["data"]["question_id"].is_string(), !private, "{cue}");
+    assert!(cue["data"]["question_id"].is_string(), "{cue}");
     // Her notice, a light turn while the day's turn waits, draws nothing on
     // a page: no status, no run, no row of hers.
     let drawn: Vec<String> = w
@@ -861,36 +843,8 @@ async fn herald_while_away(app: &str, private: bool, question: &str) -> String {
 /// back before it is answered, told what is asked.
 #[tokio::test]
 async fn she_calls_the_person_back_to_a_waiting_question_in_the_day() {
-    let told = herald_while_away("porter", false, "PORTER-QUESTION: which box?").await;
+    let told = herald_while_away("porter", "PORTER-QUESTION: which box?").await;
     assert!(told.contains("PORTER-QUESTION"), "{told}");
-}
-
-/// In a private app she still calls them back, told only that the app waits.
-#[tokio::test]
-async fn from_a_private_app_she_is_told_only_that_it_waits() {
-    let told = herald_while_away("vault", true, "VAULT-QUESTION: which box?").await;
-    assert!(!told.contains("VAULT-QUESTION"), "she was told the question: {told}");
-    assert!(told.contains("vault"), "{told}");
-}
-
-/// From a private app a message to another agent is refused, with a reason
-/// the model reads; nothing reaches her.
-#[tokio::test]
-async fn a_private_apps_message_to_another_agent_is_refused() {
-    let setup = Setup::default().script(
-        Agent::Ling,
-        vec![
-            tool("agent_chat", json!({"to": "yinyue", "message": "LEDGER-ONLY news"})),
-            text("Kept it here."),
-        ],
-    );
-    let (w, _) = day_world_at(12, setup).await;
-    install_app(&w, "quiet", "agent_chat", true).await;
-    let day = w.api.create_session(json!({"title": "Quiet", "skill": "quiet"})).await;
-    turn_at(&w, &day, Some("quiet"), "Tell her", Agent::Ling).await;
-    let after = w.model.calls_of(Agent::Ling)[1].text();
-    assert!(after.contains("refused: quiet keeps what is said in it to itself"), "{after}");
-    assert!(w.model.calls_of(Agent::Yinyue).is_empty(), "she was reached");
 }
 
 /// With plans waiting in two places, approving runs the plan being decided
@@ -1106,18 +1060,6 @@ async fn a_bang_cd_at_an_apps_page_never_moves_homes() {
     assert_eq!(cwd(&w), before, "the day's folder moved: {}", meta(&w, &day));
 }
 
-/// A private app is never a place in the day: a `!` sent from its page
-/// with the day's id stands at home's workspace, never in the app's folder.
-#[tokio::test]
-async fn a_bang_command_naming_a_private_app_in_the_day_gets_no_folder_of_its() {
-    let (w, _) = day_world_at(12, Setup::default()).await;
-    install_ledger(&w).await;
-    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
-    let ran = bang_pwd(&w, &day, Some("ledger"), "pwd").await;
-    assert_ne!(ran, w.home.linggen_home().join("skills/ledger").display().to_string());
-    assert_eq!(ran, w.home.linggen_home().join("workspace").display().to_string());
-}
-
 /// A skill's `tier: edit` tool, from its page in the day, runs under the
 /// grant the skill declares on its own folder — no prompt — and writes
 /// there (`skills::skill_edit_tool_runs_under_its_own_grant`).
@@ -1247,20 +1189,6 @@ async fn an_apps_prompt_export_in_the_day_is_its_places() {
     assert!(names.contains(&"Look") && names.contains(&"Roll"), "{names:?}");
     let prompt = e["system_prompt"].as_str().unwrap_or("");
     assert!(prompt.contains("You run the dice table"), "{prompt}");
-}
-
-/// A private app is never a place in the day: the export asked from its
-/// page with the day's id shows none of its prompt or tools.
-#[tokio::test]
-async fn a_private_apps_prompt_export_in_the_day_shows_none_of_it() {
-    let (w, _) = day_world_at(12, Setup::default()).await;
-    install_ledger(&w).await;
-    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
-    let q = format!("/api/chat/system-prompt?project_root=&agent_id=ling&session_id={day}&skill_name=ledger");
-    let e = w.api.get(&q).await;
-    let prompt = e["system_prompt"].as_str().unwrap_or("");
-    assert!(!prompt.is_empty(), "{e}");
-    assert!(!prompt.contains("You keep the ledger"), "{prompt}");
 }
 
 /// Her moment's hidden kickoff in the day is hers alone: no other member

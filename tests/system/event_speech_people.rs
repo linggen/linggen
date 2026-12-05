@@ -149,7 +149,6 @@ async fn a_reply_ready_herald_in_an_envelope_is_one_line_and_no_row() {
 /// and the day's id.
 async fn a_question_waits_while_away(
     app: &str,
-    private: bool,
     her_reply: crate::support::model::Reply,
     answer_first: bool,
 ) -> World {
@@ -171,7 +170,7 @@ async fn a_question_waits_while_away(
         )
         .script(Agent::Yinyue, vec![text("I'm here."), her_reply, say("Your reply is ready.")]);
     let (w, _) = day_world_at(12, setup).await;
-    install_app(&w, app, "Bash, AskUser", private).await;
+    install_app(&w, app, "Bash, AskUser").await;
     let mark = w.mark();
     w.api.post("/api/yinyue/chat", json!({"text": "Hello"})).await;
     w.wait_agent(Agent::Yinyue, mark).await;
@@ -239,11 +238,9 @@ fn nothing_of(w: &World, why: &str, reply: &str) {
 
 #[tokio::test]
 async fn an_ask_herald_without_the_envelope_says_nothing_public_or_private() {
-    for (app, private) in [("porter", false), ("vault", true)] {
-        for (why, reply) in unspoken() {
-            let w = a_question_waits_while_away(app, private, text(reply), false).await;
-            nothing_of(&w, why, reply);
-        }
+    for (why, reply) in unspoken() {
+        let w = a_question_waits_while_away("porter", text(reply), false).await;
+        nothing_of(&w, why, reply);
     }
 }
 
@@ -251,7 +248,7 @@ async fn an_ask_herald_without_the_envelope_says_nothing_public_or_private() {
 /// was answered: nothing is shown, written or spoken.
 #[tokio::test]
 async fn a_question_answered_before_her_line_was_ready_is_not_heralded() {
-    let w = a_question_waits_while_away("porter", false, slow(say("LATE-HERALD they need you.")), true).await;
+    let w = a_question_waits_while_away("porter", slow(say("LATE-HERALD they need you.")), true).await;
     let events = serde_json::to_string(&w.events()).unwrap();
     assert!(!events.contains("LATE-HERALD"), "a stale herald reached a live event");
     assert!(!every_row(&w).contains("LATE-HERALD"), "a stale herald reached a thread");
@@ -286,7 +283,7 @@ async fn a_light_turn_herald_is_asked_in_the_persons_language() {
         )
         .script(Agent::Yinyue, vec![text("我在。"), say("他们需要你。"), say("好了。")]);
     let (w, _) = day_world_at(12, setup).await;
-    install_app(&w, "porter", "Bash, AskUser", false).await;
+    install_app(&w, "porter", "Bash, AskUser").await;
     let mark = w.mark();
     w.api.post("/api/yinyue/chat", json!({"text": "你好，帮我看看这个文件"})).await;
     w.wait_agent(Agent::Yinyue, mark).await;

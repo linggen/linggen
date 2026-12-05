@@ -91,17 +91,13 @@ async fn a_voice_is_given_the_cards_and_one_instruction() {
     assert!(typed.contains("### Planning") && !typed.contains("## How you speak here"));
 }
 
-/// At an ordinary app: its text and its own tools beside the cards; what it
+/// At an app: its text and its own tools beside the cards; what it
 /// only names of the engine's, and everything of hers, is in the directory.
-/// At a private app the directory holds what that app names and no more.
 #[tokio::test]
 async fn at_an_app_a_voice_has_its_tools_beside_the_cards() {
     let w = World::start(Setup::default()).await;
     let saw = action("Saw", "edit", false, "echo sawed {{what}}");
     install_app_with(&w, "bench", "A test workbench.", "allowed-tools: [mcp__memory, Read]\n", &saw).await;
-    let count = action("Count", "read", false, "echo {{what}}");
-    let private = "allowed-tools: [mcp__memory, Read]\nprivate-talk: true\n";
-    install_app_with(&w, "purse", "A test purse.", private, &count).await;
     let at = |app: &'static str| json!({"title": app, "skill": app});
 
     let sid = w.api.create_session(at("bench")).await;
@@ -116,11 +112,6 @@ async fn at_an_app_a_voice_has_its_tools_beside_the_cards() {
     assert!(!said.contains("mcp__memory__memory_search"), "a card is listed twice\n{said}");
     within_the_size("an ordinary app", &bench);
 
-    let sid = w.api.create_session(at("purse")).await;
-    let purse = voice_at(&w, &sid, Some("purse")).await;
-    assert_eq!(names(&purse), ["Count", "find_tools", "memory_add", "memory_search", "use_tool"]);
-    let said = purse["system_prompt"].as_str().unwrap();
-    assert!(said.contains("Read: ") && !said.contains("Bash") && !said.contains("bench/"), "{said}");
 }
 
 /// About eighty tools in the directory, the person's facts there and their
