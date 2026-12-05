@@ -169,6 +169,10 @@ pub struct Filters {
     /// still filters the same way; any other root weighs every non-app row
     /// by its directory's distance ([`super::scope::Kin`]) instead.
     pub scope_root: Option<String>,
+    /// With a `scope_root` that is a skill's dir: the asker is the owner's own
+    /// agent standing at that app, so it reads what it reads at home beside
+    /// the app's rows. Other apps' rows stay out.
+    pub whole_memory: bool,
     /// Include archived rows (`expired_at IS NOT NULL`). Default `false`:
     /// live memory only — the archive exists for provenance and unpack,
     /// not for recall.
@@ -214,6 +218,7 @@ impl Filters {
             written_since: None,
             source_session: None,
             scope_root: None,
+            whole_memory: false,
             include_expired: false,
             superseded_by: None,
         }
@@ -283,12 +288,7 @@ impl Filters {
         }
 
         if self.no_skills {
-            let skills = home.join(super::scope::SKILLS_REL);
-            clauses.push(format!(
-                "({} IS NULL OR NOT ({}))",
-                self.col(),
-                self.subtree_sql(&skills.to_string_lossy())
-            ));
+            clauses.push(format!("({})", self.no_app_sql(&home)));
         }
 
         if !self.scope_in.is_empty() {
@@ -398,7 +398,12 @@ impl Filters {
         }
 
         if let Some(p) = &self.scope_root {
-            clauses.push(self.recall_sql(&RecallScope::of(p, &home)));
+            clauses.push(match RecallScope::of(p, &home) {
+                RecallScope::Skill { dir, .. } if self.whole_memory => {
+                    format!("({} OR {})", self.no_app_sql(&home), self.subtree_sql(&dir))
+                }
+                scope => self.recall_sql(&scope),
+            });
         }
 
         if clauses.is_empty() {
@@ -425,7 +430,8 @@ impl ScopeWeigher {
 impl Filters {
     /// The filter a search runs, and how it weighs rows. A skill's own
     /// session keeps its hard filter (only its rows, no weights: app
-    /// isolation is a standing rule). Any other `scope_root` stops
+    /// isolation is a standing rule), unless the asker has the owner's whole
+    /// memory there ([`Filters::whole_memory`]). Any other `scope_root` stops
     /// filtering by scope and weighs instead, minus every app's rows. No
     /// `scope_root`: unchanged, unweighted.
     pub fn for_search(&self) -> (Filters, Option<ScopeWeigher>) {
@@ -433,14 +439,20 @@ impl Filters {
             return (self.clone(), None);
         };
         let home = super::scope::home();
+        let root = super::scope::expand(raw, &home);
         if let RecallScope::Skill { .. } = RecallScope::of(raw, &home) {
-            return (self.clone(), None);
+            return (self.clone(), self.whole_memory.then_some(ScopeWeigher { root }));
         }
         let mut f = self.clone();
         f.scope_root = None;
         f.no_skills = true;
-        let root = super::scope::expand(raw, &home);
         (f, Some(ScopeWeigher { root }))
+    }
+
+    /// Every row but the apps' own (those under `~/.linggen/skills`).
+    fn no_app_sql(&self, home: &Path) -> String {
+        let skills = home.join(super::scope::SKILLS_REL);
+        format!("{} IS NULL OR NOT ({})", self.col(), self.subtree_sql(&skills.to_string_lossy()))
     }
 
     /// A directory and everything under it. The trailing separator on the
@@ -2275,6 +2287,7 @@ mod tests {
             written_since: None,
             source_session: None,
             scope_root: None,
+            whole_memory: false,
             include_expired: false,
             superseded_by: None,
             account: AccountScope::Home(None),
@@ -2572,6 +2585,36 @@ mod tests {
         );
         let (f, w) = Filters::default().for_search();
         assert!(w.is_none() && !f.no_skills);
+    }
+
+    /// The owner's own agent at an app finds what it finds at home, and the
+    /// app's rows, never another app's; the app's other askers its rows alone.
+    #[tokio::test]
+    async fn the_owners_agent_at_an_app_has_its_whole_memory() {
+        let (store, _dir) = fresh_store().await;
+        let skills = crate::memory::scope::home().join(".linggen/skills");
+        let at = |name: &str, scope: Option<String>| {
+            let mut m = make_fact(name, MemoryType::Fact);
+            m.scope = scope;
+            m
+        };
+        let app = |name: &str| Some(skills.join(name).to_string_lossy().to_string());
+        store
+            .insert(&[at("person", None), at("work", Some("/w/x".into())), at("dj's", app("dj")), at("cfo's", app("cfo"))])
+            .await
+            .unwrap();
+        let seen = |whole_memory| {
+            let f = Filters { scope_root: app("dj"), whole_memory, ..Default::default() };
+            let store = &store;
+            async move {
+                let rows = store.list(&f, SortOrder::Newest, 10, 0).await.unwrap();
+                let mut names: Vec<String> = rows.into_iter().map(|r| r.content).collect();
+                names.sort();
+                (names, f.for_search().1.is_some())
+            }
+        };
+        assert_eq!(seen(true).await, (vec!["dj's".into(), "person".into(), "work".into()], true));
+        assert_eq!(seen(false).await, (vec!["dj's".to_string()], false));
     }
 
     #[tokio::test]

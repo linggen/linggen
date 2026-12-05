@@ -131,6 +131,7 @@ impl AgentEngine {
             // by name may have left its scope.
             self.cfg.skill_allowed_tools = None;
             self.cfg.consumer_allowed_skills = None;
+            self.tools.builtins.whole_memory = true;
         }
         // Set first: taking the skill up asks whose tools the turn holds.
         self.entered_place = Some(entered);
@@ -148,6 +149,7 @@ impl AgentEngine {
         self.skill_bound = false;
         self.tools.builtins.turn_place.clear();
         self.tools.builtins.private_app = None;
+        self.tools.builtins.whole_memory = false;
         self.cached_system_prompt = None;
         if let Some(scopes) = entered.scopes {
             self.tools.skill_tools = scopes.skill_tools;

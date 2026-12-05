@@ -435,6 +435,10 @@ pub struct Tools {
     /// run gets its parent's. From it no call carries words out
     /// (`exit_gate`).
     pub(crate) private_app: Option<String>,
+    /// The running turn is Ling's in the owner's own talk at an app, with her
+    /// own tools beside the app's (`PlaceTools::WithHers`): her searches read
+    /// what they read at home. Set with the place, cleared with it.
+    pub(crate) whole_memory: bool,
     /// The running turn's Steer (`engine/steer.rs`), wired by the server for
     /// a person's turn: a foreground Bash moves to the background on it.
     pub(crate) steer: Option<Arc<crate::engine::steer::SteerSignal>>,
@@ -473,6 +477,7 @@ impl Tools {
             active_skill: Default::default(),
             turn_place: Default::default(),
             private_app: None,
+            whole_memory: false,
             steer: None,
         })
     }

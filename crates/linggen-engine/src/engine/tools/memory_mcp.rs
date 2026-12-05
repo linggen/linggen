@@ -231,6 +231,7 @@ async fn augment_in(
         }
     }
 
+    stamp_whole_memory(tools, &takes, &mut args);
     attribute_row(tools, &takes, &mut args);
     stamp_dream(tools, &takes, &mut args);
     guard_user_voice_in(reg, tools, &tool.server, takes.field("user_directed"), &mut args).await?;
@@ -310,6 +311,18 @@ fn attribute_row(tools: &Tools, takes: &Takes, args: &mut Value) {
     }
     if let Some(obj) = args.as_object_mut() {
         obj.remove("user_directed");
+    }
+}
+
+/// At an app, the owner's own Ling searches what she searches at home, beside
+/// the app's rows; everyone else there the app's rows alone. The engine's to
+/// say, never the model's.
+fn stamp_whole_memory(tools: &Tools, takes: &Takes, args: &mut Value) {
+    if let Some(obj) = args.as_object_mut() {
+        obj.remove("whole_memory");
+    }
+    if tools.whole_memory && takes.accepts("whole_memory") {
+        set(args, "whole_memory", Value::Bool(true));
     }
 }
 
@@ -635,6 +648,24 @@ mod tests {
         let search = folded("memory_search");
         assert!(!Takes::of(&search, &json!({"query": "q", "from": "user"})).field("from"));
         assert!(Takes::of(&folded("memory_add"), &json!({"content": "x"})).field("from"));
+    }
+
+    /// Only a search takes it, and only the engine says it.
+    #[test]
+    fn whole_memory_is_the_engines_word() {
+        let mut tools = Tools::new(std::path::PathBuf::from("/workspace")).unwrap();
+        let stamp = |tools: &Tools, name: &str, mut args: Value| {
+            let tool = folded(name);
+            let asked = args.clone();
+            stamp_whole_memory(tools, &Takes::of(&tool, &asked), &mut args);
+            args
+        };
+        let asked = json!({"query": "q", "whole_memory": true});
+        assert_eq!(stamp(&tools, "memory_search", asked.clone()), json!({"query": "q"}));
+        tools.whole_memory = true;
+        assert_eq!(stamp(&tools, "memory_search", json!({"query": "q"})), asked);
+        assert_eq!(stamp(&tools, "memory_add", json!({"content": "c"})), json!({"content": "c"}));
+        assert_eq!(stamp(&tools, "memory_search", json!({"op": "get", "id": "a"})), json!({"op": "get", "id": "a"}));
     }
 
     /// The rule that keeps this file from carrying a list of tool names: a

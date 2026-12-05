@@ -167,7 +167,8 @@ at this machine's own socket (a page's request over the data channel arrives
 there), for a session that is theirs:
 
 - **open** takes the session, the app, the page's own text for the place (at
-  most 12,000 characters, put after who Ling is) and lines said before. It gives
+  most 12,000 characters, put after who Ling is, in place of the app's
+  SKILL.md: that one guides a typed turn) and lines said before. It gives
   the instruction, the tools and the last rows of the thread (at most 40 and
   6,000 characters). The session must
   be the one a typed message at that page would land in; an app's session bound
@@ -217,7 +218,8 @@ are live context, not thread history. See [perception](perception-spec.md)
 for the world, presence and the activity log.
 
 Core memory rides every owner's turn; recall follows the scope in the table
-and the place. At an ordinary app Ling reads and writes memory as at home; a
+and the place. At an ordinary app Ling searches and writes memory as at home, beside the
+app's own rows (never another app's); a
 row she saves stands in the app's folder unless it is about the person.
 **Decided 2026-12-01, not built:** the same for Yinyue, and for both at a
 private app, within its privacy boundary. Apps report facts; agents decide

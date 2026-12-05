@@ -241,7 +241,8 @@ async fn at_an_app_the_talk_has_its_tools_its_text_and_its_place() {
     let page = Page::open(&w, &sid, Some("bench"), json!({"place_text": "LESSON FOUR: asking for a saw."})).await;
     let said = page.opened["instruction"].as_str().unwrap();
     let at = |what: &str| said.find(what).unwrap_or_else(|| panic!("{what}\n{said}"));
-    assert!(at("## Who you are") < at("You run bench.") && at("You run bench.") < at("LESSON FOUR"));
+    assert!(at("## Who you are") < at("bench. A test workbench.") && at("bench. A test workbench.") < at("LESSON FOUR"));
+    assert!(!said.contains("You run bench."), "the typed turn's manual beside the page's text\n{said}");
     let tools = page.opened["tools"].to_string();
     assert!(tools.contains("\"Look\"") && tools.contains("\"use_tool\""), "{tools}");
 
@@ -289,7 +290,10 @@ async fn open_gives_what_the_export_shows() {
         page.end().await;
         let page = Page::open(&w, &sid, app, json!({"place_text": "LESSON FOUR"})).await;
         let said = page.opened["instruction"].as_str().unwrap();
+        // All of it but the app's manual, which the page's text stands in for.
         let own = standing(&export["system_prompt"]);
+        let manual = own.split_once("--- ACTIVE SKILL ---").and_then(|(_, rest)| rest.split_once("-------------------"));
+        let own = manual.map_or(own.clone(), |(manual, _)| own.replace(manual, "").replace("--- ACTIVE SKILL ---", "").replace("-------------------", ""));
         assert!(own.lines().all(|l| said.contains(l)) && said.contains("LESSON FOUR"), "{app:?}\n{said}");
         page.end().await;
     }

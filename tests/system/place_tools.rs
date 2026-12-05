@@ -550,8 +550,8 @@ async fn a_slash_command_at_the_app_runs_on_that_skills_set() {
 // ── Memory ─────────────────────────────────────────────────────────────────
 
 /// At an app, whether it keeps memory (`memory-context`) or not, she carries
-/// the owner's memory section, finds a row about the person and none of
-/// another project's, and what she saves stands in the app's folder.
+/// the owner's memory section, finds what she finds at home (a row about the
+/// person, a project's), and what she saves stands in the app's folder.
 #[tokio::test]
 async fn she_reads_and_writes_memory_at_the_app() {
     if !crate::support::memory::embedder_available() {
@@ -601,16 +601,11 @@ async fn memory_at_the_bench(keeps: &str) {
         "{keeps:?}: the reminder to save"
     );
     let seen = results(&w);
-    assert!(
-        seen.contains("short answers in plain English"),
-        "{keeps:?}: {seen}"
-    );
-    // The row ends with a full stop, her query does not.
+    // The rows end with a full stop, her queries do not.
     let harbor = "Harbor code always uses tabs for indentation.";
-    assert!(
-        !seen.contains(harbor),
-        "{keeps:?}, another project's row: {seen}"
-    );
+    for row in ["Alex prefers short answers in plain English.", harbor] {
+        assert!(seen.contains(row), "{keeps:?}, not found at the app: {row}\n{seen}");
+    }
     let rows = w
         .memory
         .call("list", json!({"limit": 50}))

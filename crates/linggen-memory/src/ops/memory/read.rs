@@ -68,6 +68,7 @@ impl FilterDTO {
             not_solve: false,
             source_session: self.source_session,
             scope_root: self.scope_root,
+            whole_memory: self.whole_memory,
             include_expired: self.include_expired,
             superseded_by: self.superseded_by,
         })

@@ -23,11 +23,16 @@ impl AgentEngine {
             self.soul_body(&soul),
             self.place_section().unwrap_or_default(),
         ]);
-        if let Some(app) = self.active_skill.as_ref().filter(|_| self.is_lead()) {
-            prompt.push_str(&self.active_skill_section(app));
-        }
-        if let Some(text) = self.turn_place_text.as_deref() {
-            prompt.push_str(&self.voice_text(keys::VOICE_PLACE, &[("text", text)]));
+        let app = self.active_skill.as_ref().filter(|_| self.is_lead());
+        // What the page says goes on here stands in for the app's manual: that
+        // one is for a typed turn, and two guides to one talk contradict.
+        match (self.turn_place_text.as_deref(), app) {
+            (Some(text), _) => {
+                let here = app.map(|app| format!("{}. {}", app.name, app.description)).unwrap_or_default();
+                prompt.push_str(&self.voice_text(keys::VOICE_PLACE, &[("app", &here), ("text", text)]));
+            }
+            (None, Some(app)) => prompt.push_str(&self.active_skill_section(app)),
+            (None, None) => {}
         }
         let language = crate::language::display_name(&crate::language::effective());
         prompt.push_str(&self.voice_text(keys::VOICE_LANGUAGE, &[("language", &language)]));

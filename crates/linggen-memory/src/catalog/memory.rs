@@ -185,7 +185,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // told never to pass them. `skip_if_warming` too: only the automatic
         // recall sets it, so it is refused at once while memory warms
         // instead of waiting for the warm-up. `uncounted` is for a reader
-        // whose search is no recall (`ops::recalls`).
+        // whose search is no recall (`ops::recalls`), `whole_memory` for the
+        // owner's own agent at an app (`Filters::whole_memory`).
         extra: None,
         hidden: &[
             "min_score",
@@ -194,6 +195,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             "types",
             "skip_if_warming",
             "uncounted",
+            "whole_memory",
             "push",
         ],
         stamps: &[Stamp::always("scope_root")],
@@ -226,7 +228,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        hidden: &["from"],
+        hidden: &["from", "whole_memory"],
         stamps: &[Stamp {
             field: "scope_root",
             unless: Some("day"),

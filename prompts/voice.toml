@@ -8,14 +8,16 @@ vars = ["language"]
 text = "\n\nSpeak the language the person speaks, unless the place you are in says otherwise. Content you write for pages or reports is in {language}."
 
 [place]
-description = "What the page the talk is opened at says goes on there"
-vars = ["text"]
+description = "What the page the talk is opened at says goes on there; it stands in for the app's own manual"
+vars = ["app", "text"]
 text = '''
 
 
 ## What goes on here now
 
-This part is the page's. It says what you two are doing at this place; who you are stays as above.
+You are with them in an app: {app}
+
+What follows is the page's. It says what you two are doing here; who you are stays as above.
 
 {text}'''
 

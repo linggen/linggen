@@ -385,6 +385,10 @@ pub struct FilterDTO {
     /// `cwd_scope` is its pre-v2 name, accepted for one release.
     #[serde(default, alias = "cwd_scope")]
     pub scope_root: Option<String>,
+    /// The asker is the owner's own agent at that app
+    /// (`Filters::whole_memory`). The engine's to say; not advertised.
+    #[serde(default)]
+    pub whole_memory: bool,
     /// `true` = apply the daemon's configured `episodic_ttl_days` as an
     /// upper bound on `occurred_at` (i.e. "rows that are past their
     /// TTL"). Resolved at handler entry and folded into `until`. The

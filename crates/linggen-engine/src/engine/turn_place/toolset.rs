@@ -86,6 +86,7 @@ impl AgentEngine {
         let here = self.turn_place().and_then(|place| place.skill.as_deref()) == Some(name);
         if let Some(entered) = self.entered_place.as_mut().filter(|_| !here) {
             entered.tools = PlaceTools::AppOnly;
+            self.tools.builtins.whole_memory = false;
         }
     }
 
