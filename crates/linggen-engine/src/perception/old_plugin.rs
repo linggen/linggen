@@ -1,7 +1,8 @@
 //! A host still running an older Linggen plugin: it calls the retired
 //! memory door (`/mcp/memory`, answered 410) or a retired tool name
 //! (answered "update the plugin"), and its hooks swallow the answer, so the
-//! person hears nothing while memory and Linggen's tools stay off there.
+//! person hears nothing. A retired door disables that connection; a retired
+//! call alone does not disable the other tools.
 //!
 //! The engine remembers each such call — which host, when — once per host
 //! per day, and the person is told the way problems reach them: `ling
@@ -24,6 +25,14 @@ pub const OLD_PLUGIN: &str = "old-plugin";
 /// that stopped calling for this long was updated (or closed).
 const STANDS_FOR_SECS: i64 = 2 * 24 * 3600;
 
+/// The kind of retired entry a host called.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SightingKind {
+    Door,
+    Call,
+}
+
 /// One host's last noted call by an old plugin.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Sighting {
@@ -33,6 +42,8 @@ pub struct Sighting {
     pub at: i64,
     /// What it called: the retired door or a retired tool name.
     pub called: String,
+    /// Absent in older records; those are discarded on load rather than guessed.
+    pub kind: SightingKind,
 }
 
 /// The hosts, by the name [`host_of`] gives them.
@@ -72,17 +83,20 @@ pub fn update_commands(host: &str) -> &'static str {
         all
     });
     let host = Host::from_sighting_key(host);
-    FIXES.iter().find(|(h, _)| *h == host).map_or("", |(_, text)| text.as_str())
+    FIXES
+        .iter()
+        .find(|(h, _)| *h == host)
+        .map_or("", |(_, text)| text.as_str())
 }
 
 /// A host called `called` with an old plugin: noted, unless it was noted
 /// for this host today already.
-pub fn note(host: &str, called: &str) {
+pub fn note(host: &str, called: &str, kind: SightingKind) {
     let path = path();
     let mut seen = load(&path);
     let now = crate::util::now_ts_secs() as i64;
     let day = chrono::Local::now().format("%Y-%m-%d").to_string();
-    if noted(&mut seen, host, called, now, &day) {
+    if noted(&mut seen, host, called, kind, now, &day) {
         store(&path, &seen);
     }
 }
@@ -93,14 +107,24 @@ pub fn recent() -> Vec<(String, Sighting)> {
 }
 
 /// The note, without the disk: `false` when `host` was noted on `day`.
-fn noted(seen: &mut Sightings, host: &str, called: &str, now: i64, day: &str) -> bool {
-    if seen.get(host).is_some_and(|s| s.day == day) {
-        return false;
+fn noted(
+    seen: &mut Sightings,
+    host: &str,
+    called: &str,
+    kind: SightingKind,
+    now: i64,
+    day: &str,
+) -> bool {
+    if let Some(existing) = seen.get(host).filter(|s| s.day == day) {
+        if existing.kind == SightingKind::Door || kind == SightingKind::Call {
+            return false;
+        }
     }
     let sighting = Sighting {
         day: day.to_string(),
         at: now,
         called: called.to_string(),
+        kind,
     };
     seen.insert(host.to_string(), sighting);
     true
@@ -121,12 +145,16 @@ fn standing(seen: &Sightings, now: i64) -> Vec<(String, Sighting)> {
 /// on an old plugin; `None` when none does.
 pub fn situation(hosts: &[(String, Sighting)]) -> Option<(String, &'static str)> {
     let (host, last) = hosts.last()?;
-    let names: Vec<String> = hosts.iter().map(|(h, _)| host_name(h)).collect();
-    let situation = format!(
-        "{} on this Mac still runs an old Linggen plugin — it called the retired {} — so Linggen's memory and tools are off there until the plugin is updated",
-        names.join(" and "),
-        last.called
-    );
+    let situation = match last.kind {
+        SightingKind::Door => format!(
+            "{} on this Mac still runs an old Linggen plugin — it called the retired {} — so Linggen's memory and tools are off there until the plugin is updated",
+            host_name(host), last.called
+        ),
+        SightingKind::Call => format!(
+            "{} on this Mac still runs an old Linggen plugin — it called {}, which this Linggen no longer has; the rest works, and updating the plugin fixes that call",
+            host_name(host), last.called
+        ),
+    };
     Some((situation, update_commands(host)))
 }
 
@@ -159,11 +187,39 @@ mod tests {
     #[test]
     fn a_host_is_noted_once_a_day() {
         let mut seen = Sightings::new();
-        assert!(noted(&mut seen, "claude-code", "/mcp/memory", 100, "2026-11-18"));
-        assert!(!noted(&mut seen, "claude-code", "memory_list", 200, "2026-11-18"));
+        assert!(noted(
+            &mut seen,
+            "claude-code",
+            "/mcp/memory",
+            SightingKind::Door,
+            100,
+            "2026-11-18"
+        ));
+        assert!(!noted(
+            &mut seen,
+            "claude-code",
+            "memory_list",
+            SightingKind::Call,
+            200,
+            "2026-11-18"
+        ));
         assert_eq!(seen["claude-code"].at, 100);
-        assert!(noted(&mut seen, "codex", "memory_list", 300, "2026-11-18"));
-        assert!(noted(&mut seen, "claude-code", "memory_list", 90_000, "2026-11-19"));
+        assert!(noted(
+            &mut seen,
+            "codex",
+            "memory_list",
+            SightingKind::Call,
+            300,
+            "2026-11-18"
+        ));
+        assert!(noted(
+            &mut seen,
+            "claude-code",
+            "memory_list",
+            SightingKind::Call,
+            90_000,
+            "2026-11-19"
+        ));
         assert_eq!(seen["claude-code"].called, "memory_list");
     }
 
@@ -171,11 +227,82 @@ mod tests {
     #[test]
     fn a_sighting_stands_for_two_days() {
         let mut seen = Sightings::new();
-        noted(&mut seen, "codex", "/mcp/memory", 0, "2026-11-16");
-        noted(&mut seen, "claude-code", "/mcp/memory", 100_000, "2026-11-17");
+        noted(
+            &mut seen,
+            "codex",
+            "/mcp/memory",
+            SightingKind::Door,
+            0,
+            "2026-11-16",
+        );
+        noted(
+            &mut seen,
+            "claude-code",
+            "/mcp/memory",
+            SightingKind::Door,
+            100_000,
+            "2026-11-17",
+        );
         let hosts = standing(&seen, STANDS_FOR_SECS + 10);
         assert_eq!(hosts.len(), 1);
         assert_eq!(hosts[0].0, "claude-code");
+    }
+
+    #[test]
+    fn retired_call_does_not_claim_everything_is_off() {
+        let mut seen = Sightings::new();
+        noted(
+            &mut seen,
+            "claude-code",
+            "memory_upkeep op=issues",
+            SightingKind::Call,
+            1,
+            "2026-11-18",
+        );
+        let (said, _) = situation(&standing(&seen, 1)).unwrap();
+        assert!(said.contains("memory_upkeep op=issues"), "{said}");
+        assert!(!said.contains("memory and tools are off"), "{said}");
+    }
+
+    #[test]
+    fn retired_door_reports_connection_is_off() {
+        let mut seen = Sightings::new();
+        noted(
+            &mut seen,
+            "codex",
+            "/mcp/memory",
+            SightingKind::Door,
+            1,
+            "2026-11-18",
+        );
+        let (said, _) = situation(&standing(&seen, 1)).unwrap();
+        assert!(said.contains("memory and tools are off"), "{said}");
+    }
+
+    #[test]
+    fn door_wins_on_the_same_day_in_either_order() {
+        for door_first in [true, false] {
+            let mut seen = Sightings::new();
+            let calls = if door_first {
+                [
+                    ("/mcp/memory", SightingKind::Door),
+                    ("memory_list", SightingKind::Call),
+                ]
+            } else {
+                [
+                    ("memory_list", SightingKind::Call),
+                    ("/mcp/memory", SightingKind::Door),
+                ]
+            };
+            for (called, kind) in calls {
+                noted(&mut seen, "codex", called, kind, 1, "2026-11-18");
+            }
+            assert_eq!(seen["codex"].kind, SightingKind::Door);
+            assert!(situation(&standing(&seen, 1))
+                .unwrap()
+                .0
+                .contains("memory and tools are off"));
+        }
     }
 
     /// The host is told apart by its client's name, and its update is the
@@ -191,14 +318,24 @@ mod tests {
                 day: "2026-11-18".into(),
                 at: 1,
                 called: "memory_list".into(),
+                kind: SightingKind::Call,
             },
         )];
         let (said, fix) = situation(&hosts).unwrap();
         assert!(said.starts_with("Codex on this Mac"), "{said}");
-        assert!(fix.contains("install-plugin.sh") && fix.ends_with("restart Codex"), "{fix}");
-        assert_eq!(update_commands("claude-code").split("restart ").last(), Some("Claude Code"));
+        assert!(
+            fix.contains("install-plugin.sh") && fix.ends_with("restart Codex"),
+            "{fix}"
+        );
+        assert_eq!(
+            update_commands("claude-code").split("restart ").last(),
+            Some("Claude Code")
+        );
         assert!(update_commands("unknown").ends_with("restart Claude Code, Codex and Antigravity"));
-        assert_eq!(host_name("unknown"), "A host on this Mac (Claude Code, Codex or Antigravity)");
+        assert_eq!(
+            host_name("unknown"),
+            "A host on this Mac (Claude Code, Codex or Antigravity)"
+        );
         assert!(situation(&[]).is_none());
     }
 }
