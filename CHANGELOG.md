@@ -2,7 +2,22 @@
 
 ## [Unreleased]
 
-## [3.0.0] - not published yet — 灵语 (Lingyu) on the Mac and the iPhone
+## [3.0.1] - not published yet — fixes after 3.0
+
+- **The nightly memory tidy can read again.** Unattended, it was refused
+  read-only searches such as `rg -m 5 …`: the count was taken for a folder
+  outside its read grant, so items it could settle from evidence were left
+  for you. The count is no longer read as a path; writes, command
+  substitution and folders outside the grant are still refused.
+- **An old plugin is reported for what it is.** When Claude Code, Codex or
+  Antigravity calls a tool this Linggen no longer has, Yinyue names that call
+  and says the rest works; "memory and tools are off" is said only when the
+  host uses the retired memory door. Every such host is named.
+- **灵境: the 丹纹 mark no longer covers a pill's name** in the bag at phone
+  width; it sits on the picture. The play bot now fails a mark that crosses
+  an item's name.
+
+## [3.0.0] - 2026-12-05 — 灵语 (Lingyu) on the Mac and the iPhone
 
 Built and tested with fakes and recorded clips; one real spoken lesson on the
 Mac and on the iPhone, with headphones, is still to be heard by a person.
