@@ -145,14 +145,18 @@ fn standing(seen: &Sightings, now: i64) -> Vec<(String, Sighting)> {
 /// on an old plugin; `None` when none does.
 pub fn situation(hosts: &[(String, Sighting)]) -> Option<(String, &'static str)> {
     let (host, last) = hosts.last()?;
-    let situation = match last.kind {
-        SightingKind::Door => format!(
-            "{} on this Mac still runs an old Linggen plugin — it called the retired {} — so Linggen's memory and tools are off there until the plugin is updated",
-            host_name(host), last.called
+    // Every host on an old plugin is named; the worst sighting (the door) decides what is said.
+    let names: Vec<String> = hosts.iter().map(|(h, _)| host_name(h)).collect();
+    let names = names.join(" and ");
+    let door = hosts.iter().map(|(_, s)| s).find(|s| s.kind == SightingKind::Door);
+    let situation = match door {
+        Some(door) => format!(
+            "{names} on this Mac still runs an old Linggen plugin — it called the retired {} — so Linggen's memory and tools are off there until the plugin is updated",
+            door.called
         ),
-        SightingKind::Call => format!(
-            "{} on this Mac still runs an old Linggen plugin — it called {}, which this Linggen no longer has; the rest works, and updating the plugin fixes that call",
-            host_name(host), last.called
+        None => format!(
+            "{names} on this Mac still runs an old Linggen plugin — it called {}, which this Linggen no longer has; the rest works, and updating the plugin fixes that call",
+            last.called
         ),
     };
     Some((situation, update_commands(host)))
@@ -277,6 +281,18 @@ mod tests {
         );
         let (said, _) = situation(&standing(&seen, 1)).unwrap();
         assert!(said.contains("memory and tools are off"), "{said}");
+    }
+
+    /// Two hosts: both are named, and a door on either one decides the words.
+    #[test]
+    fn every_host_is_named_and_a_door_decides() {
+        let mut seen = Sightings::new();
+        noted(&mut seen, "codex", "/mcp/memory", SightingKind::Door, 1, "2026-11-18");
+        noted(&mut seen, "claude-code", "memory_list", SightingKind::Call, 2, "2026-11-18");
+        let (said, fix) = situation(&standing(&seen, 2)).unwrap();
+        assert!(said.starts_with("Codex and Claude Code on this Mac"), "{said}");
+        assert!(said.contains("memory and tools are off"), "{said}");
+        assert!(fix.ends_with("restart Claude Code"), "{fix}");
     }
 
     #[test]

@@ -48,19 +48,11 @@ async fn raw(ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request) -> Respon
 /// before (a caller memory would not answer hears that instead). Nothing
 /// runs and nothing is forwarded — memory is on the engine's one door.
 async fn mcp(ConnectInfo(peer): ConnectInfo<SocketAddr>, req: Request) -> Response {
-    match admit(
-        &caller::resolve(peer.ip(), req.headers()),
-        Door::Mcp,
-        MCP_PATH,
-    ) {
+    match admit(&caller::resolve(peer.ip(), req.headers()), Door::Mcp, MCP_PATH) {
         Admit::Through(_) => {
             let client = req.headers().get(axum::http::header::USER_AGENT);
             let host = crate::perception::old_plugin::host_of(client.and_then(|v| v.to_str().ok()));
-            crate::perception::old_plugin::note(
-                host,
-                MCP_PATH,
-                crate::perception::old_plugin::SightingKind::Door,
-            );
+            crate::perception::old_plugin::note(host, MCP_PATH, crate::perception::old_plugin::SightingKind::Door);
             retired_door()
         }
         Admit::Refused(status, why, code) => refuse(status, why, code),
@@ -296,24 +288,13 @@ mod tests {
         assert_eq!(seen.0, peer);
         // Only an approved machine's request is marked as fitted by its own
         // host; a mark a request arrived with never survives.
-        assert!(req
-            .extensions()
-            .get::<ling_mem::http::verb::Forwarded>()
-            .is_none());
+        assert!(req.extensions().get::<ling_mem::http::verb::Forwarded>().is_none());
         let mut forged = Request::get("/x").body(Body::empty()).unwrap();
-        forged
-            .extensions_mut()
-            .insert(ling_mem::http::verb::Forwarded);
+        forged.extensions_mut().insert(ling_mem::http::verb::Forwarded);
         let req = only_the_peer(forged, peer, false);
-        assert!(req
-            .extensions()
-            .get::<ling_mem::http::verb::Forwarded>()
-            .is_none());
+        assert!(req.extensions().get::<ling_mem::http::verb::Forwarded>().is_none());
         let req = only_the_peer(Request::get("/x").body(Body::empty()).unwrap(), peer, true);
-        assert!(req
-            .extensions()
-            .get::<ling_mem::http::verb::Forwarded>()
-            .is_some());
+        assert!(req.extensions().get::<ling_mem::http::verb::Forwarded>().is_some());
     }
 
     /// The retired memory server answers everyone it admits with one
@@ -332,9 +313,7 @@ mod tests {
             req.extensions_mut().insert(ConnectInfo(peer));
             let res = routes::<()>().oneshot(req).await.unwrap();
             assert_eq!(res.status(), StatusCode::GONE, "{method} {body}");
-            let bytes = axum::body::to_bytes(res.into_body(), 1 << 16)
-                .await
-                .unwrap();
+            let bytes = axum::body::to_bytes(res.into_body(), 1 << 16).await.unwrap();
             let v: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(v["code"], "UPGRADE_PLUGIN");
             assert_eq!(v["ok"], false);

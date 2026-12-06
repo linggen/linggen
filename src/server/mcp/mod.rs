@@ -414,12 +414,7 @@ pub(crate) async fn post_handler(
     let deps = McpDeps {
         bridge: &state.bridge,
         state: Some(&state),
-        read_origin: if at_this_mac {
-            ReadStart::HostAtThisMac
-        } else {
-            ReadStart::NoStanding
-        }
-        .standing(),
+        read_origin: if at_this_mac { ReadStart::HostAtThisMac } else { ReadStart::NoStanding }.standing(),
         at_this_mac,
     };
     match handle_rpc(&deps, view, &body).await {
@@ -451,11 +446,7 @@ fn note_old_plugin(headers: &HeaderMap, response: &Value) {
         .get(axum::http::header::USER_AGENT)
         .and_then(|v| v.to_str().ok());
     let host = crate::perception::old_plugin::host_of(client);
-    crate::perception::old_plugin::note(
-        host,
-        retired,
-        crate::perception::old_plugin::SightingKind::Call,
-    );
+    crate::perception::old_plugin::note(host, retired, crate::perception::old_plugin::SightingKind::Call);
 }
 
 /// `GET /mcp` — this server never pushes; clients poll nothing.
