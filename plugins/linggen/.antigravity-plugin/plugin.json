@@ -1,7 +1,7 @@
 {
   "name": "linggen",
   "displayName": "Linggen",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Linggen memory for Antigravity: your core memory at session start and relevant memories on each turn, from the Linggen on this Mac. Needs scripts/antigravity.sh install, which also registers Linggen's one MCP server (memory, agents, browser).",
   "author": { "name": "Linggen", "url": "https://linggen.dev" },
   "homepage": "https://linggen.dev",
