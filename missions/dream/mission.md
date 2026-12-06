@@ -254,6 +254,8 @@ Your judgment doctrine — what to promote, how to cluster, the
 status-line format — is in your system prompt (you are the `memory`
 agent). This mission adds only the nightly run protocol:
 
+For evidence, prefer Read, Grep and Glob before Bash.
+
 - **One page per turn.** Fetch the undreamed-days worklist and take the
   oldest day (or use the requested day). Open, judge and checkpoint one
   page, then stop. The next kickoff continues from the store's checkpoint.

@@ -25,7 +25,15 @@ pub(super) fn segment_roots(segment: &[Token], cwd: &Path) -> Vec<PathBuf> {
     let mut roots = Vec::new();
     let mut options = true;
     let mut redirect_target = false;
+    // `rg -m 5`: the count is the option's value, never a searched root. Only
+    // while every option before it is a plain `-n`/`-i` cluster, so `-m` can
+    // not be some other option's value (`rg -e -m 5 dir`).
+    let mut count_value = false;
+    let mut simple_rg_options = true;
     for (&word, is_text) in run.iter().zip(text).skip(1) {
+        if std::mem::take(&mut count_value) && !word.is_empty() && word.bytes().all(|b| b.is_ascii_digit()) {
+            continue;
+        }
         // A redirection says where output goes, never what is searched: neither
         // it nor its target is a root (`classify::split_redirects` judges the
         // write). Read as a root, `2>/dev/null` resolved under the cwd.
@@ -44,6 +52,13 @@ pub(super) fn segment_roots(segment: &[Token], cwd: &Path) -> Vec<PathBuf> {
             None => word,
         };
         let plain = dequote(word);
+        if program == "rg" && options && simple_rg_options && matches!(plain.as_str(), "-m" | "--max-count") {
+            count_value = true;
+            continue;
+        }
+        if program == "rg" && options && plain.starts_with('-') && plain != "--" {
+            simple_rg_options &= plain.strip_prefix('-').is_some_and(|s| !s.is_empty() && s.chars().all(|c| "ni".contains(c)));
+        }
         if options && plain == "--" {
             options = false;
             continue;

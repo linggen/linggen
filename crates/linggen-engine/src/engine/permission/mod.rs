@@ -978,6 +978,8 @@ mod tests {
             let proj = home.join("workspace/proj");
             let p = proj.to_string_lossy();
             for cmd in [
+                // The 2026-12-05 dream's evidence read, refused while `5` was read as a root.
+                format!("ls -ld {p}/health {p}/lingjing; rg -ni -m 5 'work signals|work signal|shelved' {p}/health; rg -n -m 5 '前情提要|story_due|银月记起|剧情回顾' {p}/lingjing"),
                 format!("grep -rn proposal {p}/doc"),
                 format!("rg -n proposal {p}"),
                 format!("cat {p}/README.md"),
@@ -998,6 +1000,15 @@ mod tests {
                 );
             }
             for cmd in [
+                format!("rg -n -m 5 'x' {p}; rm {p}/a"),
+                format!("rg -n 'x' {p} > {p}/out"),
+                format!("rg -n 'x' {p} >> {p}/out"),
+                format!("rg --pre cat 'x' {p}"),
+                format!("rg 'x' $(echo {p})"),
+                format!("rg 'x' `echo {p}`"),
+                "rg -n -m 5 'x' /etc".to_string(),
+                format!("find {p} -exec echo {{}} \\;"),
+                format!("find {p} -delete"),
                 format!("git commit -am x {p}"),
                 "git checkout main".to_string(),
                 "git push".to_string(),
