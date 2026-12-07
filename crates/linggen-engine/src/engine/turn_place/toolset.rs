@@ -125,7 +125,20 @@ impl AgentEngine {
             || self.tools.skill_tools.contains_key(name)
             || memory
             || self.own_note_tools().any(|note| note == name)
-            || matches!(name, "AskUser" | "Voice")
+            || matches!(name, "AskUser" | "Voice" | crate::engine::tools::TELL_VOICE)
+    }
+
+    /// Whether this turn may tell a live voice (`tell_voice`): Ling's own
+    /// text side, in a session that takes a live talk, whether one is open
+    /// or not, so the tools sent do not change as a talk opens and ends.
+    /// Never a voice, another agent, or a subagent (a subagent's rows are
+    /// not kept, and the row is what tells). The one place that decides it;
+    /// `is_withheld` withholds the tool from every other turn.
+    pub(crate) fn tells_a_voice(&self) -> bool {
+        self.session_spec.driver == Driver::Typed
+            && self.agent_id.as_deref() == Some(LEAD_AGENT_ID)
+            && self.tools.builtins.delegation_depth() == 0
+            && self.session_takes_a_talk
     }
 
     /// The names of the tools sent in full at an app's place where she has

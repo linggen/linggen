@@ -476,6 +476,9 @@ pub struct AgentEngine {
     /// (`SessionMeta::withheld_tools`), read again when a turn starts
     /// (`withhold_session_tools`). Not a turn's: ending a turn keeps them.
     pub(crate) session_withheld: std::collections::HashSet<String>,
+    /// The session takes a live talk (`session_spec::takes_a_live_talk`),
+    /// read with `session_withheld`: what `AgentEngine::tells_a_voice` reads.
+    pub(crate) session_takes_a_talk: bool,
     /// Exact tools permitted on this turn, if restricted.
     pub(crate) turn_tool_allowlist: Option<std::collections::HashSet<String>>,
     /// The language a turn the person did not type answers in, when its caller
@@ -801,6 +804,7 @@ impl AgentEngine {
             entered_place: None,
             withheld_tools: Default::default(),
             session_withheld: Default::default(),
+            session_takes_a_talk: false,
             turn_tool_allowlist: None,
             turn_language: None,
             turn_place_text: None,

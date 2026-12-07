@@ -1,6 +1,7 @@
 mod builtin;
 use crate::util::LockExt;
 pub use builtin::builtin_tier;
+pub use builtin::TELL_VOICE;
 pub(crate) use builtin::builtin_card;
 #[cfg(test)]
 pub(crate) use builtin::carded_builtins;

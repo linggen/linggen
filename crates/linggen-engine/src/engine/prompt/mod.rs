@@ -1387,7 +1387,8 @@ impl AgentEngine {
 
     /// The session's own withheld tools (`SessionMeta::withheld_tools`),
     /// withheld on top of what this turn's driver withheld: no member of the
-    /// session is offered them, nor a run delegated from one.
+    /// session is offered them, nor a run delegated from one. Read with them:
+    /// whether the session takes a live talk (`tells_a_voice`).
     pub fn withhold_session_tools(
         &mut self,
         sessions: &crate::state_fs::sessions::SessionStore,
@@ -1397,6 +1398,7 @@ impl AgentEngine {
             return;
         };
         if let Ok(Some(meta)) = sessions.get_session_meta(sid) {
+            self.session_takes_a_talk = crate::engine::session_spec::takes_a_live_talk(&meta);
             self.session_withheld = meta.withheld_tools.into_iter().collect();
         }
     }
@@ -1409,6 +1411,7 @@ impl AgentEngine {
         // tools, reach no app from outside the one they stand in.
         let held_to_app = self.is_app_session() && self.place_tools() == PlaceTools::AppOnly;
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
+            || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
             || self.session_spec.driver.withholds(name)
             || self.turn_tool_allowlist.as_ref().is_some_and(|allowed| !allowed.contains(name))
             || self
@@ -1473,6 +1476,9 @@ impl AgentEngine {
     fn add_owner_extras(&self, allowed: &mut HashSet<String>) {
         // A person can ask anyone to mute Yinyue.
         allowed.insert("Voice".to_string());
+        // Where a talk may open, her text side tells her voice
+        // (`is_withheld` keeps it from every other turn).
+        allowed.insert(crate::engine::tools::TELL_VOICE.to_string());
         self.inject_memory_tools(allowed);
     }
 

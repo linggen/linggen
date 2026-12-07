@@ -1,0 +1,88 @@
+//! `tell_voice`: the text side tells its voice, in a live talk, what she
+//! should know for her next line (design-one-agent-many-models § 5.2). The
+//! call's row is the record: the talk's view reads it (`server::talk_view`)
+//! and the talk pushes it to the voice. The tool itself only answers whether
+//! a talk is open to hear it.
+//!
+//! Who holds it is decided once, in `turn_place::toolset`
+//! (`AgentEngine::tells_a_voice`): Ling's own text side in a session that
+//! takes a live talk, talk or no talk, so the text side's tools do not
+//! change as a talk opens and ends.
+
+use super::super::{ToolCall, ToolResult, Tools};
+use super::Tool;
+use crate::engine::permission::PermissionMode;
+use crate::engine::side::Side;
+use anyhow::{bail, Result};
+use async_trait::async_trait;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+/// The tool's name, read by the view that reads its rows.
+pub const TELL_VOICE: &str = "tell_voice";
+
+/// The kinds of thing told: the view's sections they land in.
+const KINDS: [&str; 3] = ["found", "correct", "ask_them"];
+
+#[derive(Deserialize)]
+struct Args {
+    kind: String,
+    text: String,
+}
+
+pub struct TellVoiceTool;
+#[async_trait]
+impl Tool for TellVoiceTool {
+    fn name(&self) -> &'static str {
+        TELL_VOICE
+    }
+    fn description(&self) -> &'static str {
+        "In a live talk, tell your voice what she should know for her next line: a sentence or \
+         two, never the whole result (the detail is in the chat). kind: found (something you \
+         recalled or looked up), correct (she said something wrong: say what is right), ask_them \
+         (a yes or a choice she should ask for aloud). for: the id of her ask this answers. With \
+         no talk open it is refused."
+    }
+    fn tier(&self) -> PermissionMode {
+        PermissionMode::Read
+    }
+    fn args_schema(&self) -> Value {
+        json!({
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": KINDS, "description": "found, correct or ask_them."},
+                "text": {"type": "string", "description": "What she should know, in a sentence or two."},
+                "for": {"type": "string", "description": "The id of her ask this answers (such as a57), when it answers one."}
+            },
+            "required": ["kind", "text"]
+        })
+    }
+    fn legacy_schema_entry(&self) -> Value {
+        json!({
+            "name": TELL_VOICE,
+            "args": {"kind": "found|correct|ask_them", "text": "string", "for": "string?"},
+            "returns": "told, or why not",
+            "notes": "Tell your voice in a live talk what she should know for her next line."
+        })
+    }
+    async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {
+        let args: Args = serde_json::from_value(call.args)?;
+        if !KINDS.contains(&args.kind.as_str()) || args.text.trim().is_empty() {
+            bail!("kind must be found, correct or ask_them, with some text");
+        }
+        // A talk is open while the voice's turn keeps its place in the
+        // session (`state_fs::running_places`, marked as the talk opens).
+        let open = match (tools.get_manager(), tools.session_id.as_deref()) {
+            (Some(manager), Some(sid)) => manager
+                .global_sessions
+                .running_places
+                .of(sid, Side::Voice)
+                .is_some(),
+            _ => false,
+        };
+        if !open {
+            bail!("no talk is open");
+        }
+        Ok(ToolResult::Success("told".to_string()))
+    }
+}
