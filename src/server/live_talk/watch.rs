@@ -170,8 +170,9 @@ impl Talk {
                 }
             },
         };
+        let look = matches!(by, By::Look(_)) && st.look == Look::Idle;
         st.asks.insert(id.to_string(), Serving { by, over: None });
-        if st.look == Look::Idle {
+        if look {
             self.start_look(state, &mut st);
         }
     }
@@ -179,15 +180,29 @@ impl Talk {
     /// The voice dropped the ask `id`: a run serving it hears so at its next
     /// step. A look still waiting reads it in the thread.
     pub(super) fn dropped(&self, state: &ServerState, id: &str) {
-        let serving = self.watch.0.lock_ok().asks.get(id).cloned();
-        if let Some(Serving {
-            by: By::Run(run),
-            over: None,
-        }) = serving
-        {
-            let notice = prompt(keys::TALK_DROPPED, &[("id", id)]);
-            state.manager.queue_run_notice(&run, notice);
-        }
+        let (serving, look) = {
+            let st = self.watch.0.lock_ok();
+            (st.asks.get(id).cloned(), st.look)
+        };
+        let run = match serving {
+            Some(Serving {
+                by: By::Run(run),
+                over: None,
+            }) => run,
+            // The look for it holds the turn: its run is the one in flight.
+            Some(Serving {
+                by: By::Look(n),
+                over: None,
+            }) if look == Look::Running(n) => {
+                let Some(run) = text_run_in_flight(state, self) else {
+                    return;
+                };
+                run
+            }
+            _ => return,
+        };
+        let notice = prompt(keys::TALK_DROPPED, &[("id", id)]);
+        state.manager.queue_run_notice(&run, notice);
     }
 
     /// The talk is over: one last look over the rest, when there is any.
@@ -481,8 +496,9 @@ async fn keep_the_reply(
     .await;
 }
 
-/// How the look's run ended, by its own outcome (any top-level run's start
-/// clears the session's).
+/// How the look's run ended, by the session's outcome: still this run's,
+/// since the look holds the session's turn (any top-level run's start
+/// clears it; a finished run's record is gone).
 fn how_it_ended(state: &ServerState, session: &str, run: Option<String>) -> Ended {
     use crate::cannot_run::CannotRun;
     use crate::provider::error::ProviderErrorKind;
@@ -491,10 +507,10 @@ fn how_it_ended(state: &ServerState, session: &str, run: Option<String>) -> Ende
         .run_store
         .outcome(session)
         .filter(|o| Some(&o.run_id) == run.as_ref());
-    let failed = outcome
-        .as_ref()
-        .is_some_and(|o| o.status != AgentRunStatus::Completed)
-        || run.is_none();
+    let failed = run.is_none()
+        || outcome
+            .as_ref()
+            .is_some_and(|o| o.status != AgentRunStatus::Completed);
     let rate_limited = outcome
         .and_then(|o| o.cannot_run)
         .is_some_and(|why| match why {
@@ -510,22 +526,20 @@ fn how_it_ended(state: &ServerState, session: &str, run: Option<String>) -> Ende
 }
 
 /// The asks that joined a run now over: how it ended.
+/// A finished run's record is removed, so its end is read from the
+/// session's outcome; once a later run has cleared that, the ask is read as
+/// done (the view is rebuilt on the run's own end, so that is rare).
 fn settle_joined(state: &ServerState, session: &str, asks: &mut HashMap<String, Serving>) {
+    let store = &state.manager.run_store;
     for ask in asks.values_mut().filter(|ask| ask.over.is_none()) {
         let By::Run(run) = &ask.by else { continue };
-        if state
-            .manager
-            .run_store
+        if store
             .get_run(run)
             .is_some_and(|r| r.status == AgentRunStatus::Running)
         {
             continue;
         }
-        let outcome = state
-            .manager
-            .run_store
-            .outcome(session)
-            .filter(|o| &o.run_id == run);
+        let outcome = store.outcome(session).filter(|o| &o.run_id == run);
         ask.over = Some(outcome.is_some_and(|o| o.status != AgentRunStatus::Completed));
     }
 }

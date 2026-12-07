@@ -7,7 +7,7 @@
 
 use crate::app_index::{action, install_app_with};
 use crate::person_lan::lan_address;
-use crate::support::model::{slow, Agent, Call, LOOK};
+use crate::support::model::{slow, Agent, Call, ASKS, LOOK};
 use crate::support::peer::Peer;
 use crate::support::{error, text, tool, Setup, World};
 use serde_json::{json, Value};
@@ -1372,6 +1372,86 @@ async fn a_rate_limited_look_holds_lines_back_but_not_asks() {
     assert_eq!(w.model.looks().len(), refused, "a line started a look under the floor");
     page.call("t1", "text_side", json!({"op": "ask", "what": "the weather"})).await;
     until("a look for the ask", async || w.model.looks().len() > refused).await;
+    page.end().await;
+    w.assert_all_scripted();
+}
+
+/// An ask is closed end to end by what its look did: a `tell_voice` naming
+/// it, a Did of the run serving it (a remember's memory write), or that
+/// run's end when it only answered in words, its words kept in the chat.
+#[tokio::test]
+async fn an_ask_is_closed_by_what_its_look_did() {
+    let found = json!({"kind": "found", "text": "Coffee Break Spanish", "for": "a0"});
+    let looks = vec![
+        tool("tell_voice", found),
+        text("SILENT"),
+        tool("mcp__memory__memory_add", json!({"content": "Alex works nights.", "user_directed": true})),
+        text("SILENT"),
+        text("Figs with honey: bake them twenty minutes."),
+    ];
+    let w = World::start(Setup::default().looks(looks)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let ask = async |id: &str, op: &str, what: &str| -> String {
+        let mark = w.mark();
+        let taken = page.call(id, "text_side", json!({"op": op, "what": what})).await;
+        w.finish_run(&sid, Agent::Ling, mark).await;
+        taken["result"].as_str().unwrap().strip_prefix("taken ").expect("an id").to_string()
+    };
+    assert_eq!(ask("t1", "ask", "a Spanish podcast").await, "a0", "the look's script names a0");
+    let told = |id: &str, says: &'static str| {
+        let id = id.to_string();
+        move |items: &[Value]| items.iter().any(|i| i["text"].as_str().is_some_and(|t| t.contains(&id) || t.contains(says)))
+    };
+    state_items(&page, told("for your ask a0", "Coffee Break Spanish")).await;
+    let kept = ask("t2", "remember", "I work nights").await;
+    let did = state_items(&page, |items| items.iter().any(|i| i["section"] == "did")).await;
+    let did: Vec<&Value> = did.iter().filter(|i| i["section"] == "did").collect();
+    assert!(did.iter().any(|i| i["text"].as_str().unwrap().contains("Alex works nights.")), "{did:?} ({kept})");
+    let figs = ask("t3", "ask", "a fig recipe").await;
+    let done = format!("done with your ask {figs}");
+    state_items(&page, |items| items.iter().any(|i| i["text"].as_str().is_some_and(|t| t.contains(&done)))).await;
+    let read = page.call("r1", "text_side", json!({"op": "read"})).await;
+    assert!(!read["result"].as_str().unwrap().contains("(open)"), "{read}");
+    for id in ["a0", kept.as_str(), figs.as_str()] {
+        let dropped = page.call(&format!("d-{id}"), "text_side", json!({"op": "drop", "id": id})).await;
+        assert_eq!(dropped["state"], "refused", "{id} is still open: {dropped}");
+    }
+    let rows = w.raw_rows(&sid);
+    assert!(rows.iter().any(|r| r["content"] == "Figs with honey: bake them twenty minutes."), "not kept");
+    page.end().await;
+    w.assert_all_scripted();
+}
+
+/// An ask while a look runs joins it at its next step, and while a typed
+/// turn runs joins that: no second run starts beside either.
+#[tokio::test]
+async fn an_ask_joins_the_run_in_flight() {
+    let looks = vec![slow(text("Reading what was said, slowly, line by line.\n\nSILENT")), text("SILENT")];
+    let typed = vec![slow(text("Thinking it over, slowly, before I answer you.")), text("Done.")];
+    let w = World::start(Setup::default().looks(looks).script(Agent::Ling, typed)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let mark = w.mark();
+    page.say(&[("p1", "person", "Is the oven off?")]).await;
+    until("a look", async || w.model.looks().len() == 1).await;
+    page.call("t1", "text_side", json!({"op": "ask", "what": "the weather"})).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let told = told_last(&w);
+    assert_eq!(told.len(), 2, "{told:#?}");
+    assert!(told[1].starts_with(ASKS) && told[1].contains("the weather"), "{}", told[1]);
+
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "What should I cook?").await;
+    until("the typed turn", async || w.model.calls_of(Agent::Ling).len() == 1).await;
+    page.call("t2", "text_side", json!({"op": "ask", "what": "a fig recipe"})).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(w.model.looks().len(), 2, "a look started beside the typed turn");
+    let typed = w.model.calls_of(Agent::Ling);
+    assert_eq!(typed.len(), 2);
+    assert!(typed[1].last_user().starts_with(ASKS) && typed[1].last_user().contains("a fig recipe"));
     page.end().await;
     w.assert_all_scripted();
 }

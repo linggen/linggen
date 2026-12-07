@@ -18,6 +18,8 @@ const CATCH_ALL: &str = "unscripted";
 /// What every note of a look beside a live talk begins with (the engine's
 /// `prompts/talk.toml`): Ling's calls that answer one are a look's.
 pub const LOOK: &str = "[beside the talk]";
+/// What an ask of the voice sent to a text run at its next step begins with.
+pub const ASKS: &str = "[your voice asks]";
 /// The scenario of the scripted looks.
 const LOOKS: &str = "look";
 
@@ -112,13 +114,18 @@ impl FakeModel {
         for (agent, replies) in scripts {
             builder = builder.fixtures(member_fixtures(*agent, replies));
         }
-        let look = || Fixture::new().match_system_prompt(Agent::Ling.marker()).match_user_message(LOOK);
+        let told = |marker: &str| Fixture::new().match_system_prompt(Agent::Ling.marker()).match_user_message(marker);
+        // A scripted look's next step may be on an ask it was sent; an ask
+        // sent to a typed turn falls to Ling's own script.
         for (i, reply) in looks.iter().enumerate() {
             let need = if i == 0 { String::new() } else { i.to_string() };
             let next = (i + 1).to_string();
-            builder = builder.fixture(respond(look(), reply).with_scenario(LOOKS, Some(&need), Some(&next)).with_priority(7));
+            for marker in [LOOK, ASKS] {
+                let step = respond(told(marker), reply).with_scenario(LOOKS, Some(&need), Some(&next));
+                builder = builder.fixture(step.with_priority(7));
+            }
         }
-        builder = builder.fixture(look().respond_with_content("SILENT").with_priority(6));
+        builder = builder.fixture(told(LOOK).respond_with_content("SILENT").with_priority(6));
         for extra in extras {
             builder = builder.fixture(
                 Fixture::new()
@@ -156,10 +163,12 @@ impl FakeModel {
             .collect()
     }
 
-    /// Ling's calls that answer a look beside a live talk, in order: its
-    /// note is their last person's message.
+    /// Ling's calls that a look beside a live talk or an ask of the voice
+    /// started or went on with, in order: its note or notice is their last
+    /// person's message.
     pub fn looks(&self) -> Vec<Call> {
-        self.calls().into_iter().filter(|c| c.last_user().contains(LOOK)).collect()
+        let told = |c: &Call| [LOOK, ASKS].iter().any(|m| c.last_user().contains(m));
+        self.calls().into_iter().filter(|c| c.scenario.as_deref() != Some(Agent::Ling.id()) && told(c)).collect()
     }
 
     /// Calls no script covered: unmatched, or answered by the catch-all.
