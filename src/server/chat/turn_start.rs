@@ -55,6 +55,13 @@ pub(crate) enum TurnStart {
     /// words to her are [`Self::Person`]). Built by [`Self::told`],
     /// [`Self::at_her_door`] and [`Self::resent_at_her_door`] alone.
     Hers(Origin),
+    /// A turn of the text side the engine starts beside a live talk, to
+    /// look at what is said there (design-one-agent-many-models § 7.4): a
+    /// typed turn at the talk's place, its kickoff no row, the person's
+    /// words already rows of the voice. A person's typed message during a
+    /// talk is not this: it keeps its own start.
+    #[allow(dead_code)] // started by the talk's watch (`live_talk/watch.rs`), a later step
+    BesideTheTalk,
 }
 
 impl TurnStart {
@@ -115,7 +122,14 @@ impl TurnStart {
     fn reads(self, was: ReadOrigin) -> ReadOrigin {
         match self {
             Self::OwnerHere => ReadStart::OwnerTyped,
-            Self::Person | Self::Aloud | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
+            Self::Person
+            | Self::Aloud
+            | Self::LiveVoice
+            | Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::Hers(_) => {
                 ReadStart::Unattended(was)
             }
         }
@@ -128,7 +142,7 @@ impl TurnStart {
     fn person_spoke(self) -> bool {
         match self {
             Self::OwnerHere | Self::Person | Self::Aloud | Self::LiveVoice => true,
-            Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
+            Self::BesideTheTalk | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
         }
     }
 
@@ -138,7 +152,14 @@ impl TurnStart {
     pub(crate) fn asked_aloud(self) -> bool {
         match self {
             Self::Aloud => true,
-            Self::OwnerHere | Self::Person | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
+            Self::OwnerHere
+            | Self::Person
+            | Self::LiveVoice
+            | Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::Hers(_) => false,
         }
     }
 
@@ -146,21 +167,50 @@ impl TurnStart {
     /// ([`Origin`]). Every start but hers is the answer path.
     pub(crate) fn origin(self) -> Origin {
         match self {
-            Self::OwnerHere | Self::Person | Self::Aloud | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine => {
-                Origin::Person
-            }
+            Self::OwnerHere
+            | Self::Person
+            | Self::Aloud
+            | Self::LiveVoice
+            | Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine => Origin::Person,
             Self::Hers(origin) => origin,
         }
     }
 
     /// Which side of Ling the turn is (`engine::side`): a live talk is the
-    /// voice's; every other start is the text side's.
+    /// voice's; every other start is the text side's, a turn beside a talk
+    /// included.
     pub(crate) fn side(self) -> Side {
         match self {
             Self::LiveVoice => Side::Voice,
-            Self::OwnerHere | Self::Person | Self::Aloud | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
-                Side::Text
-            }
+            Self::OwnerHere
+            | Self::Person
+            | Self::Aloud
+            | Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::Hers(_) => Side::Text,
+        }
+    }
+
+    /// Whether the turn's kickoff is kept as a row of the session. A turn
+    /// beside a talk keeps none: its kickoff rides as the run's note, so a
+    /// lesson's many looks fill no thread (design § 7.3).
+    #[allow(dead_code)] // read by the talk's watch (`live_talk/watch.rs`), a later step
+    pub(crate) fn keeps_its_kickoff(self) -> bool {
+        match self {
+            Self::BesideTheTalk => false,
+            Self::OwnerHere
+            | Self::Person
+            | Self::Aloud
+            | Self::LiveVoice
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::Hers(_) => true,
         }
     }
 
@@ -205,7 +255,14 @@ impl TurnStart {
     fn heard(self, words: Option<String>) -> Option<String> {
         match self {
             Self::Aloud => Some(words.unwrap_or_default()),
-            Self::OwnerHere | Self::Person | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => None,
+            Self::OwnerHere
+            | Self::Person
+            | Self::LiveVoice
+            | Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::Hers(_) => None,
         }
     }
 }
@@ -229,6 +286,7 @@ mod tests {
             (TurnStart::Relayed, LocalTask, LocalTask, false, "user"),
             (TurnStart::Resumed, LocalTask, LocalTask, false, "user"),
             (TurnStart::Engine, LocalTask, LocalTask, false, "user"),
+            (TurnStart::BesideTheTalk, LocalTask, LocalTask, false, "user"),
             (TurnStart::Hers(Origin::Asked), LocalTask, LocalTask, false, "asked"),
             (TurnStart::Hers(Origin::Glance), LocalTask, LocalTask, false, "glance"),
         ];
@@ -241,6 +299,8 @@ mod tests {
             assert_eq!(start.origin().name(), name, "{start:?}");
             let voice = matches!(start, TurnStart::LiveVoice);
             assert_eq!(start.driver() == Driver::LiveVoice, voice, "{start:?}");
+            assert_eq!(start.side() == Side::Voice, voice, "{start:?}");
+            assert_eq!(start.keeps_its_kickoff(), start != TurnStart::BesideTheTalk, "{start:?}");
         }
     }
 
@@ -276,7 +336,7 @@ mod tests {
         assert_eq!(TurnStart::Aloud.settings(TurnSettings::default()).heard.as_deref(), Some(""), "fail closed");
         for start in [
             TurnStart::OwnerHere, TurnStart::Person, TurnStart::LiveVoice, TurnStart::Relayed, TurnStart::Resumed, TurnStart::Engine,
-            TurnStart::Hers(Origin::Glance), TurnStart::resent_at_her_door(Origin::Person),
+            TurnStart::BesideTheTalk, TurnStart::Hers(Origin::Glance), TurnStart::resent_at_her_door(Origin::Person),
         ] {
             assert_eq!(start.settings(words()).heard, None, "{start:?}");
         }
@@ -388,6 +448,15 @@ mod structure_lock {
         }
         assert_eq!(outside("TurnStart::LiveVoice"), [want("src/server/live_talk/turn.rs", 1)]);
         assert_eq!(outside("stand_down("), [want("src/server/chat/handler.rs", 1)]);
+        // A turn beside a talk is driven as a typed one (the voice's driver
+        // would give it the lean prompt, no manuals), and keeps no kickoff
+        // row. The talk's watch (`live_talk/watch.rs`) will be the one file
+        // that starts one; until it is built, none does.
+        use super::TurnStart;
+        use crate::engine::session_spec::Driver;
+        assert_eq!(TurnStart::BesideTheTalk.driver(), Driver::Typed);
+        assert!(!TurnStart::BesideTheTalk.keeps_its_kickoff());
+        assert!(outside("TurnStart::BesideTheTalk").is_empty(), "{:?}", outside("TurnStart::BesideTheTalk"));
     }
 
     /// The words a person spoke reach the one place that weighs a spoken
