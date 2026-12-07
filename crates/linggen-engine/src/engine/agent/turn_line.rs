@@ -5,7 +5,9 @@
 //! The one place that decides how a turn stands in line beside a talk. A
 //! person's typed words take the turn lock alone, talk or no talk
 //! ([`TurnLine::beside_the_talk`]; the chat's door asks): a talk goes on
-//! beside them, and opens beside them while they run (design § 8). Every
+//! beside them, and opens beside them while they run (design § 8); so does a
+//! background task's end while a talk of its agent is open (the server's
+//! `live_talk::watch::task_end_beside_the_talk` decides it). Every
 //! other turn (a page's kickoff, a task's end, Yinyue's, a plan's run) takes
 //! the floor first, then the turn lock, and holds both while it runs
 //! ([`TurnLine::lock_owned`]): it waits for a talk to end, and no talk opens

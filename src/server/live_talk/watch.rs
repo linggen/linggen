@@ -15,6 +15,11 @@
 //!   by the same mailbox; with none in flight a look starts at once.
 //! - **The floor:** [`WATCH_FLOOR`] holds person rows back only while the
 //!   rate limit pushes back (a look that failed on it); an ask never waits.
+//! - **A background task's end** while a talk of its agent is open
+//!   ([`task_end_beside_the_talk`]): its turn stands beside the talk (the
+//!   turn lock alone, as typed words do), its notice kept as a row as ever
+//!   and told that the voice is talking, so it can tell her the result while
+//!   the talk is open (design § 7.1, U4).
 //! - **Hang-up** ([`Talk::hung_up`]): one last look over the rest, its note
 //!   saying the talk is over; asks still open go on to their end.
 //! - **Which run serves an ask**, and how that run ended, is kept here in
@@ -360,6 +365,23 @@ impl Talk {
         rows.iter()
             .any(|row| row.side() == Side::Voice && !row.is_observation && row.author().is_person())
     }
+}
+
+/// A background task of `agent` ended in `session`: when a talk of that
+/// agent is open there, its turn's place in line beside the talk (it waits
+/// for no talk to end) and its notice, told that the voice is talking. `None`
+/// with no such talk: it waits for the floor as every engine-started turn
+/// does (`turn_line`). The one place a task's end stands beside a talk.
+pub(crate) fn task_end_beside_the_talk(
+    state: &ServerState,
+    session: &str,
+    agent: &str,
+    notice: &str,
+) -> Option<(chat::helpers::TurnSlot, String)> {
+    crate::server::resident::running_talk(session).filter(|talk| talk.agent == agent)?;
+    let line = state.manager.session_turn(session);
+    let (_, place) = chat::helpers::take_turn_place_beside_the_talk(line);
+    Some((place, format!("{notice}{}", prompt(keys::TALK_TASK_ENDED, &[]))))
 }
 
 /// How a look's run ended.

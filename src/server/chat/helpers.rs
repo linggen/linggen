@@ -463,7 +463,8 @@ pub(crate) fn take_turn_place(line: TurnLine) -> (bool, TurnSlot) {
     first_poll(Box::pin(line.lock_owned()))
 }
 
-/// [`take_turn_place`] for a person's typed words: beside a live talk.
+/// [`take_turn_place`] for a person's typed words, a look, and a task's end
+/// while a talk of its agent is open (`live_talk::watch`): beside a live talk.
 pub(crate) fn take_turn_place_beside_the_talk(line: TurnLine) -> (bool, TurnSlot) {
     first_poll(Box::pin(line.beside_the_talk()))
 }

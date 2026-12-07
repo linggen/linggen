@@ -348,13 +348,15 @@ fn voice_engine_is_the_talks_alone() {
             want("src/server/live_talk/turn.rs", 1),
         ]
     );
-    // Only a person's typed words and the text side's looks run beside a talk.
+    // Only a person's typed words, the text side's looks, and a task's end
+    // while a talk of its agent is open (`watch::task_end_beside_the_talk`)
+    // run beside a talk.
     assert_eq!(
         found("take_turn_place_beside_the_talk("),
         [
             want("src/server/chat/handler.rs", 1),
             want("src/server/chat/helpers.rs", 1),
-            want("src/server/live_talk/watch.rs", 1),
+            want("src/server/live_talk/watch.rs", 2),
         ]
     );
 }

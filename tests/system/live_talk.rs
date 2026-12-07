@@ -848,13 +848,17 @@ async fn stop_in_the_chat_stops_the_text_side_not_the_talk() {
     w.assert_all_scripted();
 }
 
-/// A page's hidden kickoff and a background task's end wait for the talk's
-/// end; neither ends it, and both run after it.
+/// A background task's end is told beside the talk while it is open (the
+/// text side tells the voice the result: U4), its notice kept as a row a
+/// later typed turn reads; a page's hidden kickoff still waits for the
+/// talk's end, and neither ends it.
 #[tokio::test]
-async fn a_kickoff_and_a_task_end_wait_for_the_talk() {
-    let background = tool("Bash", json!({"cmd": "sleep 2; echo TASK-DONE", "run_in_background": true}));
-    let script = vec![background, text("Started."), text("First after."), text("Second after.")];
-    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
+    let background = tool("Bash", json!({"cmd": "sleep 4; echo TASK-DONE", "run_in_background": true}));
+    let script = vec![background, text("Started."), text("First after."), text("Typed after.")];
+    let told = tool("tell_voice", json!({"kind": "found", "text": "the job printed TASK-DONE"}));
+    let looks = vec![told, text("The job is done.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script).looks(looks)).await;
     let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
     let mark = w.mark();
     w.api.chat(&sid, &w.work(), "Run it behind.").await;
@@ -868,24 +872,22 @@ async fn a_kickoff_and_a_task_end_wait_for_the_talk() {
     let before = w.model.calls_of(Agent::Ling).len();
     let page = Page::open(&w, &sid, None, json!({})).await;
     w.api.chat(&sid, &w.work(), "[HIDDEN] The page says good morning.").await;
-    tokio::time::sleep(Duration::from_secs(4)).await;
+    // The task ends during the talk: its turn runs now, and what it told
+    // the voice reaches the page while the talk is open.
+    let items = state_items(&page, |items| items.iter().any(|i| i["text"].as_str().is_some_and(|t| t.contains("TASK-DONE")))).await;
+    let found = items.iter().find(|i| i["text"].as_str().is_some_and(|t| t.contains("TASK-DONE"))).unwrap();
+    assert_eq!(found["section"], "found", "{found}");
+    let ended = w.model.looks().into_iter().find(|c| c.last_user().contains("TASK-DONE")).expect("the task's end told beside the talk");
+    assert!(ended.last_user().contains(LOOK) && ended.last_user().contains("tell_voice"), "{}", ended.last_user());
     assert_eq!(page.call("c1", "text_side", json!({"op": "read"})).await["state"], "done", "the talk went on");
-    assert_eq!(w.model.calls_of(Agent::Ling).len(), before, "a turn ran under the talk");
+    assert_eq!(w.model.calls_of(Agent::Ling).len(), before, "the kickoff ran under the talk");
     page.end().await;
-    until("both turns after the talk", async || w.model.calls_of(Agent::Ling).len() == before + 2).await;
-    let after: String = w.model.calls_of(Agent::Ling)[before..].iter().map(Call::text).collect();
-    assert!(after.contains("good morning") && after.contains("TASK-DONE"), "{after}");
-    let calls = w.model.calls_of(Agent::Ling);
-    for later in &calls[before..] {
-        let (now, then) = (told(later), told(&calls[before - 1]));
-        assert_eq!(now.0, then.0);
-        let new: Vec<&str> = now.1.split("\\n").filter(|l| !then.1.contains(l)).collect();
-        // The one line every turn that nobody typed is given.
-        assert!(
-            new.iter().all(|l| l.starts_with("The person did not type this turn")),
-            "a turn after the talk is told something else: {new:#?}"
-        );
-    }
+    until("the kickoff after the talk", async || w.model.calls_of(Agent::Ling).len() == before + 1).await;
+    assert!(w.model.calls_of(Agent::Ling)[before].text().contains("good morning"));
+    // The end is a row of the thread: a later typed turn reads it.
+    w.turn(&sid, &w.work(), "And the job?", Agent::Ling).await;
+    let typed = w.model.calls_of(Agent::Ling).last().unwrap().thread();
+    assert!(typed.iter().any(|(_, t)| t.contains("TASK-DONE")), "{typed:#?}");
     w.assert_all_scripted();
 }
 

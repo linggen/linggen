@@ -39,6 +39,10 @@ description = "The voice dropped an ask a text run may be working on"
 vars = ["id"]
 text = "[your voice asks] Never mind her ask {id}: they no longer want it. Stop work on it."
 
+[task_ended]
+description = "Added to a background task's end told while a live talk is open (its notice is kept as a row)"
+text = "\n\n[beside the talk] Your voice is talking with them live now. If they asked for this, or are waiting for it, tell your voice with tell_voice (found; for: her ask's id when she asked for it) in a sentence or two; the detail stays here in the chat."
+
 [said]
 description = "What was said aloud while a look runs, sent at its next step"
 vars = ["lines"]

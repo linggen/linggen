@@ -256,6 +256,38 @@ fn an_ask_is_answered_by_its_runs_did_or_its_end() {
     assert!(of(&build(&rows, 0, &looking), Section::Doing).is_empty());
 }
 
+/// An ask whose look handed the work to a background task is not told done
+/// when the look ends: it goes on in that task, whose end tells it. A task
+/// that ran before the ask is not it.
+#[test]
+fn an_ask_handed_to_a_background_task_is_not_told_done() {
+    let asked = call(Side::Voice, TEXT_SIDE, json!({"op": "ask", "what": "fix the test", "asked": "a0"}), "taken a0", false)
+        .map(|row| ChatMsg { timestamp: 100, ..row });
+    let task = |started_at: u64| BackgroundTask {
+        id: "t1".into(),
+        owner_agent: None,
+        child_owner: false,
+        kind: "shell".into(),
+        title: "cargo test".into(),
+        status: "running".into(),
+        started_at,
+        ended_at: None,
+        activity: None,
+        summary: None,
+        output_file: None,
+        subagent_id: None,
+        place: None,
+    };
+    let live = |started_at: u64| Live {
+        tasks: vec![task(started_at)],
+        served: Served { asks: [("a0".to_string(), (Some("r-look".to_string()), Some(false)))].into(), looking: None },
+        ..quiet()
+    };
+    let told = |started_at: u64| of(&build(&asked, 0, &live(started_at)), Section::Did)[0].text.clone();
+    assert_eq!(told(100_500), "your ask a0 (\"fix the test\") goes on in a background task (cargo test); its result is told when it ends");
+    assert_eq!(told(99_000), "done with your ask a0 (\"fix the test\"); anything to show is in the chat");
+}
+
 /// Live facts: the running turn (what was typed, its newest call), its tasks,
 /// and the cards that are not the voice's own call's.
 #[test]

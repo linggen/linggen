@@ -230,7 +230,11 @@ async fn settle(state: &std::sync::Arc<super::ServerState>, session: &str, task:
     if std::env::var_os("LINGGEN_TEST_COLD_TASK_END").is_some() {
         state.manager.remove_session_engine(session).await;
     }
-    let (_, place) = super::chat::helpers::take_turn_place(state.manager.session_turn(session));
+    // While a talk of its agent is open, its end is told beside the talk.
+    let (place, notice) = match super::live_talk::watch::task_end_beside_the_talk(state, session, &agent_id, &notice) {
+        Some(beside) => beside,
+        None => (super::chat::helpers::take_turn_place(state.manager.session_turn(session)).1, notice),
+    };
     let told = (session.to_string(), agent_id, notice, "system".to_string());
     let origin = crate::server::resident::Origin::TaskEnd;
     tokio::spawn(tell_in_place(state.clone(), told, (place, started_in), (None, origin)));

@@ -32,6 +32,7 @@ pub mod keys {
     pub const TALK_REMEMBER: &str = "talk.remember";
     pub const TALK_DROPPED: &str = "talk.dropped";
     pub const TALK_SAID: &str = "talk.said";
+    pub const TALK_TASK_ENDED: &str = "talk.task_ended";
     // -- system-prompt.* --------------------------------------------------
     pub const SYSTEM_FALLBACK_IDENTITY: &str = "system-prompt.fallback_identity";
     pub const SYSTEM_SKILLS_HEADER: &str = "system-prompt.skills_header";
@@ -487,6 +488,7 @@ mod tests {
             keys::TALK_REMEMBER,
             keys::TALK_DROPPED,
             keys::TALK_SAID,
+            keys::TALK_TASK_ENDED,
             keys::SYSTEM_WORLD_BLOCK,
             keys::SYSTEM_NOTES_BLOCK,
             keys::SYSTEM_UNAVAILABLE_HEADER,

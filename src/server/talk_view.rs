@@ -356,6 +356,8 @@ struct Live {
 /// A call in the rows, with its result once it came.
 struct Call {
     at: usize,
+    /// When its row was written (seconds).
+    when: u64,
     side: Side,
     name: String,
     args: Value,
@@ -392,7 +394,10 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
         let Some((_, Some(failed))) = live.served.asks.get(&ask.id) else {
             continue;
         };
-        items.push(ask.ended(*failed));
+        // Its run handed the work to a background task that still runs:
+        // the ask goes on there, and the task's end tells it (`watch`).
+        let behind = live.tasks.iter().find(|task| task.started_at / 1000 >= ask.when);
+        items.push(ask.ended(*failed, behind.map(|task| task.title.as_str())));
         answered.insert(ask.id.clone());
     }
     items.extend(keep_asked(
@@ -426,6 +431,7 @@ fn read_rows(rows: &[ChatMsg], from_row: usize) -> (Vec<Call>, Option<(usize, St
             Some(ToolRow::Call { name, args }) => {
                 calls.push(Call {
                     at,
+                    when: row.timestamp,
                     side: row.side(),
                     name,
                     args,
@@ -459,6 +465,8 @@ fn starts_a_text_turn(row: &ChatMsg) -> bool {
 struct Ask {
     id: String,
     at: usize,
+    /// When it was asked (seconds).
+    when: u64,
     what: String,
     remember: bool,
     dropped: bool,
@@ -488,11 +496,17 @@ impl Ask {
 impl Ask {
     /// The ask's run is over and nothing else answered it: a Did that says
     /// how it ended, told.
-    fn ended(&self, failed: bool) -> Item {
+    /// `behind`: the background task it goes on in, still running.
+    fn ended(&self, failed: bool, behind: Option<&str>) -> Item {
         let what = cut(&self.what, 60);
-        let text = match failed {
-            true => format!("could not finish your ask {} (\"{what}\")", self.id),
-            false => format!("done with your ask {} (\"{what}\"); anything to show is in the chat", self.id),
+        let text = match (failed, behind) {
+            (true, _) => format!("could not finish your ask {} (\"{what}\")", self.id),
+            (false, Some(task)) => format!(
+                "your ask {} (\"{what}\") goes on in a background task ({}); its result is told when it ends",
+                self.id,
+                cut(task, 60)
+            ),
+            (false, None) => format!("done with your ask {} (\"{what}\"); anything to show is in the chat", self.id),
         };
         let item = Item::new(format!("e{}", self.id), Section::Did, text, usize::MAX - 1);
         Item { answers: Some(self.id.clone()), ..item }
@@ -532,6 +546,7 @@ fn asked(calls: &[Call]) -> HashMap<String, Ask> {
                     Ask {
                         id,
                         at: call.at,
+                        when: call.when,
                         what,
                         remember,
                         dropped: false,
