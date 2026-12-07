@@ -357,14 +357,18 @@ pub struct AgentEngine {
     // Conversational history for chat — a cache of the session's thread
     // (`messages.jsonl` is the truth; `server::chat::thread` builds it).
     pub chat_history: Vec<ChatMessage>,
-    /// Where `chat_history` last caught up with the session's file: rows
-    /// after this mark written by another member, or a rewrite since, make
+    /// Where `chat_history` last read the session's file (`thread::sync`):
+    /// rows after it of this engine's own side it holds already; the other
+    /// side's are appended; another member's row, or a rewrite since, make
     /// the cache stale and the thread is rebuilt from the file.
     pub thread_mark: Option<ThreadMark>,
-    /// The in-loop compactor wrote a summary into the session file. `mark`
-    /// would otherwise treat the cache as caught up — the rewrite happened
-    /// before it — so the next sync rebuilds from that summary.
+    /// The in-loop compactor wrote a summary into the session file: the
+    /// next sync rebuilds from that summary, whatever the mark says.
     pub reload_thread: bool,
+    /// Which side of Ling this engine is (`engine::side`): the text side,
+    /// but the voice's own engine (`AgentManager::voice_engine`). Every row
+    /// it saves carries it (`save_row`).
+    pub(crate) side: crate::engine::side::Side,
     // Active skill if any
     pub active_skill: crate::engine::turn_place::Held<Skill>,
     // Active mission frame, set when the scheduler dispatches a mission.
@@ -760,6 +764,7 @@ impl AgentEngine {
             chat_history: Vec::new(),
             thread_mark: None,
             reload_thread: false,
+            side: Default::default(),
             active_skill: Default::default(),
             active_mission: None,
             available_skills_metadata: Vec::new(),

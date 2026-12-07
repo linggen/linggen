@@ -904,6 +904,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         };
         let mut history = vec![
             msg("user", "[HIDDEN] [scene] opened", false),
@@ -958,6 +959,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         };
         for msg in [
             row("user", "hello", false),

@@ -357,6 +357,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         }
     }
     fn user(text: &str, ts: u64) -> ChatMsg {

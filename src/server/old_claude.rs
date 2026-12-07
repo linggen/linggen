@@ -157,6 +157,7 @@ fn seed_row(meta: &SessionMeta, content: String) -> ChatMsg {
         run_id: None,
         place: None,
         heard: false,
+        side: None,
     }
 }
 
@@ -233,6 +234,7 @@ mod tests {
             run_id: None,
             place: None,
             heard: false,
+            side: None,
         }
     }
 

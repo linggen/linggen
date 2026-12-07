@@ -816,6 +816,7 @@ async fn dispatch_mission_prompt(
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             );
         }
@@ -1054,6 +1055,7 @@ async fn dispatch_mission_prompt(
                             images: Vec::new(),
                             place: None,
                             heard: false,
+                            side: None,
                         },
                     );
                     // Ping the UI so it reloads persisted messages immediately
@@ -1160,6 +1162,7 @@ async fn append_run_report(
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         },
     );
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
@@ -1258,6 +1261,7 @@ fn note_unprepared(
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         },
     );
     let _ = state.events_tx.send(ServerEvent::StateUpdated);

@@ -67,8 +67,9 @@ impl AgentEngine {
         }
     }
 
-    /// Save `row` in the session's log as this run's. A person's row (a
-    /// kickoff's next item) opens a turn and never carries a run.
+    /// Save `row` in the session's log as this run's, and this engine's
+    /// side's. A person's row (a kickoff's next item) opens a turn and never
+    /// carries a run.
     pub(crate) async fn save_row(&self, session_id: Option<&str>, mut row: ChatMsg) {
         let Some(manager) = self.tools.get_manager() else {
             return;
@@ -76,6 +77,7 @@ impl AgentEngine {
         if !row.author().is_person() {
             row.run_id = self.run_id.clone();
         }
+        row.side = self.side.on_row();
         manager
             .add_chat_message(&self.cfg.ws_root, session_id.unwrap_or("default"), &row)
             .await;

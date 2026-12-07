@@ -583,6 +583,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         }
     }
 

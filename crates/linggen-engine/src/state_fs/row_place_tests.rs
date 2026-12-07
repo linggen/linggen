@@ -20,6 +20,7 @@ fn row(content: &str) -> ChatMsg {
         run_id: None,
         place: None,
         heard: false,
+        side: None,
     }
 }
 

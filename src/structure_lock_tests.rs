@@ -32,6 +32,10 @@
 //!   handed off), and only the two writers of a chat line in that file ask
 //!   it: no other production code builds a `ChatMsg` with `heard` anything
 //!   but a literal `false`.
+//! - The side of Ling a stored row names (`ChatMsg::side`) is written in two
+//!   places: the engine's one row saver (`AgentEngine::save_row`, its own
+//!   side) and the live talk's spoken lines (`chat::helpers::persist_spoken_line`,
+//!   the voice). No other production code sets it but to a literal `None`.
 //!
 //! - A skill app's page being opened is counted (`Telemetry::used(app,
 //!   "open", surface)`) only where its page is served, `app_pages::serve_app_file`:
@@ -67,12 +71,18 @@ const CLASS_WORDS_DECIDER: &str = "crates/linggen-engine/src/engine/permission/a
 const REACH_WORDS_DECIDER: &str = "crates/linggen-engine/src/engine/skill/reach.rs";
 /// The one place an app action's level is judged.
 const CLASS_JUDGE: &str = "crates/linggen-engine/src/engine/skill/judge.rs";
-/// The two writers of a row's `heard` mark, and the one rule they ask.
 /// The one place a skill app's page opening is counted.
 const APP_OPEN_COUNTER: &str = "src/server/app_pages.rs::serve_app_file";
-const HEARD_WRITERS: [&str; 2] = [
+/// The three writers of a row's `heard` mark, and the one rule they ask.
+const HEARD_WRITERS: [&str; 3] = [
     "src/server/chat/helpers.rs::persist_and_emit_with_images <- heard_mark",
+    "src/server/chat/helpers.rs::persist_spoken_line <- heard_mark",
     "src/server/chat/helpers.rs::persist_user_line <- heard_mark",
+];
+/// The two writers of a row's side, each from `Side::on_row`.
+const SIDE_WRITERS: [&str; 2] = [
+    "src/server/chat/helpers.rs::persist_spoken_line <- on_row",
+    "crates/linggen-engine/src/engine/run_scope.rs::save_row <- on_row",
 ];
 /// The one place the coding hosts, their records and the installer are named.
 const HOSTS_DECIDER: &str = "crates/linggen-engine/src/host_plugins.rs";
@@ -121,6 +131,9 @@ struct Found {
     /// `file::fn <- what` of every production `ChatMsg { heard: … }` whose
     /// value is not the literal `false` (what: the fn called, or `value`).
     heard_marks: Vec<String>,
+    /// `file::fn <- what` of every production `ChatMsg { side: … }` or
+    /// `….side = …` whose value is not the literal `None`.
+    side_marks: Vec<String>,
     /// `file::fn` of every production `.used(app, "open", surface)` call.
     app_opens: Vec<String>,
     /// The `.used(app, "open", ..)` calls whose app is not `app_label(..)`.
@@ -205,6 +218,19 @@ impl Scan<'_> {
     fn here(&self) -> String {
         let file = self.file.strip_prefix(self.root).unwrap_or(self.file);
         format!("{}::{}", file.display(), self.func)
+    }
+
+    /// A row's side set to `value`: kept unless it is the literal `None`.
+    fn side_mark(&mut self, value: &Expr) {
+        if matches!(value, Expr::Path(p) if p.path.is_ident("None")) {
+            return;
+        }
+        let by = match value {
+            Expr::MethodCall(call) => call.method.to_string(),
+            _ => "value".into(),
+        };
+        let here = format!("{} <- {by}", self.here());
+        self.found.side_marks.push(here);
     }
 }
 
@@ -361,7 +387,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
                 self.found.heard_marks.push(here);
             }
         }
+        let side = expr.fields.iter().find(|f| matches!(&f.member, syn::Member::Named(n) if n == "side"));
+        if let (true, Some(field)) = (row, side) {
+            self.side_mark(&field.expr);
+        }
         visit::visit_expr_struct(self, expr);
+    }
+
+    fn visit_expr_assign(&mut self, expr: &'ast syn::ExprAssign) {
+        if matches!(&*expr.left, Expr::Field(f) if matches!(&f.member, syn::Member::Named(n) if n == "side")) {
+            self.side_mark(&expr.right);
+        }
+        visit::visit_expr_assign(self, expr);
     }
 
     fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
@@ -637,11 +674,20 @@ fn a_hosts_permission_words_are_written_once() {
 }
 
 #[test]
+fn a_rows_side_is_written_by_the_engines_row_saver_and_the_talks_lines_alone() {
+    assert_eq!(
+        production().side_marks,
+        SIDE_WRITERS,
+        "a row's `side` is `None`, or `Side::on_row` in the engine's row saver and the talk's spoken lines"
+    );
+}
+
+#[test]
 fn the_spoken_mark_on_a_row_is_decided_in_one_place() {
     assert_eq!(
         production().heard_marks,
         HEARD_WRITERS,
-        "a row's `heard` is `false`, or `chat::helpers::heard_mark(..)` in the two writers of a chat line; never set from a request here"
+        "a row's `heard` is `false`, or `chat::helpers::heard_mark(..)` in the writers of a chat line; never set from a request here"
     );
 }
 
@@ -744,6 +790,7 @@ fn the_scan_finds_a_rows_mark_but_not_another_structs_nor_test_fixtures() {
            fn c(heard: bool) { let r = ChatMsg { heard, ..x() }; }
            fn d(req: &R) { let r = ChatMsg { heard: req.heard, ..x() }; }
            fn e(t: &T) { let s = TurnSettings { heard: t.heard.clone(), ..Default::default() }; }
+           fn g(r: &mut ChatMsg) { r.side = Side::Voice.on_row(); let q = ChatMsg { side: None, ..x() }; }
            #[cfg(test)] mod tests { fn f() { ChatMsg { heard: true }; } }
            #[test] fn t() { ChatMsg { heard: true }; }"#,
     )
@@ -758,4 +805,5 @@ fn the_scan_finds_a_rows_mark_but_not_another_structs_nor_test_fixtures() {
     }
     .visit_file(&parsed);
     assert_eq!(found.heard_marks, ["lib.rs::b <- heard_mark", "lib.rs::c <- value", "lib.rs::d <- value"]);
+    assert_eq!(found.side_marks, ["lib.rs::g <- on_row"]);
 }

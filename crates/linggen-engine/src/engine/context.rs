@@ -121,6 +121,7 @@ impl AgentEngine {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .await;
@@ -182,6 +183,7 @@ impl AgentEngine {
                 images: Vec::new(),
                 place: None,
                 heard: false,
+                side: None,
             },
         )
         .await;
@@ -259,6 +261,7 @@ impl AgentEngine {
                         images: Vec::new(),
                         place: None,
                         heard: false,
+                        side: None,
                     },
                 )
                 .await;

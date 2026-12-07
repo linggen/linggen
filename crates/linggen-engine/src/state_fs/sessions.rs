@@ -471,11 +471,21 @@ pub struct ChatMsg {
     /// page can show it. Rows before 2026-11-21 have none.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub heard: bool,
+    /// The side of Ling that wrote the row (`engine::side`): the voice's
+    /// rows of a live talk say so; the text side's say nothing, as every row
+    /// before sides. Read through [`ChatMsg::side`] alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<super::side::Side>,
 }
 
 pub use super::row_author::COMPACTION_SENDER;
 
 impl ChatMsg {
+    /// The side of Ling that wrote this row: the one reader of `side`.
+    pub fn side(&self) -> super::side::Side {
+        super::side::Side::of_row(self.side)
+    }
+
     /// The key of the place this row was written in, in session `meta`.
     pub fn place_in(&self, meta: &SessionMeta) -> String {
         match &self.place {
@@ -1462,6 +1472,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         };
         let msg2 = ChatMsg {
             run_id: None,
@@ -1478,6 +1489,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         };
         store.add_chat_message("s1", &msg1).unwrap();
         store.add_chat_message("s1", &msg2).unwrap();
@@ -1507,6 +1519,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         };
         let kept = serde_json::to_string(&row(Some("c-1-ab"))).unwrap();
         let back: ChatMsg = serde_json::from_str(&kept).unwrap();
@@ -1570,6 +1583,7 @@ mod tests {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .unwrap();
@@ -1591,6 +1605,7 @@ mod tests {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .unwrap();
@@ -1651,6 +1666,7 @@ mod tests {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .unwrap();
@@ -1709,6 +1725,7 @@ mod tests {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .unwrap();
@@ -1829,6 +1846,7 @@ mod tests {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .unwrap();

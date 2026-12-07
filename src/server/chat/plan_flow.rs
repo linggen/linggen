@@ -256,6 +256,7 @@ async fn say_of_plan(
         images: Vec::new(),
         place,
         heard: false,
+        side: None,
     };
     let event = ServerEvent::Message {
         from: from.to_string(),
@@ -578,6 +579,7 @@ async fn persist_plan_message(
         images: Vec::new(),
         place,
         heard: false,
+        side: None,
     };
     manager.add_chat_message(root, session_id, &msg).await;
 }

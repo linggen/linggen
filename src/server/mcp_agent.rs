@@ -371,6 +371,7 @@ pub async fn run(
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         },
     );
 
@@ -1571,6 +1572,7 @@ mod wait_ready_tests {
             run_id: None,
             place: None,
             heard: false,
+            side: None,
         }
     }
 

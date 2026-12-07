@@ -97,6 +97,7 @@ mod tests {
             run_id: None,
             place: place.map(str::to_string),
             heard: false,
+            side: None,
         }
     }
 

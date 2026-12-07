@@ -5,7 +5,7 @@
 //! does not need the engine.
 
 use super::{Refusal, Talk};
-use crate::server::chat::helpers::{persist_and_emit_with_images, persist_spoken_reply};
+use crate::server::chat::helpers::persist_spoken_line;
 use crate::server::chat::{client_id_of, person_is_here};
 use crate::server::ServerState;
 use serde::Deserialize;
@@ -74,17 +74,21 @@ impl Talk {
         Ok(lines.iter().map(|line| line.id.clone()).collect())
     }
 
+    /// One line as a row of the voice side: the person's is theirs, heard;
+    /// hers holds the talk's run.
     async fn keep(&self, state: &ServerState, line: &Line) -> bool {
         let (store, events, agent) = (&state.manager.global_sessions, &state.events_tx, self.agent.as_str());
         let (id, text) = (line.id.trim(), line.text.trim());
-        if line.who == Who::Ling {
-            let run = self.look(|t| t.run.clone());
-            return persist_spoken_reply((store, events), (agent, text), &self.session, id, run.as_deref());
-        }
-        person_is_here(state);
-        self.asked_anew();
-        let words = ("user", agent, text);
-        persist_and_emit_with_images(store, events, agent, words, Some(&self.session), false, Some(id), (None, None), &[], true).await
+        let from = match line.who {
+            Who::Ling => agent,
+            Who::Person => {
+                person_is_here(state);
+                self.asked_anew();
+                "user"
+            }
+        };
+        let run = self.look(|t| t.run.clone());
+        persist_spoken_line((store, events), (agent, from, text), &self.session, id, run.as_deref())
     }
 
     /// The turn is ending: what is said from here on is not of this talk, and

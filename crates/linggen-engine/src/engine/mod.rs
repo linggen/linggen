@@ -44,6 +44,7 @@ mod settings_change_tests;
 #[cfg(test)]
 mod skills_change_tests;
 pub mod shown_images;
+pub mod side;
 pub mod skill;
 pub mod skill_activation;
 pub mod skill_tool;
@@ -224,6 +225,7 @@ impl AgentEngine {
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             )
             .await;
@@ -487,6 +489,7 @@ impl AgentEngine {
                         images: Vec::new(),
                         place: None,
                         heard: false,
+                        side: None,
                     },
                 )
                 .await;

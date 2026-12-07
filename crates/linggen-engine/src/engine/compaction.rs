@@ -153,6 +153,7 @@ pub(crate) fn commit_compaction(
         images: Vec::new(),
         place: None,
         heard: false,
+        side: None,
     };
     rows = with_summary(rows, cut, row);
     // The summary sits at `cut`. Only the tail after it is shortened; the
@@ -181,6 +182,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         }
     }
 

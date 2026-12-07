@@ -277,23 +277,33 @@ pub(crate) async fn persist_and_emit_with_images(
         images: kept,
         place: None,
         heard: heard_mark(heard, from, via),
+        side: None,
     };
     keep_and_show((store, events_tx), session_id, msg, images)
 }
 
-/// What an agent said in a live talk, kept under the id of its line: the
-/// words are the voice's, the run is the talk's, so the calls made before
+/// A line said in a live talk, kept under the id of its line as a row of the
+/// voice side (`Side::Voice`), so the text side reads it as the other side's
+/// (`thread::sync`). `from`: the person, whose line is marked heard; or the
+/// agent, whose words carry the talk's `run_id`, so the calls made before
 /// them are drawn with them as in a typed turn (`run_calls`).
-pub(crate) fn persist_spoken_reply(
+pub(crate) fn persist_spoken_line(
     (store, events_tx): (&crate::state_fs::SessionStore, &crate::engine::event_bus::EventBus),
-    (agent_id, content): (&str, &str),
+    (agent_id, from, content): (&str, &str, &str),
     session_id: &str,
     client_id: &str,
     run_id: Option<&str>,
 ) -> bool {
+    let person = crate::state_fs::RowAuthor::of(from).is_person();
+    let (to, run_id) = match person {
+        true => (agent_id, None),
+        false => ("user", run_id),
+    };
     let row = crate::state_fs::sessions::ChatMsg {
         client_id: Some(client_id.to_string()),
-        ..chat_row((agent_id, agent_id, "user"), content, false, run_id)
+        heard: heard_mark(true, from, None),
+        side: crate::engine::side::Side::Voice.on_row(),
+        ..chat_row((agent_id, from, to), content, false, run_id)
     };
     keep_and_show((store, events_tx), Some(session_id), row, Vec::new())
 }
@@ -379,6 +389,7 @@ fn chat_row(
         images: Vec::new(),
         place: None,
         heard: false,
+        side: None,
     }
 }
 

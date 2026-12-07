@@ -190,6 +190,7 @@ pub(crate) async fn compact_session(
         images: Vec::new(),
         place: None,
         heard: false,
+        side: None,
     };
     let mut applied = false;
     let edited = store.edit_chat_history(session_id, |now| {
@@ -286,6 +287,7 @@ mod tests {
             images: Vec::new(),
             place: None,
             heard: false,
+            side: None,
         }
     }
 

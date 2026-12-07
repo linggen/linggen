@@ -660,6 +660,7 @@ fn keep_world(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
         images: Vec::new(),
         place: None,
         heard: false,
+        side: None,
     };
     let sid = ctx.session_id.as_deref().unwrap_or("default");
     if let Err(e) = ctx.manager.global_sessions.add_chat_message(sid, &row) {

@@ -571,6 +571,7 @@ pub(crate) async fn trigger_mission_core(
                     images: Vec::new(),
                     place: None,
                     heard: false,
+                    side: None,
                 },
             );
         }
