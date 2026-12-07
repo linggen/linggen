@@ -124,18 +124,15 @@ All sessions live in one flat directory. The `creator`, `project`, and `skill` f
 
 ### Large downloads
 
-Every large file the engine manages downloads in the background soon after
-install, never on first use: a person never waits on one.
+Local voice and picture models download in the background when the person
+chooses the local option; hearing is fetched on first use. A picture request
+can also start the picture lane. Existing weights are kept.
 
-- **When.** A lane stage (a venv or model) starts only when the machine is
-  quiet — no top-level agent run in flight and no chat turn for 5 minutes
-  (`quiet_for_background`, the fact mission catch-up uses; its clock starts
-  at boot). A download already running is not paused. The interpreter and
-  the `tools` venv are small and start at once, as does a model stage whose
-  snapshot is already in the cache (it only verifies and stamps).
+- **When.** Python and the `tools` venv start at boot. Requested local lanes
+  start immediately, subject to the lane gate and the download slot.
 - **One at a time.** Every download holds the runtime's download slot.
 - **What.** Python + `tools`; the voice lane (`tts` venv + Qwen3-TTS, ~2.1 GB; its hearing model, Whisper, ~1.6 GB, is fetched on first use, not at boot);
-  the pictures lane (`pictures` venv + FLUX.2 klein 4B, ~4.3 GB). Voice and pictures
+  the pictures lane (`pictures` venv + FLUX.2 klein 4B, ~4.3 GB). Requested lanes
   run where the lane gate admits them, pet on or off.
 - **A model fetch is one function.** The voice, hearing and picture models
   are fetched from the Hub by `hf_fetch::fetch` (rows of `runtime::HUB_MODELS`,

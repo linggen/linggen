@@ -3,11 +3,9 @@
 //! never depend on whatever `python3` a machine happens to have (a stock
 //! Mac without Xcode CLT has none at all).
 //!
-//! Everything here is fetched by [`prewarm`], a background task spawned on
-//! engine start, so nothing user-facing ever waits on a download. The big
-//! stages (each lane's venv and model) start only when the machine is
-//! quiet — no agent run in flight and no one chatting for a few minutes —
-//! and one download runs at a time ([`download_slot`]). Each
+//! [`prewarm`] prepares Python and the tools venv at engine start. Local
+//! model lanes are fetched when chosen, and one download runs at a time
+//! ([`download_slot`]). Each
 //! component is stamped on disk and re-verified on every boot; a stamp
 //! mismatch (version bump, changed package pins) rebuilds just that
 //! component. Downloads resume from a `.part` file and are SHA-256
@@ -389,19 +387,14 @@ pub async fn download_slot() -> tokio::sync::MutexGuard<'static, ()> {
     SLOT.lock().await
 }
 
-/// Boot runs every stage the lane gate admits — voice (venv + model,
-/// ~2.8 GB on bf16) and pictures (venv + ~4.3 GB model) — so neither waits for
-/// its first use. Python and the tools venv start at once (small, and
-/// skills call them on a fresh install's first turn); the lane stages
-/// wait for `quiet`. `progress` receives each stage payload; the server
-/// wires it to the live topic bus + retained store.
+/// Boot prepares Python and the tools venv, needed by skills. Local model
+/// lanes start on demand. Progress goes to the live topic bus and retained store.
 pub async fn prewarm(progress: Progress, quiet: Quiet) {
     prewarm_lanes(BOOT, progress, quiet).await
 }
 
-/// What boot carries: both lanes' stages. Not the hearing model — that is
-/// fetched when someone first speaks to her ([`ensure_hearing_in_background`]).
-const BOOT: Wanted = Wanted { voice: true, pictures: true, hearing: false };
+/// Boot carries no local model lanes; hearing is fetched on first use.
+const BOOT: Wanted = Wanted { voice: false, pictures: false, hearing: false };
 
 /// Which lanes a prewarm is asked to carry. Hearing is part of the voice
 /// lane (same venv, same machine gate) and needs the voice stages under it,
@@ -486,10 +479,15 @@ fn tts_model_stamp() -> PathBuf {
     runtime_dir().join("tts-model.stamp")
 }
 
-/// Run the picture stages now, off the caller's path. Boot already queues
-/// them for the first quiet moment; this is for a GenerateImage call that
-/// beats it (or a boot prewarm that gave up). The person asked, so it does
-/// not wait for quiet — only for the download slot.
+/// Run the voice stages after the person chooses this Mac's voice.
+pub fn ensure_voice_in_background() {
+    let wanted = Wanted { voice: true, pictures: false, hearing: false };
+    crate::hf_fetch::forget(&[TTS_MODEL]);
+    tokio::spawn(prewarm_lanes(wanted, progress_sink(), always_quiet()));
+}
+
+/// Run the picture stages when chosen or requested, off the caller's path.
+/// The person asked, so it waits only for the download slot.
 pub fn ensure_pictures_in_background() {
     let wanted = Wanted { voice: false, pictures: true, hearing: false };
     crate::hf_fetch::forget(&[PICTURE_MODEL]);
@@ -1282,6 +1280,12 @@ mod tests {
         std::fs::create_dir_all(snaps.join("abc123")).unwrap();
         assert!(hub_snapshot_present(hub.path(), repo));
         assert!(!model_cached("tts"), "a venv stage is never a cached model");
+    }
+
+    #[test]
+    fn boot_does_not_want_local_voice_or_pictures() {
+        assert!(!BOOT.voice, "boot must not download voice");
+        assert!(!BOOT.pictures, "boot must not download pictures");
     }
 
     #[test]

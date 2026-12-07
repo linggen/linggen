@@ -101,12 +101,8 @@ fn download_quiet(state: &Arc<ServerState>) -> crate::runtime::Quiet {
     Arc::new(move || state.quiet_for_background(DOWNLOAD_QUIET_SECS))
 }
 
-/// Managed Python runtime: fetch/repair in the background so no skill,
-/// voice or picture ever waits on a download. Every stage the lane gate
-/// admits runs — voice (~2.1 GB) and pictures (~4.3 GB) — pet on or off,
-/// each lane stage starting only when the machine is quiet; loading a
-/// model into memory stays with its use. Progress goes out live on the
-/// `tasks` topic and is retained for surfaces that attach later.
+/// Prepare Python and the tools venv at boot; local models start on demand.
+/// Progress goes out on the retained `tasks` topic.
 fn prewarm_runtime(state: &Arc<ServerState>) {
     let quiet = download_quiet(state);
     let state = state.clone();

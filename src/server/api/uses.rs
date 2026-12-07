@@ -310,7 +310,7 @@ async fn table(state: &ServerState, config: &Config) -> Table {
     }
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(tag = "use", rename_all = "snake_case", deny_unknown_fields)]
 enum Edit {
     Chat { choice: String },
@@ -342,6 +342,14 @@ fn set_chat_fallbacks(
 }
 
 impl Edit {
+    fn start_download(&self, voice: impl FnOnce(), pictures: impl FnOnce()) {
+        match self {
+            Self::Speak { choice: Some(id) } if id == tts::Source::Qwen.id() => voice(),
+            Self::Draw { choice: Some(id) } if id == pictures::Source::ThisMac.id() => pictures(),
+            _ => {}
+        }
+    }
+
     fn apply(self, view: &Table, config: &mut Config) -> Result<(), Failure> {
         match self {
             Self::Chat { choice } if view.chat.accepts(&choice, &["ready"]) => {
@@ -379,6 +387,24 @@ impl Edit {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+
+    #[test]
+    fn local_choices_start_only_their_download() {
+        let voice = Cell::new(0);
+        let pictures = Cell::new(0);
+        for body in [r#"{"use":"speak","choice":"qwen"}"#, r#"{"use":"speak","choice":"linggen-cloud"}"#, r#"{"use":"draw","choice":"local"}"#] {
+            let edit: Edit = serde_json::from_str(body).unwrap();
+            edit.start_download(|| voice.set(voice.get() + 1), || pictures.set(pictures.get() + 1));
+        }
+        assert_eq!(voice.get(), 1);
+        assert_eq!(pictures.get(), 1);
+    }
+}
+
 pub(crate) async fn list(State(state): State<Arc<ServerState>>, headers: HeaderMap) -> Response {
     if let Some(refused) = owner_refusal(&headers) {
         return refused;
@@ -400,8 +426,9 @@ pub(crate) async fn put(
         let edit = parse::<Edit>(&body)?;
         let _write = state.settings_write.lock().await;
         let mut config = state.manager.get_config_snapshot().await;
-        edit.apply(&table(&state, &config).await, &mut config)?;
+        edit.clone().apply(&table(&state, &config).await, &mut config)?;
         save_config(&state, &config).await?;
+        edit.start_download(runtime::ensure_voice_in_background, runtime::ensure_pictures_in_background);
         let config = state.manager.get_config_snapshot().await;
         Ok::<_, Failure>(Json(table(&state, &config).await))
     }
