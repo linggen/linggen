@@ -110,6 +110,12 @@ pub struct PageState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agents_met: Option<Vec<crate::engine::agent::met::AgentMet>>,
 
+    /// Ling's welcome as this Mac's own page draws it (`server::welcome`):
+    /// `{stage, asked, can_speak}`. Only for this Mac's owner on its main
+    /// page; a phone's view, a room guest and an embed are told nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub welcome: Option<crate::server::welcome::WelcomeView>,
+
     // -- Scoped (based on ViewContext, Admin only) --
     /// The session the scoped fields below are for. During a switch a push
     /// may still describe the previous one.
@@ -286,6 +292,7 @@ pub async fn build_page_state(
         session_counts_by_project: None,
         busy_sessions: None,
         agents_met: None,
+        welcome: None,
         ui_build: None,
         session_id: None,
         session_runtime: None,
@@ -351,6 +358,10 @@ pub async fn build_page_state(
     if include_global {
         ps.ui_build = crate::server::app_pages::ui_build(state.dev_mode);
         ps.agents_met = Some(state.manager.met.status());
+        let main_page = !matches!(ctx.view.as_deref(), Some("embed" | "consumer" | "channel"));
+        if is_admin && main_page && !user.is_consumer() {
+            ps.welcome = crate::server::welcome::view(state, person).await;
+        }
         let people = crate::server::people::current();
         let models = crate::server::model_list::for_person(
             state,

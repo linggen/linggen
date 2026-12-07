@@ -107,7 +107,7 @@ export function useChatActions(
     }
   }, [runningMainRunIds]);
 
-  const sendChatMessage = useCallback(async (userMessage: string, targetAgent?: string, images?: string[], opts?: { resend?: boolean; clientId?: string; heard?: boolean }) => {
+  const sendChatMessage = useCallback(async (userMessage: string, targetAgent?: string, images?: string[], opts?: { resend?: boolean; clientId?: string; heard?: boolean; welcomeQuestion?: string }) => {
     if (!userMessage.trim() && !(images && images.length > 0)) return;
     if (isNewChatCommand(userMessage, images)) {
       await startNewChat();
@@ -355,6 +355,7 @@ export function useChatActions(
         ...(sessionModel ? { model_id: sessionModel } : {}),
         ...(images && images.length > 0 ? { images } : {}),
         ...(opts?.heard ? { heard: true } : {}),
+        ...(opts?.welcomeQuestion ? { welcome_question: opts.welcomeQuestion } : {}),
         followups: true,
         client_id: clientId,
       });

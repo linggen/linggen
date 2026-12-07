@@ -417,6 +417,7 @@ mod tests {
         ("src/server/yinyue_moments.rs", 1, "her moments, in the app they came from"),
         ("src/server/resident/triggers.rs", 1, "a message delivered to an agent's chat"),
         ("src/server/resident/session_roll.rs", 1, "her own thread: home"),
+        ("src/server/welcome.rs", 1, "Ling's first-open greeting, in the owner's day"),
     ];
 
     /// The only files outside this module that make a day's meta.
@@ -439,6 +440,7 @@ mod tests {
         ("src/server/rtc/peer/mod.rs", 1, true, "a peer's own sessions, streamed only as the rule admits"),
         ("src/server/api/workspace.rs", 1, false, "the folders the file browser may open; no session is shown"),
         ("crates/linggen-engine/src/engine/agent/met.rs", 1, false, "whether an agent has spoken yet; no session is shown"),
+        ("src/server/welcome.rs", 1, true, "whether an account has used this Mac: its own sessions, as the rule admits; none is shown"),
     ];
 
     #[test]

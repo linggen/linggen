@@ -984,4 +984,18 @@ export const ZH: Record<string, string> = {
   "Estimate at list price from this session's tokens: {a} in, {b} out, {c} cached. Your bill may differ.": '按标价根据本会话的令牌数估算：输入 {a}，输出 {b}，缓存命中 {c}。实际账单可能不同。',
   'Tokens used: {a} in, {b} out, {c} cached. No price is known for this model, so no cost is shown.': '已用令牌：输入 {a}，输出 {b}，缓存命中 {c}。该模型没有已知价格，因此不显示费用。',
   '{a} in · {b} out': '输入 {a} · 输出 {b}',
+  // Ling's welcome at the Mac's first open (components/chat/WelcomeCard.tsx, AuthRequiredBlock.tsx).
+  "Hello, I'm Ling.": '你好，我是灵。',
+  'Welcome to Linggen': '欢迎来到 Linggen',
+  'Linggen is your AI companion on this Mac. Books, music, languages, games — all in one app; just tell me.': 'Linggen 是你 Mac 上的 AI 伙伴。记账、听歌、学语言、玩游戏，都在这一个应用里，直接跟我说就行。',
+  'Yinyue is in Lingjing, waiting for you to find her.': '银月在灵境里，等你去找她。',
+  'Sign in — free trial': '登录，免费试用',
+  'Have your own model?': '有自己的模型？',
+  'Settings → Models': '设置 → 模型',
+  'Sign in and I can answer you.': '登录后我就能回答你。',
+  'Your sign-in expired. Sign in again and I can answer you.': '登录已过期，重新登录后我就能回答你。',
+  'Or add your own model:': '或接入自己的模型：',
+  'How is Linggen different from other AI?': 'Linggen 和别的 AI 有什么不同？',
+  'What can I do with it?': '我能用它做什么？',
+  'Who is Yinyue?': '银月是谁？',
 };

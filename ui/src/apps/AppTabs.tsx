@@ -11,7 +11,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { skillsApi } from '../lib/endpoints';
 import { useServerStore } from '../stores/serverStore';
-import { appLabel, appListed } from './appLabel.mts';
+import { appLabel, appListed, launcherApps } from './appLabel.mts';
 import type { SkillAppConfig, SkillInfoFull } from '../types';
 import { frameAllow } from '../lib/frameAllow.mts';
 import { launcherNote, type ListState } from '../lib/launcherNote.mts';
@@ -22,13 +22,6 @@ import { cn } from '../lib/cn';
 type AppSkill = SkillInfoFull & { app: SkillAppConfig };
 const isWebApp = (s: SkillInfoFull): s is AppSkill => s.app?.launcher === 'web';
 
-/** Curated menu order — products first; anything else falls to the end
- *  alphabetically (by label) so new apps still appear deterministically. */
-const PREFERRED_ORDER = ['cfo', 'apple-shifu', 'mac-shifu', 'sys-doctor', 'pulse', 'dj'];
-const orderIndex = (name: string) => {
-  const i = PREFERRED_ORDER.indexOf(name);
-  return i === -1 ? Number.MAX_SAFE_INTEGER : i;
-};
 
 /** The tab last used, across restarts: an app's name, or null for the chat
  *  home (no skill is named null). One versioned blob; skills keep their own. */
@@ -63,8 +56,7 @@ export function useAppTabs({ enabled, covered }: { enabled: boolean; covered: bo
   const [initialSkills, setInitialSkills] = useState<SkillInfoFull[]>([]);
   // Once page_state arrives, tabs and sidebar cards use the same registry snapshot.
   const liveSkills = useServerStore((s) => enabled && s.skillsLoaded ? s.skills : undefined);
-  const apps = useMemo(() => (liveSkills ?? initialSkills).filter(isWebApp)
-    .sort((a, b) => orderIndex(a.name) - orderIndex(b.name) || appLabel(a).localeCompare(appLabel(b))), [liveSkills, initialSkills]);
+  const apps = useMemo(() => launcherApps((liveSkills ?? initialSkills).filter(isWebApp)), [liveSkills, initialSkills]);
   const [active, setActive] = useState<string | null>(() => (enabled ? savedTab() : null));
   const [opened, setOpened] = useState<string[]>(() => (active ? [active] : []));
   const [initialListState, setInitialListState] = useState<ListState>('loading');

@@ -55,6 +55,7 @@ pub(super) mod tts_mlx;
 pub(crate) mod tts_text;
 pub(super) mod tts_wav;
 pub(super) mod uses;
+pub(super) mod welcome;
 pub(crate) mod utils;
 pub(super) mod workspace;
 pub(super) mod yinyue;

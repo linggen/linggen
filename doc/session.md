@@ -248,6 +248,28 @@ Missions, delegated runs, a person's New chat, coding sessions and app one-offs
 stay apart.
 The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-phone).
 
+### A first open on the Mac
+
+A person new on this Mac finds Ling's welcome in the empty home chat (a fresh
+Mac has no chat yet): who she is, the apps, where Yinyue is, and a sign-in
+while no model can answer. Once a model can (a sign-in or a key of their own),
+Ling greets them once, in the chat the page shows — or, with none yet, in the
+day's — by a hidden, facts-only kickoff that has her read
+`https://linggen.dev/guide.md`; the three questions not yet asked sit under
+the thread. One place decides it,
+`server/welcome.rs`, on a record kept per account (`welcome/welcome.json`):
+
+- **Who is new** is settled at engine start, before the app's gate signs a
+  newcomer in: a Mac signed in at start, a home account kept, a session with
+  rows, or Yinyue met is an existing user. A second account first seen later
+  is judged by its own history, and gets its own welcome once.
+- **One-way:** welcome → asking → over. Her greeting claims *asking* before the
+  turn starts, so no reload, window or restart starts it again, and a failed
+  greeting is not retried.
+- **A line of theirs**, in any chat of theirs, ends the welcome only when a
+  model could answer it; a line typed while signed out with no key leaves it,
+  and her greeting follows the sign-in, in that chat. All three questions asked end it too.
+
 ## Several members at one table
 
 The table owns its thread, grants and turn lock. One member speaks at a time;
@@ -393,6 +415,9 @@ new native coding session with a carryover summary and leaves the record alone.
 - **Built (system-tested, `tests/system/place_tools.rs`):** the app's tools
   beside Ling's, every narrow row of the table above, the grants, and home
   whole again after a finished, failed or stopped turn.
+- **Built (system-tested, `tests/system/welcome.rs`):** the first open's
+  welcome — greeted once, its guide fetch asks nothing, an existing home is
+  never welcomed, a line no model could answer leaves it.
 - **Not built:** memory for Yinyue in every place. What a
   game or a lesson says in play is kept from the nightly scan by the app's
   [`memory-scan: false`](skill-spec.md#memory-scan); in the talk itself no rule

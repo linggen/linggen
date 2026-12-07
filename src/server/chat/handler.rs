@@ -1499,6 +1499,8 @@ pub(crate) async fn start_turn(
     let typed = sender.is_none()
         && origin != TurnOrigin::Resumed
         && !crate::server::resident::is_engine_prompt(&from_id, &clean_msg);
+    // A person's own line in a chat of theirs moves Ling's welcome (`server::welcome`).
+    crate::server::welcome::heard(&state, &effective_session_id, &req, typed).await;
     let gives_way = match was_busy {
         true => crate::server::resident::gives_way(&effective_session_id, typed),
         false => GivesWay::No,

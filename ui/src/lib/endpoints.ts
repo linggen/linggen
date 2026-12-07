@@ -168,6 +168,11 @@ export const providersApi = {
 };
 
 /** A provider's browser login (codex, claude): start it, poll its status. */
+/** Ling's welcome (src/server/api/welcome.rs): ring for her greeting; the engine decides whether it is due. */
+export const welcomeApi = {
+  greet: (sessionId: string | null) => apiPost<{ started: boolean; why?: string }>('/api/welcome/greet', { session_id: sessionId }),
+};
+
 export const providerAuth = {
   status: <T = { authenticated?: boolean }>(statusUrl: string) => apiGet<T>(statusUrl),
   login: (loginUrl: string) => apiPost<{ opened?: boolean; url?: string }>(loginUrl),

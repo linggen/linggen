@@ -64,6 +64,10 @@ pub(crate) struct ChatRequest {
     /// `@name`, which differ from what was typed.
     #[serde(default)]
     pub(crate) client_id: Option<String>,
+    /// One of the welcome's three questions, tapped (`server::welcome`): a
+    /// mark from the surface, like `heard`. Absent: the person's own words.
+    #[serde(default)]
+    pub(crate) welcome_question: Option<crate::server::welcome::Question>,
     /// The level the request was judged at off this machine
     /// (`x-linggen-level`, `api::pair::caller_level`), the turn's ceiling.
     /// Never read from the body: `chat_handler` sets it from the header;
@@ -92,6 +96,7 @@ impl ChatRequest {
             followups: false,
             heard: false,
             client_id: None,
+            welcome_question: None,
             level: None,
         }
     }

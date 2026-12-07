@@ -58,6 +58,10 @@ pub(super) fn spawn_background_tasks(
     // One-time cleanup of the retired remote.toml (its token was a second copy
     // of the account credential and drifted; see account::migrate_remote_toml).
     crate::account::migrate_remote_toml();
+    // Who is new on this Mac, settled before anything else asks
+    // (`server::welcome`): the app's gate signs a newcomer in before the
+    // chat opens, so only now can an earlier sign-in be told apart.
+    super::welcome::settle_at_start(state);
     // A Mac signed in with no home account yet latches it now
     // (`account::data`): its data stays where it is, as that account's.
     crate::account::data::adopt_home();

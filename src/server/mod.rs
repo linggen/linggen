@@ -37,6 +37,7 @@ mod shared_pages;
 mod state;
 pub(crate) mod tasks;
 mod ui_events;
+mod welcome;
 mod yinyue_moments;
 
 pub use crate::engine::events::{AgentStatusKind, QueuedChatItem, ServerEvent};

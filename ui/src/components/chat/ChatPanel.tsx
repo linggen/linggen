@@ -42,6 +42,9 @@ import { runLabel, withModelName } from '../../lib/runStatus.mts';
 import { askedElsewhere, askedFrom, pagePlace, placeName, withLivePlaces, workingIn } from '../../lib/dayFold.mts';
 import { useRunningElsewhere } from '../../hooks/useRunningElsewhere';
 import { boxSlot } from '../../lib/chatDrafts.mts';
+import { welcomeDraws, ringsGreeting } from '../../lib/welcome.mts';
+import { ringWelcome } from '../../lib/welcomeRing';
+import { WelcomeCard, WelcomeQuestions } from './WelcomeCard';
 
 /**
  * Debug action buttons shown inside the expanded session header.
@@ -191,7 +194,7 @@ export const ChatPanel: React.FC<{
   runningRunIdBySession?: Record<string, string>;
   cancellingRunIds?: Record<string, boolean>;
   onCancelRun?: (runId: string) => void | Promise<void>;
-  onSendMessage: (message: string, targetAgent?: string, images?: string[]) => void;
+  onSendMessage: (message: string, targetAgent?: string, images?: string[], opts?: { welcomeQuestion?: string }) => void;
   activePlan?: import('../../types').Plan | null;
   pendingPlan?: import('../../types').Plan | null;
   pendingPlanAgentId?: string | null;
@@ -366,6 +369,20 @@ export const ChatPanel: React.FC<{
     [pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, inputRef],
   );
 
+  // Ling's welcome (lib/welcome.mts): drawn only in the home chat — no app's,
+  // no mission's; whether it stands is the engine's (src/server/welcome.rs).
+  const welcome = useServerStore((s) => s.welcome);
+  const homeChat = useSessionStore((s) => !s.isSkillSession && !s.isMissionSession);
+  const welcomeShows = welcomeDraws(welcome, {
+    home: homeChat,
+    empty: listed.length === 0 && !streamingMessage,
+    busy: !!isAgentActive || !!isRunning,
+  });
+  const ringsHere = ringsGreeting(welcome, homeChat);
+  useEffect(() => {
+    if (ringsHere) ringWelcome();
+  }, [ringsHere]);
+
   // A drawer for a subagent that no longer exists closes.
   useEffect(() => {
     if (openSubagentId && !subagents.some((sub) => sub.id === openSubagentId)) setOpenSubagentId(null);
@@ -429,6 +446,7 @@ export const ChatPanel: React.FC<{
           onEditPlan={onEditPlan}
           onResend={onResend}
           inputRef={inputRef}
+          emptyState={welcomeShows === 'card' && welcome ? <WelcomeCard view={welcome} /> : undefined}
         />
         {streamingMessage && !foldsStreaming && (
           <ChatMessageRow
@@ -444,6 +462,9 @@ export const ChatPanel: React.FC<{
             {askedAt && <div data-testid="ask-place" className="mb-1 text-[11px] text-slate-500 dark:text-slate-400">{askedFrom(askedAt)}</div>}
             <PendingAskCard pending={pendingAskUser} onRespond={onRespondToAskUser} />
           </div>
+        )}
+        {welcomeShows === 'questions' && welcome && (
+          <WelcomeQuestions view={welcome} onAsk={(text, q) => onSendMessage(text, undefined, undefined, { welcomeQuestion: q })} />
         )}
         <div ref={chatEndRef} />
         {showScrollButton && (

@@ -508,6 +508,9 @@ pub enum Store {
     Facts,
     /// Retained device topics.
     Topics,
+    /// Ling's welcome: whether the account is new on this Mac
+    /// (`server::welcome`).
+    Welcome,
 }
 
 impl Store {
@@ -521,6 +524,7 @@ impl Store {
             Store::SkillSync => "sync",
             Store::Facts => "facts",
             Store::Topics => "topics",
+            Store::Welcome => "welcome",
         }
     }
 }

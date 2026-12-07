@@ -9,6 +9,7 @@ import { TOKEN_RATE_WINDOW_MS } from '../lib/messageUtils';
 import { dedupFetch } from '../lib/dedupFetch.mts';
 import { agentTracker } from '../lib/agentTracker';
 import { presentAgents, type AgentMet } from '../lib/agentsMet.mts';
+import type { WelcomeView } from '../lib/welcome.mts';
 import { agentsApi, skillsApi, usesApi } from '../lib/endpoints';
 
 export type AgentStatusValue = 'idle' | 'model_loading' | 'thinking' | 'calling_tool' | 'working';
@@ -24,6 +25,9 @@ interface ServerState {
   agentsMet: AgentMet[] | null;
   /** Take a push of the agent list and/or who is met, and re-derive `agents`. */
   applyAgentPresence: (push: { agents?: AgentInfo[]; agentsMet?: AgentMet[] }) => void;
+  /** page_state.welcome — Ling's welcome as the engine decided it (src/server/welcome.rs); null: nothing to draw. */
+  welcome: WelcomeView | null;
+  setWelcome: (welcome: WelcomeView | null) => void;
   models: ModelInfo[];
   /** The engine has pushed `models` / `skills` once — until then they are loading, not empty. */
   modelsLoaded: boolean;
@@ -120,6 +124,8 @@ export const useServerStore = create<ServerState>((set, get) => ({
     const met = agentsMet ?? s.agentsMet;
     return { rawAgents, agentsMet: met, agents: presentAgents(rawAgents, met) };
   }),
+  welcome: null,
+  setWelcome: (welcome) => set({ welcome }),
   models: [],
   modelsLoaded: false,
   ollamaStatus: null,

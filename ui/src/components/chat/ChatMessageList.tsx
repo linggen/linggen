@@ -243,7 +243,9 @@ export const ChatMessageList = React.memo<{
   onEditPlan?: (text: string) => void;
   onResend?: (failed: ChatMessage) => void;
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
-}>(({ messages, from, onLoadEarlier, expandedMessages, setExpandedMessages, verboseMode, userMsgRefs, selectedAgent, recipients, pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef }) => {
+  /** What an empty chat holds instead of the "no messages" line (Ling's welcome card). */
+  emptyState?: React.ReactNode;
+}>(({ messages, from, onLoadEarlier, expandedMessages, setExpandedMessages, verboseMode, userMsgRefs, selectedAgent, recipients, pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef, emptyState }) => {
   const planProps = useMemo(() => ({ pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef }), [pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef]);
   // The user's name, as core memory states it — labels their bubbles. Until
   // the real name is learned, the placeholder "Hanli" stands in (Yinyue's
@@ -298,7 +300,8 @@ export const ChatMessageList = React.memo<{
   return (
     <>
       {messages.length === 0 && loading && <ChatSkeleton />}
-      {messages.length === 0 && !loading && (
+      {messages.length === 0 && !loading && emptyState}
+      {messages.length === 0 && !loading && !emptyState && (
         <div className="self-center mt-12 max-w-md text-center">
           <div className="text-sm font-semibold text-slate-600 dark:text-slate-300">
             {skillChat ? 'No messages yet' : `No messages for ${selectedAgent}`}

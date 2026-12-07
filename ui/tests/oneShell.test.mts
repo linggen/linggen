@@ -23,7 +23,7 @@ const OTHER_WINDOWS: ReadonlyMap<string, string> = new Map([
   ['components/chat/AnswerRefs.tsx', 'a link in an answer'],
   ['lib/ownModel.ts', 'the settings page, when no host can show it'],
   ['lib/endpoints.ts', 'the sign-in page, when the engine could not open it'],
-  ['components/chat/AuthRequiredBlock.tsx', "a provider's sign-in page, when the engine could not open it"],
+  ['components/chat/SignInButton.tsx', "a provider's sign-in page, when the engine could not open it"],
 ]);
 
 function walk(node: ts.Node, visit: (node: ts.Node) => void) {

@@ -64,4 +64,5 @@ mod support;
 mod unprompted;
 mod voice_prompt;
 mod voice_seen;
+mod welcome;
 mod workspace;

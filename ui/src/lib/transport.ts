@@ -59,6 +59,8 @@ export interface ChatRequest {
   followups?: boolean;
   /** The id of this message's bubble — kept on its row, echoed on its event. */
   client_id?: string;
+  /** One of Ling's three welcome questions, tapped (lib/welcome.mts). */
+  welcome_question?: string;
 }
 
 /** A request to respond to an AskUser prompt. */

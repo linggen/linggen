@@ -137,6 +137,7 @@ function applyScopedState(ps: PageState): void {
   if (ps.agents || ps.agents_met) {
     useServerStore.getState().applyAgentPresence({ agents: ps.agents, agentsMet: ps.agents_met });
   }
+  if (ps.welcome !== undefined) useServerStore.getState().setWelcome(ps.welcome ?? null);
   if (ps.agent_runs) {
     // Skip update if runs haven't changed (prevents re-render loops)
     const prev = useServerStore.getState().agentRuns;
