@@ -145,12 +145,20 @@ loop: the voice service asks for a call, the engine runs it.
 - A slow call is answered at once with "working"; its result is told when
   nobody is speaking.
 - She says aloud what she does with a tool, in her own words and in the
-  language of the talk: a few words before a lookup ("let me think, you told
-  me once"), "noted" only after the save has succeeded, and a plain failure
-  when it failed. Several calls in a row get one sentence, not one each.
-- What needs the person's yes: she asks for it aloud, naming the one thing
-  ("may I change that file?"), and the answer is given on the screen, as for
-  a typed turn. A spoken yes comes later.
+  language of the talk: a few words first, then the call, in the same reply
+  ("let me note that down", "let me think, you told me once"), "noted" only
+  after the save has succeeded, and a plain failure when it failed. Several
+  calls in a row get one sentence, not one each; a tool the place calls
+  instant gets none. While a call runs nobody hears anything, and silence
+  sounds frozen (Hanli, 2026-12-07).
+- What needs the person's yes: when a call's answer says it waits for it, she
+  asks aloud at once, naming the one thing ("may I change that file?"), and
+  the answer is given on the screen, as for a typed turn. She cannot know
+  before the call; the gate says so within about 1.5 s. A spoken yes comes later.
+- A page that holds a talk shows a quiet sign while she is busy and silent
+  (the turn was taken and no voice has come yet, or a call of hers runs), so
+  a pause never looks frozen. The page decides it from the events it already
+  has; the engine sends nothing new for it.
 - The phone does the same on its own thread with its own tools.
 
 #### A live talk

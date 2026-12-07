@@ -46,7 +46,7 @@ fn the_voice_keeps_every_word_of_who_she_is() {
 fn a_voice_is_told_how_she_speaks_and_carries_no_manual() {
     let mut e = ling(Driver::LiveVoice);
     let said = e.system_message("", true, None);
-    for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "## Your other tools", "Say \"noted\" only after the save has succeeded"] {
+    for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "## Your other tools", "speak first, then call, in the same reply", "Say \"noted\" only after the save has succeeded", "When a call's answer says it waits for their yes"] {
         assert!(said.contains(kept), "{kept}\n{said}");
     }
     for dropped in ["### Planning", "## How to respond", "Do NOT narrate", "EnterPlanMode", "MCP server `", "ws_root", "[missing prompt"] {
