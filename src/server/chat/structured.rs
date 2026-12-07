@@ -74,6 +74,7 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
     let mut run = crate::engine::turn_place::RunSetup::task(ctx.told().trim())
         .reply_held(held)
         .task_kept(ctx.start.keeps_its_kickoff())
+        .keeps_words_over_a_silence(ctx.start.keeps_words_over_a_silence())
         .thinking((!held).then_some(thinking_tx));
     if !ctx.images.is_empty() {
         run = run.images(ctx.images.clone());

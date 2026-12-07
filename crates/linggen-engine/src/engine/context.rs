@@ -877,12 +877,14 @@ pub async fn summarize_text(
 }
 
 impl AgentEngine {
-    /// The reply its caller reads (`last_assistant_text`): the newest, but a
-    /// silence after words keeps the words — a run told more after it
-    /// answered (its mailbox) and answering SILENT has nothing to add.
+    /// The reply its caller reads (`last_assistant_text`): the newest. In a
+    /// run that keeps its words over a silence (a look beside a live talk:
+    /// `RunSetup::keeps_words_over_a_silence`), a SILENT after words keeps
+    /// the words — told more at a next step, it had nothing to add. Every
+    /// other run's caller reads its newest reply, SILENT or not.
     pub(crate) fn keep_last_reply(&mut self, raw: &str) {
         let said = self.last_assistant_text.as_deref().is_some_and(|t| !is_silence(t));
-        if said && is_silence(raw) {
+        if self.words_over_silence && said && is_silence(raw) {
             return;
         }
         self.last_assistant_text = Some(raw.to_string());
@@ -950,6 +952,24 @@ mod window_tests {
         engine.refresh_context_window().await;
         assert_eq!(engine.context_window_tokens, None);
         assert_eq!(engine.context_window_model.as_deref(), Some("missing"));
+    }
+
+    /// A SILENT after words keeps the words only in a run that asks so (a
+    /// look); any other run's caller reads its newest reply.
+    #[test]
+    fn only_a_look_keeps_its_words_over_a_silence() {
+        let root = tempfile::tempdir().unwrap();
+        let cfg = EngineConfig::from_app_config(&crate::config::Config::default(), root.path().into(), InterfaceMode::Web);
+        let models = Arc::new(ModelManager::new_with_credentials(vec![model("m", 32_000)], &crate::credentials::Credentials::default()));
+        let mut engine = AgentEngine::new(cfg, models, "m".into(), AgentRole::Lead).unwrap();
+        for (keeps, after) in [(false, "SILENT"), (true, "Found it.")] {
+            engine.begin_turn(Default::default());
+            engine.begin_run(crate::engine::turn_place::RunSetup::task("t").keeps_words_over_a_silence(keeps));
+            engine.keep_last_reply("Found it.");
+            engine.keep_last_reply("SILENT");
+            assert_eq!(engine.last_assistant_text.as_deref(), Some(after), "keeps: {keeps}");
+            engine.end_run();
+        }
     }
 }
 

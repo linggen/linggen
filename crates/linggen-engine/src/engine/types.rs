@@ -409,6 +409,9 @@ pub struct AgentEngine {
     /// This run's task is a note to it alone: no row records its start
     /// (`RunSetup::task_kept`).
     pub(crate) task_unkept: bool,
+    /// A SILENT after words leaves the words as this run's reply
+    /// (`RunSetup::keeps_words_over_a_silence`; `keep_last_reply`).
+    pub(crate) words_over_silence: bool,
     /// Where a person's messages sent during this turn wait: each step takes
     /// them in, so they join the running turn instead of ending it.
     pub(crate) inbox: Option<Inbox>,
@@ -785,6 +788,7 @@ impl AgentEngine {
             thinking_tx: None,
             reply_held: false,
             task_unkept: false,
+            words_over_silence: false,
             inbox: None,
             plan_mode: false,
             plan: None,

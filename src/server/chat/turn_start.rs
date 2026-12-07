@@ -234,6 +234,25 @@ impl TurnStart {
         }
     }
 
+    /// Whether a SILENT after words leaves the words as the turn's reply
+    /// (`RunSetup::keeps_words_over_a_silence`): a look beside a talk is told
+    /// more at its next steps (its mailbox), and a SILENT then has nothing to
+    /// add to what it said. Every other turn's caller reads its newest reply
+    /// as it always did (Yinyue's finalizer, a task's teller, a delegate).
+    pub(crate) fn keeps_words_over_a_silence(self) -> bool {
+        match self {
+            Self::BesideTheTalk => true,
+            Self::OwnerHere
+            | Self::Person
+            | Self::Aloud
+            | Self::LiveVoice
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::Hers(_) => false,
+        }
+    }
+
     /// Who drives the turn: the engine's own loop, or a live voice — its
     /// side's (`Side::facts`). Nothing else says so of a turn (the prompt
     /// export asks for either, to show it).
@@ -323,6 +342,7 @@ mod tests {
             assert_eq!(start.keeps_its_kickoff(), start != TurnStart::BesideTheTalk, "{start:?}");
             let held = start == TurnStart::BesideTheTalk || start.origin().held();
             assert_eq!(start.holds_its_reply(), held, "{start:?}");
+            assert_eq!(start.keeps_words_over_a_silence(), start == TurnStart::BesideTheTalk, "{start:?}");
         }
     }
 

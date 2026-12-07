@@ -66,6 +66,7 @@ pub struct RunSetup {
     reply_held: bool,
     /// The task is a note to this run alone: no row records it.
     task_unkept: bool,
+    words_over_silence: bool,
     plan_mode: bool,
     thinking: Option<UnboundedSender<StreamedToken>>,
 }
@@ -96,6 +97,14 @@ impl RunSetup {
     /// `TurnStart::keeps_its_kickoff`).
     pub fn task_kept(mut self, ok: bool) -> Self {
         self.task_unkept = !ok;
+        self
+    }
+
+    /// Whether a SILENT after words leaves the words as the run's reply: a
+    /// run told more at a next step that has nothing to add to what it said
+    /// (a look beside a live talk, `TurnStart::keeps_words_over_a_silence`).
+    pub fn keeps_words_over_a_silence(mut self, ok: bool) -> Self {
+        self.words_over_silence = ok;
         self
     }
 
@@ -209,6 +218,7 @@ impl AgentEngine {
         }
         self.reply_held = run.reply_held;
         self.task_unkept = run.task_unkept;
+        self.words_over_silence = run.words_over_silence;
         self.plan_mode = run.plan_mode;
         self.thinking_tx = run.thinking;
     }
@@ -220,6 +230,7 @@ impl AgentEngine {
         self.thinking_tx = None;
         self.reply_held = false;
         self.task_unkept = false;
+        self.words_over_silence = false;
         self.inbox = None;
     }
 
