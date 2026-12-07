@@ -26,7 +26,8 @@ pub struct Memory {
     /// Shares both handles above.
     pub recall: Arc<Recall>,
     /// Warmed in the background by the engine. Only verbs that embed
-    /// access it, through [`Memory::embedder`] (which waits for the warm-up).
+    /// access it, through [`Memory::embedder`] (which waits for the warm-up);
+    /// a write that comes before it is warm is kept (`call::kept`).
     pub embedder: Arc<LoadOnce<Embedder>>,
     /// Data directory root (typically `~/.linggen/`). User-tunable knobs
     /// (`.config.json` — episodic TTL etc.) live under

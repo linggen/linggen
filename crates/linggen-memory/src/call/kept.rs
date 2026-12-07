@@ -38,7 +38,8 @@ use std::sync::Arc;
 
 /// Whether a write is kept while the model warms: one that brings words to
 /// embed. An update that changes no words (status, tier, summary, scope)
-/// needs no model and runs at once, as before.
+/// needs no model and runs at once, warming or not; one with a `log_line`
+/// gets new words (`ops::memory::update`) and is kept.
 fn brings_words(verb: &str, args: &Value) -> bool {
     match verb {
         "add" | "add_batch" => true,

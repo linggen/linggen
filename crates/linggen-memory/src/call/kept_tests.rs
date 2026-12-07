@@ -347,7 +347,7 @@ async fn a_write_in_the_first_moments_waits_and_lands_with_its_id() {
 }
 
 /// An update that brings no new words needs no model: it runs at once
-/// during the warm-up, even one that failed, as it did before.
+/// during the warm-up, even one that failed.
 #[tokio::test]
 async fn an_update_without_words_runs_at_once_while_warming() {
     let dir = tempfile::tempdir().unwrap();

@@ -115,8 +115,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         )
         .await?;
     }
-    // New words get a new vector in this same update, by the same warm-up
-    // rule as a write; the same words again (or no content) embed nothing.
+    // New words get a new vector in this same update (a call that brings
+    // words before the model is warm was kept, `call::kept`); the same
+    // words again (or no content) embed nothing.
     if let Some(content) = patch.content.as_ref().filter(|c| **c != existing.content) {
         let vector = state
             .embedder()
@@ -474,8 +475,8 @@ mod tests {
 
     /// Only a content change embeds: with the model still warming, the
     /// verb answers a metadata patch (or the same words again) without the
-    /// model, and a new content waits by the same warm-up rule a write
-    /// does. (The verb itself, below the call's own warm-up gate.)
+    /// model, and a new content needs it. (The verb itself, below the
+    /// call's keeping of writes that bring words, `call::kept`.)
     #[tokio::test]
     async fn an_update_that_changes_no_content_does_not_embed() {
         let dir = tempfile::tempdir().unwrap();
