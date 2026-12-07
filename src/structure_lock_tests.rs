@@ -34,8 +34,9 @@
 //!   but a literal `false`.
 //! - The side of Ling a stored row names (`ChatMsg::side`) is written in two
 //!   places: the engine's one row saver (`AgentEngine::save_row`, its own
-//!   side) and the live talk's spoken lines (`chat::helpers::persist_spoken_line`,
-//!   the voice). No other production code sets it but to a literal `None`.
+//!   side, set once as the engine is made, `AgentManager::engine_of`) and the
+//!   live talk's spoken lines (`chat::helpers::persist_spoken_line`, the
+//!   voice). No other production code sets a side but to a literal `None`.
 //!
 //! - A skill app's page being opened is counted (`Telemetry::used(app,
 //!   "open", surface)`) only where its page is served, `app_pages::serve_app_file`:
@@ -79,9 +80,11 @@ const HEARD_WRITERS: [&str; 3] = [
     "src/server/chat/helpers.rs::persist_spoken_line <- heard_mark",
     "src/server/chat/helpers.rs::persist_user_line <- heard_mark",
 ];
-/// The two writers of a row's side, each from `Side::on_row`.
-const SIDE_WRITERS: [&str; 2] = [
+/// Where a side is set: the two writers of a row's, each from
+/// `Side::on_row`, and the engine's own, whose rows its saver stamps.
+const SIDE_WRITERS: [&str; 3] = [
     "src/server/chat/helpers.rs::persist_spoken_line <- on_row",
+    "crates/linggen-engine/src/engine/agent/mod.rs::engine_of <- value",
     "crates/linggen-engine/src/engine/run_scope.rs::save_row <- on_row",
 ];
 /// The one place the coding hosts, their records and the installer are named.

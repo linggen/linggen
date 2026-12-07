@@ -100,8 +100,8 @@ fn a_place_is_told_only_in_a_day_with_the_setting_on() {
 
     let places = crate::state_fs::running_places::RunningPlaces::default();
     assert_eq!(told_running(&places, day, true), None, "nothing runs");
-    let _mark = places.mark(day, &dice).unwrap();
-    let _other = places.mark("sess-1-place", &dice).unwrap();
+    let _mark = places.mark(day, crate::engine::side::Side::Voice, &dice).unwrap();
+    let _other = places.mark("sess-1-place", crate::engine::side::Side::Text, &dice).unwrap();
     assert_eq!(told_running(&places, day, true).as_deref(), Some("dice"));
     assert_eq!(told_running(&places, day, false), None);
     assert_eq!(told_running(&places, "sess-1-place", true), None);

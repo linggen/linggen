@@ -83,13 +83,13 @@ async fn an_ended_talk_starts_nothing_and_says_why() {
         async move { talk.next(0, Duration::from_secs(60)).await }
     });
     tokio::task::yield_now().await;
-    talk.end(Ended::TypedMessage);
+    talk.end(Ended::Stopped);
     talk.end(Ended::PageGone);
-    assert_eq!(standing.await.unwrap(), json!({"events": [], "ended": "typed_message"}));
+    assert_eq!(standing.await.unwrap(), json!({"events": [], "ended": "stopped"}));
     assert!(turn.next_call().await.is_none());
     talk.ask(call("b"));
     for id in ["a", "b"] {
-        assert_eq!(talk.answer(id, SOON).await, json!({"state": "ended", "reason": "typed_message"}));
+        assert_eq!(talk.answer(id, SOON).await, json!({"state": "ended", "reason": "stopped"}));
     }
     assert!(opening.await.is_err(), "whoever opened it is not left waiting");
 }
@@ -132,20 +132,30 @@ async fn a_talk_is_found_in_its_own_session_and_told_of_a_restart() {
     assert_eq!(found("talk-0123456789ab-1", "s-find"), "engine_restart");
 }
 
-/// What the person types ends a talk and is answered; anything else sent to
-/// the session waits for its end.
+/// A talk never gives way: what the person types is answered by the text
+/// side beside it, and anything else sent to the session waits for its end.
+/// The text side's turns are on record beside it, and only theirs give way.
 #[tokio::test]
-async fn a_talk_gives_way_to_what_the_person_types_alone() {
+async fn a_talk_goes_on_when_the_person_types() {
     let (talk, _opening) = Talk::new("s-way", "ling");
     assert_eq!(gives_way("s-way", true), GivesWay::No);
     let _running = RunningOrigin::of_talk(talk.clone(), Origin::Person);
     assert_eq!(gives_way("s-way", false), GivesWay::Waits);
-    assert_eq!(gives_way("s-way", true), GivesWay::Ends);
+    assert_eq!(gives_way("s-way", true), GivesWay::No);
     assert_eq!(gives_way("s-elsewhere", true), GivesWay::No);
-    assert!(!end_held_turns("s-way"), "a talk unwinds itself");
-    assert_eq!(talk.ended(), Some(Ended::TypedMessage));
-    // The turn core keeps no second record of it.
-    assert!(RunningOrigin::in_turn("s-way", Origin::Person).is_none());
+    assert!(!end_held_turns("s-way"));
+    assert_eq!(talk.ended(), None, "typing ends no talk");
+    // A typed turn beside it is the text side's, on record as one.
+    let typed = RunningOrigin::in_turn("s-way", Origin::Person).expect("recorded beside the talk");
+    assert_eq!(crate::server::resident::running_origin("s-way"), Some(Origin::Person));
+    assert!(crate::server::resident::running_talk("s-way").is_some());
+    drop(typed);
+    // A held turn of the text side still ends for typing, the talk not.
+    let held = RunningOrigin::at_lock("s-way", Origin::Glance).unwrap();
+    assert_eq!(gives_way("s-way", true), GivesWay::Ends);
+    assert!(end_held_turns("s-way"));
+    assert!(held.was_ended());
+    assert_eq!(talk.ended(), None);
 }
 
 /// A restart's end stops no call: it may be the one that asked for it.
@@ -179,11 +189,10 @@ fn answer_in(step: &Value) -> LiveAnswer {
 }
 
 /// Every reason, so a new one is in the file before a page can meet it.
-const REASONS: [Ended; 7] = [
+const REASONS: [Ended; 6] = [
     Ended::ByPage,
     Ended::Stopped,
     Ended::PageGone,
-    Ended::TypedMessage,
     Ended::OpenedAgain,
     Ended::EngineRestart,
     Ended::Failed,
@@ -268,4 +277,64 @@ fn the_newest_rows_that_fit_are_told() {
     assert_eq!(sizes(turn::newest(rows(&[5, 3, 4]), 8)), [3, 4]);
     assert_eq!(sizes(turn::newest(rows(&[1, 9, 4]), 8)), [4], "no hole in the talk");
     assert!(turn::newest(rows(&[9]), 8).is_empty());
+}
+
+// ---- the sides of Ling (design-one-agent-many-models § 12) ----
+
+/// Files (with a count each) whose production code holds `needle`.
+fn found(needle: &str) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> = crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
+        .into_iter()
+        .filter(|(rel, _)| !rel.ends_with("tests.rs"))
+        .map(|(rel, code)| {
+            let n = code.matches(needle).count();
+            (rel, n)
+        })
+        .filter(|(_, n)| *n > 0)
+        .collect();
+    out.sort();
+    out
+}
+
+/// What a side does is decided by one match, `Side::facts` (and its value
+/// on a row by `Side::on_row` / `of_row`): no other production code matches
+/// on a side. A new side then fails to compile there alone.
+#[test]
+fn a_side_is_matched_in_one_place() {
+    let mut arms: Vec<(String, usize)> = Vec::new();
+    for arm in ["Side::Voice =>", "Side::Text =>", "Side::Voice |", "| Side::Voice", "Side::Text |", "| Side::Text"] {
+        arms.extend(found(arm));
+    }
+    arms.sort();
+    arms.dedup_by(|a, b| a.0 == b.0);
+    let files: Vec<&str> = arms.iter().map(|(rel, _)| rel.as_str()).collect();
+    assert_eq!(files, ["crates/linggen-engine/src/engine/side.rs"]);
+}
+
+/// The voice's own engine is a live talk's alone: made in the engine, asked
+/// for by the talk's turn and nothing else.
+#[test]
+fn voice_engine_is_the_talks_alone() {
+    let want = |rel: &str, n: usize| (rel.to_string(), n);
+    assert_eq!(
+        found("voice_engine("),
+        [
+            want("crates/linggen-engine/src/engine/agent/mod.rs", 1),
+            want("src/server/live_talk/turn.rs", 1),
+        ]
+    );
+    // The floor is the talk's; every other turn reaches it through the
+    // session's line of turns (`turn_line`).
+    assert_eq!(
+        found("session_floor("),
+        [
+            want("crates/linggen-engine/src/engine/agent/mod.rs", 2),
+            want("src/server/live_talk/turn.rs", 1),
+        ]
+    );
+    // Only a person's typed words run beside a talk.
+    assert_eq!(
+        found("take_turn_place_beside_the_talk("),
+        [want("src/server/chat/handler.rs", 1), want("src/server/chat/helpers.rs", 1)]
+    );
 }

@@ -430,7 +430,7 @@ async fn herald_line(state: &Arc<ServerState>, kickoff: String) -> Option<Turned
     // The turn's own origin: every reading of its reply is by this value.
     let origin = Origin::Herald;
     let sid = super::session_roll::resolve_current_session(state).await;
-    let free = state.manager.session_turn(&sid).try_lock().is_ok();
+    let free = state.manager.session_turn(&sid).is_free();
     if free {
         return run_yinyue_turn(state, kickoff, origin).await;
     }

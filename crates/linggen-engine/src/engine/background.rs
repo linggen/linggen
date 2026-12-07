@@ -500,7 +500,7 @@ pub async fn end_owned(manager: &AgentManager, run: &str) {
 /// The place of the turn running in `session` as a task starts in it: the
 /// task's end is told there (`server::tasks`).
 fn started_in(manager: &AgentManager, session: &str) -> Option<String> {
-    let place = manager.global_sessions.running_places.of(session)?;
+    let place = manager.global_sessions.running_places.of(session, crate::engine::side::Side::Text)?;
     Some(place.key().to_string())
 }
 

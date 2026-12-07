@@ -1,6 +1,6 @@
 {
   "about": "What a page holding a live talk is told, step by step. Run by the engine (src/server/live_talk/tests.rs) and by the fake engine of the skills repo's page tests (lingyu/tests/live-engine-cases.json): the same file in both.",
-  "ended": ["ended", "stopped", "page_gone", "typed_message", "opened_again", "engine_restart", "failed"],
+  "ended": ["ended", "stopped", "page_gone", "opened_again", "engine_restart", "failed"],
   "refusals": {
     "bad_request": 400,
     "place_too_long": 400,
@@ -66,10 +66,10 @@
       "name": "a talk that is over says why at every door, and starts nothing",
       "steps": [
         { "page": "call", "id": "a", "gets": { "state": "working" } },
-        { "engine": "ends", "why": "typed_message" },
-        { "page": "next", "after": 0, "gets": { "events": [], "ended": "typed_message" } },
-        { "page": "call", "id": "a", "gets": { "state": "ended", "reason": "typed_message" } },
-        { "page": "call", "id": "b", "gets": { "state": "ended", "reason": "typed_message" } }
+        { "engine": "ends", "why": "stopped" },
+        { "page": "next", "after": 0, "gets": { "events": [], "ended": "stopped" } },
+        { "page": "call", "id": "a", "gets": { "state": "ended", "reason": "stopped" } },
+        { "page": "call", "id": "b", "gets": { "state": "ended", "reason": "stopped" } }
       ]
     },
     {

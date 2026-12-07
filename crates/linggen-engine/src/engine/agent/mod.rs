@@ -5,6 +5,8 @@ use crate::engine::agent::registry::AgentRegistry;
 use crate::engine::mission::MissionRegistry;
 use crate::engine::model_choice;
 use crate::engine::session_spec::{preset_of, Preset, SessionSpec};
+use crate::engine::side::Side;
+use turn_line::TurnLine;
 use crate::engine::skill::SkillRegistry;
 use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode, Plan};
 use crate::provider::models::ModelManager;
@@ -31,6 +33,7 @@ pub mod record;
 pub mod registry;
 pub mod runs;
 pub mod runs_api;
+pub mod turn_line;
 
 pub use event::AgentEvent;
 pub use crate::front::Front;
@@ -57,15 +60,19 @@ pub struct AgentManager {
     pub agents: Arc<dyn AgentRegistry>,
     /// Global flat session store at `~/.linggen/sessions/`.
     pub global_sessions: &'static SessionStore,
-    /// Live engines, one per (session, member agent). Private: engines are
-    /// added by `get_or_create_session_agent` and removed only with their
+    /// Live engines, one per (session, member agent, side of Ling). Private:
+    /// engines are added by `get_or_create_session_agent` (the text side)
+    /// and `voice_engine` (a live talk's), and removed only with their
     /// session (`remove_session_engine`). A change of settings, models or
     /// skills never drops them — it is `mark_settings_changed` /
     /// `mark_skills_changed`, and each engine reads it at its next turn.
-    session_engines: Mutex<HashMap<(String, String), Arc<Mutex<AgentEngine>>>>,
+    session_engines: Mutex<HashMap<(String, String, Side), Arc<Mutex<AgentEngine>>>>,
     /// Each session's turn lock: one agent speaks at a time in a session,
     /// whoever it is. Held for the whole turn, taken before the engine's.
     session_turns: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Each session's floor: held by a live talk for its whole length, and
+    /// by every turn that waits for one (`turn_line`).
+    session_floors: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
     working_places: Mutex<HashMap<String, HashMap<String, WorkingPlaceEntry>>>,
     cancelled_runs: Mutex<HashSet<String>>,
     /// Per-tool-block cancellation flags (block_id → AtomicBool).
@@ -415,6 +422,7 @@ impl AgentManager {
                 global_sessions: SessionStore::global(),
                 session_engines: Mutex::new(HashMap::new()),
                 session_turns: std::sync::Mutex::new(HashMap::new()),
+                session_floors: std::sync::Mutex::new(HashMap::new()),
                 run_id_counters: std::sync::Mutex::new(HashMap::new()),
                 presence: std::sync::Mutex::new(PresenceBoard::default()),
                 agent_chat_sessions: std::sync::Mutex::new(HashSet::new()),
@@ -653,17 +661,42 @@ impl AgentManager {
         Ok(ctx)
     }
 
-    /// Get or create `agent_id`'s engine in a session — one per member.
-    /// The session's turn lock (`session_turn`) keeps two from running at
-    /// once; each member keeps its own cached thread, prompt and model.
+    /// Get or create `agent_id`'s engine in a session — one per member, its
+    /// text side. The session's turn lock (`session_turn`) keeps two from
+    /// running at once; each member keeps its own cached thread, prompt and
+    /// model.
     pub async fn get_or_create_session_agent(
         self: &Arc<Self>,
         session_id: &str,
         project_root: &PathBuf,
         agent_id: &str,
     ) -> Result<Arc<Mutex<AgentEngine>>> {
+        self.engine_of(session_id, project_root, agent_id, Side::Text).await
+    }
+
+    /// The engine of `agent_id`'s voice in a session: a live talk's own,
+    /// held for the whole talk beside the text side's, with its own cached
+    /// prompt. Every row it saves is the voice's. Called by the talk alone
+    /// (`server::live_talk::turn`; lock: `voice_engine_is_the_talks_alone`).
+    pub async fn voice_engine(
+        self: &Arc<Self>,
+        session_id: &str,
+        project_root: &PathBuf,
+        agent_id: &str,
+    ) -> Result<Arc<Mutex<AgentEngine>>> {
+        self.engine_of(session_id, project_root, agent_id, Side::Voice).await
+    }
+
+    /// One side's engine of a member in a session, built at first use.
+    async fn engine_of(
+        self: &Arc<Self>,
+        session_id: &str,
+        project_root: &PathBuf,
+        agent_id: &str,
+        side: Side,
+    ) -> Result<Arc<Mutex<AgentEngine>>> {
         let normalized_id = Self::normalize_agent_id(agent_id);
-        let key = (session_id.to_string(), normalized_id.clone());
+        let key = (session_id.to_string(), normalized_id.clone(), side);
         if let Some(engine) = self.session_engines.lock().await.get(&key) {
             return Ok(engine.clone());
         }
@@ -691,6 +724,7 @@ impl AgentManager {
         let mut engine = self
             .build_engine_for_agent(&project_root, &normalized_id, true)
             .await?;
+        engine.side = side;
 
         // Apply any per-session compact config persisted in session.yaml so a
         // skill's previously-set threshold + focus survive engine restart
@@ -721,13 +755,15 @@ impl AgentManager {
         Ok(agent)
     }
 
-    /// Every member's live engine in a session.
+    /// Every member's live text engine in a session. A live talk's own
+    /// engine is not among them: it is held for the whole talk, and reads the
+    /// session's grants, settings and thread again as its next talk opens.
     pub async fn session_engines_of(&self, session_id: &str) -> Vec<Arc<Mutex<AgentEngine>>> {
         self.session_engines
             .lock()
             .await
             .iter()
-            .filter(|((sid, _), _)| sid == session_id)
+            .filter(|((sid, _, side), _)| sid == session_id && *side == Side::Text)
             .map(|(_, e)| e.clone())
             .collect()
     }
@@ -743,7 +779,7 @@ impl AgentManager {
         self.session_engines
             .lock()
             .await
-            .insert((session_id.to_string(), agent_id.to_string()), engine);
+            .insert((session_id.to_string(), agent_id.to_string(), Side::Text), engine);
     }
 
     /// Remove a session's engines when the session is deleted.
@@ -751,21 +787,31 @@ impl AgentManager {
         self.session_engines
             .lock()
             .await
-            .retain(|(sid, _), _| sid != session_id);
+            .retain(|(sid, _, _), _| sid != session_id);
         self.session_turns.lock_ok().remove(session_id);
+        self.session_floors.lock_ok().remove(session_id);
     }
 
-    /// The session's turn lock. A turn — any member's, from any path —
-    /// holds it from start to end, so two never run at once in a session.
-    pub fn session_turn(&self, session_id: &str) -> Arc<Mutex<()>> {
-        self.session_turns
-            .lock_ok()
-            .entry(session_id.to_string())
-            .or_default()
-            .clone()
+    /// The session's line of turns (`turn_line`). A turn — any member's,
+    /// from any path — holds its turn lock from start to end, so two never
+    /// run at once in a session; all but a person's typed words wait for a
+    /// live talk too.
+    pub fn session_turn(&self, session_id: &str) -> TurnLine {
+        TurnLine {
+            floor: self.session_floor(session_id),
+            turn: self.session_turns.lock_ok().entry(session_id.to_string()).or_default().clone(),
+        }
     }
 
-    /// A held or reserved turn lock means the session's turn line is not empty.
+    /// The session's floor, which a live talk holds for its whole length
+    /// (`server::live_talk::turn`); every other turn reaches it through
+    /// [`Self::session_turn`].
+    pub fn session_floor(&self, session_id: &str) -> Arc<Mutex<()>> {
+        self.session_floors.lock_ok().entry(session_id.to_string()).or_default().clone()
+    }
+
+    /// A held or reserved turn lock means the session's turn line is not
+    /// empty: the text side's; a live talk is not a turn of it.
     pub fn has_pending_turn(&self, session_id: &str) -> bool {
         let turns = self.session_turns.lock_ok();
         turns.get(session_id).is_some_and(|turn| turn.try_lock().is_err())
@@ -1466,10 +1512,7 @@ mod pet_voice_tests {
             "never two at once in s1"
         );
         assert_eq!(most_both.load(Ordering::SeqCst), 2, "s2 ran beside s1");
-        assert!(Arc::ptr_eq(
-            &manager.session_turn("s1"),
-            &manager.session_turn("s1")
-        ));
+        assert!(manager.session_turn("s1").same_as(&manager.session_turn("s1")));
     }
 
     #[tokio::test]

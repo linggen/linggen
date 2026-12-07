@@ -61,10 +61,10 @@ mod tests {
     #[test]
     fn a_running_place_is_kept_while_its_mark_lives() {
         let places = RunningPlaces::default();
-        let first = places.mark("sess-1", &app("zz-game")).unwrap();
-        assert!(places.mark("sess-1", &app("zz-ledger")).is_none());
-        assert_eq!(places.of("sess-1").and_then(|p| p.skill), Some("zz-game".into()));
+        let first = places.mark("sess-1", crate::state_fs::side::Side::Text, &app("zz-game")).unwrap();
+        assert!(places.mark("sess-1", crate::state_fs::side::Side::Text, &app("zz-ledger")).is_none());
+        assert_eq!(places.of("sess-1", crate::state_fs::side::Side::Text).and_then(|p| p.skill), Some("zz-game".into()));
         drop(first);
-        assert_eq!(places.of("sess-1"), None);
+        assert_eq!(places.of("sess-1", crate::state_fs::side::Side::Text), None);
     }
 }

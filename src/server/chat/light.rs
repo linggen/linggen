@@ -32,7 +32,7 @@ pub(crate) async fn reply_in_session(
     // One agent speaks at a time: the session's turn lock, then the engine.
     let _turn = state.manager.session_turn(session_id).lock_owned().await;
     let place = crate::engine::turn_place::TurnPlace::of_session(Some(&meta));
-    let _mark = state.manager.global_sessions.running_places.mark(session_id, &place);
+    let _mark = state.manager.global_sessions.running_places.mark(session_id, crate::engine::side::Side::Text, &place);
     let mut engine = engine.lock().await;
     let ctx = ChatRunCtx {
         state: state.clone(),

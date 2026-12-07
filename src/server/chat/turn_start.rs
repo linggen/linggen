@@ -20,6 +20,7 @@
 use super::handler::TurnOrigin;
 use crate::engine::permission::{ReadOrigin, ReadStart};
 use crate::engine::session_spec::Driver;
+use crate::engine::side::Side;
 use crate::engine::turn_place::TurnSettings;
 use crate::engine::AgentEngine;
 use crate::server::resident::Origin;
@@ -152,15 +153,22 @@ impl TurnStart {
         }
     }
 
-    /// Who drives the turn: the engine's own loop, or a live voice. Nothing
-    /// else says so of a turn (the prompt export asks for either, to show it).
-    pub(super) fn driver(self) -> Driver {
+    /// Which side of Ling the turn is (`engine::side`): a live talk is the
+    /// voice's; every other start is the text side's.
+    pub(crate) fn side(self) -> Side {
         match self {
-            Self::LiveVoice => Driver::LiveVoice,
+            Self::LiveVoice => Side::Voice,
             Self::OwnerHere | Self::Person | Self::Aloud | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
-                Driver::Typed
+                Side::Text
             }
         }
+    }
+
+    /// Who drives the turn: the engine's own loop, or a live voice — its
+    /// side's (`Side::facts`). Nothing else says so of a turn (the prompt
+    /// export asks for either, to show it).
+    pub(super) fn driver(self) -> Driver {
+        self.side().facts().driver
     }
 
     /// Put this start's standing for reads, and its driver, on the engine's
@@ -365,7 +373,13 @@ mod structure_lock {
     fn a_turns_driver_is_its_starts_and_one_file_opens_a_live_turn() {
         let want = |rel: &str, n: usize| (rel.to_string(), n);
         let outside = |needle: &str| -> Vec<(String, usize)> {
-            let own = ["crates/linggen-engine/src/engine/session_spec/", "src/server/chat/turn_start.rs"];
+            // A side's default driver is its own fact (`Side::facts`), which
+            // `driver()` here reads.
+            let own = [
+                "crates/linggen-engine/src/engine/session_spec/",
+                "crates/linggen-engine/src/engine/side.rs",
+                "src/server/chat/turn_start.rs",
+            ];
             found(needle).into_iter().filter(|(rel, _)| !own.iter().any(|o| rel.starts_with(o))).collect()
         };
         assert_eq!(outside("driven_by("), [want("src/server/chat/admin.rs", 1)]);

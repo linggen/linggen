@@ -87,7 +87,7 @@ impl Talk {
                 "user"
             }
         };
-        let run = self.look(|t| t.run.clone());
+        let run = self.run();
         persist_spoken_line((store, events), (agent, from, text), &self.session, id, run.as_deref())
     }
 

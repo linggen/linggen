@@ -77,7 +77,7 @@ pub fn told_running(
     if !told_in(session_id, day_on) {
         return None;
     }
-    told_place(&places.of(session_id)?, session_id, day_on)
+    told_place(&places.shown(session_id)?, session_id, day_on)
 }
 
 /// Whether a page viewing `session_id` is told places: a day's, setting on.

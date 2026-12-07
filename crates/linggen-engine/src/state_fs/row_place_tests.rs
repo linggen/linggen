@@ -45,10 +45,10 @@ fn a_row_saved_in_a_turn_carries_its_place() {
 
     store.add_chat_message(&meta.id, &row("before any turn")).unwrap();
     let ledger = TurnPlace::of_request(Some("zz-ledger"), Some(&meta));
-    let mark = store.running_places.mark(&meta.id, &ledger).unwrap();
+    let mark = store.running_places.mark(&meta.id, crate::state_fs::side::Side::Text, &ledger).unwrap();
     store.add_chat_message(&meta.id, &row("in the ledger's turn")).unwrap();
     drop(mark);
-    let mark = store.running_places.mark(&meta.id, &TurnPlace::of_session(Some(&meta))).unwrap();
+    let mark = store.running_places.mark(&meta.id, crate::state_fs::side::Side::Text, &TurnPlace::of_session(Some(&meta))).unwrap();
     store.add_chat_message(&meta.id, &row("in the game's turn")).unwrap();
     drop(mark);
 

@@ -846,7 +846,7 @@ impl SessionStore {
         if msg.place.is_some() {
             return std::borrow::Cow::Borrowed(msg);
         }
-        let Some(place) = self.running_places.of(session_id) else {
+        let Some(place) = self.running_places.of(session_id, msg.side()) else {
             return std::borrow::Cow::Borrowed(msg);
         };
         std::borrow::Cow::Owned(ChatMsg {

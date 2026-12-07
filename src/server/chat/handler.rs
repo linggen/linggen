@@ -6,7 +6,7 @@ use crate::engine::turn_place::entrance::{
 };
 use crate::engine::turn_place::running::Meets;
 use crate::server::chat::helpers::{
-    emit_queue_updated, persist_and_emit_with_images, queue_key, queue_preview, take_turn_place,
+    emit_queue_updated, persist_and_emit_with_images, queue_key, queue_preview, take_turn_place, take_turn_place_beside_the_talk,
 };
 use crate::server::resident::GivesWay;
 use crate::server::{AgentStatusKind, QueuedChatItem, ServerEvent, ServerState};
@@ -905,14 +905,17 @@ pub(crate) async fn run_session_turn(
     // Its place is the running one while it runs, unless whoever took the
     // turn lock for it kept it already.
     let _mark = match ctx.session_id.as_deref() {
-        Some(sid) => super::turn_place::mark_turn(manager, sid, &ctx.place),
+        Some(sid) => super::turn_place::mark_turn(manager, sid, ctx.start.side(), &ctx.place),
         None => None,
     };
-    // A person's turn is recorded here, for a restart's plan; one the engine
-    // started was recorded when it took the turn lock.
+    // A person's turn of the text side is recorded here, for a restart's
+    // plan; one the engine started was recorded when it took the turn lock,
+    // and a live talk as it took the floor.
+    let text_side = ctx.start.side() == crate::engine::side::Side::Text;
     let _origin = ctx
         .session_id
         .as_deref()
+        .filter(|_| text_side)
         .and_then(|sid| crate::server::resident::RunningOrigin::in_turn(sid, ctx.start.origin()));
     // The turn's own settings, its session on the tools, its seat and the
     // session's withheld tools, by the one entrance; what closes the turn
@@ -936,13 +939,13 @@ pub(crate) async fn run_session_turn(
     }
     match ctx.start.driver() {
         Driver::Typed => run_typed(ctx, engine, manager, max_live_msgs).await,
-        // Its service keeps the talk: no thread to bring up to date or make
-        // room in before the first word. What was said is on file only, so
-        // the next typed turn reads the file again, and compacts it if due.
+        // Its service keeps the talk, on the voice's own engine: no thread
+        // to bring up to date or make room in before the first word. What
+        // was said is on file as the voice's rows, which the text side's next
+        // sync appends (`thread::sync`), and its next typed turn compacts if due.
         Driver::LiveVoice => {
             super::turn_place::bind_turn_place(engine, ctx).await;
             crate::server::live_talk::serve(ctx, engine).await;
-            super::thread::reload_next(engine);
         }
     }
     engine.end_turn();
@@ -1467,8 +1470,21 @@ pub(crate) async fn start_turn(
         }
         Err(error) => return (StatusCode::SERVICE_UNAVAILABLE, error).into_response(),
     };
+    // A person's own typed words: what a live talk goes on beside, and what
+    // ends a held turn of hers.
+    let typed = sender.is_none()
+        && origin != TurnOrigin::Resumed
+        && !crate::server::resident::is_engine_prompt(&from_id, &clean_msg);
+    // They run beside a live talk that is open; anything else sent to the
+    // session waits for its end (`turn_line`). With no talk open they keep
+    // their place in the one line, so a held turn of hers that came first
+    // still takes the lock first and is ended there (`RunningOrigin::at_lock`).
+    let beside = typed && crate::server::resident::running_talk(&effective_session_id).is_some();
     let turn = state.manager.session_turn(&effective_session_id);
-    let (was_busy, place) = take_turn_place(turn);
+    let (was_busy, place) = match beside {
+        true => take_turn_place_beside_the_talk(turn),
+        false => take_turn_place(turn),
+    };
     let rule = match turn_place.skill.as_deref() {
         _ if origin != TurnOrigin::Person => QueueMode::AfterTurn,
         Some(name) if was_busy => state
@@ -1484,7 +1500,7 @@ pub(crate) async fn start_turn(
     // The running turn's place meets this one: another app's never folds
     // in or steers a message from this page.
     let running = was_busy
-        .then(|| running_places.of(&effective_session_id))
+        .then(|| running_places.of(&effective_session_id, crate::engine::side::Side::Text))
         .flatten();
     let queue = crate::engine::turn_place::running::meets_running(running.as_ref(), &turn_place, rule);
     // A turn of hers the engine started holds its reply for the finalizer: a
@@ -1494,10 +1510,7 @@ pub(crate) async fn start_turn(
     // soon as it has unwound.
     // While it waits for the session, any held turn that takes the lock ahead
     // of it is ended on arrival (`RunningOrigin::at_lock`).
-    // A live talk ends for what the person typed, and takes nothing in.
-    let typed = sender.is_none()
-        && origin != TurnOrigin::Resumed
-        && !crate::server::resident::is_engine_prompt(&from_id, &clean_msg);
+    // A live talk goes on and takes nothing in (`gives_way`).
     // A person's own line in a chat of theirs moves Ling's welcome (`server::welcome`).
     crate::server::welcome::heard(&state, &effective_session_id, &req, typed).await;
     let gives_way = match was_busy {
@@ -1517,7 +1530,7 @@ pub(crate) async fn start_turn(
     // Not queued: this turn holds the lock now, and its place is kept
     // before its message is.
     let mark = match was_busy {
-        false => super::turn_place::mark_turn(&state.manager, &effective_session_id, &turn_place),
+        false => super::turn_place::mark_turn(&state.manager, &effective_session_id, crate::engine::side::Side::Text, &turn_place),
         true => None,
     };
     let queued_item = enqueue_if_busy(
@@ -1638,7 +1651,7 @@ pub(crate) async fn start_turn(
         // Its own turn now: its place is the running one until it ends.
         let _mark = match mark {
             Some(mark) => Some(mark),
-            None => super::turn_place::mark_turn(&state_clone.manager, &session_id_for_queue, &turn_place),
+            None => super::turn_place::mark_turn(&state_clone.manager, &session_id_for_queue, crate::engine::side::Side::Text, &turn_place),
         };
         let queued_item_id = queued_item_id.filter(|_| !shown);
         let mut engine = agent.lock().await;
@@ -2206,10 +2219,9 @@ mod tests {
         let body = &src[src
             .find(concat!("pub(crate) async fn ", "start_turn("))
             .unwrap()..];
-        assert!(body.contains(concat!(
-            "let (was_busy, place) = take_turn_place",
-            "(turn);"
-        )));
+        assert!(body.contains(concat!("let (was_busy, place) = match ", "beside {")));
+        assert!(body.contains(concat!("true => take_turn_place_beside_the_talk", "(turn),")));
+        assert!(body.contains(concat!("false => take_turn_place", "(turn),")));
         // The turn place is awaited (or a running turn took the message in)
         // before the engine is locked.
         let lock = body.find(concat!("None => place", ".await,")).unwrap();

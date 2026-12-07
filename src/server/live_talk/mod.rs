@@ -1,9 +1,12 @@
 //! A live talk: a person talking with Ling through a voice model, as one open
-//! turn of a session (doc/session.md § Typed or spoken). The voice's service
-//! and the page hold the sound; the engine holds the session. The page opens
-//! the talk, sends what the voice asks for and what was said, and stands at
-//! `next` for what comes later; the turn itself is the ordinary one, its loop
-//! fed by the page (`crate::engine::live_loop`).
+//! turn of a session (doc/session.md § Typed or spoken), the voice side's
+//! (`engine::side`): it holds the session's floor and its own engine, and the
+//! text side goes on beside it — what the person types is answered there, and
+//! the talk goes on. The voice's service and the page hold the sound; the
+//! engine holds the session. The page opens the talk, sends what the voice
+//! asks for and what was said, and stands at `next` for what comes later; the
+//! turn itself is the ordinary one, its loop fed by the page
+//! (`crate::engine::live_loop`).
 //!
 //! - [`routes`]: the five doors, and who may stand at them.
 //! - [`turn`]: opens the turn, serves its calls, and unwinds it.
@@ -43,8 +46,6 @@ pub(crate) enum Ended {
     Stopped,
     /// Nobody stood at `next`.
     PageGone,
-    /// The person typed into the session: that message is answered.
-    TypedMessage,
     /// The same session was opened again: the newest has it.
     OpenedAgain,
     /// The engine is restarting, or has restarted since.
@@ -59,7 +60,6 @@ impl Ended {
             Self::ByPage => "ended",
             Self::Stopped => "stopped",
             Self::PageGone => "page_gone",
-            Self::TypedMessage => "typed_message",
             Self::OpenedAgain => "opened_again",
             Self::EngineRestart => "engine_restart",
             Self::Failed => "failed",
@@ -257,6 +257,12 @@ impl Talk {
 
     fn ended(&self) -> Option<Ended> {
         self.look(|t| t.ended)
+    }
+
+    /// The talk's run, once its turn has one: the voice's, never a turn of
+    /// the text side beside it.
+    pub(crate) fn run(&self) -> Option<String> {
+        self.look(|t| t.run.clone())
     }
 
     /// The person said something: what they declined may be asked again.

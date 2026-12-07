@@ -2,6 +2,7 @@
 //! emission. Used by every `chat::*` flow plus a handful of API handlers
 //! that need to persist or signal chat events.
 
+use crate::engine::agent::turn_line::{HeldTurn, TurnLine};
 use crate::engine::agent::AgentManager;
 use crate::engine::AgentOutcome;
 use crate::server::{ServerEvent, ServerState};
@@ -422,18 +423,27 @@ pub(crate) fn fold_key(session_id: Option<&str>, agent_id: &str) -> String {
 }
 
 /// A turn's place in its session's line, waited on by the turn's task.
-pub(crate) type TurnSlot =
-    std::pin::Pin<Box<dyn std::future::Future<Output = tokio::sync::OwnedMutexGuard<()>> + Send>>;
+pub(crate) type TurnSlot = std::pin::Pin<Box<dyn std::future::Future<Output = HeldTurn> + Send>>;
 
 /// Take a place in the session's turn line now, at submit, not when the
-/// turn's task first runs: the turn lock serves waiters in the order they
-/// asked, so turns run in the order they were sent however their tasks are
-/// scheduled. True when another turn holds the lock (the turn is queued).
-pub(crate) fn take_turn_place(turn: Arc<tokio::sync::Mutex<()>>) -> (bool, TurnSlot) {
-    let mut place: TurnSlot = Box::pin(turn.lock_owned());
+/// turn's task first runs: the line serves waiters in the order they asked,
+/// so turns run in the order they were sent however their tasks are
+/// scheduled. True when the place is not free now (the turn is queued). Any
+/// turn but a person's typed words waits for a live talk too (`turn_line`).
+pub(crate) fn take_turn_place(line: TurnLine) -> (bool, TurnSlot) {
+    first_poll(Box::pin(line.lock_owned()))
+}
+
+/// [`take_turn_place`] for a person's typed words: beside a live talk.
+pub(crate) fn take_turn_place_beside_the_talk(line: TurnLine) -> (bool, TurnSlot) {
+    first_poll(Box::pin(line.beside_the_talk()))
+}
+
+/// Poll `place` once, so it stands in line from now.
+fn first_poll(mut place: TurnSlot) -> (bool, TurnSlot) {
     let mut cx = std::task::Context::from_waker(std::task::Waker::noop());
     match place.as_mut().poll(&mut cx) {
-        std::task::Poll::Ready(guard) => (false, Box::pin(std::future::ready(guard))),
+        std::task::Poll::Ready(held) => (false, Box::pin(std::future::ready(held))),
         std::task::Poll::Pending => (true, place),
     }
 }
@@ -790,7 +800,15 @@ mod tests {
     /// tasks first run: here the last one sent is the first one polled.
     #[tokio::test]
     async fn turns_run_in_the_order_they_took_their_places() {
-        let turn = Arc::new(tokio::sync::Mutex::new(()));
+        let (manager, _events) = AgentManager::new(
+            crate::config::Config::default(),
+            None,
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            crate::engine::InterfaceMode::Web,
+        );
+        let turn = manager.session_turn("s");
         let (busy, running) = take_turn_place(turn.clone());
         assert!(!busy, "an idle session's turn holds the lock at once");
         let running = running.await;

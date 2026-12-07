@@ -1,5 +1,7 @@
-//! A live talk's turn: opened as any person's is, at the same door and under
-//! the same lock, served until the talk ends, and unwound.
+//! A live talk's turn: opened as any person's is, at the same door, on the
+//! voice's own engine and under the session's floor (not its turn lock, which
+//! the text side keeps), served until the talk ends, and unwound. The text
+//! side goes on beside it (`engine::side`).
 
 use super::rows::{checked, Line};
 use super::{Ended, Opening, Refusal, Served, Talk};
@@ -10,7 +12,6 @@ use crate::engine::session_spec::takes_a_live_talk;
 use crate::engine::turn_place::entrance::LiveState;
 use crate::engine::turn_place::{RunSetup, TurnSettings};
 use crate::engine::AgentEngine;
-use crate::server::chat::helpers::take_turn_place;
 use crate::server::chat::policy::{turn_policy, TurnBy};
 use crate::server::chat::types::ChatRequest;
 use crate::server::chat::{self, ChatRunCtx, ModelBy, Stood, TurnOrigin, TurnStart};
@@ -18,7 +19,6 @@ use crate::server::person::Person;
 use crate::server::resident::{is_engine_prompt, running_talk, running_talks, RunningOrigin};
 use crate::server::ServerState;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::OwnedMutexGuard;
@@ -26,7 +26,8 @@ use tokio::time::{timeout, Instant};
 
 /// Who starts a live talk's turn. Opened in this file alone.
 const START: TurnStart = TurnStart::LiveVoice;
-/// How long an OPEN waits for the turn running in its session.
+/// How long an OPEN waits for the floor, and for the text side's turn
+/// running in its session.
 const LOCK_WAIT: Duration = Duration::from_secs(4);
 /// How long its turn may take to have the instruction and tools ready.
 const OPENING_WAIT: Duration = Duration::from_secs(20);
@@ -66,13 +67,13 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
     let stood = stand_to_talk(state, &asked.person, &asked.session, asked.app).await?;
     let agent = state
         .manager
-        .get_or_create_session_agent(&stood.sid, &stood.root, &stood.agent_id)
+        .voice_engine(&stood.sid, &stood.root, &stood.agent_id)
         .await
         .map_err(|_| Refusal::NotHere)?;
-    let turn = take_the_turn(state, &stood.sid).await?;
+    let floor = take_the_floor(state, &stood.sid).await?;
     let (talk, opening, running) = record(state, &stood).await?;
     chat::person_is_here(state);
-    let mark = chat::turn_place::mark_turn(&state.manager, &stood.sid, &stood.place);
+    let mark = chat::turn_place::mark_turn(&state.manager, &stood.sid, START.side(), &stood.place);
     talk.read_lines_kept(state).await;
     if let Err(why) = talk.say(state, &asked.lines).await {
         talk.end(Ended::Failed);
@@ -81,8 +82,8 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
     tracing::info!("[live] {} opened in {}", talk.id, talk.session);
     let (task_state, task_talk) = (state.clone(), talk.clone());
     tokio::spawn(async move {
-        // Let go in this order: the place, the record, then the session.
-        let _turn = turn;
+        // Let go in this order: the place, the record, then the floor.
+        let _floor = floor;
         let _running = running;
         let _mark = mark;
         let mut engine = agent.lock().await;
@@ -128,25 +129,33 @@ async fn stand_to_talk(
     }
 }
 
-/// The session's turn lock, once the talk running there has ended and
-/// whatever else runs is done; not waited for long.
-async fn take_the_turn(state: &ServerState, session: &str) -> Result<OwnedMutexGuard<()>, Refusal> {
-    let (_, mut place) = take_turn_place(state.manager.session_turn(session));
+/// The session's floor, once the talk running there has ended and a turn
+/// that waits for talks is done; and once the text side's turn running there
+/// is done too, which the talk does not hold. Not waited for long.
+/// (Design: a talk will later open beside a running text turn, U10.)
+async fn take_the_floor(state: &ServerState, session: &str) -> Result<OwnedMutexGuard<()>, Refusal> {
+    let mut floor = Box::pin(state.manager.session_floor(session).lock_owned());
     let deadline = Instant::now() + LOCK_WAIT;
+    let mut held = None;
     while Instant::now() < deadline {
-        if let Some(older) = running_talk(session) {
-            older.end(Ended::OpenedAgain);
+        if held.is_none() {
+            if let Some(older) = running_talk(session) {
+                older.end(Ended::OpenedAgain);
+            }
+            held = timeout(TICK, &mut floor).await.ok();
+            continue;
         }
-        if let Ok(turn) = timeout(TICK, &mut place).await {
-            return Ok(turn);
+        if !state.manager.has_pending_turn(session) {
+            return held.ok_or(Refusal::Busy);
         }
+        tokio::time::sleep(TICK).await;
     }
     Err(Refusal::Busy)
 }
 
 /// The talk, on record as what runs in its session. Under the admission gate:
-/// a message either finds it there and ends it, or came first and is
-/// answered first. A restart under way starts none.
+/// a message that is not typed either finds it there and waits for its end,
+/// or came first and is answered first. A restart under way starts none.
 async fn record(
     state: &ServerState,
     stood: &Stood,
@@ -298,9 +307,9 @@ async fn card_open(state: &ServerState, talk: &Talk, run: &str) -> Option<String
 }
 
 /// The engine restarts: every talk ends, its page told so, and none is a turn
-/// to go on with afterwards. The sessions they were in. A call still running
-/// is left to itself: it may be the one that asked for the restart.
-pub(in crate::server) async fn end_all_for_a_restart() -> HashSet<String> {
+/// to go on with afterwards. The talks ended. A call still running is left to
+/// itself: it may be the one that asked for the restart.
+pub(in crate::server) async fn end_all_for_a_restart() -> Vec<Arc<Talk>> {
     let talks = running_talks();
     for talk in &talks {
         talk.end(Ended::EngineRestart);
@@ -309,5 +318,5 @@ pub(in crate::server) async fn end_all_for_a_restart() -> HashSet<String> {
     while Instant::now() < deadline && !running_talks().is_empty() {
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
-    talks.iter().map(|talk| talk.session.clone()).collect()
+    talks
 }

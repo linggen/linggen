@@ -363,7 +363,7 @@ fn left_by_a_look(w: &World, events: &[Value], sid: &str) -> (Vec<Value>, Vec<Va
 }
 
 /// A call leaves the same rows and the same cards on the page, typed or
-/// spoken.
+/// spoken; its rows say only which side of Ling wrote them.
 #[tokio::test]
 async fn a_call_leaves_what_a_typed_one_leaves() {
     let script = vec![tool("Look", json!({"what": "oak"})), text("A fine one.")];
@@ -387,7 +387,10 @@ async fn a_call_leaves_what_a_typed_one_leaves() {
     let all = w.events_when(|all| settled(all, &typed) && settled(all, &spoken)).await;
     let (rows, events) = left_by_a_look(&w, &all, &typed);
     assert!(rows.len() >= 2 && events.iter().any(|e| e["kind"] == "content_block"), "{rows:#?}\n{events:#?}");
-    let (spoken_rows, spoken_events) = left_by_a_look(&w, &all, &spoken);
+    let (mut spoken_rows, spoken_events) = left_by_a_look(&w, &all, &spoken);
+    for row in &mut spoken_rows {
+        assert_eq!(row.as_object_mut().unwrap().remove("side"), Some(json!("voice")), "{row}");
+    }
     assert_eq!(spoken_rows, rows);
     assert_eq!(spoken_events, events);
     // What the chat shows of the run itself: at work, and done at the end.
@@ -586,46 +589,79 @@ async fn a_call_waits_for_the_card_and_no_spoken_yes_answers_it() {
     page.end().await;
 }
 
-/// A typed message ends the talk, stops the call that runs, and is answered —
-/// the spoken rows before it in the file and in the model's thread.
+/// A typed message is answered by the text side beside the talk, which goes
+/// on: the call it runs keeps running, the spoken rows before it are in the
+/// typed turn's thread, and the typed answer is in the talk's next opening.
 #[tokio::test]
-async fn a_typed_message_ends_the_talk_and_is_answered() {
+async fn a_typed_message_is_answered_beside_the_talk() {
     let w = World::start(Setup::default().script(Agent::Ling, vec![text("Typed answer.")])).await;
     install_bench(&w).await;
     let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
     let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
     page.say(&[("t1", "person", "SPOKEN-WORDS")]).await;
     page.stall().await;
-    let standing = page.ended();
     let mark = w.mark();
-    let typed = async {
-        tokio::time::sleep(Duration::from_millis(300)).await;
-        w.api.chat(&sid, &w.work(), "TYPED-WORDS").await
-    };
-    let (told_of_it, sent) = tokio::join!(standing, typed);
-    assert_eq!(told_of_it, "typed_message");
+    let sent = w.api.chat(&sid, &w.work(), "TYPED-WORDS").await;
     assert_eq!(sent["agent_id"], "ling");
-    until("the typed message answered", async || w.model.calls_of(Agent::Ling).len() == 1).await;
     w.finish_run(&sid, Agent::Ling, mark).await;
     until("her answer kept", async || kept(&w, &sid).last().is_some_and(|l| l == "ling: Typed answer.")).await;
-    assert_eq!(kept(&w, &sid), ["user: SPOKEN-WORDS", "call Bash", "user: TYPED-WORDS", "ling: Typed answer."]);
+    let rows = kept(&w, &sid);
+    let at = |line: &str| rows.iter().position(|l| l == line).unwrap_or_else(|| panic!("{line}: {rows:?}"));
+    assert!(at("user: SPOKEN-WORDS") < at("user: TYPED-WORDS"), "{rows:?}");
     let thread = w.model.calls_of(Agent::Ling)[0].text();
     assert!(thread.find("SPOKEN-WORDS").unwrap() < thread.find("TYPED-WORDS").unwrap());
+    // A spoken row names its side; a typed one names none.
+    let raw = w.raw_rows(&sid);
+    let row = |words: &str| raw.iter().find(|r| r["content"] == words).unwrap_or_else(|| panic!("{words}")).clone();
+    assert_eq!(row("SPOKEN-WORDS")["side"], "voice");
+    assert!(row("TYPED-WORDS").get("side").is_none() && row("Typed answer.").get("side").is_none());
 
-    // What the page still had, it sends with its next talk; nothing more is
-    // taken by this one.
-    let late = page.say(&[("t2", "person", "LAST-WORDS")]).await;
-    assert_eq!(late, json!({"state": "ended", "reason": "typed_message"}));
-    assert_eq!(page.call("c2", "Look", json!({"what": "oak"})).await["state"], "ended");
-    let lines = json!({"rows": [
-        {"id": "t1", "who": "person", "text": "SPOKEN-WORDS"},
-        {"id": "t2", "who": "person", "text": "LAST-WORDS"},
-    ]});
-    let again = Page::open(&w, &sid, Some("bench"), lines).await;
-    let count = |words: &str| kept(&w, &sid).iter().filter(|l| l.contains(words)).count();
-    assert_eq!((count("SPOKEN-WORDS"), count("LAST-WORDS")), (1, 1), "{:?}", kept(&w, &sid));
-    assert_eq!(again.opened["rows"].as_array().unwrap().last().unwrap()["text"], "LAST-WORDS");
+    // The talk went on all along.
+    assert_eq!(page.say(&[("t2", "person", "LAST-WORDS")]).await, json!({"kept": ["t2"]}));
+    page.end().await;
+    let again = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    let said: Vec<&str> = again.opened["rows"].as_array().unwrap().iter().filter_map(|r| r["text"].as_str()).collect();
+    assert!(said.contains(&"TYPED-WORDS") && said.contains(&"Typed answer."), "{said:?}");
+    assert_eq!(said.last(), Some(&"LAST-WORDS"));
     again.end().await;
+    w.assert_all_scripted();
+}
+
+/// What is said while a typed turn runs lands on file after the turn's own
+/// first rows, and the next typed turn is given it after everything it had
+/// before: the text side's cached thread keeps its bytes and takes the
+/// voice's rows in at the end.
+#[tokio::test]
+async fn a_spoken_line_said_during_a_typed_turn_comes_after_it_in_the_next() {
+    let script = vec![
+        text("First."),
+        tool("Bash", json!({"cmd": "rm -rf there"})),
+        text("Second."),
+        text("Third."),
+    ];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    w.turn(&sid, &w.work(), "ONE", Agent::Ling).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "TWO").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    page.say(&[("s1", "person", "SPOKEN-MEANWHILE")]).await;
+    w.api.answer(&card, "deny").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.end().await;
+
+    w.turn(&sid, &w.work(), "THREE", Agent::Ling).await;
+    let calls = w.model.calls_of(Agent::Ling);
+    assert_eq!(calls.len(), 4);
+    let (before, after) = (calls[2].text(), calls[3].text());
+    assert!(!before.contains("SPOKEN-MEANWHILE"), "a running turn takes nothing in");
+    let at = |what: &str| after.find(what).unwrap_or_else(|| panic!("{what}: {after}"));
+    assert!(at("ONE") < at("First.") && at("First.") < at("TWO"), "{after}");
+    assert!(at("TWO") < at("Second.") && at("Second.") < at("SPOKEN-MEANWHILE"), "{after}");
+    assert!(at("SPOKEN-MEANWHILE") < at("THREE"), "{after}");
     w.assert_all_scripted();
 }
 
@@ -772,16 +808,25 @@ async fn a_restart_ends_the_talk_and_continues_nothing() {
 
 /// What the restarting engine itself does: it does not wait for a talk, ends
 /// it, and its plan names no turn of it — a message that waited behind it is
-/// kept as any queued one. (The restart is stopped just before its helper
+/// kept as any queued one, and a typed turn that ran beside it is a turn to
+/// go on with. (The restart is stopped just before its helper
 /// would start, by a status file that cannot be cleared; the plan it wrote is
 /// read through a second name of the file.)
 #[tokio::test]
 async fn a_restarts_plan_has_no_turn_for_a_talk() {
-    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Good morning.")])).await;
+    let script = vec![tool("Bash", json!({"cmd": "rm -rf there"})), text("Good morning.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
     let talked = w.api.create_session(json!({"title": "Talked"})).await;
     let waited = w.api.create_session(json!({"title": "Waited"})).await;
+    let typing = w.api.create_session(json!({"title": "Typing", "project_root": w.work()})).await;
     let one = Page::open(&w, &talked, None, json!({})).await;
     let two = Page::open(&w, &waited, None, json!({})).await;
+    let three = Page::open(&w, &typing, None, json!({})).await;
+    let mark = w.mark();
+    w.api.chat(&typing, &w.work(), "Remove it.").await;
+    let crate::support::engine::RunEnd::Asked(_) = w.wait_run(&typing, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
     w.api.chat(&waited, &w.work(), "[HIDDEN] The page says good morning.").await;
 
     let dir = w.home.linggen_home().join("restart");
@@ -792,21 +837,25 @@ async fn a_restarts_plan_has_no_turn_for_a_talk() {
     std::fs::write(&build, "#!/bin/sh\necho ling 9.9.9\n").unwrap();
     std::fs::set_permissions(&build, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let begun = Instant::now();
-    let ask = json!({"binary": build, "session_id": talked, "wait_secs": 60});
+    // The typed turn waits on its card: the restart waits for it this long.
+    let ask = json!({"binary": build, "session_id": talked, "wait_secs": 2});
     let (status, said) = w.api.post_for_bytes("/api/engine/restart", ask).await;
     let said = String::from_utf8_lossy(&said);
     assert!(status == 500 && said.contains("restart status"), "{status} {said}");
     assert!(begun.elapsed() < Duration::from_secs(20), "it waited for a talk: {:?}", begun.elapsed());
 
-    for page in [&one, &two] {
+    for page in [&one, &two, &three] {
         assert_eq!(page.ended().await, "engine_restart");
     }
     let plan: Value = serde_json::from_slice(&std::fs::read(dir.join("seen.json")).unwrap()).unwrap();
     let sessions = plan["sessions"].as_array().unwrap();
-    assert_eq!(sessions.len(), 1, "{plan}");
-    assert_eq!(sessions[0]["session_id"], waited.as_str());
-    assert!(sessions[0].get("agent_id").is_none() && sessions[0]["queued"][0]["text"].is_string(), "{plan}");
-    until("the message that waited", async || w.model.calls_of(Agent::Ling).len() == 1).await;
+    assert_eq!(sessions.len(), 2, "{plan}");
+    let of = |sid: &str| sessions.iter().find(|s| s["session_id"] == sid).unwrap_or_else(|| panic!("{sid}: {plan}"));
+    let kept = of(&waited);
+    assert!(kept.get("agent_id").is_none() && kept["queued"][0]["text"].is_string(), "{plan}");
+    let beside = of(&typing);
+    assert_eq!((&beside["agent_id"], &beside["turn_interrupted"]), (&json!("ling"), &json!(true)), "{plan}");
+    until("the message that waited", async || w.model.calls_of(Agent::Ling).len() == 2).await;
 }
 
 /// No session, another's, one where another page's talk would be, one where a

@@ -259,7 +259,7 @@ async fn run_at(
         if running.as_ref().is_some_and(RunningOrigin::was_ended) {
             return None;
         }
-        let _mark = crate::server::chat::turn_place::mark_turn(&state.manager, session_id, &turn.place);
+        let _mark = crate::server::chat::turn_place::mark_turn(&state.manager, session_id, crate::engine::side::Side::Text, &turn.place);
         // Persist the incoming message to the session store so it survives
         // reload and every member's thread holds it. (The turn core only
         // mirrors it into in-memory history.) Inside the turn lock: two
@@ -391,7 +391,7 @@ async fn her_place(
     task: &str,
     origin: Origin,
 ) -> Option<(
-    tokio::sync::OwnedMutexGuard<()>,
+    crate::engine::agent::turn_line::HeldTurn,
     crate::server::admission::Gate,
 )> {
     let place = state.manager.session_turn(&turn.session_id).lock_owned();

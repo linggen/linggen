@@ -519,7 +519,7 @@ async fn place_or_plan(
     place: super::chat::helpers::TurnSlot,
     (session, agent, notice, sender): (&str, &str, &str, &str),
     origin: Origin,
-) -> Option<(tokio::sync::OwnedMutexGuard<()>, super::admission::Gate)> {
+) -> Option<(crate::engine::agent::turn_line::HeldTurn, super::admission::Gate)> {
     let incoming = super::admission::Incoming {
         session,
         agent,

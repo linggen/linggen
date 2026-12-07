@@ -51,17 +51,19 @@ pub(crate) fn keep_in_day(
     if !crate::state_fs::day_session::is_day_session(session_id) {
         return None;
     }
-    mark_turn(manager, session_id, place)
+    mark_turn(manager, session_id, crate::engine::side::Side::Text, place)
 }
 
-/// Keep `place` as the running turn's in `session_id`: the rows it saves
-/// name it. `None` when a turn's place is kept there already.
+/// Keep `place` as the place of `side`'s running turn in `session_id`: the
+/// rows that side saves name it. `None` when that side's place is kept there
+/// already.
 pub(crate) fn mark_turn(
     manager: &crate::engine::agent::AgentManager,
     session_id: &str,
+    side: crate::engine::side::Side,
     place: &TurnPlace,
 ) -> Option<crate::engine::turn_place::running::PlaceMark> {
-    manager.global_sessions.running_places.mark(session_id, place)
+    manager.global_sessions.running_places.mark(session_id, side, place)
 }
 
 /// The turn is over: nothing of its place stays on the engine.
