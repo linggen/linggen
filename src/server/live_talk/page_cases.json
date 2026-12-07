@@ -80,6 +80,16 @@
         { "engine": "ends", "why": "opened_again" },
         { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "call", "call_id": "a", "state": "done", "result": "fig" }], "ended": "opened_again" } }
       ]
+    },
+    {
+      "name": "a card the voice was shown that closes (tapped or answered aloud) is told once, as card_closed; one never shown is not",
+      "steps": [
+        { "engine": "shows_card", "id": "card-1" },
+        { "engine": "closes_card", "id": "card-1" },
+        { "engine": "closes_card", "id": "card-1" },
+        { "engine": "closes_card", "id": "card-2" },
+        { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "card_closed", "id": "card-1" }] } }
+      ]
     }
   ]
 }

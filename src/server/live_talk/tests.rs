@@ -226,6 +226,15 @@ async fn a_page_is_told_what_the_shared_cases_say() {
                     talk.card_is(Some("card".into()));
                     continue;
                 }
+                // Shown to the voice in a view it was told (`tell_view`).
+                (_, Some("shows_card")) => {
+                    talk.change(|t| t.cards.insert(id.to_string(), (0, false)));
+                    continue;
+                }
+                (_, Some("closes_card")) => {
+                    talk.card_answered(id.trim_start_matches("card-"));
+                    continue;
+                }
                 (_, Some("ends")) => {
                     talk.end(*REASONS.iter().find(|why| step["why"] == why.word()).unwrap());
                     continue;
