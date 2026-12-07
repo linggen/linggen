@@ -344,8 +344,8 @@ async fn a_plan_approved_after_a_talk_runs_typed() {
 }
 
 /// What one call of `Look` left in `sid`: its rows, and what the page was
-/// told of it, with ids, times and counts of the run taken out.
-fn left_by_a_look(w: &World, sid: &str) -> (Vec<Value>, Vec<Value>) {
+/// told of it (from `events`), with ids, times and counts of the run taken out.
+fn left_by_a_look(w: &World, events: &[Value], sid: &str) -> (Vec<Value>, Vec<Value>) {
     fn plain(v: &Value) -> Value {
         match v {
             Value::Object(o) => {
@@ -358,7 +358,6 @@ fn left_by_a_look(w: &World, sid: &str) -> (Vec<Value>, Vec<Value>) {
     }
     let of_it = |v: &&Value| v.to_string().contains("Look") || v.to_string().contains("looked at");
     let rows = w.raw_rows(sid).iter().filter(of_it).map(plain).collect();
-    let events = w.events();
     let events = events.iter().filter(|e| e["session_id"] == sid && e["kind"] != "token").filter(of_it);
     (rows, events.map(plain).collect())
 }
@@ -376,13 +375,22 @@ async fn a_call_leaves_what_a_typed_one_leaves() {
     let page = Page::open(&w, &spoken, Some("bench"), json!({})).await;
     assert_eq!(page.call("c1", "Look", json!({"what": "oak"})).await["state"], "done");
     page.end().await;
-    let (rows, events) = left_by_a_look(&w, &typed);
+    // The event log is written by a task of its own and can trail the run's
+    // end (`events_when`): read it once both sessions' Look card is done and
+    // their runs are idle — under a loaded suite a single read found the
+    // spoken session's card not yet on disk (release gates 12-06, 12-07).
+    fn settled(all: &[Value], sid: &str) -> bool {
+        let of = |kind: &'static str| all.iter().filter(move |e| e["session_id"] == sid && e["kind"] == kind);
+        of("content_block").any(|e| e["phase"] == "update" && e["data"]["status"] == "done" && e.to_string().contains("Look"))
+            && of("activity").last().is_some_and(|e| e["data"]["status"] == "idle")
+    }
+    let all = w.events_when(|all| settled(all, &typed) && settled(all, &spoken)).await;
+    let (rows, events) = left_by_a_look(&w, &all, &typed);
     assert!(rows.len() >= 2 && events.iter().any(|e| e["kind"] == "content_block"), "{rows:#?}\n{events:#?}");
-    let (spoken_rows, spoken_events) = left_by_a_look(&w, &spoken);
+    let (spoken_rows, spoken_events) = left_by_a_look(&w, &all, &spoken);
     assert_eq!(spoken_rows, rows);
     assert_eq!(spoken_events, events);
     // What the chat shows of the run itself: at work, and done at the end.
-    let all = w.events();
     for sid in [&typed, &spoken] {
         let run: Vec<&Value> = all.iter().filter(|e| e["session_id"] == sid.as_str() && e["kind"] == "activity").collect();
         assert!(run.iter().any(|e| e["data"]["status"] == "working"), "{run:#?}");
