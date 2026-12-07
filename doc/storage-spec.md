@@ -128,8 +128,11 @@ Local voice and picture models download in the background when the person
 chooses the local option; hearing is fetched on first use. A picture request
 can also start the picture lane. Existing weights are kept.
 
-- **When.** Python and the `tools` venv start at boot. Requested local lanes
-  start immediately, subject to the lane gate and the download slot.
+- **When.** Python and the `tools` venv start at boot. A chosen local lane
+  starts at once, subject to the lane gate and the download slot. Settings →
+  Models first shows the lane's needs (memory, free disk) beside this Mac's
+  and asks; a lane the gate refuses cannot be chosen (`runtime::lane_views`,
+  carried on the option by `/api/uses`).
 - **One at a time.** Every download holds the runtime's download slot.
 - **What.** Python + `tools`; the voice lane (`tts` venv + Qwen3-TTS, ~2.1 GB; its hearing model, Whisper, ~1.6 GB, is fetched on first use, not at boot);
   the pictures lane (`pictures` venv + FLUX.2 klein 4B, ~4.3 GB). Requested lanes
@@ -149,11 +152,18 @@ can also start the picture lane. Existing weights are kept.
   sidecar loads only when the pet is on, a picture per render.
   Until a model is on disk its user falls back (`say`; a picture
   call answers "installing" and starts that lane at once).
-- **Failure.** Low disk stops until next boot; other failures retry (the
-  runtime three times with backoff). Hugging Face pulls
+- **Failure.** A chosen lane's fetch (voice, pictures) is one attempt, as
+  hearing's is: it ends ok or failed, and the Models page's Retry (or a
+  picture request) starts the next; a second ask while one runs starts
+  nothing. Boot's own stages stop on low disk until next boot and retry other
+  failures three times with backoff. Hugging Face pulls
   resume; release assets resume from `.part` and are SHA-256 verified.
 - **Progress** rides the retained `tasks`/`runtime` topic; `waiting_for_quiet`
-  marks a stage queued for a quiet moment.
+  marks a stage queued for a quiet moment. For a chosen lane, `/api/uses`
+  carries its fetch state (waiting for the slot, downloading with the model's
+  bytes in the cache against the Hub listing's total — `hf_fetch::landed` —
+  or failed with the fetch's words); the Models page reads it every 2 s while
+  one runs.
 
 **Asset packs.** A skill's heavy files that its install left out
 (`app.assets`, `doc/asset-pack-spec.md`) are fetched into

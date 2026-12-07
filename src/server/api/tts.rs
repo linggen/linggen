@@ -232,7 +232,8 @@ pub(crate) struct Speech {
 
 /// Why there is no voice: its fetch gave up (and why), or it is not here yet.
 fn no_voice_reason() -> String {
-    let again = "It tries again on its own.";
+    // A chosen voice is fetched once; the Models page's Retry starts the next try (`runtime::ensure_voice_in_background`).
+    let again = "Retry it in Settings → Models.";
     match crate::runtime::voice_note() {
         Some(note) => note.told(
             crate::runtime::what_is_fetched(crate::runtime::TTS_MODEL),
@@ -397,7 +398,11 @@ mod tests {
             default_provider(Some("linggen-cloud"), [false, true, true]),
             Some(Source::Qwen)
         );
-        // Qwen3-TTS not ready: the system voice.
+        // Qwen3-TTS not ready (still downloading): Linggen Cloud, else the system voice.
+        assert_eq!(
+            default_provider(Some("qwen"), [true, false, true]),
+            Some(Source::Cloud)
+        );
         assert_eq!(
             default_provider(Some("qwen"), [false, false, true]),
             Some(Source::System)

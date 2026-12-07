@@ -82,7 +82,7 @@ function UseLine({ id, label, purpose, row, busy, onPick, automatic, downloadabl
           : selected?.state === 'ready' && source?.way === 'local' ? null
           : selected?.state === 'ready' && source?.way === 'subscription' ? <span>{W.chatgptNote}</span>
           : selected?.state === 'ready' && source?.way === 'account' ? <span>{W.cloudNote}</span>
-          : selected && <span>{status(selected)}</span>}
+          : selected && local?.show !== 'progress' && <span>{status(selected)}</span>}
       </div>
     </div>
   );
