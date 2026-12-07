@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ChevronDown } from 'lucide-react';
 import { W, say } from '../../lib/modelsWords.mts';
 import { ChatFallbacks } from './ChatFallbacks';
@@ -7,17 +7,27 @@ import { EffortSlider } from './EffortSlider';
 import { translate } from '../../lib/i18n';
 import { ModelSourceTag, modelName, nativeModelLabel, sourceText } from './UseOptionLabel';
 import { cardCls, headingCls, hintCls } from './shell';
+import { LocalDownload } from './LocalDownload';
+import { localStep } from '../../lib/localDownload.mts';
 
 const status = (option: UseOption) => ({
   ready: W.ready, no_key: W.liveMissingKey, signed_out: W.notSignedIn,
   unavailable: W.notReady, download: W.notDownloaded,
 })[option.state];
 
-function UseLine({ id, label, purpose, row, busy, onPick, automatic, downloadable = false, inline, note }: {
+function UseLine({ id, label, purpose, row, busy, onPick, automatic, downloadable = false, fallback, inline, note }: {
   id: string; label: string; purpose?: string; row: UseRow; busy: boolean;
-  automatic?: string; downloadable?: boolean; onPick: (choice: string) => void; inline?: ReactNode; note?: ReactNode;
+  automatic?: string; downloadable?: boolean; fallback?: string; onPick: (choice: string) => void; inline?: ReactNode; note?: ReactNode;
 }) {
-  const canPick = (o: UseOption) => o.state === 'ready' || (downloadable && o.state === 'download');
+  // A local model not on this Mac opens its confirm panel (lib/localDownload.mts); only 开始下载 saves the choice.
+  const [picked, setPicked] = useState<string | null>(null);
+  const canPick = (o: UseOption) => o.state === 'ready' || (downloadable && (o.state === 'download' || !!o.lane));
+  const local = downloadable ? localStep(row, picked) : null;
+  const choose = (choice: string) => {
+    if (downloadable && row.options.find((o) => o.id === choice)?.lane) return setPicked(choice);
+    setPicked(null);
+    onPick(choice);
+  };
   const choices = row.options.filter(canPick);
   const current = row.choice ?? (automatic ? '' : row.effective ?? '');
   const picker = id === 'chat' || choices.length + Number(!!automatic) >= 2;
@@ -45,7 +55,7 @@ function UseLine({ id, label, purpose, row, busy, onPick, automatic, downloadabl
             {picker && <>
               <ChevronDown aria-hidden size={12} className="ml-auto shrink-0 text-slate-400" />
               {/* Native selection and keyboard behavior; the pill paints its closed state. */}
-              <select id={`default-${id}`} data-testid={`default-${id}`} aria-label={id === 'chat' ? W.chatDefault : label} title={selected?.model_id} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default dark:[color-scheme:dark]" value={current} disabled={busy || choices.length === 0} onChange={(e) => onPick(e.target.value)}>
+              <select id={`default-${id}`} data-testid={`default-${id}`} aria-label={id === 'chat' ? W.chatDefault : label} title={selected?.model_id} className="absolute inset-0 h-full w-full cursor-pointer opacity-0 disabled:cursor-default dark:[color-scheme:dark]" value={current} disabled={busy || choices.length === 0} onChange={(e) => choose(e.target.value)}>
                 {automatic && <option value="">{autoName}{effective && automatic === W.automatic ? ` · ${sourceText(effective)}` : ''}</option>}
                 {!automatic && !current && <option value="" disabled>{W.notSet}</option>}
                 {current && !selected && <option value={current} title={current} disabled>{W.modelMissing}</option>}
@@ -56,6 +66,8 @@ function UseLine({ id, label, purpose, row, busy, onPick, automatic, downloadabl
           {inline && <div className="basis-full md:basis-auto">{inline}</div>}
         </div>
         {note}
+        {local && <LocalDownload step={local} busy={busy} fallback={fallback}
+          onStart={() => { setPicked(null); onPick(local.option.id); }} onCancel={() => setPicked(null)} />}
         {!!facts.length && <div data-testid="use-line" className={`${hintCls} mt-1 flex flex-wrap gap-x-3 gap-y-0.5`}>
           {facts.map((o) => <span key={o.id} className="inline-flex flex-wrap items-center gap-1" title={o.model_id}>
             <span>{modelName(o)}</span><ModelSourceTag option={o} /><span>· </span><span>{status(o)}</span>
@@ -97,7 +109,7 @@ export function DefaultCard({ view, busy, failed, retry, pick }: {
         <UseLine busy={busy} id="chat" label={W.chat} purpose={W.chatPurpose} row={view.chat} onPick={(choice) => pick({ use: 'chat', choice })}
           inline={<Effort view={view} busy={busy} pick={pick} />}
           note={<ChatFallbacks view={view} busy={busy} pick={pick} />} />
-        <UseLine busy={busy} id="speak" label={W.readAloud} purpose={W.speakPurpose} row={view.speak} automatic={W.automatic} downloadable onPick={(choice) => pick({ use: 'speak', choice: choice || null })}
+        <UseLine busy={busy} id="speak" label={W.readAloud} purpose={W.speakPurpose} row={view.speak} automatic={W.automatic} downloadable fallback={W.voiceFallback} onPick={(choice) => pick({ use: 'speak', choice: choice || null })}
         />
         <UseLine busy={busy} id="hear" label={W.dictation} purpose={W.hearPurpose} row={view.hear} onPick={() => {}} />
         {/* 画图 is hidden from people (Hanli 2026-11-25/27): only 灵境 building uses it, on its own default. */}

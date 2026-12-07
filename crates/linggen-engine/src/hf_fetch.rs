@@ -32,6 +32,10 @@
 //!   trying again can help and what was the matter, in a few plain words;
 //!   a fetch waiting to try again says so. Kept per model ([`note_for`]) for
 //!   the page, the picture tool and the voice status to read.
+//! - **How far it is.** [`Landed`]: the bytes of the model in the cache while
+//!   a fetch runs, beside the Hub's total for it, per model ([`landed`]) for
+//!   the Models page's bar. Measured from the cache folder, since the
+//!   library's Python, not the engine, writes the files.
 
 use anyhow::{Context, Result};
 use std::collections::HashMap;
@@ -174,7 +178,7 @@ fn cause_of(text: &str, users_hub: bool) -> Cause {
         .expect("server pattern")
     });
     let lower = text.to_ascii_lowercase();
-    if ["no space left", "low disk", "not enough free disk", "disk quota"].iter().any(|w| lower.contains(w)) {
+    if ["no space left", "low disk", "not enough free disk", "free on disk", "disk quota"].iter().any(|w| lower.contains(w)) {
         return Cause::Disk;
     }
     let status = refusal
@@ -279,6 +283,79 @@ pub fn note_for(repos: &[&str]) -> Option<Note> {
         .map(|(_, note)| note.clone())
 }
 
+// ---------------------------------------------------------------------------
+// How far it is
+// ---------------------------------------------------------------------------
+
+/// How much of a model is in the cache while its fetch runs: the bytes on
+/// disk, and the Hub's total for the model when its listing answered. Kept
+/// apart from [`Note`]: a note is what the fetch says about itself, this is a
+/// measure, and a retry's words must not be overwritten by it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+pub struct Landed {
+    pub done_bytes: u64,
+    pub total_bytes: Option<u64>,
+}
+
+fn landed_map() -> &'static Mutex<HashMap<String, Landed>> {
+    static LANDED: OnceLock<Mutex<HashMap<String, Landed>>> = OnceLock::new();
+    LANDED.get_or_init(Default::default)
+}
+
+fn set_landed(repo: &str, landed: Option<Landed>) {
+    let mut map = landed_map().lock().unwrap_or_else(|p| p.into_inner());
+    match landed {
+        Some(l) => map.insert(repo.to_string(), l),
+        None => map.remove(repo),
+    };
+}
+
+/// How far `repo`'s running fetch is; `None` when none runs. Asking starts nothing.
+pub fn landed(repo: &str) -> Option<Landed> {
+    landed_map().lock().unwrap_or_else(|p| p.into_inner()).get(repo).copied()
+}
+
+/// How often a running fetch measures the cache.
+const MEASURE_EVERY: Duration = Duration::from_secs(1);
+
+/// The bytes of `repo` in the cache: its finished blobs, and the partial files
+/// (`*.incomplete`, the library's and the engine's own) written since
+/// `since`, so one left by an earlier, broken fetch is not counted twice.
+fn bytes_in_cache(cache: &Path, repo: &str, since: std::time::SystemTime) -> u64 {
+    let Ok(entries) = std::fs::read_dir(repo_folder(cache, repo).join("blobs")) else {
+        return 0;
+    };
+    entries
+        .filter_map(|e| e.ok())
+        .filter_map(|e| {
+            let meta = e.metadata().ok().filter(|m| m.is_file())?;
+            let partial = e.file_name().to_string_lossy().ends_with(".incomplete");
+            let fresh = meta.modified().is_ok_and(|m| m >= since);
+            (!partial || fresh).then_some(meta.len())
+        })
+        .sum()
+}
+
+/// The Hub's total for `repo` at [`REVISION`], from the listing the engine's
+/// own GET reads; `None` when it does not answer (the fetch goes on without).
+async fn hub_total_bytes(repo: &str, hub: &Hub) -> Option<u64> {
+    let listing = listing(repo, hub).await.ok()?;
+    listing.siblings.iter().map(|f| f.size).sum()
+}
+
+/// Measure `repo` in the cache every [`MEASURE_EVERY`] while the fetch runs;
+/// never ends on its own (the fetch drops it).
+async fn measure(repo: &str, cache: &Path, steps: &dyn Steps) {
+    let since = std::time::SystemTime::now() - Duration::from_secs(2);
+    set_landed(repo, Some(Landed { done_bytes: bytes_in_cache(cache, repo, since), total_bytes: None }));
+    let total_bytes = hub_total_bytes(repo, &steps.hub().await).await;
+    loop {
+        let done_bytes = bytes_in_cache(cache, repo, since);
+        set_landed(repo, Some(Landed { done_bytes, total_bytes }));
+        tokio::time::sleep(MEASURE_EVERY).await;
+    }
+}
+
 /// Record that `repo`'s fetch ended with `failure` (also for a stop before the
 /// fetch ran, such as no disk) and hand the failure back.
 pub fn failed(repo: &str, failure: Failure) -> Failure {
@@ -324,6 +401,16 @@ pub trait Steps: Send + Sync {
 /// finds it whole.
 pub async fn fetch(repo: &str, cache: &Path, steps: &dyn Steps, pace: &Pace) -> Result<(), Failure> {
     set_note(repo, None);
+    let result = tokio::select! {
+        result = try_all(repo, cache, steps, pace) => result,
+        () = measure(repo, cache, steps) => unreachable!("the measure never ends on its own"),
+    };
+    set_landed(repo, None);
+    result
+}
+
+/// The tries of one [`fetch`], with their pauses.
+async fn try_all(repo: &str, cache: &Path, steps: &dyn Steps, pace: &Pace) -> Result<(), Failure> {
     let tries = pace.0.len() + 1;
     let mut library_failures = 0;
     let mut failure = None;
@@ -436,8 +523,7 @@ fn safe_relative(name: &str) -> Result<()> {
 /// (`blobs/<id>.incomplete`) is resumed. LFS files are checked against the
 /// Hub's sha256, others against its size, before they are put in place.
 pub async fn complete_from_hub(repo: &str, cache: &Path, hub: &Hub) -> Result<()> {
-    let body = crate::hf_mirror::get_bytes_at(&hub.bases, &format!("api/models/{repo}/revision/{REVISION}?blobs=true")).await?;
-    let listing: Listing = serde_json::from_slice(&body).context("read the Hub's file list")?;
+    let listing = listing(repo, hub).await?;
     anyhow::ensure!(
         !listing.sha.is_empty() && listing.sha.bytes().all(|b| b.is_ascii_hexdigit()),
         "the Hub's file list has no commit"
@@ -464,6 +550,12 @@ pub async fn complete_from_hub(repo: &str, cache: &Path, hub: &Hub) -> Result<()
     std::fs::create_dir_all(&refs)?;
     std::fs::write(refs.join(REVISION), &listing.sha)?;
     Ok(())
+}
+
+/// The Hub's own list of `repo`'s files at [`REVISION`], with their sizes.
+async fn listing(repo: &str, hub: &Hub) -> Result<Listing> {
+    let body = crate::hf_mirror::get_bytes_at(&hub.bases, &format!("api/models/{repo}/revision/{REVISION}?blobs=true")).await?;
+    serde_json::from_slice(&body).context("read the Hub's file list")
 }
 
 async fn fetch_blob(hub: &Hub, repo: &str, commit: &str, file: &Sibling, blob: &Path) -> Result<()> {

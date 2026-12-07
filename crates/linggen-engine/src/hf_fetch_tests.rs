@@ -668,3 +668,61 @@ fn the_library_is_asked_for_the_same_revision_the_engine_lists() {
     // The hearing sidecar loads the model by this same offline call.
     assert!(include_str!("../../../src/runtime_py/mlx_voice.py").contains("snapshot_download(state[\"stt_id\"], local_files_only=True)"));
 }
+
+
+// ---------------------------------------------------------------------------
+// How far it is
+// ---------------------------------------------------------------------------
+
+/// The bytes in the cache are the finished blobs and the partial files of
+/// this fetch; a partial file left by an older, broken one is not counted.
+#[test]
+fn the_bytes_landed_are_the_blobs_and_this_fetchs_partial_files() {
+    let dir = cache();
+    let blobs = repo_folder(dir.path(), "t/bytes").join("blobs");
+    std::fs::create_dir_all(&blobs).unwrap();
+    std::fs::write(blobs.join("aaaa"), vec![0u8; 100]).unwrap();
+    std::fs::write(blobs.join("old.1234.incomplete"), vec![0u8; 50]).unwrap();
+    let since = std::time::SystemTime::now() + Duration::from_secs(1);
+    assert_eq!(bytes_in_cache(dir.path(), "t/bytes", since), 100, "the old partial file is not this fetch's");
+    let before = std::time::SystemTime::now() - Duration::from_secs(5);
+    assert_eq!(bytes_in_cache(dir.path(), "t/bytes", before), 150);
+    assert_eq!(bytes_in_cache(dir.path(), "t/none", before), 0);
+}
+
+/// A library that writes part of a file, then takes its time.
+struct SlowWriter {
+    blobs: PathBuf,
+    hub: Hub,
+}
+
+#[async_trait::async_trait]
+impl Steps for SlowWriter {
+    async fn library(&self, _offline: bool) -> Result<(), String> {
+        std::fs::create_dir_all(&self.blobs).unwrap();
+        std::fs::write(self.blobs.join("abcd.5678.incomplete"), vec![0u8; 40]).unwrap();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+        Ok(())
+    }
+
+    async fn hub(&self) -> Hub {
+        Hub { bases: self.hub.bases.clone(), users: self.hub.users }
+    }
+}
+
+/// While a fetch runs, how far it is can be read, with the Hub's total; when
+/// it ends, nothing is said.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_fetch_says_how_far_it_is() {
+    let dir = cache();
+    let mut model = Model::new("t/landed");
+    model.files = vec![("config.json", vec![b'x'; 60]), ("weights.safetensors", vec![b'y'; 40])];
+    let fake = model.hub();
+    let lib = SlowWriter { blobs: repo_folder(dir.path(), "t/landed").join("blobs"), hub: fake.hub() };
+    let cache_dir = dir.path().to_path_buf();
+    let running = tokio::spawn(async move { fetch("t/landed", &cache_dir, &lib, &quick()).await });
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(landed("t/landed"), Some(Landed { done_bytes: 40, total_bytes: Some(100) }));
+    running.await.unwrap().expect("the library worked");
+    assert_eq!(landed("t/landed"), None, "a fetch that ended is not running");
+}

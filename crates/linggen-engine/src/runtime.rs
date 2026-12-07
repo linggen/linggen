@@ -100,17 +100,21 @@ pub struct Lane {
     pub name: &'static str,
     pub min_memory_gb: u64,
     pub disk_gb: u64,
+    /// The model a person chooses this lane by (its `HUB_MODELS` row).
+    pub model: &'static str,
 }
 
 pub const VOICE_LANE: Lane = Lane {
     name: "voice",
     min_memory_gb: 16,
     disk_gb: 6,
+    model: TTS_MODEL,
 };
 pub const PICTURES_LANE: Lane = Lane {
     name: "pictures",
     min_memory_gb: 16,
     disk_gb: 8,
+    model: PICTURE_MODEL,
 };
 pub const LANES: [Lane; 2] = [VOICE_LANE, PICTURES_LANE];
 
@@ -208,6 +212,94 @@ pub fn lanes_status() -> serde_json::Value {
         "disk_free_gb": m.disk_gb,
         "lanes": lanes,
     })
+}
+
+/// A local lane as the Models page shows it before and while it is fetched:
+/// what it needs, what this Mac has (the gate's own measure), the gate's
+/// reason when it refuses, and where its fetch stands. Decided here only; the
+/// page draws it (`/api/uses`, `OptionRow::local`).
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+pub struct LaneView {
+    pub needs_memory_gb: u64,
+    pub needs_disk_gb: u64,
+    pub memory_gb: u64,
+    /// `None` when free disk could not be read (the gate then lets it pass).
+    pub disk_free_gb: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub refused: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fetch: Option<LaneFetch>,
+}
+
+/// Where a chosen lane's fetch stands. No fetch, and none failed: `None`.
+#[derive(Clone, Debug, PartialEq, serde::Serialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum LaneFetch {
+    /// Another download holds the slot ([`download_slot`]).
+    Waiting,
+    /// Under way. Bytes only while the model itself comes in (a venv's
+    /// packages have none); `note`: the fetch is trying again, and why.
+    Downloading {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        done_bytes: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        total_bytes: Option<u64>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        note: Option<String>,
+    },
+    /// The last fetch gave up; `reason` is one sentence for the person.
+    Failed { reason: String },
+}
+
+/// What a failed lane fetch tells the person to do (the page's Retry button).
+const LANE_AGAIN: &str = "Press Retry to try again.";
+
+/// [`LaneView`] of the voice and the picture lanes, in [`LANES`] order, from
+/// one measure of this Mac. `ready` is the lane's own `*_ready`.
+pub fn lane_views() -> [LaneView; 2] {
+    let m = Machine::this();
+    LANES.map(|lane| lane_view(&lane, &m, lane_run(&lane).state()))
+}
+
+fn lane_view(lane: &Lane, m: &Machine, run: LaneRunState) -> LaneView {
+    // While a fetch runs, free disk falls under it: the gate is not asked then.
+    let refused = match run {
+        LaneRunState::Running { .. } => None,
+        _ => gate(lane, m).err(),
+    };
+    let fetch = match run {
+        LaneRunState::Idle => None,
+        LaneRunState::Running { waiting: true } => Some(LaneFetch::Waiting),
+        LaneRunState::Running { waiting: false } => {
+            let landed = crate::hf_fetch::landed(lane.model);
+            let note = crate::hf_fetch::note_for(&[lane.model])
+                .filter(|n| matches!(n, crate::hf_fetch::Note::Retrying { .. }))
+                .map(|n| n.told(what_is_fetched(lane.model), LANE_AGAIN));
+            Some(LaneFetch::Downloading {
+                done_bytes: landed.map(|l| l.done_bytes),
+                total_bytes: landed.and_then(|l| l.total_bytes),
+                note,
+            })
+        }
+        LaneRunState::Failed => Some(LaneFetch::Failed { reason: lane_failure(lane) }),
+    };
+    LaneView {
+        needs_memory_gb: lane.min_memory_gb,
+        needs_disk_gb: lane.disk_gb,
+        memory_gb: m.memory_gb,
+        disk_free_gb: (m.disk_gb != u64::MAX).then_some(m.disk_gb),
+        refused,
+        fetch,
+    }
+}
+
+/// Why a lane's last fetch gave up, in the fetch's own words.
+fn lane_failure(lane: &Lane) -> String {
+    let what = what_is_fetched(lane.model);
+    match crate::hf_fetch::note_for(&[lane.model]) {
+        Some(note @ crate::hf_fetch::Note::Failed(_)) => note.told(what, LANE_AGAIN),
+        _ => format!("Couldn't fetch {what}. {LANE_AGAIN}"),
+    }
 }
 
 /// Installed unified memory in whole GB; 0 when it cannot be read, which
@@ -414,7 +506,7 @@ async fn prewarm_lanes(wanted: Wanted, progress: Progress, quiet: Quiet) {
     export_python_env();
 
     for attempt in 0..3u32 {
-        match prewarm_stages(wanted, &progress, &quiet).await {
+        match prewarm_stages(wanted, &progress, &quiet, None).await {
             Ok(()) => return,
             Err(e) if e.downcast_ref::<crate::hf_fetch::Failure>().is_some_and(|f| !f.cause.transient()) => {
                 // Not retryable on a timer — the disk won't free itself, a
@@ -479,19 +571,92 @@ fn tts_model_stamp() -> PathBuf {
     runtime_dir().join("tts-model.stamp")
 }
 
-/// Run the voice stages after the person chooses this Mac's voice.
+/// Fetch the voice lane after the person chooses this Mac's voice.
 pub fn ensure_voice_in_background() {
-    let wanted = Wanted { voice: true, pictures: false, hearing: false };
-    crate::hf_fetch::forget(&[TTS_MODEL]);
-    tokio::spawn(prewarm_lanes(wanted, progress_sink(), always_quiet()));
+    ensure_lane_in_background(&VOICE_LANE);
 }
 
-/// Run the picture stages when chosen or requested, off the caller's path.
-/// The person asked, so it waits only for the download slot.
+/// Fetch the picture lane when chosen or requested, off the caller's path.
 pub fn ensure_pictures_in_background() {
-    let wanted = Wanted { voice: false, pictures: true, hearing: false };
-    crate::hf_fetch::forget(&[PICTURE_MODEL]);
-    tokio::spawn(prewarm_lanes(wanted, progress_sink(), always_quiet()));
+    ensure_lane_in_background(&PICTURES_LANE);
+}
+
+/// Fetch a chosen lane, off the caller's path: one attempt that ends, ok or
+/// not, as hearing's does ([`Attempt`]); the person's Retry starts the next.
+/// The person asked, so it waits only for the download slot, never for
+/// quiet. A second ask while one runs starts nothing.
+fn ensure_lane_in_background(lane: &'static Lane) {
+    let Some(run) = lane_run(lane).attempt.begin() else {
+        return;
+    };
+    lane_run(lane).waiting.store(false, std::sync::atomic::Ordering::SeqCst);
+    crate::hf_fetch::forget(&[lane.model]);
+    tokio::spawn(run_attempt(run, fetch_lane(lane), || {}));
+}
+
+/// What a lane fetch does: its stages under the gate, then a check that the
+/// lane is whole. A failure the model's fetch did not already note (a venv's
+/// pip, the gate) is noted for it, so the page reads one reason.
+async fn fetch_lane(lane: &'static Lane) -> Result<()> {
+    let result = async {
+        if !cfg!(target_os = "macos") {
+            bail!("{} needs macOS", lane.name);
+        }
+        lane_gate(lane).map_err(|reason| anyhow::anyhow!("{} lane: {reason}", lane.name))?;
+        export_python_env();
+        let wanted = Wanted { voice: lane.name == VOICE_LANE.name, pictures: lane.name == PICTURES_LANE.name, hearing: false };
+        prewarm_stages(wanted, &progress_sink(), &always_quiet(), Some(&lane_run(lane).waiting)).await?;
+        anyhow::ensure!(lane_ready(lane), "the {} lane is still not ready after the fetch", lane.name);
+        Ok(())
+    }
+    .await;
+    if let Err(e) = &result {
+        if e.downcast_ref::<crate::hf_fetch::Failure>().is_none() {
+            crate::hf_fetch::failed(lane.model, crate::hf_fetch::Failure::classify(&format!("{e:#}"), false));
+        }
+    }
+    result
+}
+
+fn lane_ready(lane: &Lane) -> bool {
+    match lane.name {
+        n if n == VOICE_LANE.name => voice_ready(),
+        _ => pictures_ready(),
+    }
+}
+
+/// A chosen lane's fetch: its one attempt, and whether it waits for the slot.
+#[derive(Default)]
+struct LaneRun {
+    attempt: Attempt,
+    waiting: std::sync::atomic::AtomicBool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LaneRunState {
+    Idle,
+    Running { waiting: bool },
+    Failed,
+}
+
+impl LaneRun {
+    fn state(&self) -> LaneRunState {
+        match self.attempt.state() {
+            AttemptState::Idle => LaneRunState::Idle,
+            AttemptState::Failed => LaneRunState::Failed,
+            AttemptState::Running { .. } => LaneRunState::Running {
+                waiting: self.waiting.load(std::sync::atomic::Ordering::SeqCst),
+            },
+        }
+    }
+}
+
+/// The one [`LaneRun`] of each lane, engine-wide.
+fn lane_run(lane: &Lane) -> &'static LaneRun {
+    static RUNS: std::sync::OnceLock<[LaneRun; 2]> = std::sync::OnceLock::new();
+    let runs = RUNS.get_or_init(Default::default);
+    let i = LANES.iter().position(|l| l.name == lane.name).expect("a declared lane");
+    &runs[i]
 }
 
 /// Fetch the hearing model now, off the caller's path: the first time
@@ -517,7 +682,7 @@ async fn fetch_hearing() -> Result<()> {
         bail!("hearing needs macOS");
     }
     export_python_env();
-    prewarm_stages(WANTED, &progress_sink(), &always_quiet()).await?;
+    prewarm_stages(WANTED, &progress_sink(), &always_quiet(), None).await?;
     anyhow::ensure!(hearing_ready(), "the hearing model is still not ready after the fetch");
     Ok(())
 }
@@ -679,7 +844,14 @@ fn hub_snapshot_present(hub: &Path, repo: &str) -> bool {
     std::fs::read_dir(snapshots).is_ok_and(|mut d| d.next().is_some())
 }
 
-async fn prewarm_stages(wanted: Wanted, progress: &Progress, quiet: &Quiet) -> Result<()> {
+/// `waiting`: set while a stage waits for the download slot — a chosen
+/// lane's, which the Models page shows ([`LaneRun`]).
+async fn prewarm_stages(
+    wanted: Wanted,
+    progress: &Progress,
+    quiet: &Quiet,
+    waiting: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<()> {
     // Each lane goes through the lane gate (Apple Silicon, memory, disk);
     // a Mac that fails it keeps the runtime + tools and simply never grows
     // that lane. The reason is logged and rides on the progress payload so
@@ -708,7 +880,7 @@ async fn prewarm_stages(wanted: Wanted, progress: &Progress, quiet: &Quiet) -> R
             wait_for_quiet(quiet, QUIET_POLL).await;
         }
         publish_progress(progress, done, total, stage, Phase::Running);
-        run_stage(stage).await?;
+        run_stage(stage, waiting).await?;
         done += 1;
         let phase = if done == total {
             Phase::Finished
@@ -723,8 +895,15 @@ async fn prewarm_stages(wanted: Wanted, progress: &Progress, quiet: &Quiet) -> R
 
 /// Run one stage inside the download slot. Every `ensure_*` re-checks its
 /// own stamp first, so a stage another prewarm finished meanwhile is free.
-async fn run_stage(stage: &str) -> Result<()> {
+async fn run_stage(stage: &str, waiting: Option<&std::sync::atomic::AtomicBool>) -> Result<()> {
+    let set = |on: bool| {
+        if let Some(w) = waiting {
+            w.store(on, std::sync::atomic::Ordering::SeqCst);
+        }
+    };
+    set(true);
     let _slot = download_slot().await;
+    set(false);
     match stage {
         "python" => {
             ensure_python().await?;
@@ -1346,6 +1525,56 @@ mod tests {
         assert!(second.await.is_err(), "two downloads held the slot at once");
         drop(first);
         let _again = download_slot().await;
+    }
+
+    /// What the Models page draws for a local lane: the needs, this Mac, the
+    /// gate's reason, and the fetch — decided here.
+    #[test]
+    fn a_lane_view_says_needs_machine_refusal_and_fetch() {
+        let small = lane_view(&VOICE_LANE, &mac(8, 100), LaneRunState::Idle);
+        assert_eq!((small.needs_memory_gb, small.needs_disk_gb), (16, 6));
+        assert_eq!((small.memory_gb, small.disk_free_gb), (8, Some(100)));
+        assert_eq!(small.refused.as_deref(), Some("needs 16 GB of memory, this Mac has 8 GB"));
+        assert_eq!(small.fetch, None);
+
+        let full = lane_view(&VOICE_LANE, &mac(32, 2), LaneRunState::Idle);
+        assert_eq!(full.refused.as_deref(), Some("needs 6 GB free on disk, 2 GB free now"));
+        let unread = lane_view(&VOICE_LANE, &mac(32, u64::MAX), LaneRunState::Idle);
+        assert_eq!((unread.disk_free_gb, unread.refused), (None, None));
+
+        // While it runs, the disk it is filling does not refuse it.
+        let waiting = lane_view(&VOICE_LANE, &mac(32, 2), LaneRunState::Running { waiting: true });
+        assert_eq!((waiting.refused, waiting.fetch), (None, Some(LaneFetch::Waiting)));
+        let lane = Lane { name: "voice", min_memory_gb: 16, disk_gb: 6, model: "t/lane-view-running" };
+        let running = lane_view(&lane, &mac(32, 50), LaneRunState::Running { waiting: false });
+        assert_eq!(running.fetch, Some(LaneFetch::Downloading { done_bytes: None, total_bytes: None, note: None }));
+    }
+
+    #[test]
+    fn a_failed_lane_says_why_in_the_fetchs_words() {
+        let lane = Lane { name: "voice", min_memory_gb: 16, disk_gb: 6, model: "t/lane-view-failed" };
+        let Some(LaneFetch::Failed { reason }) = lane_view(&lane, &mac(32, 50), LaneRunState::Failed).fetch else {
+            panic!("a failed run is told as failed");
+        };
+        assert_eq!(reason, "Couldn't fetch a model. Press Retry to try again.");
+        let said = "pip: Connection reset by peer";
+        crate::hf_fetch::failed(lane.model, crate::hf_fetch::Failure::classify(said, false));
+        let Some(LaneFetch::Failed { reason }) = lane_view(&lane, &mac(32, 50), LaneRunState::Failed).fetch else {
+            panic!("a failed run is told as failed");
+        };
+        assert_eq!(reason, "Couldn't fetch a model: the connection dropped. Press Retry to try again.");
+        assert!(reason.split_whitespace().count() <= 20);
+        // The gate's disk refusal reads as a full disk.
+        let gate_said = crate::hf_fetch::Failure::classify("voice lane: needs 6 GB free on disk, 2 GB free now", false);
+        assert_eq!(gate_said.cause, crate::hf_fetch::Cause::Disk);
+    }
+
+    #[test]
+    fn each_lane_names_its_model_and_has_one_run() {
+        assert_eq!(VOICE_LANE.model, TTS_MODEL);
+        assert_eq!(PICTURES_LANE.model, PICTURE_MODEL);
+        assert!(std::ptr::eq(lane_run(&VOICE_LANE), lane_run(&VOICE_LANE)));
+        assert!(!std::ptr::eq(lane_run(&VOICE_LANE), lane_run(&PICTURES_LANE)));
     }
 
     #[test]

@@ -13,6 +13,7 @@ import type { UseEdit, Uses } from '../lib/modelUses';
 import { useServerStore } from '../stores/serverStore';
 import { modelsApi, providersApi, usesApi } from '../lib/endpoints';
 import { W, say } from '../lib/modelsWords.mts';
+import { fetchRunning } from '../lib/localDownload.mts';
 import { isChatgpt, isOllama, ownProviders, readyToUse, sameAddress, type Preset, type ProvidersAnswer } from '../lib/providers.mts';
 import { AddProvider, type Typed } from './models/AddProvider';
 import { DefaultCard } from './models/DefaultCard';
@@ -38,6 +39,12 @@ export const ModelsTab: React.FC<{
     }
   }, []);
   useEffect(() => { if (!busy) void loadUses(); }, [answer, busy, loadUses]);
+  // A local model downloading: read the defaults again every 2 s until it is ready or stopped.
+  useEffect(() => {
+    if (!fetchRunning(uses)) return;
+    const timer = setTimeout(() => void loadUses(), 2000);
+    return () => clearTimeout(timer);
+  }, [uses, loadUses]);
   const [open, setOpen] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   // The own-providers fold: shut unless a provider has a problem, until the person decides.

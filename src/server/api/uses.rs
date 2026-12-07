@@ -63,6 +63,10 @@ struct OptionRow {
     state: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     reason: Option<NotReady>,
+    /// A local lane not yet ready: what it needs, what this Mac has, and its
+    /// fetch (`runtime::LaneView`, decided there).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    lane: Option<runtime::LaneView>,
 }
 
 impl OptionRow {
@@ -74,7 +78,15 @@ impl OptionRow {
             model_id: None,
             state,
             reason: None,
+            lane: None,
         }
+    }
+
+    /// A chosen-on-demand lane's model: `ready` on disk, else downloadable
+    /// exactly when the lane's gate (memory and free disk) admits this Mac.
+    fn lane(id: &str, model: &str, ready: bool, view: runtime::LaneView) -> Self {
+        let row = Self::local(id, model, ready, view.refused.is_none());
+        Self { lane: (!ready).then_some(view), ..row }
     }
 
     fn local(id: &str, model: &str, ready: bool, supported: bool) -> Self {
@@ -248,17 +260,13 @@ async fn table(state: &ServerState, config: &Config) -> Table {
     // which reads it with no network, is not stale on a freshly started engine.
     crate::account::learn_entitlement().await;
     let speech = tts::Source::readiness(true); // the route is the owner's (`owner_refusal`)
+    let [voice_lane, pictures_lane] = runtime::lane_views();
     let speak = tts::Source::ALL
         .into_iter()
         .zip(speech)
         .map(|(source, ready)| match source {
             tts::Source::Cloud => cloud_voice_row(source.id(), ready),
-            tts::Source::Qwen => OptionRow::local(
-                source.id(),
-                runtime::TTS_MODEL,
-                ready,
-                runtime::lane_verdict(&runtime::VOICE_LANE).is_ok(),
-            ),
+            tts::Source::Qwen => OptionRow::lane(source.id(), runtime::TTS_MODEL, ready, voice_lane.clone()),
             tts::Source::System => OptionRow::new(
                 source.id(),
                 "macOS system voices",
@@ -277,11 +285,11 @@ async fn table(state: &ServerState, config: &Config) -> Table {
             Source::new(Way::Subscription, None),
             if signed_in { "ready" } else { "signed_out" },
         ),
-        OptionRow::local(
+        OptionRow::lane(
             "local",
             runtime::PICTURE_MODEL,
             lane.is_ok() && runtime::pictures_ready(),
-            lane.is_ok(),
+            pictures_lane,
         ),
     ];
     let drawer = pictures::Source::select(config.uses.draw.as_deref(), signed_in, lane)
@@ -402,6 +410,37 @@ mod tests {
         }
         assert_eq!(voice.get(), 1);
         assert_eq!(pictures.get(), 1);
+    }
+
+    fn view(refused: Option<&str>) -> runtime::LaneView {
+        runtime::LaneView {
+            needs_memory_gb: 16,
+            needs_disk_gb: 6,
+            memory_gb: 8,
+            disk_free_gb: Some(100),
+            refused: refused.map(Into::into),
+            fetch: None,
+        }
+    }
+
+    /// A local lane the gate refuses cannot be chosen (the engine, not the page,
+    /// decides); one not yet here carries what the confirm panel shows.
+    #[test]
+    fn a_local_option_carries_its_lane_until_ready() {
+        let refused = OptionRow::lane("qwen", runtime::TTS_MODEL, false, view(Some("needs 16 GB of memory, this Mac has 8 GB")));
+        assert_eq!(refused.state, "unavailable");
+        let answer = serde_json::to_value(&refused).unwrap();
+        assert_eq!(answer["lane"]["refused"], "needs 16 GB of memory, this Mac has 8 GB");
+        assert_eq!(answer["lane"]["needs_memory_gb"], 16);
+        assert_eq!(answer["source"]["size_gb"], 2.8);
+        let speak = Use::new(None, vec![refused], None);
+        assert!(!speak.accepts("qwen", &["ready", "download"]), "a refused lane is not saved");
+
+        let open = OptionRow::lane("qwen", runtime::TTS_MODEL, false, view(None));
+        assert_eq!(open.state, "download");
+        assert!(open.lane.is_some());
+        let ready = OptionRow::lane("qwen", runtime::TTS_MODEL, true, view(None));
+        assert_eq!((ready.state, ready.lane.is_none()), ("ready", true));
     }
 }
 
