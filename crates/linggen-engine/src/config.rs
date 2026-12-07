@@ -392,8 +392,13 @@ fn parse_addr(raw: &str) -> Option<(String, u16)> {
     Some((host.to_string(), port.trim().parse().ok()?))
 }
 
+/// On a Mac the engine listens on the Wi-Fi out of the box, so a person's
+/// phone reaches it with no setting to find: every request from off this
+/// machine still needs a paired device, and pairing is confirmed at the Mac
+/// (`server::lan_gate`). Elsewhere (a Linux server) it stays on loopback
+/// until its owner opens it. Settings → Phone → Phone access changes it.
 fn default_server_host() -> String {
-    "127.0.0.1".to_string()
+    if cfg!(target_os = "macos") { "0.0.0.0" } else { "127.0.0.1" }.to_string()
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -1747,19 +1752,27 @@ mode = "pinned"
         assert_eq!(parse_addr("127.0.0.1:http"), None);
     }
 
+    /// A Mac listens on the Wi-Fi by default (phones pair with no setting); other
+    /// systems stay on loopback.
+    #[test]
+    fn a_mac_listens_on_the_wifi_by_default() {
+        let want = if cfg!(target_os = "macos") { "0.0.0.0" } else { "127.0.0.1" };
+        assert_eq!(default_server_host(), want);
+    }
+
     /// An unusable `url` falls back rather than panicking or binding somewhere
-    /// unintended — a typo should cost a warning and the default, not the LAN.
+    /// unintended — a typo costs a warning and the default.
     #[test]
     fn a_malformed_url_falls_back_to_the_default() {
         let cfg: ServerConfig = toml::from_str("url = \"nonsense\"").unwrap();
-        assert_eq!(cfg.addr(), ("127.0.0.1".to_string(), DEFAULT_PORT));
+        assert_eq!(cfg.addr(), (default_server_host(), DEFAULT_PORT));
     }
 
     /// An empty `[server]` is the fresh-install case.
     #[test]
     fn an_empty_server_table_is_the_default_address() {
         let cfg: ServerConfig = toml::from_str("").unwrap();
-        assert_eq!(cfg.addr(), ("127.0.0.1".to_string(), DEFAULT_PORT));
+        assert_eq!(cfg.addr(), (default_server_host(), DEFAULT_PORT));
     }
 
     #[test]

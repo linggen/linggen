@@ -119,7 +119,7 @@ port (memory, agents, browser, apps — the catalogue, `mcp-spec.md`).
 
 | | `ling` (engine) | `ling-mem` (memory) |
 |:--|:--|:--|
-| Binds | `0.0.0.0:9527` | `127.0.0.1:9528` — loopback unless `--host`, which is refused without paired devices. *2.3:* nothing; memory is on the engine's port |
+| Binds | `0.0.0.0:9527` on a Mac by default, so a phone reaches it with no setting (every off-machine request still needs a paired device); `127.0.0.1:9527` elsewhere. Settings → Phone → Phone access moves it | `127.0.0.1:9528` — loopback unless `--host`, which is refused without paired devices. *2.3:* nothing; memory is on the engine's port |
 | Address from | `[server].url` in `~/.linggen/config/linggen.runtime.toml` | compiled `daemon::DEFAULT_PORT`, or `--port`. *2.3:* the engine's |
 | Publishes where it bound | — | `~/.linggen/memory/linggen-memory/daemon.json`. *2.3:* nothing; the store lock `memory/.store.lock` names the holder's pid and engine port |
 | Started by | `Linggen.app` shell (LaunchAgent); stays up once started — it hosts memory (the old `--idle-shutdown-secs` flag is ignored) | `ling-mem start`, plugin autostart, or first CLI use. *2.3:* not a process — the engine opens the store at start-up and stops an old daemon first |
