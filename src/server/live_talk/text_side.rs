@@ -146,7 +146,8 @@ impl Talk {
         let card = format!("card-{}", card.trim().trim_start_matches("card-"));
         let deadline = std::time::Instant::now() + ANSWER_WAIT;
         while std::time::Instant::now() < deadline {
-            let Some(shown_at) = self.card_shown_at(&card) else {
+            // Never shown, or closed since: nothing to wait for.
+            let Some(shown_at) = self.card_shown_at(&card).filter(|_| !self.card_is_closed(&card)) else {
                 return;
             };
             let (_, since) = state.manager.global_sessions.rows_since(&self.session, shown_at).unwrap_or_default();

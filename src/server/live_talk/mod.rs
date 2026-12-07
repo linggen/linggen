@@ -389,6 +389,11 @@ impl Talk {
         self.look(|t| t.cards.get(card).map(|(at, _)| *at))
     }
 
+    /// Whether the card `card` (`card-…`) shown to the voice has closed.
+    pub(super) fn card_is_closed(&self, card: &str) -> bool {
+        self.look(|t| t.cards.get(card).is_some_and(|(_, closed)| *closed))
+    }
+
     /// The voice read `view` itself (`text_side read`): its cards were shown.
     pub(super) fn read(&self, view: &crate::server::talk_view::TalkView) {
         self.change(|t| t.saw_cards(view));

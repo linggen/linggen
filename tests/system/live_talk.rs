@@ -1615,3 +1615,35 @@ async fn a_tap_and_a_spoken_answer_the_first_wins() {
     assert!(std::path::Path::new(&w.work()).join("notes.md").exists(), "the tap's answer stood");
     page.end().await;
 }
+
+/// A card a look raises (the text side at work on the voice's ask) reaches
+/// the voice as a Question with its card and choices; answered aloud, the
+/// look goes on and its result is told for the ask.
+#[tokio::test]
+async fn a_looks_card_is_asked_aloud_and_answered_aloud() {
+    let looks = vec![
+        tool("Write", json!({"path": "notes.md", "content": "figs"})),
+        tool("tell_voice", json!({"kind": "found", "for": "a0", "text": "the notes are written"})),
+        text("SILENT"),
+    ];
+    let w = World::start(Setup::default().looks(looks)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let taken = page.call("a1", "text_side", json!({"op": "ask", "what": "write my notes"})).await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    let card = card_in(&w, &sid).await;
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let items = state_items(&page, |items| items.iter().any(|i| i["id"] == id.as_str())).await;
+    let question = items.iter().find(|i| i["id"] == id.as_str()).unwrap();
+    assert_eq!((question["section"].as_str(), question["weight"].as_str()), (Some("question"), Some("tell")), "{question}");
+    let choice = card["questions"][0]["options"][0]["label"].as_str().unwrap().to_string();
+    assert!(question["text"].as_str().unwrap().contains(&format!("\"{choice}\"")), "{question}");
+    page.say(&[("y1", "ling", "May I write your notes there?"), ("y2", "person", "Yes, go ahead.")]).await;
+    let answered = page.call("v1", "text_side", json!({"op": "answer", "card": id, "choice": choice})).await;
+    assert_eq!(answered["state"], "done", "{answered}");
+    let told = state_items(&page, |items| items.iter().any(|i| i["text"].as_str().is_some_and(|t| t.contains("the notes are written")))).await;
+    let found = told.iter().find(|i| i["text"].as_str().is_some_and(|t| t.contains("the notes are written"))).unwrap();
+    assert_eq!(found["weight"], "tell", "{found}");
+    assert_eq!(std::fs::read_to_string(std::path::Path::new(&w.work()).join("notes.md")).unwrap(), "figs");
+    page.end().await;
+}

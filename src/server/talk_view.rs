@@ -540,7 +540,13 @@ impl Ask {
             ),
             (false, None) => format!("done with your ask {} (\"{what}\"); anything to show is in the chat", self.id),
         };
-        let item = Item::new(format!("e{}", self.id), Section::Did, text, usize::MAX - 1);
+        // Going on behind is not the end: the end, when it comes, is an
+        // item of its own, told too.
+        let id = match (failed, behind) {
+            (false, Some(_)) => format!("b{}", self.id),
+            _ => format!("e{}", self.id),
+        };
+        let item = Item::new(id, Section::Did, text, usize::MAX - 1);
         Item { answers: Some(self.id.clone()), ..item }
     }
 }
