@@ -57,10 +57,16 @@ pub struct ToolFailure {
 }
 
 impl ToolFailure {
-    /// Whether `other` is the same failure: the same tool, failing the same
-    /// way with the same exit status. The tail may differ (a timestamp).
+    /// The same tool, kind and exit status; errors also require matching tails
+    /// after URL paths, queries and fragments are removed. Exit and refusal
+    /// tails may differ (for example, a timestamp).
     pub fn same_as(&self, other: &ToolFailure) -> bool {
-        self.tool == other.tool && self.kind == other.kind && self.exit == other.exit
+        self.tool == other.tool
+            && self.kind == other.kind
+            && self.exit == other.exit
+            && (self.kind != FailureKind::Error
+                || self.tail.as_deref().map(normalize_tail)
+                    == other.tail.as_deref().map(normalize_tail))
     }
 
     /// "fetch exited with status 3", "fetch was refused" — a plain phrase.
@@ -72,6 +78,15 @@ impl ToolFailure {
             (FailureKind::Refused, _) => format!("{} was refused", self.tool),
         }
     }
+}
+
+/// Keep each URL's scheme and authority while discarding its path, query and fragment.
+fn normalize_tail(tail: &str) -> String {
+    use std::sync::OnceLock;
+    static URL: OnceLock<regex::Regex> = OnceLock::new();
+    URL.get_or_init(|| regex::Regex::new(r#"(https?://[^\s/?#<>\"']+)[^\s<>\"']*"#).unwrap())
+        .replace_all(tail, "$1")
+        .into_owned()
 }
 
 /// The failures of one run, as the engine saw them.
@@ -222,6 +237,35 @@ mod tests {
         }
         assert_eq!(f.failures.len(), MAX_KEPT);
         assert_eq!(f.count as usize, MAX_KEPT + 3);
+    }
+
+    #[test]
+    fn error_identity_keeps_status_and_url_host() {
+        let failure = |tail: &str| ToolFailure {
+            tool: "WebFetch".into(),
+            kind: FailureKind::Error,
+            exit: None,
+            tail: Some(tail.into()),
+        };
+        let a = failure("HTTP 403 Forbidden from https://www.advisorperspectives.com/dshort/updates/2026/11/20/treasury-yields-snapshot-november-20-2026?topic=energy");
+        let b = failure("HTTP 403 Forbidden from https://www.advisorperspectives.com/dshort/updates/2026/12/04/treasury-yields-snapshot-december-4-2026?topic=energy");
+        assert!(a.same_as(&b));
+        assert!(!a.same_as(&failure(
+            "HTTP 403 Forbidden from https://www.dol.gov/ui/data.pdf"
+        )));
+        assert!(!a.same_as(&failure(
+            "HTTP 404 Forbidden from https://www.advisorperspectives.com/x"
+        )));
+        assert!(
+            failure("failed https://one.test/a and http://two.test/b#x").same_as(&failure(
+                "failed https://one.test/c and http://two.test/d?q=1"
+            ))
+        );
+        assert!(
+            !failure("failed https://one.test/a and http://two.test/b").same_as(&failure(
+                "failed https://one.test/a and http://three.test/b"
+            ))
+        );
     }
 
     #[test]

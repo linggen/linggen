@@ -122,6 +122,41 @@ mod tests {
     }
 
     #[test]
+    fn web_fetch_errors_count_only_the_same_host() {
+        let error = |url: &str| ToolFailure {
+            tool: "WebFetch".into(),
+            kind: FailureKind::Error,
+            exit: None,
+            tail: Some(format!("HTTP 403 Forbidden from {url}")),
+        };
+        let runs = |urls: [&str; 3]| {
+            urls.iter()
+                .enumerate()
+                .map(|(i, url)| {
+                    run(
+                        &format!("r{i}"),
+                        NIGHT + (2 - i as u64) * DAY,
+                        "completed",
+                        vec![error(url)],
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let different = runs([
+            "https://one.test/a",
+            "https://two.test/b",
+            "https://three.test/c",
+        ]);
+        assert_eq!(streak(&different, "r0").unwrap().runs, 1);
+        let same = runs([
+            "https://one.test/a",
+            "https://one.test/b",
+            "https://one.test/c",
+        ]);
+        assert_eq!(streak(&same, "r0").unwrap().runs, 3);
+    }
+
+    #[test]
     fn five_nights_of_the_same_exit_count_as_five() {
         let mut runs: Vec<_> = (0..5)
             .map(|i| {
