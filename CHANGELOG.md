@@ -16,6 +16,13 @@
 - **灵境: the 丹纹 mark no longer covers a pill's name** in the bag at phone
   width; it sits on the picture. The play bot now fails a mark that crosses
   an item's name.
+- **A fresh install shows no error card.** Scheduled jobs wait while no model
+  is signed in, and a sign-in card goes quiet once you are signed in.
+- **Phones connect to a Mac with no setting.** Linggen on a Mac listens on
+  the local network by default; a phone must still be paired and confirmed
+  at the Mac.
+- **The code editor follows dark mode**, and "No thinking" fits on the
+  Models page.
 - **A mission's failures are counted by site.** A web page that fails on one
   night and another site on the next no longer read as the same failure
   "every run"; only the same site failing the same way does.
