@@ -10,7 +10,8 @@ import { dangerBtn, ghostBtn, inputCls, primaryBtn, sectionCls } from './memoryS
 
 interface Props {
   row: MemoryRow;
-  onSaved: (row: MemoryRow) => void;
+  /** `null`: kept until memory's model has loaded. */
+  onSaved: (row: MemoryRow | null) => void;
   onDeleted: (id: string) => void;
   onClose: () => void;
   /** Tells the tab whether there are unsaved edits (to ask before leaving). */

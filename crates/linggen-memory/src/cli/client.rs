@@ -146,6 +146,10 @@ async fn add_stdin(base: &str, user_directed: bool, format: OutputFormat) -> Res
     // eventually trip `OP_TIMEOUT`.
     let body = json!({ "facts": facts });
     let data = post_with_timeout(base, "/api/memory/add_batch", &body, BULK_TIMEOUT).await?;
+    if data["action"] == "kept" {
+        // Kept until the model is warm (`call::kept`): no rows to show yet.
+        return emit_add_outcome(&data, format);
+    }
 
     match format {
         // Preserve the previous NDJSON-per-row output contract.
@@ -238,6 +242,10 @@ pub(crate) async fn update(base: &str, args: UpdateArgs, format: OutputFormat) -
         body["clear_scope"] = Value::Bool(true);
     }
     let data = post(base, "/api/memory/update", &body).await?;
+    if data["action"] == "kept" {
+        // Kept until the model is warm (`call::kept`): no row to show yet.
+        return emit_add_outcome(&data, format);
+    }
     emit_fact_value(&data, format)
 }
 
@@ -727,6 +735,10 @@ fn emit_add_outcome(data: &Value, format: OutputFormat) -> Result<()> {
             let content = fact.get("content").and_then(|v| v.as_str()).unwrap_or("");
             let truncated = truncate(content, 80);
             match action {
+                "kept" => println!(
+                    "kept — {}",
+                    data.get("note").and_then(|v| v.as_str()).unwrap_or("")
+                ),
                 "merged" => {
                     let prev = data
                         .get("previous_id")

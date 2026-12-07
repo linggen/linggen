@@ -11,7 +11,8 @@ const TIERS: Tier[] = ['core', 'semantic', 'episodic'];
  *  the store; `onAdded` says which row kept it. */
 export const AddRowDialog: React.FC<{
   firstTier: Tier;
-  onAdded: (row: MemoryRow, merged: boolean) => void;
+  /** `null`: kept until memory's model has loaded. */
+  onAdded: (added: { row: MemoryRow; merged: boolean } | null) => void;
   onClose: () => void;
 }> = ({ firstTier, onAdded, onClose }) => {
   const [row, setRow] = useState<NewRow>({ content: '', tier: firstTier, type: 'fact', from: 'user' });
@@ -24,8 +25,7 @@ export const AddRowDialog: React.FC<{
     setBusy(true);
     setFailure('');
     try {
-      const out = await memory.add({ ...row, content: row.content.trim() });
-      onAdded(out.row, out.merged);
+      onAdded(await memory.add({ ...row, content: row.content.trim() }));
     } catch (e) {
       setFailure(describeError(e, 'add the row'));
       setBusy(false);

@@ -6,8 +6,9 @@
 //! change log, start upkeep and the replica loop — without the listener, the
 //! pidfile, the LAN gate, the console UI or telemetry, which are the host's
 //! business. The host loads the embedding model and runs one throw-away
-//! inference in the background; a call that embeds waits for it up to
-//! [`crate::embed::WARM_WAIT`].
+//! inference in the background; a search waits for it up to
+//! [`crate::embed::WARM_WAIT`], and a write that comes before it is kept and
+//! applied once it succeeds (`call::kept`).
 
 use crate::embed::{Embedder, LoadOnce};
 use crate::handle::Memory;
@@ -153,10 +154,27 @@ pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     Ok(state)
 }
 
-fn start_embedding_warmup(state: &Memory) -> Option<tokio::task::JoinHandle<()>> {
-    state
+fn start_embedding_warmup(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
+    let warmup = state
         .embedder
-        .start_warmup(|model| model.embed_query("memory warm-up").map(drop))
+        .start_warmup(|model| model.embed_query("memory warm-up").map(drop))?;
+    Some(then_apply_kept(state, warmup))
+}
+
+/// The warm-up, then — once it succeeded — the writes kept meanwhile, so
+/// a test's warm-up and the engine's end the same way. A failed warm-up
+/// leaves them kept for the next start.
+fn then_apply_kept(
+    state: &SharedState,
+    warmup: tokio::task::JoinHandle<()>,
+) -> tokio::task::JoinHandle<()> {
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        let _ = warmup.await;
+        if state.embedder.is_ready() {
+            crate::call::kept::apply_all(&state).await;
+        }
+    })
 }
 
 /// [`open`] without the background work: for a short-lived caller (a
@@ -176,7 +194,7 @@ pub async fn open_quiet_fake(data_dir: &Path, self_base: String) -> Result<Share
 /// `release`, with `wait` as the bound a waiting call waits for it.
 #[cfg(any(test, feature = "test-support"))]
 pub async fn hold_embedding_warmup(
-    state: &Memory,
+    state: &SharedState,
     wait: std::time::Duration,
 ) -> (tokio::sync::oneshot::Sender<()>, tokio::task::JoinHandle<()>) {
     let (entered, running) = tokio::sync::oneshot::channel();
@@ -191,7 +209,7 @@ pub async fn hold_embedding_warmup(
         })
         .expect("warm-up not started yet");
     running.await.unwrap();
-    (release, warmup)
+    (release, then_apply_kept(state, warmup))
 }
 
 async fn open_with(
@@ -465,8 +483,10 @@ mod tests {
         warmup.await.unwrap();
     }
 
+    /// Past the bound a search is refused with how long memory has been
+    /// warming; a write is kept, not refused, and lands once it is warm.
     #[tokio::test]
-    async fn a_warmup_longer_than_the_bound_refuses_and_writes_nothing() {
+    async fn a_warmup_longer_than_the_bound_refuses_a_search_and_keeps_writes() {
         use crate::Who;
         use serde_json::json;
         use tower::ServiceExt;
@@ -487,49 +507,62 @@ mod tests {
                 .status(),
             200
         );
-        let args = json!({"content": "a row to retry", "tier": "semantic"});
-        for (verb, args) in [
-            ("add", args.clone()),
-            (
-                "add_batch",
-                json!({"facts": [{"content": "a batch to retry"}]}),
-            ),
-            ("search", json!({"query": "a row to retry"})),
-        ] {
-            let error = tokio::time::timeout(
-                std::time::Duration::from_secs(1),
-                state.call(&Who::Owner, verb, args),
-            )
-            .await
-            .expect("past the bound the call must answer while the probe is still blocked")
-            .unwrap_err();
-            assert_eq!(error.code.code(), "WARMING_UP");
-            assert!(
-                error.message.starts_with("Memory is warming up ("),
-                "{error:?}"
-            );
-            assert!(error.message.ends_with("s elapsed)."), "{error:?}");
-        }
+        let error = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            state.call(&Who::Owner, "search", json!({"query": "a row to keep"})),
+        )
+        .await
+        .expect("past the bound the call must answer while the probe is still blocked")
+        .unwrap_err();
+        assert_eq!(error.code.code(), "WARMING_UP");
+        assert!(error.message.starts_with("Memory is warming up ("), "{error:?}");
+        assert!(error.message.ends_with("s elapsed)."), "{error:?}");
+        let args = json!({"content": "a row to keep", "tier": "semantic"});
+        let kept = state.call(&Who::Owner, "add", args).await.unwrap();
+        assert!(matches!(kept, crate::call::Reply::Kept(_)), "{kept:?}");
         let count = state.call(&Who::Owner, "count", json!({})).await.unwrap();
         assert_eq!(count.into_result().unwrap()["count"], 0);
-        assert_eq!(crate::replica::outbox::len(&state.data_dir), 0, "nothing queued");
+        assert_eq!(crate::replica::outbox::len(&state.data_dir), 0, "not the replica's queue");
         release.send(()).unwrap();
         warmup.await.unwrap();
-        let count = state.call(&Who::Owner, "count", json!({})).await.unwrap();
-        assert_eq!(count.into_result().unwrap()["count"], 0);
-        let added = state
-            .call(&Who::Owner, "add", args)
-            .await
-            .unwrap()
-            .into_result()
-            .unwrap();
         let hits = state
-            .call(&Who::Owner, "search", json!({"query": "a row to retry"}))
+            .call(&Who::Owner, "search", json!({"query": "a row to keep"}))
             .await
             .unwrap()
             .into_result()
             .unwrap();
-        assert_eq!(hits[0]["id"], added["fact"]["id"]);
+        assert_eq!(hits[0]["content"], "a row to keep");
+    }
+
+    /// The engine's own warm-up applies what a previous start kept.
+    #[tokio::test]
+    async fn the_engines_warmup_applies_writes_kept_before_it() {
+        use crate::Who;
+        use serde_json::json;
+
+        let dir = tempfile::tempdir().unwrap();
+        {
+            let first = open_quiet_fake(dir.path(), String::new()).await.unwrap();
+            let short = std::time::Duration::from_millis(50);
+            let (warmup, release) = blocked_warmup(&first, short).await;
+            let args = json!({"content": "Alex grows tomatoes"});
+            let kept = first.call(&Who::Owner, "add", args).await.unwrap();
+            assert!(matches!(kept, crate::call::Reply::Kept(_)), "{kept:?}");
+            warmup.abort();
+            let _ = warmup.await;
+            drop(release);
+        }
+        let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        assert_eq!(crate::call::kept::len(dir.path()), 1);
+        start_embedding_warmup(&state).unwrap().await.unwrap();
+        assert_eq!(crate::call::kept::len(dir.path()), 0);
+        let hits = state
+            .call(&Who::Owner, "search", json!({"query": "Alex grows tomatoes"}))
+            .await
+            .unwrap()
+            .into_result()
+            .unwrap();
+        assert_eq!(hits[0]["content"], "Alex grows tomatoes");
     }
 
     #[test]

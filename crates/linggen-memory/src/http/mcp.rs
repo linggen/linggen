@@ -183,10 +183,12 @@ mod tests {
         assert_eq!(error.message, message);
     }
 
-    /// Past the warm-up's bound (a short one here) a call that embeds is
-    /// the RPC error with the warming fact; reads answer as usual.
+    /// During the warm-up (past its bound, a short one here) a search with
+    /// a query is the RPC error with the warming fact; a write answers at
+    /// once that it is kept — what Ling reads, so she may say it is saved;
+    /// reads that do not embed answer as usual.
     #[tokio::test]
-    async fn the_internal_door_reports_warmup_without_blocking_reads() {
+    async fn the_internal_door_reports_warmup_and_keeps_writes() {
         use crate::hosted::{hold_embedding_warmup, open_quiet_fake};
         use tower::ServiceExt;
 
@@ -194,14 +196,15 @@ mod tests {
         let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let bound = std::time::Duration::from_millis(50);
         let (release, warmup) = hold_embedding_warmup(&state, bound).await;
-        let app = router().with_state(state);
-        for (name, args, warms) in [
-            ("memory_search", json!({"query": "retry"}), true),
-            ("memory_search", json!({"op": "semantic", "query": "retry"}), true),
-            ("memory_add", json!({"content": "retry"}), true),
-            ("memory_update", json!({"id": "missing", "summary": "retry"}), true),
-            ("memory_search", json!({"op": "list"}), false),
-            ("memory_upkeep", json!({"op": "role"}), false),
+        let app = router().with_state(state.clone());
+        enum Then { Warming, Kept, Answers }
+        for (name, args, then) in [
+            ("memory_search", json!({"query": "retry"}), Then::Warming),
+            ("memory_search", json!({"op": "semantic", "query": "retry"}), Then::Warming),
+            ("memory_add", json!({"content": "Alex was born in Chengdu"}), Then::Kept),
+            ("memory_update", json!({"id": "missing", "content": "retry"}), Then::Kept),
+            ("memory_search", json!({"op": "list"}), Then::Answers),
+            ("memory_upkeep", json!({"op": "role"}), Then::Answers),
         ] {
             let body = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call",
                 "params": {"name": name, "arguments": args}});
@@ -214,18 +217,30 @@ mod tests {
             assert_eq!(response.status(), StatusCode::OK);
             let bytes = axum::body::to_bytes(response.into_body(), usize::MAX).await.unwrap();
             let answer: Value = serde_json::from_slice(&bytes).unwrap();
-            if warms {
-                assert_eq!(answer["error"]["code"], -32001, "{body}: {answer}");
-                let message = answer["error"]["message"].as_str().unwrap();
-                assert!(message.starts_with("Memory is warming up ("), "{message}");
-                assert!(message.ends_with("s elapsed)."), "{message}");
-            } else {
-                assert!(answer["result"]["content"].is_array(), "{body}: {answer}");
-                assert_ne!(answer["result"]["isError"], true, "{body}: {answer}");
+            match then {
+                Then::Warming => {
+                    assert_eq!(answer["error"]["code"], -32001, "{body}: {answer}");
+                    let message = answer["error"]["message"].as_str().unwrap();
+                    assert!(message.starts_with("Memory is warming up ("), "{message}");
+                    assert!(message.ends_with("s elapsed)."), "{message}");
+                }
+                Then::Kept => {
+                    assert_ne!(answer["result"]["isError"], true, "{body}: {answer}");
+                    let text = answer["result"]["content"][0]["text"].as_str().unwrap();
+                    let said: Value = serde_json::from_str(text).unwrap();
+                    let note = crate::call::kept::KEPT_NOTE;
+                    assert_eq!(said, json!({"action": "kept", "note": note}), "{text}");
+                }
+                Then::Answers => {
+                    assert!(answer["result"]["content"].is_array(), "{body}: {answer}");
+                    assert_ne!(answer["result"]["isError"], true, "{body}: {answer}");
+                }
             }
         }
         release.send(()).unwrap();
         warmup.await.unwrap();
+        let count = state.call(&crate::Who::Owner, "count", json!({})).await.unwrap();
+        assert_eq!(count.into_result().unwrap()["count"], 1, "the kept add landed");
     }
 
     /// During the warm-up, a search with a query and an add through the

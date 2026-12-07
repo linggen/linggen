@@ -45,7 +45,7 @@ impl IntoResponse for ApiError {
 impl IntoResponse for Reply {
     fn into_response(self) -> Response {
         match self {
-            Reply::Done(data) => ok(data),
+            Reply::Done(data) | Reply::Kept(data) => ok(data),
             Reply::Queued(data) => {
                 let mut res = ok(data);
                 res.headers_mut()

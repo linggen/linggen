@@ -1,10 +1,12 @@
 //! [`Memory::call`] — memory's one JSON entry point: a verb's name and its
 //! args, for a caller ([`Who`]), run through the verb table (`ops::verbs`),
-//! with a replica's writes going to its primary.
+//! with a replica's writes going to its primary, and a write that comes
+//! before the embedding model is warm kept for later (`kept`).
 
 #[cfg(test)]
 #[path = "lock_tests.rs"]
 mod lock_tests;
+pub mod kept;
 mod reply;
 mod route;
 mod who;
@@ -66,16 +68,30 @@ impl Memory {
         // Before it is run here or sent on: an older primary reads its index
         // in its own words.
         crate::memory::index::in_older_words(verb.name, &mut args);
-        // Before forwarding or applying a write, including updates that
-        // only patch metadata: a call waits for the warm-up up to its bound
-        // (the automatic recall, `skip_if_warming`, is answered at once);
-        // past it, refused — nothing applied or queued. This does not load
-        // a quiet CLI store.
-        if matches!(verb.name, "search" | "add" | "add_batch" | "update") {
+        // Before forwarding or applying a write: one that comes before the
+        // model is warm is kept and applied once it is (`kept`), whatever
+        // its route. A search waits for the warm-up up to its bound (the
+        // automatic recall, `skip_if_warming`, is answered at once); past
+        // it, refused. Neither loads a quiet CLI store.
+        if let Some(kept) = kept::keep_or_run(self, verb.name, &args).await? {
+            return Ok(Reply::Kept(kept));
+        }
+        if verb.name == "search" {
             if let Some(error) = self.warming(patience_of(&args)).await {
                 return Err(error);
             }
         }
+        self.dispatch(verb, args).await
+    }
+
+    /// A kept write, once the model is warm: run as it would have run then
+    /// (its args fitted at the time of the call), past the keeping.
+    pub(crate) async fn apply_kept(self: &Arc<Self>, verb: &str, args: Value) -> Result<Reply, MemError> {
+        self.dispatch(find(verb)?, args).await
+    }
+
+    /// Run `verb` here, refuse it, or send it to the primary.
+    async fn dispatch(self: &Arc<Self>, verb: &'static Verb, args: Value) -> Result<Reply, MemError> {
         match route::route(self, verb) {
             Route::Here => (verb.run)(Arc::clone(self), args).await.map(Reply::Done),
             Route::Refuse => Err(forward::primary_only(self)),

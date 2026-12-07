@@ -39,6 +39,8 @@ pub struct Memory {
     pub connect: crate::http::connect::Broker,
     /// Paired devices seen by the gate, in memory — see `http::presence`.
     pub presence: crate::http::presence::Presence,
+    /// Writes kept until the model is warm — see `call::kept`.
+    pub(crate) kept: crate::call::kept::Kept,
     /// Rows handed to a model, not written to the tables yet.
     pub(crate) recalls: crate::ops::recalls::Recalls,
     /// Primary or replica, and a replica's sync state — see `crate::replica`.
@@ -92,6 +94,7 @@ impl Memory {
             port: bound.port(),
             connect: Default::default(),
             presence: Default::default(),
+            kept: Default::default(),
             recalls: Default::default(),
             machine: std::sync::RwLock::new(None),
 

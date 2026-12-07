@@ -31,11 +31,12 @@ async fn call(view: View, name: &str, args: Value) -> Value {
     .await
 }
 
-/// Past the warm-up's bound (a short one here) a call that embeds is
-/// refused with the warming fact as a tool error, and nothing is applied;
+/// Past the warm-up's bound (a short one here) a search with a query is
+/// refused with the warming fact as a tool error; a write answers at once
+/// that it is kept, and lands once the model is warm (`ling_mem::call::kept`);
 /// a call that does not embed answers as usual.
 #[tokio::test]
-async fn the_host_door_reports_warmup_without_applying_writes() {
+async fn the_host_door_reports_warmup_and_keeps_writes() {
     use crate::memory_host::{TestHost, TEST_HOST};
     use ling_mem::hosted::{hold_embedding_warmup, open_quiet_fake};
     use std::time::Duration;
@@ -52,8 +53,6 @@ async fn the_host_door_reports_warmup_without_applying_writes() {
             for (name, args) in [
                 ("memory_search", json!({"query": "original"})),
                 ("memory_search", json!({"op": "semantic", "query": "original"})),
-                ("memory_add", json!({"content": "retry"})),
-                ("memory_update", json!({"id": id, "summary": "retry"})),
             ] {
                 let answer = tokio::time::timeout(Duration::from_secs(1), call(view, name, args))
                     .await.expect("the probe is still blocked");
@@ -61,6 +60,17 @@ async fn the_host_door_reports_warmup_without_applying_writes() {
                 let message = text(&answer);
                 assert!(message.starts_with("Memory is warming up ("), "{message}");
                 assert!(message.ends_with("s elapsed)."), "{message}");
+            }
+            for (name, args) in [
+                ("memory_add", json!({"content": "Alex was born in Chengdu"})),
+                ("memory_update", json!({"id": id, "content": "original, rewritten"})),
+            ] {
+                let answer = tokio::time::timeout(Duration::from_secs(1), call(view, name, args))
+                    .await.expect("a write is kept at once");
+                assert_eq!(answer["result"]["isError"], false, "{answer}");
+                let said: Value = serde_json::from_str(text(&answer)).unwrap();
+                assert_eq!(said["action"], "kept", "{said}");
+                assert_eq!(said["note"], ling_mem::call::kept::KEPT_NOTE, "{said}");
             }
             for (name, args) in [
                 ("memory_search", json!({"op": "list"})),
@@ -72,13 +82,17 @@ async fn the_host_door_reports_warmup_without_applying_writes() {
                 assert_eq!(answer["result"]["isError"], false, "{answer}");
             }
         }
+        let listed = call(View::Local, "memory_search", json!({"op": "list"})).await;
+        assert!(!text(&listed).contains("Chengdu"), "not applied while warming: {listed}");
         release.send(()).unwrap();
         warmup.await.unwrap();
+        assert_eq!(ling_mem::call::kept::len(dir.path()), 0);
         let listed = call(View::Local, "memory_search", json!({"op": "list"})).await;
         let rows: Value = serde_json::from_str(text(&listed)).unwrap();
-        assert_eq!(rows.as_array().unwrap().len(), 1, "{rows}");
-        assert_eq!(rows[0]["id"], *id);
-        assert!(rows[0]["summary"].is_null(), "{rows}");
+        let mut contents: Vec<&str> =
+            rows.as_array().unwrap().iter().map(|r| r["content"].as_str().unwrap()).collect();
+        contents.sort();
+        assert_eq!(contents, ["Alex was born in Chengdu", "original, rewritten"], "{rows}");
     }).await;
 }
 

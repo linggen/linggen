@@ -11,6 +11,9 @@ pub enum Reply {
     /// A replica's write the primary did not answer: applied here and
     /// queued for it (HTTP marks it `x-ling-mem-queued: 1`).
     Queued(Value),
+    /// A write that came before the embedding model was warm: kept on disk
+    /// and applied once it is (`call::kept`); the body says so.
+    Kept(Value),
     /// A replica's write, answered by the primary: its status and body as
     /// they came — success or refusal.
     Primary { status: u16, body: Value },
@@ -22,7 +25,7 @@ impl Reply {
     /// and words.
     pub fn into_result(self) -> Result<Value, MemError> {
         match self {
-            Reply::Done(v) | Reply::Queued(v) => Ok(v),
+            Reply::Done(v) | Reply::Queued(v) | Reply::Kept(v) => Ok(v),
             Reply::Primary { status, body } if (200..300).contains(&status) => {
                 Ok(body.get("data").cloned().unwrap_or(body))
             }

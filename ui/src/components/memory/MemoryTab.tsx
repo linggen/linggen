@@ -13,6 +13,9 @@ import { describeError, memory, type Reach, type Tier } from './memoryApi.mts';
 import { tierLabel } from './memoryFormat.mts';
 import { filterOf, useMemoryRows, type Query } from './useMemoryRows';
 
+/** A write kept while memory's model loads (memory-spec.md § Hosting). */
+const KEPT = 'Saved. It shows here once memory has loaded.';
+
 type Dialog = 'add' | 'forget' | null;
 
 /** Why a list is empty, in a few words. */
@@ -137,7 +140,10 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
             <div className="lg:sticky lg:top-0">
               <MemoryDetail
                 row={selected}
-                onSaved={(row) => { rows.replaceRow(row); setNotice(''); changed(); }}
+                onSaved={(row) => {
+                  if (!row) { setNotice(KEPT); return; }
+                  rows.replaceRow(row); setNotice(''); changed();
+                }}
                 onDeleted={(id) => { rows.dropRows([id]); setSelectedId(null); setNotice(''); changed(); }}
                 onClose={close}
                 onDirty={onDirty}
@@ -153,8 +159,10 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
         <AddRowDialog
           firstTier={query.tab === 'all' ? 'semantic' : (query.tab as Tier)}
           onClose={() => setDialog(null)}
-          onAdded={(row, merged) => {
+          onAdded={(added) => {
             setDialog(null);
+            if (!added) { setNotice(KEPT); return; }
+            const { row, merged } = added;
             rows.addRow(row);
             setSelectedId(row.id);
             setNotice(merged ? 'That was already in memory; the existing row was kept.' : 'Row added.');

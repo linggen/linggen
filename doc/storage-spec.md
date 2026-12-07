@@ -79,6 +79,8 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 │   ├── .store.lock                   # flock held by the process that has the store open; {"pid", "port"}
 │   ├── backups/takeover-<stamp>/     # Copy taken before an engine version first opens the store (14 days)
 │   ├── backups/takeover-<ver>.done   # …marker: that version has taken it (`.failed` holds a failure's reason)
+│   ├── .kept-writes.json             # Writes that came before the embedding model was warm, applied in order once it is
+│   ├── .kept-writes.refused.json     # …ones refused when applied, with the reason
 │   └── ...
 ├── activity/                         # Perception's record of what changed here
 │   ├── {YYYY-MM-DD}.jsonl            # One day of activities (JSONL, kept 400 days)

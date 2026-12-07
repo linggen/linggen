@@ -236,13 +236,19 @@ export const memory = {
     return counts.reduce((a, b) => a + b, 0);
   },
 
-  /** `merged` means a duplicate was found and this is the row that kept it. */
+  /** `merged` means a duplicate was found and this is the row that kept it.
+   *  `null`: kept until memory's model has loaded — saved, no row yet. */
   add: async (row: NewRow) => {
     const out = await call<{ action: string; fact: MemoryRow }>('add', addBody(row));
+    if (out.action === 'kept') return null;
     return { merged: out.action === 'merged', row: out.fact };
   },
 
-  update: (id: string, patch: Patch) => call<MemoryRow>('update', updateBody(id, patch)),
+  /** The row as saved; `null`: kept until memory's model has loaded. */
+  update: async (id: string, patch: Patch) => {
+    const out = await call<MemoryRow | { action: 'kept' }>('update', updateBody(id, patch));
+    return 'action' in out && out.action === 'kept' ? null : out as MemoryRow;
+  },
 
   /** Whether a row was removed: a missing id answers `removed: false`. */
   remove: async (id: string) => (await call<{ removed: boolean }>('delete', { id })).removed,

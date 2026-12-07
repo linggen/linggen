@@ -5,7 +5,10 @@
 //! warm-up up to [`WARM_WAIT`], then runs; past that bound it is refused with
 //! how long memory has been warming. A caller that must never hold its turn
 //! (the automatic recall) asks with [`Patience::AnswerNow`] and is refused at
-//! once instead. [`Warmup::ready`] is the one place this is decided.
+//! once instead. [`Warmup::ready`] is the one place this is decided. A write
+//! waits only until the bound counted from the warm-up's start
+//! ([`Patience::WaitFromStart`]), then is kept and applied later
+//! (`call::kept`).
 
 use anyhow::{Context, Result};
 use std::sync::{Arc, OnceLock};
@@ -24,6 +27,10 @@ pub enum Patience {
     WaitForWarmup,
     /// Refused at once while warming: a caller that must never hold a turn.
     AnswerNow,
+    /// Wait only until the bound counted from the warm-up's start: a write,
+    /// which past that is kept for later (`call::kept`) — on a new Mac,
+    /// fetching the model for minutes, it does not hold every turn.
+    WaitFromStart,
 }
 
 type Outcome<T> = Option<Result<Arc<T>, String>>;
@@ -41,6 +48,7 @@ impl<T> Warmup<T> {
         let bound = match patience {
             Patience::WaitForWarmup => self.wait,
             Patience::AnswerNow => Duration::ZERO,
+            Patience::WaitFromStart => self.wait.saturating_sub(self.started.elapsed()),
         };
         let mut done = self.result.subscribe();
         // `wait_for` looks at the current value first, so a zero bound
@@ -173,6 +181,12 @@ impl<T: Send + Sync + 'static> LoadOnce<T> {
     pub(crate) async fn warming(&self, patience: Patience) -> Option<WarmingUp> {
         let warmup = self.warmup.get()?;
         warmup.ready(patience).await.err()?.downcast::<WarmingUp>().ok()
+    }
+
+    /// Whether a background warm-up was started (the engine's store) — a
+    /// short-lived CLI store has none and loads lazily.
+    pub(crate) fn warmup_started(&self) -> bool {
+        self.warmup.get().is_some()
     }
 
     /// Loaded already — without waiting or starting a load.
