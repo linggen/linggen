@@ -413,6 +413,9 @@ struct SkillFrontmatter {
     /// The verbs it writes to the activity log — see `Skill::activity_verbs`.
     #[serde(default, rename = "activity-verbs")]
     activity_verbs: Vec<String>,
+    /// How it stands in a live talk — see `Skill::live`.
+    #[serde(default)]
+    live: crate::engine::skill::record::LiveDecl,
     /// Its one line in the world block — see `Skill::world_line`. Read as
     /// plain YAML so a malformed one is dropped, never the whole skill.
     #[serde(default, rename = "world-line")]
@@ -838,6 +841,7 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         world_line,
         offers,
         session_params,
+        live: frontmatter.live,
         skill_dir: None,
     })
 }

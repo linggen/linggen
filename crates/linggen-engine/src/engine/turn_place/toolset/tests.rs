@@ -224,3 +224,31 @@ fn only_the_grant_the_block_wrote_is_marked() {
         );
     }
 }
+
+/// The voice's hand (design-one-agent-many-models § 5.1): every name in it
+/// but the one search is instant, and none waits for a yes — `text_side` is
+/// of the lowest tier (and is answered at the talk's door, before any gate),
+/// and the search is the memory server's, which ships ungated. An app's
+/// tools are instant only as its `live.instant` names them.
+#[test]
+fn the_voices_hand_is_instant_but_one_search() {
+    use super::{VOICE_HAND, VOICE_SEARCH};
+    let mut engine = turn_of("ling", &meta("sess-1-voice"), SessionPolicy::default(), None);
+    for name in VOICE_HAND.into_iter().filter(|name| *name != VOICE_SEARCH) {
+        assert!(engine.is_instant(name), "{name}");
+        let tier = crate::engine::tools::builtin_tier(name);
+        assert_eq!(tier, Some(PermissionMode::Chat), "{name} could wait for a yes");
+    }
+    assert!(VOICE_HAND.contains(&VOICE_SEARCH) && !engine.is_instant(VOICE_SEARCH));
+    let memory = crate::mcp_client::BUILTIN_MEMORY;
+    assert!(VOICE_SEARCH.starts_with(&format!("mcp__{memory}__")));
+    let servers = crate::mcp_client::with_builtin(&Default::default(), "http://127.0.0.1:1/mem");
+    assert!(!servers[memory].gated, "the search could wait for a yes");
+
+    let lesson = app("live:\n  instant: [write_board, Look]\n");
+    assert_eq!(lesson.live.instant, ["write_board", "Look"]);
+    engine.active_skill.set(Some(lesson));
+    assert!(engine.is_instant("Look") && engine.is_instant("write_board") && !engine.is_instant("Burn"));
+    engine.active_skill.set(Some(app("")));
+    assert!(!engine.is_instant("Look"), "an app names its instant tools, or has none");
+}

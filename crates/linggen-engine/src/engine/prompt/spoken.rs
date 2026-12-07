@@ -4,14 +4,9 @@
 //! builder's (`super::system_message`); the texts are `prompts/voice.toml`.
 
 use super::{join_sections, PromptPurpose, Soul};
-use crate::engine::catalogue::Shorten;
 use crate::engine::AgentEngine;
 use crate::prompts::keys;
 use std::collections::HashSet;
-
-/// The most characters of directory a live voice carries; a typed turn's is
-/// 6000. Past it the folders fall back to their tools' names, then to a count.
-const DIRECTORY_CHARS: usize = 3000;
 
 impl AgentEngine {
     /// Who she is and where she stands: the soul without its working manuals,
@@ -39,24 +34,19 @@ impl AgentEngine {
         prompt
     }
 
-    /// What Linggen is, how she speaks here, and the tools she reaches
-    /// through the directory.
-    pub(super) fn spoken_sections(&self, allowed: Option<&HashSet<String>>) -> String {
-        let in_hand = self.in_hand_names(allowed);
-        let listed = self.uses_catalogue(allowed).then(|| self.catalogue(allowed)).unwrap_or_default();
+    /// What Linggen is, their apps in a line each, how she speaks here, and
+    /// the tools the place she stands in names instant. No directory: what
+    /// she does not hold, her text side does (design § 5.1).
+    pub(super) fn spoken_sections(&self) -> String {
         let mut out = self.voice_text(keys::VOICE_LINGGEN, &[]);
-        if in_hand.contains("WebFetch") {
-            out.push_str(&self.voice_text(keys::VOICE_GUIDE, &[]));
-        }
-        let apps: Vec<String> = listed.apps().iter().map(|(app, line)| format!("- {app}: {line}")).collect();
+        let apps: Vec<String> = self.apps_here().iter().map(|(app, line)| format!("- {app}: {line}")).collect();
         if !apps.is_empty() {
             out.push_str(&self.voice_text(keys::VOICE_APPS, &[("apps", &apps.join("\n"))]));
         }
         out.push_str(&self.voice_text(keys::VOICE_MANNER, &[]));
-        let directory = listed.directory_shortened(DIRECTORY_CHARS, &in_hand, Shorten::LinesBeforeNames);
-        if !directory.is_empty() {
-            out.push_str(&self.voice_text(keys::VOICE_DIRECTORY, &[]));
-            out.push_str(&directory);
+        let instant = self.active_skill.as_ref().map(|app| app.live.instant.join(", ")).unwrap_or_default();
+        if !instant.is_empty() {
+            out.push_str(&self.voice_text(keys::VOICE_INSTANT, &[("tools", &instant)]));
         }
         out
     }
@@ -79,8 +69,8 @@ impl AgentEngine {
 }
 
 /// A soul's body without its `###` parts: how to hand work to a helper, to
-/// plan, to write memory. Those are manuals for tools a live voice reaches
-/// through the directory; every `##` part, who she is, stays word for word.
+/// plan, to write memory. Those are manuals for tools her text side holds;
+/// every `##` part, who she is, stays word for word.
 fn without_manuals(body: &str) -> String {
     let mut manual = false;
     let kept = body.lines().filter(|line| {

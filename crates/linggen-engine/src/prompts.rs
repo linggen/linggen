@@ -21,10 +21,9 @@ pub mod keys {
     pub const VOICE_LANGUAGE: &str = "voice.language";
     pub const VOICE_PLACE: &str = "voice.place";
     pub const VOICE_LINGGEN: &str = "voice.linggen";
-    pub const VOICE_GUIDE: &str = "voice.guide";
     pub const VOICE_APPS: &str = "voice.apps";
     pub const VOICE_MANNER: &str = "voice.manner";
-    pub const VOICE_DIRECTORY: &str = "voice.directory";
+    pub const VOICE_INSTANT: &str = "voice.instant";
     pub const VOICE_NOW: &str = "voice.now";
     // -- talk.* (the text side's watch beside a live talk, `server::live_talk::watch`)
     pub const TALK_LOOK: &str = "talk.look";
@@ -478,10 +477,9 @@ mod tests {
             keys::VOICE_LANGUAGE,
             keys::VOICE_PLACE,
             keys::VOICE_LINGGEN,
-            keys::VOICE_GUIDE,
             keys::VOICE_APPS,
             keys::VOICE_MANNER,
-            keys::VOICE_DIRECTORY,
+            keys::VOICE_INSTANT,
             keys::VOICE_NOW,
             keys::TALK_LOOK,
             keys::TALK_AFTER,

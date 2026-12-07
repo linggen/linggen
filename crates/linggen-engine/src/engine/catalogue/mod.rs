@@ -36,16 +36,6 @@ pub enum Found {
     Nothing(Vec<String>),
 }
 
-/// Which folder gives way first when a directory is too long.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Shorten {
-    /// The longest, down to its count while others keep their lines.
-    LongestFolder,
-    /// The longest that still has lines: every tool is named before any
-    /// folder is a count, so a live voice sees what it can do.
-    LinesBeforeNames,
-}
-
 /// How many entries a search with words answers.
 const MOST_FOUND: usize = 8;
 /// What one word of the question in an entry adds to its nearness (a cosine).
@@ -66,7 +56,7 @@ fn folder(name: &str) -> Option<&'static str> {
         "Task" | "TaskList" | "TaskOutput" | "TaskStop" | "EnterPlanMode" | "ExitPlanMode"
         | "UpdatePlan" => "tasks",
         "Skill" | "RunApp" | "AppTool" => "apps",
-        "agent_chat" | "SendMessage" | "AskUser" | "answer_prompt" | "tell_voice" => "people",
+        "agent_chat" | "SendMessage" | "AskUser" | "answer_prompt" | "tell_voice" | "text_side" => "people",
         "Express" | "Voice" | "sense" | "recent_activity" => "presence",
         "note_write" | "note_done" => "notes",
         _ => return None,
@@ -123,12 +113,11 @@ fn entry(
 
 impl AgentEngine {
     /// Whether this turn reaches tools through the directory. A live voice
-    /// always does, whatever it may call: it has a few cards in hand and
-    /// carries no manual, so at a place held to its app's tools the directory
-    /// lists what the app names and nothing else.
+    /// never does: what is not in her hand her text side does
+    /// (`turn_place::toolset::VOICE_HAND`).
     pub fn uses_catalogue(&self, allowed: Option<&HashSet<String>>) -> bool {
         if self.session_spec.driver == Driver::LiveVoice {
-            return allowed.is_none_or(|set| !set.is_empty());
+            return false;
         }
         self.may_hold_whole_set()
             && allowed.is_none_or(|set| set.contains("AppTool"))
@@ -188,25 +177,7 @@ impl AgentEngine {
                 f["parameters"].clone(),
             ));
         }
-        let own = self.active_skill.as_ref().map(|s| s.name.as_str());
-        for skill in &self.installed_skills {
-            if Some(skill.name.as_str()) == own {
-                continue;
-            }
-            // Skills and apps share the same person, privacy and agent-presence boundary.
-            if self
-                .tools
-                .builtins
-                .app_reachable(skill, Offer::Anywhere)
-                .is_err()
-            {
-                continue;
-            }
-            let permitted = self
-                .cfg
-                .consumer_allowed_skills
-                .as_ref()
-                .is_none_or(|s| s.contains(&skill.name));
+        for (skill, permitted) in self.skills_here() {
             if has("AppTool") {
                 for action in self.tools.builtins.offered_here(skill) {
                     let row = action_row(skill, action);
@@ -262,6 +233,30 @@ impl AgentEngine {
     }
 }
 
+impl AgentEngine {
+    /// The installed skills this turn could reach from where it stands —
+    /// not the one it stands in — each with whether a guest's list permits
+    /// it. Skills and apps share the same person, privacy and
+    /// agent-presence boundary.
+    fn skills_here(&self) -> impl Iterator<Item = (&crate::engine::skill::Skill, bool)> {
+        let own = self.active_skill.as_ref().map(|s| s.name.as_str());
+        let reachable = move |skill: &&crate::engine::skill::Skill| {
+            Some(skill.name.as_str()) != own && self.tools.builtins.app_reachable(skill, Offer::Anywhere).is_ok()
+        };
+        self.installed_skills.iter().filter(reachable).map(move |skill| {
+            let permitted = self.cfg.consumer_allowed_skills.as_ref().is_none_or(|s| s.contains(&skill.name));
+            (skill, permitted)
+        })
+    }
+
+    /// The apps with a page this turn could open, each with what it is for:
+    /// a live voice's line each (she opens none herself).
+    pub(crate) fn apps_here(&self) -> Vec<(&str, &str)> {
+        let page = |(skill, permitted): &(&crate::engine::skill::Skill, bool)| *permitted && skill.app.is_some();
+        self.skills_here().filter(page).map(|(s, _)| (s.name.as_str(), s.description.as_str())).collect()
+    }
+}
+
 impl Catalogue {
     fn folders(&self) -> BTreeMap<&str, Vec<&Entry>> {
         let mut folders: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
@@ -271,19 +266,9 @@ impl Catalogue {
         folders
     }
 
-    /// The apps it can open, each with what it is for.
-    pub(crate) fn apps(&self) -> Vec<(&str, &str)> {
-        let app = |e: &'_ Entry| matches!(e.kind, Kind::Open { .. });
-        self.entries.iter().filter(|e| app(e)).map(|e| (e.folder.as_str(), e.line.as_str())).collect()
-    }
-
+    /// The directory within `max_chars`: the longest folder gives way first,
+    /// down to its count while others keep their lines.
     pub fn directory(&self, max_chars: usize, in_hand: &HashSet<String>) -> String {
-        self.directory_shortened(max_chars, in_hand, Shorten::LongestFolder)
-    }
-
-    /// The directory within `max_chars`, its folders shortened in the order
-    /// `shorten` says.
-    pub(crate) fn directory_shortened(&self, max_chars: usize, in_hand: &HashSet<String>, shorten: Shorten) -> String {
         let filtered = Catalogue {
             entries: self
                 .entries
@@ -343,10 +328,7 @@ impl Catalogue {
                 .iter()
                 .enumerate()
                 .filter(|(i, _)| levels[*i] < 3)
-                .max_by_key(|(i, r)| {
-                    let lines_go_first = shorten == Shorten::LinesBeforeNames && levels[*i] == 0;
-                    (lines_go_first, r.1[levels[*i]].chars().count())
-                });
+                .max_by_key(|(i, r)| r.1[levels[*i]].chars().count());
             if let Some((i, _)) = choice {
                 levels[i] += 1;
             } else {

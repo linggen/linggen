@@ -610,9 +610,30 @@ pub struct Skill {
     /// — see [`super::params`] and `doc/skill-spec.md` § Session parameters.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub session_params: std::collections::BTreeMap<String, super::params::SessionParamDef>,
+    /// How it stands in a live talk (`live:`) — see [`LiveDecl`].
+    #[serde(default, skip_serializing_if = "LiveDecl::is_empty")]
+    pub live: LiveDecl,
     /// Filesystem path to the skill directory (set at load time, not serialized to clients).
     #[serde(skip)]
     pub skill_dir: Option<PathBuf>,
+}
+
+/// How an app stands in a live talk (`live:` in its frontmatter;
+/// design-one-agent-many-models § 5.1).
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq, Eq)]
+pub struct LiveDecl {
+    /// Its tools a live voice calls herself, answered at once with no words
+    /// around them (`instant: [write_board, next_unit]`). Any other of its
+    /// tools is her text side's work. Its page's own tools are named here
+    /// too: the voice's prompt names them all.
+    #[serde(default)]
+    pub instant: Vec<String>,
+}
+
+impl LiveDecl {
+    pub fn is_empty(&self) -> bool {
+        self.instant.is_empty()
+    }
 }
 
 impl Skill {

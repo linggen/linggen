@@ -75,6 +75,8 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
         .map_err(|_| Refusal::NotHere)?;
     let floor = take_the_floor(state, &stood.sid).await?;
     let (talk, opening, running) = record(state, &stood, asked.level).await?;
+    // Before its loop pushes anything: what is under way is told once, here.
+    let under_way = talk.told_at_open(&talk_view(state, &stood.sid, talk.from_row).await);
     chat::person_is_here(state);
     let mark = chat::turn_place::mark_turn(&state.manager, &stood.sid, START.side(), &stood.place);
     talk.read_lines_kept(state).await;
@@ -103,7 +105,8 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
         talk.end(Ended::Failed);
         return Err(Refusal::NotHere);
     };
-    Ok(json!({"talk": talk.id, "instruction": told.instruction, "tools": told.tools, "rows": rows}))
+    let instruction = format!("{}{under_way}", told.instruction);
+    Ok(json!({"talk": talk.id, "instruction": instruction, "tools": told.tools, "rows": rows}))
 }
 
 /// Where the talk stands, by the door of a person's typed turn; and it must

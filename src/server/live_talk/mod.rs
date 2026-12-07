@@ -327,6 +327,17 @@ impl Talk {
         self.look(|t| t.quiet_since.is_some_and(|since| since.elapsed() >= limit))
     }
 
+    /// What of `view` the voice is told as it opens: the text for its
+    /// instruction, its pushed items marked told, so they are not pushed
+    /// again (`TalkView::at_open`).
+    pub(super) fn told_at_open(&self, view: &crate::server::talk_view::TalkView) -> String {
+        let Some((text, ids)) = view.at_open() else {
+            return String::new();
+        };
+        self.change(|t| t.told.extend(ids));
+        text
+    }
+
     /// Tell the page the items of `view` not told to it yet, in one `state`
     /// event; each is told once. Built before, so no build runs under the
     /// talk's lock.

@@ -369,18 +369,8 @@ const PLACE_TOOLS_READERS: &[(&str, usize, &str)] = &[
         "what is offered, in hand and may be called, what is withheld, the memory part",
     ),
     (
-        "crates/linggen-engine/src/engine/prompt/spoken.rs",
-        1,
-        "a live voice's directory leaves out what is in hand",
-    ),
-    (
         "crates/linggen-engine/src/engine/catalogue/tests.rs",
         2,
-        "a test",
-    ),
-    (
-        "crates/linggen-engine/src/engine/catalogue/cards/tests.rs",
-        1,
         "a test",
     ),
     (
@@ -477,7 +467,7 @@ fn what_is_in_hand_is_decided_in_one_place() {
         ("crates/linggen-engine/src/engine/live_loop/tests.rs", 1, "a test"),
         ("crates/linggen-engine/src/engine/catalogue/cards/tests.rs", 1, "a test"),
         ("crates/linggen-engine/src/engine/prompt/place.rs", 1, "a test"),
-        ("crates/linggen-engine/src/engine/prompt/spoken/tests.rs", 2, "a test"),
+        ("crates/linggen-engine/src/engine/prompt/spoken/tests.rs", 3, "a test"),
         ("crates/linggen-engine/src/engine/session_spec/tests.rs", 2, "a test"),
     ];
     let wrong = mismatches(told_apart, listed);

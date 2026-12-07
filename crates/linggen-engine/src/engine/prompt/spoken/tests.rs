@@ -46,10 +46,11 @@ fn the_voice_keeps_every_word_of_who_she_is() {
 fn a_voice_is_told_how_she_speaks_and_carries_no_manual() {
     let mut e = ling(Driver::LiveVoice);
     let said = e.system_message("", true, None);
-    for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "## Your other tools", "speak first, then call, in the same reply", "Say \"noted\" only after the save has succeeded", "When a call's answer says it waits for their yes"] {
+    for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too", "Your tools are instant", "Say \"noted\" only when it says it kept it", "When an answer says it waits for their yes"] {
         assert!(said.contains(kept), "{kept}\n{said}");
     }
-    for dropped in ["### Planning", "## How to respond", "Do NOT narrate", "EnterPlanMode", "MCP server `", "ws_root", "[missing prompt"] {
+    // No directory and no ways to one: what she does not hold, her text side does.
+    for dropped in ["### Planning", "## How to respond", "## Your other tools", "find_tools", "use_tool", "speak first, then call", "Do NOT narrate", "EnterPlanMode", "MCP server `", "ws_root", "[missing prompt"] {
         assert!(!said.contains(dropped), "{dropped}\n{said}");
     }
     let mut typed = ling(Driver::Typed);
@@ -76,4 +77,17 @@ fn the_voices_row_never_widens_the_askers() {
     let owner = PromptProfile::owner().for_a_live_voice();
     assert!(owner.include_core && owner.include_memory && !owner.include_environment);
     assert!(!PromptProfile::owner().spoken && !PromptProfile::autonomous().spoken && !PromptProfile::consumer().spoken);
+}
+
+/// The tools the place she stands in names instant are named to her; with
+/// none named, no line.
+#[test]
+fn a_voice_is_told_the_places_instant_tools() {
+    let mut e = ling(Driver::LiveVoice);
+    assert!(!e.system_message("", true, None).contains("instant tools are"));
+    let text = "---\nname: zz-lesson\ndescription: A lesson.\nlive:\n  instant: [write_board, next_unit]\n---\nRULES.";
+    let app = crate::extensions::skills::parse_skill_text(text, crate::engine::skill::SkillSource::Global).unwrap();
+    e.active_skill.set_for_test(Some(app));
+    let said = e.system_message("", true, None);
+    assert!(said.contains("Here your instant tools are: write_board, next_unit."), "{said}");
 }

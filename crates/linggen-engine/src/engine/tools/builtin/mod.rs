@@ -26,6 +26,7 @@ mod sense;
 mod tasks;
 mod send_message;
 mod tell_voice;
+mod text_side;
 mod web;
 mod write;
 
@@ -45,6 +46,7 @@ pub use sense::*;
 pub use tasks::*;
 pub use send_message::*;
 pub use tell_voice::*;
+pub use text_side::*;
 pub use web::*;
 pub use write::*;
 
@@ -171,6 +173,7 @@ pub(super) fn registry() -> &'static [Arc<dyn Tool>] {
             Arc::new(TaskOutputTool),
             Arc::new(TaskStopTool),
             Arc::new(TellVoiceTool),
+            Arc::new(TextSideTool),
             // Memory is NOT here. ling-mem is an MCP server and the model
             // uses its tools directly (`mcp__memory__memory_*`), discovered
             // at runtime rather than compiled in — so there is one memory

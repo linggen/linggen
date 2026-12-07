@@ -64,20 +64,9 @@ pub(crate) fn for_a_voice(def: Value) -> Value {
     })
 }
 
-/// A voice's call under the engine's names: the tool it called, and the one
-/// it named to `use_tool` or `find_tools`.
+/// A voice's call under the engine's names.
 pub(crate) fn by_engine_name(mut call: ToolUse) -> ToolUse {
     call.action.tool = engine_name(&call.action.tool).to_string();
-    let names_a_tool = match call.action.tool.as_str() {
-        "use_tool" => "name",
-        "find_tools" => "what",
-        _ => return call,
-    };
-    if let Some(named) = call.action.args.get_mut(names_a_tool) {
-        if let Some(wire) = named.as_str() {
-            *named = json!(engine_name(wire));
-        }
-    }
     call
 }
 

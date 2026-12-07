@@ -25,18 +25,16 @@ pub(crate) enum PlaceTools {
     WithHers,
 }
 
-/// What a live voice has in hand beside its place's own tools, by the
+/// What a live voice has in hand beside its place's instant tools, by the
 /// engine's names: every one has a short card (`catalogue::cards`), and
-/// nothing else has.
-pub(crate) const VOICE_HAND: [&str; 7] = [
-    "find_tools",
-    "use_tool",
-    "WebSearch",
-    "WebFetch",
-    "mcp__memory__memory_search",
-    "mcp__memory__memory_add",
-    "recent_activity",
-];
+/// nothing else has (design-one-agent-many-models § 5.1). Her text side, and
+/// one memory search, local and read-only, so what the person mentions is
+/// recognised inside her reply; all else is her text side's work. Locked by
+/// `lock_tests::the_voices_hand_is_instant_but_one_search`.
+pub(crate) const VOICE_HAND: [&str; 2] = [crate::engine::tools::TEXT_SIDE, VOICE_SEARCH];
+
+/// The one name in the voice's hand that is not instant: it takes a moment.
+pub(crate) const VOICE_SEARCH: &str = "mcp__memory__memory_search";
 
 impl AgentEngine {
     /// Whose tools this turn holds at its place.
@@ -101,8 +99,9 @@ impl AgentEngine {
     /// ways to ask and to be heard; a game's turn does not carry the manual of
     /// every tool she has.
     ///
-    /// A live voice: [`VOICE_HAND`] and the tools the app it stands in
-    /// declares, unless one would take a card's name.
+    /// A live voice: [`VOICE_HAND`] and the app's own tools it names
+    /// instant ([`AgentEngine::is_instant`]), unless one would take a
+    /// card's name. Nothing else: she asks her text side for the rest.
     pub(crate) fn in_hand(&self, name: &str) -> bool {
         if self.session_spec.driver == Driver::LiveVoice {
             let apps_own = self.tools.skill_tools.get(name).is_some_and(|def| {
@@ -110,7 +109,7 @@ impl AgentEngine {
                     && def.skill_name.as_deref() == self.active_skill.as_ref().map(|s| s.name.as_str())
             });
             let a_cards_name = VOICE_HAND.iter().any(|card| wire_name(card) == name);
-            return VOICE_HAND.contains(&name) || (apps_own && !a_cards_name);
+            return VOICE_HAND.contains(&name) || (apps_own && self.is_instant(name) && !a_cards_name);
         }
         let memory = name.starts_with("mcp__memory__");
         let grows = name.starts_with("mcp__") && !memory;
@@ -126,6 +125,35 @@ impl AgentEngine {
             || memory
             || self.own_note_tools().any(|note| note == name)
             || matches!(name, "AskUser" | "Voice" | crate::engine::tools::TELL_VOICE)
+    }
+
+    /// Whether a live voice's call of `name` is answered at once, with no
+    /// words around it: her `text_side` (answered at the talk's door), and
+    /// what the app she stands in names instant (`live.instant`). The one
+    /// place that says so; the voice's prompt names the app's.
+    pub(crate) fn is_instant(&self, name: &str) -> bool {
+        name == crate::engine::tools::TEXT_SIDE
+            || self.active_skill.as_ref().is_some_and(|app| app.live.instant.iter().any(|n| n == name))
+    }
+
+    /// Whether `name` is kept from this turn by who drives it: a live voice
+    /// calls nothing out of her hand ([`AgentEngine::in_hand`]), and only a
+    /// live voice calls `text_side`. Read by `is_withheld`, the gate every
+    /// call passes.
+    pub(crate) fn not_in_a_voices_hand(&self, name: &str) -> bool {
+        match self.session_spec.driver {
+            Driver::LiveVoice => !self.in_hand(name),
+            Driver::Typed => name == crate::engine::tools::TEXT_SIDE,
+        }
+    }
+
+    /// Why a call `is_withheld` refuses was kept from this turn, as its
+    /// result says: a live voice is sent to her text side.
+    pub(crate) fn why_withheld(&self, name: &str) -> &'static str {
+        match self.session_spec.driver == Driver::LiveVoice && !self.in_hand(name) {
+            true => "not in your hand: ask your text side (text_side, op ask)",
+            false => "withheld: not available on this turn",
+        }
     }
 
     /// Whether this turn may tell a live voice (`tell_voice`): Ling's own

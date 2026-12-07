@@ -1,23 +1,17 @@
 //! What a live voice would be given (doc/session.md § Typed or spoken), read
 //! through the prompt export with `driver=live_voice`: the short cards under
-//! the names a voice calls, one instruction with nothing beside it, and a
-//! size that a voice model still follows. No talk is opened here.
+//! the names a voice calls — her text side and one memory search, and the
+//! place's instant tools (design-one-agent-many-models § 5.1) — one
+//! instruction with nothing beside it, and a size that a voice model still
+//! follows. No talk is opened here.
 
 use crate::app_index::{action, install_app_with};
 use crate::support::{skipped, Setup, World};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
-/// The seven, as a voice calls them.
-const CARDS: [&str; 7] = [
-    "WebFetch",
-    "WebSearch",
-    "find_tools",
-    "memory_add",
-    "memory_search",
-    "recent_activity",
-    "use_tool",
-];
+/// The two, as a voice calls them.
+const CARDS: [&str; 2] = ["memory_search", "text_side"];
 
 /// The most the engine's part may come to (instruction and cards, at a place
 /// with no long text), in tokens as [`tokens`] counts them. A voice was
@@ -67,7 +61,7 @@ fn within_the_size(what: &str, export: &Value) -> usize {
     instruction + card_tokens
 }
 
-/// At home: the seven cards and nothing else, all in one instruction, and the
+/// At home: the two cards and nothing else, all in one instruction, and the
 /// typed turn's export of the same session as it was.
 #[tokio::test]
 async fn a_voice_is_given_the_cards_and_one_instruction() {
@@ -82,22 +76,25 @@ async fn a_voice_is_given_the_cards_and_one_instruction() {
     assert_eq!(search["parameters"]["required"], json!(["query"]), "the plain form: {search}");
     assert!(voice.get("model_id").is_none(), "the session's text model is not the voice's");
     let said = voice["system_prompt"].as_str().unwrap();
-    for part in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "## Your other tools"] {
+    for part in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too"] {
         assert!(said.contains(part), "{part}\n{said}");
     }
+    assert!(!said.contains("## Your other tools") && !said.contains("find_tools"), "{said}");
     within_the_size("home", &voice);
 
     let typed = typed["system_prompt"].as_str().unwrap();
     assert!(typed.contains("### Planning") && !typed.contains("## How you speak here"));
 }
 
-/// At an app: its text and its own tools beside the cards; what it
-/// only names of the engine's, and everything of hers, is in the directory.
+/// At an app: its text and the tools it names instant beside the cards,
+/// named in the instruction too; its other tools, what it names of the
+/// engine's and everything of hers are her text side's, and not listed.
 #[tokio::test]
-async fn at_an_app_a_voice_has_its_tools_beside_the_cards() {
+async fn at_an_app_a_voice_has_its_instant_tools_beside_the_cards() {
     let w = World::start(Setup::default()).await;
-    let saw = action("Saw", "edit", false, "echo sawed {{what}}");
-    install_app_with(&w, "bench", "A test workbench.", "allowed-tools: [mcp__memory, Read]\n", &saw).await;
+    let tools = [action("Saw", "edit", false, "echo sawed {{what}}"), action("Plane", "edit", false, "echo planed {{what}}")];
+    let front = "allowed-tools: [mcp__memory, Read]\nlive:\n  instant: [Saw]\n";
+    install_app_with(&w, "bench", "A test workbench.", front, &tools.concat()).await;
     let at = |app: &'static str| json!({"title": app, "skill": app});
 
     let sid = w.api.create_session(at("bench")).await;
@@ -106,19 +103,19 @@ async fn at_an_app_a_voice_has_its_tools_beside_the_cards() {
     held.insert(0, "Saw".into());
     assert_eq!(names(&bench), held);
     let said = bench["system_prompt"].as_str().unwrap();
-    for part in ["You run bench.", "Read: ", "Bash: ", "mcp__memory__memory_delete"] {
+    for part in ["You run bench.", "Here your instant tools are: Saw."] {
         assert!(said.contains(part), "{part}\n{said}");
     }
-    assert!(!said.contains("mcp__memory__memory_search"), "a card is listed twice\n{said}");
+    for out in ["Read: ", "Bash: ", "mcp__memory__memory_delete", "find_tools"] {
+        assert!(!said.contains(out), "{out}\n{said}");
+    }
     within_the_size("an ordinary app", &bench);
-
 }
 
-/// About eighty tools in the directory, the person's facts there and their
-/// companion met: the folders fall back to names and the size holds. The
-/// directory is printed (`-- --nocapture`).
+/// Seven apps with about fifty tools: each app is a line, none of their
+/// tools is named, and the size holds.
 #[tokio::test]
-async fn with_a_full_directory_the_size_holds() {
+async fn with_many_apps_the_size_holds() {
     let w = World::start(Setup::default()).await;
     let apps = [
         ("player", "PlayQueue PauseMusic ResumeMusic StopMusic NextSong PreviousSong FindSongs AddToPlaylist MakePlaylist SetVolume NowPlaying ListPlaylists"),
@@ -131,20 +128,20 @@ async fn with_a_full_directory_the_size_holds() {
     ];
     for (app, verbs) in apps {
         let tools: String = verbs.split(' ').map(|v| action(v, "read", true, "echo {{what}}")).collect();
-        install_app_with(&w, app, "An app they use most days, with a page of its own.", "", &tools).await;
+        let page = "app:\n  launcher: web\n  entry: index.html\n";
+        install_app_with(&w, app, "An app they use most days, with a page of its own.", page, &tools).await;
     }
     let sid = w.api.create_session(json!({"title": "Chat"})).await;
     let voice = voice_at(&w, &sid, None).await;
     let said = voice["system_prompt"].as_str().unwrap();
-    let directory = said.split("## Your other tools").nth(1).unwrap();
-    let directory = directory.split("This talk was opened").next().unwrap();
-    eprintln!("{directory}");
+    for (app, _) in apps {
+        assert!(said.contains(&format!("- {app}: An app they use most days")), "{app}\n{said}");
+    }
     let actions = apps.iter().flat_map(|(app, verbs)| verbs.split(' ').map(move |v| format!("{app}/{v}")));
     for named in actions.chain(["Bash".to_string(), "browser_open".to_string()]) {
-        assert!(directory.contains(&named), "{named} is not named\n{directory}");
+        assert!(!said.contains(&named), "{named} is named\n{said}");
     }
-    assert!(directory.chars().count() < 3300, "{}", directory.chars().count());
-    within_the_size("a full directory", &voice);
+    within_the_size("many apps", &voice);
 }
 
 /// The person's own facts go with the voice; the manual of how to keep them

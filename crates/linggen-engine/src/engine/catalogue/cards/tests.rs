@@ -7,7 +7,6 @@ use crate::engine::tools;
 use crate::engine::actions::ModelAction;
 use crate::engine::AgentEngine;
 use std::collections::{BTreeSet, HashSet};
-use std::sync::Arc;
 
 /// The longest line a card may have: a manual belongs behind `find_tools`.
 const MOST_CHARS: usize = 180;
@@ -79,8 +78,8 @@ fn the_two_names_of_a_tool_are_one_mapping_both_ways() {
     }
 }
 
-/// A voice's call by a card's name, straight or through `use_tool`, is the
-/// real tool's; a typed turn's calls are left as they were.
+/// A voice's call by a card's name is the real tool's; a typed turn's calls
+/// are left as they were.
 #[test]
 fn a_call_by_wire_name_reaches_the_real_tool() {
     let mut e = voice();
@@ -90,50 +89,42 @@ fn a_call_by_wire_name_reaches_the_real_tool() {
     };
     let search = || call("memory_search", json!({"query": "daughter"}));
     let real = ("mcp__memory__memory_search".to_string(), json!({"query": "daughter"}));
-    assert_eq!(reached(&e, search()), real, "with no directory built");
-
-    e.tools.builtins.catalogue = Some(Arc::new(e.catalogue(None)));
     assert_eq!(reached(&e, search()), real);
-    let web = call("use_tool", json!({"name": "WebFetch", "args": "{\"url\":\"https://example.com\"}"}));
-    assert_eq!(reached(&e, web), ("WebFetch".into(), json!({"url": "https://example.com"})));
-    let play = call("use_tool", json!({"name": "music/Search", "args": "{\"query\":\"calm\"}"}));
-    assert_eq!(reached(&e, play).0, "AppTool");
-    let asked = call("find_tools", json!({"what": "memory_add"}));
-    assert_eq!(reached(&e, asked).1["what"], "mcp__memory__memory_add");
+    assert_eq!(reached(&e, call("text_side", json!({"op": "read"}))).0, "text_side");
 
     e.respec(|spec| spec.driver = Driver::Typed);
     assert_eq!(reached(&e, search()).0, "memory_search");
 }
 
-/// What the voice is sent: cards under their wire names, nothing else of the
-/// agent's, and the rest in the directory once.
+/// What the voice is sent: the cards under their wire names, and nothing
+/// else of the agent's — no directory, no way to reach one; a call out of
+/// her hand is refused and sends her to her text side. A typed turn is never
+/// sent `text_side`.
 #[tokio::test]
-async fn a_voice_is_sent_the_cards_and_the_directory_holds_the_rest() {
+async fn a_voice_is_sent_the_cards_and_nothing_else() {
     let _held = crate::mcp_client::test_memory::global_registry().await;
     let (url, _dir) = crate::mcp_client::test_memory::mcp_url().await;
     connect_memory(Some(&url)).await;
-    let e = voice();
+    let mut e = voice();
     let sent = e.offered_tool_definitions(None);
     let mut names: Vec<&str> = sent.iter().map(|d| d["function"]["name"].as_str().unwrap()).collect();
     names.sort_unstable();
-    assert_eq!(
-        names,
-        ["WebFetch", "WebSearch", "find_tools", "memory_add", "memory_search", "recent_activity", "use_tool"]
-    );
+    assert_eq!(names, ["memory_search", "text_side"]);
     let search = sent.iter().find(|d| d["function"]["name"] == "memory_search").unwrap();
     assert_eq!(search["function"]["parameters"]["required"], json!(["query"]));
+    let side = sent.iter().find(|d| d["function"]["name"] == "text_side").unwrap();
+    assert_eq!(side["function"]["parameters"]["required"], json!(["op"]));
     assert!(sent.iter().all(|d| d["function"]["description"].as_str().unwrap().chars().count() <= MOST_CHARS));
+    assert!(!e.uses_catalogue(None), "a voice has no directory");
+    for out in ["Bash", "WebSearch", "mcp__memory__memory_add", "find_tools", "use_tool", "AskUser"] {
+        assert!(e.is_withheld(out), "{out} is in a voice's hand");
+        assert!(e.why_withheld(out).contains("ask your text side"), "{out}");
+    }
 
-    let directory = e.catalogue(None).directory(100_000, &e.in_hand_names(None));
-    for listed in ["Bash:", "Read:", "mcp__memory__memory_delete:", "music/Search:", "music/open:"] {
-        assert!(directory.contains(listed), "{listed} {directory}");
-    }
-    for held in ["memory_search", "memory_add", "WebSearch", "recent_activity"] {
-        assert!(!directory.contains(&format!("{held}:")), "{held} twice: {directory}");
-    }
-    for withheld in ["AskUser", "EnterPlanMode", "ExitPlanMode", "answer_prompt"] {
-        assert!(!directory.contains(withheld), "she asks aloud: {withheld}");
-    }
+    e.respec(|spec| spec.driver = Driver::Typed);
+    let typed = e.offered_tool_definitions(None);
+    assert!(!typed.iter().any(|d| d["function"]["name"] == "text_side"), "a typed turn holds text_side");
+    assert!(e.is_withheld("text_side"));
     connect_memory(None).await;
 }
 

@@ -1,5 +1,5 @@
 use super::super::{ToolCall, ToolResult, Tools};
-use super::{Card, CardArg, Tool};
+use super::Tool;
 use crate::engine::catalogue::{Entry, Found};
 use crate::engine::permission::PermissionMode;
 use anyhow::Result;
@@ -14,12 +14,6 @@ pub struct UseTool;
 impl Tool for FindTools {
     fn name(&self) -> &'static str { "find_tools" }
     fn description(&self) -> &'static str { "Find a tool of yours, or read how to use one. Leave `what` out for the directory, or give a tool's name, a folder, or a few words." }
-    fn card(&self) -> Option<Card> {
-        Some(Card {
-            line: "Find a tool of yours, or read how to use one.",
-            args: const { &[CardArg::may("what", "string", "a tool's name, or what you need in a few words")] },
-        })
-    }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }
     fn args_schema(&self) -> Value { json!({"type":"object", "properties":{"what":{"type":"string"}}}) }
     fn legacy_schema_entry(&self) -> Value { json!({"name":self.name(), "args":{"what":"string?"}, "returns":"directory or matching tools"}) }
@@ -47,16 +41,6 @@ fn listed(entries: &[Entry]) -> String {
 impl Tool for UseTool {
     fn name(&self) -> &'static str { "use_tool" }
     fn description(&self) -> &'static str { "Run one of your tools by its name from the directory." }
-    fn card(&self) -> Option<Card> {
-        Some(Card {
-            line: "Run one of your tools from the list.",
-            args: const { &[
-                CardArg::needed("name", "string", "the tool's name"),
-                // Text, as the voice was measured with; `Catalogue::call` reads both.
-                CardArg::may("args", "string", "its arguments as a JSON object"),
-            ] },
-        })
-    }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }
     fn args_schema(&self) -> Value { json!({"type":"object", "properties":{"name":{"type":"string"},"args":{"type":"object"}},"required":["name"]}) }
     fn legacy_schema_entry(&self) -> Value { json!({"name":self.name(),"args":{"name":"string","args":"object?"},"returns":"tool result"}) }

@@ -414,7 +414,7 @@ fn talk_view_is_the_only_builder_and_renderer() {
         found("talk_view(state"),
         [
             ("src/server/live_talk/text_side.rs".to_string(), 2),
-            ("src/server/live_talk/turn.rs".to_string(), 1),
+            ("src/server/live_talk/turn.rs".to_string(), 2),
             ("src/server/live_talk/watch.rs".to_string(), 1),
             ("src/server/talk_view.rs".to_string(), 1),
         ]

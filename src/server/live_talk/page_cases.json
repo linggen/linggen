@@ -14,7 +14,7 @@
     "restarting": 503
   },
   "limits": { "place_chars": 12000, "line_chars": 8000 },
-  "in_hand": ["find_tools", "use_tool", "WebSearch", "WebFetch", "memory_search", "memory_add", "recent_activity"],
+  "in_hand": ["text_side", "memory_search"],
   "cases": [
     {
       "name": "a call over in time is answered with what it gave, and tells nothing later",

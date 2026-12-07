@@ -787,7 +787,7 @@ impl AgentEngine {
         }
         let mut system = self.cached_system_prompt.as_ref().unwrap().content.clone();
         if self.prompt_profile.spoken {
-            system.push_str(&self.spoken_sections(allowed_tools));
+            system.push_str(&self.spoken_sections());
             return system;
         }
 
@@ -1412,6 +1412,7 @@ impl AgentEngine {
         let held_to_app = self.is_app_session() && self.place_tools() == PlaceTools::AppOnly;
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
+            || self.not_in_a_voices_hand(name)
             || self.session_spec.driver.withholds(name)
             || self.turn_tool_allowlist.as_ref().is_some_and(|allowed| !allowed.contains(name))
             || self

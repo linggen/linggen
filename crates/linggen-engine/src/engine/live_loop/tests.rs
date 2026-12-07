@@ -56,37 +56,61 @@ fn engine_at(root: &std::path::Path) -> AgentEngine {
     engine
 }
 
+/// The memory server on a temp store, on the process's one registry: the
+/// one tool of the agent's a voice holds is its search. Keep both alive.
+async fn with_memory() -> (tokio::sync::MutexGuard<'static, ()>, tempfile::TempDir) {
+    let held = crate::mcp_client::test_memory::global_registry().await;
+    let (url, dir) = crate::mcp_client::test_memory::mcp_url().await;
+    connect_memory(Some(&url)).await;
+    (held, dir)
+}
+
+async fn connect_memory(url: Option<&str>) {
+    let server = |url: &str| crate::mcp_client::McpServerConfig { url: Some(url.into()), gated: false, ..Default::default() };
+    let servers = url.map(|url| (crate::mcp_client::BUILTIN_MEMORY.to_string(), server(url)));
+    crate::mcp_client::registry().connect_all(&servers.into_iter().collect()).await;
+}
+
 #[tokio::test]
 async fn a_talk_is_opened_once_and_its_calls_run_one_by_one() {
+    let _memory = with_memory().await;
     let root = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
-    std::fs::write(root.path().join("a.txt"), "the word is fig").unwrap();
     let mut engine = engine_at(root.path());
-    let read = json!({"path": "a.txt"});
-    // The same read twice, and once as the JSON text a service sends.
-    let mut talk = Script::of(&[("Read", read.clone()), ("Read", read.clone()), ("Read", json!(read.to_string()))]);
+    let search = json!({"query": "fig"});
+    // The same search twice, and once as the JSON text a service sends.
+    let mut talk = Script::of(&[
+        ("memory_search", search.clone()),
+        ("memory_search", search.clone()),
+        ("memory_search", json!(search.to_string())),
+    ]);
     engine.run_live_loop(None, &mut talk).await.unwrap();
+    connect_memory(None).await;
 
     let opening = talk.opening.as_ref().expect("opened");
     assert!(opening.instruction.contains("How you speak here"), "{}", opening.instruction);
     assert!(opening.tools.iter().all(|t| t["name"].is_string() && t.get("function").is_none()), "{:?}", opening.tools);
     assert_eq!(talk.ends(), [CallEnd::Done; 3], "{:?}", talk.answers);
-    for (id, LiveAnswer { text, .. }) in &talk.answers {
-        assert!(text.contains("the word is fig"), "{id}: {text}");
-    }
+    let texts: Vec<&str> = talk.answers.iter().map(|(_, a)| a.text.as_str()).collect();
+    assert!(texts.iter().all(|t| *t == texts[0] && !t.is_empty()), "{texts:?}");
 }
 
+/// A call ends done, failed, or refused; one out of her hand is refused
+/// and sends her to her text side.
 #[tokio::test]
 async fn a_call_tells_a_refusal_and_a_failure_from_what_was_done() {
+    let _memory = with_memory().await;
     let root = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
     let mut engine = engine_at(root.path());
     let mut talk = Script::of(&[
-        ("Read", json!({})),
-        // No one is there to answer the gate's question.
+        // Answered at the talk's door: here, in the loop, it fails.
+        ("text_side", json!({"op": "read"})),
         ("Write", json!({"path": "b.txt", "content": "x"})),
-        ("Glob", json!({"pattern": "*"})),
+        ("memory_search", json!({"query": "fig"})),
     ]);
     engine.run_live_loop(None, &mut talk).await.unwrap();
+    connect_memory(None).await;
     assert_eq!(talk.ends(), [CallEnd::Failed, CallEnd::Refused, CallEnd::Done], "{:?}", talk.answers);
+    assert!(talk.answers[1].1.text.contains("ask your text side"), "{:?}", talk.answers);
     assert!(!root.path().join("b.txt").exists());
 }
 
@@ -102,9 +126,11 @@ async fn a_planning_step_or_a_question_card_is_refused_to_a_voice() {
         ("ExitPlanMode", json!({"plan_text": "1. Go"})),
         ("AskUser", json!({"questions": []})),
         ("use_tool", json!({"name": "EnterPlanMode", "args": {}})),
-        ("Glob", json!({"pattern": "*"})),
+        ("memory_search", json!({"query": "fig"})),
     ]);
+    let _memory = with_memory().await;
     engine.run_live_loop(None, &mut talk).await.unwrap();
+    connect_memory(None).await;
     let ends = talk.ends();
     assert_eq!(ends[..3], [CallEnd::Refused; 3], "{:?}", talk.answers);
     assert_ne!(ends[3], CallEnd::Done, "{:?}", talk.answers);

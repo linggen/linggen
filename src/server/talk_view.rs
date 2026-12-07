@@ -29,7 +29,7 @@ use std::collections::{HashMap, HashSet};
 
 /// The voice's one tool, answered at the talk's door
 /// (`live_talk::text_side`), never in the engine's loop.
-pub(crate) const TEXT_SIDE: &str = "text_side";
+pub(crate) const TEXT_SIDE: &str = crate::engine::tools::TEXT_SIDE;
 /// The text side's tool for telling the voice (`engine::tools::builtin::tell_voice`).
 pub(crate) const TELL_VOICE: &str = crate::engine::tools::TELL_VOICE;
 /// What every item told to the voice begins with: her voice prompt says
@@ -214,6 +214,28 @@ impl TalkView {
             .filter(pushed)
             .map(|item| (item.id.clone(), item.told()))
             .collect()
+    }
+
+    /// What a voice is told as its talk opens (design § 4.3): the items
+    /// still under way and those that would reach it unasked, so she knows
+    /// what was going on before she came; and the ids of the latter, told
+    /// with it. `None` when there are none.
+    pub(crate) fn at_open(&self) -> Option<(String, Vec<String>)> {
+        let pushed = |item: &Item| item.section.weight(item) != Weight::Never;
+        let items: Vec<&Item> = self.items().into_iter().filter(|i| i.open || pushed(i)).collect();
+        if items.is_empty() {
+            return None;
+        }
+        let mut out = format!("\n\n{MARKER} as this talk opens:");
+        for item in &items {
+            let line = format!("\n- {} {}: {}", item.section.word(), item.id, item.text);
+            if out.chars().count() + line.chars().count() > RENDER_CHARS {
+                break;
+            }
+            out.push_str(&line);
+        }
+        let ids = items.into_iter().filter(|i| pushed(i)).map(|i| i.id.clone()).collect();
+        Some((out, ids))
     }
 
     /// Whether the ask `id` is open, for a `text_side{drop}`.

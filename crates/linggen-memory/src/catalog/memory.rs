@@ -55,24 +55,15 @@ pub const TOOLS: &[ToolDoc] = &[
     },
 ];
 
-/// The short cards of the memory tools a live voice has in hand, by tool
-/// (the engine's `catalogue::cards` sends them).
+/// The short card of the memory tool a live voice has in hand, by tool
+/// (the engine's `catalogue::cards` sends it): a search alone; what she
+/// keeps, her text side keeps.
 pub const CARDS: &[(&str, Card)] = &[
     (
         "memory_search",
         Card {
             line: "Search your long memory of the person: family, work, plans, past days. Always look here before you say you do not know or remember something about them.",
             args: &[CardArg::needed("query", "string", "what to look for, in a few words")],
-        },
-    ),
-    (
-        "memory_add",
-        Card {
-            line: "Remember a lasting fact about the person.",
-            args: &[
-                CardArg::needed("content", "string", "the fact, in one sentence"),
-                CardArg::may("global", "boolean", "true when it is about them, not about the app you are in"),
-            ],
         },
     ),
 ];
