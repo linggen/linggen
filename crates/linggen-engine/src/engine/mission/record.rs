@@ -153,6 +153,9 @@ pub enum SkipKind {
     /// The account this Mac was signed in to does not reach the mission's
     /// app (`account::data::reach_app`): held for that slot.
     OtherAccount,
+    /// No model had a sign-in or a key (a fresh install before its first
+    /// sign-in): a scheduled run is held for that slot, not started to fail.
+    NoModel,
 }
 
 /// A single entry in a mission's run history (`<id>/runs.jsonl`).
@@ -230,6 +233,6 @@ impl MissionRunEntry {
         if self.status == "interrupted" {
             return false;
         }
-        !self.skipped || matches!(self.skip, Some(SkipKind::RunIf | SkipKind::Prepare | SkipKind::OtherAccount))
+        !self.skipped || matches!(self.skip, Some(SkipKind::RunIf | SkipKind::Prepare | SkipKind::OtherAccount | SkipKind::NoModel))
     }
 }

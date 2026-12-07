@@ -121,6 +121,15 @@ impl ModelManager {
         ready
     }
 
+    /// Whether some model has what it needs to be called — a sign-in or a
+    /// key — even if a limit holds it just now. False before the first
+    /// sign-in of a fresh install: a run started then can only fail.
+    pub fn any_credentialed(&self) -> bool {
+        self.list_models()
+            .into_iter()
+            .any(|m| self.readiness(&m.id).is_some_and(|r| !r.lacks_credentials()))
+    }
+
     /// What to do when a run cannot start: the first ready model, or the
     /// line for when none is.
     pub fn next_step(&self) -> String {
@@ -492,6 +501,20 @@ mod tests {
         let _board = crate::provider::models::board_test_guard();
         let models = ModelManager::new_with_credentials(vec![], &Default::default());
         assert_eq!(models.next_step(), NONE_READY);
+    }
+
+    /// No sign-in and no key: nothing is credentialed. A keyed model is.
+    #[test]
+    fn a_model_with_a_key_is_credentialed() {
+        let _board = crate::provider::models::board_test_guard();
+        let none = ModelManager::new_with_credentials(vec![], &Default::default());
+        assert!(!none.any_credentialed());
+        let keyless = model("cred-keyless", "acme", "https://api.acme.example/v1", None, None);
+        let keyless = ModelManager::new_with_credentials(vec![keyless], &Default::default());
+        assert!(!keyless.any_credentialed());
+        let keyed = model("cred-keyed", "acme", "https://api.acme.example/v1", Some("k"), None);
+        let keyed = ModelManager::new_with_credentials(vec![keyed], &Default::default());
+        assert!(keyed.any_credentialed());
     }
 
     /// A missing sign-in or key is a lack a person mends; a limit that lifts

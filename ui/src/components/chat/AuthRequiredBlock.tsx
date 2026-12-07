@@ -43,6 +43,16 @@ export const AuthRequiredBlock: React.FC<{
   const pollRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const flow = LOGIN_FLOWS[provider];
 
+  // Signed in since this turn failed (in Settings, or at the app's sign-in):
+  // the card is history, and asks for nothing.
+  const [signedInSince, setSignedInSince] = React.useState(false);
+  React.useEffect(() => {
+    if (!flow) return;
+    providerAuth.status<{ authenticated?: boolean; signed_in?: boolean }>(flow.statusUrl)
+      .then(d => { if (flow.isDone(d)) setSignedInSince(true); })
+      .catch(() => {});
+  }, [flow]);
+
   React.useEffect(() => () => {
     if (pollRef.current) clearInterval(pollRef.current);
   }, []);
@@ -76,6 +86,14 @@ export const AuthRequiredBlock: React.FC<{
       setState(s => (s === 'waiting' ? 'idle' : s));
     }, 300_000);
   };
+
+  if (signedInSince && state === 'idle') {
+    return (
+      <div data-testid="auth-required" data-provider={provider} data-signed-in="" className="text-xs text-slate-400 dark:text-slate-500">
+        This turn needed a sign-in; you're signed in now.
+      </div>
+    );
+  }
 
   return (
     <div data-testid="auth-required" data-provider={provider} className="rounded-lg border border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/40 px-4 py-3 text-sm text-amber-900 dark:text-amber-200">

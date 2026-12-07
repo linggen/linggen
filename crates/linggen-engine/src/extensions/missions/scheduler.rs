@@ -215,7 +215,7 @@ pub async fn mission_scheduler_loop(state: Arc<SchedulerHost>) {
                     "Mission scheduler: mission '{}' still running, skipping trigger",
                     mission.id
                 );
-                record_busy_skip(&state, mission);
+                record_skip(&state, mission, SkipKind::Busy);
                 ms.last_fire_minute = Some(current_minute);
                 continue;
             }
@@ -625,7 +625,7 @@ async fn dispatch_mission_prompt(
             let _ = state.manager.global_sessions.remove_session(sid);
             let _ = state.events_tx.send(ServerEvent::StateUpdated);
         }
-        record_busy_skip(&state, mission);
+        record_skip(&state, mission, SkipKind::Busy);
         return;
     };
 
@@ -639,7 +639,7 @@ async fn dispatch_mission_prompt(
                 let _ = state.manager.global_sessions.remove_session(sid);
                 let _ = state.events_tx.send(ServerEvent::StateUpdated);
             }
-            record_account_hold(&state, mission);
+            record_skip(&state, mission, SkipKind::OtherAccount);
             return;
         }
     }
@@ -656,7 +656,17 @@ async fn dispatch_mission_prompt(
             let _ = state.manager.global_sessions.remove_session(sid);
             let _ = state.events_tx.send(ServerEvent::StateUpdated);
         }
-        record_account_hold(&state, mission);
+        record_skip(&state, mission, SkipKind::OtherAccount);
+        return;
+    }
+
+    // A fresh install catches up last night's slot before its first sign-in:
+    // with no model to call, a scheduled run is held, not started to fail in
+    // a session the person then opens. A run the person starts still runs,
+    // so the page says what is missing.
+    if !matches!(trigger, Trigger::Manual { .. }) && !state.manager.models.read().await.any_credentialed() {
+        info!("Mission '{}': no model has a sign-in or a key; held", mission.id);
+        record_skip(&state, mission, SkipKind::NoModel);
         return;
     }
 
@@ -1306,28 +1316,15 @@ fn record_running(
     let _ = state.missions.append_mission_run(&mission.id, &entry);
 }
 
-/// A trigger held because the account signed in does not reach the
-/// mission's app, or is not this Mac's home account (memory's upkeep).
-fn record_account_hold(state: &Arc<SchedulerHost>, mission: &Mission) {
+/// A trigger that did not start a run, and why (`SkipKind`): a run already
+/// in flight, an account that does not reach the mission, no model to call.
+fn record_skip(state: &Arc<SchedulerHost>, mission: &Mission, skip: SkipKind) {
     let entry = MissionRunEntry {
         run_id: new_run_id(),
         triggered_at: crate::util::now_ts_secs(),
         status: "skipped".into(),
         skipped: true,
-        skip: Some(SkipKind::OtherAccount),
-        ..Default::default()
-    };
-    let _ = state.missions.append_mission_run(&mission.id, &entry);
-}
-
-/// A trigger that found a run already in flight.
-fn record_busy_skip(state: &Arc<SchedulerHost>, mission: &Mission) {
-    let entry = MissionRunEntry {
-        run_id: new_run_id(),
-        triggered_at: crate::util::now_ts_secs(),
-        status: "skipped".into(),
-        skipped: true,
-        skip: Some(SkipKind::Busy),
+        skip: Some(skip),
         ..Default::default()
     };
     let _ = state.missions.append_mission_run(&mission.id, &entry);
