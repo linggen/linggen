@@ -3,17 +3,21 @@
 //! (`AgentManager::session_floor`, design-one-agent-many-models § 8).
 //!
 //! The one place that decides how a turn stands in line beside a talk. A
-//! person's typed words, while a talk is open, take the turn lock alone
-//! ([`TurnLine::beside_the_talk`]; the chat's door asks): the talk goes on
-//! and the text side answers. Every other turn (a page's kickoff, a task's
-//! end, Yinyue's, a plan's run, and typed words with no talk open) takes the
-//! floor first, then the turn lock, and holds both while it runs
-//! ([`TurnLine::lock_owned`]): it waits for a talk to end, no talk opens
-//! under it, and with no talk open all keep the one order they came in.
-//! Never the turn lock, then the floor: a turn holding the lock while it
-//! waits for a talk would hold up typing.
+//! person's typed words take the turn lock alone, talk or no talk
+//! ([`TurnLine::beside_the_talk`]; the chat's door asks): a talk goes on
+//! beside them, and opens beside them while they run (design § 8). Every
+//! other turn (a page's kickoff, a task's end, Yinyue's, a plan's run) takes
+//! the floor first, then the turn lock, and holds both while it runs
+//! ([`TurnLine::lock_owned`]): it waits for a talk to end, and no talk opens
+//! under it. Both kinds stand in the one line of the turn lock; a person's
+//! words may go ahead of a turn still waiting for the floor behind another,
+//! and a held turn of hers asked for before them does not run
+//! (`resident::RunningOrigin::at_lock`, by [`HeldTurn::asked_at`]). Never the
+//! turn lock, then the floor: a turn holding the lock while it waits for a
+//! talk would hold up typing.
 
 use std::sync::Arc;
+use std::time::Instant;
 use tokio::sync::{Mutex, OwnedMutexGuard, TryLockError};
 
 /// One session's line of turns (`AgentManager::session_turn`).
@@ -28,27 +32,39 @@ pub struct TurnLine {
 pub struct HeldTurn {
     _floor: Option<OwnedMutexGuard<()>>,
     _turn: OwnedMutexGuard<()>,
+    asked_at: Instant,
+}
+
+impl HeldTurn {
+    /// When the turn asked for its place.
+    pub fn asked_at(&self) -> Instant {
+        self.asked_at
+    }
 }
 
 impl TurnLine {
     /// The turn's place for any turn but a person's typed words: once no
     /// live talk is open, and the turn before it is done.
     pub async fn lock_owned(self) -> HeldTurn {
+        let asked_at = Instant::now();
         let floor = self.floor.lock_owned().await;
         let turn = self.turn.lock_owned().await;
         HeldTurn {
             _floor: Some(floor),
             _turn: turn,
+            asked_at,
         }
     }
 
     /// The turn's place for a person's typed words: once the text side's
-    /// turn before it is done, beside a live talk.
+    /// turn before it is done, beside a live talk, open or opening.
     pub async fn beside_the_talk(self) -> HeldTurn {
+        let asked_at = Instant::now();
         let turn = self.turn.lock_owned().await;
         HeldTurn {
             _floor: None,
             _turn: turn,
+            asked_at,
         }
     }
 
@@ -59,6 +75,7 @@ impl TurnLine {
         Ok(HeldTurn {
             _floor: Some(floor),
             _turn: turn,
+            asked_at: Instant::now(),
         })
     }
 

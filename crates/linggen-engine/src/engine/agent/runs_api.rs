@@ -141,6 +141,17 @@ impl AgentManager {
         Ok(run_id)
     }
 
+    /// Whether another top-level run of `run`'s agent still runs in its
+    /// session.
+    fn runs_beside(&self, run: &AgentRunRecord) -> bool {
+        self.run_store.list_runs(Some(&run.session_id)).iter().any(|other| {
+            other.run_id != run.run_id
+                && other.agent_id == run.agent_id
+                && other.parent_run_id.is_none()
+                && other.status == AgentRunStatus::Running
+        })
+    }
+
     pub async fn finish_agent_run(
         &self,
         run_id: &str,
@@ -177,7 +188,10 @@ impl AgentManager {
             // days ago. A duplicate Idle is a no-op. Subagent runs are
             // excluded: they share `sid|agent_id` with their parent, and
             // clearing that key mid-run would blank the parent's live status.
-            if run.parent_run_id.is_none() {
+            // Nor while another top-level run of the agent still runs in the
+            // session (a talk's voice beside a typed turn, `turn_line`): the
+            // page shows that one at work until it ends.
+            if run.parent_run_id.is_none() && !self.runs_beside(run) {
                 let _ = self.events.send((
                     AgentEvent::AgentStatus {
                         agent_id: run.agent_id.clone(),

@@ -756,9 +756,19 @@ impl AgentManager {
         Ok(agent)
     }
 
-    /// Every member's live text engine in a session. A live talk's own
-    /// engine is not among them: it is held for the whole talk, and reads the
-    /// session's grants, settings and thread again as its next talk opens.
+    /// Every member's live text engine in a session: what a change to the
+    /// session pushes into. A live talk's own engine (`voice_engine`) is not
+    /// among them, and needs none of it pushed:
+    /// - it is locked for the whole talk, so a push would wait for the hang-up;
+    /// - grants it pulls: every call reads the session's table again first
+    ///   (`sync_session_grants` in `tool_exec`), so a grant made mid-talk
+    ///   holds at its next call (system test `a_grant_made_mid_talk_holds_at_the_voices_next_call`);
+    /// - it keeps no thread (its opening reads the file) and never compacts,
+    ///   so a Clear, a compaction or a compaction setting has nothing in it
+    ///   to change;
+    /// - its turn's settings (level, place, folder) are read at its door as
+    ///   the talk opens; a `cd` the text side makes moves only the text
+    ///   engine, as it does for every engine (`Tools::cwd` is the engine's).
     pub async fn session_engines_of(&self, session_id: &str) -> Vec<Arc<Mutex<AgentEngine>>> {
         self.session_engines
             .lock()
