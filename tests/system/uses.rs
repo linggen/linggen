@@ -38,7 +38,7 @@ api_key = "test-not-a-key"
     let option = |kind: &str, id: &str| before[kind]["options"].as_array().unwrap().iter().find(|o| o["id"] == id).unwrap();
     let flux = option("draw", "local");
     assert_eq!(flux["name"], "FLUX.2 klein 4B");
-    assert_eq!(flux["source"], json!({"way":"local","size_gb":4.3,"free":true}));
+    assert_eq!(flux["source"], json!({"way":"local","size_gb":4.6,"free":true}));
     assert_eq!(flux["model_id"], "ar9av/FLUX.2-klein-4B-mflux-4bit");
     assert_eq!(option("draw", "chatgpt")["name"], "ChatGPT drawing");
     assert_eq!(option("speak", "qwen")["name"], "Qwen3-TTS 0.6B");
