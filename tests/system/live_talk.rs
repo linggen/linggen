@@ -1083,8 +1083,9 @@ async fn state_items(page: &Page<'_>, enough: impl Fn(&[Value]) -> bool) -> Vec<
 
 /// A voice opened beside a typed turn that runs (here, waiting on its card)
 /// opens at once and sees it: Doing when she reads, and its card as a
-/// Question told to her. Hung up meanwhile, the page goes on showing the
-/// text side at work: no idle, no turn's end, until that turn's own.
+/// Question told to her; it opens again beside it too. Hung up meanwhile,
+/// the page goes on showing the text side at work: no idle, no turn's end,
+/// until that turn's own.
 #[tokio::test]
 async fn a_voice_opened_beside_a_running_typed_turn_sees_it() {
     let script = vec![tool("Bash", json!({"cmd": "rm -rf there"})), text("As you like.")];
@@ -1109,6 +1110,8 @@ async fn a_voice_opened_beside_a_running_typed_turn_sees_it() {
 
     let seen = w.events().len();
     page.end().await;
+    // Opened again beside it (a reconnect), and hung up again.
+    Page::open(&w, &sid, None, json!({})).await.end().await;
     tokio::time::sleep(Duration::from_secs(1)).await;
     let closed = |e: &&Value| {
         e["session_id"] == sid.as_str()

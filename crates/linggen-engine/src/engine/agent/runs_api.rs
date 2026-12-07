@@ -190,7 +190,9 @@ impl AgentManager {
             // clearing that key mid-run would blank the parent's live status.
             // Nor while another top-level run of the agent still runs in the
             // session (a talk's voice beside a typed turn, `turn_line`): the
-            // page shows that one at work until it ends.
+            // page shows that one at work until it ends. The talk's own turn
+            // end is held the same way (`chat::close_voice_turn`, which asks
+            // the turn lock: a typed turn may hold it before its run begins).
             if run.parent_run_id.is_none() && !self.runs_beside(run) {
                 let _ = self.events.send((
                     AgentEvent::AgentStatus {
