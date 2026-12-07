@@ -753,8 +753,8 @@ async fn a_second_open_takes_the_talk_over() {
     let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
     let lesson = json!({"place_text": "LESSON FOUR"});
     let first = Page::open(&w, &sid, Some("bench"), lesson.clone()).await;
-    // In the middle of a call: a short one (`Saw`, three seconds) ends
-    // within the open's wait for the floor.
+    // In the middle of a call: it ends with its talk
+    // (`a_reconnect_never_waits_on_a_long_call`).
     assert_eq!(first.call("s1", "Saw", json!({"what": "oak"})).await, json!({"state": "working"}));
     let (told_of_it, second) = tokio::join!(first.ended(), Page::open(&w, &sid, Some("bench"), lesson));
     assert_eq!(told_of_it, "opened_again");
@@ -766,6 +766,27 @@ async fn a_second_open_takes_the_talk_over() {
     assert_eq!(parts(&first), parts(&second));
     assert_eq!(first.opened["tools"], second.opened["tools"]);
     assert_eq!(second.call("c1", "Look", json!({"what": "ash"})).await["state"], "done", "another talk's id");
+    second.end().await;
+}
+
+/// A page that reconnects in the middle of a long instant call (two
+/// minutes) is never held up by it: the old talk's call ends with its talk,
+/// and the new talk opens at once and runs a call of its own.
+#[tokio::test]
+async fn a_reconnect_never_waits_on_a_long_call() {
+    let w = World::start(Setup::default()).await;
+    install_bench(&w).await;
+    let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let first = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    first.stall().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let begun = Instant::now();
+    let (status, opened) = try_open(&w, &sid, Some("bench"), json!({})).await;
+    assert_eq!(status, 200, "a reconnect waited on the call: {opened}");
+    assert!(begun.elapsed() < Duration::from_secs(3), "{:?}", begun.elapsed());
+    assert_eq!(first.ended().await, "opened_again");
+    let second = Page { w: &w, sid: sid.clone(), app: Some("bench"), opened };
+    assert_eq!(second.call("c1", "Look", json!({"what": "ash"})).await["state"], "done");
     second.end().await;
 }
 

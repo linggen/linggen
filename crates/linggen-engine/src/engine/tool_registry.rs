@@ -72,15 +72,18 @@ impl ToolRegistry {
                         .skill_name
                         .as_deref()
                         .and_then(|app| self.builtins.reach_app(app));
-                    skill_tool.execute_bound(
-                        &call.args,
-                        &self.builtins.cwd(),
-                        &self.builtins.tool_env(&skill_tool.senses),
-                        &self
-                            .builtins
-                            .session_params_for(skill_tool.skill_name.as_deref()),
-                        reach.as_ref(),
-                    )
+                    let def = skill_tool.clone();
+                    let (cwd, env) = (self.builtins.cwd(), self.builtins.tool_env(&skill_tool.senses));
+                    let params = self.builtins.session_params_for(skill_tool.skill_name.as_deref());
+                    // Off the async threads, so the turn around it can see a
+                    // Stop meanwhile; dropped, its command is killed.
+                    let abandoned = AbandonOnDrop::default();
+                    let flag = abandoned.0.clone();
+                    let args = call.args;
+                    tokio::task::spawn_blocking(move || {
+                        def.execute_bound(&args, &cwd, &env, (&params, &flag), reach.as_ref())
+                    })
+                    .await?
                 }
             };
         }
@@ -238,5 +241,16 @@ impl ToolRegistry {
 
     pub fn ask_user_bridge(&self) -> Option<&std::sync::Arc<tools::AskUserBridge>> {
         self.builtins.ask_user_bridge()
+    }
+}
+
+/// Set when the call that runs an app's command is dropped before its end
+/// (`SkillToolDef::execute_bound` then kills the command).
+#[derive(Default)]
+struct AbandonOnDrop(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for AbandonOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
     }
 }

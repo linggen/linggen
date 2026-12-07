@@ -168,7 +168,8 @@ pub async fn run_at(
         .into_iter()
         .collect();
     let ran = tokio::task::spawn_blocking(move || {
-        run_tool.execute_bound(&run_args, &cwd, &told, &params, Some(&run_reach))
+        let kept = std::sync::atomic::AtomicBool::new(false);
+        run_tool.execute_bound(&run_args, &cwd, &told, (&params, &kept), Some(&run_reach))
     })
     .await;
     let result = match ran {

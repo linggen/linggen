@@ -205,7 +205,8 @@ impl SkillToolDef {
         env: &[(String, String)],
         reach: Option<&AppReach>,
     ) -> Result<ToolResult> {
-        self.execute_bound(args, workspace_root, env, &SessionParams::new(), reach)
+        let kept = std::sync::atomic::AtomicBool::new(false);
+        self.execute_bound(args, workspace_root, env, (&SessionParams::new(), &kept), reach)
     }
 
     /// [`Self::execute`] for a session bound to `session` values (the
@@ -219,12 +220,17 @@ impl SkillToolDef {
     /// the use's account reaches it (`account::data::reach_app`), and is
     /// told where that account's data is (`AppReach::apply_command_env`). A
     /// tool of no app (a mission's own check) takes none.
+    ///
+    /// `abandoned`: set once nobody waits for the call any more (a Stop, or
+    /// a live talk that ended: `Tools::execute` runs it off the async
+    /// threads and sets it when its call is dropped). Its command is then
+    /// killed, as at its timeout.
     pub fn execute_bound(
         &self,
         args: &Value,
         workspace_root: &Path,
         env: &[(String, String)],
-        session: &SessionParams,
+        (session, abandoned): (&SessionParams, &std::sync::atomic::AtomicBool),
         reach: Option<&AppReach>,
     ) -> Result<ToolResult> {
         self.reached_by(reach)?;
@@ -356,6 +362,10 @@ impl SkillToolDef {
             exited = exited || child.try_wait()?.is_some();
             if exited && Kept::ended(&out) && Kept::ended(&err) {
                 break;
+            }
+            if abandoned.load(std::sync::atomic::Ordering::Relaxed) {
+                crate::engine::tools::kill_process_group(&child);
+                anyhow::bail!("{} was stopped before it finished", self.name);
             }
             if start.elapsed() >= timeout {
                 timed_out = true;
@@ -1045,7 +1055,7 @@ mod tests {
     }
 
     fn bound_stdout(tool: &SkillToolDef, args: Value, session: &SessionParams) -> Result<String> {
-        match tool.execute_bound(&args, Path::new("."), &[], session, None)? {
+        match tool.execute_bound(&args, Path::new("."), &[], (session, &std::sync::atomic::AtomicBool::new(false)), None)? {
             ToolResult::CommandOutput { stdout, .. } => Ok(stdout),
             _ => panic!("expected CommandOutput"),
         }
