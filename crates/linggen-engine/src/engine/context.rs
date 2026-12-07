@@ -626,8 +626,8 @@ impl AgentEngine {
         // The summary goes into the file. This turn keeps sending
         // `messages`; the next turn rebuilds from the summary, which also
         // picks up tool rows written after this cut. Copying `messages`
-        // into `chat_history` here would drop those rows — `mark` then
-        // treats the cache as caught up.
+        // into `chat_history` here would drop those rows — the next sync
+        // treats this side's own rows as held already.
         if summary.is_some() {
             let system = messages
                 .first()

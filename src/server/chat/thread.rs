@@ -24,6 +24,7 @@ use crate::state_fs::RowAuthor;
 use super::restored_tools::{self, ToolReplay, ToolRow};
 use super::ChatRunCtx;
 use crate::engine::compaction::{since_compaction, COMPACTION_SENDER};
+use crate::engine::side::Side;
 use crate::engine::{shown_images, AgentEngine, ThreadMark};
 use crate::message::ChatMessage;
 use crate::state_fs::sessions::ChatMsg;
@@ -54,29 +55,80 @@ pub(crate) struct Reader<'a> {
     pub others_read: &'a HashMap<String, Vec<String>>,
 }
 
-/// Bring the engine's thread up to the session's before a turn. The cached
-/// thread stands while only its own member has written since it was last
-/// marked; an empty one, one that another member or a rewrite has moved
-/// past, or one the in-loop compactor flagged with `reload_thread`, is
-/// rebuilt from the file —
-/// without the message this turn answers, which the turn adds itself.
-/// Returns whether it was rebuilt.
+/// Bring the engine's thread up to the session's before a turn.
+///
+/// The cached thread stands, and the mark moves to where this read the file
+/// (`ThreadMark`): rows since the mark of this engine's own side it holds
+/// already (its turn added them); rows of Ling's other side (a live talk's
+/// spoken lines and calls, `engine::side`) are appended after them, built as
+/// a rebuild would build them, so nothing before them changes and the
+/// prompt cache holds. An empty thread, one that another member, a summary
+/// or a rewrite has moved past, or one the in-loop compactor flagged with
+/// `reload_thread`, is rebuilt from the file — without the message this turn
+/// answers, which the turn adds itself. Returns whether it was rebuilt.
+///
+/// The one place that decides what of the file a cached thread takes in.
 pub(super) async fn sync(engine: &mut AgentEngine, ctx: &ChatRunCtx) -> bool {
-    if engine.reload_thread {
+    if engine.reload_thread || engine.chat_history.is_empty() {
         engine.reload_thread = false;
         return rebuild(engine, ctx).await;
     }
     let sid = ctx.session_id.as_deref().unwrap_or("default");
     let store = &ctx.manager.global_sessions;
-    if !engine.chat_history.is_empty() {
-        let skip = engine.thread_mark.map_or(usize::MAX, |m| m.rows);
-        let (total, since) = store.rows_since(sid, skip).unwrap_or_default();
-        let rewrites = store.rewrite_count(sid);
-        if !is_stale(engine.thread_mark, rewrites, total, &since, &ctx.agent_id) {
-            return false;
-        }
+    let skip = engine.thread_mark.map_or(usize::MAX, |m| m.rows);
+    let Ok((total, since)) = store.rows_since(sid, skip) else {
+        return rebuild(engine, ctx).await;
+    };
+    let rewrites = store.rewrite_count(sid);
+    let own = (ctx.agent_id.as_str(), engine.side());
+    let Some(others) = other_sides_since(engine.thread_mark, (rewrites, total), &since, own) else {
+        return rebuild(engine, ctx).await;
+    };
+    if !others.is_empty() {
+        append(engine, ctx, &others).await;
     }
-    rebuild(engine, ctx).await
+    engine.thread_mark = Some(ThreadMark { rows: total, rewrites });
+    false
+}
+
+/// The rows since `mark` a cached thread takes in: those of its own agent
+/// written by another side, in their order. `None` when the cache is stale:
+/// the file was rewritten or cut, a summary was written, or another member
+/// wrote. A thread never marked (seeded before its first turn) takes none.
+fn other_sides_since(
+    mark: Option<ThreadMark>,
+    (rewrites, total): (u64, usize),
+    since: &[ChatMsg],
+    (own, side): (&str, Side),
+) -> Option<Vec<ChatMsg>> {
+    let Some(mark) = mark else {
+        return Some(Vec::new());
+    };
+    let moved = mark.rewrites != rewrites || total < mark.rows;
+    if moved || since.iter().any(|r| r.agent_id != own || r.author() == RowAuthor::Compaction) {
+        return None;
+    }
+    Some(since.iter().filter(|r| r.side() != side).cloned().collect())
+}
+
+/// Append `rows` (another side's, `other_sides_since`) to the cached thread,
+/// built as a rebuild builds them; their replayed calls are numbered after
+/// those the thread holds, so no id comes twice in one request. A call whose
+/// result has not landed yet reads as having none, and its result, when it
+/// comes, is not read until the next rebuild.
+async fn append(engine: &mut AgentEngine, ctx: &ChatRunCtx, rows: &[ChatMsg]) {
+    let agents = speaking_agents(ctx, rows).await;
+    let others_read = declared_for_others(ctx).await;
+    let reader = Reader {
+        id: &ctx.agent_id,
+        agents: &agents,
+        native: engine.model_manager.supports_tools(&engine.model_id),
+        others_read: &others_read,
+    };
+    let used = restored_tools::last_restored_id(&engine.chat_history);
+    let more = build_after(rows, &reader, used);
+    tracing::info!("{} reads {} rows of its other side, appended", ctx.agent_id, rows.len());
+    engine.chat_history.extend(more);
 }
 
 /// Add what a turn puts in the thread itself, after its sync: its own
@@ -122,9 +174,14 @@ pub(crate) fn reload_next(engine: &mut AgentEngine) {
 /// message this turn answers. False when the file can't be read.
 pub(super) async fn rebuild(engine: &mut AgentEngine, ctx: &ChatRunCtx) -> bool {
     let sid = ctx.session_id.as_deref().unwrap_or("default");
-    let Ok(mut rows) = ctx.manager.global_sessions.get_chat_history(sid) else {
+    let store = &ctx.manager.global_sessions;
+    // The mark is taken from the same read as the rows: a row written after
+    // it is read by the next sync, never passed over.
+    let rewrites = store.rewrite_count(sid);
+    let Ok((total, mut rows)) = store.rows_since(sid, 0) else {
         return false;
     };
+    engine.thread_mark = Some(ThreadMark { rows: total, rewrites });
     if rows.last().is_some_and(|m| {
         !m.is_observation && m.from_id == ctx.from_id() && m.content == ctx.clean_msg
     }) {
@@ -172,40 +229,6 @@ pub(in crate::server) async fn spoken_tail(ctx: &ChatRunCtx, keep: usize) -> Vec
     thread[from..].to_vec()
 }
 
-/// Mark how far the engine's thread has read the session's file — after
-/// its turn, everything on file is what it knows.
-pub(super) fn mark(engine: &mut AgentEngine, ctx: &ChatRunCtx) {
-    let sid = ctx.session_id.as_deref().unwrap_or("default");
-    let store = &ctx.manager.global_sessions;
-    let Ok((rows, _)) = store.rows_since(sid, usize::MAX) else {
-        return;
-    };
-    engine.thread_mark = Some(ThreadMark {
-        rows,
-        rewrites: store.rewrite_count(sid),
-    });
-}
-
-/// Whether a cached thread marked at `mark` no longer matches the file: it
-/// was rewritten, cut, or another member wrote after the mark. A thread
-/// never marked (seeded before its first turn) stands.
-fn is_stale(
-    mark: Option<ThreadMark>,
-    rewrites: u64,
-    total: usize,
-    since: &[ChatMsg],
-    own: &str,
-) -> bool {
-    let Some(mark) = mark else {
-        return false;
-    };
-    mark.rewrites != rewrites
-        || total < mark.rows
-        || since
-            .iter()
-            .any(|r| r.agent_id != own || r.author() == RowAuthor::Compaction)
-}
-
 /// The senders and recipients in `rows` that are agents, the reader with
 /// them. Asked once per id: `agent_exists` reads the agent files.
 async fn speaking_agents(ctx: &ChatRunCtx, rows: &[ChatMsg]) -> HashSet<String> {
@@ -244,12 +267,17 @@ async fn declared_for_others(ctx: &ChatRunCtx) -> HashMap<String, Vec<String>> {
 
 /// `rows` as `reader`'s thread.
 pub(crate) fn build(rows: &[ChatMsg], reader: &Reader) -> Vec<ChatMessage> {
+    build_after(rows, reader, 0)
+}
+
+/// [`build`], its replayed calls numbered after the `used` first ones.
+fn build_after(rows: &[ChatMsg], reader: &Reader, used: usize) -> Vec<ChatMessage> {
     let rows = with_results_beside_calls(since_compaction(rows));
     let rows = rows.as_ref();
     let own_first = restored_tools::first_kept_call(rows, reader.id, restored_tools::KEEP_CALLS);
     let others_first = first_kept_other_call(rows, reader);
     let mut out = Vec::new();
-    let mut own = ToolReplay::new(reader.native);
+    let mut own = ToolReplay::after(reader.native, used);
     let mut others = OthersTools::default();
     // Pictures earlier turns carried, so far: each stands as a note, never
     // sent again (`shown_images`).
@@ -873,25 +901,102 @@ mod tests {
         assert_eq!(got, ["[Yinyue]: 别怕。", "[HIDDEN] answer her once"]);
     }
 
-    /// The cached thread stands while only its own member writes; another
-    /// member's row, a summary or a rewrite after the mark makes it stale.
+    /// The cached thread stands while only Ling writes; another member's
+    /// row, a summary, a rewrite or a cut after the mark makes it stale.
     #[test]
     fn a_cached_thread_is_stale_once_another_member_or_a_rewrite_moved_past_it() {
-        let mark = Some(ThreadMark {
-            rows: 4,
-            rewrites: 1,
-        });
+        let mark = Some(ThreadMark { rows: 4, rewrites: 1 });
+        let since = |rows: &[ChatMsg], rewrites, total| other_sides_since(mark, (rewrites, total), rows, ("ling", Side::Text));
         let own = vec![row("ling", "user", "ling", "go", false)];
-        assert!(!is_stale(mark, 1, 5, &own, "ling"));
-        assert!(!is_stale(None, 9, 0, &[], "ling"), "never marked: stands");
+        assert_eq!(since(&own, 1, 5), Some(Vec::new()), "its own: held already");
+        assert_eq!(other_sides_since(None, (9, 0), &[], ("ling", Side::Text)), Some(Vec::new()), "never marked: stands");
         let hers = vec![row("yinyue", "yinyue", "user", "别怕。", false)];
-        assert!(is_stale(mark, 1, 5, &hers, "ling"));
+        assert_eq!(since(&hers, 1, 5), None);
         let to_her = vec![row("yinyue", "user", "yinyue", "@银月 hi", false)];
-        assert!(is_stale(mark, 1, 5, &to_her, "ling"));
+        assert_eq!(since(&to_her, 1, 5), None);
         let summary = vec![row("ling", COMPACTION_SENDER, "ling", "S", false)];
-        assert!(is_stale(mark, 1, 5, &summary, "ling"));
-        assert!(is_stale(mark, 2, 5, &own, "ling"), "rewritten");
-        assert!(is_stale(mark, 1, 3, &[], "ling"), "cut");
+        assert_eq!(since(&summary, 1, 5), None);
+        assert_eq!(since(&own, 2, 5), None, "rewritten");
+        assert_eq!(since(&[], 1, 3), None, "cut");
+    }
+
+    /// A row of the voice side: what a live talk keeps.
+    fn voice(mut row: ChatMsg) -> ChatMsg {
+        row.side = Side::Voice.on_row();
+        row
+    }
+
+    /// What one side wrote while the other's thread was cached: a typed turn
+    /// before, then a talk beside the next one (its words, its call), and
+    /// the typed turn's own reply among them.
+    fn beside_a_talk() -> (Vec<ChatMsg>, Vec<ChatMsg>) {
+        let before = vec![
+            row("ling", "user", "ling", "Hi there.", false),
+            call("ling", "Look"),
+            result("ling", "Look", "an oak"),
+            row("ling", "ling", "user", "Hello.", false),
+        ];
+        let after = vec![
+            row("ling", "user", "ling", "TYPED", false),
+            voice(row("ling", "user", "ling", "SPOKEN", false)),
+            voice(call("ling", "Read")),
+            row("ling", "ling", "user", "TYPED-ANSWER", false),
+            voice(result("ling", "Read", "a fig")),
+            voice(row("ling", "ling", "user", "SAID", false)),
+        ];
+        (before, after)
+    }
+
+    /// Lock (§7.2): a row written by one side appears in the other side's
+    /// next thread, appended after what it held, and the bytes before it do
+    /// not change; its replayed calls never reuse an id.
+    #[test]
+    fn a_row_of_the_other_side_is_appended_and_the_earlier_bytes_stay() {
+        let (before, after) = beside_a_talk();
+        let agents = agents();
+        let declared = HashMap::new();
+        let reader = Reader { id: "ling", agents: &agents, native: true, others_read: &declared };
+        let held = build(&before, &reader);
+        let mark = Some(ThreadMark { rows: before.len(), rewrites: 0 });
+        let total = before.len() + after.len();
+        let others = other_sides_since(mark, (0, total), &after, ("ling", Side::Text)).expect("not stale");
+        let words: Vec<&str> = others.iter().filter(|r| !r.is_observation).map(|r| r.content.as_str()).collect();
+        assert_eq!(words, ["SPOKEN", "SAID"], "the voice's rows alone, its own held already");
+
+        let mut thread = held.clone();
+        thread.extend(build_after(&others, &reader, restored_tools::last_restored_id(&thread)));
+        let bytes = |t: &[ChatMessage]| serde_json::to_string(t).unwrap();
+        assert_eq!(bytes(&thread[..held.len()]), bytes(&held), "the cached prefix is byte for byte the same");
+        assert_eq!(
+            shape(&thread[held.len()..]),
+            [
+                ("user".into(), "SPOKEN".into()),
+                ("assistant".into(), "calls:Read".into()),
+                ("tool".into(), "a fig".into()),
+                ("assistant".into(), "SAID".into()),
+            ]
+        );
+        let ids: Vec<&str> = thread.iter().flat_map(|m| &m.tool_calls).map(|c| c.id.as_str()).collect();
+        assert_eq!(ids, ["restored_1", "restored_2"]);
+
+        // The voice's own engine reads the text side's rows the same way.
+        let text = other_sides_since(mark, (0, total), &after, ("ling", Side::Voice)).unwrap();
+        let words: Vec<&str> = text.iter().map(|r| r.content.as_str()).collect();
+        assert_eq!(words, ["TYPED", "TYPED-ANSWER"]);
+    }
+
+    /// Pinned, not wanted: a call of the other side whose result had not
+    /// landed when it was appended reads as having none, and its result,
+    /// appended alone later, is not read until the thread is rebuilt.
+    #[test]
+    fn a_call_appended_before_its_result_keeps_none_until_a_rebuild() {
+        let agents = agents();
+        let declared = HashMap::new();
+        let reader = Reader { id: "ling", agents: &agents, native: true, others_read: &declared };
+        let mut thread = build_after(&[voice(call("ling", "Read"))], &reader, 0);
+        assert_eq!(thread[1].content, "(result not kept)");
+        thread.extend(build_after(&[voice(result("ling", "Read", "a fig"))], &reader, 1));
+        assert_eq!(thread.len(), 2, "the late result alone adds nothing");
     }
 
     /// Only another member's newest calls come through, each result cut.

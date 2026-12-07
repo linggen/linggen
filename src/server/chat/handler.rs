@@ -970,7 +970,6 @@ async fn run_typed(
         trim_capped(engine, max_live_msgs);
     }
     dispatch_turn(ctx, engine, manager, &ctx.clean_msg).await;
-    super::thread::mark(engine, ctx);
 }
 
 /// Her words at a table that isn't her own thread go to her stage too —

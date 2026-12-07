@@ -506,9 +506,6 @@ async fn run_plan_in_place(ctx: &ChatRunCtx, engine: &mut AgentEngine, task: Str
     }
     super::turn_place::bind_turn_place(engine, ctx).await;
     let ended = run_plan_execution(ctx, engine, task).await;
-    if day {
-        super::thread::mark(engine, ctx);
-    }
     super::turn_place::leave_turn_place(engine);
     ended
 }

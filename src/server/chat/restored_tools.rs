@@ -73,6 +73,15 @@ pub(super) fn first_kept_call(msgs: &[ChatMsg], own_agent: &str, keep: usize) ->
 
 /// A run's calls in flight, and their results as they come in; written into
 /// the history as one block when the run's next spoken row (or the end) comes.
+/// The id a replayed call is given, before its number.
+const RESTORED_ID: &str = "restored_";
+
+/// The highest number among the replayed calls `thread` holds, 0 for none.
+pub(super) fn last_restored_id(thread: &[ChatMessage]) -> usize {
+    let ids = thread.iter().flat_map(|m| &m.tool_calls);
+    ids.filter_map(|call| call.id.strip_prefix(RESTORED_ID)?.parse().ok()).max().unwrap_or(0)
+}
+
 pub(super) struct ToolReplay {
     native: bool,
     calls: Vec<(String, String, Value)>,
@@ -81,12 +90,14 @@ pub(super) struct ToolReplay {
 }
 
 impl ToolReplay {
-    pub(super) fn new(native: bool) -> Self {
+    /// A replay whose calls are numbered after the `used` first ones: a
+    /// thread appended to keeps every id once (`last_restored_id`).
+    pub(super) fn after(native: bool, used: usize) -> Self {
         Self {
             native,
             calls: Vec::new(),
             results: Vec::new(),
-            next_id: 0,
+            next_id: used,
         }
     }
 
@@ -96,7 +107,7 @@ impl ToolReplay {
             self.flush(out);
         }
         self.next_id += 1;
-        let id = format!("restored_{}", self.next_id);
+        let id = format!("{RESTORED_ID}{}", self.next_id);
         self.calls.push((id, name, cut_args(args)));
         self.results.push(None);
     }
@@ -238,7 +249,7 @@ mod tests {
     fn restore(msgs: &[ChatMsg], native: bool, keep: usize) -> Vec<ChatMessage> {
         let first = first_kept_call(msgs, "ling", keep);
         let mut out = Vec::new();
-        let mut replay = ToolReplay::new(native);
+        let mut replay = ToolReplay::after(native, 0);
         for (i, m) in msgs.iter().enumerate() {
             if m.is_observation {
                 match tool_row(m, "ling") {
