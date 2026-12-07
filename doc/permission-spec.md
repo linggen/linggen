@@ -177,7 +177,7 @@ When an interactive agent action needs a higher level, the chat asks the current
 
 For Bash in a coding session, the gate gives its reason in the permission request and the model's refusal result, with a simpler form when one can avoid the ask without changing the task.
 
-A card is never left where nobody sees it. An app's page that holds the chat in a hidden or folded column is told when a question of its place waits and when none is left (`asking`, from the chat it mounts: `shared/chat-bridge.js`, decided in `ui/src/lib/askQueue.mts` `waitingHere`), and shows the chat while one waits; in a live talk she also says aloud what she asks for (§ A live voice).
+A card must not be left where nobody sees it. An app's page is told when a question of its place waits in the chat it mounts and when none is left (`asking`, through `shared/chat-bridge.js`; decided in `ui/src/lib/askQueue.mts` `waitingHere`); a page that keeps its chat hidden or folded shows it while one waits (Lingyu does). In a live talk she also says aloud what she asks for (§ A live voice).
 
 An outward command offers only **Allow once** and **Deny** (§ Outward commands). An admin action omits the extra admin choice. A path with no repository root stops before the home directory. `/` and system directories such as `/dev` are not offered.
 
