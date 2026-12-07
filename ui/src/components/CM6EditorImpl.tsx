@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useEffect } from 'react';
+import React, { useMemo, useState, useEffect, useSyncExternalStore } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import { languages } from '@codemirror/language-data';
@@ -22,11 +22,18 @@ export interface CM6EditorProps {
   filePath?: string;
 }
 
+const DARK = '(prefers-color-scheme: dark)';
+const prefersDark = () => !!window.matchMedia?.(DARK).matches;
+const subscribeDark = (onChange: () => void) => {
+  const query = window.matchMedia?.(DARK);
+  query?.addEventListener('change', onChange);
+  return () => query?.removeEventListener('change', onChange);
+};
+
 export const CM6EditorImpl: React.FC<CM6EditorProps> = ({ value, onChange, readOnly = false, livePreview = false, filePath }) => {
-  const isDark = useMemo(() => {
-    if (typeof window === 'undefined') return false;
-    return document.documentElement.classList.contains('dark');
-  }, []);
+  // The page is dark by the system's setting (index.css's prefers-color-scheme),
+  // never by a class; the editor follows it, and follows a switch while open.
+  const isDark = useSyncExternalStore(subscribeDark, prefersDark, () => false);
 
   // Resolve language extension from filePath via @codemirror/language-data
   const [langExt, setLangExt] = useState<Extension | null>(null);
