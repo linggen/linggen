@@ -69,10 +69,11 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
     release_plan_on_move_on(ctx).await;
     let (thinking_tx, thinking_rx) = tokio::sync::mpsc::unbounded_channel();
     // A kickoff that offers silence streams nothing: the reply is shown
-    // whole, or — when it is SILENT — not at all.
+    // whole, or — when it is SILENT — not at all; its caller keeps it.
+    let held = ctx.start.holds_its_reply();
     let mut run = crate::engine::turn_place::RunSetup::task(ctx.told().trim())
-        .reply_held(ctx.start.origin().held())
-        .thinking((!ctx.start.origin().held()).then_some(thinking_tx));
+        .reply_held(held)
+        .thinking((!held).then_some(thinking_tx));
     if !ctx.images.is_empty() {
         run = run.images(ctx.images.clone());
     }
@@ -174,7 +175,8 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
 /// behind it are told after this turn. The plan card still decides the plan,
 /// from the session's history. A told end (`system`) is no moving on.
 async fn release_plan_on_move_on(ctx: &ChatRunCtx) {
-    if ctx.sender.as_deref() == Some("system") {
+    // A look beside a talk (its kickoff no row) is nobody writing on either.
+    if ctx.sender.as_deref() == Some("system") || !ctx.start.keeps_its_kickoff() {
         return;
     }
     let session = ctx.session_id.as_deref().unwrap_or("default");

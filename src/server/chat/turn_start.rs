@@ -60,7 +60,6 @@ pub(crate) enum TurnStart {
     /// typed turn at the talk's place, its kickoff no row, the person's
     /// words already rows of the voice. A person's typed message during a
     /// talk is not this: it keeps its own start.
-    #[allow(dead_code)] // started by the talk's watch (`live_talk/watch.rs`), a later step
     BesideTheTalk,
 }
 
@@ -198,8 +197,9 @@ impl TurnStart {
 
     /// Whether the turn's kickoff is kept as a row of the session. A turn
     /// beside a talk keeps none: its kickoff rides as the run's note, so a
-    /// lesson's many looks fill no thread (design § 7.3).
-    #[allow(dead_code)] // read by the talk's watch (`live_talk/watch.rs`), a later step
+    /// lesson's many looks fill no thread (design § 7.3): nothing the turn
+    /// would write for its kickoff (the row, its recall, the world, the
+    /// memory start) is written (`runtime::push_user_turn_with_recall`).
     pub(crate) fn keeps_its_kickoff(self) -> bool {
         match self {
             Self::BesideTheTalk => false,
@@ -211,6 +211,26 @@ impl TurnStart {
             | Self::Resumed
             | Self::Engine
             | Self::Hers(_) => true,
+        }
+    }
+
+    /// Whether the turn's reply is held for its caller: neither shown as it
+    /// comes nor kept by the engine (`RunSetup::reply_held`). Her held kinds
+    /// are said by her finalizer; a look beside a talk is the watch's to keep
+    /// or drop (`live_talk::watch`): a SILENT one leaves nothing. Apart from
+    /// whether the turn takes in what is sent meanwhile (`wire_inbox`, by the
+    /// origin): a look does.
+    pub(crate) fn holds_its_reply(self) -> bool {
+        match self {
+            Self::BesideTheTalk => true,
+            Self::Hers(origin) => origin.held(),
+            Self::OwnerHere
+            | Self::Person
+            | Self::Aloud
+            | Self::LiveVoice
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine => false,
         }
     }
 
@@ -301,6 +321,8 @@ mod tests {
             assert_eq!(start.driver() == Driver::LiveVoice, voice, "{start:?}");
             assert_eq!(start.side() == Side::Voice, voice, "{start:?}");
             assert_eq!(start.keeps_its_kickoff(), start != TurnStart::BesideTheTalk, "{start:?}");
+            let held = start == TurnStart::BesideTheTalk || start.origin().held();
+            assert_eq!(start.holds_its_reply(), held, "{start:?}");
         }
     }
 

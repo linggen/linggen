@@ -590,6 +590,12 @@ pub(super) async fn push_user_turn_with_recall(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
 ) {
+    // A look beside a talk keeps nothing of its kickoff: it rides as the
+    // run's last message (`prepare_loop_messages`, a turn nobody appended),
+    // and no recall, world or memory-start row is written for it.
+    if !ctx.start.keeps_its_kickoff() {
+        return;
+    }
     recall_into_thread(&ctx.state, &ctx.agent_id, &ctx.clean_msg, ctx.session_id.as_deref(), engine).await;
     super::thread::add(
         engine,
