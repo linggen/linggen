@@ -718,8 +718,8 @@ async fn a_spoken_line_said_during_a_typed_turn_comes_after_it_in_the_next() {
 /// A grant made while a talk is open holds at the voice's next call: at an
 /// app that grants itself nothing, her edit is asked about; the card's
 /// "for this session" grant lets that call run, and the next runs with no
-/// card. (A grant reaches a running engine through `apply_runtime_grant`;
-/// the engine syncs the session's grants before each call.)
+/// card. (A grant PATCHed from Settings does not reach an app's action in
+/// the day's session, typed or spoken, as of this writing: not tested here.)
 #[tokio::test]
 async fn a_grant_made_mid_talk_holds_at_the_voices_next_call() {
     let w = World::start(Setup::default()).await;
@@ -753,7 +753,9 @@ async fn a_second_open_takes_the_talk_over() {
     let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
     let lesson = json!({"place_text": "LESSON FOUR"});
     let first = Page::open(&w, &sid, Some("bench"), lesson.clone()).await;
-    first.say(&[("m1", "person", "In the middle.")]).await;
+    // In the middle of a call: a short one (`Saw`, three seconds) ends
+    // within the open's wait for the floor.
+    assert_eq!(first.call("s1", "Saw", json!({"what": "oak"})).await, json!({"state": "working"}));
     let (told_of_it, second) = tokio::join!(first.ended(), Page::open(&w, &sid, Some("bench"), lesson));
     assert_eq!(told_of_it, "opened_again");
     assert_ne!(first.talk(), second.talk());

@@ -82,6 +82,7 @@ async fn a_voice_is_given_the_cards_and_one_instruction() {
     assert!(!said.contains("## Your other tools") && !said.contains("find_tools"), "{said}");
     within_the_size("home", &voice);
 
+    assert!(!names(&typed).contains(&"text_side".to_string()), "a typed turn is no voice's text side's door");
     let typed = typed["system_prompt"].as_str().unwrap();
     assert!(typed.contains("### Planning") && !typed.contains("## How you speak here"));
 }
