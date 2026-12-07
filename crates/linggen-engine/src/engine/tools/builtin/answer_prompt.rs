@@ -415,50 +415,27 @@ impl Tool for AnswerPromptTool {
                 }
             }
         };
-        // Validate the answer before consuming the waiting prompt.
-        let (qid, pending, selected) = {
-            let mut waiting = bridge.pending.lock().await;
-            let Some((qid, pending)) = target.and_then(|(id, _)| waiting.get(&id).map(|p| (id, p))) else {
-                return Ok(ToolResult::Success(
-                    "no single open prompt to answer — nothing relayed.".into(),
-                ));
-            };
-            let selected = match relay_selection(
-                pending.questions.first(),
-                &args.answer,
-                tools.heard_aloud.as_deref(),
-            ) {
-                Ok(selected) => selected,
-                Err(reason) => return Ok(ToolResult::Success(reason.into())),
-            };
-            let pending = waiting.remove(&qid).expect("prompt held under lock");
-            (qid, pending, selected)
+        // The answer is checked under the lock that takes the prompt.
+        let Some((qid, _)) = target else {
+            return Ok(ToolResult::Success("no single open prompt to answer — nothing relayed.".into()));
         };
-        let custom_text = if selected.is_empty() {
-            Some(args.answer.clone())
-        } else {
-            None
+        let mut selected = Vec::new();
+        let choose = |pending: &crate::engine::tools::PendingAskUser| -> std::result::Result<_, &'static str> {
+            selected = relay_selection(pending.questions.first(), &args.answer, tools.heard_aloud.as_deref())?;
+            let custom_text = selected.is_empty().then(|| args.answer.clone());
+            Ok(vec![crate::engine::tools::AskUserAnswer { question_index: 0, selected: selected.clone(), custom_text }])
         };
-
-        let answers = vec![crate::engine::tools::AskUserAnswer {
-            question_index: 0,
-            selected: selected.clone(),
-            custom_text,
-        }];
-
-        let session_id = pending.session_id.clone();
-        if pending.sender.send(answers).is_err() {
-            return Ok(ToolResult::Success(
-                "that prompt just expired — nothing to relay.".to_string(),
-            ));
+        use crate::engine::tool_exec::{answer_card, NotAnswered};
+        match answer_card((&bridge.pending, &bridge.events_tx), &qid, choose).await {
+            Ok(()) => {}
+            Err(NotAnswered::Refused(reason)) => return Ok(ToolResult::Success(reason.into())),
+            Err(NotAnswered::Unknown) => {
+                return Ok(ToolResult::Success("no single open prompt to answer — nothing relayed.".into()))
+            }
+            Err(NotAnswered::Expired) => {
+                return Ok(ToolResult::Success("that prompt just expired — nothing to relay.".to_string()))
+            }
         }
-        // Dismiss the widget on every surface, like the normal answer path.
-        let _ = bridge
-            .events_tx
-            .send(crate::engine::events::ServerEvent::WidgetResolved {
-                widget_id: qid,
-                session_id,
-            });
         let what = if selected.is_empty() {
             args.answer
         } else {

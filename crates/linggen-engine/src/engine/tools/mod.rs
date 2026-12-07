@@ -263,6 +263,12 @@ pub struct AskUserQuestion {
 pub struct DirectoryPermissionMetadata {
     pub path: String,
     pub mode: crate::engine::permission::PermissionMode,
+    /// Why this action is asked once whatever the grants, when it is: kept
+    /// in process for who may answer it how
+    /// (`permission::answer_is_a_tap`), never sent.
+    #[serde(skip)]
+    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
+    pub once: Option<crate::engine::permission::OnceAsk>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

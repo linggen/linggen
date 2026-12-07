@@ -360,3 +360,31 @@ fn voice_engine_is_the_talks_alone() {
         ]
     );
 }
+
+/// A card is answered in one place, `tool_exec::answer_card`: a tap, an
+/// `agent_run` caller, Yinyue's relay and a live voice all go through it, so
+/// the first answer wins and every one is checked under the lock that takes
+/// the card. Only there is a card's waiting run sent an answer, and no
+/// server code takes a card from the open ones.
+#[test]
+fn one_place_answers_a_card() {
+    let squeezed = |needle: &str| -> Vec<(String, usize)> {
+        let mut out: Vec<(String, usize)> = crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
+            .into_iter()
+            .filter(|(rel, _)| !rel.ends_with("tests.rs"))
+            .map(|(rel, code)| {
+                let code: String = code.split_whitespace().collect();
+                let n = code.matches(needle).count();
+                (rel, n)
+            })
+            .filter(|(_, n)| *n > 0)
+            .collect();
+        out.sort();
+        out
+    };
+    let here = [("crates/linggen-engine/src/engine/tool_exec.rs".to_string(), 1)];
+    assert_eq!(squeezed(".sender.send("), here);
+    assert_eq!(squeezed("pending.remove(card)"), here);
+    assert!(squeezed("pending_ask_user.lock().await.remove(").is_empty());
+    assert!(squeezed("pending.remove(&req").is_empty());
+}

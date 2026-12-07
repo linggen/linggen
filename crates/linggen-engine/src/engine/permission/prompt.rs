@@ -10,7 +10,7 @@ use crate::engine::tools::{
 use std::path::Path;
 
 use super::model::PermissionAction;
-use super::model::PermissionMode;
+use super::model::{OnceAsk, PermissionMode};
 
 pub fn permission_target_summary(tool: &str, args: &serde_json::Value, cwd: &Path) -> String {
     match tool {
@@ -86,6 +86,7 @@ pub fn build_exceeds_ceiling_question(
         permission: Some(DirectoryPermissionMetadata {
             path: super::model::display_path(std::path::Path::new(path)),
             mode: *target_mode,
+            once: None,
         }),
         options: {
             // One button per directory, broadest first, so the repo root is a
@@ -192,6 +193,7 @@ pub fn build_caller_question(
         permission: Some(DirectoryPermissionMetadata {
             path: super::model::display_path(std::path::Path::new(path)),
             mode: *target_mode,
+            once: None,
         }),
         options,
         multi_select: false,
@@ -217,6 +219,7 @@ pub fn build_outward_question(
         permission: Some(DirectoryPermissionMetadata {
             path: super::model::display_path(std::path::Path::new(path)),
             mode: *target_mode,
+            once: Some(OnceAsk::Outward),
         }),
         options: vec![
             option(ALLOW_ONCE, "Run this one command; it leaves this machine"),
@@ -236,6 +239,7 @@ pub fn build_rule_question(
 ) -> AskUserQuestion {
     let mut question = build_outward_question(tool_summary, target_mode, path);
     question.options[0].description = Some("Run this one action; it is asked every time".into());
+    marked_once(&mut question, OnceAsk::Rule);
     question
 }
 
@@ -249,7 +253,34 @@ pub fn build_destroy_question(
 ) -> AskUserQuestion {
     let mut question = build_outward_question(tool_summary, target_mode, path);
     question.options[0].description = Some("Run this one action; it cannot be undone".into());
+    marked_once(&mut question, OnceAsk::Destroys);
     question
+}
+
+fn marked_once(question: &mut AskUserQuestion, once: OnceAsk) {
+    if let Some(permission) = question.permission.as_mut() {
+        permission.once = Some(once);
+    }
+}
+
+/// Whether answering `question` with the option `choice` is a tap on the
+/// screen only, never a word said to a live voice (design-one-agent-many-
+/// models § 11.1): an allow of an action that destroys, leaves this machine
+/// or a rule of theirs asks before every time, of an action at admin, or a
+/// grant at admin. A Deny never is, and nor is any choice of a question
+/// that is not a permission. The one place that decides it.
+pub fn answer_is_a_tap(question: &AskUserQuestion, choice: &str) -> bool {
+    let Some(permission) = &question.permission else {
+        return false;
+    };
+    if choice == DENY {
+        return false;
+    }
+    let once = permission.once.is_some_and(|once| match once {
+        OnceAsk::Outward | OnceAsk::Destroys | OnceAsk::Rule => true,
+    });
+    let grants_admin = choice.strip_prefix("grant:").and_then(|g| g.split(':').nth(1)) == Some("admin");
+    once || permission.mode == PermissionMode::Admin || grants_admin
 }
 
 /// A native permission answer must be exactly one offered option for question zero.

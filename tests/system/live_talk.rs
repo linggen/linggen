@@ -1143,11 +1143,11 @@ async fn a_voice_opened_beside_a_running_typed_turn_sees_it() {
     let said = read["result"].as_str().unwrap();
     assert!(said.starts_with("[your text side]") && said.chars().count() <= 1_500, "{said}");
     assert!(said.contains("- doing doing-turn: working on \"Remove the old folder.\""), "{said}");
-    assert!(said.contains("needs their yes on the screen"), "{said}");
+    assert!(said.contains("needs their yes") && said.contains("a tap on the screen only"), "{said}");
     let opened = page.opened["instruction"].as_str().unwrap();
     let under_way = &opened[opened.find("[your text side] as this talk opens:").expect(opened)..];
     assert!(under_way.contains("- doing doing-turn: working on \"Remove the old folder.\""), "{under_way}");
-    assert!(under_way.contains("- question ") && under_way.contains("needs their yes on the screen"), "{under_way}");
+    assert!(under_way.contains("- question ") && under_way.contains("needs their yes"), "{under_way}");
     // Standing at `next` until it gives up (about twenty seconds): nothing.
     let pushed = page.post("next", json!({"after": 0})).await;
     assert!(!pushed.to_string().contains("\"state\""), "told twice: {pushed}");
@@ -1499,4 +1499,112 @@ async fn an_ask_joins_the_run_in_flight() {
     assert!(typed[1].last_user().starts_with(ASKS) && typed[1].last_user().contains("a fig recipe"));
     page.end().await;
     w.assert_all_scripted();
+}
+
+// ---- a card answered aloud (design-one-agent-many-models § 11.1) ----
+
+/// Stand at `next` until the talk tells that `card` closed.
+async fn told_closed(page: &Page<'_>, card: &str) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let all = page.post("next", json!({"after": 0})).await;
+        let events = all["events"].as_array().cloned().unwrap_or_default();
+        if events.iter().any(|e| e["kind"] == "card_closed" && e["id"] == card) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "never told {card} closed: {all}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// The text side's card answered aloud: refused before the person said a
+/// word since it opened; then the choice they said answers it as a tap
+/// would, the run goes on, the page is told it closed, and a second answer
+/// (or a tap) finds it answered. The same call sent again is answered the
+/// same.
+#[tokio::test]
+async fn a_card_is_answered_aloud_once_they_said_it() {
+    let script = vec![tool("Write", json!({"path": "notes.md", "content": "figs"})), text("Written.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write the notes.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let choice = card["questions"][0]["options"][0]["label"].as_str().unwrap().to_string();
+    assert!(choice.starts_with("grant:at:edit:"), "{card}");
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    assert!(page.opened["instruction"].as_str().unwrap().contains(&id), "{}", page.opened["instruction"]);
+    let answer = json!({"op": "answer", "card": id, "choice": choice});
+    let early = page.call("v1", "text_side", answer.clone()).await;
+    assert_eq!(early["state"], "refused", "{early}");
+    assert!(early["result"].as_str().unwrap().contains("not answered it aloud"), "{early}");
+    page.say(&[("y1", "ling", "May I write the notes to that folder?"), ("y2", "person", "Yes, that folder.")]).await;
+    let mark = w.mark();
+    let taken = page.call("v2", "text_side", answer.clone()).await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    assert!(w.api.pending(&sid, None).await.is_empty(), "the card was taken");
+    assert_eq!(page.call("v2", "text_side", answer.clone()).await, taken, "the same call, the same answer");
+    told_closed(&page, &id).await;
+    let again = page.call("v3", "text_side", answer).await;
+    assert!(again["result"].as_str().unwrap().contains("already answered"), "{again}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    assert_eq!(std::fs::read_to_string(std::path::Path::new(&w.work()).join("notes.md")).unwrap(), "figs");
+    page.end().await;
+}
+
+/// An allow at admin (here, removing a folder) is a tap only: said aloud,
+/// it is refused with why, and the card stays; a Deny said aloud is taken.
+#[tokio::test]
+async fn a_tap_only_allow_is_never_answered_aloud() {
+    let script = vec![tool("Bash", json!({"cmd": "rm -rf there"})), text("Left as it is.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Remove the old folder.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    page.say(&[("y1", "person", "Yes, remove it.")]).await;
+    let grant = card["questions"][0]["options"][0]["label"].as_str().unwrap();
+    assert!(grant.starts_with("grant:at:admin:"), "{card}");
+    let allow = page.call("v1", "text_side", json!({"op": "answer", "card": id, "choice": grant})).await;
+    assert_eq!(allow["state"], "refused", "{allow}");
+    assert!(allow["result"].as_str().unwrap().contains("a tap on the screen"), "{allow}");
+    assert_eq!(w.api.pending(&sid, None).await.len(), 1, "the card stays");
+    let mark = w.mark();
+    let deny = page.call("v2", "text_side", json!({"op": "answer", "card": id, "choice": "Deny"})).await;
+    assert_eq!(deny["state"], "done", "{deny}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.end().await;
+}
+
+/// A tap and a spoken answer to one card: the first wins. Tapped first, the
+/// voice is told it closed and her answer finds it answered.
+#[tokio::test]
+async fn a_tap_and_a_spoken_answer_the_first_wins() {
+    let script = vec![tool("Write", json!({"path": "notes.md", "content": "figs"})), text("Written.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write the notes.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    page.say(&[("y1", "person", "Deny it.")]).await;
+    let mark = w.mark();
+    w.api.answer(&card, "grant:at").await;
+    told_closed(&page, &id).await;
+    let late = page.call("v1", "text_side", json!({"op": "answer", "card": id, "choice": "Deny"})).await;
+    assert_eq!(late["state"], "refused", "{late}");
+    assert!(late["result"].as_str().unwrap().contains("already answered"), "{late}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    assert!(std::path::Path::new(&w.work()).join("notes.md").exists(), "the tap's answer stood");
+    page.end().await;
 }

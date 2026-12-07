@@ -303,6 +303,11 @@ async fn follow(state: &ServerState, talk: &Talk) -> std::convert::Infallible {
         talk.tell_view(&talk_view(state, &talk.session, talk.from_row).await);
         loop {
             match events.recv().await {
+                // A card closed is told at once, not at the next build.
+                Ok(crate::server::ServerEvent::WidgetResolved { widget_id, session_id }) if session_id.as_deref() == Some(talk.session.as_str()) => {
+                    talk.card_answered(&widget_id);
+                    break;
+                }
                 Ok(event) if touches_the_view(&event, &talk.session) => break,
                 Ok(_) => continue,
                 // Missed some: any of them may have changed it.

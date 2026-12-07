@@ -62,3 +62,34 @@ fn the_questions_offer_the_labels_the_table_is_keyed_on() {
         );
     }
 }
+
+/// What a live voice may answer of a card (design § 11.1): a Deny always; an
+/// allow of an action that destroys, leaves the machine, a rule asks before,
+/// or one at admin, never; nor a grant at admin; a folder or a session grant
+/// below admin may be. A question that is no permission is answered as said.
+#[test]
+fn an_allow_that_destroys_leaves_or_raises_is_a_tap() {
+    let edit = PermissionMode::Edit;
+    for once in [
+        build_outward_question("Bash curl -X POST", &edit, "/p"),
+        build_destroy_question("Bash rm -rf x", &edit, "/p"),
+        build_rule_question("Edit settings", &edit, "/p"),
+    ] {
+        assert!(answer_is_a_tap(&once, ALLOW_ONCE), "{once:?}");
+        assert!(!answer_is_a_tap(&once, DENY));
+    }
+    let grants = build_exceeds_ceiling_question("Write notes.md", &edit, "/p/notes.md", &["/p".into()]);
+    assert!(!answer_is_a_tap(&grants, &grant_at_label(&edit, "/p")));
+    assert!(!answer_is_a_tap(&grants, "grant:all:edit"));
+    assert!(answer_is_a_tap(&grants, "grant:all:admin"));
+    assert!(!answer_is_a_tap(&grants, DENY));
+    let admin = build_exceeds_ceiling_question("Bash sudo x", &PermissionMode::Admin, "/p", &["/p".into()]);
+    assert!(answer_is_a_tap(&admin, &grant_at_label(&PermissionMode::Admin, "/p")));
+    assert!(!answer_is_a_tap(&admin, DENY));
+    let mut plain = build_outward_question("Which color?", &edit, "/p");
+    plain.permission = None;
+    assert!(!answer_is_a_tap(&plain, ALLOW_ONCE));
+    // The mark is kept in process only: what the page is sent has none.
+    let sent = serde_json::to_value(build_destroy_question("Bash rm x", &edit, "/p")).unwrap();
+    assert!(sent["permission"].get("once").is_none(), "{sent}");
+}

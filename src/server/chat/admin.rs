@@ -513,41 +513,27 @@ pub(crate) async fn ask_user_response_handler(
     State(state): State<Arc<ServerState>>,
     Json(req): Json<AskUserResponseRequest>,
 ) -> impl IntoResponse {
-    // Check and take under one lock: a question someone may not answer stays
-    // pending for the one who may, and looks exactly like an unknown id.
-    let entry = {
-        let mut pending = state.pending_ask_user.lock().await;
-        let allowed = pending.get(&req.question_id).is_some_and(|entry| {
-            may_answer(
-                &state.manager.global_sessions,
-                entry.session_id.as_deref(),
-                &req.user_type,
-                req.user_id.as_deref(),
-            )
-        });
-        allowed.then(|| pending.remove(&req.question_id)).flatten()
+    // A question someone may not answer stays pending for the one who may,
+    // and looks exactly like an unknown id.
+    let may = |entry: &crate::engine::tools::PendingAskUser| {
+        may_answer(&state.manager.global_sessions, entry.session_id.as_deref(), &req.user_type, req.user_id.as_deref())
+            .then_some(req.answers)
+            .ok_or(())
     };
-    let Some(entry) = entry else {
-        return (
+    use crate::engine::tool_exec::{answer_card, NotAnswered};
+    match answer_card((&state.pending_ask_user, &state.events_tx), &req.question_id, may).await {
+        Ok(()) => Json(serde_json::json!({ "status": "ok" })).into_response(),
+        Err(NotAnswered::Unknown | NotAnswered::Refused(())) => (
             StatusCode::NOT_FOUND,
             Json(serde_json::json!({ "error": "Unknown question_id" })),
         )
-            .into_response();
-    };
-    let session_id = entry.session_id.clone();
-    if entry.sender.send(req.answers).is_err() {
-        return (
+            .into_response(),
+        Err(NotAnswered::Expired) => (
             StatusCode::GONE,
             Json(serde_json::json!({ "error": "Question already expired" })),
         )
-            .into_response();
+            .into_response(),
     }
-    // Broadcast so all clients (including remote) dismiss the widget.
-    let _ = state.events_tx.send(ServerEvent::WidgetResolved {
-        widget_id: req.question_id,
-        session_id,
-    });
-    Json(serde_json::json!({ "status": "ok" })).into_response()
 }
 
 /// One rule for every widget — native AskUser, SDK permission, folder trust:

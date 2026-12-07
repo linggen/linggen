@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 pub const TEXT_SIDE: &str = "text_side";
 
 /// What she asks of it: the door's closed set.
-const OPS: [&str; 4] = ["read", "ask", "remember", "drop"];
+const OPS: [&str; 5] = ["read", "ask", "remember", "drop", "answer"];
 
 pub struct TextSideTool;
 #[async_trait]
@@ -28,15 +28,18 @@ impl Tool for TextSideTool {
         "In a live talk, reach your text side: you, on the stronger model with all your tools, \
          working beside the talk. op: read (what it is doing and has found), ask (what they \
          asked for: look up, change, make), remember (what they asked you to keep), drop (an \
-         ask they no longer want, by its id)."
+         ask they no longer want, by its id), answer (a question it has open on their \
+         screen, with the choice they said aloud)."
     }
     fn card(&self) -> Option<Card> {
         Some(Card {
-            line: "Your text side: you, with all your tools. read what it is doing; ask it for work; remember what they ask you to keep; drop an ask.",
+            line: "Your text side: you, with all your tools. read what it is doing; ask it for work; remember what they ask you to keep; drop an ask; answer its question with what they said.",
             args: const { &[
-                CardArg::needed("op", "string", "read, ask, remember or drop"),
+                CardArg::needed("op", "string", "read, ask, remember, drop or answer"),
                 CardArg::may("what", "string", "for ask and remember: what they want, in their words"),
                 CardArg::may("id", "string", "for drop: the ask's id, such as a57"),
+                CardArg::may("card", "string", "for answer: the question's card, such as card-1f3a…"),
+                CardArg::may("choice", "string", "for answer: the choice they said, exactly as written"),
             ] },
         })
     }
@@ -48,9 +51,11 @@ impl Tool for TextSideTool {
         json!({
             "type": "object",
             "properties": {
-                "op": {"type": "string", "enum": OPS, "description": "read, ask, remember or drop."},
+                "op": {"type": "string", "enum": OPS, "description": "read, ask, remember, drop or answer."},
                 "what": {"type": "string", "description": "For ask and remember: what they want, in their words."},
-                "id": {"type": "string", "description": "For drop: the ask's id, such as a57."}
+                "id": {"type": "string", "description": "For drop: the ask's id, such as a57."},
+                "card": {"type": "string", "description": "For answer: the question's card, such as card-1f3a…"},
+                "choice": {"type": "string", "description": "For answer: the choice they said aloud, exactly as written."}
             },
             "required": ["op"]
         })
@@ -58,8 +63,8 @@ impl Tool for TextSideTool {
     fn legacy_schema_entry(&self) -> Value {
         json!({
             "name": TEXT_SIDE,
-            "args": {"op": "read|ask|remember|drop", "what": "string?", "id": "string?"},
-            "returns": "the view, taken aN, or dropped",
+            "args": {"op": "read|ask|remember|drop|answer", "what": "string?", "id": "string?", "card": "string?", "choice": "string?"},
+            "returns": "the view, taken aN, dropped, or answered",
             "notes": "A live voice reaches her text side."
         })
     }

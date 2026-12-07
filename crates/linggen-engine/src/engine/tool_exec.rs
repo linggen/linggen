@@ -70,6 +70,42 @@ const PERSON_ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(8 * 
 /// before the action counts as denied.
 pub(crate) const CALLER_ASK_WAIT: std::time::Duration = std::time::Duration::from_secs(600);
 
+/// Why an open card was not answered.
+pub enum NotAnswered<E> {
+    /// No such card is open: never was, or answered already.
+    Unknown,
+    /// Its answerer's check refused it; the card stays open.
+    Refused(E),
+    /// Its run stopped waiting before the answer reached it.
+    Expired,
+}
+
+/// The one place an open card (`pending_ask_user`, raised by
+/// [`ask_on_bridge`]) is answered: by a tap (the server's
+/// `ask_user_response_handler`), an `agent_run` caller (`agent_permit`),
+/// Yinyue's relay (`answer_prompt`) or a live voice (the talk's
+/// `text_side`). `choose` checks the card and picks the answers under the
+/// same lock that takes it, so the first answer wins and a second finds it
+/// gone; then the waiting run is sent them, and every page drops the card.
+/// Lock: `one_place_answers_a_card`.
+pub async fn answer_card<E>(
+    (pending, events): (&tokio::sync::Mutex<std::collections::HashMap<String, tools::PendingAskUser>>, &crate::engine::event_bus::EventBus),
+    card: &str,
+    choose: impl FnOnce(&tools::PendingAskUser) -> Result<Vec<tools::AskUserAnswer>, E>,
+) -> Result<(), NotAnswered<E>> {
+    let (entry, answers) = {
+        let mut pending = pending.lock().await;
+        let entry = pending.get(card).ok_or(NotAnswered::Unknown)?;
+        let answers = choose(entry).map_err(NotAnswered::Refused)?;
+        (pending.remove(card).ok_or(NotAnswered::Unknown)?, answers)
+    };
+    let session_id = entry.session_id.clone();
+    entry.sender.send(answers).map_err(|_| NotAnswered::Expired)?;
+    // Every page (a phone too) drops the card; a live talk tells its voice.
+    let _ = events.send(crate::engine::events::ServerEvent::WidgetResolved { widget_id: card.to_string(), session_id });
+    Ok(())
+}
+
 /// Raise one question on the bridge and wait up to `wait` for its answer:
 /// `None` on timeout, `Some(None)` when the question was dropped unanswered.
 pub async fn ask_on_bridge(

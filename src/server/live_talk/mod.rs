@@ -13,8 +13,9 @@
 //! - [`rows`]: what was said, kept as the session's rows.
 //! - [`text_side`]: the voice's one tool, answered at the `call` door.
 //! - here: the talk itself, and what it tells its page beside the calls: the
-//!   view's new items (`state`, from `server::talk_view`), and what the
-//!   person typed beside it (`typed`). A running one is held by its turn's record
+//!   view's new items (`state`, from `server::talk_view`), what the
+//!   person typed beside it (`typed`), and a card it was shown closing,
+//!   tapped or answered aloud (`card_closed`). A running one is held by its turn's record
 //!   (`resident::RunningOrigin`), the one list of what runs; an ended one is
 //!   kept a while ([`ENDED`]) so its page can still be told why.
 //!
@@ -151,6 +152,10 @@ struct Inner {
     /// The ids of the view's items told to this talk already: each is told
     /// once. In process only: a restart ends the talk.
     told: HashSet<String>,
+    /// The cards the voice has been shown (`card-…`), each with the
+    /// session's row count when it first was: only words said after it may
+    /// answer it (`text_side`); and whether it has closed since.
+    cards: HashMap<String, (usize, bool)>,
 }
 
 /// What a page opens its voice with.
@@ -331,6 +336,7 @@ impl Talk {
     /// instruction, its pushed items marked told, so they are not pushed
     /// again (`TalkView::at_open`).
     pub(super) fn told_at_open(&self, view: &crate::server::talk_view::TalkView) -> String {
+        self.change(|t| t.saw_cards(view));
         let Some((text, ids)) = view.at_open() else {
             return String::new();
         };
@@ -342,18 +348,50 @@ impl Talk {
     /// event; each is told once. Built before, so no build runs under the
     /// talk's lock.
     fn tell_view(&self, view: &crate::server::talk_view::TalkView) {
-        if self.look(|t| t.ended.is_some() || view.untold(&t.told).is_empty()) {
+        let shown: HashSet<&str> = view.cards().collect();
+        let gone = |t: &Inner| t.open_cards().any(|card| !shown.contains(card));
+        if self.look(|t| t.ended.is_some() || (view.untold(&t.told).is_empty() && !gone(t))) {
             return;
         }
         self.change(|t| {
+            if t.ended.is_some() {
+                return;
+            }
+            let closed: Vec<String> = t.open_cards().filter(|card| !shown.contains(card)).map(str::to_string).collect();
+            for card in closed {
+                t.card_closed(&card);
+            }
+            t.saw_cards(view);
             let items = view.untold(&t.told);
-            if items.is_empty() || t.ended.is_some() {
+            if items.is_empty() {
                 return;
             }
             let (ids, items): (Vec<String>, Vec<Value>) = items.into_iter().unzip();
             t.told.extend(ids);
             t.tell(json!({"kind": "state", "items": items}));
         });
+    }
+
+    /// The card `widget_id` was answered or dropped: a voice shown it is told
+    /// at once (`card_closed`), so its page never asks it again.
+    pub(super) fn card_answered(&self, widget_id: &str) {
+        let card = format!("card-{widget_id}");
+        self.change(|t| {
+            if t.ended.is_none() {
+                t.card_closed(&card);
+            }
+        });
+    }
+
+    /// The row count from which words may answer the card `card` (`card-…`):
+    /// when the voice was first shown it. `None`: never shown.
+    pub(super) fn card_shown_at(&self, card: &str) -> Option<usize> {
+        self.look(|t| t.cards.get(card).map(|(at, _)| *at))
+    }
+
+    /// The voice read `view` itself (`text_side read`): its cards were shown.
+    pub(super) fn read(&self, view: &crate::server::talk_view::TalkView) {
+        self.change(|t| t.saw_cards(view));
     }
 
     /// The person typed `text` beside the talk: the page lets the voice say
@@ -384,6 +422,27 @@ impl Talk {
 }
 
 impl Inner {
+    /// The cards `view` shows, kept from the first view that showed each.
+    fn saw_cards(&mut self, view: &crate::server::talk_view::TalkView) {
+        for card in view.cards() {
+            self.cards.entry(card.to_string()).or_insert((view.rows(), false));
+        }
+    }
+
+    /// A card shown to the voice is closed: told once, as `card_closed`.
+    fn card_closed(&mut self, card: &str) {
+        let Some((_, closed)) = self.cards.get_mut(card).filter(|(_, closed)| !*closed) else {
+            return;
+        };
+        *closed = true;
+        self.tell(json!({"kind": "card_closed", "id": card}));
+    }
+
+    /// The cards shown to the voice that have not closed.
+    fn open_cards(&self) -> impl Iterator<Item = &str> {
+        self.cards.iter().filter(|(_, (_, closed))| !closed).map(|(card, _)| card.as_str())
+    }
+
     /// Number an event and keep it: a page whose answer was lost asks again
     /// from the last one it has.
     fn tell(&mut self, mut event: Value) {

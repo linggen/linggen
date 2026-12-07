@@ -94,8 +94,8 @@ impl Section {
             Section::Did => (8, 200),
             Section::Found => (6, 600),
             Section::Correction => (3, 300),
-            // Every open card: they are few.
-            Section::Question => (usize::MAX, 200),
+            // Every open card, with its choices: they are few.
+            Section::Question => (usize::MAX, 700),
             // Every open ask, and `ASKED_CLOSED` answered (`keep_asked`).
             Section::Asked => (usize::MAX, 200),
         };
@@ -174,9 +174,22 @@ impl Item {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct TalkView {
     items: Vec<Item>,
+    /// How many rows the session had when it was built: a card first told
+    /// in it was open from here on (`live_talk::text_side`).
+    rows: usize,
 }
 
 impl TalkView {
+    /// How many rows the session had when this was built.
+    pub(crate) fn rows(&self) -> usize {
+        self.rows
+    }
+
+    /// The ids of the open cards it shows (`card-…`).
+    pub(crate) fn cards(&self) -> impl Iterator<Item = &str> {
+        self.items.iter().filter(|item| item.section == Section::Question && item.id.starts_with("card-")).map(|item| item.id.as_str())
+    }
+
     /// The items, open first, then newest.
     pub(crate) fn items(&self) -> Vec<&Item> {
         let mut items: Vec<&Item> = self.items.iter().collect();
@@ -251,7 +264,7 @@ impl TalkView {
 /// every reader calls it.
 pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usize) -> TalkView {
     let store = &state.manager.global_sessions;
-    let (_, rows) = store.rows_since(session, from_row).unwrap_or_default();
+    let (total, rows) = store.rows_since(session, from_row).unwrap_or_default();
     let talk = crate::server::resident::running_talk(session);
     let talk_run = talk.as_ref().and_then(|talk| talk.run());
     let live = Live {
@@ -266,7 +279,7 @@ pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usiz
         app_writes: app_writes(state, &rows).await,
         served: talk.map(|talk| talk.served(state)).unwrap_or_default(),
     };
-    build(&rows, from_row, &live)
+    TalkView { rows: total, ..build(&rows, from_row, &live) }
 }
 
 /// The row a talk's view starts from, fixed as it opens: the first row of
@@ -287,8 +300,39 @@ pub(crate) fn start_row(state: &ServerState, session: &str) -> usize {
 /// A card open in a session, and whether a call of the voice's own asks it.
 pub(crate) struct OpenCard {
     pub(crate) id: String,
-    question: String,
+    /// Its one question; `None` when it asks several (answered on the
+    /// screen only).
+    question: Option<crate::engine::tools::AskUserQuestion>,
+    /// Its first question's words.
+    asks: String,
     pub(crate) voice: bool,
+}
+
+impl OpenCard {
+    /// The Question item the voice is told: what it asks, under the card's
+    /// id, and the choices she may answer for them once they said it aloud
+    /// (`live_talk::text_side`), each a tap only when it is one
+    /// (`permission::answer_is_a_tap`).
+    fn item(&self) -> Item {
+        let id = format!("card-{}", self.id);
+        let asks = cut(&self.asks, 160);
+        let text = match &self.question {
+            None => format!("needs their yes on the screen: \"{asks}\" ({id}; several questions: they answer it there)"),
+            Some(question) => {
+                let choice = |option: &crate::engine::tools::AskUserOption| {
+                    let what = option.description.as_deref().map(|d| format!(" ({})", cut(d, 70))).unwrap_or_default();
+                    let tap = match crate::engine::permission::answer_is_a_tap(question, &option.label) {
+                        true => ", a tap on the screen only",
+                        false => "",
+                    };
+                    format!("\"{}\"{what}{tap}", option.label)
+                };
+                let choices: Vec<String> = question.options.iter().map(choice).collect();
+                format!("needs their yes: \"{asks}\" ({id}). Choices: {}", choices.join("; "))
+            }
+        };
+        Item::new(id, Section::Question, text, usize::MAX).open()
+    }
 }
 
 /// The session's open cards (`pending_ask_user`), each marked as the voice's
@@ -312,11 +356,8 @@ pub(crate) async fn open_cards(
                 .map(|run| crate::server::resident::root_run(&state.manager, run));
             OpenCard {
                 id: id.clone(),
-                question: ask
-                    .questions
-                    .first()
-                    .map(|q| q.question.clone())
-                    .unwrap_or_default(),
+                question: (ask.questions.len() == 1).then(|| ask.questions[0].clone()),
+                asks: ask.questions.first().map(|q| q.question.clone()).unwrap_or_default(),
                 voice: voice_run.is_some() && root.as_deref() == voice_run,
             }
         })
@@ -406,18 +447,9 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
             .collect(),
     ));
     items.extend(doing(&calls, typed, live));
-    items.extend(live.cards.iter().filter(|card| !card.voice).map(|card| {
-        let text = format!("needs their yes on the screen: \"{}\"", card.question);
-        Item::new(
-            format!("card-{}", card.id),
-            Section::Question,
-            text,
-            usize::MAX,
-        )
-        .open()
-    }));
+    items.extend(live.cards.iter().filter(|card| !card.voice).map(OpenCard::item));
     let items = capped(items);
-    TalkView { items }
+    TalkView { items, rows: 0 }
 }
 
 /// The calls in `rows`, each with its result, and the newest typed line of

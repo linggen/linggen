@@ -1004,54 +1004,34 @@ pub async fn permit(
             "session '{session}' does not ask its caller for permissions"
         ));
     }
-    let label = answer_request(
-        &state.pending_ask_user,
-        session,
-        request_id,
-        decision,
-        scope,
-    )
-    .await?;
-    let _ = state
-        .events_tx
-        .send(crate::server::ServerEvent::WidgetResolved {
-            widget_id: request_id.to_string(),
-            session_id: Some(session.to_string()),
-        });
+    let label = answer_request((&state.pending_ask_user, &state.events_tx), session, request_id, decision, scope).await?;
     Ok(
         serde_json::json!({"request_id": request_id, "decision": decision, "answer": label})
             .to_string(),
     )
 }
 
-/// Take the request and send the decision's answer to the waiting run.
+/// Answer the request with the decision's option (`chat::answer_card`).
 async fn answer_request(
-    pending: &tokio::sync::Mutex<
-        std::collections::HashMap<String, crate::engine::tools::PendingAskUser>,
-    >,
+    cards: (&tokio::sync::Mutex<std::collections::HashMap<String, crate::engine::tools::PendingAskUser>>, &crate::engine::event_bus::EventBus),
     session: &str,
     request_id: &str,
     decision: &str,
     scope: Option<&str>,
 ) -> Result<String, String> {
-    let mut pending = pending.lock().await;
-    let entry = pending
-        .get(request_id)
-        .ok_or_else(|| unknown_request(request_id))?;
-    let label = decision_label(entry, session, decision, scope)?;
-    let entry = pending
-        .remove(request_id)
-        .ok_or_else(|| unknown_request(request_id))?;
-    let answer = crate::engine::tools::AskUserAnswer {
-        question_index: 0,
-        selected: vec![label.clone()],
-        custom_text: None,
+    let mut chosen = String::new();
+    let choose = |entry: &crate::engine::tools::PendingAskUser| {
+        let label = decision_label(entry, session, decision, scope)?;
+        chosen = label.clone();
+        Ok(vec![crate::engine::tools::AskUserAnswer { question_index: 0, selected: vec![label], custom_text: None }])
     };
-    entry
-        .sender
-        .send(vec![answer])
-        .map_err(|_| format!("request '{request_id}' already expired"))?;
-    Ok(label)
+    use crate::engine::tool_exec::{answer_card, NotAnswered};
+    match answer_card(cards, request_id, choose).await {
+        Ok(()) => Ok(chosen),
+        Err(NotAnswered::Unknown) => Err(unknown_request(request_id)),
+        Err(NotAnswered::Refused(why)) => Err(why),
+        Err(NotAnswered::Expired) => Err(format!("request '{request_id}' already expired")),
+    }
 }
 
 fn unknown_request(request_id: &str) -> String {
@@ -2141,7 +2121,7 @@ mod permit_tests {
             }
             tokio::task::yield_now().await;
         };
-        let answered = answer_request(&pending, "s1", &id, decision, scope).await;
+        let answered = answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", &id, decision, scope).await;
         if answered.is_err() {
             ask.abort();
             return (answered, None);
@@ -2221,13 +2201,13 @@ mod permit_tests {
                 }
                 tokio::task::yield_now().await;
             };
-            let refused = answer_request(&pending, "s1", &id, decision, scope).await;
+            let refused = answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", &id, decision, scope).await;
             assert!(
                 refused.as_ref().unwrap_err().contains("allow_once or deny"),
                 "{refused:?}"
             );
             // Still pending: the caller can answer it once.
-            let label = answer_request(&pending, "s1", &id, "allow_once", None)
+            let label = answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", &id, "allow_once", None)
                 .await
                 .unwrap();
             assert_eq!(label, crate::engine::permission::ALLOW_ONCE);
@@ -2292,13 +2272,13 @@ mod permit_tests {
                 },
             );
         }
-        assert!(answer_request(&pending, "s1", "other", "allow_once", None)
+        assert!(answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", "other", "allow_once", None)
             .await
             .is_err());
-        assert!(answer_request(&pending, "s1", "person", "allow_once", None)
+        assert!(answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", "person", "allow_once", None)
             .await
             .is_err());
-        assert!(answer_request(&pending, "s1", "missing", "deny", None)
+        assert!(answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", "missing", "deny", None)
             .await
             .is_err());
         assert_eq!(

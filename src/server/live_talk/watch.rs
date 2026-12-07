@@ -362,9 +362,14 @@ impl Talk {
             .global_sessions
             .rows_since(&self.session, from)
             .unwrap_or_default();
-        rows.iter()
-            .any(|row| row.side() == Side::Voice && !row.is_observation && row.author().is_person())
+        a_person_spoke(&rows)
     }
+}
+
+/// Whether a person said any of `rows` aloud in a talk: the one test of it
+/// (a look's need, a spoken answer to a card: `text_side`).
+pub(super) fn a_person_spoke(rows: &[crate::state_fs::sessions::ChatMsg]) -> bool {
+    rows.iter().any(|row| row.side() == Side::Voice && !row.is_observation && row.author().is_person())
 }
 
 /// A background task of `agent` ended in `session`: when a talk of that

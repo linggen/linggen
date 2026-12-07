@@ -311,7 +311,8 @@ fn doing_and_questions_are_what_runs_now() {
     };
     let card = |id: &str, voice: bool| OpenCard {
         id: id.into(),
-        question: format!("May I {id}?"),
+        question: Some(crate::engine::permission::build_outward_question(&format!("May I {id}?"), &crate::engine::permission::PermissionMode::Edit, "/p")),
+        asks: format!("May I {id}?"),
         voice,
     };
     let live = Live {
@@ -337,7 +338,7 @@ fn doing_and_questions_are_what_runs_now() {
         .collect();
     assert_eq!(
         asked,
-        ["needs their yes on the screen: \"May I change notes.md?\""]
+        ["needs their yes: \"May I change notes.md?\" (card-change notes.md). Choices: \"Allow once\" (Run this one command; it leaves this machine), a tap on the screen only; \"Deny\" (Block this action)"]
     );
     assert!(view.render().contains("needs their yes"));
     assert_eq!(
