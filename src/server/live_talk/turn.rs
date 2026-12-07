@@ -4,6 +4,7 @@
 //! side goes on beside it (`engine::side`).
 
 use super::rows::{checked, Line};
+use super::watch::Seat;
 use super::{Ended, Opening, Refusal, Served, Talk};
 use crate::engine::agent::AgentRunStatus;
 use crate::engine::live_loop::talk_was_stopped;
@@ -73,7 +74,7 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
         .await
         .map_err(|_| Refusal::NotHere)?;
     let floor = take_the_floor(state, &stood.sid).await?;
-    let (talk, opening, running) = record(state, &stood).await?;
+    let (talk, opening, running) = record(state, &stood, asked.level).await?;
     chat::person_is_here(state);
     let mark = chat::turn_place::mark_turn(&state.manager, &stood.sid, START.side(), &stood.place);
     talk.read_lines_kept(state).await;
@@ -93,6 +94,9 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
         // However the turn ended, the talk is over and can be asked about.
         task_talk.end(Ended::Failed);
         task_talk.close_lines().await;
+        // Its last look takes its place before the floor is let go, so a
+        // turn that waited for the talk comes after it.
+        task_talk.hung_up(&task_state);
         task_talk.keep_ended();
     });
     let Ok(Ok(Opening { told, rows })) = timeout(OPENING_WAIT, opening).await else {
@@ -157,10 +161,12 @@ async fn take_the_floor(state: &ServerState, session: &str) -> Result<OwnedMutex
 async fn record(
     state: &ServerState,
     stood: &Stood,
+    level: PermissionMode,
 ) -> Result<(Arc<Talk>, tokio::sync::oneshot::Receiver<Opening>, RunningOrigin), Refusal> {
     let gate = crate::server::admission::enter(&state.admission).await.ok_or(Refusal::Restarting)?;
     let from_row = crate::server::talk_view::start_row(state, &stood.sid);
-    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id, from_row);
+    let seat = Seat { root: stood.root.clone(), place: stood.place.clone(), creator: stood.creator, level };
+    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id, from_row, seat);
     let running = RunningOrigin::of_talk(talk.clone(), START.origin());
     drop(gate);
     Ok((talk, opening, running))

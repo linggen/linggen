@@ -406,6 +406,9 @@ pub struct AgentEngine {
     /// reads it (`last_assistant_text`) and publishes what the agent chose
     /// to say. Set per run by whoever woke the agent.
     pub(crate) reply_held: bool,
+    /// This run's task is a note to it alone: no row records its start
+    /// (`RunSetup::task_kept`).
+    pub(crate) task_unkept: bool,
     /// Where a person's messages sent during this turn wait: each step takes
     /// them in, so they join the running turn instead of ending it.
     pub(crate) inbox: Option<Inbox>,
@@ -781,6 +784,7 @@ impl AgentEngine {
             session_id: None,
             thinking_tx: None,
             reply_held: false,
+            task_unkept: false,
             inbox: None,
             plan_mode: false,
             plan: None,

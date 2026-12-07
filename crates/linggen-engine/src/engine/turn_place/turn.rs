@@ -64,6 +64,8 @@ pub struct RunSetup {
     task: String,
     images: Option<Vec<String>>,
     reply_held: bool,
+    /// The task is a note to this run alone: no row records it.
+    task_unkept: bool,
     plan_mode: bool,
     thinking: Option<UnboundedSender<StreamedToken>>,
 }
@@ -86,6 +88,14 @@ impl RunSetup {
     /// The reply is held: neither streamed, shown nor kept; the caller decides.
     pub fn reply_held(mut self, ok: bool) -> Self {
         self.reply_held = ok;
+        self
+    }
+
+    /// Whether a row of the session records the task the run starts on: not
+    /// for a note no row keeps (a look beside a live talk,
+    /// `TurnStart::keeps_its_kickoff`).
+    pub fn task_kept(mut self, ok: bool) -> Self {
+        self.task_unkept = !ok;
         self
     }
 
@@ -198,6 +208,7 @@ impl AgentEngine {
             self.pending_images = images;
         }
         self.reply_held = run.reply_held;
+        self.task_unkept = run.task_unkept;
         self.plan_mode = run.plan_mode;
         self.thinking_tx = run.thinking;
     }
@@ -208,6 +219,7 @@ impl AgentEngine {
     pub(crate) fn end_run(&mut self) {
         self.thinking_tx = None;
         self.reply_held = false;
+        self.task_unkept = false;
         self.inbox = None;
     }
 

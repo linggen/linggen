@@ -108,7 +108,29 @@ fn other_sides_since(
     if moved || since.iter().any(|r| r.agent_id != own || r.author() == RowAuthor::Compaction) {
         return None;
     }
-    Some(since.iter().filter(|r| r.side() != side).cloned().collect())
+    let others: Vec<ChatMsg> = since.iter().filter(|r| r.side() != side).cloned().collect();
+    // A result whose call was taken in before it (still running then) is
+    // read with its call: by a rebuild, one cache miss.
+    match result_after_its_call(&others, own) {
+        true => None,
+        false => Some(others),
+    }
+}
+
+/// Whether `rows` hold a tool result whose call is not among them.
+fn result_after_its_call(rows: &[ChatMsg], own: &str) -> bool {
+    let mut open: Vec<String> = Vec::new();
+    for row in rows {
+        match restored_tools::tool_row(row, own) {
+            Some(ToolRow::Call { name, .. }) => open.push(name),
+            Some(ToolRow::Result { name, .. }) => match open.iter().position(|n| *n == name) {
+                Some(at) => drop(open.remove(at)),
+                None => return true,
+            },
+            None => {}
+        }
+    }
+    false
 }
 
 /// Append `rows` (another side's, `other_sides_since`) to the cached thread,
@@ -135,6 +157,17 @@ async fn append(engine: &mut AgentEngine, ctx: &ChatRunCtx, rows: &[ChatMsg]) {
 /// message, a recall note, a reminder, a fresh thread's last words before.
 pub(crate) fn add(engine: &mut AgentEngine, message: ChatMessage) {
     engine.chat_history.push(message);
+}
+
+/// A held run's silences, kept nowhere by its caller (a look's SILENT,
+/// `live_talk::watch`): out of the engine's thread too, so the thread reads
+/// as a rebuild from the file would, and the next request's prefix is the same.
+pub(crate) fn forget_silences(engine: &mut AgentEngine, agent: &str) {
+    while engine.chat_history.last().is_some_and(|m| {
+        m.role == "assistant" && crate::server::resident::is_silent_reply(agent, &m.content)
+    }) {
+        engine.chat_history.pop();
+    }
 }
 
 /// Keep the engine's thread near `cap` messages, in chunks
@@ -985,18 +1018,21 @@ mod tests {
         assert_eq!(words, ["TYPED", "TYPED-ANSWER"]);
     }
 
-    /// Pinned, not wanted: a call of the other side whose result had not
-    /// landed when it was appended reads as having none, and its result,
-    /// appended alone later, is not read until the thread is rebuilt.
+    /// A call of the other side whose result had not landed when it was
+    /// appended reads as having none; its result, when it lands, has the
+    /// next sync rebuild the thread, so the two are read together.
     #[test]
-    fn a_call_appended_before_its_result_keeps_none_until_a_rebuild() {
+    fn a_call_appended_before_its_result_is_read_with_it_by_a_rebuild() {
         let agents = agents();
         let declared = HashMap::new();
         let reader = Reader { id: "ling", agents: &agents, native: true, others_read: &declared };
-        let mut thread = build_after(&[voice(call("ling", "Read"))], &reader, 0);
+        let thread = build_after(&[voice(call("ling", "Read"))], &reader, 0);
         assert_eq!(thread[1].content, "(result not kept)");
-        thread.extend(build_after(&[voice(result("ling", "Read", "a fig"))], &reader, 1));
-        assert_eq!(thread.len(), 2, "the late result alone adds nothing");
+        let mark = Some(ThreadMark { rows: 1, rewrites: 0 });
+        let late = [voice(result("ling", "Read", "a fig"))];
+        assert_eq!(other_sides_since(mark, (0, 2), &late, ("ling", Side::Text)), None, "stale: rebuilt");
+        let whole = [voice(call("ling", "Read")), voice(result("ling", "Read", "a fig"))];
+        assert_eq!(other_sides_since(mark, (0, 3), &whole, ("ling", Side::Text)).map(|r| r.len()), Some(2));
     }
 
     /// Only another member's newest calls come through, each result cut.

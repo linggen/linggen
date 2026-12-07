@@ -8,8 +8,9 @@
 //!   `tell_voice{for}` answers and a `drop` closes.
 //! - `drop {id}`: the Asked is closed.
 //!
-//! Starting a text run for an ask is the watch's (`watch.rs`, not built yet);
-//! a spoken answer to a card (`answer`) is not built yet either: refused.
+//! Once its row is kept, an ask, a remember or a drop is the watch's
+//! (`watch.rs`): it joins the text run in flight or starts a look. A spoken
+//! answer to a card (`answer`) is not built yet: refused.
 
 use super::{told_of, CallState, Refusal, Talk};
 use crate::engine::live_loop::{CallEnd, LiveAnswer};
@@ -18,6 +19,7 @@ use crate::server::talk_view::{talk_view, TEXT_SIDE};
 use crate::server::ServerState;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::sync::Arc;
 
 /// What the voice asks of her text side: a closed set.
 #[derive(Deserialize)]
@@ -42,8 +44,8 @@ impl Talk {
     /// sent again is the same call, answered as it was; one at a time, and
     /// none once the talk's lines are closed.
     pub(super) async fn text_side(
-        &self,
-        state: &ServerState,
+        self: &Arc<Self>,
+        state: &Arc<ServerState>,
         id: &str,
         args: &Value,
     ) -> Result<Value, Refusal> {
@@ -55,7 +57,8 @@ impl Talk {
             return Err(Refusal::Ended(self.ended()));
         }
         let mut kept = args.clone();
-        let answer = match serde_json::from_value::<Op>(args.clone()) {
+        let op = serde_json::from_value::<Op>(args.clone()).ok();
+        let answer = match op.as_ref().ok_or(()) {
             Err(_) => answered(
                 CallEnd::Refused,
                 "op must be read, ask, remember or drop, with what or id",
@@ -78,12 +81,11 @@ impl Talk {
                     .unwrap_or_default();
                 let asked = format!("a{rows}");
                 kept["asked"] = json!(asked);
-                // The watch (`watch.rs`, step 3) starts the text side's run for it here.
                 answered(CallEnd::Done, format!("taken {asked}"))
             }
             Ok(Op::Drop { id: asked }) => match talk_view(state, &self.session, self.from_row)
                 .await
-                .asked_is_open(&asked)
+                .asked_is_open(asked)
             {
                 true => answered(CallEnd::Done, "dropped"),
                 false => answered(CallEnd::Refused, format!("no open ask {asked}")),
@@ -101,8 +103,16 @@ impl Talk {
             return Err(Refusal::NotSaved);
         }
         let told = told_of(&answer);
+        let taken = answer.end == CallEnd::Done;
         self.change(|t| t.answered_at_the_door(id, answer));
         drop(said);
+        // Kept first, then the text side told: a look reads the row.
+        match op.filter(|_| taken) {
+            Some(Op::Ask { what }) => self.asked(state, (kept["asked"].as_str().unwrap_or_default(), &what, false)),
+            Some(Op::Remember { what }) => self.asked(state, (kept["asked"].as_str().unwrap_or_default(), &what, true)),
+            Some(Op::Drop { id: asked }) => self.dropped(state, &asked),
+            Some(Op::Read) | None => {}
+        }
         Ok(told)
     }
 }

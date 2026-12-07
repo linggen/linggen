@@ -55,7 +55,7 @@ const LISTED: &[(&str, usize, &str)] = &[
         "tests",
     ),
     // The thread's cache.
-    ("src/server/chat/thread.rs", 12, "the thread module itself; a row's side in its tests (`ChatMsg::side`)"),
+    ("src/server/chat/thread.rs", 13, "the thread module itself; a row's side in its tests (`ChatMsg::side`)"),
     ("src/structure_lock_tests.rs", 2, "a row's side in the side lock's fixture (`ChatMsg::side`, not the engine's)"),
     (
         "src/server/mcp_agent.rs",

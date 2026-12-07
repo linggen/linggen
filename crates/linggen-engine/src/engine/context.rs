@@ -876,6 +876,19 @@ pub async fn summarize_text(
     Some(result.to_string())
 }
 
+impl AgentEngine {
+    /// The reply its caller reads (`last_assistant_text`): the newest, but a
+    /// silence after words keeps the words — a run told more after it
+    /// answered (its mailbox) and answering SILENT has nothing to add.
+    pub(crate) fn keep_last_reply(&mut self, raw: &str) {
+        let said = self.last_assistant_text.as_deref().is_some_and(|t| !is_silence(t));
+        if said && is_silence(raw) {
+            return;
+        }
+        self.last_assistant_text = Some(raw.to_string());
+    }
+}
+
 /// The whole reply is the silence marker (`SILENT`, any case, bare
 /// punctuation around it allowed).
 pub(crate) fn is_silence(reply: &str) -> bool {

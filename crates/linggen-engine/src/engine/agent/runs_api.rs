@@ -260,7 +260,9 @@ impl AgentManager {
         Ok(())
     }
 
-    pub(crate) fn queue_run_notice(&self, run: &str, notice: String) -> bool {
+    /// Also how a live talk's watch tells a text run what came at its next
+    /// step (`server::live_talk::watch`). False once the run's mailbox is closed.
+    pub fn queue_run_notice(&self, run: &str, notice: String) -> bool {
         let mut queues = self.run_messages.lock().unwrap_or_else(|e| e.into_inner());
         let Some(queue) = queues.get_mut(run) else {
             return false;

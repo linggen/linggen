@@ -467,7 +467,7 @@ impl AgentEngine {
         // payload — into the parent's messages.jsonl as a system
         // observation, which then re-renders on every chat reload.
         if self.tools.get_manager().is_some() {
-            if self.tools.builtins.delegation_depth() == 0 {
+            if self.tools.builtins.delegation_depth() == 0 && !self.task_unkept {
                 let aid = self
                     .agent_id
                     .clone()
@@ -828,7 +828,7 @@ impl AgentEngine {
                     let _ = self.persist_assistant_message(&raw, session_id).await;
                     self.chat_history
                         .push(ChatMessage::new("assistant", raw.clone()));
-                    self.last_assistant_text = Some(raw.clone());
+                    self.keep_last_reply(&raw);
                     let done_ids: Vec<String> =
                         native_tool_calls.iter().map(|tc| tc.id.clone()).collect();
                     match self
@@ -916,7 +916,7 @@ impl AgentEngine {
                     let _ = self.persist_assistant_message(&raw, session_id).await;
                     self.chat_history
                         .push(ChatMessage::new("assistant", raw.clone()));
-                    self.last_assistant_text = Some(raw.clone());
+                    self.keep_last_reply(&raw);
                     match self
                         .try_closing_ask(state, session_id, &raw, true, &[])
                         .await?
@@ -989,7 +989,7 @@ impl AgentEngine {
                         let _ = self.persist_assistant_message(&raw, session_id).await;
                         // The caller of a held turn reads the reply from here.
                         if self.reply_held {
-                            self.last_assistant_text = Some(raw.clone());
+                            self.keep_last_reply(&raw);
                         }
                         match self
                             .try_closing_ask(

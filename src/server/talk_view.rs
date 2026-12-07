@@ -20,6 +20,7 @@ use crate::engine::agent::LEAD_AGENT_ID;
 use crate::engine::events::{BackgroundTask, ServerEvent};
 use crate::engine::side::Side;
 use crate::server::chat::{tool_row, ToolRow};
+use crate::server::live_talk::watch::Served;
 use crate::server::ServerState;
 use crate::state_fs::sessions::ChatMsg;
 use serde::Serialize;
@@ -229,7 +230,8 @@ impl TalkView {
 pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usize) -> TalkView {
     let store = &state.manager.global_sessions;
     let (_, rows) = store.rows_since(session, from_row).unwrap_or_default();
-    let talk_run = crate::server::resident::running_talk(session).and_then(|talk| talk.run());
+    let talk = crate::server::resident::running_talk(session);
+    let talk_run = talk.as_ref().and_then(|talk| talk.run());
     let live = Live {
         text_turn_runs: state.manager.has_pending_turn(session),
         tasks: state
@@ -240,6 +242,7 @@ pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usiz
             .collect(),
         cards: open_cards(state, session, talk_run.as_deref()).await,
         app_writes: app_writes(state, &rows).await,
+        served: talk.map(|talk| talk.served(state)).unwrap_or_default(),
     };
     build(&rows, from_row, &live)
 }
@@ -324,6 +327,8 @@ struct Live {
     cards: Vec<OpenCard>,
     /// The tool names, by place, that are an app's write actions.
     app_writes: HashSet<(String, String)>,
+    /// Which run serves each ask, from the talk's watch (`live_talk::watch`).
+    served: Served,
 }
 
 /// A call in the rows, with its result once it came.
@@ -333,6 +338,8 @@ struct Call {
     name: String,
     args: Value,
     place: Option<String>,
+    /// The run that made it.
+    run: Option<String>,
     /// The result's text, and whether the call failed.
     result: Option<(String, bool)>,
 }
@@ -342,16 +349,33 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
     let (calls, typed) = read_rows(rows, from_row);
     let mut items = Vec::new();
     let asks = asked(&calls);
+    let mut answered: HashSet<String> = HashSet::new();
     for call in calls.iter().filter(|call| call.side == Side::Text) {
-        items.extend(of_a_text_call(call, live, &asks));
+        let Some(mut item) = of_a_text_call(call, live, &asks) else {
+            continue;
+        };
+        if item.section == Section::Did && item.answers.is_none() {
+            item.answers = served_by(call, &asks, &live.served, &answered);
+        }
+        answered.extend(item.answers.clone());
+        items.push(item);
     }
-    let answered: HashSet<&str> = items
-        .iter()
-        .filter_map(|item: &Item| item.answers.as_deref())
+    // An ask nothing else answered is answered by its run's end.
+    let mut ends: Vec<&Ask> = asks
+        .values()
+        .filter(|ask| !ask.dropped && !answered.contains(&ask.id))
         .collect();
+    ends.sort_by_key(|ask| ask.at);
+    for ask in ends {
+        let Some((_, Some(failed))) = live.served.asks.get(&ask.id) else {
+            continue;
+        };
+        items.push(ask.ended(*failed));
+        answered.insert(ask.id.clone());
+    }
     items.extend(keep_asked(
         asks.values()
-            .map(|ask| ask.item(answered.contains(ask.id.as_str())))
+            .map(|ask| ask.item(answered.contains(&ask.id)))
             .collect(),
     ));
     items.extend(doing(&calls, typed, live));
@@ -378,13 +402,13 @@ fn read_rows(rows: &[ChatMsg], from_row: usize) -> (Vec<Call>, Option<(usize, St
         let at = from_row + i;
         match tool_row(row, LEAD_AGENT_ID) {
             Some(ToolRow::Call { name, args }) => {
-                let place = row.place.clone();
                 calls.push(Call {
                     at,
                     side: row.side(),
                     name,
                     args,
-                    place,
+                    place: row.place.clone(),
+                    run: row.run_id.clone(),
                     result: None,
                 });
             }
@@ -437,6 +461,31 @@ impl Ask {
             false => item.open(),
         }
     }
+}
+
+impl Ask {
+    /// The ask's run is over and nothing else answered it: a Did that says
+    /// how it ended, told.
+    fn ended(&self, failed: bool) -> Item {
+        let what = cut(&self.what, 60);
+        let text = match failed {
+            true => format!("could not finish your ask {} (\"{what}\")", self.id),
+            false => format!("done with your ask {} (\"{what}\"); anything to show is in the chat", self.id),
+        };
+        let item = Item::new(format!("e{}", self.id), Section::Did, text, usize::MAX - 1);
+        Item { answers: Some(self.id.clone()), ..item }
+    }
+}
+
+/// The ask a Did of the text side answers: the oldest still open, asked
+/// before it, of those the call's run serves (`live_talk::watch`).
+fn served_by(call: &Call, asks: &HashMap<String, Ask>, served: &Served, answered: &HashSet<String>) -> Option<String> {
+    let run = call.run.as_ref()?;
+    asks.values()
+        .filter(|ask| !ask.dropped && ask.at < call.at && !answered.contains(&ask.id))
+        .filter(|ask| served.asks.get(&ask.id).is_some_and(|(by, _)| by.as_ref() == Some(run)))
+        .min_by_key(|ask| ask.at)
+        .map(|ask| ask.id.clone())
 }
 
 /// The voice's asks in the calls, by id, with those it dropped marked.
@@ -596,40 +645,51 @@ fn keep_asked(mut asks: Vec<Item>) -> Vec<Item> {
 /// call), and its running background tasks.
 fn doing(calls: &[Call], typed: Option<(usize, String)>, live: &Live) -> Vec<Item> {
     let mut items = Vec::new();
-    if live.text_turn_runs {
-        let since = typed.as_ref().map_or(0, |(at, _)| *at);
-        let newest = calls
-            .iter()
-            .rev()
-            .find(|c| c.side == Side::Text && c.at > since);
-        let mut text = match &typed {
-            Some((_, words)) => format!("working on \"{}\"", cut(words, TYPED_CHARS)),
-            None => "working".to_string(),
-        };
-        if let Some(call) = newest {
-            let state = if call.result.is_none() { "now" } else { "last" };
-            text.push_str(&format!("; {state}: {}", call.name));
+    match &live.served.looking {
+        // A look at what is said is no work to tell; one for her asks is.
+        Some(asks) if asks.is_empty() => {}
+        Some(asks) => {
+            let mut asks = asks.clone();
+            asks.sort();
+            let text = format!("working on your ask {}", asks.join(", "));
+            items.push(Item::new("doing-turn".to_string(), Section::Doing, text, usize::MAX).open());
         }
-        items.push(Item::new("doing-turn".to_string(), Section::Doing, text, usize::MAX).open());
+        None if live.text_turn_runs => items.push(typed_turn(calls, typed)),
+        None => {}
     }
-    for task in live.tasks.iter().take(DOING_TASKS) {
+    items.extend(tasks_doing(live));
+    items
+}
+
+/// The typed turn running: what was typed, and its newest call.
+fn typed_turn(calls: &[Call], typed: Option<(usize, String)>) -> Item {
+    let since = typed.as_ref().map_or(0, |(at, _)| *at);
+    let newest = calls
+        .iter()
+        .rev()
+        .find(|c| c.side == Side::Text && c.at > since);
+    let mut text = match &typed {
+        Some((_, words)) => format!("working on \"{}\"", cut(words, TYPED_CHARS)),
+        None => "working".to_string(),
+    };
+    if let Some(call) = newest {
+        let state = if call.result.is_none() { "now" } else { "last" };
+        text.push_str(&format!("; {state}: {}", call.name));
+    }
+    Item::new("doing-turn".to_string(), Section::Doing, text, usize::MAX).open()
+}
+
+/// The session's running background tasks, the first few.
+fn tasks_doing(live: &Live) -> impl Iterator<Item = Item> + '_ {
+    live.tasks.iter().take(DOING_TASKS).map(|task| {
         let activity = task
             .activity
             .as_deref()
             .map(|a| format!(" ({a})"))
             .unwrap_or_default();
         let text = format!("background task: {}{activity}", task.title);
-        items.push(
-            Item::new(
-                format!("task-{}", task.id),
-                Section::Doing,
-                text,
-                usize::MAX,
-            )
-            .open(),
-        );
-    }
-    items
+        Item::new(format!("task-{}", task.id), Section::Doing, text, usize::MAX).open()
+    })
 }
 
 /// Each section held to its count, newest first; Asked is kept by

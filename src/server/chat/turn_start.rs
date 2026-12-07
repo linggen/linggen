@@ -471,14 +471,15 @@ mod structure_lock {
         assert_eq!(outside("TurnStart::LiveVoice"), [want("src/server/live_talk/turn.rs", 1)]);
         assert_eq!(outside("stand_down("), [want("src/server/chat/handler.rs", 1)]);
         // A turn beside a talk is driven as a typed one (the voice's driver
-        // would give it the lean prompt, no manuals), and keeps no kickoff
-        // row. The talk's watch (`live_talk/watch.rs`) will be the one file
-        // that starts one; until it is built, none does.
+        // would give it the lean prompt, no manuals), keeps no kickoff row
+        // and holds its reply. The talk's watch is the one file that starts
+        // one.
         use super::TurnStart;
         use crate::engine::session_spec::Driver;
         assert_eq!(TurnStart::BesideTheTalk.driver(), Driver::Typed);
         assert!(!TurnStart::BesideTheTalk.keeps_its_kickoff());
-        assert!(outside("TurnStart::BesideTheTalk").is_empty(), "{:?}", outside("TurnStart::BesideTheTalk"));
+        assert!(TurnStart::BesideTheTalk.holds_its_reply());
+        assert_eq!(outside("TurnStart::BesideTheTalk"), [want("src/server/live_talk/watch.rs", 1)]);
     }
 
     /// The words a person spoke reach the one place that weighs a spoken

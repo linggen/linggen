@@ -166,10 +166,12 @@ fn a_task_end_and_a_delivery_have_the_members_kept_model_chosen_for_them() {
     assert_eq!(
         files_with(&["ModelBy::TheMembersKeptModel"]),
         // The turn core (which chooses it) and the doors that ask for it: a
-        // live talk's too, for the helpers its calls start.
+        // live talk's too, for the helpers its calls start, and its watch's
+        // looks (the text side's model, kept).
         [
             "src/server/chat/handler.rs",
             "src/server/live_talk/turn.rs",
+            "src/server/live_talk/watch.rs",
             "src/server/resident/triggers.rs",
             "src/server/tasks.rs",
         ]

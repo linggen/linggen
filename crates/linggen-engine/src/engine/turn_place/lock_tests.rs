@@ -13,6 +13,7 @@ const TURN_FIELDS: &[&str] = &[
     "observations",
     "pending_images",
     "reply_held",
+    "task_unkept",
     "thinking_tx",
     "inbox",
     "plan_mode",
@@ -84,13 +85,13 @@ const LISTED: &[(&str, usize, &str)] = &[
     // The loop itself: what it observes, its last words, the kickoff it drains.
     (
         "crates/linggen-engine/src/engine/mod.rs",
-        23,
+        20,
         "the loop drains a mission's kickoff and keeps its last words (a held turn's plain reply too); tests",
     ),
     (
         "crates/linggen-engine/src/engine/context.rs",
-        2,
-        "the loop's observations",
+        3,
+        "the loop's observations; the reply its caller reads (`keep_last_reply`)",
     ),
     (
         "crates/linggen-engine/src/engine/plan.rs",

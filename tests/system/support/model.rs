@@ -15,6 +15,12 @@ pub const UNSCRIPTED: &str = "(unscripted reply)";
 /// The scenario name of the catch-all, so its calls can be counted.
 const CATCH_ALL: &str = "unscripted";
 
+/// What every note of a look beside a live talk begins with (the engine's
+/// `prompts/talk.toml`): Ling's calls that answer one are a look's.
+pub const LOOK: &str = "[beside the talk]";
+/// The scenario of the scripted looks.
+const LOOKS: &str = "look";
+
 /// One member, as the fake model recognises it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Agent {
@@ -98,11 +104,21 @@ pub struct Call {
 }
 
 impl FakeModel {
-    pub async fn start(scripts: &[(Agent, Vec<Reply>)], extras: &[Extra]) -> Self {
+    /// `looks`: what Ling's looks beside a live talk answer, call by call;
+    /// past them, and with none, every look answers SILENT. Ling's own script
+    /// is for her other turns.
+    pub async fn start(scripts: &[(Agent, Vec<Reply>)], extras: &[Extra], looks: &[Reply]) -> Self {
         let mut builder = ServerBuilder::new();
         for (agent, replies) in scripts {
             builder = builder.fixtures(member_fixtures(*agent, replies));
         }
+        let look = || Fixture::new().match_system_prompt(Agent::Ling.marker()).match_user_message(LOOK);
+        for (i, reply) in looks.iter().enumerate() {
+            let need = if i == 0 { String::new() } else { i.to_string() };
+            let next = (i + 1).to_string();
+            builder = builder.fixture(respond(look(), reply).with_scenario(LOOKS, Some(&need), Some(&next)).with_priority(7));
+        }
+        builder = builder.fixture(look().respond_with_content("SILENT").with_priority(6));
         for extra in extras {
             builder = builder.fixture(
                 Fixture::new()
@@ -138,6 +154,12 @@ impl FakeModel {
             .into_iter()
             .filter(|c| c.scenario.as_deref() == Some(agent.id()))
             .collect()
+    }
+
+    /// Ling's calls that answer a look beside a live talk, in order: its
+    /// note is their last person's message.
+    pub fn looks(&self) -> Vec<Call> {
+        self.calls().into_iter().filter(|c| c.last_user().contains(LOOK)).collect()
     }
 
     /// Calls no script covered: unmatched, or answered by the catch-all.
@@ -188,6 +210,17 @@ fn parse_call(r: &CapturedRequest) -> Call {
 }
 
 impl Call {
+    /// The text of the call's last user message.
+    pub fn last_user(&self) -> String {
+        let messages = self.body["messages"].as_array().cloned().unwrap_or_default();
+        let last = messages.iter().rev().find(|m| m["role"] == "user");
+        last.map(|m| match &m["content"] {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        })
+        .unwrap_or_default()
+    }
+
     /// Every image the call carried, as its `data:` URL.
     pub fn images(&self) -> Vec<String> {
         fn walk(v: &Value, out: &mut Vec<String>) {

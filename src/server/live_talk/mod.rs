@@ -25,6 +25,7 @@ pub(crate) mod routes;
 mod rows;
 mod text_side;
 mod turn;
+pub(crate) mod watch;
 
 use crate::engine::live_loop::{CallEnd, LiveAnswer, LiveCall, LiveOpening, LiveTalk};
 use crate::util::LockExt;
@@ -33,7 +34,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::{oneshot, watch};
+use tokio::sync::oneshot;
 
 pub(super) use turn::{end_all_for_a_restart, serve};
 
@@ -167,9 +168,12 @@ pub(crate) struct Talk {
     /// Where the talk's view of the session starts (`talk_view::start_row`),
     /// fixed as it opens.
     from_row: usize,
+    /// Where its text side works, and the watch that has it look.
+    seat: watch::Seat,
+    watch: watch::Watch,
     inner: Mutex<Inner>,
     /// Bumped whenever something a waiter may wait for has changed.
-    changed: watch::Sender<u64>,
+    changed: tokio::sync::watch::Sender<u64>,
     /// The line ids of the session's rows, and whether rows are still taken.
     /// Held across a write, so a line is written once and none after the end.
     said: tokio::sync::Mutex<rows::Said>,
@@ -205,7 +209,7 @@ pub(crate) fn find(id: &str, session: &str) -> Found {
 }
 
 impl Talk {
-    fn new(session: &str, agent: &str, from_row: usize) -> (Arc<Self>, oneshot::Receiver<Opening>) {
+    fn new(session: &str, agent: &str, from_row: usize, seat: watch::Seat) -> (Arc<Self>, oneshot::Receiver<Opening>) {
         let id = format!("talk-{}-{}", *BOOT, NEXT_TALK.fetch_add(1, Ordering::Relaxed));
         let (opener, opening) = oneshot::channel();
         let inner = Inner { quiet_since: Some(Instant::now()), opener: Some(opener), ..Default::default() };
@@ -214,8 +218,10 @@ impl Talk {
             session: session.to_string(),
             agent: agent.to_string(),
             from_row,
+            seat,
+            watch: Default::default(),
             inner: Mutex::new(inner),
-            changed: watch::Sender::new(0),
+            changed: tokio::sync::watch::Sender::new(0),
             said: Default::default(),
         });
         (talk, opening)

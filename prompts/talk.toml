@@ -1,0 +1,45 @@
+# What the text side is told when it looks at a live talk beside it
+# (server/live_talk/watch.rs; design-one-agent-many-models § 7.3). The note
+# rides as the look's last message and is never kept as a row. Every text
+# the watch sends a run begins with "[beside the talk]" or "[your voice
+# asks]". A user may override any table from ~/.linggen/prompts/talk.toml.
+
+[look]
+description = "The note a look beside a live talk runs on"
+vars = ["lines", "view"]
+text = '''[beside the talk] Your voice is talking with them live; you are the same you, on the stronger model, with your tools. {lines} new spoken lines since your last look; they are above.
+
+Read what was said. Do what helps: keep what they told about themselves, by your memory manual; recall what would help your next spoken line and tell it with tell_voice; do what your voice was asked or promised aloud; if something said aloud was wrong, tell a correction. Tell your voice through tell_voice, never in the chat. Work that takes more than half a minute goes to a background Task. Most looks need nothing: then answer SILENT.
+
+What your voice sees of you now:
+{view}'''
+
+[after]
+description = "The note of the look a live talk's end leaves"
+vars = ["lines", "view"]
+text = '''[beside the talk] The live talk has just ended; you are the same you who was talking, on the stronger model, with your tools. {lines} new spoken lines since your last look; they are above.
+
+Read what was said. Keep what they told about themselves, by your memory manual. Finish what you were asked or promised aloud: what they asked for lands here in the chat as your reply. Nobody is listening for your voice now. When nothing is left to do, answer SILENT.
+
+Where things stood:
+{view}'''
+
+[asked]
+description = "An ask of the voice, sent to the text run in flight at its next step"
+vars = ["id", "what"]
+text = "[your voice asks] Her ask {id}: {what}\nDo it, and tell her with tell_voice (for: {id}) in a sentence or two."
+
+[remember]
+description = "A remember of the voice, sent to the text run in flight at its next step"
+vars = ["id", "what"]
+text = "[your voice asks] Her ask {id}, to keep: {what}\nKeep it in your memory as their own words (user_directed), by your memory manual."
+
+[dropped]
+description = "The voice dropped an ask a text run may be working on"
+vars = ["id"]
+text = "[your voice asks] Never mind her ask {id}: they no longer want it. Stop work on it."
+
+[said]
+description = "What was said aloud while a look runs, sent at its next step"
+vars = ["lines"]
+text = "[beside the talk] Said aloud meanwhile:\n{lines}"

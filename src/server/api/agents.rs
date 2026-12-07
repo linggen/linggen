@@ -90,6 +90,14 @@ pub(crate) async fn cancel_agent_run(
     if !theirs {
         return (StatusCode::FORBIDDEN, "that session is another person's").into_response();
     }
+    // Stop in the chat stops what the chat shows running, the text side; a
+    // live talk ends only by its own End (design-one-agent-many-models § 8).
+    let talk = session.as_deref().and_then(crate::server::resident::running_talk);
+    if talk.is_some_and(|talk| talk.run().as_deref() == Some(req.run_id.as_str())) {
+        stop_the_text_side(&state, session.as_deref().unwrap_or_default(), &req.run_id).await;
+        let _ = state.events_tx.send(ServerEvent::StateUpdated);
+        return Json(CancelRunResponse { status: "ok".to_string() }).into_response();
+    }
     match state.manager.cancel_run_tree(&req.run_id).await {
         Ok(runs) => {
             drop_pending_asks(&state, &runs).await;
@@ -114,6 +122,20 @@ pub(crate) async fn cancel_agent_run(
             .into_response()
         }
         Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// Stop the text side's runs in `session`, every top-level one but the
+/// voice's (`voice`), and drop the cards they asked.
+async fn stop_the_text_side(state: &ServerState, session: &str, voice: &str) {
+    let runs = state.manager.run_store.list_runs(Some(session));
+    let text = runs.iter().filter(|run| {
+        run.parent_run_id.is_none() && run.status == crate::engine::agent::AgentRunStatus::Running && run.run_id != voice
+    });
+    for run in text {
+        if let Ok(runs) = state.manager.cancel_run_tree(&run.run_id).await {
+            drop_pending_asks(state, &runs).await;
+        }
     }
 }
 

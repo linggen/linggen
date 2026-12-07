@@ -56,6 +56,8 @@ pub struct World {
 #[derive(Default)]
 pub struct Setup {
     pub scripts: Vec<(Agent, Vec<Reply>)>,
+    /// What Ling's looks beside a live talk answer, in order (`FakeModel::start`).
+    pub looks: Vec<Reply>,
     pub extras: Vec<Extra>,
     /// Load the real embedding model in the engine's memory (slow; few tests).
     pub embedder: bool,
@@ -104,6 +106,12 @@ impl Setup {
         self
     }
 
+    /// What Ling's looks beside a live talk answer, in order; past these, SILENT.
+    pub fn looks(mut self, replies: Vec<Reply>) -> Self {
+        self.looks = replies;
+        self
+    }
+
     /// Linggen's daily session saved off before the engine starts, whatever
     /// the engine's default: every app's chat is a session of its own.
     pub fn setting_off(mut self) -> Self {
@@ -144,7 +152,7 @@ impl World {
 
     pub async fn start_with_home(setup: Setup, prepare: impl FnOnce(&Home)) -> Self {
         let home = Home::new();
-        let model = FakeModel::start(&setup.scripts, &setup.extras).await;
+        let model = FakeModel::start(&setup.scripts, &setup.extras, &setup.looks).await;
         Memory::prepare(&home, setup.embedder);
         let port = Engine::new_port();
         let mut vars = home.base_vars();

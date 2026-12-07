@@ -26,6 +26,13 @@ pub mod keys {
     pub const VOICE_MANNER: &str = "voice.manner";
     pub const VOICE_DIRECTORY: &str = "voice.directory";
     pub const VOICE_NOW: &str = "voice.now";
+    // -- talk.* (the text side's watch beside a live talk, `server::live_talk::watch`)
+    pub const TALK_LOOK: &str = "talk.look";
+    pub const TALK_AFTER: &str = "talk.after";
+    pub const TALK_ASKED: &str = "talk.asked";
+    pub const TALK_REMEMBER: &str = "talk.remember";
+    pub const TALK_DROPPED: &str = "talk.dropped";
+    pub const TALK_SAID: &str = "talk.said";
     // -- system-prompt.* --------------------------------------------------
     pub const SYSTEM_FALLBACK_IDENTITY: &str = "system-prompt.fallback_identity";
     pub const SYSTEM_SKILLS_HEADER: &str = "system-prompt.skills_header";
@@ -118,6 +125,7 @@ pub use keys::{
 const TOML_DEFAULTS: &[(&str, &str)] = &[
     ("work-code", include_str!("../../../prompts/work-code.toml")),
     ("voice", include_str!("../../../prompts/voice.toml")),
+    ("talk", include_str!("../../../prompts/talk.toml")),
     (
         "system-prompt",
         include_str!("../../../prompts/system-prompt.toml"),
@@ -475,6 +483,12 @@ mod tests {
             keys::VOICE_MANNER,
             keys::VOICE_DIRECTORY,
             keys::VOICE_NOW,
+            keys::TALK_LOOK,
+            keys::TALK_AFTER,
+            keys::TALK_ASKED,
+            keys::TALK_REMEMBER,
+            keys::TALK_DROPPED,
+            keys::TALK_SAID,
             keys::SYSTEM_WORLD_BLOCK,
             keys::SYSTEM_NOTES_BLOCK,
             keys::SYSTEM_UNAVAILABLE_HEADER,

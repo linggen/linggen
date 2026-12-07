@@ -42,6 +42,7 @@ fn quiet() -> Live {
         tasks: Vec::new(),
         cards: Vec::new(),
         app_writes: HashSet::new(),
+        served: Served::default(),
     }
 }
 
@@ -202,6 +203,59 @@ fn an_ask_is_answered_by_what_names_it() {
         .is_empty());
 }
 
+/// An ask is answered by a Did of the run that serves it, else by that run's
+/// end: told either way, and the ask closed. A Did of another run answers
+/// nothing; an ask whose run still runs stays open.
+#[test]
+fn an_ask_is_answered_by_its_runs_did_or_its_end() {
+    let ask = |what: &str, id: &str, op: &str| json!({"op": op, "what": what, "asked": id});
+    let by = |run: &str, rows: [ChatMsg; 2]| rows.map(|row| ChatMsg { run_id: Some(run.into()), ..row });
+    let rows = [
+        call(Side::Voice, TEXT_SIDE, ask("I am a nurse", "a0", "remember"), "taken a0", false),
+        call(Side::Voice, TEXT_SIDE, ask("a podcast", "a2", "ask"), "taken a2", false),
+        call(Side::Voice, TEXT_SIDE, ask("the weather", "a4", "ask"), "taken a4", false),
+        call(Side::Voice, TEXT_SIDE, ask("a recipe", "a6", "ask"), "taken a6", false),
+        by("r-other", call(Side::Text, "mcp__memory__memory_add", json!({"content": "likes figs"}), "kept", false)),
+        by("r-look", call(Side::Text, "mcp__memory__memory_add", json!({"content": "works as a nurse"}), "kept", false)),
+    ]
+    .concat();
+    let served = |run: Option<&str>, over: Option<bool>| (run.map(str::to_string), over);
+    let live = Live {
+        served: Served {
+            asks: [
+                ("a0".to_string(), served(Some("r-look"), None)),
+                ("a2".to_string(), served(Some("r-done"), Some(false))),
+                ("a4".to_string(), served(Some("r-fail"), Some(true))),
+                ("a6".to_string(), served(None, None)),
+            ]
+            .into(),
+            looking: Some(vec!["a0".to_string()]),
+        },
+        text_turn_runs: true,
+        ..quiet()
+    };
+    let view = build(&rows, 0, &live);
+    let asked: Vec<(&str, bool)> = of(&view, Section::Asked).iter().map(|i| (i.id.as_str(), i.open)).collect();
+    assert_eq!(asked, [("a6", true), ("a4", false), ("a2", false), ("a0", false)]);
+    let did: Vec<(&str, Option<&str>, Weight)> =
+        of(&view, Section::Did).iter().map(|i| (i.text.as_str(), i.answers.as_deref(), i.section.weight(i))).collect();
+    assert_eq!(
+        did,
+        [
+            ("done with your ask a2 (\"a podcast\"); anything to show is in the chat", Some("a2"), Weight::Tell),
+            ("could not finish your ask a4 (\"the weather\")", Some("a4"), Weight::Tell),
+            ("kept in memory: \"works as a nurse\"", Some("a0"), Weight::Tell),
+            ("kept in memory: \"likes figs\"", None, Weight::Quiet),
+        ]
+    );
+    // The look runs for her ask: that is what it is doing.
+    let doing: Vec<&str> = of(&view, Section::Doing).iter().map(|i| i.text.as_str()).collect();
+    assert_eq!(doing, ["working on your ask a0"]);
+    // A look for no ask is no work to tell.
+    let looking = Live { served: Served { looking: Some(Vec::new()), ..Default::default() }, text_turn_runs: true, ..quiet() };
+    assert!(of(&build(&rows, 0, &looking), Section::Doing).is_empty());
+}
+
 /// Live facts: the running turn (what was typed, its newest call), its tasks,
 /// and the cards that are not the voice's own call's.
 #[test]
@@ -233,6 +287,7 @@ fn doing_and_questions_are_what_runs_now() {
         tasks: ["1", "2", "3", "4"].map(task).to_vec(),
         cards: vec![card("change notes.md", false), card("burn it", true)],
         app_writes: HashSet::new(),
+        served: Served::default(),
     };
     let view = build(&rows, 40, &live);
     let doing: Vec<&str> = of(&view, Section::Doing)
@@ -360,6 +415,7 @@ fn talk_view_is_the_only_builder_and_renderer() {
         [
             ("src/server/live_talk/text_side.rs".to_string(), 2),
             ("src/server/live_talk/turn.rs".to_string(), 1),
+            ("src/server/live_talk/watch.rs".to_string(), 1),
             ("src/server/talk_view.rs".to_string(), 1),
         ]
     );

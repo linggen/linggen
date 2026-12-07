@@ -10,6 +10,7 @@ use crate::server::chat::{client_id_of, person_is_here};
 use crate::server::ServerState;
 use serde::Deserialize;
 use std::collections::HashSet;
+use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -63,22 +64,32 @@ impl Talk {
 
     /// Keep `lines`, in their order; a line kept before stays as it is. The
     /// ids now kept, for the page to forget.
-    pub(super) async fn say(&self, state: &ServerState, lines: &[Line]) -> Result<Vec<String>, Refusal> {
+    /// A person's line kept here has the text side look (`watch`); hers
+    /// does not.
+    pub(super) async fn say(self: &Arc<Self>, state: &Arc<ServerState>, lines: &[Line]) -> Result<Vec<String>, Refusal> {
         checked(lines)?;
         let mut said = self.said.lock().await;
         if said.closed {
             return Err(Refusal::Ended(self.ended()));
         }
+        let mut spoke = false;
+        let mut kept = Ok(());
         for line in lines.iter().filter(|line| !line.text.trim().is_empty()) {
             if said.kept.contains(line.id.trim()) {
                 continue;
             }
             if !self.keep(state, line).await {
-                return Err(Refusal::NotSaved);
+                kept = Err(Refusal::NotSaved);
+                break;
             }
             said.kept.insert(line.id.trim().to_string());
+            spoke |= line.who == Who::Person;
         }
-        Ok(lines.iter().map(|line| line.id.clone()).collect())
+        drop(said);
+        if spoke {
+            self.spoke(state);
+        }
+        kept.map(|()| lines.iter().map(|line| line.id.clone()).collect())
     }
 
     /// One line as a row of the voice side: the person's is theirs, heard;
