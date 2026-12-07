@@ -1538,12 +1538,19 @@ async fn a_card_is_answered_aloud_once_they_said_it() {
     let page = Page::open(&w, &sid, None, json!({})).await;
     assert!(page.opened["instruction"].as_str().unwrap().contains(&id), "{}", page.opened["instruction"]);
     let answer = json!({"op": "answer", "card": id, "choice": choice});
+    // Nobody spoke: refused once the moment for their line is over.
+    let asked = Instant::now();
     let early = page.call("v1", "text_side", answer.clone()).await;
     assert_eq!(early["state"], "refused", "{early}");
     assert!(early["result"].as_str().unwrap().contains("not answered it aloud"), "{early}");
-    page.say(&[("y1", "ling", "May I write the notes to that folder?"), ("y2", "person", "Yes, that folder.")]).await;
+    assert!(asked.elapsed() >= Duration::from_secs(4), "{:?}", asked.elapsed());
+    page.say(&[("y1", "ling", "May I write the notes to that folder?")]).await;
+    // Her call comes before their line is kept: it waits for it.
     let mark = w.mark();
-    let taken = page.call("v2", "text_side", answer.clone()).await;
+    let (taken, _) = tokio::join!(page.call("v2", "text_side", answer.clone()), async {
+        tokio::time::sleep(Duration::from_millis(800)).await;
+        page.say(&[("y2", "person", "Yes, that folder.")]).await
+    });
     assert_eq!(taken["state"], "done", "{taken}");
     assert!(w.api.pending(&sid, None).await.is_empty(), "the card was taken");
     assert_eq!(page.call("v2", "text_side", answer.clone()).await, taken, "the same call, the same answer");

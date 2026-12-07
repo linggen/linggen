@@ -11,7 +11,9 @@
 //! - `answer {card, choice}`: a card the voice was shown answered with what
 //!   the person said aloud (design § 11.1), through the one place a card is
 //!   answered (`tool_exec::answer_card`), as a tap is: the first answer wins.
-//!   Refused, with why, when nobody spoke since she was shown it, when the
+//!   Her call comes inside her reply, before the page keeps the person's
+//!   line: it waits a moment for it (`ANSWER_WAIT`). Refused, with why,
+//!   when nobody spoke since she was shown it, when the
 //!   choice is not one it offers, or when it is a tap only
 //!   (`permission::answer_is_a_tap`).
 //!
@@ -59,6 +61,11 @@ impl Talk {
         id: &str,
         args: &Value,
     ) -> Result<Value, Refusal> {
+        if let Ok(Op::Answer { card, .. }) = serde_json::from_value::<Op>(args.clone()) {
+            if self.look(|t| over(t, id)).is_none() {
+                self.until_they_answered(state, &card).await;
+            }
+        }
         let said = self.said.lock().await;
         if let Some(over) = self.look(|t| over(t, id)) {
             return Ok(over);
@@ -127,7 +134,29 @@ impl Talk {
     }
 }
 
+/// How long a spoken answer waits for the person's words to be kept: a page
+/// keeps their line when her reply to it is over, and her call that answers
+/// the card is made inside that reply.
+const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
 impl Talk {
+    /// Until a person's line said since the voice was shown `card` is kept,
+    /// or [`ANSWER_WAIT`] is over. Holds no lock: the line is kept meanwhile.
+    async fn until_they_answered(&self, state: &ServerState, card: &str) {
+        let card = format!("card-{}", card.trim().trim_start_matches("card-"));
+        let deadline = std::time::Instant::now() + ANSWER_WAIT;
+        while std::time::Instant::now() < deadline {
+            let Some(shown_at) = self.card_shown_at(&card) else {
+                return;
+            };
+            let (_, since) = state.manager.global_sessions.rows_since(&self.session, shown_at).unwrap_or_default();
+            if super::watch::a_person_spoke(&since) {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+    }
+
     /// Answer the card `card` with `choice`, said aloud by the person: see
     /// the module's `answer`. Called under the talk's `said` lock, so no
     /// line is kept meanwhile.
