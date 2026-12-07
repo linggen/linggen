@@ -37,7 +37,7 @@ export function LocalDownload({ step, busy, fallback, onStart, onCancel }: {
         </> : <>
           <p className="font-semibold text-slate-700 dark:text-slate-200">{p.line}</p>
           <Bar percent={p.kind === 'downloading' ? p.percent : null} />
-          {p.kind === 'downloading' && p.note && <p className={hintCls}>{p.note}</p>}
+          {p.kind === 'downloading' && p.retrying && <p className={hintCls}><span>{p.retrying}</span> <span>{p.note}</span></p>}
         </>}
         {fallback && <p className={hintCls}>{fallback}</p>}
       </div>

@@ -15,7 +15,7 @@ const ZH: Record<string, string> = new Function(
 // The Qwen voice as `/api/uses` sends it on a 32 GB Mac with 120 GB free (src/server/api/uses.rs `OptionRow::lane`).
 const qwen = (lane: Partial<NonNullable<UseOption['lane']>> = {}, state: UseOption['state'] = 'download'): UseOption => ({
   id: 'qwen', name: 'Qwen3-TTS 0.6B', state, model_id: 'mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16',
-  source: { way: 'local', size_gb: 2.8, free: true },
+  source: { way: 'local', size_gb: 2.5, free: true },
   lane: { needs_memory_gb: 16, needs_disk_gb: 6, memory_gb: 32, disk_free_gb: 120, ...lane },
 });
 const cloud: UseOption = { id: 'linggen-cloud', name: 'cloud', state: 'ready', source: { way: 'account', provider: 'Linggen Cloud' } };
@@ -24,13 +24,13 @@ const speak = (option: UseOption, choice: string | null = null): UseRow => ({ ch
 test('(a) the confirm panel says the model, its download, its needs and this Mac', () => {
   const panel = confirmPanel(qwen());
   assert.deepEqual(panel, {
-    title: 'Download Qwen3-TTS 0.6B (2.8 GB) to this Mac?',
+    title: 'Download Qwen3-TTS 0.6B (2.5 GB) to this Mac?',
     reason: null,
     needs: 'Needs 16 GB memory and 6 GB free disk.',
     has: 'This Mac: 32 GB memory, 120 GB free.',
     canStart: true,
   });
-  assert.equal(translateFrom(ZH, panel!.title), '把 Qwen3-TTS 0.6B（2.8 GB）下载到这台 Mac？');
+  assert.equal(translateFrom(ZH, panel!.title), '把 Qwen3-TTS 0.6B（2.5 GB）下载到这台 Mac？');
   assert.equal(translateFrom(ZH, panel!.needs), '需要 16 GB 内存和 6 GB 可用磁盘。');
   assert.equal(translateFrom(ZH, panel!.has), '这台 Mac：32 GB 内存，120 GB 可用。');
   // Free disk the engine could not read is left out, not made up.
@@ -63,22 +63,27 @@ const fetching = (fetch: LaneFetch) => qwen({ fetch });
 
 test('(c) the bar comes from the fetch the engine reports', () => {
   const gb = 1e9;
-  const half = progressOf(fetching({ state: 'downloading', done_bytes: 1.4 * gb, total_bytes: 2.8 * gb }));
-  assert.deepEqual(half, { kind: 'downloading', percent: 50, line: 'Downloading Qwen3-TTS 0.6B… 50% · 1.4 GB / 2.8 GB', note: null });
-  assert.equal(translateFrom(ZH, half!.line), '正在下载 Qwen3-TTS 0.6B… 50% · 1.4 GB / 2.8 GB');
+  // The Hub's total for the voice (2,498,419,405 bytes) reads as the panel's 2.5 GB: one figure.
+  const half = progressOf(fetching({ state: 'downloading', done_bytes: 1249209702, total_bytes: 2498419405 }));
+  assert.deepEqual(half, { kind: 'downloading', percent: 49, line: 'Downloading Qwen3-TTS 0.6B… 49% · 1.2 GB / 2.5 GB', retrying: null, note: null });
+  assert.equal(translateFrom(ZH, half!.line), '正在下载 Qwen3-TTS 0.6B… 49% · 1.2 GB / 2.5 GB');
+  assert.ok(half!.line.endsWith(`/ ${confirmPanel(qwen())!.title.match(/\((.+?)\)/)![1]}`), 'the bar names the panel\'s size');
   // Before any byte is known (its packages first), the bar only pulses.
   const early = progressOf(fetching({ state: 'downloading' }));
-  assert.deepEqual(early, { kind: 'downloading', percent: null, line: 'Preparing Qwen3-TTS 0.6B…', note: null });
+  assert.deepEqual(early, { kind: 'downloading', percent: null, line: 'Preparing Qwen3-TTS 0.6B…', retrying: null, note: null });
   // More on disk than the Hub's total never reads past 100%.
   assert.equal((progressOf(fetching({ state: 'downloading', done_bytes: 3 * gb, total_bytes: 2.8 * gb })) as { percent: number }).percent, 100);
-  // A retry's words ride along.
+  // A retry is said in the page's words (Chinese on a Chinese page), the fetch's sentence after it as the detail.
   const note = 'Still fetching her voice model: the Hub is busy. Trying again (2 of 5).';
-  assert.equal((progressOf(fetching({ state: 'downloading', done_bytes: 0, total_bytes: gb, note })) as { note: string }).note, note);
+  const retry = progressOf(fetching({ state: 'downloading', done_bytes: 0, total_bytes: gb, note })) as { retrying: string; note: string };
+  assert.equal(retry.note, note);
+  assert.equal(translateFrom(ZH, retry.retrying), '下载遇到问题，正在重试。');
   // Waiting for the one download slot is said as such.
   assert.deepEqual(progressOf(fetching({ state: 'waiting' })), { kind: 'waiting', line: 'Waiting for another download to finish…' });
   // A failure says why; Retry is the row's.
   const reason = "Couldn't fetch her voice model: the connection dropped. Press Retry to try again.";
   assert.deepEqual(progressOf(fetching({ state: 'failed', reason })), { kind: 'failed', line: 'The download stopped.', reason });
+  assert.equal(translateFrom(ZH, 'The download stopped.'), '下载中断了。');
   // The saved choice shows its fetch; a running one is not cancellable here.
   assert.deepEqual(localStep(speak(fetching({ state: 'waiting' }), 'qwen'), null)!.show, 'progress');
   assert.deepEqual(localStep(speak(fetching({ state: 'failed', reason }), 'qwen'), null)!.show, 'failed');

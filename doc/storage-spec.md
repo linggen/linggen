@@ -134,8 +134,8 @@ can also start the picture lane. Existing weights are kept.
   and asks; a lane the gate refuses cannot be chosen (`runtime::lane_views`,
   carried on the option by `/api/uses`).
 - **One at a time.** Every download holds the runtime's download slot.
-- **What.** Python + `tools`; the voice lane (`tts` venv + Qwen3-TTS, ~2.1 GB; its hearing model, Whisper, ~1.6 GB, is fetched on first use, not at boot);
-  the pictures lane (`pictures` venv + FLUX.2 klein 4B, ~4.3 GB). Requested lanes
+- **What.** Python + `tools`; the voice lane (`tts` venv + Qwen3-TTS, ~2.5 GB; its hearing model, Whisper, ~1.6 GB, is fetched on first use, not at boot);
+  the pictures lane (`pictures` venv + FLUX.2 klein 4B, ~4.6 GB). Requested lanes
   run where the lane gate admits them, pet on or off.
 - **A model fetch is one function.** The voice, hearing and picture models
   are fetched from the Hub by `hf_fetch::fetch` (rows of `runtime::HUB_MODELS`,

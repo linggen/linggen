@@ -122,6 +122,7 @@ export const W = {
   waitingForSlot: 'Waiting for another download to finish…',
   preparingModel: 'Preparing {model}…',
   downloadStopped: 'The download stopped.',
+  downloadRetrying: 'The download hit a snag; trying again.',
   voiceFallback: 'Until it\u2019s ready, Yinyue speaks with Linggen Cloud or the system voice.',
   cancelDownload: 'Cancel',
   downloadFailed: 'Could not download it. Check the name and the disk space.',

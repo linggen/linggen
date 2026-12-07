@@ -471,6 +471,7 @@ export const ZH: Record<string, string> = {
   'Waiting for another download to finish…': '正在等待另一个下载完成…',
   'Preparing {model}…': '正在准备 {model}…',
   'The download stopped.': '下载中断了。',
+  'The download hit a snag; trying again.': '下载遇到问题，正在重试。',
   'Until it\u2019s ready, Yinyue speaks with Linggen Cloud or the system voice.': '下载完成前，银月用 Linggen Cloud 或系统语音朗读。',
   // The lane gate's reasons, as the engine says them (runtime.rs `gate`).
   'needs a Mac': '需要 Mac',

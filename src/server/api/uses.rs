@@ -223,7 +223,7 @@ fn cloud_voice_row(id: &str, ready: bool) -> OptionRow {
     OptionRow::new(id, crate::account::cloud_voice::SPEECH_MODEL, source, state)
 }
 
-async fn table(state: &ServerState, config: &Config) -> Table {
+async fn table(state: &ServerState, config: &Config, mac: &runtime::Machine) -> Table {
     let models = state.manager.models.read().await.clone();
     let chain = config.routing.default_models.clone();
     let first = chain.first().map(String::as_str);
@@ -260,7 +260,7 @@ async fn table(state: &ServerState, config: &Config) -> Table {
     // which reads it with no network, is not stale on a freshly started engine.
     crate::account::learn_entitlement().await;
     let speech = tts::Source::readiness(true); // the route is the owner's (`owner_refusal`)
-    let [voice_lane, pictures_lane] = runtime::lane_views();
+    let [voice_lane, pictures_lane] = runtime::lane_views(mac);
     let speak = tts::Source::ALL
         .into_iter()
         .zip(speech)
@@ -432,7 +432,7 @@ mod tests {
         let answer = serde_json::to_value(&refused).unwrap();
         assert_eq!(answer["lane"]["refused"], "needs 16 GB of memory, this Mac has 8 GB");
         assert_eq!(answer["lane"]["needs_memory_gb"], 16);
-        assert_eq!(answer["source"]["size_gb"], 2.8);
+        assert_eq!(answer["source"]["size_gb"], 2.5);
         let speak = Use::new(None, vec![refused], None);
         assert!(!speak.accepts("qwen", &["ready", "download"]), "a refused lane is not saved");
 
@@ -448,9 +448,18 @@ pub(crate) async fn list(State(state): State<Arc<ServerState>>, headers: HeaderM
     if let Some(refused) = owner_refusal(&headers) {
         return refused;
     }
+    let mac = this_mac().await;
     let _write = state.settings_write.lock().await;
     let config = state.manager.get_config_snapshot().await;
-    Json(table(&state, &config).await).into_response()
+    Json(table(&state, &config, &mac).await).into_response()
+}
+
+/// This Mac as the lane gate measures it (`runtime::Machine::now`), read off
+/// the async runtime and before the settings lock: a measure spawns processes.
+async fn this_mac() -> runtime::Machine {
+    tokio::task::spawn_blocking(runtime::Machine::now)
+        .await
+        .expect("measuring this Mac does not panic")
 }
 
 pub(crate) async fn put(
@@ -463,13 +472,14 @@ pub(crate) async fn put(
     }
     async {
         let edit = parse::<Edit>(&body)?;
+        let mac = this_mac().await;
         let _write = state.settings_write.lock().await;
         let mut config = state.manager.get_config_snapshot().await;
-        edit.clone().apply(&table(&state, &config).await, &mut config)?;
+        edit.clone().apply(&table(&state, &config, &mac).await, &mut config)?;
         save_config(&state, &config).await?;
         edit.start_download(runtime::ensure_voice_in_background, runtime::ensure_pictures_in_background);
         let config = state.manager.get_config_snapshot().await;
-        Ok::<_, Failure>(Json(table(&state, &config).await))
+        Ok::<_, Failure>(Json(table(&state, &config, &mac).await))
     }
     .await
     .into_response()

@@ -118,17 +118,31 @@ pub const PICTURES_LANE: Lane = Lane {
 };
 pub const LANES: [Lane; 2] = [VOICE_LANE, PICTURES_LANE];
 
-/// What the gate measures. Read once per check; nothing here is cached
-/// because free disk changes under us.
-struct Machine {
+/// What the gate measures: this Mac's platform, memory and free disk.
+/// Measured by [`Machine::now`], the one way every lane check reads this Mac.
+#[derive(Clone, Copy, Debug)]
+pub struct Machine {
     macos: bool,
     apple_silicon: bool,
     memory_gb: u64,
     disk_gb: u64,
 }
 
+/// How long one measure of this Mac is reused. Free disk changes under us,
+/// but slowly; a measure spawns `osascript` and `sysctl`, and the Models page
+/// reads the lanes every 2 s while one downloads.
+const MEASURE_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
 impl Machine {
-    fn this() -> Self {
+    /// This Mac as last measured, measured again once that is older than
+    /// [`MEASURE_FOR`]. Blocking (it spawns processes): an async caller runs it
+    /// off the runtime, as `/api/uses` does before it takes the settings lock.
+    pub fn now() -> Self {
+        static LAST: std::sync::Mutex<Option<(std::time::Instant, Machine)>> = std::sync::Mutex::new(None);
+        recent(&LAST, std::time::Instant::now(), Machine::measure)
+    }
+
+    fn measure() -> Self {
         Machine {
             macos: cfg!(target_os = "macos"),
             apple_silicon: cfg!(all(target_os = "macos", target_arch = "aarch64")),
@@ -138,10 +152,29 @@ impl Machine {
     }
 }
 
+/// The measure in `last` while it is younger than [`MEASURE_FOR`], else a new
+/// one from `measure`, kept. The lock is held while measuring, so two readers
+/// at once measure once.
+fn recent(
+    last: &std::sync::Mutex<Option<(std::time::Instant, Machine)>>,
+    now: std::time::Instant,
+    measure: impl FnOnce() -> Machine,
+) -> Machine {
+    let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
+    if let Some((at, machine)) = *last {
+        if now.saturating_duration_since(at) < MEASURE_FOR {
+            return machine;
+        }
+    }
+    let machine = measure();
+    *last = Some((now, machine));
+    machine
+}
+
 /// May this machine carry `lane`? `Err` carries the reason in plain
 /// words, shown to the user as-is.
 pub fn lane_gate(lane: &Lane) -> Result<(), String> {
-    gate(lane, &Machine::this())
+    gate(lane, &Machine::now())
 }
 
 fn gate(lane: &Lane, m: &Machine) -> Result<(), String> {
@@ -193,7 +226,7 @@ pub fn lane_verdict(lane: &Lane) -> Result<(), String> {
 
 /// Every lane with its verdict — what Settings and the progress topic show.
 pub fn lanes_status() -> serde_json::Value {
-    let m = Machine::this();
+    let m = Machine::now();
     let lanes: Vec<serde_json::Value> = LANES
         .iter()
         .map(|lane| {
@@ -255,10 +288,9 @@ pub enum LaneFetch {
 const LANE_AGAIN: &str = "Press Retry to try again.";
 
 /// [`LaneView`] of the voice and the picture lanes, in [`LANES`] order, from
-/// one measure of this Mac. `ready` is the lane's own `*_ready`.
-pub fn lane_views() -> [LaneView; 2] {
-    let m = Machine::this();
-    LANES.map(|lane| lane_view(&lane, &m, lane_run(&lane).state()))
+/// one measure of this Mac ([`Machine::now`]). Cheap: it measures nothing.
+pub fn lane_views(m: &Machine) -> [LaneView; 2] {
+    LANES.map(|lane| lane_view(&lane, m, lane_run(&lane).state()))
 }
 
 fn lane_view(lane: &Lane, m: &Machine, run: LaneRunState) -> LaneView {
@@ -271,15 +303,10 @@ fn lane_view(lane: &Lane, m: &Machine, run: LaneRunState) -> LaneView {
         LaneRunState::Idle => None,
         LaneRunState::Running { waiting: true } => Some(LaneFetch::Waiting),
         LaneRunState::Running { waiting: false } => {
-            let landed = crate::hf_fetch::landed(lane.model);
             let note = crate::hf_fetch::note_for(&[lane.model])
                 .filter(|n| matches!(n, crate::hf_fetch::Note::Retrying { .. }))
                 .map(|n| n.told(what_is_fetched(lane.model), LANE_AGAIN));
-            Some(LaneFetch::Downloading {
-                done_bytes: landed.map(|l| l.done_bytes),
-                total_bytes: landed.and_then(|l| l.total_bytes),
-                note,
-            })
+            Some(downloading(lane.model, crate::hf_fetch::landed(lane.model), note))
         }
         LaneRunState::Failed => Some(LaneFetch::Failed { reason: lane_failure(lane) }),
     };
@@ -291,6 +318,23 @@ fn lane_view(lane: &Lane, m: &Machine, run: LaneRunState) -> LaneView {
         refused,
         fetch,
     }
+}
+
+/// A running fetch as the page's bar reads it. The total is the Hub's own
+/// listing; until that answers, the model's declared size ([`HubModel::size_gb`],
+/// which is that listing's total), so the bar and the confirm panel name one figure.
+fn downloading(model: &str, landed: Option<crate::hf_fetch::Landed>, note: Option<String>) -> LaneFetch {
+    LaneFetch::Downloading {
+        done_bytes: landed.map(|l| l.done_bytes),
+        total_bytes: landed.map(|l| l.total_bytes.unwrap_or_else(|| declared_bytes(model))),
+        note,
+    }
+}
+
+/// A model's declared size in bytes (the page counts 1 GB as 10^9 bytes, as
+/// the Hub does).
+fn declared_bytes(model: &str) -> u64 {
+    HUB_MODELS.iter().find(|m| m.repo == model).map_or(0, |m| (m.size_gb * 1e9).round() as u64)
 }
 
 /// Why a lane's last fetch gave up, in the fetch's own words.
@@ -1093,7 +1137,11 @@ pub struct HubModel {
     pub stage: &'static str,
     pub repo: &'static str,
     pub name: &'static str,
-    /// Approximate model weights, distinct from free disk needed to install.
+    /// The download, in GB of 10^9 bytes: the total of the model's files in the
+    /// Hub's listing at [`crate::hf_fetch::REVISION`], rounded to 0.1 (read
+    /// 2026-12-07). The one figure the confirm panel and the bar both name
+    /// (`/api/uses`; the bar reads the listing itself once it answers). Not the
+    /// venv's packages, and distinct from the free disk needed to install.
     pub size_gb: f64,
     /// The venv whose Python runs the library's fetch.
     pub venv: &'static str,
@@ -1116,7 +1164,7 @@ pub const HUB_MODELS: [HubModel; 3] = [
         stage: "tts-model",
         repo: TTS_MODEL,
         name: "Qwen3-TTS 0.6B",
-        size_gb: 2.8,
+        size_gb: 2.5,
         venv: "tts",
         need_gb: 6,
         what: "her voice model",
@@ -1142,10 +1190,10 @@ pub const HUB_MODELS: [HubModel; 3] = [
         stage: "pictures-model",
         repo: PICTURE_MODEL,
         name: "FLUX.2 klein 4B",
-        size_gb: 4.3,
+        size_gb: 4.6,
         venv: "pictures",
         need_gb: PICTURES_LANE.disk_gb,
-        what: "the picture model (about 4 GB)",
+        what: "the picture model (about 5 GB)",
         step: crate::hf_fetch::LibraryStep::Snapshot,
         stamp: picture_model_stamp,
     },
@@ -1567,6 +1615,39 @@ mod tests {
         // The gate's disk refusal reads as a full disk.
         let gate_said = crate::hf_fetch::Failure::classify("voice lane: needs 6 GB free on disk, 2 GB free now", false);
         assert_eq!(gate_said.cause, crate::hf_fetch::Cause::Disk);
+    }
+
+    /// A second read of this Mac within the window measures nothing again;
+    /// one after it measures anew.
+    #[test]
+    fn this_mac_is_measured_again_only_after_the_window() {
+        let last = std::sync::Mutex::new(None);
+        let measured = std::cell::Cell::new(0);
+        let measure = || {
+            measured.set(measured.get() + 1);
+            mac(32, 100 + measured.get())
+        };
+        let start = std::time::Instant::now();
+        assert_eq!(recent(&last, start, measure).disk_gb, 101);
+        assert_eq!(recent(&last, start + std::time::Duration::from_secs(29), measure).disk_gb, 101);
+        assert_eq!(measured.get(), 1, "a read within the window reuses the measure");
+        assert_eq!(recent(&last, start + MEASURE_FOR, measure).disk_gb, 102);
+        assert_eq!(measured.get(), 2);
+    }
+
+    /// The bar's total is the Hub's listing, else the declared size: the
+    /// figure the confirm panel names.
+    #[test]
+    fn the_bars_total_is_the_figure_the_panel_names() {
+        assert_eq!(declared_bytes(TTS_MODEL), 2_500_000_000);
+        let landed = |total_bytes| Some(crate::hf_fetch::Landed { done_bytes: 7, total_bytes });
+        let bar = |landed| match downloading(TTS_MODEL, landed, None) {
+            LaneFetch::Downloading { done_bytes, total_bytes, .. } => (done_bytes, total_bytes),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(bar(landed(None)), (Some(7), Some(2_500_000_000)));
+        assert_eq!(bar(landed(Some(2_498_419_405))), (Some(7), Some(2_498_419_405)));
+        assert_eq!(bar(None), (None, None), "no bytes yet (the venv): the bar only pulses");
     }
 
     #[test]

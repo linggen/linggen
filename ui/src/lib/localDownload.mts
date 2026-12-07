@@ -65,8 +65,10 @@ export function confirmPanel(option: UseOption): Confirm | null {
 
 export type Progress =
   | { kind: 'waiting'; line: string }
-  /** `percent`: null until bytes are known (a venv's packages have none) — the bar then only pulses. */
-  | { kind: 'downloading'; percent: number | null; line: string; note: string | null }
+  /** `percent`: null until bytes are known (a venv's packages have none) — the bar then only pulses. A retry is a
+   *  page word (`retrying`, put into the person's language) with the fetch's own sentence as its detail (`note`). */
+  | { kind: 'downloading'; percent: number | null; line: string; retrying: string | null; note: string | null }
+  /** `line` is the page's word; `reason` the fetch's own sentence, shown after it as the detail. */
   | { kind: 'failed'; line: string; reason: string };
 
 /** The bar and its line, from the fetch the engine reports in `/api/uses` (runtime.rs `LaneFetch`). */
@@ -82,6 +84,7 @@ export function progressOf(option: UseOption): Progress | null {
     kind: 'downloading',
     percent: known ? Math.floor((done / total) * 100) : null,
     line: known ? say(W.downloading, { model: option.name, progress: pullLine(done, total) }) : say(W.preparingModel, { model: option.name }),
+    retrying: fetch.note ? W.downloadRetrying : null,
     note: fetch.note ?? null,
   };
 }
