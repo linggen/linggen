@@ -1,5 +1,6 @@
 import type { PendingAskUser } from '../types';
 import { toldOf } from './toldAloud.mts';
+import { askedElsewhere } from './dayFold.mts';
 
 export type AskQueues = Record<string, PendingAskUser[]>;
 
@@ -12,6 +13,16 @@ export type ListedAsk = { question_id: string; agent_id?: string; questions?: un
 export function isPermissionAsk(ask: PendingAskUser): boolean {
   const q = ask.questions[0];
   return !!q?.permission || q?.header === 'Permission';
+}
+
+/** What a skill page is told of the questions waiting in its chat
+ *  (`asking`, relayed by the embed — apps/EmbedApp.tsx): whether one of this
+ *  page's place waits, and whether it is a permission card. A page that keeps
+ *  its chat out of sight shows it while one waits: a yes asked in a closed
+ *  column is a yes nobody gives. */
+export function waitingHere(queue: PendingAskUser[] | undefined, here: string): { waiting: boolean; permission: boolean } {
+  const mine = (queue ?? []).filter((ask) => !askedElsewhere(ask, here));
+  return { waiting: mine.length > 0, permission: mine.some(isPermissionAsk) };
 }
 
 /** A listed question as the page keeps it. */

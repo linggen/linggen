@@ -53,6 +53,12 @@ import '/shared/channel.js'; // the page's data channel (api.js loads it too)
  * turn of this chat's session was refused because the account's Linggen
  * Cloud allowance is spent — a hidden turn shows nothing in the chat, so the
  * page shows its own way on (subscribe, or `chat.useOwnModel()`).
+ *
+ * `asking` ({ sessionId, waiting, permission }): a question of this page's
+ * place opened (`waiting: true`; `permission`: it is a permission card) or
+ * none is left (`waiting: false`), told once per change. A page that keeps
+ * its chat hidden or folded shows it while one waits: the answer is given
+ * there, and a card nobody sees holds the turn.
  * @returns {Promise<ChatInstance>}
  */
 // One app chat holds the skill's own agent (`agentId`) and a guest addressed

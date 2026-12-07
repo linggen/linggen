@@ -517,6 +517,44 @@ async fn a_slow_call_comes_late_runs_once_and_holds_up_no_row() {
     w.assert_all_scripted();
 }
 
+/// What she keeps of the person at a lesson is hers, spoken or typed: at an
+/// app that names its tools and keeps its talk from the nightly scan
+/// (`memory-scan: false`), her memory write runs without a card, and a row
+/// about the person stands about the person (doc/session.md § Beside the
+/// turn; permission-spec.md: the memory server is not gated).
+#[tokio::test]
+async fn at_a_lesson_her_memory_write_asks_no_one() {
+    if !crate::support::memory::embedder_available() {
+        return crate::support::skipped("at_a_lesson_her_memory_write_asks_no_one", "no embedding model on this machine");
+    }
+    let typed = json!({"content": "Alex works night shifts as a nurse.", "global": true});
+    let script = vec![tool("mcp__memory__memory_add", typed), text("Kept.")];
+    let w = World::start(Setup { embedder: true, ..Setup::default() }.script(Agent::Ling, script)).await;
+    let look = action("Look", "read", false, "echo looked {{what}}");
+    install_app_with(&w, "school", "A lesson.", "allowed-tools: [Look]\nmemory-scan: false\n", &look).await;
+    let sid = w.api.create_session(json!({"title": "Lesson", "skill": "school"})).await;
+
+    let page = Page::open(&w, &sid, Some("school"), json!({})).await;
+    let spoken = json!({"content": "Alex learns English to move to Toronto.", "global": true});
+    let mut kept = page.call("c1", "memory_add", spoken).await;
+    if kept["state"] == "working" {
+        kept = page.next(0).await["events"][0].clone();
+    }
+    assert_eq!(kept["state"], "done", "{kept}");
+    page.end().await;
+    crate::day_session::turn_at(&w, &sid, Some("school"), "[after-class]", Agent::Ling).await;
+
+    let asked: Vec<Value> = w.events().into_iter().filter(|e| e["kind"] == "ask_user").collect();
+    assert!(asked.is_empty(), "a memory write asked: {asked:?}");
+    let rows = w.memory.call("list", json!({"limit": 20})).await;
+    for said in ["Toronto", "night shifts"] {
+        let row = rows.as_array().unwrap().iter().find(|r| r["content"].as_str().unwrap_or("").contains(said));
+        let row = row.unwrap_or_else(|| panic!("{said} was not kept: {rows}"));
+        assert!(row.get("scope").is_none_or(Value::is_null), "about the person, not the lesson's folder: {row}");
+    }
+    w.assert_all_scripted();
+}
+
 /// A call that needs a yes waits for the card on the screen: allowed, it runs;
 /// declined, it is refused and the talk goes on. Words said aloud answer
 /// nothing.

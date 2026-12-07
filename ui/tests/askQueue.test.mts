@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ASK_GRACE_MS, enqueueAsk, removeAsk, replaceAsks, settleAsks } from '../src/lib/askQueue.mts';
+import { ASK_GRACE_MS, enqueueAsk, removeAsk, replaceAsks, settleAsks, waitingHere } from '../src/lib/askQueue.mts';
 
 const ask = (questionId: string, agentId = 'ling') => ({ questionId, agentId, questions: [] });
 
@@ -41,4 +41,12 @@ test('a page_state keeps the order shown and adds what it lists anew', () => {
   const shown = [{ ...ask('2'), receivedAtMs: now - 100 }, ask('1')];
   assert.deepEqual(settleAsks(shown, [ask('1'), ask('3'), ask('2', 'updated')], now),
     [{ ...ask('2', 'updated'), receivedAtMs: now - 100 }, ask('1'), ask('3')]);
+});
+
+test("a page is told of the questions waiting in its own place only", () => {
+  const card = { ...ask('p'), questions: [{ header: 'Permission', question: 'Allow?', options: [] }] } as never;
+  assert.deepEqual(waitingHere(undefined, 'lingyu'), { waiting: false, permission: false });
+  assert.deepEqual(waitingHere([ask('q')], 'lingyu'), { waiting: true, permission: false }, 'no place told: this chat\'s own');
+  assert.deepEqual(waitingHere([{ ...ask('q'), place: ':home' }], 'lingyu'), { waiting: false, permission: false });
+  assert.deepEqual(waitingHere([{ ...ask('q'), place: ':home' }, { ...(card as object), place: 'lingyu' } as never], 'lingyu'), { waiting: true, permission: true });
 });

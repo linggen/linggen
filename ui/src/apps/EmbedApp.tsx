@@ -28,7 +28,8 @@ import type { SessionInfo } from '../types';
 import { useChatActions } from '../hooks/useChatActions';
 import { useRunInfo } from '../hooks/useRunInfo';
 import { useRunningElsewhere } from '../hooks/useRunningElsewhere';
-import { workingIn } from '../lib/dayFold.mts';
+import { pagePlace, workingIn } from '../lib/dayFold.mts';
+import { waitingHere } from '../lib/askQueue.mts';
 import { postToParent, fromParent } from '../lib/parentFrame';
 import { lastRefusal, openModelsSettings, resendOnOwnModel } from '../lib/ownModel';
 import { pageAgent, setPageAgent } from '../lib/pageAgent';
@@ -142,6 +143,21 @@ export const EmbedApp: React.FC = () => {
   // An app's chat beats as that app: typing here never reaches the app page's
   // own beat, and the engine keeps the time each app is in use from both.
   useEffect(() => (pinnedSkill ? startPresenceBeat(pinnedSkill) : undefined), []);
+
+  // A question waiting here — a permission card or hers — is told to the page
+  // (`asking`), so a page that keeps this chat out of sight shows it: a card
+  // in a closed column is never answered (lib/askQueue.mts `waitingHere`).
+  const asking = useInteractionStore((s) => {
+    const { waiting, permission } = waitingHere(activeSessionId ? s.askQueues[activeSessionId] : undefined, pagePlace(pinnedSkill));
+    return waiting ? (permission ? 'permission' : 'question') : '';
+  });
+  const toldAsking = useRef('');
+  useEffect(() => {
+    if (!activeSessionId || asking === toldAsking.current) return;
+    toldAsking.current = asking;
+    const payload = { sessionId: activeSessionId, waiting: asking !== '', permission: asking === 'permission' };
+    postToParent({ type: 'linggen-skill-event', event: 'asking', payload });
+  }, [asking, activeSessionId]);
 
   // --- Run info + chat actions (for clipboard bridge) ---
   const { runningMainRunIds, runningRunIdBySession } = useRunInfo();
