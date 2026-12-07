@@ -174,12 +174,13 @@ fn write(path: &Path, record: &Record) -> std::io::Result<()> {
     std::fs::rename(&aside, path)
 }
 
-/// Write `record` at `path` only when none is there yet.
-fn settle_new(path: &Path, record: Record) {
+/// Write the record `first` makes at `path` only when none is there yet
+/// (what it reads — a scan of the sessions — is not read again each start).
+fn settle_new(path: &Path, first: impl FnOnce() -> Record) {
     if read(path).is_some() {
         return;
     }
-    if let Err(e) = write(path, &record) {
+    if let Err(e) = write(path, &first()) {
         tracing::warn!("[welcome] could not keep {}: {e}", path.display());
     }
 }
@@ -277,17 +278,19 @@ pub(crate) fn settle_at_start(state: &ServerState) {
     let home = data::home();
     if let Some(home @ DataAccount::Account(_)) = &home {
         if let Some(path) = place_of(home) {
-            settle_new(&path, Record::new(Stage::Over, Settled::AtStart));
+            settle_new(&path, || Record::new(Stage::Over, Settled::AtStart));
         }
     }
     if let Some(path) = place_of(&mac) {
-        let evidence = Evidence {
-            history: history(&mac),
-            signed_in_at_start: matches!(mac, DataAccount::Account(_)),
-            signed_out_with_home: mac == DataAccount::Local && matches!(home, Some(DataAccount::Account(_))),
-            met: yinyue_met(state),
-        };
-        settle_new(&path, Record::new(first_stage(evidence), Settled::AtStart));
+        settle_new(&path, || {
+            let evidence = Evidence {
+                history: history(&mac),
+                signed_in_at_start: matches!(mac, DataAccount::Account(_)),
+                signed_out_with_home: mac == DataAccount::Local && matches!(home, Some(DataAccount::Account(_))),
+                met: yinyue_met(state),
+            };
+            Record::new(first_stage(evidence), Settled::AtStart)
+        });
     }
     SETTLED.store(true, Ordering::SeqCst);
 }
@@ -577,8 +580,8 @@ mod tests {
     #[test]
     fn a_record_is_written_only_when_none_is_there() {
         let path = scratch("settle");
-        settle_new(&path, record(Stage::Welcome));
-        settle_new(&path, record(Stage::Over));
+        settle_new(&path, || record(Stage::Welcome));
+        settle_new(&path, || record(Stage::Over));
         assert_eq!(read(&path).unwrap().stage, Stage::Welcome);
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("\"stage\": \"welcome\"") && text.contains("\"settled\": \"at_start\""), "{text}");
@@ -588,7 +591,7 @@ mod tests {
     #[tokio::test]
     async fn two_greetings_at_once_start_one_turn() {
         let path = scratch("twice");
-        settle_new(&path, record(Stage::Welcome));
+        settle_new(&path, || record(Stage::Welcome));
         let turns = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let ring = |turns: std::sync::Arc<std::sync::atomic::AtomicUsize>| {
             let path = path.clone();
@@ -610,7 +613,7 @@ mod tests {
     #[tokio::test]
     async fn the_greeting_holds_no_lock_while_its_turn_starts() {
         let path = scratch("deadlock");
-        settle_new(&path, record(Stage::Welcome));
+        settle_new(&path, || record(Stage::Welcome));
         let inner = path.clone();
         let facts = Facts::default();
         let run = greet_at(&path, (|| Stage::Welcome, false, true), &facts, |_| async move {
@@ -623,7 +626,7 @@ mod tests {
     #[tokio::test]
     async fn no_greeting_without_a_model_or_once_met() {
         let path = scratch("nomodel");
-        settle_new(&path, record(Stage::Welcome));
+        settle_new(&path, || record(Stage::Welcome));
         let started = greet_at(&path, (|| Stage::Welcome, false, false), &Facts::default(), |_| async {
             panic!("no turn without a model");
         })

@@ -149,24 +149,81 @@ async fn a_line_typed_while_no_model_could_answer_leaves_the_welcome() {
 }
 
 /// She greets in the chat the page shows, where the card stood — a plain
-/// chat of theirs, here — not in another.
+/// chat of theirs, here (mac-3: the line typed signed out made it) — and her
+/// read of the guide asks nothing there either.
 #[tokio::test]
 async fn the_greeting_lands_in_the_chat_the_page_shows() {
+    let (site, reads) = guide_site().await;
+    let guide = format!("http://{site}/guide.md");
     let w = World::start(Setup {
         fixture: Some("fresh"),
+        fetch_fixture: Some(site),
         ..Setup::default()
     }
-    .script(Agent::Ling, vec![text("Hello, I'm Ling."), text("Glad you're here.")]))
+    .script(
+        Agent::Ling,
+        vec![tool("WebFetch", json!({ "url": guide })), text("Hello, I'm Ling."), text("Glad you're here.")],
+    ))
     .await;
     let shown = w.api.create_session(json!({ "title": "a new chat" })).await;
     let mark = w.engine.mark();
     let rung = w.api.post("/api/welcome/greet", json!({ "session_id": shown })).await;
     assert_eq!(rung["started"], true, "{rung}");
     let end = w.engine.wait_run(Some(&shown), "ling", mark, || all_pending(&w)).await;
-    assert!(matches!(end, crate::support::engine::RunEnd::Finished), "{end:?}");
+    assert!(
+        matches!(end, crate::support::engine::RunEnd::Finished),
+        "the greeting's turn stopped on a question (a permission card for WebFetch?): {end:?}"
+    );
+    assert_eq!(reads.load(Ordering::SeqCst), 1);
     // A plain chat of theirs is a chat of theirs: a line typed there ends it.
     let mark = w.engine.mark();
     chat(&w, Some(&shown), json!({ "message": "ok" })).await;
     w.engine.wait_run(Some(&shown), "ling", mark, || all_pending(&w)).await;
     assert_eq!(record(&w)["stage"], "over");
+}
+
+fn sign_in(home: &crate::support::home::Home) {
+    std::fs::create_dir_all(home.linggen_home()).expect("home");
+    std::fs::write(
+        home.linggen_home().join("account.toml"),
+        "api_token = \"test-token\"\nuser_id = \"u-new\"\n",
+    )
+    .expect("sign in");
+}
+
+/// mac-3 to the end: typed signed out, then signed in (the button, or the
+/// app's gate, both through the engine): the same record, a model now, and
+/// her greeting starts — in the chat the line made.
+#[tokio::test]
+async fn signing_in_after_a_typed_line_starts_her_greeting() {
+    let w = World::start(Setup {
+        no_config: true,
+        ..Setup::default()
+    })
+    .await;
+    let sent = chat(&w, None, json!({ "message": "Hi, what can you do?" })).await;
+    let first = sent["session_id"].as_str().expect("a chat").to_string();
+    assert_eq!(record(&w)["stage"], "welcome");
+    sign_in(&w.home);
+    let rung = w.api.post("/api/welcome/greet", json!({ "session_id": first })).await;
+    assert_eq!(rung["started"], true, "signed in, a Linggen model can answer: {rung}");
+    assert_eq!(record(&w)["stage"], "asking", "the record kept its place across the sign-in");
+}
+
+/// A Mac signed in when this engine first started was used before: never a
+/// welcome, even with no session yet (an upgrader's, and the builder's own).
+#[tokio::test]
+async fn a_mac_signed_in_at_start_is_never_welcomed() {
+    let w = World::start_with_home(
+        Setup {
+            no_config: true,
+            ..Setup::default()
+        },
+        sign_in,
+    )
+    .await;
+    assert_eq!(record(&w)["stage"], "over");
+    let rung = w.api.post("/api/welcome/greet", json!({})).await;
+    assert_eq!(rung["started"], false, "{rung}");
+    assert_eq!(rung["why"], "NotWelcome", "{rung}");
 }
