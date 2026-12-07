@@ -16,6 +16,21 @@
 - **灵境: the 丹纹 mark no longer covers a pill's name** in the bag at phone
   width; it sits on the picture. The play bot now fails a mark that crosses
   an item's name.
+- **A mission's failures are counted by site.** A web page that fails on one
+  night and another site on the next no longer read as the same failure
+  "every run"; only the same site failing the same way does.
+- **灵境: small games climb with your realm.** 几何冲刺, 五子棋, 洛书, 残局,
+  华容道, 拼图, 捉虫, 太鼓, 抚琴, 心魔 and 气走经脉 each deal a level graded
+  for your realm phase, never one far below it; 气走经脉 also comes up at
+  外门晚课.
+- **灵境: the story's defence boards get harder as you go.** 守墙关, 守炉 and
+  撒豆成兵 bring new cards by realm phase and a load that climbs; 兽潮 nights
+  rise with your realm and are never a sure win; practice boards have levels
+  of their own; Yinyue's cards stay on every wall board.
+- **灵境: one spell table for 结印**, the same on every board, and a dummy to
+  try the seals on in 师父传印.
+- **CFO: the weekly report takes bond yields from the US Treasury and the
+  Bank of Canada first**, not from a third-party page that sometimes refuses.
 
 ## [3.0.0] - 2026-12-05 — 灵语 (Lingyu) on the Mac and the iPhone
 
