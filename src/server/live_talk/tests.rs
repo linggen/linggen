@@ -298,17 +298,29 @@ fn found(needle: &str) -> Vec<(String, usize)> {
 
 /// What a side does is decided by one match, `Side::facts` (and its value
 /// on a row by `Side::on_row` / `of_row`): no other production code matches
-/// on a side. A new side then fails to compile there alone.
+/// on a side, so a new side fails to compile there alone. Elsewhere a side is
+/// compared only to select one side's entries, in the listed files.
 #[test]
 fn a_side_is_matched_in_one_place() {
-    let mut arms: Vec<(String, usize)> = Vec::new();
-    for arm in ["Side::Voice =>", "Side::Text =>", "Side::Voice |", "| Side::Voice", "Side::Text |", "| Side::Text"] {
-        arms.extend(found(arm));
-    }
-    arms.sort();
-    arms.dedup_by(|a, b| a.0 == b.0);
-    let files: Vec<&str> = arms.iter().map(|(rel, _)| rel.as_str()).collect();
-    assert_eq!(files, ["crates/linggen-engine/src/engine/side.rs"]);
+    let files = |needles: &[&str]| -> Vec<String> {
+        let mut all: Vec<String> = needles.iter().flat_map(|n| found(n)).map(|(rel, _)| rel).collect();
+        all.sort();
+        all.dedup();
+        all
+    };
+    let arms = ["Side::Voice =>", "Side::Text =>", "Side::Voice |", "| Side::Voice", "Side::Text |", "| Side::Text"];
+    assert_eq!(files(&arms), ["crates/linggen-engine/src/engine/side.rs"]);
+    assert_eq!(
+        files(&["== Side::", "!= Side::", "matches!(side", "if let Side::"]),
+        [
+            // The text side's live engines, the ones a change reaches.
+            "crates/linggen-engine/src/engine/agent/mod.rs",
+            // A row names a side unless it is the default (`Side::on_row`).
+            "crates/linggen-engine/src/state_fs/side.rs",
+            // The running turns of one side: the text side's give way, the voice's is the talk.
+            "src/server/resident/spoken.rs",
+        ]
+    );
 }
 
 /// The voice's own engine is a live talk's alone: made in the engine, asked

@@ -7,7 +7,8 @@
 //! `Driver::Typed`), so a side gives only its default driver.
 //!
 //! What a side does is read from [`Side::facts`], the one exhaustive match
-//! on a side (lock: `server::live_talk::tests::a_side_is_matched_in_one_place`).
+//! on a side; elsewhere a side is only a key to select by (lock:
+//! `server::live_talk::tests::a_side_is_matched_in_one_place`).
 //! The value itself lives below the store (`state_fs::side`), as a row
 //! carries it.
 
@@ -20,6 +21,10 @@ use crate::engine::session_spec::Driver;
 pub struct SideFacts {
     /// The driver a turn of this side has by default.
     pub driver: Driver,
+    /// A turn of this side is put on record (for a restart's plan) as it
+    /// starts running. The voice's is not: a talk is on record from the
+    /// moment it takes the floor.
+    pub on_record_as_it_runs: bool,
 }
 
 impl Side {
@@ -29,9 +34,11 @@ impl Side {
         match self {
             Side::Voice => SideFacts {
                 driver: Driver::LiveVoice,
+                on_record_as_it_runs: false,
             },
             Side::Text => SideFacts {
                 driver: Driver::Typed,
+                on_record_as_it_runs: true,
             },
         }
     }

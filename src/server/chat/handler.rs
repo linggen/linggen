@@ -375,7 +375,7 @@ fn held_turn_running(session: &str) -> bool {
 /// What the turn carried is kept as on any unpublished return: a condition
 /// stays untold, a rode fault is held, a routine herald is dropped. The
 /// message waits only for that unwinding, then runs as its own person turn.
-/// A live talk it ends unwinds itself (`live_talk::turn`).
+/// A live talk is never ended so: the message is answered beside it.
 fn end_held_turn(state: &Arc<ServerState>, session: &str) {
     if !crate::server::resident::end_held_turns(session) {
         return;
@@ -910,12 +910,12 @@ pub(crate) async fn run_session_turn(
     };
     // A person's turn of the text side is recorded here, for a restart's
     // plan; one the engine started was recorded when it took the turn lock,
-    // and a live talk as it took the floor.
-    let text_side = ctx.start.side() == crate::engine::side::Side::Text;
+    // and a live talk as it took the floor (`SideFacts`).
+    let on_record_now = ctx.start.side().facts().on_record_as_it_runs;
     let _origin = ctx
         .session_id
         .as_deref()
-        .filter(|_| text_side)
+        .filter(|_| on_record_now)
         .and_then(|sid| crate::server::resident::RunningOrigin::in_turn(sid, ctx.start.origin()));
     // The turn's own settings, its session on the tools, its seat and the
     // session's withheld tools, by the one entrance; what closes the turn
@@ -1443,8 +1443,9 @@ pub(crate) async fn start_turn(
         Err(_) => return StatusCode::NOT_FOUND.into_response(),
     };
 
-    // One agent speaks at a time in a session: a turn already running
-    // there — anyone's — holds the session's turn lock.
+    // One turn of the text side runs at a time in a session: a turn already
+    // running there — anyone's — holds the session's turn lock (a live talk
+    // holds its floor instead, `turn_line`).
     // Past a restart's snapshot the message waits in its plan instead, with
     // the place it was sent from (in a day).
     let day_on = state.manager.daily_session();

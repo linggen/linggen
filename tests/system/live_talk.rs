@@ -1,8 +1,8 @@
 //! A live talk as one open turn of its session (doc/session.md § Typed or
 //! spoken), with no voice service: this test plays the page, which opens the
 //! talk, sends what a voice asks for and what was said, and stands at `next`.
-//! The text model is asked nothing while a talk is open; every test that has
-//! a typed turn after one counts its calls.
+//! The text model is asked nothing by the talk itself, only by what the
+//! person types beside it; every test that has a typed turn counts its calls.
 
 use crate::app_index::{action, install_app_with};
 use crate::person_lan::lan_address;
@@ -589,12 +589,38 @@ async fn a_call_waits_for_the_card_and_no_spoken_yes_answers_it() {
     page.end().await;
 }
 
+/// The tool calls in what a model was sent that have no result there, and
+/// the results that have no call: a provider refuses either.
+fn unpaired(call: &Call) -> Vec<String> {
+    let items = call.body["messages"].as_array().or(call.body["input"].as_array()).cloned().unwrap_or_default();
+    let mut asked: Vec<String> = Vec::new();
+    let mut answered: Vec<String> = Vec::new();
+    for item in &items {
+        for c in item["tool_calls"].as_array().into_iter().flatten() {
+            asked.push(c["id"].as_str().unwrap_or("?").to_string());
+        }
+        match item["type"].as_str() {
+            Some("function_call") => asked.push(item["call_id"].as_str().unwrap_or("?").to_string()),
+            Some("function_call_output") => answered.push(item["call_id"].as_str().unwrap_or("?").to_string()),
+            _ => {}
+        }
+        if let Some(id) = item["tool_call_id"].as_str() {
+            answered.push(id.to_string());
+        }
+    }
+    let alone = |of: &[String], in_: &[String], what: &str| -> Vec<String> {
+        of.iter().filter(|id| !in_.contains(id)).map(|id| format!("{what} {id}")).collect()
+    };
+    [alone(&asked, &answered, "call with no result"), alone(&answered, &asked, "result with no call")].concat()
+}
+
 /// A typed message is answered by the text side beside the talk, which goes
 /// on: the call it runs keeps running, the spoken rows before it are in the
 /// typed turn's thread, and the typed answer is in the talk's next opening.
 #[tokio::test]
 async fn a_typed_message_is_answered_beside_the_talk() {
-    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Typed answer.")])).await;
+    let script = vec![text("Typed answer."), text("Still here.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
     install_bench(&w).await;
     let sid = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
     let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
@@ -608,21 +634,32 @@ async fn a_typed_message_is_answered_beside_the_talk() {
     let rows = kept(&w, &sid);
     let at = |line: &str| rows.iter().position(|l| l == line).unwrap_or_else(|| panic!("{line}: {rows:?}"));
     assert!(at("user: SPOKEN-WORDS") < at("user: TYPED-WORDS"), "{rows:?}");
-    let thread = w.model.calls_of(Agent::Ling)[0].text();
+    let first = &w.model.calls_of(Agent::Ling)[0];
+    let thread = first.text();
     assert!(thread.find("SPOKEN-WORDS").unwrap() < thread.find("TYPED-WORDS").unwrap());
+    // The voice's call still runs: the text side is sent it with a result
+    // that says none was kept, never a call alone.
+    assert!(thread.contains("stalling.txt"), "{thread}");
+    assert_eq!(unpaired(first), Vec::<String>::new(), "{thread}");
     // A spoken row names its side; a typed one names none.
     let raw = w.raw_rows(&sid);
     let row = |words: &str| raw.iter().find(|r| r["content"] == words).unwrap_or_else(|| panic!("{words}")).clone();
     assert_eq!(row("SPOKEN-WORDS")["side"], "voice");
     assert!(row("TYPED-WORDS").get("side").is_none() && row("Typed answer.").get("side").is_none());
 
-    // The talk went on all along.
+    // The talk went on all along, and takes calls still.
     assert_eq!(page.say(&[("t2", "person", "LAST-WORDS")]).await, json!({"kept": ["t2"]}));
+    assert_ne!(page.call("c2", "Look", json!({"what": "oak"})).await["state"], "ended");
     page.end().await;
+    // Its calls ended with it: the next typed turn is sent each with its result.
+    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    let second = &w.model.calls_of(Agent::Ling)[1];
+    assert_eq!(unpaired(second), Vec::<String>::new(), "{}", second.text());
     let again = Page::open(&w, &sid, Some("bench"), json!({})).await;
     let said: Vec<&str> = again.opened["rows"].as_array().unwrap().iter().filter_map(|r| r["text"].as_str()).collect();
-    assert!(said.contains(&"TYPED-WORDS") && said.contains(&"Typed answer."), "{said:?}");
-    assert_eq!(said.last(), Some(&"LAST-WORDS"));
+    let at = |line: &str| said.iter().position(|l| *l == line).unwrap_or_else(|| panic!("{line}: {said:?}"));
+    assert!(at("SPOKEN-WORDS") < at("TYPED-WORDS") && at("Typed answer.") < at("LAST-WORDS"), "{said:?}");
+    assert_eq!(said.last(), Some(&"Still here."));
     again.end().await;
     w.assert_all_scripted();
 }
@@ -662,6 +699,14 @@ async fn a_spoken_line_said_during_a_typed_turn_comes_after_it_in_the_next() {
     assert!(at("ONE") < at("First.") && at("First.") < at("TWO"), "{after}");
     assert!(at("TWO") < at("Second.") && at("Second.") < at("SPOKEN-MEANWHILE"), "{after}");
     assert!(at("SPOKEN-MEANWHILE") < at("THREE"), "{after}");
+    // Appended: what the turn before was sent, up to its own question, is
+    // sent again byte for byte, the system prefix included. (Its working —
+    // the call and its result — is the run's own, not the cached thread's.)
+    let items = |call: &Call| call.body["messages"].as_array().or(call.body["input"].as_array()).cloned().unwrap();
+    let (was, now) = (items(&calls[2]), items(&calls[3]));
+    let asked = was.iter().position(|m| m["role"] == "user" && m["content"] == "TWO").expect("the question");
+    assert!(asked > 3, "{asked}");
+    assert_eq!(now[..=asked], was[..=asked]);
     w.assert_all_scripted();
 }
 

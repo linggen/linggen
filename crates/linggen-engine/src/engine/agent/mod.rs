@@ -67,8 +67,9 @@ pub struct AgentManager {
     /// skills never drops them — it is `mark_settings_changed` /
     /// `mark_skills_changed`, and each engine reads it at its next turn.
     session_engines: Mutex<HashMap<(String, String, Side), Arc<Mutex<AgentEngine>>>>,
-    /// Each session's turn lock: one agent speaks at a time in a session,
-    /// whoever it is. Held for the whole turn, taken before the engine's.
+    /// Each session's turn lock: one turn of the text side runs at a time in
+    /// a session, whichever member's. Held for the whole turn, taken before
+    /// the engine's. A live talk does not hold it (`session_floors`).
     session_turns: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
     /// Each session's floor: held by a live talk for its whole length, and
     /// by every turn that waits for one (`turn_line`).
