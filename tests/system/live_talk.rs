@@ -710,6 +710,26 @@ async fn a_spoken_line_said_during_a_typed_turn_comes_after_it_in_the_next() {
     w.assert_all_scripted();
 }
 
+/// A grant made while a talk is open holds at the voice's next call: its
+/// engine reads the session's grants before each call (`session_engines_of`
+/// says why nothing is pushed into it).
+#[tokio::test]
+async fn a_grant_made_mid_talk_holds_at_the_voices_next_call() {
+    let w = World::start(Setup::default()).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let write = |n: &str| using("Write", json!({"path": format!("{}/{n}.txt", w.work()), "content": n}));
+    assert_eq!(page.call("w1", "use_tool", write("first")).await["state"], "waiting_for_yes");
+    w.api.answer(&card_in(&w, &sid).await, "deny").await;
+    assert_eq!(page.next(1).await["events"][0]["state"], "refused");
+    let grant = json!({"session_id": sid, "path": w.work(), "mode": "edit"});
+    assert_eq!(w.api.patch_status("/api/sessions/permission", grant).await, 200);
+    let second = page.call("w2", "use_tool", write("second")).await;
+    assert_eq!(second["state"], "done", "{second}");
+    assert!(std::path::Path::new(&format!("{}/second.txt", w.work())).exists());
+    page.end().await;
+}
+
 /// The newest open has the session, and the older page is told; a talk
 /// opened again in its middle is given the same parts.
 #[tokio::test]
@@ -904,14 +924,13 @@ async fn a_restarts_plan_has_no_turn_for_a_talk() {
 }
 
 /// No session, another's, one where another page's talk would be, one where a
-/// turn runs: refused, with a word for each, and nothing is started.
+/// turn the engine started runs: refused, with a word for each, and nothing is
+/// started. Beside a person's typed turn that runs, a talk opens.
 #[tokio::test]
 async fn a_talk_is_held_only_where_the_page_itself_talks() {
-    let (w, _) = crate::day_session::day_world_at(12, Setup::default().script(
-        Agent::Ling,
-        vec![text("Morning."), tool("Bash", json!({"cmd": "rm -rf there"})), text("As you like.")],
-    ))
-    .await;
+    let remove = || tool("Bash", json!({"cmd": "rm -rf there"}));
+    let script = vec![text("Morning."), remove(), text("As you like."), remove(), text("As you like.")];
+    let (w, _) = crate::day_session::day_world_at(12, Setup::default().script(Agent::Ling, script)).await;
     let plain = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
     let theirs = w.api.create_session(json!({"title": "Theirs"})).await;
     let file = w.home.linggen_home().join(format!("sessions/{theirs}/session.yaml"));
@@ -929,14 +948,22 @@ async fn a_talk_is_held_only_where_the_page_itself_talks() {
     assert_eq!(refused(&theirs, None).await.0, 403);
     assert_eq!(refused("", None).await, (403, "not_theirs".into()));
 
-    let mark = w.mark();
-    w.api.chat(&plain, &w.work(), "Remove it.").await;
-    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&plain, Agent::Ling, mark).await else {
-        panic!("not asked")
-    };
-    assert_eq!(refused(&plain, None).await, (409, "busy".into()));
-    w.api.answer(&card, "deny").await;
-    w.finish_run(&plain, Agent::Ling, mark).await;
+    for (sent, busy) in [("Remove it.", false), ("[HIDDEN] The page asks to remove it.", true)] {
+        let mark = w.mark();
+        w.api.chat(&plain, &w.work(), sent).await;
+        let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&plain, Agent::Ling, mark).await else {
+            panic!("not asked: {sent}")
+        };
+        match busy {
+            true => assert_eq!(refused(&plain, None).await, (409, "busy".into()), "{sent}"),
+            false => Page::open(&w, &plain, None, json!({})).await.end().await,
+        }
+        w.api.answer(&card, "deny").await;
+        // The talk's run ends too, beside the typed one: wait for both.
+        let runs = if busy { 1 } else { 2 };
+        let finished = || w.engine.log_since(mark).lines().filter(|l| l.contains("run/finish") && l.contains(plain.as_str())).count();
+        until("the runs end", async || finished() >= runs).await;
+    }
     Page::open(&w, &plain, None, json!({})).await.end().await;
 
     let bad_line = json!({"session_id": plain, "rows": [{"id": "has space", "who": "person", "text": "x"}]});
@@ -1029,4 +1056,191 @@ async fn over(peer: &mut Peer, door: &str, body: Value) -> (u64, Value) {
     let msg = peer.message(|m| m["request_id"] == rid.as_str()).await;
     let body = msg["data"]["body"].as_str().map_or(Value::Null, |b| serde_json::from_str(b).unwrap_or(json!(b)));
     (msg["data"]["status"].as_u64().unwrap_or(0), body)
+}
+
+// ---- the view the two sides share (design-one-agent-many-models § 4, § 5) ----
+
+/// The items a talk's `state` events carried, in order, from event `after`
+/// on, once `enough` of them have come.
+async fn state_items(page: &Page<'_>, enough: impl Fn(&[Value]) -> bool) -> Vec<Value> {
+    let deadline = Instant::now() + Duration::from_secs(40);
+    loop {
+        let all = page.post("next", json!({"after": 0})).await;
+        let items: Vec<Value> = all["events"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|e| e["kind"] == "state")
+            .flat_map(|e| e["items"].as_array().cloned().unwrap_or_default())
+            .collect();
+        if enough(&items) {
+            return items;
+        }
+        assert!(Instant::now() < deadline, "never told enough: {all}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+}
+
+/// A voice opened beside a typed turn that runs (here, waiting on its card)
+/// opens at once and sees it: Doing when she reads, and its card as a
+/// Question told to her. Hung up meanwhile, the page goes on showing the
+/// text side at work: no idle, no turn's end, until that turn's own.
+#[tokio::test]
+async fn a_voice_opened_beside_a_running_typed_turn_sees_it() {
+    let script = vec![tool("Bash", json!({"cmd": "rm -rf there"})), text("As you like.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Remove the old folder.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let read = page.call("r1", "text_side", json!({"op": "read"})).await;
+    assert_eq!(read["state"], "done", "{read}");
+    let said = read["result"].as_str().unwrap();
+    assert!(said.starts_with("[your text side]") && said.chars().count() <= 1_500, "{said}");
+    assert!(said.contains("- doing doing-turn: working on \"Remove the old folder.\""), "{said}");
+    assert!(said.contains("needs their yes on the screen"), "{said}");
+    let items = state_items(&page, |items| !items.is_empty()).await;
+    assert_eq!(items.len(), 1, "{items:?}");
+    assert_eq!((&items[0]["section"], &items[0]["weight"]), (&json!("question"), &json!("tell")));
+    assert!(items[0]["text"].as_str().unwrap().starts_with("[your text side] needs their yes"), "{items:?}");
+
+    let seen = w.events().len();
+    page.end().await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let closed = |e: &&Value| {
+        e["session_id"] == sid.as_str()
+            && (e["kind"] == "turn_complete" || (e["kind"] == "activity" && e["data"]["status"] == "idle"))
+    };
+    let early: Vec<Value> = w.events()[seen..].iter().filter(closed).cloned().collect();
+    assert!(early.is_empty(), "the talk's end showed the text side done: {early:#?}");
+    w.api.answer(&card, "deny").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    until("the text side's own end", async || w.events()[seen..].iter().any(|e| closed(&e))).await;
+    w.assert_all_scripted();
+}
+
+/// What the text side keeps reaches the voice as a quiet Did, saying what
+/// happened: kept, or not kept (with no embedding model here, the memory
+/// refuses the write). Each item is told once; what the person types beside
+/// the talk is told to the page too.
+#[tokio::test]
+async fn what_the_text_side_keeps_reaches_the_voice_once_as_it_happened() {
+    let embeds = crate::support::memory::embedder_available();
+    let fact = json!({"content": "Alex works night shifts as a nurse.", "global": true});
+    let script = vec![tool("mcp__memory__memory_add", fact), text("Kept."), text("Anything else?")];
+    let w = World::start(Setup { embedder: embeds, ..Setup::default() }.script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "I work night shifts as a nurse.").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let did = |items: &[Value]| items.iter().any(|i| i["section"] == "did");
+    let items = state_items(&page, did).await;
+    let kept = items.iter().find(|i| i["section"] == "did").unwrap().clone();
+    let words = match embeds {
+        true => "[your text side] kept in memory: \"Alex works night shifts as a nurse.\"",
+        false => "[your text side] could not keep in memory: \"Alex works night shifts as a nurse.\"",
+    };
+    assert_eq!((kept["text"].as_str().unwrap(), &kept["weight"]), (words, &json!("quiet")), "{items:?}");
+
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Anything else to keep?").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    let all = page.post("next", json!({"after": 0})).await;
+    let events = all["events"].as_array().unwrap();
+    let told: Vec<&Value> = events.iter().filter(|e| e["kind"] == "state").flat_map(|e| e["items"].as_array().unwrap()).collect();
+    assert_eq!(told.iter().filter(|i| i["id"] == kept["id"]).count(), 1, "told again: {all}");
+    let typed: Vec<&Value> = events.iter().filter(|e| e["kind"] == "typed").map(|e| &e["text"]).collect();
+    assert_eq!(typed, [&json!("I work night shifts as a nurse."), &json!("Anything else to keep?")]);
+    page.end().await;
+    w.assert_all_scripted();
+}
+
+/// The voice's `text_side` is answered at the door, with no model: an ask is
+/// taken under an id, open in her next read until she drops it; a call sent
+/// again is the same call; each is kept as her rows. Nothing is written for
+/// the view, and the next typed turn is sent each kept call with its result.
+#[tokio::test]
+async fn text_side_is_answered_at_the_door_and_kept_as_her_rows() {
+    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Hello."), text("Fine.")])).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    w.turn(&sid, &w.work(), "Hi.", Agent::Ling).await;
+    let dir = w.home.linggen_home().join("sessions").join(&sid);
+    let files = || -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&dir).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into()).collect();
+        names.sort();
+        names
+    };
+    let before = files();
+
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let ask = json!({"op": "ask", "what": "a Spanish podcast"});
+    let taken = page.call("t1", "text_side", ask.clone()).await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    let asked = taken["result"].as_str().unwrap().strip_prefix("taken ").expect("an id").to_string();
+    assert_eq!(page.call("t1", "text_side", ask).await, taken, "sent again");
+    let read = page.call("t2", "text_side", json!({"op": "read"})).await;
+    let line = format!("- asked {asked}: your ask: \"a Spanish podcast\"");
+    assert!(read["result"].as_str().unwrap().contains(&line), "{read}");
+    assert_eq!(page.call("t3", "text_side", json!({"op": "drop", "id": asked})).await["result"], "dropped");
+    let again = page.call("t4", "text_side", json!({"op": "drop", "id": asked})).await;
+    assert_eq!(again["state"], "refused", "{again}");
+    assert_eq!(page.call("t5", "text_side", json!({"op": "fly"})).await["state"], "refused");
+    page.end().await;
+
+    let raw = w.raw_rows(&sid);
+    let mine: Vec<&Value> = raw.iter().filter(|r| r["content"].as_str().unwrap_or("").contains("text_side")).collect();
+    assert_eq!(mine.len(), 10, "five calls, each with its result: {mine:#?}");
+    assert!(mine.iter().all(|r| r["side"] == "voice" && r["is_observation"] == true), "{mine:#?}");
+    assert_eq!(files(), before, "a file was written for the talk");
+    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    let last = w.model.calls_of(Agent::Ling).pop().unwrap();
+    assert_eq!(unpaired(&last), Vec::<String>::new(), "{}", last.text());
+    w.assert_all_scripted();
+}
+
+/// The text side tells its voice through `tell_voice`, which it holds
+/// wherever a talk may open, talk or not (the voice never does): told to the
+/// voice while a talk is open, and refused with none.
+#[tokio::test]
+async fn the_text_side_tells_its_voice_while_a_talk_is_open() {
+    let correct = json!({"kind": "correct", "text": "The exam is in May, not March."});
+    let late = json!({"kind": "found", "text": "Nobody hears this."});
+    let script = vec![tool("tell_voice", correct), text("Told."), tool("tell_voice", late), text("Nobody heard.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let voice: Vec<&str> = page.opened["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str()).collect();
+    assert!(!voice.contains(&"tell_voice"), "{voice:?}");
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "When is my exam? I said March.").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let items = state_items(&page, |items| items.iter().any(|i| i["section"] == "correction")).await;
+    let told = items.iter().find(|i| i["section"] == "correction").unwrap();
+    assert_eq!(told["weight"], "tell");
+    assert_eq!(told["text"], "[your text side] The exam is in May, not March. Correct it in your own words.");
+    page.end().await;
+
+    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    assert!(told_names(&w.model.calls_of(Agent::Ling)[0]).contains(&"tell_voice".to_string()));
+    let results: Vec<(bool, String)> = w
+        .raw_rows(&sid)
+        .iter()
+        .filter_map(|r| {
+            let text = r["content"].as_str()?.strip_prefix("Tool tell_voice: ")?.to_string();
+            Some((r["failed"] == true, text))
+        })
+        .collect();
+    assert_eq!(results.len(), 2, "{results:?}");
+    assert_eq!(results[0], (false, "success: told".to_string()));
+    assert!(results[1].0 && results[1].1.contains("no talk is open"), "{results:?}");
+    w.assert_all_scripted();
+}
+
+fn told_names(call: &Call) -> Vec<String> {
+    told(call).0
 }
