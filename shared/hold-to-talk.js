@@ -154,6 +154,10 @@ export const WORDS = {
   nothing: "Didn't catch that.",
   cannotHear: "She can't hear on this Mac right now.",
   micBlocked: 'The microphone is blocked. Allow it for Linggen, then try again.',
+  /** macOS has Linggen's microphone switched off: `micOffInSystem` said so. The page offers
+   *  `openMicrophoneSettings` beside it; the line stays until the next press. */
+  micOffInSystem: "Linggen's microphone is off in System Settings.",
+  openSettings: 'Open System Settings',
   micAllowed: 'Microphone allowed. Hold again to talk.',
   noMic: "This page can't use the microphone.",
   failed: "Couldn't reach her. Try again.",
@@ -316,6 +320,8 @@ export function createHoldToTalk(deps) {
 
   const say = (line) => {
     note = line;
+    // The way out of a microphone switched off in macOS stays until the next press.
+    if (line === WORDS.micOffInSystem) return stopTimer('note');
     startTimer('note', NOTE_MS, () => { note = null; emit(); });
   };
   /** One quiet line, and nothing half-open: the phase is idle. */
@@ -458,8 +464,11 @@ export function createHoldToTalk(deps) {
       opened = await openTake();
     } catch (e) {
       if (mine !== generation) return;
-      held = 'refused'; // still held; the release ends it
-      say(isBlocked(e) ? WORDS.micBlocked : WORDS.noMic);
+      // Refused inside the desktop app: ask it whether macOS has the microphone off.
+      const offInSystem = isBlocked(e) && shellIpc(deps.win) ? await micOffInSystem(deps.win) : false;
+      if (mine !== generation && !offInSystem) return;
+      if (mine === generation) held = 'refused'; // still held; the release ends it
+      say(offInSystem ? WORDS.micOffInSystem : isBlocked(e) ? WORDS.micBlocked : WORDS.noMic);
       emit();
       return;
     }
@@ -601,6 +610,58 @@ export function createHoldToTalk(deps) {
 function isBlocked(e) {
   const name = (e)?.name;
   return name === 'NotAllowedError' || name === 'SecurityError';
+}
+
+// ── A microphone switched off in macOS ──
+//
+// Inside the desktop app, macOS's own switch (System Settings → Privacy &
+// Security → Microphone) is checked before anything else: when it is off,
+// every request fails as a plain NotAllowedError, and macOS never asks again.
+// Only the app can read that switch, so a refused page asks it here — the one
+// place every page that holds the microphone asks (this control, and an app's
+// own opener such as Lingyu's live talk). The app decides (linggen-app
+// shell/src/media_gate.rs `microphone_off_in_system`); the page says it, with
+// a way to the pane (`open_microphone_settings`, its URL fixed in the app).
+// In a browser there is no app to ask: today's words, the browser's own note.
+
+/** The desktop app's IPC, on this page or the nearest frame above it (an app's
+ *  page is a frame of the app's window); null in a browser. The main UI's own
+ *  reader is ui/src/lib/appHost.ts `shellIpc`; this one serves pages that load
+ *  /shared/, which cannot import it. */
+function shellIpc(win) {
+  for (let w = win; w; w = w.parent) {
+    let ipc;
+    try { ipc = w.__TAURI_INTERNALS__; } catch { return null; } // a frame of another origin
+    if (ipc && typeof ipc.invoke === 'function') return ipc;
+    if (!w.parent || w.parent === w) return null;
+  }
+  return null;
+}
+
+/** After a refused microphone: true when the desktop app says macOS has
+ *  Linggen's microphone switched off. False in a browser, in an app too old to
+ *  say, and on any failure — the caller then says what it said before. */
+export async function micOffInSystem(win) {
+  const ipc = shellIpc(win);
+  if (!ipc) return false;
+  try {
+    return (await ipc.invoke('microphone_off_in_system')) === true;
+  } catch {
+    return false;
+  }
+}
+
+/** Open System Settings → Privacy & Security → Microphone, through the
+ *  desktop app. Resolves false when there is no app to ask. */
+export async function openMicrophoneSettings(win) {
+  const ipc = shellIpc(win);
+  if (!ipc) return false;
+  try {
+    await ipc.invoke('open_microphone_settings');
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ── The microphone's recorder ──

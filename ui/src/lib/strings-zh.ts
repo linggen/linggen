@@ -298,6 +298,8 @@ export const ZH: Record<string, string> = {
   "Didn't catch that.": '没听清。',
   "She can't hear on this Mac right now.": '这台 Mac 现在听不了。',
   'The microphone is blocked. Allow it for Linggen, then try again.': '麦克风被禁用了。请允许 Linggen 使用，再试一次。',
+  "Linggen's microphone is off in System Settings.": 'Linggen 的麦克风在系统设置里关着。',
+  'Open System Settings': '打开系统设置',
   "This page can't use the microphone.": '这个页面不能用麦克风。',
   "Couldn't reach her. Try again.": '没联系上她，再试一次。',
   'Reading file: {f}': '正在读取文件：{f}',

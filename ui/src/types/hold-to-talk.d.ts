@@ -18,6 +18,8 @@ declare module '@linggen/hold-to-talk' {
     readonly nothing: string;
     readonly cannotHear: string;
     readonly micBlocked: string;
+    readonly micOffInSystem: string;
+    readonly openSettings: string;
     readonly micAllowed: string;
     readonly noMic: string;
     readonly failed: string;
@@ -38,6 +40,11 @@ declare module '@linggen/hold-to-talk' {
     heard: string | null;
     note: string | null;
   }
+
+  /** After a refused microphone, inside the desktop app: whether macOS has it switched off. */
+  export function micOffInSystem(win: Window): Promise<boolean>;
+  /** System Settings → Microphone, through the desktop app; false when there is none. */
+  export function openMicrophoneSettings(win: Window): Promise<boolean>;
 
   export function talkLabel(view: TalkView, petThinking: boolean): string | null;
   export function isTalkKey(e: { code: string; repeat: boolean; metaKey: boolean; ctrlKey: boolean; altKey: boolean; target: unknown }): boolean;

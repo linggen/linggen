@@ -9,7 +9,7 @@ import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import {
-  createHoldToTalk, HEARD_MS, HOLD_MS, HEARS_MS, isTalkKey, NOTE_MS, talkLabel, WORDS,
+  createHoldToTalk, HEARD_MS, HOLD_MS, HEARS_MS, isTalkKey, micOffInSystem, NOTE_MS, openMicrophoneSettings, talkLabel, WORDS,
 } from '../../shared/hold-to-talk.js';
 
 const flush = () => new Promise((r) => setImmediate(r));
@@ -337,6 +337,85 @@ test('after the end the window is no longer watched: a later blur does nothing',
   const before = r.views.length;
   r.win.dispatchEvent(new Event('blur'));
   assert.equal(r.views.length, before);
+});
+
+// The desktop app's IPC, as a page or a frame of the app's window sees it.
+function appIpc(answers) {
+  const calls = [];
+  return {
+    calls,
+    invoke: async (cmd, args) => {
+      calls.push([cmd, args]);
+      const a = answers[cmd];
+      if (a instanceof Error) throw a;
+      return a;
+    },
+  };
+}
+
+test('inside the app, a microphone macOS has switched off says so and stays until the next press', async () => {
+  const r = rig();
+  const ipc = appIpc({ microphone_off_in_system: true });
+  r.win.__TAURI_INTERNALS__ = ipc;
+  const g = r.gate();
+  await hold(r);
+  g.fail('NotAllowedError');
+  await r.clk.advance(0);
+  assert.equal(r.talk.view().note, WORDS.micOffInSystem);
+  assert.deepEqual(ipc.calls, [['microphone_off_in_system', undefined]]);
+  assert.equal(r.open(), 0);
+  r.talk.release('pointer');
+  await r.clk.advance(NOTE_MS * 3);
+  assert.equal(r.talk.view().note, WORDS.micOffInSystem, 'the way out stays');
+  r.talk.press('pointer');
+  await r.clk.advance(HOLD_MS);
+  assert.notEqual(r.talk.view().note, WORDS.micOffInSystem, 'the next press clears it');
+});
+
+test('inside the app, a refusal that is not macOS (or an app that cannot say) keeps the old words', async () => {
+  for (const answer of [false, new Error('unknown command'), undefined]) {
+    const r = rig();
+    r.win.__TAURI_INTERNALS__ = appIpc({ microphone_off_in_system: answer });
+    const g = r.gate();
+    await hold(r);
+    g.fail('NotAllowedError');
+    await r.clk.advance(0);
+    assert.equal(r.talk.view().note, WORDS.micBlocked, String(answer));
+  }
+  // No microphone at all is never asked about.
+  const r = rig();
+  const ipc = appIpc({ microphone_off_in_system: true });
+  r.win.__TAURI_INTERNALS__ = ipc;
+  const g = r.gate();
+  await hold(r);
+  g.fail('NotFoundError');
+  await r.clk.advance(0);
+  assert.equal(r.talk.view().note, WORDS.noMic);
+  assert.deepEqual(ipc.calls, []);
+});
+
+test('an app page framed by the app window asks the window; a browser has no one to ask', async () => {
+  const ipc = appIpc({ microphone_off_in_system: true, open_microphone_settings: null });
+  const top = { __TAURI_INTERNALS__: ipc };
+  top.parent = top;
+  const frame = { parent: top };
+  assert.equal(await micOffInSystem(frame), true);
+  assert.equal(await openMicrophoneSettings(frame), true);
+  // The pane is named by the app, never by the page.
+  assert.deepEqual(ipc.calls, [['microphone_off_in_system', undefined], ['open_microphone_settings', undefined]]);
+  const browser = {};
+  browser.parent = browser;
+  assert.equal(await micOffInSystem(browser), false);
+  assert.equal(await openMicrophoneSettings(browser), false);
+  // A parent of another origin throws on any read: nothing to ask.
+  const sealed = { get parent() { return new Proxy({}, { get() { throw new Error('SecurityError'); } }); } };
+  assert.equal(await micOffInSystem(sealed), false);
+});
+
+test('the words a page shows for the microphone stay at most 20 words', () => {
+  for (const key of ['micBlocked', 'micOffInSystem', 'openSettings']) {
+    assert.ok(WORDS[key].split(/\s+/).length <= 20, key);
+  }
 });
 
 test('a microphone that is blocked shows why once and leaves nothing open', async () => {

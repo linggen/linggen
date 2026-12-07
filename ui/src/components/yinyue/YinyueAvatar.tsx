@@ -25,7 +25,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { postToParent } from '../../lib/parentFrame';
 import { askYinyue } from '../../lib/askYinyue';
 import { talk, useTalk } from '../../lib/yinyueTalk';
-import { DRAG_PX, isTalkKey } from '@linggen/hold-to-talk';
+import { DRAG_PX, isTalkKey, openMicrophoneSettings, WORDS } from '@linggen/hold-to-talk';
 
 // Validate the wire strings against the renderer's vocabularies.
 const EMOTION_NAMES: EmotionName[] = ['neutral', 'happy', 'angry', 'sad', 'relaxed'];
@@ -251,6 +251,17 @@ export const YinyueAvatar: React.FC = () => {
             <p data-testid="talk-state" className="rounded-full bg-violet-500/80 px-3 py-0.5 text-[12px] font-medium text-white">
               {heardView.note ?? talkState}
             </p>
+          )}
+          {heardView.note === WORDS.micOffInSystem && (
+            <button
+              type="button"
+              data-no-drag
+              data-testid="talk-open-settings"
+              onClick={() => { void openMicrophoneSettings(window); }}
+              className="pointer-events-auto rounded-full bg-zinc-900/90 px-3 py-0.5 text-[12px] font-medium text-violet-200 ring-1 ring-violet-400/40 hover:bg-zinc-800"
+            >
+              {WORDS.openSettings}
+            </button>
           )}
         </div>
       )}
