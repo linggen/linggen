@@ -249,10 +249,10 @@ async fn run_at(
     // which the engine never checks (seen 2026-09-24: yinyue01 + yinyue02).
     let spoken = {
         // Past a restart's snapshot her turn waits in its plan instead.
-        let (_held, gate) = her_place(state, turn, &task, origin).await?;
+        let (held, gate) = her_place(state, turn, &task, origin).await?;
         // Recorded the moment the lock is ours: a person's message that comes
         // now finds a held turn to end, and a restart's plan reads its origin.
-        let running = RunningOrigin::at_lock(session_id, origin);
+        let running = RunningOrigin::at_lock(session_id, origin, held.asked_at());
         // A person's message was waiting for the session: this turn does not
         // run, and nothing of it is published (what it carried is kept as on
         // any unpublished return).

@@ -35,6 +35,7 @@ pub(crate) mod rtc;
 mod session_cost;
 mod shared_pages;
 mod state;
+pub(crate) mod talk_view;
 pub(crate) mod tasks;
 mod ui_events;
 mod welcome;

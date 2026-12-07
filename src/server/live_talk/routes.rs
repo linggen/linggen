@@ -105,8 +105,10 @@ pub(crate) async fn open_handler(
     answer(asked.await)
 }
 
-/// POST /api/live/call
+/// POST /api/live/call. `text_side` is answered here, never in the turn's
+/// loop (`text_side`); every other call is the turn's.
 pub(crate) async fn call_handler(
+    State(state): State<Arc<ServerState>>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     body: Bytes,
@@ -116,6 +118,9 @@ pub(crate) async fn call_handler(
         let talk = talk_of((peer, &headers), &req.session_id, &req.talk)?;
         if req.id.is_empty() || req.id.len() > MAX_CALL_ID || req.name.trim().is_empty() {
             return Err(Refusal::BadRequest);
+        }
+        if req.name == crate::server::talk_view::TEXT_SIDE {
+            return talk.text_side(&state, &req.id, &req.args).await;
         }
         talk.ask(LiveCall { id: req.id.clone(), tool: req.name, args: req.args, asked_anew: false });
         Ok(talk.answer(&req.id, CALL_WAIT).await)

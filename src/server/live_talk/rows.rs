@@ -36,6 +36,13 @@ pub(super) struct Said {
     closed: bool,
 }
 
+impl Said {
+    /// The talk's turn is ending: nothing more of it is kept.
+    pub(super) fn is_closed(&self) -> bool {
+        self.closed
+    }
+}
+
 /// The longest one line may be.
 pub(super) const MAX_LINE_CHARS: usize = 8_000;
 

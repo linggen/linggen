@@ -22,9 +22,10 @@ const RESULT_CHARS: usize = 300;
 const ARG_CHARS: usize = 160;
 const NO_RESULT: &str = "(result not kept)";
 
-/// An observation row, as the restore reads it.
+/// An observation row, as the restore reads it (and the talk's view,
+/// `server::talk_view`).
 #[derive(Debug, PartialEq)]
-pub(super) enum ToolRow {
+pub(crate) enum ToolRow {
     /// This agent called a tool (`{"type":"tool","tool":…,"args":…}`).
     Call { name: String, args: Value },
     /// A tool's result, handed to this agent (`Tool <name>: <rendered>`).
@@ -33,7 +34,7 @@ pub(super) enum ToolRow {
 
 /// What an observation row is: this agent's call, a result for it, or neither
 /// (a loop marker, another agent's tool use).
-pub(super) fn tool_row(m: &ChatMsg, own_agent: &str) -> Option<ToolRow> {
+pub(crate) fn tool_row(m: &ChatMsg, own_agent: &str) -> Option<ToolRow> {
     if !m.is_observation {
         return None;
     }

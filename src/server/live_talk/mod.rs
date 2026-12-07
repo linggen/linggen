@@ -11,7 +11,10 @@
 //! - [`routes`]: the five doors, and who may stand at them.
 //! - [`turn`]: opens the turn, serves its calls, and unwinds it.
 //! - [`rows`]: what was said, kept as the session's rows.
-//! - here: the talk itself. A running one is held by its turn's record
+//! - [`text_side`]: the voice's one tool, answered at the `call` door.
+//! - here: the talk itself, and what it tells its page beside the calls: the
+//!   view's new items (`state`, from `server::talk_view`), and what the
+//!   person typed beside it (`typed`). A running one is held by its turn's record
 //!   (`resident::RunningOrigin`), the one list of what runs; an ended one is
 //!   kept a while ([`ENDED`]) so its page can still be told why.
 //!
@@ -20,12 +23,13 @@
 
 pub(crate) mod routes;
 mod rows;
+mod text_side;
 mod turn;
 
 use crate::engine::live_loop::{CallEnd, LiveAnswer, LiveCall, LiveOpening, LiveTalk};
 use crate::util::LockExt;
 use serde_json::{json, Value};
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,6 +40,8 @@ pub(super) use turn::{end_all_for_a_restart, serve};
 /// How long a talk lives with nobody at `next`: the page is gone, or cannot
 /// reach us. Counted from when the last `next` was answered.
 const SILENCE: Duration = Duration::from_secs(20);
+/// How much of a typed line a `typed` event carries.
+const TYPED_CHARS: usize = 200;
 
 /// Why a talk ended, as its page is told it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,7 +91,8 @@ pub(crate) enum Refusal {
     /// No talk with her is held there.
     NotHere,
     PlaceTooLong,
-    /// Another turn runs, or a message waits to be answered.
+    /// A turn that waits for talks (one the engine started) holds the
+    /// session's floor: it came first and runs first.
     Busy,
     Restarting,
     /// A line could not be written: the page keeps it and sends it again.
@@ -140,6 +147,9 @@ struct Inner {
     /// Who opened it, waiting for what the voice is told.
     opener: Option<oneshot::Sender<Opening>>,
     ended: Option<Ended>,
+    /// The ids of the view's items told to this talk already: each is told
+    /// once. In process only: a restart ends the talk.
+    told: HashSet<String>,
 }
 
 /// What a page opens its voice with.
@@ -154,6 +164,9 @@ pub(crate) struct Talk {
     pub(crate) session: String,
     /// Who talks here, with the person.
     agent: String,
+    /// Where the talk's view of the session starts (`talk_view::start_row`),
+    /// fixed as it opens.
+    from_row: usize,
     inner: Mutex<Inner>,
     /// Bumped whenever something a waiter may wait for has changed.
     changed: watch::Sender<u64>,
@@ -192,7 +205,7 @@ pub(crate) fn find(id: &str, session: &str) -> Found {
 }
 
 impl Talk {
-    fn new(session: &str, agent: &str) -> (Arc<Self>, oneshot::Receiver<Opening>) {
+    fn new(session: &str, agent: &str, from_row: usize) -> (Arc<Self>, oneshot::Receiver<Opening>) {
         let id = format!("talk-{}-{}", *BOOT, NEXT_TALK.fetch_add(1, Ordering::Relaxed));
         let (opener, opening) = oneshot::channel();
         let inner = Inner { quiet_since: Some(Instant::now()), opener: Some(opener), ..Default::default() };
@@ -200,6 +213,7 @@ impl Talk {
             id,
             session: session.to_string(),
             agent: agent.to_string(),
+            from_row,
             inner: Mutex::new(inner),
             changed: watch::Sender::new(0),
             said: Default::default(),
@@ -307,6 +321,35 @@ impl Talk {
         self.look(|t| t.quiet_since.is_some_and(|since| since.elapsed() >= limit))
     }
 
+    /// Tell the page the items of `view` not told to it yet, in one `state`
+    /// event; each is told once. Built before, so no build runs under the
+    /// talk's lock.
+    fn tell_view(&self, view: &crate::server::talk_view::TalkView) {
+        if self.look(|t| t.ended.is_some() || view.untold(&t.told).is_empty()) {
+            return;
+        }
+        self.change(|t| {
+            let items = view.untold(&t.told);
+            if items.is_empty() || t.ended.is_some() {
+                return;
+            }
+            let (ids, items): (Vec<String>, Vec<Value>) = items.into_iter().unzip();
+            t.told.extend(ids);
+            t.tell(json!({"kind": "state", "items": items}));
+        });
+    }
+
+    /// The person typed `text` beside the talk: the page lets the voice say
+    /// that the answer comes in the chat.
+    pub(crate) fn typed(&self, text: &str) {
+        let text: String = text.trim().chars().take(TYPED_CHARS).collect();
+        self.change(|t| {
+            if t.ended.is_none() {
+                t.tell(json!({"kind": "typed", "text": text}));
+            }
+        });
+    }
+
     /// The question now on the screen for this talk's call, when there is
     /// one: told once each.
     fn card_is(&self, question: Option<String>) {
@@ -351,6 +394,12 @@ impl Inner {
 
     fn waits_for_yes(&self, id: &str) -> bool {
         self.card.is_some() && self.running.as_deref() == Some(id)
+    }
+
+    /// A call the talk answered at its own door (`text_side`): over as it is
+    /// asked, so the same id sent again is answered the same.
+    fn answered_at_the_door(&mut self, id: &str, answer: LiveAnswer) {
+        self.calls.insert(id.to_string(), Call { state: CallState::Over(answer), late: false });
     }
 
     fn answer_now(&mut self, id: &str) -> Value {

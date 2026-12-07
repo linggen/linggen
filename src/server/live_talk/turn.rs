@@ -17,6 +17,7 @@ use crate::server::chat::types::ChatRequest;
 use crate::server::chat::{self, ChatRunCtx, ModelBy, Stood, TurnOrigin, TurnStart};
 use crate::server::person::Person;
 use crate::server::resident::{is_engine_prompt, running_talk, running_talks, RunningOrigin};
+use crate::server::talk_view::{open_cards, talk_view, touches_the_view};
 use crate::server::ServerState;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -26,8 +27,7 @@ use tokio::time::{timeout, Instant};
 
 /// Who starts a live talk's turn. Opened in this file alone.
 const START: TurnStart = TurnStart::LiveVoice;
-/// How long an OPEN waits for the floor, and for the text side's turn
-/// running in its session.
+/// How long an OPEN waits for the floor.
 const LOCK_WAIT: Duration = Duration::from_secs(4);
 /// How long its turn may take to have the instruction and tools ready.
 const OPENING_WAIT: Duration = Duration::from_secs(20);
@@ -43,6 +43,8 @@ const ROWS_CHARS: usize = 6_000;
 /// How often a running talk is looked at: for a question on the screen, a
 /// Stop, a page gone quiet, a call to unwind.
 const TICK: Duration = Duration::from_millis(200);
+/// The view of the session is built again at most this often.
+const REBUILD_EVERY: Duration = Duration::from_millis(500);
 
 /// What a page asks a talk for.
 pub(super) struct Asked {
@@ -130,42 +132,35 @@ async fn stand_to_talk(
 }
 
 /// The session's floor, once the talk running there has ended and a turn
-/// that waits for talks is done; and once the text side's turn running there
-/// is done too, which the talk does not hold. Not waited for long.
-/// (Design: a talk will later open beside a running text turn, U10.)
+/// that waits for talks (an engine-started one, `turn_line`) is done. Not
+/// waited for long. The text side's turn is not waited for: a person's typed
+/// words never hold the floor, so the talk opens, and opens again, beside
+/// them (design § 8).
 async fn take_the_floor(state: &ServerState, session: &str) -> Result<OwnedMutexGuard<()>, Refusal> {
     let mut floor = Box::pin(state.manager.session_floor(session).lock_owned());
     let deadline = Instant::now() + LOCK_WAIT;
-    let mut held = None;
     while Instant::now() < deadline {
-        if held.is_none() {
-            if let Some(older) = running_talk(session) {
-                older.end(Ended::OpenedAgain);
-            }
-            held = timeout(TICK, &mut floor).await.ok();
-            continue;
+        if let Some(older) = running_talk(session) {
+            older.end(Ended::OpenedAgain);
         }
-        if !state.manager.has_pending_turn(session) {
-            return held.ok_or(Refusal::Busy);
+        if let Ok(held) = timeout(TICK, &mut floor).await {
+            return Ok(held);
         }
-        tokio::time::sleep(TICK).await;
     }
     Err(Refusal::Busy)
 }
 
 /// The talk, on record as what runs in its session. Under the admission gate:
-/// a message that is not typed either finds it there and waits for its end,
-/// or came first and is answered first. A restart under way starts none.
+/// a message that is not typed either holds the floor already, so the talk
+/// waited for it, or comes after and waits for the talk's end
+/// (`turn_line`). A restart under way starts none.
 async fn record(
     state: &ServerState,
     stood: &Stood,
 ) -> Result<(Arc<Talk>, tokio::sync::oneshot::Receiver<Opening>, RunningOrigin), Refusal> {
     let gate = crate::server::admission::enter(&state.admission).await.ok_or(Refusal::Restarting)?;
-    let waits = state.queued_chats.lock().await.values().flatten().any(|item| item.session_id == stood.sid);
-    if waits {
-        return Err(Refusal::Busy);
-    }
-    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id);
+    let from_row = crate::server::talk_view::start_row(state, &stood.sid);
+    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id, from_row);
     let running = RunningOrigin::of_talk(talk.clone(), START.origin());
     drop(gate);
     Ok((talk, opening, running))
@@ -200,7 +195,7 @@ async fn hold(
     let by = (LiveState::Read, ModelBy::TheMembersKeptModel);
     chat::run_session_turn(&ctx, engine, &state.manager, None, by).await;
     let run = engine.last_run_id.clone();
-    chat::close_turn(state, stood.agent_id, Some(stood.sid), run).await;
+    chat::close_voice_turn(state, stood.agent_id, stood.sid, run).await;
 }
 
 /// The loop of a live turn, inside the turn `run_session_turn` opened: its
@@ -225,6 +220,7 @@ pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine)
     let ended = tokio::select! {
         ended = engine.run_live_loop(Some(&talk.session), &mut served) => ended,
         never = watch(&ctx.state, &talk, &run) => match never {},
+        never = follow(&ctx.state, &talk) => match never {},
     };
     engine.set_run_id(None);
     let status = match &ended {
@@ -288,6 +284,29 @@ async fn watch(state: &ServerState, talk: &Talk, run: &str) -> std::convert::Inf
     }
 }
 
+/// Beside the loop, for as long as it runs: the session's view, built again
+/// when something in the session changes (at most once every
+/// [`REBUILD_EVERY`]), and what of it is new told to the page.
+async fn follow(state: &ServerState, talk: &Talk) -> std::convert::Infallible {
+    use tokio::sync::broadcast::error::{RecvError, TryRecvError};
+    let mut events = state.events_tx.listen();
+    loop {
+        talk.tell_view(&talk_view(state, &talk.session, talk.from_row).await);
+        loop {
+            match events.recv().await {
+                Ok(event) if touches_the_view(&event, &talk.session) => break,
+                Ok(_) => continue,
+                // Missed some: any of them may have changed it.
+                Err(RecvError::Lagged(_)) => break,
+                Err(RecvError::Closed) => std::future::pending::<()>().await,
+            }
+        }
+        tokio::time::sleep(REBUILD_EVERY).await;
+        // What came meanwhile is in the next build.
+        while !matches!(events.try_recv(), Err(TryRecvError::Empty | TryRecvError::Closed)) {}
+    }
+}
+
 /// Stop the call that runs, as Stop does: its work, and the question it has
 /// on the screen. Nothing it asked is answered by the talk's end.
 async fn unwind(state: &ServerState, run: &str) {
@@ -296,14 +315,12 @@ async fn unwind(state: &ServerState, run: &str) {
     }
 }
 
-/// The question this talk's call has on the screen, when it has one.
+/// The question this talk's own call has on the screen, when it has one,
+/// from the session's open cards. A card of the text side's runs is not the
+/// voice's call's: it reaches the voice as the view's Question (`talk_view`).
 async fn card_open(state: &ServerState, talk: &Talk, run: &str) -> Option<String> {
-    let of_this_talk = |asked_by: &str| crate::server::resident::root_run(&state.manager, asked_by) == run;
-    let pending = state.pending_ask_user.lock().await;
-    let mine = pending.iter().find(|(_, ask)| {
-        ask.session_id.as_deref() == Some(&talk.session) && ask.run_id.as_deref().is_some_and(of_this_talk)
-    });
-    mine.map(|(id, _)| id.clone())
+    let cards = open_cards(state, &talk.session, Some(run)).await;
+    cards.into_iter().find(|card| card.voice).map(|card| card.id)
 }
 
 /// The engine restarts: every talk ends, its page told so, and none is a turn

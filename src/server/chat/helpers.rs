@@ -309,6 +309,35 @@ pub(crate) fn persist_spoken_line(
     keep_and_show((store, events_tx), Some(session_id), row, Vec::new())
 }
 
+/// A call of the voice that its talk answered at its own door
+/// (`live_talk::text_side`), never in an engine's loop: kept as the engine
+/// keeps a call it ran (`announce_tool_start` and `persist_observation`,
+/// the same two rows, which `restored_tools::tool_row` reads), the voice
+/// side's, under the talk's run. The call and its result go together, so no
+/// reader meets a call with no result. False when either was not kept.
+pub(crate) fn persist_voice_call(
+    store: &crate::state_fs::SessionStore,
+    (agent_id, session_id, run_id): (&str, &str, Option<&str>),
+    (tool, args): (&str, &serde_json::Value),
+    (result, failed): (&str, bool),
+) -> bool {
+    let voices = |ids, content: &str, failed| crate::state_fs::sessions::ChatMsg {
+        side: crate::engine::side::Side::Voice.on_row(),
+        failed,
+        ..chat_row(ids, content, true, run_id)
+    };
+    let call = serde_json::json!({"type": "tool", "tool": tool, "args": args}).to_string();
+    let call = voices((agent_id, agent_id, "user"), &call, false);
+    let result = voices((agent_id, "system", agent_id), &format!("Tool {tool}: {result}"), failed);
+    [call, result].iter().all(|row| match store.add_chat_message(session_id, row) {
+        Ok(()) => true,
+        Err(e) => {
+            tracing::warn!("A voice's call could not be kept: {e}");
+            false
+        }
+    })
+}
+
 /// Saved before it is shown: a page never shows what a reload would not.
 fn keep_and_show(
     (store, events_tx): (&crate::state_fs::SessionStore, &crate::engine::event_bus::EventBus),

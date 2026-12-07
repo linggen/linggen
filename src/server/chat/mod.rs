@@ -59,7 +59,8 @@ pub(crate) use handler::{
 };
 pub(crate) use light::{reply_in_session, reply_now};
 pub(crate) use plan_flow::{approve_plan_handler, edit_plan_handler, reject_plan_handler};
-pub(crate) use runtime::close_turn;
+pub(crate) use restored_tools::{tool_row, ToolRow};
+pub(crate) use runtime::{close_turn, close_voice_turn};
 pub(super) use runtime::wire_engine_bridges;
 
 use crate::engine::agent::AgentManager;

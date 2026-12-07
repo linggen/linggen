@@ -1476,13 +1476,13 @@ pub(crate) async fn start_turn(
     let typed = sender.is_none()
         && origin != TurnOrigin::Resumed
         && !crate::server::resident::is_engine_prompt(&from_id, &clean_msg);
-    // They run beside a live talk that is open; anything else sent to the
-    // session waits for its end (`turn_line`). With no talk open they keep
-    // their place in the one line, so a held turn of hers that came first
-    // still takes the lock first and is ended there (`RunningOrigin::at_lock`).
-    let beside = typed && crate::server::resident::running_talk(&effective_session_id).is_some();
+    // They take the turn lock alone, talk or no talk (`turn_line`): a talk
+    // goes on beside them and may open beside them while they run. Anything
+    // else sent to the session waits for a talk's end. A held turn of hers
+    // that came first stood in the turn lock's line first, so it still takes
+    // the lock first and is ended there (`RunningOrigin::at_lock`).
     let turn = state.manager.session_turn(&effective_session_id);
-    let (was_busy, place) = match beside {
+    let (was_busy, place) = match typed {
         true => take_turn_place_beside_the_talk(turn),
         false => take_turn_place(turn),
     };
@@ -1571,6 +1571,11 @@ pub(crate) async fn start_turn(
     // Queued messages are persisted when dequeued so they don't appear in
     // chat before the agent picks them up.
     drop(gate);
+    // A talk open beside typed words is told, so its voice can say the
+    // answer comes in the chat.
+    if let Some(talk) = typed.then(|| crate::server::resident::running_talk(&effective_session_id)).flatten() {
+        talk.typed(&clean_msg);
+    }
 
     let session_id_response = session_id.clone();
     let target_id_response = target_id.clone();
@@ -2220,7 +2225,7 @@ mod tests {
         let body = &src[src
             .find(concat!("pub(crate) async fn ", "start_turn("))
             .unwrap()..];
-        assert!(body.contains(concat!("let (was_busy, place) = match ", "beside {")));
+        assert!(body.contains(concat!("let (was_busy, place) = match ", "typed {")));
         assert!(body.contains(concat!("true => take_turn_place_beside_the_talk", "(turn),")));
         assert!(body.contains(concat!("false => take_turn_place", "(turn),")));
         // The turn place is awaited (or a running turn took the message in)

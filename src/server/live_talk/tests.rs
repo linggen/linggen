@@ -18,7 +18,7 @@ const SOON: Duration = Duration::from_millis(30);
 
 #[tokio::test]
 async fn a_call_runs_once_and_one_at_a_time() {
-    let (talk, _opening) = Talk::new("s-once", "ling");
+    let (talk, _opening) = Talk::new("s-once", "ling", 0);
     let mut turn = served(&talk);
     talk.ask(call("a"));
     talk.ask(call("a"));
@@ -38,7 +38,7 @@ async fn a_call_runs_once_and_one_at_a_time() {
 /// does not; a page whose answer was lost is told again.
 #[tokio::test]
 async fn a_late_result_comes_by_next_until_the_page_has_it() {
-    let (talk, _opening) = Talk::new("s-late", "ling");
+    let (talk, _opening) = Talk::new("s-late", "ling", 0);
     let mut turn = served(&talk);
     for id in ["quick", "slow"] {
         talk.ask(call(id));
@@ -56,7 +56,7 @@ async fn a_late_result_comes_by_next_until_the_page_has_it() {
 
 #[tokio::test]
 async fn a_question_on_the_screen_is_told_at_once_and_once() {
-    let (talk, _opening) = Talk::new("s-card", "ling");
+    let (talk, _opening) = Talk::new("s-card", "ling", 0);
     let mut turn = served(&talk);
     talk.ask(call("a"));
     turn.next_call().await.unwrap();
@@ -75,7 +75,7 @@ async fn a_question_on_the_screen_is_told_at_once_and_once() {
 /// The first reason stays; what waited never starts; everyone waiting is told.
 #[tokio::test]
 async fn an_ended_talk_starts_nothing_and_says_why() {
-    let (talk, opening) = Talk::new("s-ended", "ling");
+    let (talk, opening) = Talk::new("s-ended", "ling", 0);
     let mut turn = served(&talk);
     talk.ask(call("a"));
     let standing = tokio::spawn({
@@ -98,7 +98,7 @@ async fn an_ended_talk_starts_nothing_and_says_why() {
 /// stands there — also when its page hung up.
 #[tokio::test]
 async fn a_talk_is_silent_only_while_nobody_stands_at_next() {
-    let (talk, _opening) = Talk::new("s-silent", "ling");
+    let (talk, _opening) = Talk::new("s-silent", "ling", 0);
     tokio::time::sleep(SOON).await;
     assert!(talk.silent_for(SOON));
     let standing = tokio::spawn({
@@ -118,7 +118,7 @@ async fn a_talk_is_silent_only_while_nobody_stands_at_next() {
 /// of an engine since restarted is told that, and no other session's is found.
 #[tokio::test]
 async fn a_talk_is_found_in_its_own_session_and_told_of_a_restart() {
-    let (talk, _opening) = Talk::new("s-find", "ling");
+    let (talk, _opening) = Talk::new("s-find", "ling", 0);
     let found = |id: &str, session: &str| match find(id, session) {
         Found::Talk(talk) => talk.id.clone(),
         Found::Over(why) => why.word().to_string(),
@@ -137,7 +137,7 @@ async fn a_talk_is_found_in_its_own_session_and_told_of_a_restart() {
 /// The text side's turns are on record beside it, and only theirs give way.
 #[tokio::test]
 async fn a_talk_goes_on_when_the_person_types() {
-    let (talk, _opening) = Talk::new("s-way", "ling");
+    let (talk, _opening) = Talk::new("s-way", "ling", 0);
     assert_eq!(gives_way("s-way", true), GivesWay::No);
     let _running = RunningOrigin::of_talk(talk.clone(), Origin::Person);
     assert_eq!(gives_way("s-way", false), GivesWay::Waits);
@@ -151,7 +151,7 @@ async fn a_talk_goes_on_when_the_person_types() {
     assert!(crate::server::resident::running_talk("s-way").is_some());
     drop(typed);
     // A held turn of the text side still ends for typing, the talk not.
-    let held = RunningOrigin::at_lock("s-way", Origin::Glance).unwrap();
+    let held = RunningOrigin::at_lock("s-way", Origin::Glance, std::time::Instant::now()).unwrap();
     assert_eq!(gives_way("s-way", true), GivesWay::Ends);
     assert!(end_held_turns("s-way"));
     assert!(held.was_ended());
@@ -162,7 +162,7 @@ async fn a_talk_goes_on_when_the_person_types() {
 #[tokio::test]
 async fn every_end_but_a_restarts_stops_the_running_call() {
     for (why, stops) in [(Ended::ByPage, true), (Ended::PageGone, true), (Ended::EngineRestart, false)] {
-        let (talk, _opening) = Talk::new("s-unwind", "ling");
+        let (talk, _opening) = Talk::new("s-unwind", "ling", 0);
         assert!(!talk.to_unwind());
         talk.ask(call("a"));
         served(&talk).next_call().await.unwrap();
@@ -202,7 +202,7 @@ const REASONS: [Ended; 6] = [
 async fn a_page_is_told_what_the_shared_cases_say() {
     for case in page_cases()["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let (talk, _opening) = Talk::new("s-cases", "ling");
+        let (talk, _opening) = Talk::new("s-cases", "ling", 0);
         let mut turn = served(&talk);
         for step in case["steps"].as_array().unwrap() {
             let id = step["id"].as_str().unwrap_or_default();
@@ -319,6 +319,8 @@ fn a_side_is_matched_in_one_place() {
             "crates/linggen-engine/src/state_fs/side.rs",
             // The running turns of one side: the text side's give way, the voice's is the talk.
             "src/server/resident/spoken.rs",
+            // The view reads each side's rows for what that side adds to it.
+            "src/server/talk_view.rs",
         ]
     );
 }

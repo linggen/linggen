@@ -328,7 +328,7 @@ async fn tell_in_place(
     // A restart's own continue turn (`mark`) is never held back; any other
     // notice still waiting for its place when a restart freezes is kept in
     // its plan instead.
-    let (_turn, gate) = match &mark {
+    let (held, gate) = match &mark {
         Some(_) => (place.await, None),
         None => match place_or_plan(&state, place, (&session, &agent, &notice, &sender), told).await {
             Some((turn, gate)) => (turn, Some(gate)),
@@ -339,7 +339,7 @@ async fn tell_in_place(
     // person's message that comes now ends it, and a restart's plan reads it.
     let start = super::chat::TurnStart::told(&agent, told);
     let origin = start.origin();
-    let running = crate::server::resident::RunningOrigin::at_lock(&session, origin);
+    let running = crate::server::resident::RunningOrigin::at_lock(&session, origin, held.asked_at());
     // A person's message was waiting for the session: this notice's turn does
     // not run. (A restart's own continue turn, `mark`, keeps its retry
     // contract and runs.)

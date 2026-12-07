@@ -188,10 +188,12 @@ impl RunningOrigin {
     ///
     /// A person's message waiting for the session ([`PersonWaiting`]) outranks
     /// it: a turn that takes the lock ahead of that message is ended on
-    /// arrival — it does not run, and nothing of it is published.
-    pub(crate) fn at_lock(session: &str, origin: Origin) -> Option<Self> {
+    /// arrival — it does not run, and nothing of it is published. So is one
+    /// that asked for its place (`asked_at`) before such a message came: the
+    /// message took the turn lock alone and went ahead of it (`turn_line`).
+    pub(crate) fn at_lock(session: &str, origin: Origin, asked_at: std::time::Instant) -> Option<Self> {
         let held = origin.held().then(|| Self::keep(session, origin, None))?;
-        if person_is_waiting(session) {
+        if person_is_waiting(session) || person_came_after(session, asked_at) {
             held.ended.store(true, std::sync::atomic::Ordering::Relaxed);
         }
         Some(held)
@@ -239,6 +241,9 @@ impl Drop for RunningOrigin {
 /// turn, one entry per waiting message.
 static WAITING: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
+/// When a person's message last waited for each session behind a held turn.
+static CAME: std::sync::Mutex<Vec<(String, std::time::Instant)>> = std::sync::Mutex::new(Vec::new());
+
 /// Held while a person's message waits for `session`; dropped when it has
 /// the lock (or gives up).
 pub(crate) struct PersonWaiting(String);
@@ -246,8 +251,18 @@ pub(crate) struct PersonWaiting(String);
 impl PersonWaiting {
     pub(crate) fn new(session: &str) -> Self {
         WAITING.lock().unwrap_or_else(|p| p.into_inner()).push(session.to_string());
+        let mut came = CAME.lock().unwrap_or_else(|p| p.into_inner());
+        came.retain(|(s, _)| s != session);
+        came.push((session.to_string(), std::time::Instant::now()));
         Self(session.to_string())
     }
+}
+
+/// Whether a person's message waited for `session` behind a held turn after
+/// `asked_at`.
+fn person_came_after(session: &str, asked_at: std::time::Instant) -> bool {
+    let came = CAME.lock().unwrap_or_else(|p| p.into_inner());
+    came.iter().any(|(s, at)| s == session && *at > asked_at)
 }
 
 impl Drop for PersonWaiting {
@@ -897,19 +912,23 @@ mod tests {
     #[test]
     fn a_held_turn_taking_the_lock_ahead_of_a_waiting_person_is_ended() {
         let session = "waiting-test-session";
-        let first = RunningOrigin::at_lock(session, Origin::Note).unwrap();
+        let now = std::time::Instant::now;
+        let first = RunningOrigin::at_lock(session, Origin::Note, now()).unwrap();
         assert!(!first.was_ended());
+        let asked_before = now();
         let waiting = PersonWaiting::new(session);
         assert!(end_held_turns(session));
         assert!(first.was_ended());
-        let queued = RunningOrigin::at_lock(session, Origin::Herald).unwrap();
+        let queued = RunningOrigin::at_lock(session, Origin::Herald, now()).unwrap();
         assert!(queued.was_ended(), "a second held turn ran ahead of the person");
-        let elsewhere = RunningOrigin::at_lock("another-session", Origin::Herald).unwrap();
+        let elsewhere = RunningOrigin::at_lock("another-session", Origin::Herald, asked_before).unwrap();
         assert!(!elsewhere.was_ended());
         drop(waiting);
-        let later = RunningOrigin::at_lock(session, Origin::Glance).unwrap();
+        let overtaken = RunningOrigin::at_lock(session, Origin::Herald, asked_before).unwrap();
+        assert!(overtaken.was_ended(), "asked before the person came, it runs after them");
+        let later = RunningOrigin::at_lock(session, Origin::Glance, now()).unwrap();
         assert!(!later.was_ended(), "the person already has the session");
-        assert!(RunningOrigin::at_lock(session, Origin::Person).is_none());
+        assert!(RunningOrigin::at_lock(session, Origin::Person, now()).is_none());
     }
 
     /// A held run of hers reaches no page: none of its events, whatever the
@@ -925,7 +944,7 @@ mod tests {
         assert!(shows_on_page("activity", Some("yinyue"), Some("s"), Some("her-asked-run")));
         assert!(shows_on_page("activity", Some("ling"), Some("s"), Some("held-run-1")));
         // Before the run has an id: known by the held turn in the session.
-        let turn = RunningOrigin::at_lock("held-turn-session", Origin::Glance).unwrap();
+        let turn = RunningOrigin::at_lock("held-turn-session", Origin::Glance, std::time::Instant::now()).unwrap();
         assert!(!shows_on_page("activity", Some("yinyue"), Some("held-turn-session"), None));
         assert!(shows_on_page("message", Some("yinyue"), Some("held-turn-session"), None), "her own row");
         drop(turn);

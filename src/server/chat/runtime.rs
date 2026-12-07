@@ -768,6 +768,18 @@ pub(crate) async fn close_turn(
         .await;
 }
 
+/// Ends a live talk's turn, the voice side's, for the UI. While the text
+/// side's turn still runs in the session the page goes on showing it at work:
+/// nothing is sent, since a page ends every run of the agent on a
+/// TurnComplete and shows it idle; that turn's own end ([`close_turn`]) closes
+/// both. Otherwise as any turn's.
+pub(crate) async fn close_voice_turn(state: &ServerState, agent_id: String, session_id: String, run_id: Option<String>) {
+    if state.manager.has_pending_turn(&session_id) {
+        return;
+    }
+    close_turn(state, agent_id, Some(session_id), run_id).await;
+}
+
 #[cfg(test)]
 mod tests {
     use super::{format_recall_for_model, RecallRow};

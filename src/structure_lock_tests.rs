@@ -82,8 +82,10 @@ const HEARD_WRITERS: [&str; 3] = [
 ];
 /// Where a side is set: the two writers of a row's, each from
 /// `Side::on_row`, and the engine's own, whose rows its saver stamps.
-const SIDE_WRITERS: [&str; 3] = [
+const SIDE_WRITERS: [&str; 4] = [
     "src/server/chat/helpers.rs::persist_spoken_line <- on_row",
+    // The voice's `text_side` call, answered at the talk's door.
+    "src/server/chat/helpers.rs::persist_voice_call <- on_row",
     "crates/linggen-engine/src/engine/agent/mod.rs::engine_of <- value",
     "crates/linggen-engine/src/engine/run_scope.rs::save_row <- on_row",
 ];
@@ -681,7 +683,7 @@ fn a_rows_side_is_written_by_the_engines_row_saver_and_the_talks_lines_alone() {
     assert_eq!(
         production().side_marks,
         SIDE_WRITERS,
-        "a row's `side` is `None`, or `Side::on_row` in the engine's row saver and the talk's spoken lines"
+        "a row's `side` is `None`, or `Side::on_row` in the engine's row saver and the talk's spoken lines and door calls"
     );
 }
 

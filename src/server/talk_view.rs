@@ -1,0 +1,696 @@
+//! What Ling's two sides share in a live talk: a view of the session, built
+//! here alone and never stored (design-one-agent-many-models § 4). It is read
+//! from what the session already records: the thread's rows (what was said,
+//! the text side's calls and their results, the voice's `text_side` calls,
+//! the text side's `tell_voice` calls) and the engine's live facts (the text
+//! side's running turn, the session's background tasks, the open cards). No
+//! file is written for it, in any session.
+//!
+//! - [`talk_view`] builds it; every reader calls it: the voice's
+//!   `text_side{read}` (`live_talk::text_side`) and the talk's push of new
+//!   items (`live_talk::turn::follow`).
+//! - [`Section`] is the closed set of its parts; [`Section::weight`] alone
+//!   says how an item reaches the voice (quiet, tell, or only when read).
+//! - [`TalkView::render`] is the one text of it a voice reads.
+//!
+//! Locks: `server::talk_view::tests` (one builder, one renderer, one weight
+//! decision, no file written).
+
+use crate::engine::agent::LEAD_AGENT_ID;
+use crate::engine::events::{BackgroundTask, ServerEvent};
+use crate::engine::side::Side;
+use crate::server::chat::{tool_row, ToolRow};
+use crate::server::ServerState;
+use crate::state_fs::sessions::ChatMsg;
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+
+/// The voice's one tool, answered at the talk's door
+/// (`live_talk::text_side`), never in the engine's loop.
+pub(crate) const TEXT_SIDE: &str = "text_side";
+/// The text side's tool for telling the voice (`engine::tools::builtin::tell_voice`).
+pub(crate) const TELL_VOICE: &str = crate::engine::tools::TELL_VOICE;
+/// What every item told to the voice begins with: her voice prompt says
+/// what it means.
+pub(crate) const MARKER: &str = "[your text side]";
+/// The most a render for the voice holds.
+pub(crate) const RENDER_CHARS: usize = 1_500;
+/// The running background tasks Doing shows beside the text side's turn.
+const DOING_TASKS: usize = 3;
+/// The answered (or dropped) asks shown beside the open ones.
+const ASKED_CLOSED: usize = 3;
+/// How much of a memory a Did quotes.
+const MEMORY_CHARS: usize = 120;
+/// How much of the typed line a Doing quotes.
+const TYPED_CHARS: usize = 100;
+
+/// The parts of the view: a closed set, each read from a record that exists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Section {
+    /// What the text side runs now: its turn, its newest call, its
+    /// background tasks. Live.
+    Doing,
+    /// What the text side changed, from its calls' result rows: saved
+    /// memories, written files, an app's write actions, tasks. Failures too.
+    Did,
+    /// What it found for the voice: its `tell_voice{kind: found}` rows.
+    Found,
+    /// Something the voice said wrong: its `tell_voice{kind: correct}` rows.
+    Correction,
+    /// A yes the person must give: the text side's open cards, and its
+    /// `tell_voice{kind: ask_them}` rows.
+    Question,
+    /// What the voice asked of the text side: its `text_side{ask, remember}`
+    /// rows, open until answered or dropped.
+    Asked,
+}
+
+/// How an item reaches the voice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Weight {
+    /// Into her context, with no reply asked for.
+    Quiet,
+    /// Said at the next quiet moment.
+    Tell,
+    /// Only when she reads the view.
+    Never,
+}
+
+/// How many items of a section are shown, and how long each may be.
+struct Caps {
+    items: usize,
+    chars: usize,
+}
+
+impl Section {
+    fn caps(self) -> Caps {
+        let (items, chars) = match self {
+            // One run and up to `DOING_TASKS` tasks.
+            Section::Doing => (1 + DOING_TASKS, 160),
+            Section::Did => (8, 200),
+            Section::Found => (6, 600),
+            Section::Correction => (3, 300),
+            // Every open card: they are few.
+            Section::Question => (usize::MAX, 200),
+            // Every open ask, and `ASKED_CLOSED` answered (`keep_asked`).
+            Section::Asked => (usize::MAX, 200),
+        };
+        Caps { items, chars }
+    }
+
+    /// How `item` of this section reaches the voice: the one place that
+    /// decides it. A page turns a weight into its provider's frames; it never
+    /// decides one.
+    pub(crate) fn weight(self, item: &Item) -> Weight {
+        match self {
+            Section::Doing => Weight::Never,
+            Section::Did | Section::Found if item.answers.is_some() => Weight::Tell,
+            Section::Did | Section::Found => Weight::Quiet,
+            Section::Correction | Section::Question => Weight::Tell,
+            // An ask is told back by what answers it (a Found or a Did that
+            // names it), not by itself.
+            Section::Asked => Weight::Never,
+        }
+    }
+
+    fn word(self) -> &'static str {
+        match self {
+            Section::Doing => "doing",
+            Section::Did => "did",
+            Section::Found => "found",
+            Section::Correction => "correction",
+            Section::Question => "question",
+            Section::Asked => "asked",
+        }
+    }
+}
+
+/// One thing in the view.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Item {
+    /// Its id, the same at every build: from its row's place in the session
+    /// file, or from the live fact it is (a card's id, a task's).
+    pub(crate) id: String,
+    pub(crate) section: Section,
+    /// What it says, without the marker.
+    pub(crate) text: String,
+    /// Still under way: a running turn or task, an open card, an open ask.
+    pub(crate) open: bool,
+    /// The Asked it answers, when it names one.
+    pub(crate) answers: Option<String>,
+    /// Newer is larger: its row's index; live facts are the newest.
+    order: usize,
+}
+
+impl Item {
+    fn new(id: String, section: Section, text: String, order: usize) -> Self {
+        let text = cut(&text, section.caps().chars);
+        Self {
+            id,
+            section,
+            text,
+            open: false,
+            answers: None,
+            order,
+        }
+    }
+
+    fn open(self) -> Self {
+        Self { open: true, ..self }
+    }
+
+    /// The item as a `state` event carries it to the page.
+    fn told(&self) -> Value {
+        let weight = self.section.weight(self);
+        json!({"id": self.id, "section": self.section, "weight": weight, "text": format!("{MARKER} {}", self.text)})
+    }
+}
+
+/// The view of a session for its talk: built by [`talk_view`], never kept.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub(crate) struct TalkView {
+    items: Vec<Item>,
+}
+
+impl TalkView {
+    /// The items, open first, then newest.
+    pub(crate) fn items(&self) -> Vec<&Item> {
+        let mut items: Vec<&Item> = self.items.iter().collect();
+        items.sort_by_key(|item| (!item.open, std::cmp::Reverse(item.order)));
+        items
+    }
+
+    /// The view as a voice reads it: at most [`RENDER_CHARS`], whole lines,
+    /// open items first, then newest.
+    pub(crate) fn render(&self) -> String {
+        let mut out = String::from(MARKER);
+        if self.items.is_empty() {
+            out.push_str(" nothing under way and nothing new.");
+            return out;
+        }
+        let mut size = out.chars().count();
+        for item in self.items() {
+            let line = format!("\n- {} {}: {}", item.section.word(), item.id, item.text);
+            size += line.chars().count();
+            if size > RENDER_CHARS {
+                break;
+            }
+            out.push_str(&line);
+        }
+        out
+    }
+
+    /// The items to push to a voice told `told` already, as `state` items:
+    /// each that reaches a voice unasked, once.
+    pub(crate) fn untold(&self, told: &HashSet<String>) -> Vec<(String, Value)> {
+        let pushed =
+            |item: &&Item| item.section.weight(item) != Weight::Never && !told.contains(&item.id);
+        self.items()
+            .into_iter()
+            .filter(pushed)
+            .map(|item| (item.id.clone(), item.told()))
+            .collect()
+    }
+
+    /// Whether the ask `id` is open, for a `text_side{drop}`.
+    pub(crate) fn asked_is_open(&self, id: &str) -> bool {
+        self.items
+            .iter()
+            .any(|item| item.section == Section::Asked && item.id == id && item.open)
+    }
+}
+
+/// The view of `session` for a talk, from its row `from_row` on
+/// ([`start_row`]) and the live facts as they are now. The one builder:
+/// every reader calls it.
+pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usize) -> TalkView {
+    let store = &state.manager.global_sessions;
+    let (_, rows) = store.rows_since(session, from_row).unwrap_or_default();
+    let talk_run = crate::server::resident::running_talk(session).and_then(|talk| talk.run());
+    let live = Live {
+        text_turn_runs: state.manager.has_pending_turn(session),
+        tasks: state
+            .tasks
+            .list(session)
+            .into_iter()
+            .filter(BackgroundTask::is_running)
+            .collect(),
+        cards: open_cards(state, session, talk_run.as_deref()).await,
+        app_writes: app_writes(state, &rows).await,
+    };
+    build(&rows, from_row, &live)
+}
+
+/// The row a talk's view starts from, fixed as it opens: the first row of
+/// the newest text turn before it (a person's line or a prompt the engine
+/// wrote to the text side), so typed work just before the talk is in it.
+/// With no text turn, the session's end.
+pub(crate) fn start_row(state: &ServerState, session: &str) -> usize {
+    let rows = state
+        .manager
+        .global_sessions
+        .get_chat_history(session)
+        .unwrap_or_default();
+    rows.iter()
+        .rposition(starts_a_text_turn)
+        .unwrap_or(rows.len())
+}
+
+/// A card open in a session, and whether a call of the voice's own asks it.
+pub(crate) struct OpenCard {
+    pub(crate) id: String,
+    question: String,
+    pub(crate) voice: bool,
+}
+
+/// The session's open cards (`pending_ask_user`), each marked as the voice's
+/// when it was asked in the run tree of the talk's run `voice_run`. The one
+/// reader of them for a talk: its own call's card says the call waits for a
+/// yes (`live_talk::turn`), and every other is a Question here.
+pub(crate) async fn open_cards(
+    state: &ServerState,
+    session: &str,
+    voice_run: Option<&str>,
+) -> Vec<OpenCard> {
+    let pending = state.pending_ask_user.lock().await;
+    let in_session = pending
+        .iter()
+        .filter(|(_, ask)| ask.session_id.as_deref() == Some(session));
+    in_session
+        .map(|(id, ask)| {
+            let root = ask
+                .run_id
+                .as_deref()
+                .map(|run| crate::server::resident::root_run(&state.manager, run));
+            OpenCard {
+                id: id.clone(),
+                question: ask
+                    .questions
+                    .first()
+                    .map(|q| q.question.clone())
+                    .unwrap_or_default(),
+                voice: voice_run.is_some() && root.as_deref() == voice_run,
+            }
+        })
+        .collect()
+}
+
+/// Whether `event` may change `session`'s view: what was said or done there,
+/// a status, a plan, a task, a card opened or answered.
+pub(crate) fn touches_the_view(event: &ServerEvent, session: &str) -> bool {
+    let of = |sid: Option<&String>| sid.is_some_and(|sid| sid == session);
+    match event {
+        ServerEvent::Message { session_id, .. }
+        | ServerEvent::ContentBlockUpdate { session_id, .. }
+        | ServerEvent::PlanUpdate { session_id, .. }
+        | ServerEvent::AgentStatus { session_id, .. }
+        | ServerEvent::SubagentSpawned { session_id, .. }
+        | ServerEvent::SubagentResult { session_id, .. }
+        | ServerEvent::AskUser { session_id, .. }
+        | ServerEvent::WidgetResolved { session_id, .. }
+        | ServerEvent::TurnComplete { session_id, .. } => of(session_id.as_ref()),
+        ServerEvent::TasksUpdated { session_id, .. } => session_id == session,
+        _ => false,
+    }
+}
+
+/// What the view reads that is live, read once per build.
+struct Live {
+    text_turn_runs: bool,
+    tasks: Vec<BackgroundTask>,
+    cards: Vec<OpenCard>,
+    /// The tool names, by place, that are an app's write actions.
+    app_writes: HashSet<(String, String)>,
+}
+
+/// A call in the rows, with its result once it came.
+struct Call {
+    at: usize,
+    side: Side,
+    name: String,
+    args: Value,
+    place: Option<String>,
+    /// The result's text, and whether the call failed.
+    result: Option<(String, bool)>,
+}
+
+/// The view from `rows` (the session's from row `from_row` on) and `live`.
+fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
+    let (calls, typed) = read_rows(rows, from_row);
+    let mut items = Vec::new();
+    let asks = asked(&calls);
+    for call in calls.iter().filter(|call| call.side == Side::Text) {
+        items.extend(of_a_text_call(call, live, &asks));
+    }
+    let answered: HashSet<&str> = items
+        .iter()
+        .filter_map(|item: &Item| item.answers.as_deref())
+        .collect();
+    items.extend(keep_asked(
+        asks.values()
+            .map(|ask| ask.item(answered.contains(ask.id.as_str())))
+            .collect(),
+    ));
+    items.extend(doing(&calls, typed, live));
+    items.extend(live.cards.iter().filter(|card| !card.voice).map(|card| {
+        let text = format!("needs their yes on the screen: \"{}\"", card.question);
+        Item::new(
+            format!("card-{}", card.id),
+            Section::Question,
+            text,
+            usize::MAX,
+        )
+        .open()
+    }));
+    let items = capped(items);
+    TalkView { items }
+}
+
+/// The calls in `rows`, each with its result, and the newest typed line of
+/// the text side (its index and words).
+fn read_rows(rows: &[ChatMsg], from_row: usize) -> (Vec<Call>, Option<(usize, String)>) {
+    let mut calls: Vec<Call> = Vec::new();
+    let mut typed = None;
+    for (i, row) in rows.iter().enumerate() {
+        let at = from_row + i;
+        match tool_row(row, LEAD_AGENT_ID) {
+            Some(ToolRow::Call { name, args }) => {
+                let place = row.place.clone();
+                calls.push(Call {
+                    at,
+                    side: row.side(),
+                    name,
+                    args,
+                    place,
+                    result: None,
+                });
+            }
+            // A result answers the first call of its name, on its side, still waiting.
+            Some(ToolRow::Result { name, text }) => {
+                let waiting = calls
+                    .iter_mut()
+                    .find(|c| c.result.is_none() && c.side == row.side() && c.name == name);
+                if let Some(call) = waiting {
+                    call.result = Some((text, row.failed));
+                }
+            }
+            None if starts_a_text_turn(row) => typed = Some((at, row.content.clone())),
+            None => {}
+        }
+    }
+    (calls, typed)
+}
+
+/// A person's line or an engine prompt to the text side: where its turns start.
+fn starts_a_text_turn(row: &ChatMsg) -> bool {
+    !row.is_observation && row.side() == Side::Text && row.author().is_person()
+}
+
+/// What a voice asked of the text side, by id.
+struct Ask {
+    id: String,
+    at: usize,
+    what: String,
+    remember: bool,
+    dropped: bool,
+}
+
+impl Ask {
+    fn item(&self, answered: bool) -> Item {
+        let kind = if self.remember { "to keep" } else { "your ask" };
+        let state = match (answered, self.dropped) {
+            (true, _) => " (answered)",
+            (false, true) => " (dropped)",
+            (false, false) => "",
+        };
+        let item = Item::new(
+            self.id.clone(),
+            Section::Asked,
+            format!("{kind}: \"{}\"{state}", self.what),
+            self.at,
+        );
+        match answered || self.dropped {
+            true => item,
+            false => item.open(),
+        }
+    }
+}
+
+/// The voice's asks in the calls, by id, with those it dropped marked.
+fn asked(calls: &[Call]) -> HashMap<String, Ask> {
+    let mut asks = HashMap::new();
+    let voice = calls.iter().filter(|c| {
+        c.side == Side::Voice && c.name == TEXT_SIDE && c.result.as_ref().is_some_and(|r| !r.1)
+    });
+    for call in voice {
+        let field = |key: &str| {
+            call.args
+                .get(key)
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string()
+        };
+        match field("op").as_str() {
+            op @ ("ask" | "remember") => {
+                let (id, what, remember) = (field("asked"), field("what"), op == "remember");
+                asks.insert(
+                    id.clone(),
+                    Ask {
+                        id,
+                        at: call.at,
+                        what,
+                        remember,
+                        dropped: false,
+                    },
+                );
+            }
+            "drop" => {
+                if let Some(ask) = asks.get_mut(&field("id")) {
+                    ask.dropped = true;
+                }
+            }
+            _ => {}
+        }
+    }
+    asks
+}
+
+/// What one call of the text side adds: a told item (`tell_voice`), or a
+/// Did. Nothing while it runs, nor for a read.
+fn of_a_text_call(call: &Call, live: &Live, asks: &HashMap<String, Ask>) -> Option<Item> {
+    let (_, failed) = call.result.as_ref()?;
+    let arg = |key: &str| {
+        call.args
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+    };
+    if call.name == TELL_VOICE {
+        return told_by_the_text_side(call, *failed, asks);
+    }
+    let (done, undone) = match call.name.as_str() {
+        "mcp__memory__memory_add" => {
+            let memory = cut(arg("content"), MEMORY_CHARS);
+            (
+                format!("kept in memory: \"{memory}\""),
+                format!("could not keep in memory: \"{memory}\""),
+            )
+        }
+        "mcp__memory__memory_update" => {
+            let memory = cut(
+                if arg("content").is_empty() {
+                    arg("id")
+                } else {
+                    arg("content")
+                },
+                MEMORY_CHARS,
+            );
+            (
+                format!("changed a memory: \"{memory}\""),
+                format!("could not change a memory: \"{memory}\""),
+            )
+        }
+        "Write" | "Edit" => (
+            format!("changed {}", arg("path")),
+            format!("could not change {}", arg("path")),
+        ),
+        "Task" => (
+            format!("ran a task: {}", arg("task")),
+            format!("a task failed: {}", arg("task")),
+        ),
+        name => {
+            let place = call.place.clone().unwrap_or_default();
+            live.app_writes
+                .contains(&(place.clone(), name.to_string()))
+                .then_some(())?;
+            (
+                format!("did {name} in {place}"),
+                format!("could not do {name} in {place}"),
+            )
+        }
+    };
+    let text = if *failed { undone } else { done };
+    Some(Item::new(
+        format!("d{}", call.at),
+        Section::Did,
+        text,
+        call.at,
+    ))
+}
+
+/// A `tell_voice` the engine answered: its kind's section, naming the ask it
+/// answers. One that failed (no talk was open) tells nothing.
+fn told_by_the_text_side(call: &Call, failed: bool, asks: &HashMap<String, Ask>) -> Option<Item> {
+    if failed {
+        return None;
+    }
+    let arg = |key: &str| {
+        call.args
+            .get(key)
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .trim()
+            .to_string()
+    };
+    let text = arg("text");
+    let (section, letter, said) = match arg("kind").as_str() {
+        "found" => (Section::Found, "f", format!("found: {text}")),
+        "correct" => (
+            Section::Correction,
+            "c",
+            format!("{text} Correct it in your own words."),
+        ),
+        "ask_them" => (
+            Section::Question,
+            "q",
+            format!("asks you to ask them: {text}"),
+        ),
+        _ => return None,
+    };
+    let answers = asks.get(&arg("for")).map(|ask| ask.id.clone());
+    let said = match answers.as_ref().and_then(|id| asks.get(id)) {
+        Some(ask) => format!(
+            "for your ask {} (\"{}\"): {text}",
+            ask.id,
+            cut(&ask.what, 60)
+        ),
+        None => said,
+    };
+    let item = Item::new(format!("{letter}{}", call.at), section, said, call.at);
+    Some(Item { answers, ..item })
+}
+
+/// Every open ask, and the newest few that were answered or dropped.
+fn keep_asked(mut asks: Vec<Item>) -> Vec<Item> {
+    asks.sort_by_key(|item| std::cmp::Reverse(item.order));
+    let (open, closed): (Vec<Item>, Vec<Item>) = asks.into_iter().partition(|item| item.open);
+    open.into_iter()
+        .chain(closed.into_iter().take(ASKED_CLOSED))
+        .collect()
+}
+
+/// The text side at work now: its running turn (what was typed, its newest
+/// call), and its running background tasks.
+fn doing(calls: &[Call], typed: Option<(usize, String)>, live: &Live) -> Vec<Item> {
+    let mut items = Vec::new();
+    if live.text_turn_runs {
+        let since = typed.as_ref().map_or(0, |(at, _)| *at);
+        let newest = calls
+            .iter()
+            .rev()
+            .find(|c| c.side == Side::Text && c.at > since);
+        let mut text = match &typed {
+            Some((_, words)) => format!("working on \"{}\"", cut(words, TYPED_CHARS)),
+            None => "working".to_string(),
+        };
+        if let Some(call) = newest {
+            let state = if call.result.is_none() { "now" } else { "last" };
+            text.push_str(&format!("; {state}: {}", call.name));
+        }
+        items.push(Item::new("doing-turn".to_string(), Section::Doing, text, usize::MAX).open());
+    }
+    for task in live.tasks.iter().take(DOING_TASKS) {
+        let activity = task
+            .activity
+            .as_deref()
+            .map(|a| format!(" ({a})"))
+            .unwrap_or_default();
+        let text = format!("background task: {}{activity}", task.title);
+        items.push(
+            Item::new(
+                format!("task-{}", task.id),
+                Section::Doing,
+                text,
+                usize::MAX,
+            )
+            .open(),
+        );
+    }
+    items
+}
+
+/// Each section held to its count, newest first; Asked is kept by
+/// [`keep_asked`].
+fn capped(items: Vec<Item>) -> Vec<Item> {
+    let mut by_section: HashMap<Section, Vec<Item>> = HashMap::new();
+    for item in items {
+        by_section.entry(item.section).or_default().push(item);
+    }
+    let mut kept = Vec::new();
+    for (section, mut items) in by_section {
+        items.sort_by_key(|item| std::cmp::Reverse(item.order));
+        items.truncate(section.caps().items);
+        kept.extend(items);
+    }
+    kept.sort_by_key(|item| item.order);
+    kept
+}
+
+/// The (place, tool) pairs among the text side's calls in `rows` that are an
+/// app's write actions: an app's own tool, at its place, whose class is not
+/// a read.
+async fn app_writes(state: &ServerState, rows: &[ChatMsg]) -> HashSet<(String, String)> {
+    let mut asked: HashSet<(String, String)> = HashSet::new();
+    for row in rows.iter().filter(|r| r.side() == Side::Text) {
+        if let (Some(ToolRow::Call { name, .. }), Some(place)) =
+            (tool_row(row, LEAD_AGENT_ID), row.place.as_ref())
+        {
+            asked.insert((place.clone(), name));
+        }
+    }
+    let mut writes = HashSet::new();
+    for (place, name) in asked {
+        let Some(skill) = state.manager.skills.get_skill(&place).await else {
+            continue;
+        };
+        let read = crate::engine::permission::ActionClass::Read;
+        if skill
+            .tool_defs
+            .iter()
+            .any(|def| def.name == name && def.class != read)
+        {
+            writes.insert((place, name));
+        }
+    }
+    writes
+}
+
+/// `text` cut to `most` characters.
+fn cut(text: &str, most: usize) -> String {
+    let text = text.trim();
+    match text.chars().count() > most {
+        true => format!(
+            "{}…",
+            text.chars()
+                .take(most.saturating_sub(1))
+                .collect::<String>()
+        ),
+        false => text.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,403 @@
+use super::*;
+
+/// A row of the session as its writers keep it.
+fn row(from: &str, to: &str, content: &str, side: Side) -> ChatMsg {
+    ChatMsg {
+        agent_id: "ling".into(),
+        from_id: from.into(),
+        to_id: to.into(),
+        content: content.into(),
+        timestamp: 0,
+        is_observation: false,
+        client_id: None,
+        failed: false,
+        via: None,
+        via_note: None,
+        images: Vec::new(),
+        run_id: None,
+        place: None,
+        heard: false,
+        side: side.on_row(),
+    }
+}
+
+/// A call and its result, as the engine keeps them.
+fn call(side: Side, tool: &str, args: Value, result: &str, failed: bool) -> [ChatMsg; 2] {
+    let asked = json!({"type": "tool", "tool": tool, "args": args}).to_string();
+    let call = ChatMsg {
+        is_observation: true,
+        ..row("ling", "user", &asked, side)
+    };
+    let answer = ChatMsg {
+        is_observation: true,
+        failed,
+        ..row("system", "ling", &format!("Tool {tool}: {result}"), side)
+    };
+    [call, answer]
+}
+
+fn quiet() -> Live {
+    Live {
+        text_turn_runs: false,
+        tasks: Vec::new(),
+        cards: Vec::new(),
+        app_writes: HashSet::new(),
+    }
+}
+
+fn of(view: &TalkView, section: Section) -> Vec<&Item> {
+    view.items()
+        .into_iter()
+        .filter(|item| item.section == section)
+        .collect()
+}
+
+/// "Noted" only when it was: a memory the text side kept is a quiet Did, one
+/// it could not keep a failed Did; the voice's own call is no Did of the text
+/// side's, and a call still running is none yet.
+#[test]
+fn a_did_is_a_result_row_that_says_so() {
+    let add = |content: &str| json!({"content": content});
+    let rows: Vec<ChatMsg> = [
+        call(
+            Side::Text,
+            "mcp__memory__memory_add",
+            add("works as a nurse"),
+            "kept",
+            false,
+        ),
+        call(
+            Side::Text,
+            "mcp__memory__memory_add",
+            add("moves to Toronto"),
+            "the model is not loaded",
+            true,
+        ),
+        call(
+            Side::Voice,
+            "mcp__memory__memory_add",
+            add("spoken"),
+            "kept",
+            false,
+        ),
+    ]
+    .concat()
+    .into_iter()
+    .chain([call(Side::Text, "Write", json!({"path": "notes.md"}), "", false)[0].clone()])
+    .collect();
+    let view = build(&rows, 10, &quiet());
+    let did: Vec<(&str, &str, Weight)> = of(&view, Section::Did)
+        .iter()
+        .map(|i| (i.id.as_str(), i.text.as_str(), i.section.weight(i)))
+        .collect();
+    assert_eq!(
+        did,
+        [
+            (
+                "d12",
+                "could not keep in memory: \"moves to Toronto\"",
+                Weight::Quiet
+            ),
+            ("d10", "kept in memory: \"works as a nurse\"", Weight::Quiet),
+        ]
+    );
+}
+
+/// An ask is open until a `tell_voice` answers it or the voice drops it;
+/// what answers it is told, and names it. A `tell_voice` refused (no talk
+/// was open) tells nothing.
+#[test]
+fn an_ask_is_answered_by_what_names_it() {
+    let ask = |what: &str, id: &str| json!({"op": "ask", "what": what, "asked": id});
+    let tell =
+        |kind: &str, text: &str, of: Option<&str>| json!({"kind": kind, "text": text, "for": of});
+    let rows = [
+        call(
+            Side::Voice,
+            TEXT_SIDE,
+            ask("a Spanish podcast", "a0"),
+            "taken a0",
+            false,
+        ),
+        call(
+            Side::Voice,
+            TEXT_SIDE,
+            ask("the weather", "a2"),
+            "taken a2",
+            false,
+        ),
+        call(
+            Side::Voice,
+            TEXT_SIDE,
+            ask("a recipe", "a4"),
+            "taken a4",
+            false,
+        ),
+        call(
+            Side::Voice,
+            TEXT_SIDE,
+            json!({"op": "drop", "id": "a4"}),
+            "dropped",
+            false,
+        ),
+        call(
+            Side::Text,
+            TELL_VOICE,
+            tell("found", "Coffee Break Spanish", Some("a0")),
+            "told",
+            false,
+        ),
+        call(
+            Side::Text,
+            TELL_VOICE,
+            tell("correct", "The exam is in May.", None),
+            "told",
+            false,
+        ),
+        call(
+            Side::Text,
+            TELL_VOICE,
+            tell("found", "never heard", None),
+            "no talk is open",
+            true,
+        ),
+    ]
+    .concat();
+    let view = build(&rows, 0, &quiet());
+    let asked: Vec<(&str, bool)> = of(&view, Section::Asked)
+        .iter()
+        .map(|i| (i.id.as_str(), i.open))
+        .collect();
+    assert_eq!(asked, [("a2", true), ("a4", false), ("a0", false)]);
+    assert!(view.asked_is_open("a2") && !view.asked_is_open("a0") && !view.asked_is_open("a4"));
+    let found = of(&view, Section::Found);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        found[0].text,
+        "for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish"
+    );
+    assert_eq!(
+        (
+            found[0].answers.as_deref(),
+            found[0].section.weight(found[0])
+        ),
+        (Some("a0"), Weight::Tell)
+    );
+    let correction = of(&view, Section::Correction);
+    assert_eq!(
+        correction[0].text,
+        "The exam is in May. Correct it in your own words."
+    );
+    // Pushed: what reaches a voice unasked, once each, with the marker.
+    let pushed = view.untold(&HashSet::new());
+    let ids: Vec<&str> = pushed.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids, ["c10", "f8"]);
+    assert_eq!(pushed[1].1["weight"], "tell");
+    assert!(pushed[1].1["text"]
+        .as_str()
+        .unwrap()
+        .starts_with("[your text side] for your ask a0"));
+    assert!(view
+        .untold(&ids.iter().map(|id| id.to_string()).collect())
+        .is_empty());
+}
+
+/// Live facts: the running turn (what was typed, its newest call), its tasks,
+/// and the cards that are not the voice's own call's.
+#[test]
+fn doing_and_questions_are_what_runs_now() {
+    let mut rows = vec![row("user", "ling", "run the tests", Side::Text)];
+    rows.push(call(Side::Text, "Bash", json!({"cmd": "cargo test"}), "", false)[0].clone());
+    let task = |id: &str| BackgroundTask {
+        id: id.into(),
+        owner_agent: None,
+        child_owner: false,
+        kind: "shell".into(),
+        title: format!("job {id}"),
+        status: "running".into(),
+        started_at: 0,
+        ended_at: None,
+        activity: None,
+        summary: None,
+        output_file: None,
+        subagent_id: None,
+        place: None,
+    };
+    let card = |id: &str, voice: bool| OpenCard {
+        id: id.into(),
+        question: format!("May I {id}?"),
+        voice,
+    };
+    let live = Live {
+        text_turn_runs: true,
+        tasks: ["1", "2", "3", "4"].map(task).to_vec(),
+        cards: vec![card("change notes.md", false), card("burn it", true)],
+        app_writes: HashSet::new(),
+    };
+    let view = build(&rows, 40, &live);
+    let doing: Vec<&str> = of(&view, Section::Doing)
+        .iter()
+        .map(|i| i.text.as_str())
+        .collect();
+    assert_eq!(doing.len(), 4, "one turn and three tasks: {doing:?}");
+    assert!(
+        doing.contains(&"working on \"run the tests\"; now: Bash"),
+        "{doing:?}"
+    );
+    let asked: Vec<&str> = of(&view, Section::Question)
+        .iter()
+        .map(|i| i.text.as_str())
+        .collect();
+    assert_eq!(
+        asked,
+        ["needs their yes on the screen: \"May I change notes.md?\""]
+    );
+    assert!(view.render().contains("needs their yes"));
+    assert_eq!(
+        view.untold(&HashSet::new()).len(),
+        1,
+        "a card is told; what runs is only read"
+    );
+}
+
+/// Each section keeps its newest few; the render is whole lines, open first,
+/// and never longer than a voice is given.
+#[test]
+fn the_caps_hold_and_the_render_fits() {
+    let long = "x".repeat(400);
+    let mut rows = Vec::new();
+    for n in 0..12 {
+        rows.extend(call(
+            Side::Text,
+            "mcp__memory__memory_add",
+            json!({"content": format!("{n} {long}")}),
+            "kept",
+            false,
+        ));
+    }
+    rows.extend(call(
+        Side::Voice,
+        TEXT_SIDE,
+        json!({"op": "ask", "what": "OPEN-ASK", "asked": "a99"}),
+        "taken",
+        false,
+    ));
+    let view = build(&rows, 0, &quiet());
+    let did = of(&view, Section::Did);
+    assert_eq!(did.len(), 8);
+    assert!(did.iter().all(|i| i.text.chars().count() <= 200));
+    assert!(
+        did[0].text.starts_with("kept in memory: \"11 "),
+        "{}",
+        did[0].text
+    );
+    let render = view.render();
+    assert!(
+        render.chars().count() <= RENDER_CHARS,
+        "{}",
+        render.chars().count()
+    );
+    assert!(
+        render.starts_with("[your text side]\n- asked a99: your ask: \"OPEN-ASK\""),
+        "{render}"
+    );
+    assert_eq!(
+        TalkView::default().render(),
+        "[your text side] nothing under way and nothing new."
+    );
+}
+
+/// The view's start: the first row of the newest text turn, typed or the
+/// engine's; a spoken line is not one.
+#[test]
+fn the_view_starts_at_the_newest_text_turn() {
+    let rows = [
+        row("user", "ling", "typed once", Side::Text),
+        row("ling", "user", "answered", Side::Text),
+        row("user", "ling", "[HIDDEN] a page's kickoff", Side::Text),
+        row("ling", "user", "done", Side::Text),
+        row("user", "ling", "spoken", Side::Voice),
+    ];
+    assert_eq!(rows.iter().rposition(starts_a_text_turn), Some(2));
+}
+
+// ---- locks (design-one-agent-many-models § 12) ----
+
+/// Files (with a count each) whose production code holds `needle`.
+fn found(needle: &str) -> Vec<(String, usize)> {
+    let mut out: Vec<(String, usize)> =
+        crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
+            .into_iter()
+            .filter(|(rel, _)| !rel.ends_with("tests.rs"))
+            .map(|(rel, code)| {
+                let n = code.matches(needle).count();
+                (rel, n)
+            })
+            .filter(|(_, n)| *n > 0)
+            .collect();
+    out.sort();
+    out
+}
+
+fn here(n: usize) -> Vec<(String, usize)> {
+    vec![("src/server/talk_view.rs".to_string(), n)]
+}
+
+/// One builder and one renderer: a `TalkView` is made in one place (`build`,
+/// which `talk_view` calls), its text is written in this file alone, and
+/// every reader calls `talk_view`.
+#[test]
+fn talk_view_is_the_only_builder_and_renderer() {
+    assert_eq!(found("TalkView { items"), here(1));
+    assert_eq!(found("impl TalkView"), here(1));
+    let marked = found("[your text side]");
+    assert!(
+        marked.len() == 1 && marked[0].0 == "src/server/talk_view.rs",
+        "{marked:?}"
+    );
+    assert_eq!(
+        found("talk_view(state"),
+        [
+            ("src/server/live_talk/text_side.rs".to_string(), 2),
+            ("src/server/live_talk/turn.rs".to_string(), 1),
+            ("src/server/talk_view.rs".to_string(), 1),
+        ]
+    );
+}
+
+/// `Section::weight` is the one decision of how an item reaches a voice: no
+/// other code names a weight.
+#[test]
+fn section_weight_is_the_only_weight_decision() {
+    for weight in ["Weight::Quiet", "Weight::Tell"] {
+        let all = found(weight);
+        assert_eq!(all.len(), 1, "{weight}: {all:?}");
+        assert_eq!(all[0].0, "src/server/talk_view.rs");
+    }
+    let code = crate::server::lock_scan::without_tests(include_str!("../talk_view.rs"));
+    let decision =
+        &code[code.find("pub(crate) fn weight(").unwrap()..code.find("fn word(").unwrap()];
+    for weight in ["Weight::Quiet", "Weight::Tell"] {
+        assert_eq!(
+            code.matches(weight).count(),
+            decision.matches(weight).count(),
+            "{weight} outside the decision"
+        );
+    }
+}
+
+/// No file is written for the view: it reads the session and keeps nothing.
+#[test]
+fn no_file_is_written_for_the_view() {
+    let code = crate::server::lock_scan::without_tests(include_str!("../talk_view.rs"));
+    for writer in [
+        "std::fs",
+        "fs::write",
+        "File::create",
+        "add_chat_message",
+        "rewrite_chat_history",
+        ".edit(",
+    ] {
+        assert!(!code.contains(writer), "the view writes with {writer}");
+    }
+}
