@@ -2264,6 +2264,8 @@ mod member_tests {
         }
         assert!(set.contains("AppTool"));
         assert!(her.cfg.is_tool_allowed("AppTool") && !her.cfg.is_tool_allowed("Resolve"));
+        // What she cannot do here she can still pass to Ling.
+        assert!(set.contains("agent_chat") && her.cfg.is_tool_allowed("agent_chat"), "{set:?}");
 
         let mut ling = spec_engine("ling", include_str!("../../../../agents/ling.md"));
         ling.activate_skill(lingjing_like(), crate::engine::ActivationMode::Export)

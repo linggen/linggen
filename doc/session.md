@@ -416,7 +416,8 @@ the thread. One place decides it,
 The table owns its thread, grants and turn lock. One member speaks at a time;
 independent sessions can run concurrently. Each member keeps its persona
 and model. At home in the day each uses its own tools; at an app the place
-can name tools for a non-lead member. The model a page requests for one
+can name tools for a non-lead member, who keeps her `Voice` and her hand-off
+to the lead (`agent_chat`) there too (`skill_activation.rs` `MEMBER_KEEPS`). The model a page requests for one
 turn is not the day's saved member model. For dispatch see
 [Who answers](agent-spec.md#who-answers).
 

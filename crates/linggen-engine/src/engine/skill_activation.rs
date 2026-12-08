@@ -306,9 +306,16 @@ fn add_own_notes(engine: &AgentEngine, set: &mut std::collections::HashSet<Strin
     set.extend(own);
 }
 
+/// What a member keeps at every table, beside what a place names for her: a
+/// person can ask anyone to mute Yinyue (`Voice`), and what she cannot do she
+/// passes to the lead (`agent_chat`, agent-spec § agent_chat; Hanli 2026-12-08 —
+/// asked in 灵境 to restart the game, she had no way to pass it on). The one
+/// list both the offered set (`prompt::session_tool_names`) and the gate read.
+pub(crate) const MEMBER_KEEPS: [&str; 2] = ["Voice", "agent_chat"];
+
 /// A member who isn't the skill's lead, and for whom the skill names tools
-/// (`place.<agent>.tools`), is scoped to exactly those — the skill's own
-/// set is its lead's.
+/// (`place.<agent>.tools`), is scoped to exactly those and [`MEMBER_KEEPS`] —
+/// the skill's own set is its lead's.
 fn apply_member_tool_scope(engine: &mut AgentEngine, skill: &Skill) {
     if engine.is_lead() {
         return;
@@ -320,7 +327,7 @@ fn apply_member_tool_scope(engine: &mut AgentEngine, skill: &Skill) {
         return;
     };
     let mut scope = crate::engine::tool_scope::compute_tool_scope(named).unwrap_or_default();
-    scope.insert("Voice".to_string());
+    scope.extend(MEMBER_KEEPS.map(String::from));
     add_own_notes(engine, &mut scope);
     engine.cfg.skill_allowed_tools = Some(scope);
 }

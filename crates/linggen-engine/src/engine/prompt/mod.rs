@@ -1349,7 +1349,7 @@ impl AgentEngine {
                 .iter()
                 .flat_map(|tool| self.resolve_declared_tool(tool))
                 .collect();
-            allowed.insert("Voice".to_string());
+            allowed.extend(crate::engine::skill_activation::MEMBER_KEEPS.map(String::from));
             return Some(allowed);
         }
         // When a skill is active and declares allowed-tools, those take
