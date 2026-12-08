@@ -293,6 +293,16 @@ of its own. Lingyu's page-answered tools are its list, and a skills test holds i
 to the page's own (`LiveDecl` in `engine/skill/record.rs`; read by
 `is_instant`).
 
+```yaml
+live:
+  modes: [realtime]
+```
+
+`live.modes` names the modes a talk may open in at the app's place
+(`session.md` § A talk's two modes): `realtime`, `cascade`, or both. Absent
+(or naming no known mode), both. A lesson that needs the live voice names
+`[realtime]`; an open is refused `mode_not_here` for another.
+
 ### Output budget
 
 `max_output_bytes` caps each of stdout and stderr at 64 KB by default. Past

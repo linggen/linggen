@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+## [3.1.0] - not published yet — voice in every chat
+
+- **Talk in any chat, in two modes.** 聊天模式 is the live voice, her text
+  side working beside her; 工作模式 writes down what you say, the chat's own
+  model answers, and the reply is read aloud. A coding chat starts in
+  工作模式; a switch on the talk bar sticks for that chat. (Engine side; the
+  pages come next.)
+- **In 工作模式 she answers for the ear:** one plain sentence first, code and
+  long output shown, not read; what you cut off by speaking over her is
+  remembered.
+- **One talk per person on a Mac.** Opening a talk in another chat ends the
+  one before; another account's talk is never touched.
+- **Linggen Cloud pays for hearing and speaking** as it does for the live
+  voice; what a page used is reported only for what Linggen Cloud paid.
+
 ## [3.0.3] - not published yet — fixes after 3.0, and Ling's voice with her text side beside it
 
 - **The nightly memory tidy can read again.** Unattended, it was refused

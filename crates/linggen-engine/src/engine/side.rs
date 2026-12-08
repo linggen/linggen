@@ -3,8 +3,9 @@
 //! Ling, one soul, one memory, one thread; they differ in what they hold.
 //!
 //! `Side` says which part of Ling this is; `Driver` says who runs one turn's
-//! loop. They vary apart (a cascade voice, later, is `Side::Voice` with
-//! `Driver::Typed`), so a side gives only its default driver.
+//! loop, so a side gives only its default driver. A cascade talk (工作模式,
+//! `server::live_talk::mode`) is no side: its lines said aloud are turns of
+//! the text side, answered for the ear.
 //!
 //! What a side does is read from [`Side::facts`], the one exhaustive match
 //! on a side; elsewhere a side is only a key to select by (lock:

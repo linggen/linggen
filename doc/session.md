@@ -175,7 +175,9 @@ lock and closing as a typed turn, except one thing: the talk holds the
 session's **floor** (`AgentManager::session_floor`), not its turn lock, which
 the text side keeps. The talk runs on the voice's own engine
 (`AgentManager::voice_engine`, keyed by side), so it never rebuilds the text
-side's prompt. The floor is one per session and the newest talk wins. The page
+side's prompt. The floor is one per session and the newest talk wins; a
+person holds one talk on a Mac, so a talk they open in another session ends
+this one (another account's talk is never touched). The page
 holds the voice service's connection and passes on what the voice asks for;
 the engine runs it and answers. The session's text model is asked beside the
 talk, never instead of it (§ Two sides and the shared view).
@@ -184,7 +186,8 @@ The page has five routes, beside `/api/live/token`. They answer only the owner,
 at this machine's own socket (a page's request over the data channel arrives
 there), for a session that is theirs:
 
-- **open** takes the session, the app, the page's own text for the place (at
+- **open** takes the session, the app, the mode (§ A talk's two modes;
+  none is `realtime`), the page's own text for the place (at
   most 12,000 characters, put after who Ling is, in place of the app's
   SKILL.md: that one guides a typed turn) and lines said before. It gives
   the instruction, the tools and the last rows of the thread (at most 40 and
@@ -193,7 +196,8 @@ there), for a session that is theirs:
   to a save is one too, with the app's set alone. A talk or an engine-started
   turn (a page's kickoff, a task's end) holding the floor is waited for a few
   seconds, then the answer is `busy`. A typed turn running is not waited for:
-  the talk opens beside it.
+  the talk opens beside it. A mode the place does not take is refused
+  `mode_not_here`.
 - **call** runs one tool, through the same gate as a typed turn's call and one
   at a time. `text_side` is answered here, with no model and no network. The same call id never runs twice. It answers `done`, `refused` or
   `failed` within about 1.5 s; else `working`, or `waiting_for_yes` when a card
@@ -207,6 +211,11 @@ there), for a session that is theirs:
   the end with its reason. An event comes again until the page has passed it.
 - **end**.
 
+`next` and `end` may carry what the page's sockets used (`usage`: per role,
+the provider's own sums). The engine forwards it to linggen.dev only for a
+role whose grant Linggen Cloud paid (`live_talk::usage`,
+`cloud_voice::report_usage`, the one road).
+
 What a page is told, step by step, is one file, `src/server/live_talk/page_cases.json`,
 run by the engine's tests and by those of the pages that hold a talk.
 
@@ -217,7 +226,7 @@ What ends a talk, and the word the page is told:
 | The page's `end` | `ended` |
 | The talk's own run is cancelled | `stopped` |
 | No `next` for 20 s | `page_gone` |
-| A second open in that session: the newest wins | `opened_again` |
+| A second open in that session (a switch of mode too), or one by the same person in another session: the newest wins | `opened_again` |
 | An engine restart: the talk is never gone on with | `engine_restart` |
 | The turn broke | `failed` |
 
@@ -234,6 +243,51 @@ unwound, and its text side's last look runs on (§ Two sides and the shared
 view). A card is answered aloud only through `text_side` (below); a bare
 "yes" answers no card. A talk is not compacted when it opens; the next typed
 turn does that, and reads the spoken rows in their place.
+
+#### A talk's two modes
+
+**Decided 2026-12-08. Built in the engine:** the modes, the switch, the heard
+line answered aloud. **Not built:** the pages (Mac, phone).
+
+A talk opens in one of two modes, one closed set (`live_talk::mode`, the one
+place that knows them):
+
+- **Realtime** (聊天模式): a live voice model, her text side beside it, all of
+  the above.
+- **Cascade** (工作模式): the page writes their speech down, sends it as an
+  ordinary chat line marked `heard`, and reads the reply aloud. The session's
+  own text model answers: one Ling, no voice engine, no watch, no
+  `text_side`. The talk only **holds the floor**, so it is on record as the
+  session's talk (one per person, the mic granted while it is open). Its
+  `call` and `rows` doors answer `mode_not_here`; `tell_voice` finds no talk
+  open. Engine-started turns (a page's kickoff, a plan run, Yinyue's turns)
+  wait for its end, as for any talk; a task's end is told beside it.
+
+What a place takes is its app's `live.modes`
+([skill-spec](skill-spec.md#a-live-talk-liveinstant); absent: both). A
+session starts in the mode last opened there (a switch sticks:
+`SessionMeta::talk_mode`), else cascade for a coding session (`work: code`),
+else realtime. A page is told both in its state, `takes_talk {default,
+allowed}`, from the same judgment the open door asks (`mode::takes_talk`);
+absent where no talk may be held.
+
+**A switch is an open in the other mode.** The floor passes from the old talk
+(ended `opened_again`) to the new one in one step. A realtime talk handed to
+cascade leaves its last look answered for the ear.
+
+**The heard line.** While a cascade talk holds the floor, a turn is answered
+for the ear (`mode::answers_aloud`, the one decider) when it is a person's
+line said aloud, a task's end told, or a look a switch left; a typed line is
+not. Such a turn gets a per-turn note (`prompts/voice.toml` `[aloud]`), never
+in the system prompt: open with one plain sentence, show code and long output,
+end with the result. Its run is marked `aloud` before its first word, and
+again when a line said aloud joins a run at a step; the page reads a marked
+run aloud. A heard line may carry `unheard` (at most 200 characters): the end
+of her last reply their voice cut off, told in the same note. Her row stays
+whole.
+
+In a coding session the realtime voice is told the project her text side
+works in (`voice.toml` `[project]`).
 
 ### Two sides and the shared view
 
