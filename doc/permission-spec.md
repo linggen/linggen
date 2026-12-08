@@ -185,7 +185,16 @@ Deny blocks this action and closes its project (the nearest git root, else its f
 
 ### A live voice
 
-A call a live voice asks for passes the same gate as a typed turn's call, with the session's grants for the place the talk was opened at; a voice has no grant of its own. A call that needs a yes shows the same card on the screen, and the answer is given there: nothing said aloud answers it. Only the owner may hold a talk. The card goes when the talk ends, and the call does not run. See `session.md` § A live talk.
+A call a live voice asks for passes the same gate as a typed turn's call, with the session's grants for the place the talk was opened at; a voice has no grant of its own. Only the text side calls tools that need a yes, so only it raises a card: the session's one ask queue, shown on the screen as ever (and, at an app that hides its chat, shown for it). The voice's own tools never need a yes. Only the owner may hold a talk. The card goes when the talk ends, and the call does not run.
+
+**A card may be answered aloud.** The view shows the card to the voice as a Question; she asks it aloud, naming the choices it offers, and the person may tap or speak. A spoken answer is her `text_side` call `answer {card, choice}`, and the engine answers the card through the one place a tap does (`tool_exec::answer_card`): a tap and a spoken answer that race give one answer, the first. The engine refuses it when:
+
+- she never asked the card aloud, or no person row was spoken after she asked it (a silence answers nothing; not after the card merely opened);
+- the choice is not one the card offers;
+- the card is not one of this session's, or has more than one question;
+- the answer is a **tap only** (`permission::answer_is_a_tap`): an allow of an action that destroys, leaves this machine, or a rule of theirs asks before every time; an action at admin; a grant at admin. Her words then are "that one is a tap on the screen". A Deny is never a tap only, and nor is any card that is not a permission.
+
+A choice that reaches wider than this one action (a whole folder, the rest of the session) she says back first and calls only after the person's yes. See `session.md` § Two sides and the shared view.
 
 ### Sessions that ask their caller
 

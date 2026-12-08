@@ -144,6 +144,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `data` | `per-account`: each account that may use the app keeps its own data of it; absent, the app is the Mac's home account's alone (see "Data per account") |
 | `quests` | Which phone facts stamp which of the skill's quests, and the skill's own writer that stamps them (see "Quests") |
 | `place` | Where the skill's sessions stand for each agent, and whether an agent is there yet (see "Place") |
+| `live` | `instant: [tool, …]`: the skill's tools a live voice calls herself (see "A live talk: `live.instant`") |
 | `senses` | Real-world facts the engine reads for the skill, e.g. `[weather]` (see "Senses") |
 | `activity-verbs` | The verbs it may write to the activity log under its own name, e.g. `[archive, import]`; `POST /api/activity` refuses others. Not the engine's own (`pair`, `connect`, `disconnect`, `restart`, `used`, `hold`) — see `perception-spec.md` §3 |
 | `world-line` | The small file in its folder, and the fields of it, that make the app's one line in the world block (see "World line") |
@@ -275,6 +276,22 @@ At a shared table (`session.md`) another member reads a tool's call as labelled 
 ### A tool that plays sound
 
 `sound: <field>` names the field of the tool's JSON result that is `true` once the call has made this Mac play sound (`sound: playing` for `{"ok": true, "playing": true}`). It is the tool's word after the fact, never a promise. While a page listens through the microphone, as in a live talk (`session.md` § A live talk), it is told, and waits, so that the voice does not hear the sound.
+
+### A live talk: `live.instant`
+
+```yaml
+live:
+  instant: [write_board, start_lesson, lesson_over, next_unit]
+```
+
+In a live talk (`session.md` § A live talk) the voice holds `text_side`, one
+`memory_search` and only the tools the app names here: answered at once, with
+no words around them, and named in the voice's prompt. Any other tool of the
+app is her text side's work, reached through `text_side`. The key is general:
+any app may declare it, and an app that declares none gives the voice nothing
+of its own. Lingyu's page-answered tools are its list, and a skills test holds it equal
+to the page's own (`LiveDecl` in `engine/skill/record.rs`; read by
+`is_instant`).
 
 ### Output budget
 

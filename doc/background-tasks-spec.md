@@ -27,7 +27,13 @@ subagent. It runs beside the chat, never in front of it.
    summary, where the full output is). No person's message is needed. Only
    the agent that started it is told: a subagent's own task never starts a
    turn of the session; its end is told to the subagent, as a turn of its
-   run (rule 6). Each
+   run (rule 6). Beside an open live talk of that agent, the end is told
+   without waiting for the talk: its turn stands beside the talk (the turn
+   lock alone, as typed words do), its notice is still kept as a row, and the
+   text side is told that the voice is talking, so it tells her the result
+   with `tell_voice` (`live_talk/watch.rs` `task_end_beside_the_talk`;
+   `session.md` § Two sides and the shared view). A task a spoken ask handed
+   over is not told done to her while it runs on. Each
    end is told once, when the task's own work ends — never later for work it
    started that runs on, and never lost to the list marking it interrupted. While the agent's plan waits for the person's approval,
    its task ends wait too, and are told after the plan is approved or

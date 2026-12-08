@@ -69,6 +69,13 @@ a live file carries the old sentences or a fixture drifts from the server text.
   A merge into long-term rows keeps their tier. An import with `ling mem add
   --stdin --user-directed` keeps its tiers; restore and the engine-down CLI
   write the store directly.
+- **In a live talk** the voice only searches (`memory_search`, one local
+  read); she never writes. What the person asks her to keep is her `text_side`
+  `remember`, and the text side saves it by this section's rules with
+  `user_directed`, so she says "noted" only after the save succeeded. What they
+  tell about themselves is kept by the text side's look beside the talk, in
+  the same turn it is said. A write that comes before the model is warm is
+  kept and applied once warm (§ Hosting & who reaches memory).
 - Exact duplicates collapse at write time. Credentials are never stored.
 - A status row supersedes the prior status row in the same write.
 

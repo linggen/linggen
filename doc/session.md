@@ -113,11 +113,14 @@ when the turn enters it or takes it up, not on every turn at home.
 
 **Decided 2026-12-04. Built: what a live voice is given** (its prompt, its
 tools, the calls' names), **the talk itself, in the engine** (§ A live talk),
+**the text side that watches beside it** (§ Two sides and the shared view),
 **and the first page that holds one**, the language lesson on the Mac.
 **Not built:** the phone. A live voice model is another way to
 assemble the same session, as a change of model or the `work` tag is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
-the thread and the tag are the same. The driver decides three things only: a
+the thread and the tag are the same. While a talk is open the session's text
+model is not shut out: it watches beside the voice and answers what is typed
+(§ Two sides and the shared view). The driver decides three things only: a
 leaner prompt (one row of the prompt profile), which tools are
 [in hand](agent-spec.md#the-tool-catalogue) with short cards, and who runs the
 loop: the voice service asks for a call, the engine runs it.
@@ -130,31 +133,35 @@ loop: the voice service asks for a call, the engine runs it.
 - **Its prompt** is one row, `PromptProfile::for_a_live_voice`, over the asker's
   own, so it never widens one. Kept whole: who Ling is (`ling.md` less its three
   `###` working manuals), the place's text, the person's core facts. Added: what
-  Linggen is, their apps in a line each, how she speaks (`prompts/voice.toml`),
-  the directory (3,000 characters, names before counts), the hour and the world.
-  Dropped: the manuals, the environment, project files, the coding section. All
-  of it is one instruction; nothing rides beside it.
-- **Its tools**: the seven cards and what the app it stands in declares. The
-  question cards and plan mode are withheld: she asks aloud.
-- **Its size** at a place with no long text is about 2,900 tokens, held under
-  3,300 by a test. An app's full `SKILL.md` and its own tools' schemas come on
-  top, unshortened, and at most apps are far larger.
+  Linggen is, their apps in a line each, how she speaks and works with her text
+  side (`prompts/voice.toml`), the place's instant tools by name, the hour and
+  the world, and at open what her text side has open. No directory: with no
+  `find_tools` she needs none. Dropped: the manuals, the environment, project
+  files, the coding section. All of it is one instruction; nothing rides beside
+  it.
+- **Her hand** is `VOICE_HAND` (`turn_place/toolset.rs`): `text_side`, one
+  `memory_search`, and the tools the place declares `live.instant`
+  ([skill-spec](skill-spec.md#a-live-talk-liveinstant)). Everything else of
+  hers is her text side's work, reached through `text_side`
+  ([agent-spec](agent-spec.md#the-tool-catalogue)). The question cards and plan
+  mode are withheld: she asks aloud.
+- **Its size** at a place with no long text is small: no directory, two tools
+  and the place's instant ones. An app's full `SKILL.md` and its own tools'
+  schemas come on top, unshortened, and at most apps are far larger.
 - `GET /api/chat/system-prompt?…&driver=live_voice` shows exactly this: the one
   instruction and the tools as they go to a voice.
 - What is said is kept as rows of the same thread, so typing goes on from it.
 - A slow call is answered at once with "working"; its result is told when
   nobody is speaking.
-- She says aloud what she does with a tool, in her own words and in the
-  language of the talk: a few words first, then the call, in the same reply
-  ("let me note that down", "let me think, you told me once"), "noted" only
-  after the save has succeeded, and a plain failure when it failed. Several
-  calls in a row get one sentence, not one each; a tool the place calls
-  instant gets none. While a call runs nobody hears anything, and silence
-  sounds frozen (Hanli, 2026-12-07).
-- What needs the person's yes: when a call's answer says it waits for it, she
-  asks aloud at once, naming the one thing ("may I change that file?"), and
-  the answer is given on the screen, as for a typed turn. She cannot know
-  before the call; the gate says so within about 1.5 s. A spoken yes comes later.
+- Her tools are instant: she calls them with no words around them. What takes
+  longer (a save, a lookup beyond one search, a change) goes to her text side
+  through `text_side`; she says "noted" only after it says it kept the thing,
+  and a plain failure when it failed. Code gives the facts; she says the words.
+- What needs the person's yes: only the text side calls tools that need one,
+  so the card is the session's ordinary card on the screen. She asks it aloud
+  at the next quiet moment, naming the choices the card offers, and the person
+  may tap it or answer aloud (§ Two sides and the shared view, a card answered
+  aloud; [permission](permission-spec.md#a-live-voice)).
 - A page that holds a talk shows a quiet sign while she is busy and silent
   (the turn was taken and no voice has come yet, or a call of hers runs), so
   a pause never looks frozen. The page decides it from the events it already
@@ -164,9 +171,14 @@ loop: the voice service asks for a call, the engine runs it.
 #### A live talk
 
 A live talk is **one open turn of its session**: the same entrance, place, turn
-lock and closing as a typed turn. The page holds the voice service's connection
-and passes on what the voice asks for; the engine runs it and answers. No text
-model is asked while the talk is open.
+lock and closing as a typed turn, except one thing: the talk holds the
+session's **floor** (`AgentManager::session_floor`), not its turn lock, which
+the text side keeps. The talk runs on the voice's own engine
+(`AgentManager::voice_engine`, keyed by side), so it never rebuilds the text
+side's prompt. The floor is one per session and the newest talk wins. The page
+holds the voice service's connection and passes on what the voice asks for;
+the engine runs it and answers. The session's text model is asked beside the
+talk, never instead of it (§ Two sides and the shared view).
 
 The page has five routes, beside `/api/live/token`. They answer only the owner,
 at this machine's own socket (a page's request over the data channel arrives
@@ -178,10 +190,12 @@ there), for a session that is theirs:
   the instruction, the tools and the last rows of the thread (at most 40 and
   6,000 characters). The session must
   be the one a typed message at that page would land in; an app's session bound
-  to a save is one too, with the app's set alone. A turn that is running
-  is waited for a few seconds, then the answer is `busy`.
+  to a save is one too, with the app's set alone. A talk or an engine-started
+  turn (a page's kickoff, a task's end) holding the floor is waited for a few
+  seconds, then the answer is `busy`. A typed turn running is not waited for:
+  the talk opens beside it.
 - **call** runs one tool, through the same gate as a typed turn's call and one
-  at a time. The same call id never runs twice. It answers `done`, `refused` or
+  at a time. `text_side` is answered here, with no model and no network. The same call id never runs twice. It answers `done`, `refused` or
   `failed` within about 1.5 s; else `working`, or `waiting_for_yes` when a card
   is open on the screen. `sound: true` beside a result says that the
   call made this Mac play sound
@@ -201,17 +215,80 @@ What ends a talk, and the word the page is told:
 | | |
 |:--|:--|
 | The page's `end` | `ended` |
-| Stop in the chat | `stopped` |
+| The talk's own run is cancelled | `stopped` |
 | No `next` for 20 s | `page_gone` |
-| A message the person types in that session: it is answered, after the spoken rows | `typed_message` |
 | A second open in that session: the newest wins | `opened_again` |
 | An engine restart: the talk is never gone on with | `engine_restart` |
 | The turn broke | `failed` |
 
-A page's hidden kickoff, Yinyue's turns and a task's end wait for the talk's end.
-When it ends, a call still running is stopped as Stop stops one, and an open card
-is dropped. A spoken "yes" answers no card. A talk is not compacted when it
-opens; the next typed turn does that, and reads the spoken rows in their place.
+What the person types does not end a talk. It is an ordinary typed turn of the
+text side, answered in the chat beside the talk; the page is told `typed` and
+the voice says in a few words that the answer comes there. **Stop in the chat
+stops the text side**, every top-level run of the session but the talk's own,
+and drops the cards they asked; the talk goes on and ends only by its own
+reasons above. A page's hidden kickoff and Yinyue's turns still wait for the
+talk's end (`turn_line`). A background task's end does not: it is told beside
+the open talk ([background tasks](background-tasks-spec.md)).
+When a talk ends, a call still running is stopped, the voice's run tree is
+unwound, and its text side's last look runs on (§ Two sides and the shared
+view). A card is answered aloud only through `text_side` (below); a bare
+"yes" answers no card. A talk is not compacted when it opens; the next typed
+turn does that, and reads the spoken rows in their place.
+
+### Two sides and the shared view
+
+One Ling, two models in a live talk. `Side` (`engine/side.rs`) is a closed set:
+**Voice** (the realtime model, there during a talk only) and **Text** (the
+session's text model, always there). `Side::facts()` is the one match that says
+what a side decides, as its default driver. `Side` is not `Driver`: `Driver`
+says who runs one turn's loop, `Side` says which part of Ling this is. Both
+sides are Ling: the same soul, memory, place, gate and thread.
+
+- **The voice talks.** Her hand is `text_side`, one `memory_search` and the
+  place's `live.instant` tools. She hears the person and answers inside her
+  reply.
+- **The text side looks.** `live_talk/watch.rs` starts a **look** (a
+  `TurnStart::BesideTheTalk` turn, the one place that starts one) when a
+  person's spoken row is kept, or when she calls `text_side` `ask` or
+  `remember`. The look has her whole set at the place, her manuals and the
+  memory manual. Its note (`prompts/talk.toml`) rides as the run's last
+  message and is never a row; a reply of `SILENT` leaves nothing, any other
+  reply is kept in the chat. One look runs at a time; rows and asks that come
+  meanwhile reach it at its next step, and one more look follows. After a
+  rate-limit refusal person rows wait `WATCH_FLOOR` (30 s); an ask never
+  waits. At hang-up one last look reads the rest and finishes what was asked
+  or promised aloud.
+- **`text_side {op}`** (the voice's one tool): `read` gives the view;
+  `ask {what}` and `remember {what}` hand work over (answered `taken`, with an
+  ask id); `drop {id}` closes an ask; `answer {card, choice}` answers a card.
+- **`tell_voice {kind, text, for?}`** (the text side's tool; `kind` is `found`,
+  `correct` or `ask_them`): what she should know for her next line, in a
+  sentence or two. It is in hand wherever a talk may open
+  (`takes_a_live_talk`) and answers "no talk is open" when none is.
+- **The view** is `talk_view` (`src/server/talk_view.rs`), built there alone
+  and **never stored**: no file is written, in any session. It is read from
+  what the session already records: the thread's rows and the engine's live
+  facts (running turns, tasks, plan, open cards). Its parts are `Section`:
+  `Doing`, `Did`, `Found`, `Correction`, `Question`, `Asked`. `Section::weight`
+  alone decides how an item reaches the voice: quiet (into her context, no
+  reply asked), tell (said at a quiet moment), or only when she reads. A `Did`
+  exists only when the call's result row says it succeeded, so "noted" is true.
+  A render for her is at most 1,500 characters, open items first.
+- **What the page is told** besides calls: `state` (new view items), `typed`
+  (the person typed beside the talk), `card_closed`.
+- **A card answered aloud.** The card is the session's ordinary question, on
+  the screen; a tap works as ever. Aloud, she calls `text_side` `answer` and
+  the engine answers it through the one place a card is answered
+  (`tool_exec::answer_card`), as a tap is: the first answer wins. It is refused
+  when she never asked it aloud (the page marks her heard line that asked it;
+  the engine keeps `asked_at` per card), when no person row came after she
+  asked it (not after it opened), when the choice is not one the card offers,
+  or when the choice is a tap only (`permission::answer_is_a_tap`). Her call
+  comes inside her reply, before the page keeps the person's line, so it waits
+  up to five seconds for that line.
+- **Concurrency.** The voice holds the floor; the text side holds the turn
+  lock. `RUNNING` and the place stamp are kept per side, so a typed turn at
+  home beside a talk at an app stamps its rows right.
 
 ### Beside the turn
 
@@ -287,6 +364,14 @@ member's calls are short labelled facts, not native calls to replay. Use the
 tool's `others_read` fields where declared, otherwise an excerpt; only the
 most recent such calls are included. Recall, world and compaction read as
 system notes. App moments that speak in the session land in this thread.
+
+**A row carries its side** (`ChatMsg::side()`, [storage](storage-spec.md)): the
+voice's spoken rows and her `text_side` calls say `voice`; every other row is
+the text side's. A text turn's cached thread takes in the other side's rows
+appended, so its prompt prefix keeps its bytes (`chat/thread.rs` `sync`, which
+reads from where it last read); a rewrite, a summary or another member's row
+rebuilds it. Both sides are the same agent, so a side's rows read as her own, not
+as another member's.
 
 ### Compaction
 

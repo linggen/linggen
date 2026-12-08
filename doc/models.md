@@ -55,6 +55,7 @@ takes, and offers exactly three uses, each one the engine has a wire for:
 1. **Chat** — the models the site lists, through linggen.dev.
 2. **Live voice** — Qwen audio realtime, for Lingyu lessons. Linggen Cloud only: a subscriber is given a short-lived key per lesson by linggen.dev and the device connects straight to the provider (`live::find_source`, `account::cloud_voice`). The person's own key never pays for it; no key provider row shows a live line, and each says under its model input that models added there are for chat. Gemini Live stays for development behind `LINGGEN_LIVE_DEV`.
    Metered per lesson, with a length cap the page keeps.
+   A live talk runs two models of one Ling (`session.md` § Two sides and the shared view): the realtime voice, and the session's text model beside it, resolved as for any typed turn (`model_choice::resolve`). The voice's context is the provider's own service state, which the engine reads no cached count of. The text side's cache is the provider's prompt cache (below). A switch of one side's model drops only that side's cache; the text side's looks come often enough while anyone talks to keep its cache warm.
 3. **Read-aloud** — Yinyue's voice (Serena) through linggen.dev, the default for subscribers
    (`tts::Source::Cloud`, first in the order); the local voice stays the free and offline choice,
    and takes over when the Cloud voice is refused or unreachable.

@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [3.0.1] - not published yet — fixes after 3.0
+## [3.0.3] - not published yet — fixes after 3.0, and Ling's voice with her text side beside it
 
 - **The nightly memory tidy can read again.** Unattended, it was refused
   read-only searches such as `rg -m 5 …`: the count was taken for a folder
@@ -38,6 +38,38 @@
   try the seals on in 师父传印.
 - **CFO: the weekly report takes bond yields from the US Treasury and the
   Bank of Canada first**, not from a third-party page that sometimes refuses.
+- **A live talk keeps going while you type.** Typing in the chat no longer
+  ends a spoken lesson; the answer to what you typed lands in the chat and
+  she tells you in a few words. Stop in the chat stops her typed work, not
+  the talk.
+- **While you talk, Ling's text side looks beside her voice.** Her voice
+  talks; her text model reads what is said, keeps facts about you as you say
+  them, looks things up and tells the voice. Ask her to look something up or
+  to remember it, and she says "noted" only after it is saved.
+- **Answer a permission question out loud.** When Ling needs your yes during
+  a talk, she asks it aloud and you may say it or tap it. Actions that
+  destroy, leave this Mac or need admin stay a tap on the screen.
+- **A background task's end is told while you talk**, not after you hang up.
+- **Big downloads no longer start when Linggen opens.** Choosing this Mac's
+  voice or picture model shows its size and what it needs, then a Start
+  download button, a progress bar, and Retry if it fails. Until it is ready
+  she speaks with the cloud or system voice.
+- **Ling welcomes you on a new Mac.** The first time you open Linggen, an
+  empty home chat shows who she is, your apps and a sign-in when no model
+  can answer yet; she greets you once when one can.
+- **A question on a page that hides its chat is no longer missed.** An app
+  page that folds its chat shows when Ling waits for your answer, and in a
+  lesson what she learns about you is kept in her memory without asking.
+- **Hold to talk says when macOS has Linggen's microphone off**, with a button
+  that opens System Settings there.
+- **A memory saved while the memory model is still loading is kept**, not
+  refused. On a new Mac it is applied once the model is ready, even after a
+  restart.
+- **灵语: the lesson page shows she is busy.** A quiet sign appears while Ling
+  is working and silent, a question on your screen can be answered by
+  speaking, and long text stays inside its box.
+- **灵境: a phone card keeps its width** on a squeezed rank, and its status
+  line gives way to the marks the card already draws.
 
 ## [3.0.0] - 2026-12-05 — 灵语 (Lingyu) on the Mac and the iPhone
 

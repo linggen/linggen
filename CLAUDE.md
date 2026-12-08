@@ -6,7 +6,7 @@ Read files under `doc/` and follow them. If you find wrong content in any doc fi
 
 - `doc/product-spec.md` — vision, OS analogy, product goals, UX surface
 - `doc/agentic-loop.md` — kernel: loop, interrupts, PTC, cancellation
-- `doc/session.md` — where a talk happens: the one kind of session and its occasions, a turn's place, the day's session, members at one table, what a page is told
+- `doc/session.md` — where a talk happens: the one kind of session and its occasions, a turn's place, the day's session, members at one table, a live talk and its two sides (voice and text), what a page is told
 - `doc/agent-spec.md` — who is there and what they can do: Ling and Yinyue, who answers, tools and app actions, delegation and missions, Yinyue's behaviour, the phone
 - `doc/skill-spec.md` — dynamic extensions: format, discovery, triggers
 - `doc/models.md` — hardware abstraction: providers, routing

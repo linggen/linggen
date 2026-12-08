@@ -85,9 +85,9 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 **Built:** Ling's typed Mac turns on native-tool models carry the directory,
 `find_tools` and `use_tool`. Every tool is Ling's; her context does not carry
 every manual. At an ordinary app she carries the same beside the app's own
-tools, with [fewer in hand](session.md#the-apps-tools-and-hers). The voice's list and cards are
-built; [no talk is opened with them yet](session.md#typed-or-spoken-the-turns-driver).
-**Not built:** the phone's catalogue.
+tools, with [fewer in hand](session.md#the-apps-tools-and-hers). The voice's hand and
+cards are built, and a live talk is opened with them
+([session](session.md#a-live-talk)). **Not built:** the phone's catalogue.
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
@@ -127,6 +127,24 @@ index and the skills listing; it is not a fifth way beside them.
   from any place. An app marks the ones that make sense only inside it (a
   game's moves, a lesson's record); `page_only` ones stay the page's. Two stay
   closed to an agent outside Linggen unless the app offers an action.
+- **The voice's hand.** In a live talk the voice (`Side::Voice`,
+  `Driver::LiveVoice`) holds `VOICE_HAND` (`turn_place/toolset.rs`), and no
+  directory, `find_tools` or `use_tool`:
+  - `text_side`, her one tool to her text side: `read`, `ask`, `remember`,
+    `drop`, `answer` ([session](session.md#two-sides-and-the-shared-view)). It
+    is answered at the talk's door and never enters the engine's loop.
+  - `memory_search` (`mcp__memory__memory_search`): local, read-only, under a
+    second, so a thing the person mentions is recognised inside her reply. It
+    is the one name in her hand that is not instant, and it never needs a yes.
+  - the tools the place declares `live.instant`
+    ([skill-spec](skill-spec.md#a-live-talk-liveinstant)): answered at once,
+    with no words around them.
+  Everything else (saving, a lookup beyond one search, a change) is her text
+  side's work, which holds her whole set at the place plus `tell_voice`, its
+  word to her. `tell_voice` is in hand wherever a talk may open
+  (`takes_a_live_talk`), so the text side's tool cards do not change at open
+  and hang-up. A lock test holds that every name in `VOICE_HAND` other than
+  `memory_search` is instant and none needs a yes.
 - An ordinary app place adds its tools to Ling's; it does not replace them.
   Missions, delegates, one-offs, the companion and people with
   limits keep narrow sets: [The app's tools and hers](session.md#the-apps-tools-and-hers).
