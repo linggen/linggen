@@ -217,9 +217,12 @@ impl TurnStart {
     /// Whether the turn's reply is held for its caller: neither shown as it
     /// comes nor kept by the engine (`RunSetup::reply_held`). Her held kinds
     /// are said by her finalizer; a look beside a talk is the watch's to keep
-    /// or drop (`live_talk::watch`): a SILENT one leaves nothing. Apart from
-    /// whether the turn takes in what is sent meanwhile (`wire_inbox`, by the
-    /// origin): a look does.
+    /// or drop (`live_talk::watch`): a SILENT one leaves nothing. So a held
+    /// turn never takes in what a person types meanwhile, steered or not
+    /// (`runtime::wire_inbox`): a reply held for its caller would not answer
+    /// them. Their words wait and run as their own turn (`turn_line`). What
+    /// is said aloud and the voice's asks still reach a look at its next
+    /// step, by its run's mailbox, not this inbox.
     pub(crate) fn holds_its_reply(self) -> bool {
         match self {
             Self::BesideTheTalk => true,

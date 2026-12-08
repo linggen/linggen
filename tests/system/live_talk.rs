@@ -135,6 +135,23 @@ async fn until(what: &str, mut seen: impl AsyncFnMut() -> bool) {
     }
 }
 
+/// Type `words` in `sid` after a talk and wait for their own turn's end. Not
+/// `World::turn`, which takes the first run that ends after the send: a look
+/// still running after the hang-up (`watch::Talk::hung_up`) may be it.
+async fn typed_after_the_talk(w: &World, sid: &str, words: &str) {
+    let mark = w.mark();
+    let sent = w.api.chat(sid, &w.work(), words).await;
+    assert_eq!(sent["agent_id"], "ling", "routed elsewhere: {sent}");
+    let started = format!("Starting agent loop for role Lead (depth=0) task: {words}");
+    let ended = || {
+        let log = w.engine.log_since(mark);
+        let line = log.lines().find(|l| l.ends_with(&started));
+        let run = line.and_then(|l| l.split('[').nth(1)?.split(']').next().map(str::to_string));
+        run.is_some_and(|run| log.lines().any(|l| l.contains("run/finish") && l.contains(&format!("run_id={run} "))))
+    };
+    until(&format!("the turn of {words:?} ended"), async || ended()).await;
+}
+
 async fn card_in(w: &World, sid: &str) -> Value {
     let mut card = Value::Null;
     until("a card on the screen", async || {
@@ -208,7 +225,7 @@ async fn a_talk_at_home_is_a_turn_the_next_typed_one_goes_on_from() {
     assert_eq!(w.model.calls_of(Agent::Ling).len(), 1, "no typed turn ran while a voice talked");
     until("the text side's look", async || !w.model.looks().is_empty()).await;
 
-    w.turn(&sid, &w.work(), "What was it?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "What was it?").await;
     let want = ["user: Hi there.", "ling: Hello.", "user: What fruit did I write down?", "ling: Let me look.", "call text_side", "ling: A fig."];
     assert_eq!(kept(&w, &sid)[..6], want);
     let calls = w.model.calls_of(Agent::Ling);
@@ -275,7 +292,7 @@ async fn at_an_app_the_talk_has_its_tools_its_text_and_its_place() {
     let raw = w.raw_rows(&sid);
     let places: Vec<&str> = raw.iter().filter(|r| r["client_id"].is_string()).map(|r| r["place"].as_str().unwrap_or("-")).collect();
     assert!(places.iter().all(|p| *p == places[0]), "{places:?}");
-    w.turn(&sid, &w.work(), "Is it?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "Is it?").await;
     let calls = w.model.calls_of(Agent::Ling);
     assert!(!told(&calls[0]).1.contains("LESSON FOUR"), "the page's text was the talk's alone");
     w.assert_all_scripted();
@@ -519,7 +536,7 @@ async fn a_slow_call_comes_late_runs_once_and_holds_up_no_row() {
     assert_eq!(bench_file(&w, "sawing.txt").lines().count(), 1, "the same call ran again");
     page.end().await;
 
-    w.turn(&sid, &w.work(), "Done?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "Done?").await;
     let thread = w.model.calls_of(Agent::Ling)[0].thread();
     let text: Vec<&str> = thread.iter().map(|(_, t)| t.as_str()).collect();
     let at = |what: &str| text.iter().position(|l| l.contains(what)).unwrap_or_else(|| panic!("{what}: {text:#?}"));
@@ -662,7 +679,7 @@ async fn a_typed_message_is_answered_beside_the_talk() {
     assert_ne!(page.call("c2", "Look", json!({"what": "oak"})).await["state"], "ended");
     page.end().await;
     // Its calls ended with it: the next typed turn is sent each with its result.
-    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "And now?").await;
     let second = &w.model.calls_of(Agent::Ling)[1];
     assert_eq!(unpaired(second), Vec::<String>::new(), "{}", second.text());
     let again = Page::open(&w, &sid, Some("bench"), json!({})).await;
@@ -700,7 +717,7 @@ async fn a_spoken_line_said_during_a_typed_turn_comes_after_it_in_the_next() {
     w.finish_run(&sid, Agent::Ling, mark).await;
     page.end().await;
 
-    w.turn(&sid, &w.work(), "THREE", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "THREE").await;
     let calls = w.model.calls_of(Agent::Ling);
     assert_eq!(calls.len(), 4);
     let (before, after) = (calls[2].text(), calls[3].text());
@@ -825,7 +842,7 @@ async fn an_end_with_a_card_open_drops_the_card_and_holds_nothing() {
     assert_eq!(page.call("c1", "Burn", json!({"what": "oak"})).await["state"], "waiting_for_yes");
     page.end().await;
     until("the card gone", async || w.api.pending(&sid, None).await.is_empty()).await;
-    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "And now?").await;
     assert_eq!(bench_file(&w, "burned.txt"), "");
     w.assert_all_scripted();
 }
@@ -888,7 +905,7 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
     until("the kickoff after the talk", async || w.model.calls_of(Agent::Ling).len() == before + 1).await;
     assert!(w.model.calls_of(Agent::Ling)[before].text().contains("good morning"));
     // The end is a row of the thread: a later typed turn reads it.
-    w.turn(&sid, &w.work(), "And the job?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "And the job?").await;
     let typed = w.model.calls_of(Agent::Ling).last().unwrap().thread();
     assert!(typed.iter().any(|(_, t)| t.contains("TASK-DONE")), "{typed:#?}");
     w.assert_all_scripted();
@@ -1278,7 +1295,7 @@ async fn the_text_side_tells_its_voice_while_a_talk_is_open() {
     assert_eq!(told["text"], "[your text side] The exam is in May, not March. Correct it in your own words.");
     page.end().await;
 
-    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "And now?").await;
     assert!(told_names(&w.model.calls_of(Agent::Ling)[0]).contains(&"tell_voice".to_string()));
     let results: Vec<(bool, String)> = w
         .raw_rows(&sid)
@@ -1374,7 +1391,7 @@ async fn a_silent_look_and_its_note_leave_nothing() {
     let rows = w.raw_rows(&sid);
     assert_eq!(rows.len(), before + 1, "only the spoken line: {:#?}", &rows[before..]);
     page.end().await;
-    w.turn(&sid, &w.work(), "Still there?", Agent::Ling).await;
+    typed_after_the_talk(&w, &sid, "Still there?").await;
     let thread = w.model.calls_of(Agent::Ling).pop().unwrap().thread();
     assert!(thread.iter().any(|(_, t)| t.contains("Just checking in.")), "{thread:#?}");
     assert!(!thread.iter().any(|(_, t)| t.contains(LOOK) || t.trim() == "SILENT"), "{thread:#?}");
@@ -1533,6 +1550,37 @@ async fn an_ask_joins_the_run_in_flight() {
     let typed = w.model.calls_of(Agent::Ling);
     assert_eq!(typed.len(), 2);
     assert!(typed[1].last_user().starts_with(ASKS) && typed[1].last_user().contains("a fig recipe"));
+    page.end().await;
+    w.assert_all_scripted();
+}
+
+/// Typed words while a look runs are a person's turn of their own, steered
+/// or not: the look never takes them in at its next step (its reply is held
+/// for the watch, and may be SILENT); they run alone once it ends.
+#[tokio::test]
+async fn typed_words_are_never_taken_into_a_look() {
+    let looks = vec![tool("Bash", json!({"cmd": "sleep 5"})), text("SILENT")];
+    let w = World::start(Setup::default().looks(looks).script(Agent::Ling, vec![text("Typed answer.")])).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    page.say(&[("p1", "person", "Is the oven off?")]).await;
+    until("a look", async || w.model.looks().len() == 1).await;
+    assert_eq!(w.api.chat(&sid, &w.work(), "TYPED-WORDS").await["status"], "queued");
+    // Steer, as the chat offers it: the running turn is told to take it now.
+    let mut queued = None;
+    until("the typed words queued", async || {
+        let items = w.events().into_iter().filter_map(|e| e["data"]["items"].as_array().cloned()).flatten();
+        queued = items.filter(|i| i["preview"] == "TYPED-WORDS").find_map(|i| i["id"].as_str().map(str::to_string));
+        queued.is_some()
+    })
+    .await;
+    w.api.post_with_status("/api/queue/steer", json!({"id": queued})).await;
+    until("her answer kept", async || kept(&w, &sid).last().is_some_and(|l| l == "ling: Typed answer.")).await;
+    let typed = w.model.calls_of(Agent::Ling);
+    assert_eq!(typed.len(), 1);
+    assert!(typed[0].last_user().contains("TYPED-WORDS"), "{}", typed[0].last_user());
+    assert!(!typed[0].text().contains(LOOK), "the look took the typed words in: {}", typed[0].text());
+    assert_eq!(w.model.looks().len(), 2, "the look went on with its own next step");
     page.end().await;
     w.assert_all_scripted();
 }

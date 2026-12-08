@@ -254,7 +254,9 @@ sides are Ling: the same soul, memory, place, gate and thread.
   memory manual. Its note (`prompts/talk.toml`) rides as the run's last
   message and is never a row; a reply of `SILENT` leaves nothing, any other
   reply is kept in the chat. One look runs at a time; rows and asks that come
-  meanwhile reach it at its next step, and one more look follows. After a
+  meanwhile reach it at its next step, and one more look follows. Typed words
+  never join a look, steered or not: they wait and run as their own turn
+  (`TurnStart::holds_its_reply`). After a
   rate-limit refusal person rows wait `WATCH_FLOOR` (30 s); an ask never
   waits. At hang-up one last look reads the rest and finishes what was asked
   or promised aloud.

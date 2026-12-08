@@ -120,9 +120,11 @@ pub(super) async fn run_loop_with_tracking(
 /// Give the engine this turn's inbox: each step takes in what the person
 /// sent meanwhile (`fold.rs`).
 pub(super) fn wire_inbox(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
-    // A held turn (one the engine started) takes in nothing: a person's
-    // message waits and runs as its own turn, answered and shown as ever.
-    if ctx.start.origin().held() {
+    // A turn whose reply is held (one of hers the engine started, a look
+    // beside a talk) takes in nothing, steered or not: a person's message
+    // waits and runs as its own turn, answered and shown as ever
+    // (`TurnStart::holds_its_reply`).
+    if ctx.start.holds_its_reply() {
         return;
     }
     let key = crate::server::chat::helpers::fold_key(ctx.session_id.as_deref(), &ctx.agent_id);
