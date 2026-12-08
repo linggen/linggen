@@ -442,6 +442,20 @@ pub struct Tools {
     /// The running turn's Steer (`engine/steer.rs`), wired by the server for
     /// a person's turn: a foreground Bash moves to the background on it.
     pub(crate) steer: Option<Arc<crate::engine::steer::SteerSignal>>,
+    /// Set when the call running on a blocking thread is dropped (its turn
+    /// stopped): every file walk looks at it at each entry and ends
+    /// (`filter_read_walk`, the one place every walk passes). Without it a
+    /// stopped Glob or Grep went on walking in the background.
+    walk_stopped: Option<Arc<std::sync::atomic::AtomicBool>>,
+}
+
+/// Raises the walk's stop flag when the call that waits on it is dropped.
+struct StopWalkOnDrop(Arc<std::sync::atomic::AtomicBool>);
+
+impl Drop for StopWalkOnDrop {
+    fn drop(&mut self) {
+        self.0.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
 }
 
 impl Tools {
@@ -451,6 +465,7 @@ impl Tools {
             root,
             catalogue: None,
             read_filter: None,
+            walk_stopped: None,
             cwd_by_session,
             seen_files: Default::default(),
             manager: None,
@@ -731,7 +746,11 @@ impl Tools {
         F: FnOnce(Tools) -> Result<T> + Send + 'static,
         T: Send + 'static,
     {
-        let tools = self.clone();
+        let mut tools = self.clone();
+        let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        tools.walk_stopped = Some(stopped.clone());
+        // Dropped with this future (a stopped turn): the walk ends too.
+        let _stop_walk = StopWalkOnDrop(stopped);
         tokio::task::spawn_blocking(move || f(tools))
             .await
             .map_err(|e| anyhow::anyhow!("{label} panic: {e}"))?
@@ -741,10 +760,21 @@ impl Tools {
         self.read_filter.as_ref().is_none_or(|filter| filter(path))
     }
 
+    /// Every file walk passes here: what this session may read, and an end
+    /// as soon as the call is stopped (`walk_stopped`) — a pruned entry is
+    /// not descended, so a stopped walk finishes at once.
     pub(super) fn filter_read_walk(&self, walker: &mut ignore::WalkBuilder) {
-        if let Some(filter) = self.read_filter.clone() {
-            walker.filter_entry(move |entry| filter(entry.path()));
+        let filter = self.read_filter.clone();
+        let stopped = self.walk_stopped.clone();
+        if filter.is_none() && stopped.is_none() {
+            return;
         }
+        walker.filter_entry(move |entry| {
+            let live = stopped
+                .as_ref()
+                .is_none_or(|s| !s.load(std::sync::atomic::Ordering::Relaxed));
+            live && filter.as_ref().is_none_or(|f| f(entry.path()))
+        });
     }
 
     pub async fn execute(&self, mut call: ToolCall) -> Result<ToolResult> {
@@ -892,6 +922,41 @@ fn user_words(history: &[crate::state_fs::sessions::ChatMsg]) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// A stopped turn drops the call waiting on its blocking thread; the
+    /// walk on that thread sees it and ends instead of going on in the
+    /// background (a stopped Glob over a folder of repos kept the engine
+    /// busy long after "stopped" was shown).
+    #[tokio::test]
+    async fn a_dropped_call_ends_its_file_walk() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["a.txt", "b.txt", "c.txt"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        let tools = Tools::new(dir.path().to_path_buf()).unwrap();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let (found_tx, found_rx) = std::sync::mpsc::channel::<usize>();
+        let root = dir.path().to_path_buf();
+        let call = tools.run_blocking("walk", move |tools| {
+            // Waits until the call has been dropped, then walks.
+            go_rx.recv().ok();
+            let mut walker = ignore::WalkBuilder::new(&root);
+            tools.filter_read_walk(&mut walker);
+            let files = walker
+                .build()
+                .flatten()
+                .filter(|e| e.file_type().is_some_and(|t| t.is_file()))
+                .count();
+            found_tx.send(files).ok();
+            Ok(())
+        });
+        // Start the call, then stop it as a stopped turn does: drop it.
+        let started = tokio::time::timeout(Duration::from_millis(50), call).await;
+        assert!(started.is_err(), "the call waits for the signal");
+        go_tx.send(()).unwrap();
+        let files = found_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(files, 0, "a stopped walk reads nothing more");
+    }
+
     use super::*;
 
     #[test]
