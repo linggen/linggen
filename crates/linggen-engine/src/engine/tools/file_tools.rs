@@ -148,8 +148,13 @@ impl Tools {
             }
             let gs = build_globset(Some(std::slice::from_ref(abs_glob)))?;
             let Some(gs) = gs else { continue };
+            // The same filters as a relative glob (.gitignore, .ignore), so a
+            // `**` over a parent of several repos never walks their `target/`
+            // or `node_modules/`; hidden files stay in, since an absolute glob
+            // often names one (`~/.linggen/skills/*/SKILL.md`). A path named
+            // inside an ignored folder is still found: the walk starts there.
             let mut walker = WalkBuilder::new(walk_root);
-            walker.standard_filters(false).hidden(false);
+            walker.standard_filters(true).hidden(false);
             self.filter_read_walk(&mut walker);
             for entry in walker.build() {
                 let entry = match entry {
@@ -459,6 +464,46 @@ mod tests {
         };
         match tools.execute(call).await.unwrap() {
             ToolResult::FileList(paths) => assert_eq!(paths, ["b.txt", "c.txt", "d.txt"]),
+            other => panic!("expected a file list, got {other:?}"),
+        }
+    }
+
+    /// An absolute `**` glob over a folder of repos skips what each repo's
+    /// .gitignore ignores (a `target/` of millions of files hung a run for
+    /// twenty minutes), keeps hidden files, and still finds files when the
+    /// glob itself starts inside an ignored folder.
+    #[tokio::test]
+    async fn absolute_glob_skips_what_git_ignores() {
+        let parent = tempfile::tempdir().unwrap();
+        let repo = parent.path().join("repo");
+        for dir in [".git", "src", "target/debug", ".hidden"] {
+            fs::create_dir_all(repo.join(dir)).unwrap();
+        }
+        fs::write(repo.join(".gitignore"), "target/\n").unwrap();
+        for file in ["src/live.js", "target/debug/live.js", ".hidden/live.js"] {
+            fs::write(repo.join(file), "x").unwrap();
+        }
+        let tools = Tools::new(parent.path().to_path_buf()).unwrap();
+        let glob = |pattern: String| super::super::ToolCall {
+            tool: "Glob".into(),
+            args: serde_json::json!({"globs": [pattern]}),
+            block_id: None,
+        };
+        let root = parent.path().to_string_lossy().to_string();
+        let mut found = match tools.execute(glob(format!("{root}/**/live.js"))).await.unwrap() {
+            ToolResult::FileList(paths) => paths,
+            other => panic!("expected a file list, got {other:?}"),
+        };
+        found.sort();
+        assert_eq!(
+            found,
+            [format!("{root}/repo/.hidden/live.js"), format!("{root}/repo/src/live.js")]
+        );
+        let inside = format!("{root}/repo/target/debug/*.js");
+        match tools.execute(glob(inside)).await.unwrap() {
+            ToolResult::FileList(paths) => {
+                assert_eq!(paths, [format!("{root}/repo/target/debug/live.js")])
+            }
             other => panic!("expected a file list, got {other:?}"),
         }
     }
