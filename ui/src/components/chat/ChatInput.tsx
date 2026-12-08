@@ -92,6 +92,8 @@ export interface ChatInputProps {
   defaultModels?: string[];
   onSwitchModel?: (modelId: string) => void;
   mobile?: boolean;
+  voiceBar?: React.ReactNode;
+  talkButton?: React.ReactNode;
 }
 
 export const ChatInput: React.FC<ChatInputProps> = ({
@@ -121,6 +123,8 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   defaultModels: defaultModelsList,
   onSwitchModel,
   mobile,
+  voiceBar,
+  talkButton,
 }) => {
   const [chatInput, setChatInput] = useState('');
   const hintSessionId = useSessionStore((s) => s.activeSessionId);
@@ -619,6 +623,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           hinted={!mobile}
           onPick={(text) => onSendMessage(text)}
         />
+        {voiceBar}
         <div data-testid="chat-input" data-busy={isRunning ? 'true' : 'false'}
           className="flex gap-2 bg-white dark:bg-black/20 p-1.5 rounded-xl border border-slate-300/80 dark:border-white/10 relative items-end">
           {slashOpen && (
@@ -975,6 +980,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               {stopPlace && <span className="truncate">{stopLabel(stopPlace)}</span>}
             </button>
           )}
+          {talkButton}
           <button
             onClick={send}
             className={cn(

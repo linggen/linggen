@@ -4,6 +4,26 @@
  * See lib/i18n.ts. A string missing here shows in English.
  */
 export const ZH: Record<string, string> = {
+  // ── Chat voice ──
+  'Start voice chat': '开始语音通话',
+  'Voice call': '通话中',
+  'Voice mode': '通话模式',
+  'Work': '工作',
+  'Mute microphone': '麦克风静音',
+  'Mute mic': '静音',
+  'Unmute mic': '取消静音',
+  'End call': '结束',
+  'Resume voice': '继续通话',
+  'Headphones help prevent echo.': '戴耳机可以减少回声。',
+  'Starting voice…': '正在开启通话…',
+  'Switching mode…': '正在切换模式…',
+  'Reconnecting voice…': '正在重新连接通话…',
+  'Ending call…': '正在结束通话…',
+  'Voice paused': '通话已暂停',
+  'Mic muted': '麦克风已静音',
+  'Speaking…': '正在说…',
+  'Working…': '正在处理…',
+
   // ── Shell, header, account ──
   'Connecting to linggen server…': '正在连接 Linggen 服务…',
   'Loading apps…': '正在加载应用…',
