@@ -110,6 +110,40 @@ for (const mode of offer.allowed) test(`opens ${mode} with consent, mic, grants 
   assert.deepEqual(r.micCounts(), [1, 1, 1]);
 });
 
+test('mute drops microphone frames across a mode switch without closing the mic', async () => {
+  const r = room({ mode: 'realtime' });
+  await r.controller.start();
+  assert.equal(r.controller.toggleMute().muted, true);
+  const realtime = r.latest();
+  const before = realtime.sent.length;
+  r.mic();
+  assert.equal(realtime.sent.length, before);
+  await r.controller.switchMode('cascade');
+  const hear = r.hear();
+  const afterSwitch = hear.sent.length;
+  r.mic();
+  assert.equal(hear.sent.length, afterSwitch);
+  assert.equal(r.controller.toggleMute().muted, false);
+  r.mic();
+  assert.equal(hear.sent.at(-1).type, 'input_audio_buffer.append');
+  assert.deepEqual(r.micCounts(), [1, 0, 1]);
+  await r.controller.end();
+});
+
+test('work status follows an aloud run and its tool', async () => {
+  const r = room();
+  await r.controller.start();
+  assert.equal(r.controller.view().activity, 'listening');
+  r.aloud();
+  assert.equal(r.controller.view().activity, 'thinking');
+  r.ui('content_block', { phase: 'start', data: { block_type: 'tool_use', tool: 'Bash' } });
+  assert.equal(r.controller.view().activity, 'working');
+  assert.equal(r.controller.view().tool, 'Bash');
+  r.ui('turn_complete');
+  assert.equal(r.controller.view().activity, 'listening');
+  await r.controller.end();
+});
+
 test('default engine adapter uses the shared channel request, including long-poll budget', async () => {
   const channel = globalThis.LinggenChannel;
   const r = room({ actualChannel: true });
