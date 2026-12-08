@@ -212,6 +212,23 @@ async fn the_companion_changes_things_only_when_asked_and_never_destroys() {
     assert!(no_question(&pending), "the person is not asked to let her");
 }
 
+/// Asked by the person at the owner's own table, she is judged as Ling is:
+/// a destructive action asks the person by its own name, with the same
+/// card, and only that call is allowed.
+#[tokio::test]
+async fn asked_her_destructive_call_asks_the_person_as_lings_does() {
+    let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let pending: Pending = Default::default();
+    let asked = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+    let mut her = world(work.path(), &pending, "yinyue", true);
+    her.tools.builtins.person_spoke = true;
+    her.tools.builtins.companion_asked = true;
+    assert_eq!(gate(&mut her, "Play").await, None);
+    assert_eq!(gate(&mut her, "Delete").await, None, "allowed once");
+    let question = tokio::time::timeout(std::time::Duration::from_secs(5), asked).await.expect("asked").unwrap();
+    assert!(question.contains("Delete") && !question.contains("AppTool"), "{question}");
+}
+
 /// An app a person was not given is refused to their turn before anyone is
 /// asked, and a turn with no such limit is not.
 #[tokio::test]

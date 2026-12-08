@@ -597,11 +597,10 @@ fn what_the_companion_holds_is_decided_once() {
 
     let copies = mismatches(
         |text| writes(text, "companion_asked"),
-        &[(
-            "crates/linggen-engine/src/engine/tools/builtin/app_tool.rs",
-            1,
-            "a test",
-        )],
+        &[
+            ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 1, "a test"),
+            ("crates/linggen-engine/src/engine/tool_exec/app_gate_tests.rs", 1, "a test"),
+        ],
     );
     assert!(copies.is_empty(), "her turn's copy written outside bind:\n{copies:#?}");
     assert_eq!(writes(include_str!("bind.rs"), "companion_asked"), 2, "set as a turn enters; cleared as it leaves");
@@ -611,4 +610,16 @@ fn what_the_companion_holds_is_decided_once() {
         &[],
     );
     assert!(readers.is_empty(), "ask `may_hold_whole_set`, `in_hand` or the tools' copy instead:\n{readers:#?}");
+
+    // What a place withholds from an agent is asked at the two ways an agent
+    // reaches a skill's tool: registered at its table, and `AppTool`. A new
+    // way in is looked at and listed.
+    let withheld = mismatches(
+        |text| text.matches("skill.withholds(").count(),
+        &[
+            ("crates/linggen-engine/src/engine/skill_activation.rs", 1, "registered at the table"),
+            ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 1, "offered and resolved through AppTool"),
+        ],
+    );
+    assert!(withheld.is_empty(), "a new asker of what a place withholds:\n{withheld:#?}");
 }

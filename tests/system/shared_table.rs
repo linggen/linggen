@@ -373,3 +373,29 @@ async fn f_app_moment_lands_in_the_named_session() {
     );
     w.assert_all_scripted();
 }
+
+/// Asked at her avatar, she holds Ling's set and gate: a change she has no
+/// grant for asks the person — a card that waits in her thread, never a
+/// silent hang — and a no writes nothing.
+#[tokio::test]
+async fn at_her_avatar_her_write_asks_the_person_and_deny_writes_nothing() {
+    let probe = "avatar-probe.txt";
+    let w = World::start(Setup::default().script(
+        Agent::Yinyue,
+        vec![
+            tool("Write", json!({"path": probe, "content": "hello"})),
+            text("Left it."),
+        ],
+    ))
+    .await;
+    let sid = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    let mark = w.mark();
+    w.api.post("/api/yinyue/chat", json!({"text": "write avatar-probe.txt saying hello"})).await;
+    let RunEnd::Asked(ask) = w.wait_run(&sid, Agent::Yinyue, mark).await else {
+        panic!("her Write ran without a permission prompt");
+    };
+    assert!(ask.to_string().contains("Write"), "the prompt is not about her Write: {ask}");
+    w.api.answer(&ask, "deny").await;
+    w.finish_run(&sid, Agent::Yinyue, mark).await;
+    assert!(!w.home.work().join(probe).exists(), "Deny still wrote the file");
+}
