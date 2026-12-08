@@ -24,6 +24,8 @@ pub(super) async fn run_loop_with_tracking(
     // of its events goes out: no page draws it (`resident::shows_on_page`).
     if let Some(run) = run_id.as_deref().filter(|_| engine.reply_is_held()) {
         crate::server::resident::hold_run(run);
+        // A look beside a live talk keeps its own run from here on.
+        crate::server::live_talk::watch::a_held_run_began(manager, session_id, agent_id, run);
     }
 
     engine.run_as(run_id.clone());

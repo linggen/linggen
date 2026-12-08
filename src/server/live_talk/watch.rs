@@ -11,8 +11,12 @@
 //!   the run in flight too. A look waiting in line reads what comes
 //!   meanwhile; rows that come while one runs reach it at its next step (its
 //!   mailbox, `AgentManager::queue_run_notice`), and one more look follows it.
-//! - **Asks** join the text run in flight at its next step, whichever it is,
-//!   by the same mailbox; with none in flight a look starts at once.
+//! - **Asks** join the text run in flight at its next step, by the same
+//!   mailbox: a running look's own run, kept as it begins
+//!   ([`a_held_run_began`], handed over by `chat::runtime`), never a run
+//!   guessed from the session's; before it begins an ask is batched and sent
+//!   the moment it does ([`where_an_ask_goes`]). With no look, a typed turn
+//!   in flight takes it, else a look starts at once.
 //! - **The floor:** [`WATCH_FLOOR`] holds person rows back only while the
 //!   rate limit pushes back (a look that failed on it); an ask never waits,
 //!   nor the last look after the hang-up (`floor_holds`).
@@ -88,6 +92,11 @@ struct State {
     read_to: Option<usize>,
     /// The rows a running look has been sent, at its start or since.
     sent_to: usize,
+    /// The running look's own run, once it began (`a_held_run_began`).
+    run: Option<String>,
+    /// Asks that came while the running look's run had not begun: each id
+    /// and its notice, sent the moment it does.
+    batched: Vec<(String, String)>,
     /// Which run serves each ask, by its id.
     asks: HashMap<String, Serving>,
     /// The talk is over.
@@ -170,17 +179,20 @@ impl Talk {
         };
         let notice = prompt(key, &[("id", id), ("what", what)]);
         let mut st = self.watch.0.lock_ok();
-        let by = match st.look {
-            Look::Waiting(n) => By::Look(n),
-            Look::Running(_) | Look::Idle => match self.join(state, &notice) {
-                Some(run) => By::Run(run),
-                None => {
-                    st.more = true;
-                    st.asked = true;
-                    By::Look(st.looks + 1)
-                }
-            },
+        let joined = match where_an_ask_goes(&st) {
+            AskGoes::ReadBy(n) => Some(By::Look(n)),
+            AskGoes::Batched(n) => {
+                st.batched.push((id.to_string(), notice));
+                Some(By::Look(n))
+            }
+            AskGoes::ToItsRun(run) => state.manager.queue_run_notice(&run, notice).then_some(By::Run(run)),
+            AskGoes::JoinOrLook => self.join(state, &notice).map(By::Run),
         };
+        // Nothing took it (the run it went to has ended): the next look reads it.
+        let by = joined.unwrap_or_else(|| {
+            (st.more, st.asked) = (true, true);
+            By::Look(st.looks + 1)
+        });
         let look = matches!(by, By::Look(_)) && st.look == Look::Idle;
         st.asks.insert(id.to_string(), Serving { by, over: None });
         if look {
@@ -200,12 +212,14 @@ impl Talk {
                 by: By::Run(run),
                 over: None,
             }) => run,
-            // The look for it holds the turn: its run is the one in flight.
+            // The look for it holds the turn: its own run, or not yet begun.
             Some(Serving {
                 by: By::Look(n),
                 over: None,
             }) if look == Look::Running(n) => {
-                let Some(run) = text_run_in_flight(state, self) else {
+                let mut st = self.watch.0.lock_ok();
+                st.batched.retain(|(ask, _)| ask != id);
+                let Some(run) = st.run.clone() else {
                     return;
                 };
                 run
@@ -234,7 +248,7 @@ impl Talk {
     pub(crate) fn served(&self, state: &ServerState) -> Served {
         let mut st = self.watch.0.lock_ok();
         let running = match st.look {
-            Look::Running(n) => Some((n, text_run_in_flight(state, self))),
+            Look::Running(n) => Some((n, st.run.clone())),
             Look::Idle | Look::Waiting(_) => None,
         };
         settle_joined(state, &self.session, &mut st.asks);
@@ -303,8 +317,18 @@ impl Talk {
     /// Look `n` is over: `ended`, its run and whether it failed, and whether
     /// the rate limit refused it. Another follows when more came.
     fn looked(self: &Arc<Self>, state: &Arc<ServerState>, n: u64, ended: Option<Ended>) {
-        let mut st = self.watch.0.lock_ok();
+        let mut guard = self.watch.0.lock_ok();
+        let st = &mut *guard;
         st.look = Look::Idle;
+        st.run = None;
+        // Batched for a run that never began: the next look reads them.
+        let next = By::Look(st.looks + 1);
+        for (id, _) in std::mem::take(&mut st.batched) {
+            if let Some(ask) = st.asks.get_mut(&id) {
+                ask.by = next.clone();
+                (st.more, st.asked) = (true, true);
+            }
+        }
         let by = By::Look(n);
         let (run, failed) = match &ended {
             Some(ended) => (ended.run.clone(), Some(ended.failed)),
@@ -323,15 +347,32 @@ impl Talk {
             return;
         }
         match std::mem::take(&mut st.asked) {
-            true => self.start_look(state, &mut st),
+            true => self.start_look(state, st),
             false => {
                 st.more = false;
-                self.look_soon(state, &mut st);
+                self.look_soon(state, st);
             }
         }
     }
 
-    /// Send `notice` to the text run in flight; the run it reached.
+    /// The running look `n`'s own run began: kept, and what was batched for
+    /// it sent now; its loop reads its mailbox at the top of every step.
+    fn its_run_began(&self, manager: &crate::engine::agent::AgentManager, n: u64, run: &str) {
+        let mut st = self.watch.0.lock_ok();
+        if st.look != Look::Running(n) {
+            return;
+        }
+        st.run = Some(run.to_string());
+        for (id, notice) in std::mem::take(&mut st.batched) {
+            if manager.queue_run_notice(run, notice) {
+                if let Some(ask) = st.asks.get_mut(&id) {
+                    ask.by = By::Run(run.to_string());
+                }
+            }
+        }
+    }
+
+    /// Send `notice` to a typed turn in flight, with no look: the run it reached.
     fn join(&self, state: &ServerState, notice: &str) -> Option<String> {
         let run = text_run_in_flight(state, self)?;
         state
@@ -355,8 +396,8 @@ impl Talk {
             return true;
         }
         let notice = prompt(keys::TALK_SAID, &[("lines", &lines.join("\n"))]);
-        let sent = text_run_in_flight(state, self)
-            .is_some_and(|run| state.manager.queue_run_notice(&run, notice));
+        let run = self.watch.0.lock_ok().run.clone();
+        let sent = run.is_some_and(|run| state.manager.queue_run_notice(&run, notice));
         if sent {
             self.watch.0.lock_ok().sent_to = total;
         }
@@ -433,7 +474,7 @@ async fn look(
     let mut engine = engine.lock().await;
     let (total, since) = {
         let mut st = talk.watch.0.lock_ok();
-        st.look = Look::Running(n);
+        (st.look, st.run) = (Look::Running(n), None);
         let from = st.read_to.unwrap_or(talk.from_row);
         let (total, rows) = state
             .manager
@@ -482,6 +523,7 @@ async fn look(
         turn: TurnSettings::default(),
     };
     drop(gate);
+    let _awaiting = AwaitingRun::of(talk, n);
     chat::run_session_turn(
         &ctx,
         &mut engine,
@@ -587,8 +629,72 @@ fn settle_joined(state: &ServerState, session: &str, asks: &mut HashMap<String, 
     }
 }
 
-/// The text side's run in flight in the talk's session: a top-level run of
-/// its agent that is not the voice's.
+/// Where an ask goes, by where the watch's look is: the one decision of it.
+#[derive(Debug, PartialEq, Eq)]
+enum AskGoes {
+    /// Look `n` stands in line: it reads the ask's row at its start.
+    ReadBy(u64),
+    /// Look `n` holds the turn and its run has not begun: batched, sent the
+    /// moment it does, never to another run.
+    Batched(u64),
+    /// The running look's own run, at its next step.
+    ToItsRun(String),
+    /// No look: a typed turn in flight, else a new look.
+    JoinOrLook,
+}
+
+fn where_an_ask_goes(st: &State) -> AskGoes {
+    match (st.look, &st.run) {
+        (Look::Waiting(n), _) => AskGoes::ReadBy(n),
+        (Look::Running(n), None) => AskGoes::Batched(n),
+        (Look::Running(_), Some(run)) => AskGoes::ToItsRun(run.clone()),
+        (Look::Idle, _) => AskGoes::JoinOrLook,
+    }
+}
+
+/// The looks whose run has not begun yet, by session: the talk and the
+/// look's number. A look holds its session's turn, so the next held run of
+/// its agent to begin there is its own.
+static AWAITING: Mutex<Vec<(String, std::sync::Weak<Talk>, u64)>> = Mutex::new(Vec::new());
+
+/// Held while a look's turn runs: its run, as it begins, is handed to it.
+struct AwaitingRun(String, u64);
+
+impl AwaitingRun {
+    fn of(talk: &Arc<Talk>, n: u64) -> Self {
+        let mut awaiting = AWAITING.lock_ok();
+        awaiting.retain(|(session, _, _)| session != &talk.session);
+        awaiting.push((talk.session.clone(), Arc::downgrade(talk), n));
+        Self(talk.session.clone(), n)
+    }
+}
+
+impl Drop for AwaitingRun {
+    fn drop(&mut self) {
+        AWAITING.lock_ok().retain(|(session, _, n)| !(session == &self.0 && *n == self.1));
+    }
+}
+
+/// A held turn's run began (`chat::runtime`, the one place a turn's run is
+/// begun): when it is a look's, the look keeps it.
+pub(crate) fn a_held_run_began(manager: &crate::engine::agent::AgentManager, session: Option<&str>, agent: &str, run: &str) {
+    let Some(session) = session else { return };
+    let found = {
+        let mut awaiting = AWAITING.lock_ok();
+        let at = awaiting
+            .iter()
+            .position(|(s, talk, _)| s == session && talk.upgrade().is_some_and(|t| t.agent == agent));
+        at.map(|at| awaiting.remove(at))
+    };
+    if let Some((_, talk, n)) = found {
+        if let Some(talk) = talk.upgrade() {
+            talk.its_run_began(manager, n, run);
+        }
+    }
+}
+
+/// A typed turn in flight in the talk's session, when no look runs: a
+/// top-level run of its agent that is not the voice's.
 fn text_run_in_flight(state: &ServerState, talk: &Talk) -> Option<String> {
     let voice = talk.run();
     let runs = state.manager.run_store.list_runs(Some(&talk.session));
@@ -640,5 +746,20 @@ mod tests {
         assert_eq!(floor_holds(&st, now), None);
         st = State { floor_until: Some(now), ..Default::default() };
         assert_eq!(floor_holds(&st, now), None, "a floor that is over");
+    }
+
+    /// An ask goes to the running look's own run, and to no other: before
+    /// that run began it is batched for it; a look in line reads it at its
+    /// start; only with no look does a typed turn in flight take it.
+    #[test]
+    fn an_ask_joins_only_the_looks_own_run() {
+        let mut st = State { look: Look::Waiting(3), ..Default::default() };
+        assert_eq!(where_an_ask_goes(&st), AskGoes::ReadBy(3));
+        st.look = Look::Running(3);
+        assert_eq!(where_an_ask_goes(&st), AskGoes::Batched(3));
+        st.run = Some("run-look".into());
+        assert_eq!(where_an_ask_goes(&st), AskGoes::ToItsRun("run-look".into()));
+        st = State::default();
+        assert_eq!(where_an_ask_goes(&st), AskGoes::JoinOrLook);
     }
 }
