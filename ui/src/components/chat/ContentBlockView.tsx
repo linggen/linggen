@@ -4,6 +4,7 @@ import DiffView from '../DiffView';
 import { diffStats } from '../../lib/diffStats.mts';
 import { toolFailed, toolStatusLine } from '../../lib/toolStatus.mts';
 import type { ChatMessage, ContentBlock } from '../../types';
+import { toolArgsText } from '../../lib/toolArgs.mts';
 import { truncateDetail, contentBlockSummary, contentBlockCommand, buildInlineDiff } from './utils/content-block';
 
 /** Compact footer showing turn stats: tool calls, tokens, duration. */
@@ -60,6 +61,8 @@ export const ContentBlockView: React.FC<{
   // A Bash row reads as its label; the whole command shows when expanded.
   const fullCommand = contentBlockCommand(block);
   const hasCommand = !!fullCommand && fullCommand !== detail;
+  // Any other tool opens to its whole arguments (what was told, saved, asked).
+  const fullArgs = toolArgsText(block, detail);
 
   // Memoize diff computation to avoid recalculating on every parent re-render
   const memoizedDiff = useMemo(() => {
@@ -92,7 +95,7 @@ export const ContentBlockView: React.FC<{
   const showExpanded = isFailed || expanded;
 
   const handleClick = () => {
-    if (hasWidget || block.summary || hasCommand) {
+    if (hasWidget || block.summary || hasCommand || fullArgs) {
       setExpanded(!expanded);
     }
   };
@@ -258,6 +261,11 @@ export const ContentBlockView: React.FC<{
       {showExpanded && hasCommand && (
         <div className="pl-4 mt-0.5 text-[11px] font-mono whitespace-pre-wrap break-all text-slate-500 dark:text-slate-400">
           <span className="text-slate-300 dark:text-slate-600 select-none">$ </span>{fullCommand}
+        </div>
+      )}
+      {showExpanded && fullArgs && (
+        <div className="pl-4 mt-0.5 text-[11px] whitespace-pre-wrap break-words max-h-48 overflow-y-auto text-slate-500 dark:text-slate-400">
+          {fullArgs}
         </div>
       )}
       {showExpanded && !hasWidget && block.summary && (
