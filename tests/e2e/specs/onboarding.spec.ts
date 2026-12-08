@@ -27,7 +27,7 @@ test('a new install shows an empty chat and asks to sign in on the first message
   const c = chat(page);
   await expect(c.getByText('Hello?').first()).toBeVisible();
   await expect(signInPrompt(page)).toHaveAttribute('data-provider', 'linggen');
-  await expect(signInPrompt(page).getByRole('button', { name: 'Sign in', exact: true })).toBeVisible();
+  await expect(signInPrompt(page).getByRole('button', { name: 'Sign in — free trial', exact: true })).toBeVisible();
   await expect(c.getByText(/failed to send/i)).toHaveCount(0);
   // No model was called: there is none to call before signing in.
   expect(await world.calls()).toEqual([]);

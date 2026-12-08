@@ -838,13 +838,11 @@ async fn stop_in_the_chat_stops_the_text_side_not_the_talk() {
     let w = World::start(Setup::default().looks(looks)).await;
     let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
     let page = Page::open(&w, &sid, None, json!({})).await;
-    let voice = w.events().iter().find_map(|e| {
-        (e["session_id"] == sid.as_str()).then(|| e["run_id"].as_str().map(str::to_string)).flatten()
-    });
+    let voice = talk_run_on_page(&w, &sid).await;
     let mark = w.mark();
     page.say(&[("p1", "person", "Is the oven off?")]).await;
     until("a look", async || w.model.looks().len() == 1).await;
-    w.api.post("/api/agent-cancel", json!({"run_id": voice.expect("the talk's run on the page")})).await;
+    w.api.post("/api/agent-cancel", json!({"run_id": voice})).await;
     w.finish_run(&sid, Agent::Ling, mark).await;
     assert_eq!(page.call("r1", "text_side", json!({"op": "read"})).await["state"], "done", "the talk goes on");
     let rows = w.raw_rows(&sid);
@@ -1749,4 +1747,20 @@ async fn a_looks_card_is_asked_aloud_and_answered_aloud() {
     assert_eq!(found["weight"], "tell", "{found}");
     assert_eq!(std::fs::read_to_string(std::path::Path::new(&w.work()).join("notes.md")).unwrap(), "figs");
     page.end().await;
+}
+
+/// The talk's run, read off the first event the page's session carries a run
+/// on. The event can land just after `Page::open` returns, so wait for it.
+async fn talk_run_on_page(w: &World, sid: &str) -> String {
+    let start = std::time::Instant::now();
+    while start.elapsed() < std::time::Duration::from_secs(20) {
+        let found = w.events().iter().find_map(|e| {
+            (e["session_id"] == sid).then(|| e["run_id"].as_str().map(str::to_string)).flatten()
+        });
+        if let Some(run) = found {
+            return run;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("the talk's run on the page never came");
 }

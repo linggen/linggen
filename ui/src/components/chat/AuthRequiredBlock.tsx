@@ -68,9 +68,8 @@ const LinggenSignIn: React.FC<{ message: string }> = ({ message }) => {
   // A newcomer's sign-in rings Ling's greeting, which answers what they wrote.
   // Latched: the ring itself moves the welcome on while she answers.
   const welcomeNow = useServerStore((s) => s.welcome?.stage === 'welcome');
-  const greetsRef = React.useRef(false);
-  if (welcomeNow) greetsRef.current = true;
-  const greets = greetsRef.current;
+  const [greets, setGreets] = React.useState(false);
+  if (welcomeNow && !greets) setGreets(true);
   return (
     <div data-testid="auth-required" data-provider="linggen" className="inline-block rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900/60 px-4 py-3 text-sm text-slate-800 dark:text-slate-100 space-y-2.5">
       <div>{expired ? 'Your sign-in expired. Sign in again and I can answer you.' : 'Sign in and I can answer you.'}</div>
