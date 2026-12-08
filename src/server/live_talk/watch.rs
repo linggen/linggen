@@ -143,7 +143,12 @@ impl Talk {
                 drop(st);
                 // Told at its next step; one more look only when it ended first.
                 if !self.send_said(state, from) {
-                    self.watch.0.lock_ok().more = true;
+                    let mut st = self.watch.0.lock_ok();
+                    if st.look == Look::Idle {
+                        self.look_soon(state, &mut st);
+                    } else {
+                        st.more = true;
+                    }
                 }
             }
             Look::Idle => self.look_soon(state, &mut st),
