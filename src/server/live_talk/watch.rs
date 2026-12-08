@@ -14,7 +14,8 @@
 //! - **Asks** join the text run in flight at its next step, whichever it is,
 //!   by the same mailbox; with none in flight a look starts at once.
 //! - **The floor:** [`WATCH_FLOOR`] holds person rows back only while the
-//!   rate limit pushes back (a look that failed on it); an ask never waits.
+//!   rate limit pushes back (a look that failed on it); an ask never waits,
+//!   nor the last look after the hang-up (`floor_holds`).
 //! - **A background task's end** while a talk of its agent is open
 //!   ([`task_end_beside_the_talk`]): its turn stands beside the talk (the
 //!   turn lock alone, as typed words do), its notice kept as a row as ever
@@ -258,9 +259,13 @@ impl Talk {
         Served { asks, looking }
     }
 
-    /// A person's row: a look now, or once the floor is over.
+    /// A person's row: a look now, or once the floor is over. After the
+    /// hang-up the last look never waits for the floor: it takes its place in
+    /// the turn line now, before the talk lets the session go, so a turn that
+    /// waited for the talk comes after it (a timer would let that turn in
+    /// first). Its cost: one more request the rate limit may refuse.
     fn look_soon(self: &Arc<Self>, state: &Arc<ServerState>, st: &mut State) {
-        let Some(until) = st.floor_until.filter(|until| *until > Instant::now()) else {
+        let Some(until) = floor_holds(st, Instant::now()) else {
             self.start_look(state, st);
             return;
         };
@@ -369,6 +374,12 @@ impl Talk {
             .unwrap_or_default();
         a_person_spoke(&rows)
     }
+}
+
+/// Until when person rows wait for a look: the floor, while it holds and
+/// the talk is not over (`Talk::look_soon`).
+fn floor_holds(st: &State, now: Instant) -> Option<Instant> {
+    st.floor_until.filter(|until| *until > now && !st.hung_up)
 }
 
 /// Whether a person said any of `rows` aloud in a talk: the one test of it
@@ -611,4 +622,23 @@ fn prompt(key: &str, vars: &[(&str, &str)]) -> String {
     static PROMPTS: std::sync::LazyLock<PromptStore> =
         std::sync::LazyLock::new(|| PromptStore::load(Some(&PromptStore::default_override_dir())));
     PROMPTS.render_or_fallback(key, vars)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The floor holds person rows back while the rate limit pushes back,
+    /// and never the hang-up's last look: it takes its place in line at
+    /// once, so a turn that waited for the talk comes after it.
+    #[test]
+    fn the_floor_never_holds_the_last_look() {
+        let now = Instant::now();
+        let mut st = State { floor_until: Some(now + WATCH_FLOOR), ..Default::default() };
+        assert_eq!(floor_holds(&st, now), st.floor_until);
+        st.hung_up = true;
+        assert_eq!(floor_holds(&st, now), None);
+        st = State { floor_until: Some(now), ..Default::default() };
+        assert_eq!(floor_holds(&st, now), None, "a floor that is over");
+    }
 }

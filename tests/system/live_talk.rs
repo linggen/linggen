@@ -1421,6 +1421,24 @@ async fn a_rate_limited_look_holds_lines_back_but_not_asks() {
     w.assert_all_scripted();
 }
 
+/// Hung up under the floor: the last look takes its place at once, never
+/// after the floor (a turn that waited for the talk would go first).
+#[tokio::test]
+async fn the_last_look_after_the_hang_up_never_waits_for_the_floor() {
+    let w = World::start(Setup::default().looks(vec![error(429, "slow down")])).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let mark = w.mark();
+    page.say(&[("p1", "person", "Is the oven off?")]).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.say(&[("p2", "person", "Bye then.")]).await;
+    let ended = Instant::now();
+    assert_eq!(page.post("end", json!({})).await["state"], "ended");
+    until("the last look", async || told_last(&w).iter().any(|t| t.contains("has just ended"))).await;
+    assert!(ended.elapsed() < Duration::from_secs(15), "it waited for the floor: {:?}", ended.elapsed());
+    w.assert_all_scripted();
+}
+
 /// An ask is closed end to end by what its look did: a `tell_voice` naming
 /// it, a Did of the run serving it (a remember's memory write), or that
 /// run's end when it only answered in words, its words kept in the chat.
