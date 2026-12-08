@@ -168,9 +168,15 @@ test('cascade ducks, unducks on a listening sound, and cancels only speech on a 
   assert.deepEqual(r.calls.filter(c => c.name === 'chat').map(c => c.body), [{ project_root: '', session_id: 's', heard: true,
     message: 'Actually check the logs.', unheard: 'Here is my opening. More output is coming.' }]);
   r.speak().ws.receive(new ArrayBuffer(4)); r.task('task-finished', { characters: 18 });
-  r.ui('token', { text: 'Do not read the rest of this run.' }); r.ui('turn_complete');
-  assert.equal(r.player.playing(), false);
+  // The rest of the part they spoke over is not read.
+  r.ui('token', { text: 'Do not read the rest of this part.' });
   assert.equal(r.speak().sent.filter(f => f.header.action === 'run-task').length, 1);
+  // Their line joins the run at its next step: its result is read at the end.
+  r.ui('content_block', { phase: 'start', data: { block_type: 'tool_use' } });
+  r.ui('token', { text: 'The logs show a timeout in the build. I raised it. ' }); r.ui('turn_complete');
+  r.task('task-started');
+  assert.equal(speech(r).at(-1), 'The logs show a timeout in the build.');
+  assert.ok(!speech(r).some(text => text.includes('Do not read')));
   assert.ok(!r.calls.some(c => c.name === 'stop'));
   await r.controller.end();
 });

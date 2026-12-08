@@ -135,18 +135,24 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     const seat = current;
     if (!activeCascade(seat)) return;
     if (item.kind === 'ask_user' || item.kind === 'widget_resolved') { quietSoon(seat); return; }
-    const isTool = item.kind === 'content_block' && item.phase === 'start' && item.data?.block_type === 'tool_use';
+    const blockStart = item.kind === 'content_block' && item.phase === 'start';
+    const isTool = blockStart && item.data?.block_type === 'tool_use';
     const isText = item.kind === 'token' && !item.data?.thinking && typeof item.text === 'string' && item.text;
     const savedReply = item.kind === 'message' && item.data?.role === 'assistant' && !item.data.silent && item.text;
     if (!item.run_id || item.data?.parent_run_id || item.data?.parent_agent_id || (!isTool && !isText && !savedReply && item.kind !== 'turn_complete')) return;
     const run = runOf(seat, item.run_id);
     if (run.done) return;
+    // Cut off: the rest of the part they spoke over is not read. Their line
+    // joins this run at its next step, so what comes after a new block is
+    // heard again, and the run's last reply (its result) is read at its end.
+    if (run.muted) {
+      if (blockStart) run.muted = false;
+      else if (item.kind !== 'turn_complete') return;
+    }
     if (isTool) {
       if (!run.tool) run.openDone = true;
       run.tool = true;
       run.last = '';
-    } else if (run.cut) {
-      if (item.kind === 'turn_complete') run.done = true;
     } else if (isText || savedReply) {
       // Held replies (including the last look after a switch) may have no
       // tokens. The saved row is a fallback, not another delta.
@@ -880,7 +886,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     return seat.runs.get(id);
   }
   function advanceRun(seat, run) {
-    if (!run.aloud || run.cut || run.spoken) return;
+    if (!run.aloud || run.spoken) return;
     const accept = pieces => {
       for (const piece of pieces) {
         if (run.sentences >= 2 || run.chars >= CLAUSE_CHARS) break;
@@ -941,10 +947,10 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     const part = line && (seat.task || playing) && !line.card ? heardOf({ ...line, leftMs: left }) : null;
     const unsaid = seat.speech.filter(piece => !piece.card && (!line?.run || piece.run === line.run)).map(piece => piece.text);
     for (const run of seat.runs.values()) {
-      if (!run.aloud) continue;
-      run.cut = true;
-      run.opening = run.last = '';
-      run.stream = null;
+      if (!run.aloud || run.done) continue;
+      // Never stopped: muted until its next block, then only its result is read.
+      Object.assign(run, { muted: true, opening: '', last: '', stream: createSpokenStream(),
+        sentences: 0, chars: 0, tool: true, openDone: true, flushed: true });
     }
     seat.speech = [];
     seat.audible = null;
