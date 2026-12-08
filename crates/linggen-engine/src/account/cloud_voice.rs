@@ -252,6 +252,7 @@ pub async fn report_usage(
     talk: &str,
     role: &str,
     model: &str,
+    sequence: u64,
     usage: &Value,
 ) -> Result<(), Denied> {
     let key = token()?;
@@ -259,7 +260,7 @@ pub async fn report_usage(
         .post(format!("{}/api/live/usage", site_url()))
         .bearer_auth(&key)
         .timeout(Duration::from_secs(10))
-        .json(&json!({ "talk": talk, "role": role, "model": model, "usage": usage }))
+        .json(&json!({ "talk": talk, "role": role, "model": model, "sequence": sequence, "usage": usage }))
         .send()
         .await
         .map_err(|_| Denied::Unreachable)?;

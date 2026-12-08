@@ -2,8 +2,11 @@
 //! when Linggen Cloud paid for them (design-chat-voice § 2.7).
 //!
 //! The page sends its sums beside `next` (about once a minute) and with
-//! `end`: per role (`talk`, `hear`, `speak`), the provider's own fields
-//! (tokens, seconds heard, characters read). Here they are checked, the
+//! `end`: per role (`talk`, `hear`, `speak`), the site's fields (talk:
+//! `text_in`, `audio_in`, `text_out`, `audio_out` tokens; hear: `seconds`;
+//! speak: `characters`) and `sequence`, the page's count of its reports for
+//! that role in this talk — the site takes a (talk, role, sequence) once, so
+//! a report sent again is not paid twice. Here they are checked, the
 //! model is the engine's own for that role (never the page's word), and
 //! they go on through `account::cloud_voice::report_usage` — the one engine
 //! caller — only for a role whose newest grant Linggen Cloud paid
@@ -22,6 +25,8 @@ const MAX_SUMS: usize = 6;
 #[derive(Debug, Deserialize)]
 pub(crate) struct Used {
     role: String,
+    /// The page's count of its reports for this role in this talk (0, 1, …).
+    sequence: u64,
     usage: Value,
 }
 
@@ -30,17 +35,23 @@ pub(crate) struct Used {
 /// keeps it and sends it again.
 pub(super) fn report(talk: &Talk, sums: Vec<Used>) -> Result<(), Refusal> {
     let checked = checked(sums)?;
-    for (role, usage) in checked
+    for (role, sequence, usage) in checked
         .into_iter()
-        .filter(|(role, _)| live::cloud_paid(*role))
+        .filter(|(role, _, _)| live::cloud_paid(*role))
     {
         let Some(model) = live::offered_for(role).map(|p| p.model) else {
             continue;
         };
         let talk = talk.id.clone();
         tokio::spawn(async move {
-            let sent =
-                crate::account::cloud_voice::report_usage(&talk, role.word(), model, &usage).await;
+            let sent = crate::account::cloud_voice::report_usage(
+                &talk,
+                role.word(),
+                model,
+                sequence,
+                &usage,
+            )
+            .await;
             if let Err(why) = sent {
                 tracing::info!(
                     "[live] {talk}'s {} usage not taken: {}",
@@ -54,20 +65,26 @@ pub(super) fn report(talk: &Talk, sums: Vec<Used>) -> Result<(), Refusal> {
 }
 
 /// The sums as roles and objects, or the request is refused.
-fn checked(sums: Vec<Used>) -> Result<Vec<(Role, Value)>, Refusal> {
+fn checked(sums: Vec<Used>) -> Result<Vec<(Role, u64, Value)>, Refusal> {
     if sums.len() > MAX_SUMS {
         return Err(Refusal::BadRequest);
     }
     sums.into_iter()
-        .map(|Used { role, usage }| {
-            let role = live::Role::named(Some(&role)).filter(|_| !role.trim().is_empty());
-            let small = serde_json::to_string(&usage)
-                .is_ok_and(|text| text.len() <= crate::account::cloud_voice::MAX_USAGE_BYTES);
-            match (role, usage.is_object() && small) {
-                (Some(role), true) => Ok((role, usage)),
-                _ => Err(Refusal::BadRequest),
-            }
-        })
+        .map(
+            |Used {
+                 role,
+                 sequence,
+                 usage,
+             }| {
+                let role = live::Role::named(Some(&role)).filter(|_| !role.trim().is_empty());
+                let small = serde_json::to_string(&usage)
+                    .is_ok_and(|text| text.len() <= crate::account::cloud_voice::MAX_USAGE_BYTES);
+                match (role, usage.is_object() && small) {
+                    (Some(role), true) => Ok((role, sequence, usage)),
+                    _ => Err(Refusal::BadRequest),
+                }
+            },
+        )
         .collect()
 }
 
@@ -79,6 +96,7 @@ mod tests {
     fn used(role: &str, usage: Value) -> Used {
         Used {
             role: role.into(),
+            sequence: 0,
             usage,
         }
     }
@@ -86,13 +104,13 @@ mod tests {
     #[test]
     fn sums_are_objects_of_a_known_role_and_small() {
         let Ok(ok) = checked(vec![
-            used("hear", json!({"duration": 12})),
+            used("hear", json!({"seconds": 12})),
             used("speak", json!({"characters": 300})),
         ]) else {
             panic!("good sums refused");
         };
         assert_eq!(
-            ok.iter().map(|(r, _)| *r).collect::<Vec<_>>(),
+            ok.iter().map(|(r, _, _)| *r).collect::<Vec<_>>(),
             [Role::Hear, Role::Speak]
         );
         assert!(checked(Vec::new()).is_ok_and(|none| none.is_empty()));

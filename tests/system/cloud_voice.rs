@@ -873,9 +873,9 @@ async fn a_cascade_talks_ear_and_voice_are_granted_by_role_and_their_use_reporte
     assert_eq!(status, 200, "{opened}");
     let talk = opened["talk"].as_str().unwrap().to_string();
     let used = json!([
-        {"role": "hear", "usage": {"duration": 12}},
-        {"role": "speak", "usage": {"characters": 300}},
-        {"role": "talk", "usage": {"input_tokens": 9}},
+        {"role": "hear", "sequence": 0, "usage": {"seconds": 12}},
+        {"role": "speak", "sequence": 3, "usage": {"characters": 300}},
+        {"role": "talk", "sequence": 0, "usage": {"text_in": 9, "audio_in": 0, "text_out": 0, "audio_out": 0}},
     ]);
     let next = json!({"session_id": sid, "talk": talk, "after": 0, "usage": used});
     let (status, _) = w.api.post_with_status("/api/live/next", next).await;
@@ -899,13 +899,13 @@ async fn a_cascade_talks_ear_and_voice_are_granted_by_role_and_their_use_reporte
     assert_eq!(
         got,
         [
-            json!({"talk": talk, "role": "hear", "model": "qwen3-asr-flash-realtime", "usage": {"duration": 12}}),
-            json!({"talk": talk, "role": "speak", "model": "qwen-audio-3.1-tts-flash", "usage": {"characters": 300}}),
+            json!({"talk": talk, "role": "hear", "model": "qwen3-asr-flash-realtime", "sequence": 0, "usage": {"seconds": 12}}),
+            json!({"talk": talk, "role": "speak", "model": "qwen-audio-3.1-tts-flash", "sequence": 3, "usage": {"characters": 300}}),
         ],
         "only what Linggen Cloud paid for, with the engine's model"
     );
 
-    let bad = json!({"session_id": sid, "talk": talk, "usage": [{"role": "hear", "usage": 3}]});
+    let bad = json!({"session_id": sid, "talk": talk, "usage": [{"role": "hear", "sequence": 1, "usage": 3}]});
     let (status, refused) = w.api.post_with_status("/api/live/end", bad).await;
     assert_eq!(
         (status, &refused["error"]),

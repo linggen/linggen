@@ -212,7 +212,10 @@ there), for a session that is theirs:
 - **end**.
 
 `next` and `end` may carry what the page's sockets used (`usage`: per role,
-the provider's own sums). The engine forwards it to linggen.dev only for a
+the site's fields — talk `text_in`/`audio_in`/`text_out`/`audio_out` tokens,
+hear `seconds`, speak `characters` — and `sequence`, the page's count of its
+reports for that role in this talk; the site takes each (talk, role, sequence)
+once, so a report sent again is not paid twice). The engine forwards it to linggen.dev only for a
 role whose grant Linggen Cloud paid (`live_talk::usage`,
 `cloud_voice::report_usage`, the one road).
 
