@@ -214,16 +214,9 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
         }
         player = makePlayer(playerQuiet);
         player.prime();
-        const openedMic = await openMic(samples => micPiece(samples), { pieceMs: MIC_PIECE_MS,
-          onLost: () => { if (mic) void end('mic_lost'); } });
-        if (mine !== epoch) { openedMic.close(); return view(); }
-        mic = openedMic;
-      } catch (error) {
-        const blocked = ['NotAllowedError', 'SecurityError'].includes(error?.name);
-        const system = blocked && typeof window !== 'undefined' && await micOffInSystem(window);
-        if (mine !== epoch) return view();
+      } catch {
         releaseMedia();
-        return show({ state: 'idle', code: system ? 'mic_off_in_system' : blocked ? 'mic_blocked' : 'no_mic' });
+        return show({ state: 'idle', code: 'no_mic' });
       }
     } else {
       // The cascade door cannot accept realtime rows. Keep the audible part
@@ -246,6 +239,17 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       else show({ state: old ? (old.paused ? 'paused' : ready(old) ? 'live' : 'reconnecting') : 'idle', code: result.code });
       return view();
     }
+    if (!old) {
+      // The microphone opens once the talk is open: the Mac app grants its
+      // main window the microphone only while a talk is (shell media_gate.rs).
+      const code = await openMicrophone(mine);
+      if (mine !== epoch || code) {
+        await retire(result.seat);
+        if (mine !== epoch) return view();
+        releaseMedia();
+        return show({ state: 'idle', code });
+      }
+    }
     const buffered = handoffEvents;
     handoffEvents = null;
     installSeat(result.seat, old);
@@ -256,6 +260,21 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     if (mode === 'cascade') pumpSpeech(result.seat);
     else quietSoon(result.seat);
     return show({ state: result.seat.paused ? 'paused' : 'live', code: result.seat.paused ? 'sound_here' : null });
+  }
+
+  /** Opens the microphone into `mic`; a refusal's code, or null. */
+  async function openMicrophone(mine) {
+    try {
+      const opened = await openMic(samples => micPiece(samples), { pieceMs: MIC_PIECE_MS,
+        onLost: () => { if (mic) void end('mic_lost'); } });
+      if (mine !== epoch) { opened.close(); return null; }
+      mic = opened;
+      return null;
+    } catch (error) {
+      const blocked = ['NotAllowedError', 'SecurityError'].includes(error?.name);
+      const system = blocked && typeof window !== 'undefined' && await micOffInSystem(window);
+      return system ? 'mic_off_in_system' : blocked ? 'mic_blocked' : 'no_mic';
+    }
   }
 
   async function openSeat(mode, session) {

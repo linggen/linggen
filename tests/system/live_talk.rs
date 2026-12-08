@@ -1383,6 +1383,25 @@ async fn a_second_open_takes_the_talk_over() {
     second.end().await;
 }
 
+/// `GET /api/live` tells the Mac app whether a talk runs, so it grants its
+/// main window the microphone only then (shell media_gate.rs).
+#[tokio::test]
+async fn the_mac_app_is_told_while_a_talk_is_open() {
+    let w = World::start(Setup::default()).await;
+    install_bench(&w).await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Bench", "skill": "bench"}))
+        .await;
+    let open = async || w.api.get("/api/live").await["talk_open"].clone();
+    assert_eq!(open().await, json!(false));
+    let page = Page::open(&w, &sid, Some("bench"), json!({})).await;
+    assert_eq!(open().await, json!(true));
+    page.end().await;
+    // The talk leaves the running list as its turn winds down.
+    until("no talk open", async || open().await == json!(false)).await;
+}
+
 /// A page that reconnects in the middle of a long instant call (two
 /// minutes) is never held up by it: the old talk's call ends with its talk,
 /// and the new talk opens at once and runs a call of its own.

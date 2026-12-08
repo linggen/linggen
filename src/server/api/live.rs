@@ -90,7 +90,11 @@ pub(crate) async fn status_handler(
             }
         })
         .collect();
-    Json(json!({ "providers": providers })).into_response()
+    // `talk_open`: a live talk runs on this Mac. The Mac app grants its main
+    // window the microphone only then (shell media_gate.rs); the page opens
+    // the talk before the microphone (shared/live-talk.js).
+    let talk_open = owner && !crate::server::resident::running_talks().is_empty();
+    Json(json!({ "providers": providers, "talk_open": talk_open })).into_response()
 }
 
 /// The largest request a page may send for a token: a setup is an

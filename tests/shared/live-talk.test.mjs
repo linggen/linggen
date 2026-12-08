@@ -12,7 +12,7 @@ const refused = (status, error) => ({ status, body: { error } });
 const settle = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
 const offer = { default: 'cascade', allowed: ['cascade', 'realtime'] };
 
-function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false } = {}) {
+function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic } = {}) {
   const calls = [], polls = [], sockets = [], events = [];
   const timers = new Map();
   let elapsed = 0, seq = 0, id = 0, openedMic = 0, closedMic = 0, consents = 0;
@@ -53,7 +53,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
   const controller = createLiveTalk({ sessionId: 's', pageState: () => ({ takes_talk: { ...offer, default: mode }, ...page }),
     consent: () => { consents++; return true; }, onEvent: item => events.push(item),
   }, {
-    ...(actualChannel ? {} : { post }), openMic: async piece => { openedMic++; mic = piece; return { close() { closedMic++; } }; },
+    ...(actualChannel ? {} : { post }), openMic: openMic ?? (async piece => { openedMic++; mic = piece; return { close() { closedMic++; } }; }),
     now: () => elapsed, setTimer(fn, ms) { const key = ++seq; timers.set(key, { at: elapsed + ms, fn }); return key; },
     clearTimer: key => timers.delete(key), newId: () => `id-${++seq}`,
     makePlayer(onQuiet) { quiet = onQuiet; return player; },
@@ -293,11 +293,20 @@ test('a refusal during a switch leaves the old seat and mic intact', async () =>
   await r.controller.end();
 });
 
+test('a refused mic ends the talk it opened', async () => {
+  const r = room({ openMic: () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })) });
+  const view = await r.controller.start();
+  assert.equal(view.state, 'idle'); assert.equal(view.code, 'mic_blocked');
+  assert.equal(r.calls.filter(c => c.name === 'open').length, 1);
+  assert.ok(r.calls.some(c => c.name === 'end'));
+});
+
 for (const [code, status] of Object.entries(cases.refusals)) test(`open refusal is state: ${code}`, async () => {
   const r = room({ door: name => name === 'open' ? refused(status, code) : undefined });
   assert.equal((await r.controller.start()).code, code);
   assert.equal(r.sockets.length, 0);
-  assert.deepEqual(r.micCounts(), [1, 1, 1]);
+  // The mic opens only once the talk is open (the Mac app's grant waits for one).
+  assert.deepEqual(r.micCounts(), [0, 0, 1]);
 });
 
 test('grant refusal keeps its code, opens no sockets, and ends the seat', async () => {

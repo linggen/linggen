@@ -182,6 +182,10 @@ holds the voice service's connection and passes on what the voice asks for;
 the engine runs it and answers. The session's text model is asked beside the
 talk, never instead of it (§ Two sides and the shared view).
 
+The page opens the talk first and its microphone after: the Mac app grants
+its main window the microphone only while a talk runs on this Mac, which
+`GET /api/live` tells it (`talk_open`, owner only; shell `media_gate.rs`).
+
 The page has five routes, beside `/api/live/token`. They answer only the owner,
 at this machine's own socket (a page's request over the data channel arrives
 there), for a session that is theirs:

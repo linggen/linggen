@@ -265,7 +265,7 @@ async fn a_subscriber_without_a_key_of_their_own_is_given_a_lesson_key_by_lingge
     let listed = w.api.get("/api/live").await;
     assert_eq!(
         listed,
-        json!({"providers": [{"id": "alibaba", "ready": true, "via": "linggen_cloud"}]}),
+        json!({"providers": [{"id": "alibaba", "ready": true, "via": "linggen_cloud"}], "talk_open": false}),
         "{listed}"
     );
 
@@ -320,7 +320,7 @@ async fn a_person_who_is_signed_out_or_not_subscribed_gets_no_lesson_from_lingge
         let listed = w.api.get("/api/live").await;
         assert_eq!(
             listed,
-            json!({"providers": [{"id": "alibaba", "ready": false, "why": "no_key"}]}),
+            json!({"providers": [{"id": "alibaba", "ready": false, "why": "no_key"}], "talk_open": false}),
             "{listed}"
         );
         let (status, got) = w
@@ -616,7 +616,7 @@ async fn a_trial_account_is_given_a_lesson_the_voice_and_hearing() {
     let listed = w.api.get("/api/live").await;
     assert_eq!(
         listed,
-        json!({"providers": [{"id": "alibaba", "ready": true, "via": "linggen_cloud"}]}),
+        json!({"providers": [{"id": "alibaba", "ready": true, "via": "linggen_cloud"}], "talk_open": false}),
         "{listed}"
     );
     let (status, got) = w
