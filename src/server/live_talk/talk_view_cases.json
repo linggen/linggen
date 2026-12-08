@@ -1,0 +1,1345 @@
+{
+  "about": "The view a voice's text side keeps (src/server/talk_view.rs), as cases: built by the engine's test (talk_view::cases) and read by the phone's text side (linggen-mobile: the same file). Rows: {side, person} lines and {side, tool, args, result?, failed?, run?, place?, when?} calls; live: the engine's live facts. Gets: items open first then newest, each told with the marker; pushed: what reaches a voice unasked; render: what text_side{read} answers; at_open: what a voice is told as it opens.",
+  "marker": "[your text side]",
+  "render_chars": 1500,
+  "limits": {
+    "doing_tasks": 3,
+    "asked_closed": 3,
+    "memory_chars": 120,
+    "typed_chars": 100
+  },
+  "sections": [
+    {
+      "section": "doing",
+      "items": 4,
+      "chars": 160,
+      "weight": "never",
+      "weight_answering": "never"
+    },
+    {
+      "section": "did",
+      "items": 8,
+      "chars": 200,
+      "weight": "quiet",
+      "weight_answering": "tell"
+    },
+    {
+      "section": "found",
+      "items": 6,
+      "chars": 600,
+      "weight": "quiet",
+      "weight_answering": "tell"
+    },
+    {
+      "section": "correction",
+      "items": 3,
+      "chars": 300,
+      "weight": "tell",
+      "weight_answering": "tell"
+    },
+    {
+      "section": "question",
+      "items": null,
+      "chars": 700,
+      "weight": "tell",
+      "weight_answering": "tell"
+    },
+    {
+      "section": "asked",
+      "items": null,
+      "chars": 200,
+      "weight": "never",
+      "weight_answering": "never"
+    }
+  ],
+  "ops": [
+    {
+      "op": "read",
+      "fields": []
+    },
+    {
+      "op": "ask",
+      "fields": [
+        "what"
+      ]
+    },
+    {
+      "op": "remember",
+      "fields": [
+        "what"
+      ]
+    },
+    {
+      "op": "drop",
+      "fields": [
+        "id"
+      ]
+    },
+    {
+      "op": "answer",
+      "fields": [
+        "card",
+        "choice"
+      ]
+    }
+  ],
+  "refusals": [
+    {
+      "why": "bad_op",
+      "text": "op must be read, ask, remember, drop or answer, with what, id, or card and choice"
+    },
+    {
+      "why": "say_what",
+      "text": "say what"
+    },
+    {
+      "why": "no_open_ask",
+      "text": "no open ask a12"
+    },
+    {
+      "why": "card_not_shown",
+      "text": "no open card card-w1 was shown to you"
+    },
+    {
+      "why": "card_answered",
+      "text": "card-w1 is already answered"
+    },
+    {
+      "why": "not_asked_aloud",
+      "text": "you have not asked them aloud yet: ask them, and wait for their words"
+    },
+    {
+      "why": "not_answered_aloud",
+      "text": "they have not answered it aloud since you asked: wait for their words"
+    },
+    {
+      "why": "on_the_screen",
+      "text": "that one is answered on the screen"
+    },
+    {
+      "why": "no_such_choice",
+      "text": "no such choice; it offers: Tea, Coffee"
+    },
+    {
+      "why": "a_tap",
+      "text": "that one is a tap on the screen: they tap it there"
+    }
+  ],
+  "cases": [
+    {
+      "name": "an empty view says nothing is under way",
+      "empty": true,
+      "rows": [],
+      "live": {},
+      "gets": {
+        "items": [],
+        "pushed": [],
+        "render": "[your text side] nothing under way and nothing new.",
+        "at_open": null
+      }
+    },
+    {
+      "name": "a Did is a text side's result row that says so; the voice's own call and a call still running are none",
+      "from_row": 10,
+      "rows": [
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "works as a nurse"
+          },
+          "result": "kept",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "moves to Toronto"
+          },
+          "result": "the model is not loaded",
+          "failed": true
+        },
+        {
+          "side": "voice",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "spoken"
+          },
+          "result": "kept",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_update",
+          "args": {
+            "id": "m1",
+            "content": ""
+          },
+          "result": "changed",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "notes.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Task",
+          "args": {
+            "task": "tidy the notes"
+          },
+          "result": "done",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Read",
+          "args": {
+            "path": "notes.md"
+          },
+          "result": "figs",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Write",
+          "args": {
+            "path": "draft.md"
+          },
+          "result": null,
+          "failed": false
+        }
+      ],
+      "live": {},
+      "gets": {
+        "items": [
+          {
+            "id": "d20",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] ran a task: tidy the notes",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d18",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed notes.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d16",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed a memory: \"m1\"",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d12",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] could not keep in memory: \"moves to Toronto\"",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d10",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] kept in memory: \"works as a nurse\"",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "d20",
+          "d18",
+          "d16",
+          "d12",
+          "d10"
+        ],
+        "render": "[your text side]\n- did d20: ran a task: tidy the notes\n- did d18: changed notes.md\n- did d16: changed a memory: \"m1\"\n- did d12: could not keep in memory: \"moves to Toronto\"\n- did d10: kept in memory: \"works as a nurse\"",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- did d20: ran a task: tidy the notes\n- did d18: changed notes.md\n- did d16: changed a memory: \"m1\"\n- did d12: could not keep in memory: \"moves to Toronto\"\n- did d10: kept in memory: \"works as a nurse\"",
+          "ids": [
+            "d20",
+            "d18",
+            "d16",
+            "d12",
+            "d10"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an app's write action is a Did; its read is not",
+      "rows": [
+        {
+          "side": "text",
+          "tool": "Plant",
+          "args": {},
+          "result": "planted",
+          "place": "garden"
+        },
+        {
+          "side": "text",
+          "tool": "Look",
+          "args": {},
+          "result": "seen",
+          "place": "garden"
+        }
+      ],
+      "live": {
+        "app_writes": [
+          [
+            "garden",
+            "Plant"
+          ]
+        ]
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "d0",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] did Plant in garden",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "d0"
+        ],
+        "render": "[your text side]\n- did d0: did Plant in garden",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- did d0: did Plant in garden",
+          "ids": [
+            "d0"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an ask is open until what names it answers it, or it is dropped; a tell_voice refused tells nothing",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "a Spanish podcast",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "the weather",
+            "asked": "a2"
+          },
+          "result": "taken a2",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "remember",
+            "what": "they like figs",
+            "asked": "a4"
+          },
+          "result": "taken a4",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "drop",
+            "id": "a4"
+          },
+          "result": "dropped",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Coffee Break Spanish",
+            "for": "a0"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "The exam is in May.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "ask_them",
+            "text": "Which day suits them?",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "never heard"
+          },
+          "result": "no talk is open",
+          "failed": true
+        }
+      ],
+      "live": {},
+      "gets": {
+        "items": [
+          {
+            "id": "a2",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"the weather\"",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "q12",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] asks you to ask them: Which day suits them?",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "c10",
+            "section": "correction",
+            "weight": "tell",
+            "text": "[your text side] The exam is in May. Correct it in your own words.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f8",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "a4",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] to keep: \"they like figs\" (dropped)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"a Spanish podcast\" (answered)",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "q12",
+          "c10",
+          "f8"
+        ],
+        "render": "[your text side]\n- asked a2: your ask: \"the weather\"\n- question q12: asks you to ask them: Which day suits them?\n- correction c10: The exam is in May. Correct it in your own words.\n- found f8: for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish\n- asked a4: to keep: \"they like figs\" (dropped)\n- asked a0: your ask: \"a Spanish podcast\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- asked a2: your ask: \"the weather\"\n- question q12: asks you to ask them: Which day suits them?\n- correction c10: The exam is in May. Correct it in your own words.\n- found f8: for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish",
+          "ids": [
+            "q12",
+            "c10",
+            "f8"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an ask nothing else answered is answered by its run's end, or goes on in its run's background task",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "run the tests",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "when": 100
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "book a table",
+            "asked": "a2"
+          },
+          "result": "taken a2",
+          "when": 100
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "find a flight",
+            "asked": "a4"
+          },
+          "result": "taken a4",
+          "when": 100
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              false
+            ],
+            "a2": [
+              "r2",
+              true
+            ],
+            "a4": [
+              "r3",
+              false
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "cargo test",
+            "run": "r1",
+            "started_at": 101000
+          }
+        ]
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "task-t1",
+            "section": "doing",
+            "weight": "never",
+            "text": "[your text side] background task: cargo test",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "ba0",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] your ask a0 (\"run the tests\") goes on in a background task (cargo test); its result is told when it ends",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "ea2",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] could not finish your ask a2 (\"book a table\")",
+            "open": false,
+            "answers": "a2"
+          },
+          {
+            "id": "ea4",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] done with your ask a4 (\"find a flight\"); anything to show is in the chat",
+            "open": false,
+            "answers": "a4"
+          },
+          {
+            "id": "a4",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"find a flight\" (answered)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "a2",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"book a table\" (answered)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"run the tests\" (answered)",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "ba0",
+          "ea2",
+          "ea4"
+        ],
+        "render": "[your text side]\n- doing task-t1: background task: cargo test\n- did ba0: your ask a0 (\"run the tests\") goes on in a background task (cargo test); its result is told when it ends\n- did ea2: could not finish your ask a2 (\"book a table\")\n- did ea4: done with your ask a4 (\"find a flight\"); anything to show is in the chat\n- asked a4: your ask: \"find a flight\" (answered)\n- asked a2: your ask: \"book a table\" (answered)\n- asked a0: your ask: \"run the tests\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- doing task-t1: background task: cargo test\n- did ba0: your ask a0 (\"run the tests\") goes on in a background task (cargo test); its result is told when it ends\n- did ea2: could not finish your ask a2 (\"book a table\")\n- did ea4: done with your ask a4 (\"find a flight\"); anything to show is in the chat",
+          "ids": [
+            "ba0",
+            "ea2",
+            "ea4"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a Did of the one run serving an ask answers it",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "save my notes",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Write",
+          "args": {
+            "path": "notes.md"
+          },
+          "result": "ok",
+          "run": "r1"
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        }
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "d2",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] changed notes.md",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"save my notes\" (answered)",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "d2"
+        ],
+        "render": "[your text side]\n- did d2: changed notes.md\n- asked a0: your ask: \"save my notes\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- did d2: changed notes.md",
+          "ids": [
+            "d2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "Doing: the typed turn, its newest call, and the first three background tasks",
+      "rows": [
+        {
+          "side": "text",
+          "person": "Clean up the notes folder and tell me what changed"
+        },
+        {
+          "side": "text",
+          "tool": "Glob",
+          "args": {
+            "pattern": "*.md"
+          },
+          "result": null,
+          "failed": false
+        }
+      ],
+      "live": {
+        "text_turn_runs": true,
+        "tasks": [
+          {
+            "id": "1",
+            "title": "job 1",
+            "activity": "compiling"
+          },
+          {
+            "id": "2",
+            "title": "job 2"
+          },
+          {
+            "id": "3",
+            "title": "job 3"
+          },
+          {
+            "id": "4",
+            "title": "job 4"
+          }
+        ]
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "doing-turn",
+            "section": "doing",
+            "weight": "never",
+            "text": "[your text side] working on \"Clean up the notes folder and tell me what changed\"; now: Glob",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "task-1",
+            "section": "doing",
+            "weight": "never",
+            "text": "[your text side] background task: job 1 (compiling)",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "task-2",
+            "section": "doing",
+            "weight": "never",
+            "text": "[your text side] background task: job 2",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "task-3",
+            "section": "doing",
+            "weight": "never",
+            "text": "[your text side] background task: job 3",
+            "open": true,
+            "answers": null
+          }
+        ],
+        "pushed": [],
+        "render": "[your text side]\n- doing doing-turn: working on \"Clean up the notes folder and tell me what changed\"; now: Glob\n- doing task-1: background task: job 1 (compiling)\n- doing task-2: background task: job 2\n- doing task-3: background task: job 3",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- doing doing-turn: working on \"Clean up the notes folder and tell me what changed\"; now: Glob\n- doing task-1: background task: job 1 (compiling)\n- doing task-2: background task: job 2\n- doing task-3: background task: job 3",
+          "ids": []
+        }
+      }
+    },
+    {
+      "name": "a look for asks is work told; a look at what is said is none",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "the weather",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        }
+      ],
+      "live": {
+        "text_turn_runs": true,
+        "served": {
+          "looking": [
+            "a0"
+          ]
+        }
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "doing-turn",
+            "section": "doing",
+            "weight": "never",
+            "text": "[your text side] working on your ask a0",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"the weather\"",
+            "open": true,
+            "answers": null
+          }
+        ],
+        "pushed": [],
+        "render": "[your text side]\n- doing doing-turn: working on your ask a0\n- asked a0: your ask: \"the weather\"",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- doing doing-turn: working on your ask a0\n- asked a0: your ask: \"the weather\"",
+          "ids": []
+        }
+      }
+    },
+    {
+      "name": "a look at what is said shows nothing at work",
+      "empty": true,
+      "rows": [],
+      "live": {
+        "text_turn_runs": true,
+        "served": {
+          "looking": []
+        }
+      },
+      "gets": {
+        "items": [],
+        "pushed": [],
+        "render": "[your text side] nothing under way and nothing new.",
+        "at_open": null
+      }
+    },
+    {
+      "name": "open cards: choices (a permission card's taps marked), several questions answered on the screen, the voice's own not shown",
+      "rows": [],
+      "live": {
+        "cards": [
+          {
+            "id": "w1",
+            "asks": "Tea or coffee?",
+            "question": {
+              "question": "Tea or coffee?",
+              "header": "Pick",
+              "options": [
+                {
+                  "label": "Tea",
+                  "description": "hot"
+                },
+                {
+                  "label": "Coffee"
+                }
+              ]
+            }
+          },
+          {
+            "id": "w2",
+            "asks": "May I write /p/notes.md?",
+            "question": {
+              "question": "May I write /p/notes.md?",
+              "header": "Permission",
+              "permission": {
+                "path": "/p",
+                "mode": "edit"
+              },
+              "options": [
+                {
+                  "label": "Allow once",
+                  "description": "Run this one command; it leaves this machine",
+                  "preview": null
+                },
+                {
+                  "label": "Deny",
+                  "description": "Block this action",
+                  "preview": null
+                }
+              ],
+              "multi_select": false
+            }
+          },
+          {
+            "id": "w3",
+            "asks": "Two things to ask",
+            "question": null
+          },
+          {
+            "id": "w4",
+            "asks": "Its own call's card",
+            "question": {
+              "question": "Its own call's card",
+              "header": "Pick",
+              "options": [
+                {
+                  "label": "Tea",
+                  "description": "hot"
+                },
+                {
+                  "label": "Coffee"
+                }
+              ]
+            },
+            "voice": true
+          }
+        ]
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "card-w1",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "card-w2",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow once\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "card-w3",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+            "open": true,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "card-w1",
+          "card-w2",
+          "card-w3"
+        ],
+        "render": "[your text side]\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow once\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow once\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+          "ids": [
+            "card-w1",
+            "card-w2",
+            "card-w3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "each section keeps its newest few; the render stops at its size, whole lines",
+      "rows": [
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file0.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file1.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file2.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file3.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file4.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file5.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file6.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file7.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file8.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "file9.md"
+          },
+          "result": "ok",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "0: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "1: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "2: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "3: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "4: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "5: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "6: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, ",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "Wrong 0.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "Wrong 1.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "Wrong 2.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "Wrong 3.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        }
+      ],
+      "live": {},
+      "gets": {
+        "items": [
+          {
+            "id": "c40",
+            "section": "correction",
+            "weight": "tell",
+            "text": "[your text side] Wrong 3. Correct it in your own words.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "c38",
+            "section": "correction",
+            "weight": "tell",
+            "text": "[your text side] Wrong 2. Correct it in your own words.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "c36",
+            "section": "correction",
+            "weight": "tell",
+            "text": "[your text side] Wrong 1. Correct it in your own words.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f32",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: 6: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f30",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: 5: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f28",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: 4: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f26",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: 3: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f24",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: 2: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f22",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: 1: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d18",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file9.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d16",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file8.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d14",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file7.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d12",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file6.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d10",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file5.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d8",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file4.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d6",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file3.md",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d4",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed file2.md",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "c40",
+          "c38",
+          "c36",
+          "f32",
+          "f30",
+          "f28",
+          "f26",
+          "f24",
+          "f22",
+          "d18",
+          "d16",
+          "d14",
+          "d12",
+          "d10",
+          "d8",
+          "d6",
+          "d4"
+        ],
+        "render": "[your text side]\n- correction c40: Wrong 3. Correct it in your own words.\n- correction c38: Wrong 2. Correct it in your own words.\n- correction c36: Wrong 1. Correct it in your own words.\n- found f32: found: 6: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…\n- found f30: found: 5: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- correction c40: Wrong 3. Correct it in your own words.\n- correction c38: Wrong 2. Correct it in your own words.\n- correction c36: Wrong 1. Correct it in your own words.\n- found f32: found: 6: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…\n- found f30: found: 5: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
+          "ids": [
+            "c40",
+            "c38",
+            "c36",
+            "f32",
+            "f30"
+          ]
+        }
+      }
+    }
+  ]
+}

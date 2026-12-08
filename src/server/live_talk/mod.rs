@@ -29,7 +29,7 @@
 pub(crate) mod mode;
 pub(crate) mod routes;
 mod rows;
-mod text_side;
+pub(crate) mod text_side;
 mod turn;
 mod usage;
 pub(crate) mod watch;

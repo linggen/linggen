@@ -842,3 +842,8 @@ fn cut(text: &str, most: usize) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// The view's cases, exported for the phone's text side (C1): built here
+/// through [`build`], kept in `live_talk/talk_view_cases.json`.
+#[cfg(test)]
+mod cases;

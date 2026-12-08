@@ -24,9 +24,9 @@
 use super::{told_of, CallState, Refusal, Talk};
 use crate::engine::live_loop::{CallEnd, LiveAnswer};
 use crate::engine::permission::answer_is_a_tap;
+use crate::engine::tool_exec::{answer_card, NotAnswered};
 use crate::engine::tools::{AskUserAnswer, PendingAskUser};
 use crate::server::chat::helpers::persist_voice_call;
-use crate::engine::tool_exec::{answer_card, NotAnswered};
 use crate::server::talk_view::{talk_view, TEXT_SIDE};
 use crate::server::ServerState;
 use serde::Deserialize;
@@ -42,6 +42,85 @@ enum Op {
     Remember { what: String },
     Drop { id: String },
     Answer { card: String, choice: String },
+}
+
+/// Every op, with the fields it takes: what a page's (and the phone's) text
+/// side offers the voice. Held to [`Op`] by a test, and exported to the
+/// phone (`talk_view_cases.json`).
+pub(crate) const OPS: [(&str, &[&str]); 5] = [
+    ("read", &[]),
+    ("ask", &["what"]),
+    ("remember", &["what"]),
+    ("drop", &["id"]),
+    ("answer", &["card", "choice"]),
+];
+
+/// Why a call of the voice's is refused: a closed set, its words here alone
+/// (the phone's text side says the same: `talk_view_cases.json`).
+pub(crate) enum Refused {
+    BadOp,
+    SayWhat,
+    NoOpenAsk(String),
+    CardNotShown(String),
+    CardAnswered(String),
+    NotAskedAloud,
+    NotAnsweredAloud,
+    OnTheScreen,
+    NoSuchChoice(Vec<String>),
+    ATap,
+}
+
+impl Refused {
+    /// The name a case file gives it.
+    pub(crate) fn word(&self) -> &'static str {
+        match self {
+            Refused::BadOp => "bad_op",
+            Refused::SayWhat => "say_what",
+            Refused::NoOpenAsk(_) => "no_open_ask",
+            Refused::CardNotShown(_) => "card_not_shown",
+            Refused::CardAnswered(_) => "card_answered",
+            Refused::NotAskedAloud => "not_asked_aloud",
+            Refused::NotAnsweredAloud => "not_answered_aloud",
+            Refused::OnTheScreen => "on_the_screen",
+            Refused::NoSuchChoice(_) => "no_such_choice",
+            Refused::ATap => "a_tap",
+        }
+    }
+
+    /// What the voice is told.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Refused::BadOp => {
+                "op must be read, ask, remember, drop or answer, with what, id, or card and choice"
+                    .into()
+            }
+            Refused::SayWhat => "say what".into(),
+            Refused::NoOpenAsk(id) => format!("no open ask {id}"),
+            Refused::CardNotShown(card) => format!("no open card {card} was shown to you"),
+            Refused::CardAnswered(card) => format!("{card} is already answered"),
+            Refused::NotAskedAloud => {
+                "you have not asked them aloud yet: ask them, and wait for their words".into()
+            }
+            Refused::NotAnsweredAloud => {
+                "they have not answered it aloud since you asked: wait for their words".into()
+            }
+            Refused::OnTheScreen => "that one is answered on the screen".into(),
+            Refused::NoSuchChoice(offered) => {
+                format!("no such choice; it offers: {}", offered.join(", "))
+            }
+            Refused::ATap => "that one is a tap on the screen: they tap it there".into(),
+        }
+    }
+}
+
+/// Whether `args` are an op the voice's tool takes ([`OPS`]).
+#[cfg(test)]
+pub(crate) fn takes(args: &Value) -> bool {
+    serde_json::from_value::<Op>(args.clone()).is_ok()
+}
+
+fn refused(why: Refused) -> LiveAnswer {
+    answered(CallEnd::Refused, why.text())
 }
 
 fn answered(end: CallEnd, text: impl Into<String>) -> LiveAnswer {
@@ -77,10 +156,7 @@ impl Talk {
         let mut kept = args.clone();
         let op = serde_json::from_value::<Op>(args.clone()).ok();
         let answer = match op.as_ref().ok_or(()) {
-            Err(_) => answered(
-                CallEnd::Refused,
-                "op must be read, ask, remember, drop or answer, with what, id, or card and choice",
-            ),
+            Err(_) => refused(Refused::BadOp),
             Ok(Op::Read) => {
                 let view = talk_view(state, &self.session, self.from_row).await;
                 self.read(&view);
@@ -88,7 +164,7 @@ impl Talk {
             }
             Ok(Op::Answer { card, choice }) => self.answer_card(state, card, choice).await,
             Ok(Op::Ask { what } | Op::Remember { what }) if what.trim().is_empty() => {
-                answered(CallEnd::Refused, "say what")
+                refused(Refused::SayWhat)
             }
             Ok(Op::Ask { .. } | Op::Remember { .. }) => {
                 // The call row's place in the file: written next, one call at a time.
@@ -106,7 +182,7 @@ impl Talk {
                 .asked_is_open(asked)
             {
                 true => answered(CallEnd::Done, "dropped"),
-                false => answered(CallEnd::Refused, format!("no open ask {asked}")),
+                false => refused(Refused::NoOpenAsk(asked.clone())),
             },
         };
         let run = self.run();
@@ -126,8 +202,14 @@ impl Talk {
         drop(said);
         // Kept first, then the text side told: a look reads the row.
         match op.filter(|_| taken) {
-            Some(Op::Ask { what }) => self.asked(state, (kept["asked"].as_str().unwrap_or_default(), &what, false)),
-            Some(Op::Remember { what }) => self.asked(state, (kept["asked"].as_str().unwrap_or_default(), &what, true)),
+            Some(Op::Ask { what }) => self.asked(
+                state,
+                (kept["asked"].as_str().unwrap_or_default(), &what, false),
+            ),
+            Some(Op::Remember { what }) => self.asked(
+                state,
+                (kept["asked"].as_str().unwrap_or_default(), &what, true),
+            ),
             Some(Op::Drop { id: asked }) => self.dropped(state, &asked),
             Some(Op::Read | Op::Answer { .. }) | None => {}
         }
@@ -152,7 +234,10 @@ impl Talk {
             let Some(shown) = self.shown_card(&card).filter(|shown| !shown.closed) else {
                 return;
             };
-            if shown.asked_at.is_some_and(|at| they_spoke_since(state, &self.session, at)) {
+            if shown
+                .asked_at
+                .is_some_and(|at| they_spoke_since(state, &self.session, at))
+            {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -165,43 +250,65 @@ impl Talk {
     async fn answer_card(&self, state: &ServerState, card: &str, choice: &str) -> LiveAnswer {
         let card = format!("card-{}", card.trim().trim_start_matches("card-"));
         let Some(shown) = self.shown_card(&card) else {
-            return answered(CallEnd::Refused, format!("no open card {card} was shown to you"));
+            return refused(Refused::CardNotShown(card));
         };
         if shown.closed {
-            return answered(CallEnd::Refused, format!("{card} is already answered"));
+            return refused(Refused::CardAnswered(card));
         }
         let Some(asked_at) = shown.asked_at else {
-            return answered(CallEnd::Refused, "you have not asked them aloud yet: ask them, and wait for their words");
+            return refused(Refused::NotAskedAloud);
         };
         if !they_spoke_since(state, &self.session, asked_at) {
-            return answered(CallEnd::Refused, "they have not answered it aloud since you asked: wait for their words");
+            return refused(Refused::NotAnsweredAloud);
         }
         let choose = |entry: &PendingAskUser| -> Result<Vec<AskUserAnswer>, String> {
             let question = match entry.questions.as_slice() {
-                [question] if entry.session_id.as_deref() == Some(self.session.as_str()) && entry.caller_request.is_none() => question,
-                _ => return Err("that one is answered on the screen".into()),
+                [question]
+                    if entry.session_id.as_deref() == Some(self.session.as_str())
+                        && entry.caller_request.is_none() =>
+                {
+                    question
+                }
+                _ => return Err(Refused::OnTheScreen.text()),
             };
-            let Some(option) = question.options.iter().find(|o| o.label.eq_ignore_ascii_case(choice.trim())) else {
-                let offered: Vec<&str> = question.options.iter().map(|o| o.label.as_str()).collect();
-                return Err(format!("no such choice; it offers: {}", offered.join(", ")));
+            let Some(option) = question
+                .options
+                .iter()
+                .find(|o| o.label.eq_ignore_ascii_case(choice.trim()))
+            else {
+                let offered = question.options.iter().map(|o| o.label.clone()).collect();
+                return Err(Refused::NoSuchChoice(offered).text());
             };
             if answer_is_a_tap(question, &option.label) {
-                return Err("that one is a tap on the screen: they tap it there".into());
+                return Err(Refused::ATap.text());
             }
-            Ok(vec![AskUserAnswer { question_index: 0, selected: vec![option.label.clone()], custom_text: None }])
+            Ok(vec![AskUserAnswer {
+                question_index: 0,
+                selected: vec![option.label.clone()],
+                custom_text: None,
+            }])
         };
         let widget = card.trim_start_matches("card-");
         match answer_card((&state.pending_ask_user, &state.events_tx), widget, choose).await {
-            Ok(()) => answered(CallEnd::Done, format!("answered {card}: \"{}\"", choice.trim())),
+            Ok(()) => answered(
+                CallEnd::Done,
+                format!("answered {card}: \"{}\"", choice.trim()),
+            ),
             Err(NotAnswered::Refused(why)) => answered(CallEnd::Refused, why),
-            Err(NotAnswered::Unknown | NotAnswered::Expired) => answered(CallEnd::Refused, format!("{card} is already answered")),
+            Err(NotAnswered::Unknown | NotAnswered::Expired) => {
+                refused(Refused::CardAnswered(card))
+            }
         }
     }
 }
 
 /// Whether a person spoke in `session` from row `at` on.
 fn they_spoke_since(state: &ServerState, session: &str, at: usize) -> bool {
-    let (_, since) = state.manager.global_sessions.rows_since(session, at).unwrap_or_default();
+    let (_, since) = state
+        .manager
+        .global_sessions
+        .rows_since(session, at)
+        .unwrap_or_default();
     super::watch::a_person_spoke(&since)
 }
 
