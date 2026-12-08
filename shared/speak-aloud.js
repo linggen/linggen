@@ -47,14 +47,110 @@ const SENTENCE_END = /(?<=[.!?…])\s+|(?<=[。！？])\s*|\n+/;
 /** A line cut into the clauses she is asked for one by one: at a sentence end or a line
  *  break, short ones joined up to [CLAUSE_CHARS], a long one cut at a space or a comma. */
 export function clausesOf(text) {
-  const pieces = plainSpeech(text).split(SENTENCE_END).map((p) => p.trim()).filter(Boolean);
+  const pieces = sentencePieces(plainSpeech(text));
   const clauses = [];
   for (const piece of pieces.flatMap(cutLong)) {
     const last = clauses.length - 1;
-    if (last >= 0 && clauses[last].length + 1 + piece.length <= CLAUSE_CHARS) clauses[last] += (/[。！？]$/.test(clauses[last]) ? '' : ' ') + piece;
+    if (last >= 0 && clauses[last].length + 1 + piece.length <= CLAUSE_CHARS) clauses[last] = joinSpeech(clauses[last], piece);
     else clauses.push(piece);
   }
   return clauses;
+}
+
+const sentencePieces = (text) => text.split(SENTENCE_END).map((p) => p.trim()).filter(Boolean);
+const joinSpeech = (before, after) => before ? before + (/[。！？]$/.test(before) ? '' : ' ') + after : after;
+
+// Strip display-only blocks before plainSpeech flattens Markdown into words.
+function speakableText(text) {
+  let fence = null;
+  let list = false;
+  const lines = [];
+  for (const line of String(text ?? '').split(/\r?\n/)) {
+    const mark = /^\s*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (fence) {
+      if (mark && mark[1][0] === fence[0] && mark[1].length >= fence.length && !mark[2].trim()) fence = null;
+      continue;
+    }
+    if (mark) { fence = mark[1]; continue; }
+    if (/^\s*(?:[-*+]|\d+[.)])\s+/.test(line)) { list = true; continue; }
+    if ((list && /^\s+\S/.test(line)) || /^(?: {4}|\t)/.test(line)) continue;
+    if (line.trim()) list = false;
+    if (line.includes('|') || /^\s*(?:[-=_*]\s*){3,}$/.test(line)) continue;
+    lines.push(line);
+  }
+  const clean = lines.join('\n')
+    .replace(/<!--[^]*?(?:-->|$)|<(pre|code)\b[^>]*>[^]*?(?:<\/\1\s*>|$)/gi, ' ')
+    .replace(/(`+)[^\n]*?(?:\1|(?=\n|$))/g, ' ')
+    .replace(/!\[[^\]\n]*\](?:\([^\n]*?\)|\[[^\]\n]*\])?/g, ' ')
+    .replace(/\[([^\]\n]*)\]\([^\n]*?\)/g, '$1')
+    // URLs, slash paths (absolute or relative), Windows paths, and bare filenames.
+    // Keep trailing sentence punctuation, not the path it was attached to.
+    .replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:|\b[A-Za-z]:[\\/]|[~.]{1,2}[\\/]|[\\/]|[\p{L}\p{N}_.-]+[\\/])[^\s<>「」“”"'`，。！？；、]*/giu, keepEnd)
+    .replace(/(?<![\w.])(?:[\w-]+\.)+[a-z][a-z0-9]{1,11}\b/gi, ' ');
+  return plainSpeech(clean).replace(/[ \t]+([,.!?;:，。！？；：、])/g, '$1');
+}
+
+function keepEnd(token) {
+  return ' ' + (token.match(/[.!?,;:)\]]+$/)?.[0] ?? '');
+}
+
+function speakablePieces(text, final) {
+  const clean = speakableText(text);
+  const pieces = sentencePieces(clean);
+  // A streamed ASCII period needs its following space (3.5, filenames,
+  // abbreviations); Chinese punctuation is unambiguous at the end of a delta.
+  if (!final && !/[。！？]$/.test(clean) && !/\n[ \t]*$/.test(text)
+      && !(/[.!?…]$/.test(clean) && /\s$/.test(text))) pieces.pop();
+  return pieces.filter((piece) => /[\p{L}\p{N}]/u.test(piece));
+}
+
+function budgetedSpeech(pieces) {
+  const out = [];
+  let spoken = '';
+  for (const piece of pieces.slice(0, 2)) {
+    const separator = spoken && !/[。！？]$/.test(spoken) ? 1 : 0;
+    const room = CLAUSE_CHARS - spoken.length - separator;
+    if (room <= 0) break;
+    // Reuse the long-clause cut, then apply the remaining total budget.
+    let next = cutLong(piece)[0].slice(0, room).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+    if (next.length < piece.length && next.length === room && /[\p{Script=Latin}\d]/u.test(piece[room] ?? '')) {
+      const space = next.lastIndexOf(' ');
+      if (space > room / 2) next = next.slice(0, space);
+    }
+    if (!next) break;
+    out.push(next);
+    spoken = joinSpeech(spoken, next);
+    if (next.length < piece.length) break;
+  }
+  return out;
+}
+
+/** First two speakable sentences of one reply segment, capped at 240 characters. */
+export function spokenPart(text) {
+  return budgetedSpeech(speakablePieces(text, true)).reduce(joinSpeech, '');
+}
+
+/** One extractor per streamed segment. push(delta) returns newly completed
+ *  sentences; finish() can return an unpunctuated last line. The caller owns
+ *  run IDs and the joint budget across the pre-tool and final segments. */
+export function createSpokenStream() {
+  let text = '';
+  let sent = 0;
+  let done = false;
+  function take(final) {
+    if (done) return [];
+    const candidates = speakablePieces(text, final);
+    const pieces = budgetedSpeech(candidates);
+    const next = pieces.slice(sent);
+    sent += next.length;
+    done = final || sent >= 2 || candidates.length > sent || pieces.some((piece, at) => piece !== candidates[at]);
+    if (done) text = '';
+    return next;
+  }
+  return {
+    push(delta) { if (!done) text += delta; return take(false); },
+    finish() { return take(true); },
+  };
 }
 
 function cutLong(piece) {
@@ -212,6 +308,87 @@ export function createSpeakAloud(deps) {
     subscribe(fn) {
       listeners.add(fn);
       return () => { listeners.delete(fn); };
+    },
+  };
+}
+
+// Lingyu's live.js player: each decoded piece starts where the last ends.
+// This version also plays raw PCM16LE (base64 realtime or binary duplex TTS),
+// and has one gain node so listening sounds can duck instead of stopping it.
+const STREAM_LEAD_S = 0.05;
+const STREAM_RATE = 24000;
+
+function pcmSamples(pcm) {
+  if (typeof pcm === 'string') pcm = Uint8Array.from(atob(pcm), c => c.charCodeAt(0));
+  const bytes = ArrayBuffer.isView(pcm) ? new DataView(pcm.buffer, pcm.byteOffset, pcm.byteLength) : new DataView(pcm);
+  const samples = new Float32Array(Math.floor(bytes.byteLength / 2));
+  for (let i = 0; i < samples.length; i++) samples[i] = bytes.getInt16(2 * i, true) / 0x8000;
+  return samples;
+}
+
+export function createStreamPlayer(newContext = newPlayerContext, quiet = () => {}) {
+  let ctx = null;
+  let gain = null;
+  let next = 0;
+  let ducked = false;
+  const sources = new Set();
+  function context() {
+    if (!ctx) {
+      ctx = newContext();
+      gain = ctx.createGain();
+      gain.gain.value = ducked ? 0.2 : 1;
+      gain.connect(ctx.destination);
+    }
+    return ctx;
+  }
+  function play(samples, rate = STREAM_RATE) {
+    if (!samples.length) return 0;
+    const c = context();
+    const buffer = c.createBuffer(1, samples.length, rate);
+    buffer.getChannelData(0).set(samples);
+    const source = c.createBufferSource();
+    source.buffer = buffer;
+    source.connect(gain);
+    // Lead only at the start of a run (or after an underrun), not between pieces.
+    const at = next > c.currentTime ? next : c.currentTime + STREAM_LEAD_S;
+    source.start(at);
+    next = at + buffer.duration;
+    sources.add(source);
+    source.onended = () => {
+      source.disconnect();
+      if (sources.delete(source) && !sources.size) quiet();
+    };
+    return buffer.duration * 1000;
+  }
+  const playing = () => Boolean(ctx) && sources.size > 0 && next > ctx.currentTime;
+  function cut() {
+    const hadAudio = sources.size > 0;
+    for (const source of sources) {
+      source.onended = null;
+      try { source.stop(); } catch { /* already over */ }
+      source.disconnect();
+    }
+    sources.clear();
+    next = 0;
+    if (hadAudio) quiet();
+  }
+  return {
+    prime() { try { void context().resume().catch(() => undefined); } catch { /* no audio */ } },
+    play,
+    playPcm(pcm, rate = STREAM_RATE) { return play(pcmSamples(pcm), rate); },
+    duck(on = true) {
+      ducked = on;
+      if (gain) gain.gain.value = on ? 0.2 : 1;
+    },
+    cut,
+    dropQueue: cut,
+    playing,
+    leftMs: () => playing() ? (next - ctx.currentTime) * 1000 : 0,
+    close() {
+      cut();
+      if (ctx) void ctx.close().catch(() => undefined);
+      ctx = gain = null;
+      ducked = false;
     },
   };
 }
