@@ -97,6 +97,8 @@ async fn steer_during_a_reply_keeps_what_it_said_and_takes_the_message() {
     *waiting.lock().unwrap() = Some(InboxMessage {
         text: "stop, just say hi".into(),
         images: vec![],
+        aloud: false,
+        unheard: None,
         taken,
     });
     engine.inbox = Some(Arc::new({

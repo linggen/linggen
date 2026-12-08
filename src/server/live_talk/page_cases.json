@@ -10,6 +10,7 @@
     "not_here": 409,
     "wrong_session": 409,
     "busy": 409,
+    "mode_not_here": 409,
     "not_saved": 500,
     "restarting": 503
   },

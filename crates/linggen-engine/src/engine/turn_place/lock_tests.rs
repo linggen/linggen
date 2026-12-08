@@ -20,6 +20,8 @@ const TURN_FIELDS: &[&str] = &[
     "turn_language",
     "turn_place_text",
     "turn_fault",
+    "turn_aloud",
+    "turn_unheard",
     "turn_tool_allowlist",
     "withheld_tools",
     "suggest_followups",
@@ -50,6 +52,8 @@ const PRIVATE: &[&str] = &[
     "turn_language",
     "turn_place_text",
     "turn_fault",
+    "turn_aloud",
+    "turn_unheard",
     "turn_tool_allowlist",
     "withheld_tools",
     "suggest_followups",
@@ -443,35 +447,105 @@ fn whose_tools_a_place_gives_is_decided_once() {
 fn what_is_in_hand_is_decided_in_one_place() {
     let asks = |text: &str| text.matches(".in_hand(").count();
     let callers: &[(&str, usize, &str)] = &[
-        ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "the definitions in hand"),
-        ("crates/linggen-engine/src/engine/catalogue/tests.rs", 2, "a test"),
+        (
+            "crates/linggen-engine/src/engine/prompt/mod.rs",
+            1,
+            "the definitions in hand",
+        ),
+        (
+            "crates/linggen-engine/src/engine/catalogue/tests.rs",
+            2,
+            "a test",
+        ),
     ];
     let wrong = mismatches(asks, callers);
-    assert!(wrong.is_empty(), "a second asker of what is in hand:\n{wrong:#?}");
-    let others = mismatches(|text| text.matches("fn in_hand").count(), &[
-        ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "in_hand_definitions: the definitions `in_hand` keeps"),
-    ]);
-    assert!(others.is_empty(), "a second decider of what is in hand:\n{others:#?}");
+    assert!(
+        wrong.is_empty(),
+        "a second asker of what is in hand:\n{wrong:#?}"
+    );
+    let others = mismatches(
+        |text| text.matches("fn in_hand").count(),
+        &[(
+            "crates/linggen-engine/src/engine/prompt/mod.rs",
+            1,
+            "in_hand_definitions: the definitions `in_hand` keeps",
+        )],
+    );
+    assert!(
+        others.is_empty(),
+        "a second decider of what is in hand:\n{others:#?}"
+    );
 
     let told_apart = |text: &str| text.matches("Driver::LiveVoice").count();
     let listed: &[(&str, usize, &str)] = &[
-        ("crates/linggen-engine/src/engine/session_spec/driver.rs", 1, "what it withholds"),
-        ("crates/linggen-engine/src/engine/session_spec/apply.rs", 1, "its prompt row"),
-        ("crates/linggen-engine/src/engine/catalogue/mod.rs", 2, "it always has a directory; its wire names"),
-        ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "its cards"),
-        ("crates/linggen-engine/src/engine/live_loop.rs", 1, "a step of the typed loop it may not take"),
-        ("crates/linggen-engine/src/engine/side.rs", 1, "the voice's driver, its side's fact"),
+        (
+            "crates/linggen-engine/src/engine/session_spec/driver.rs",
+            1,
+            "what it withholds",
+        ),
+        (
+            "crates/linggen-engine/src/engine/session_spec/apply.rs",
+            1,
+            "its prompt row",
+        ),
+        (
+            "crates/linggen-engine/src/engine/catalogue/mod.rs",
+            2,
+            "it always has a directory; its wire names",
+        ),
+        (
+            "crates/linggen-engine/src/engine/prompt/mod.rs",
+            1,
+            "its cards",
+        ),
+        (
+            "crates/linggen-engine/src/engine/live_loop.rs",
+            1,
+            "a step of the typed loop it may not take",
+        ),
+        (
+            "crates/linggen-engine/src/engine/side.rs",
+            1,
+            "the voice's driver, its side's fact",
+        ),
         ("src/server/chat/turn_start.rs", 1, "its test"),
-        ("src/server/chat/handler.rs", 1, "the turn's loop: typed, or fed by the voice"),
+        (
+            "src/server/chat/handler.rs",
+            1,
+            "the turn's loop: typed, or fed by the voice",
+        ),
         ("src/server/chat/admin.rs", 2, "the export's answer"),
-        ("crates/linggen-engine/src/engine/live_loop/tests.rs", 1, "a test"),
-        ("crates/linggen-engine/src/engine/catalogue/cards/tests.rs", 1, "a test"),
-        ("crates/linggen-engine/src/engine/prompt/place.rs", 1, "a test"),
-        ("crates/linggen-engine/src/engine/prompt/spoken/tests.rs", 3, "a test"),
-        ("crates/linggen-engine/src/engine/session_spec/tests.rs", 2, "a test"),
+        (
+            "crates/linggen-engine/src/engine/live_loop/tests.rs",
+            1,
+            "a test",
+        ),
+        (
+            "crates/linggen-engine/src/engine/catalogue/cards/tests.rs",
+            1,
+            "a test",
+        ),
+        (
+            "crates/linggen-engine/src/engine/prompt/place.rs",
+            1,
+            "a test",
+        ),
+        (
+            "crates/linggen-engine/src/engine/prompt/spoken/tests.rs",
+            3,
+            "a test",
+        ),
+        (
+            "crates/linggen-engine/src/engine/session_spec/tests.rs",
+            2,
+            "a test",
+        ),
     ];
     let wrong = mismatches(told_apart, listed);
-    assert!(wrong.is_empty(), "a driver told apart in a new place (file, found, listed):\n{wrong:#?}");
+    assert!(
+        wrong.is_empty(),
+        "a driver told apart in a new place (file, found, listed):\n{wrong:#?}"
+    );
 }
 
 #[test]

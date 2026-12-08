@@ -60,6 +60,12 @@ pub fn takes_a_live_talk(meta: &SessionMeta) -> bool {
     preset.is_open_talk() || (preset == Preset::OneOff && meta.withheld_tools.is_empty())
 }
 
+/// Whether the session `meta` keeps is a coding session: a kind that takes
+/// a work tag, tagged `code` (what its spec's `work` reads).
+pub fn codes(meta: &SessionMeta) -> bool {
+    preset_of(meta).takes_work() && meta.work == Some(super::Work::Code)
+}
+
 /// The id prefix of a hand-off's session.
 pub const HANDOFF_PREFIX: &str = "sess-handoff-";
 

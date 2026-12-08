@@ -14,10 +14,12 @@ mod grants;
 mod preset;
 
 pub use driver::Driver;
-pub use grants::{Covered, PresetGrants};
 pub(crate) use grants::{beside_the_apps_grants, with_skill_grants};
+pub use grants::{Covered, PresetGrants};
 
-pub use preset::{is_companion_thread, is_kept_apart, preset_of, takes_a_live_talk, Preset, HANDOFF_PREFIX};
+pub use preset::{
+    codes, is_companion_thread, is_kept_apart, preset_of, takes_a_live_talk, Preset, HANDOFF_PREFIX,
+};
 
 use super::permission::PermissionMode;
 use super::session_policy::SessionPolicy;
@@ -356,7 +358,12 @@ impl SessionSpec {
     /// policy locks it. A turn under a ceiling acts within the session's
     /// grants and asks no one, and carries none of the owner's memory (the
     /// store is the owner's).
-    pub fn typed(mut self, policy: SessionPolicy, memory: Memory, ceiling: Option<PermissionMode>) -> Self {
+    pub fn typed(
+        mut self,
+        policy: SessionPolicy,
+        memory: Memory,
+        ceiling: Option<PermissionMode>,
+    ) -> Self {
         let keeps_caller = self.preset == Preset::Delegate;
         let ceiling = ceiling.filter(|c| *c < PermissionMode::Admin);
         let unasked = policy.locked || ceiling.is_some();

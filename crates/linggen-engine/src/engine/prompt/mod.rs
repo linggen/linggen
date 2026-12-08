@@ -15,8 +15,8 @@ mod notes;
 pub mod place;
 pub mod profile;
 mod spoken;
-pub mod world;
 pub(crate) mod work;
+pub mod world;
 
 #[cfg(test)]
 mod persona_tests;
@@ -189,7 +189,12 @@ fn workspace_listing(ws_root: &std::path::Path) -> String {
         if name.starts_with('.')
             && !matches!(
                 name.as_str(),
-                ".claude" | ".linggen" | ".git" | ".github" | ".vscode" | super::instruction_files::CURSOR
+                ".claude"
+                    | ".linggen"
+                    | ".git"
+                    | ".github"
+                    | ".vscode"
+                    | super::instruction_files::CURSOR
             )
         {
             continue;
@@ -520,7 +525,14 @@ impl AgentEngine {
             .or(self.spec.as_ref().map(|s| s.name.as_str()))?;
         let manager = self.tools.get_manager();
         let here = |other: &str| manager.as_ref().is_none_or(|m| m.agent_present(other));
-        place::place_text(agent, surface, self.session_spec.driver, self.declared_places(), &here).map(|t| place::render(&t))
+        place::place_text(
+            agent,
+            surface,
+            self.session_spec.driver,
+            self.declared_places(),
+            &here,
+        )
+        .map(|t| place::render(&t))
     }
 
     /// The skills this agent may take up. None in an app session — the model
@@ -623,7 +635,11 @@ impl AgentEngine {
 
     /// Build the stable portion of the system prompt (agent spec + project context + memory)
     /// and return (content, hash). This is the cacheable prefix.
-    fn build_stable_system_content(&self, instructions: &super::instruction_files::Instructions, allowed: Option<&HashSet<String>>) -> (String, u64) {
+    fn build_stable_system_content(
+        &self,
+        instructions: &super::instruction_files::Instructions,
+        allowed: Option<&HashSet<String>>,
+    ) -> (String, u64) {
         use crate::prompts::keys;
         use std::collections::hash_map::DefaultHasher;
         use std::hash::{Hash, Hasher};
@@ -656,18 +672,22 @@ impl AgentEngine {
         }
 
         if !instructions.sections.is_empty() {
-            stable.push_str(&self.prompt_store.render_or_fallback(
-                keys::SYSTEM_PROJECT_INSTRUCTIONS_HEADER, &[],
-            ));
+            stable.push_str(
+                &self
+                    .prompt_store
+                    .render_or_fallback(keys::SYSTEM_PROJECT_INSTRUCTIONS_HEADER, &[]),
+            );
             for (label, content) in &instructions.sections {
                 stable.push_str(&self.prompt_store.render_or_fallback(
                     keys::SYSTEM_PROJECT_INSTRUCTIONS_ENTRY,
                     &[("label", label.as_str()), ("content", content.as_str())],
                 ));
             }
-            stable.push_str(&self.prompt_store.render_or_fallback(
-                keys::SYSTEM_PROJECT_INSTRUCTIONS_FOOTER, &[],
-            ));
+            stable.push_str(
+                &self
+                    .prompt_store
+                    .render_or_fallback(keys::SYSTEM_PROJECT_INSTRUCTIONS_FOOTER, &[]),
+            );
         }
 
         // --- Core memory (owner only) ---
@@ -708,10 +728,9 @@ impl AgentEngine {
         if !self.memory_manual_rides() {
             let dir = self.prompt_profile.memory_app_dir.as_deref();
             let place = dir.and_then(crate::engine::tools::place_of);
-            if let Some(text) = core_block::load_app_start(
-                place.as_ref(),
-                self.prompt_profile.include_core,
-            ) {
+            if let Some(text) =
+                core_block::load_app_start(place.as_ref(), self.prompt_profile.include_core)
+            {
                 stable.push_str("\n\n");
                 stable.push_str(&text);
             }
@@ -848,9 +867,8 @@ impl AgentEngine {
                 // Mode, UpdatePlan, Task delegation) are appended only when those tools
                 // are actually in `allowed_tools`. Advertising a tool the session can't
                 // call wastes tokens and invites failed calls.
-                let tool_allowed = |name: &str| -> bool {
-                    held_tools.is_none_or(|s| s.contains(name))
-                };
+                let tool_allowed =
+                    |name: &str| -> bool { held_tools.is_none_or(|s| s.contains(name)) };
                 if conversational {
                     if let Some(lean) = self
                         .prompt_store
@@ -921,9 +939,9 @@ impl AgentEngine {
             } else {
                 // Legacy mode: inject JSON action format + inline tool schemas.
                 let own: Vec<&str> = self.own_note_tools().collect();
-                let tools_json = self.tools.tool_schema_json(allowed_tools, &own, |t| {
-                    self.is_withheld(t)
-                });
+                let tools_json = self
+                    .tools
+                    .tool_schema_json(allowed_tools, &own, |t| self.is_withheld(t));
                 if let Some(rendered) = self
                     .prompt_store
                     .render(crate::prompts::RESPONSE_FORMAT, &[("tools", &tools_json)])
@@ -943,8 +961,8 @@ impl AgentEngine {
         if has_tools {
             for (server, text) in crate::mcp_client::registry().instructions() {
                 let prefix = format!("mcp__{server}__");
-                let advertised = allowed_tools
-                    .is_none_or(|s| s.iter().any(|t| t.starts_with(&prefix)));
+                let advertised =
+                    allowed_tools.is_none_or(|s| s.iter().any(|t| t.starts_with(&prefix)));
                 if advertised && !text.trim().is_empty() {
                     system.push_str(&format!(
                         "\n\n# MCP server `{server}` — its own usage instructions\n\n{}",
@@ -991,7 +1009,11 @@ impl AgentEngine {
         if has_tools {
             if self.uses_catalogue(allowed_tools) {
                 let in_hand = self.in_hand_names(allowed_tools);
-                system.push_str(&self.prompt_store.render_or_fallback("system-prompt.catalogue_header", &[]));
+                system.push_str(
+                    &self
+                        .prompt_store
+                        .render_or_fallback("system-prompt.catalogue_header", &[]),
+                );
                 system.push_str(&self.catalogue(allowed_tools).directory(6000, &in_hand));
             } else {
                 system.push_str(&self.app_index(allowed_tools));
@@ -1180,13 +1202,21 @@ impl AgentEngine {
         // keep. A live voice has one instruction and nothing beside it: its
         // world is in there already (`spoken_now`).
         let beside = !self.prompt_profile.spoken;
-        if let Some(room) = self.right_now_block(allowed_tools.as_ref()).filter(|_| beside) {
+        if let Some(room) = self
+            .right_now_block(allowed_tools.as_ref())
+            .filter(|_| beside)
+        {
             insert_before_turn(&mut messages, ChatMessage::new("system", room));
         }
         // The agent's own notes ride the same way: hers alone, read fresh
         // for each request, never a row another member of the table reads.
         if let Some(notes) = self.notes_block(allowed_tools.as_ref()).filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", notes));
+        }
+        // A turn the person listens to says so beside it, never in the
+        // system prompt: a switch of the talk's mode keeps the cache.
+        if let Some(aloud) = self.aloud_note() {
+            insert_before_turn(&mut messages, ChatMessage::new("system", aloud));
         }
         if beside && purpose == PromptPurpose::Preview {
             if let Some(world) = self.world_preview() {
@@ -1290,7 +1320,11 @@ impl AgentEngine {
     /// The note tools this agent's own spec lists. None for a stranger's
     /// session (a proxy room): the notes are the owner's.
     pub(crate) fn own_note_tools(&self) -> impl Iterator<Item = &'static str> + '_ {
-        let listed = self.spec.as_ref().map(|s| s.tools.as_slice()).unwrap_or_default();
+        let listed = self
+            .spec
+            .as_ref()
+            .map(|s| s.tools.as_slice())
+            .unwrap_or_default();
         let owner = !self.prompt_profile.consumer_frame;
         crate::notes::TOOLS
             .into_iter()
@@ -1322,7 +1356,11 @@ impl AgentEngine {
         // precedence — the agent can only use the tools the skill permits.
         // Not where the place adds them to hers (`turn_place::toolset`).
         let place_tools = self.place_tools();
-        if let Some(skill) = self.active_skill.as_ref().filter(|_| place_tools == PlaceTools::AppOnly) {
+        if let Some(skill) = self
+            .active_skill
+            .as_ref()
+            .filter(|_| place_tools == PlaceTools::AppOnly)
+        {
             if let Some(ref tools_list) = skill.allowed_tools {
                 if tools_list.is_empty() {
                     // allowed-tools: [] → no tools at all (not even Skill)
@@ -1414,7 +1452,10 @@ impl AgentEngine {
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
             || self.not_in_a_voices_hand(name)
             || self.session_spec.driver.withholds(name)
-            || self.turn_tool_allowlist.as_ref().is_some_and(|allowed| !allowed.contains(name))
+            || self
+                .turn_tool_allowlist
+                .as_ref()
+                .is_some_and(|allowed| !allowed.contains(name))
             || self
                 .withheld_tools
                 .iter()
@@ -1432,7 +1473,10 @@ impl AgentEngine {
         let defs = self.in_hand_definitions(allowed);
         match self.session_spec.driver {
             Driver::Typed => defs,
-            Driver::LiveVoice => defs.into_iter().map(super::catalogue::cards::for_a_voice).collect(),
+            Driver::LiveVoice => defs
+                .into_iter()
+                .map(super::catalogue::cards::for_a_voice)
+                .collect(),
         }
     }
 
@@ -1445,9 +1489,14 @@ impl AgentEngine {
     ) -> Vec<serde_json::Value> {
         let mut defs = self.callable_tool_definitions(allowed);
         if self.uses_catalogue(allowed) {
-            defs.retain(|d| d.pointer("/function/name").and_then(|n| n.as_str())
-                .is_some_and(|name| self.in_hand(name)));
-            let wrappers = ["find_tools".to_string(), "use_tool".to_string()].into_iter().collect();
+            defs.retain(|d| {
+                d.pointer("/function/name")
+                    .and_then(|n| n.as_str())
+                    .is_some_and(|name| self.in_hand(name))
+            });
+            let wrappers = ["find_tools".to_string(), "use_tool".to_string()]
+                .into_iter()
+                .collect();
             defs.extend(self.tools.oai_tool_definitions(Some(&wrappers)));
         }
         defs
@@ -1562,8 +1611,13 @@ fn elsewhere_line(now: &tools::RightNow) -> String {
         .elsewhere
         .iter()
         .map(|a| {
-            let name = crate::host_plugins::Host::from_sighting_key(a.host).map_or(a.host, |h| h.name());
-            format!("{name}: {} turns in 30m, last {} ago", a.turns, humanize_secs(a.last_turn_seconds_ago))
+            let name =
+                crate::host_plugins::Host::from_sighting_key(a.host).map_or(a.host, |h| h.name());
+            format!(
+                "{name}: {} turns in 30m, last {} ago",
+                a.turns,
+                humanize_secs(a.last_turn_seconds_ago)
+            )
         })
         .collect();
     if tools.is_empty() {

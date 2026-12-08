@@ -138,14 +138,16 @@ fn permission_flag_writers_are_accounted_for() {
         let (flags, tables) = match rel {
             "session_spec/apply.rs" => (2, 0), // The ceiling-aware setter.
             "session_spec/lock_tests.rs" => (1, 0), // Assignment scanner fixture.
-            "mod.rs" => (0, 2), // Load; test fixture.
-            "turn_place/bind.rs" => (2, 1), // Restore the same flags with the own-place grants.
-            "tools/delegation.rs" => (1, 0), // Inherit the parent's flag.
-            "tool_exec.rs" => (1, 4), // Preserve flags on a grant update; fixtures.
-            "permission/mod.rs" => (3, 0), // Tests.
+            "mod.rs" => (0, 2),                // Load; test fixture.
+            "turn_place/bind.rs" => (2, 1),    // Restore the same flags with the own-place grants.
+            "tools/delegation.rs" => (1, 0),   // Inherit the parent's flag.
+            "tool_exec.rs" => (1, 4),          // Preserve flags on a grant update; fixtures.
+            "permission/mod.rs" => (3, 0),     // Tests.
             "permission/ceiling_tests.rs" => (1, 0), // Test.
-            "tool_exec/app_gate_tests.rs" | "tool_exec_app_action_tests.rs"
-            | "turn_place/bind/grants_tests.rs" | "live_loop/tests.rs" => (0, 1), // Tests.
+            "tool_exec/app_gate_tests.rs"
+            | "tool_exec_app_action_tests.rs"
+            | "turn_place/bind/grants_tests.rs"
+            | "live_loop/tests.rs" => (0, 1), // Tests.
             _ => (0, 0),
         };
         assert_eq!(
@@ -316,6 +318,11 @@ const WORK_WRITERS: &[(&str, usize, &str)] = &[
         "crates/linggen-engine/src/engine/prompt/work.rs",
         1,
         "reads the tag (a match arm)",
+    ),
+    (
+        "src/server/live_talk/mode_tests.rs",
+        1,
+        "a test: a coding session's talk starts in cascade",
     ),
 ];
 

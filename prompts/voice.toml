@@ -60,3 +60,17 @@ text = "\n\nHere your instant tools are: {tools}."
 description = "The hour a live talk is opened"
 vars = ["now", "zone"]
 text = "\n\nThis talk was opened on {now} ({zone})."
+
+[project]
+description = "A realtime talk in a coding session (`work: code`): the project it is about"
+vars = ["project"]
+text = "\n\nThis is a coding session, on the project {project}. Your text side does the work in it: give it what they ask, and tell them what it did in a sentence. Never read code, paths or output aloud."
+
+[aloud]
+description = "A turn of the text side the person said aloud and listens to (a cascade talk, `TurnSettings::aloud`): a note beside the turn, never in the system prompt"
+text = "They said this aloud and are listening. Open with one short plain sentence they can hear: what you will do, or the answer. Show code, paths, lists and long output; never write them for the ear. End with one sentence of the result."
+
+[unheard]
+description = "Added to the aloud note when their voice cut off the end of her last reply (`TurnSettings::unheard`)"
+vars = ["unheard"]
+text = " Your voice stopped here. They did not hear: \"{unheard}\" They spoke over it: respond to what they say now, and say what they missed only if it still matters."

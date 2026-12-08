@@ -1,5 +1,6 @@
 //! Linggen Cloud's voice — the uses the account's allowance pays for besides chat:
-//! the live lesson's key (`POST /api/live/token`), reading aloud
+//! a talk's keys, one per role (`POST /api/live/token`), what a talk's
+//! sockets used (`POST /api/live/usage`, [`report_usage`]), reading aloud
 //! (`POST /api/tts`) and verbatim hearing (`POST /api/hear`), all on
 //! linggen.dev with the account key.
 //!
@@ -186,14 +187,15 @@ async fn denied_of(resp: reqwest::Response) -> Denied {
     Denied::from_site(status, &word("error"), &word("limit"))
 }
 
-/// A live lesson's key for `provider` (the engine's own provider id, which the
-/// site names the same way). The answer is the engine's own grant shape.
-pub async fn live_grant(provider: &str) -> Result<Grant, Denied> {
+/// A talk's key for `provider` in `role` (`talk`, `hear`, `speak`; the
+/// engine's own provider id and role word, which the site names the same
+/// way). The answer is the engine's own grant shape.
+pub async fn live_grant(provider: &str, role: &str) -> Result<Grant, Denied> {
     let key = token()?;
     let resp = http()
         .post(format!("{}/api/live/token", site_url()))
         .bearer_auth(&key)
-        .json(&json!({ "provider": provider }))
+        .json(&json!({ "provider": provider, "role": role }))
         .send()
         .await
         .map_err(|_| Denied::Unreachable)?;
@@ -205,11 +207,12 @@ pub async fn live_grant(provider: &str) -> Result<Grant, Denied> {
         return Err(denied_of(resp).await);
     }
     let answer: Value = resp.json().await.map_err(|_| Denied::BadAnswer)?;
-    read_grant(&answer, provider).ok_or(Denied::BadAnswer)
+    read_grant(&answer, provider, role).ok_or(Denied::BadAnswer)
 }
 
-/// The grant in the site's answer, when it is for `provider` and its socket is a secure one.
-fn read_grant(answer: &Value, provider: &str) -> Option<Grant> {
+/// The grant in the site's answer, when it is for `provider` (and `role`,
+/// when the site names one) and its socket is a secure one.
+fn read_grant(answer: &Value, provider: &str, role: &str) -> Option<Grant> {
     let text = |name: &str| {
         answer
             .get(name)
@@ -223,7 +226,7 @@ fn read_grant(answer: &Value, provider: &str) -> Option<Grant> {
             .and_then(Value::as_u64)
             .and_then(|n| u32::try_from(n).ok())
     };
-    if text("provider")? != provider {
+    if text("provider")? != provider || text("role").is_some_and(|named| named != role) {
         return None;
     }
     let ws_url = text("ws_url").filter(|u| u.starts_with("wss://"))?;
@@ -234,6 +237,40 @@ fn read_grant(answer: &Value, provider: &str) -> Option<Grant> {
         max_minutes: count("max_minutes"),
         lessons_left: count("lessons_left"),
     })
+}
+
+/// The largest usage report forwarded: a few sums, never a transcript.
+pub const MAX_USAGE_BYTES: usize = 4 * 1024;
+
+/// What one socket of a talk used, as its page summed it — forwarded to
+/// linggen.dev (`POST /api/live/usage {talk, role, model, usage}`), which
+/// prices it and draws it from the account's allowance. The one engine
+/// caller is `server::live_talk::usage`, and only for a role Linggen Cloud
+/// paid for (`live::cloud_paid`). `usage` is the provider's own fields
+/// (tokens, seconds heard, characters read), at most [`MAX_USAGE_BYTES`].
+pub async fn report_usage(
+    talk: &str,
+    role: &str,
+    model: &str,
+    usage: &Value,
+) -> Result<(), Denied> {
+    let key = token()?;
+    let resp = http()
+        .post(format!("{}/api/live/usage", site_url()))
+        .bearer_auth(&key)
+        .timeout(Duration::from_secs(10))
+        .json(&json!({ "talk": talk, "role": role, "model": model, "usage": usage }))
+        .send()
+        .await
+        .map_err(|_| Denied::Unreachable)?;
+    let status = resp.status().as_u16();
+    if status == 401 {
+        super::note_token_rejected(&key);
+    }
+    match (200..300).contains(&status) {
+        true => Ok(()),
+        false => Err(denied_of(resp).await),
+    }
 }
 
 /// `text` read aloud in Yinyue's Cloud voice: one WAV clip. One line of at most
@@ -413,25 +450,35 @@ mod tests {
             "provider": "alibaba", "model": "m", "token": "st-1", "expires": "2027-01-15T08:00:00Z",
             "ws_url": "wss://h/p?api_key=st-1", "max_minutes": 20, "lessons_left": 11,
         });
-        let g = read_grant(&good, "alibaba").unwrap();
+        let g = read_grant(&good, "alibaba", "talk").unwrap();
         assert_eq!((g.max_minutes, g.lessons_left), (Some(20), Some(11)));
         assert!(
-            read_grant(&good, "google").is_none(),
+            read_grant(&good, "google", "talk").is_none(),
             "another provider's grant is not this one's"
         );
         let mut plain = good.clone();
         plain["ws_url"] = json!("ws://h/p");
         assert!(
-            read_grant(&plain, "alibaba").is_none(),
+            read_grant(&plain, "alibaba", "talk").is_none(),
             "a socket must be secure"
         );
         let mut bare = good.clone();
         bare["token"] = json!("");
-        assert!(read_grant(&bare, "alibaba").is_none());
+        assert!(read_grant(&bare, "alibaba", "talk").is_none());
+        // A site that names the role names the one asked for.
+        let mut hear = good.clone();
+        hear["role"] = json!("hear");
+        assert!(read_grant(&hear, "alibaba", "hear").is_some());
+        assert!(
+            read_grant(&hear, "alibaba", "talk").is_none(),
+            "another role's grant is not this one's"
+        );
         let mut open_ended = good;
         open_ended["lessons_left"] = Value::Null;
         assert_eq!(
-            read_grant(&open_ended, "alibaba").unwrap().lessons_left,
+            read_grant(&open_ended, "alibaba", "talk")
+                .unwrap()
+                .lessons_left,
             None,
             "the developer's lessons are not counted"
         );

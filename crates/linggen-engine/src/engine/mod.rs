@@ -9,52 +9,52 @@ mod closing_ask;
 pub(crate) mod cloud_meter;
 pub mod compaction;
 mod context;
+#[cfg(test)]
+mod cut_loop_tests;
 mod dispatch;
 pub(crate) mod dream_progress;
 mod effort_ask;
-mod foreground_task;
 pub mod event_bus;
 pub mod events;
-pub mod mission;
-pub mod model_choice;
+mod foreground_task;
+#[cfg(test)]
+mod held_loop_tests;
 pub mod image_relevance;
 pub mod image_search;
 mod instruction_files;
 pub(crate) mod light_turn;
 pub mod live_loop;
-pub mod picture_sheet;
+pub mod mission;
+pub mod model_choice;
 pub mod page_pictures;
 pub mod permission;
+pub mod picture_sheet;
 mod plan;
 pub mod prompt;
 pub mod render;
 mod render_media;
 pub mod run_faults;
 mod run_scope;
+#[cfg(test)]
+mod session_lock_tests;
 pub mod session_members;
 pub mod session_policy;
 pub mod session_spec;
-pub mod spend;
-#[cfg(test)]
-pub(crate) mod spend_tests;
-#[cfg(test)]
-mod session_lock_tests;
 #[cfg(test)]
 mod settings_change_tests;
-#[cfg(test)]
-mod skills_change_tests;
 pub mod shown_images;
 pub mod side;
 pub mod skill;
 pub mod skill_activation;
 pub mod skill_tool;
+#[cfg(test)]
+mod skills_change_tests;
+pub mod spend;
+#[cfg(test)]
+pub(crate) mod spend_tests;
 pub mod steer;
 #[cfg(test)]
 mod steer_loop_tests;
-#[cfg(test)]
-mod cut_loop_tests;
-#[cfg(test)]
-mod held_loop_tests;
 mod streaming;
 pub mod suggestion;
 #[cfg(any(test, feature = "test-support"))]
@@ -73,8 +73,8 @@ pub mod web_search;
 
 // Re-export public API types
 pub use types::{
-    ActiveMission, AgentEngine, AgentOutcome, AgentRole, ContextType, EngineConfig, InterfaceMode,
-    InboxMessage, Plan, PlanStatus, StreamedToken, ThreadMark,
+    ActiveMission, AgentEngine, AgentOutcome, AgentRole, ContextType, EngineConfig, InboxMessage,
+    InterfaceMode, Plan, PlanStatus, StreamedToken, ThreadMark,
 };
 
 pub use actions::{
@@ -106,7 +106,9 @@ from where it stopped.]";
 /// at the output limit. "Go on" cannot continue a call: its arguments are
 /// incomplete and the call never ran, so the model makes a smaller one.
 fn cut_call_note(call: Option<&str>) -> String {
-    let call = call.map_or("a tool call".to_string(), |name| format!("a call to {name}"));
+    let call = call.map_or("a tool call".to_string(), |name| {
+        format!("a call to {name}")
+    });
     format!(
         "[Your last reply was cut off at the model's output limit while you were writing {call}. \
 That call was incomplete, so nothing ran. Do not write it again as it was: make a smaller call — \
@@ -309,10 +311,13 @@ impl AgentEngine {
     /// that is not a subagent shows one line naming any rule it did not
     /// understand.
     pub(crate) async fn read_claude_rules(&mut self) {
-        let rules = permission::ClaudeRules::load(dirs::home_dir().as_deref(), &self.tools.builtins.cwd());
+        let rules =
+            permission::ClaudeRules::load(dirs::home_dir().as_deref(), &self.tools.builtins.cwd());
         self.claude_rules = std::sync::Arc::new(rules);
         let notice = self.claude_rules.notice();
-        let Some(line) = notice.filter(|_| self.tools.builtins.delegation_depth() == 0 && self.is_coding_session()) else {
+        let Some(line) = notice
+            .filter(|_| self.tools.builtins.delegation_depth() == 0 && self.is_coding_session())
+        else {
             return;
         };
         warn!("{line}");
@@ -538,7 +543,8 @@ impl AgentEngine {
             crate::engine::prompt::PromptPurpose::Turn,
         );
 
-        self.tools.builtins.catalogue = self.uses_catalogue(allowed_tools.as_ref())
+        self.tools.builtins.catalogue = self
+            .uses_catalogue(allowed_tools.as_ref())
             .then(|| std::sync::Arc::new(self.catalogue(allowed_tools.as_ref())));
         if let Some(catalogue) = &self.tools.builtins.catalogue {
             catalogue.learn_meanings();
@@ -592,7 +598,11 @@ impl AgentEngine {
     }
 
     /// The loop's steps, from the opened state to the run's outcome.
-    async fn run_steps(&mut self, state: &mut LoopState, session_id: Option<&str>) -> Result<AgentOutcome> {
+    async fn run_steps(
+        &mut self,
+        state: &mut LoopState,
+        session_id: Option<&str>,
+    ) -> Result<AgentOutcome> {
         self.kickoff_turn = KickoffTurn::opened_by_last(&state.messages);
         self.closing_ask = None;
         self.last_ask_answered = false;
@@ -603,7 +613,10 @@ impl AgentEngine {
         let step_limit = self.step_limit();
         loop {
             if iterations >= step_limit {
-                if self.close_or_receive_run_messages(&mut state.messages, None).await {
+                if self
+                    .close_or_receive_run_messages(&mut state.messages, None)
+                    .await
+                {
                     iterations = step_limit.saturating_sub(1);
                 } else {
                     break;
@@ -612,7 +625,10 @@ impl AgentEngine {
             iterations += 1;
             if let (Some(manager), Some(run)) = (self.tools.get_manager(), self.run_id.as_deref()) {
                 for message in manager.drain_run_messages(run) {
-                    self.push_tracked_message(&mut state.messages, ChatMessage::new("user", message));
+                    self.push_tracked_message(
+                        &mut state.messages,
+                        ChatMessage::new("user", message),
+                    );
                 }
             }
             if self.is_cancelled().await {
@@ -680,8 +696,14 @@ impl AgentEngine {
                 cut_streak += 1;
                 let native = native_tools.is_some();
                 let cut_at = stream_result.cut.unwrap_or(CutAt::Text);
-                self.keep_cut_reply(stream_result.full_text, native, &cut_at, &mut state.messages, session_id)
-                    .await;
+                self.keep_cut_reply(
+                    stream_result.full_text,
+                    native,
+                    &cut_at,
+                    &mut state.messages,
+                    session_id,
+                )
+                .await;
                 if cut_streak >= MAX_CUT_REPLIES {
                     return Err(self.cut_too_often(&cut_at));
                 }
@@ -733,12 +755,13 @@ impl AgentEngine {
                     native_tools.is_some(),
                 );
                 let m = self.model_id.to_lowercase();
-                let is_reasoning_model = crate::provider::models::chatgpt_catalog::openai_generation(&m)
-                    .is_some_and(|(n, _)| n >= 5)
-                    || m.contains("o1")
-                    || m.contains("o3")
-                    || m.contains("o4")
-                    || m.contains("deepseek-r");
+                let is_reasoning_model =
+                    crate::provider::models::chatgpt_catalog::openai_generation(&m)
+                        .is_some_and(|(n, _)| n >= 5)
+                        || m.contains("o1")
+                        || m.contains("o3")
+                        || m.contains("o4")
+                        || m.contains("deepseek-r");
                 let empty_bail_threshold = if is_reasoning_model { 6 } else { 3 };
                 if state.empty_response_streak >= empty_bail_threshold {
                     warn!(
@@ -846,7 +869,10 @@ impl AgentEngine {
                     if self.try_drain_kickoff(state, session_id, &raw).await {
                         continue;
                     }
-                    if self.close_or_receive_run_messages(&mut state.messages, None).await {
+                    if self
+                        .close_or_receive_run_messages(&mut state.messages, None)
+                        .await
+                    {
                         iterations = iterations.min(step_limit.saturating_sub(1));
                         continue;
                     }
@@ -864,10 +890,7 @@ impl AgentEngine {
                 }
 
                 // Execute actions (reusing shared dispatch logic)
-                if let Some(outcome) = self
-                    .execute_action_loop(actions, state, session_id)
-                    .await?
-                {
+                if let Some(outcome) = self.execute_action_loop(actions, state, session_id).await? {
                     return Ok(outcome);
                 }
                 continue;
@@ -932,7 +955,10 @@ impl AgentEngine {
                     if self.try_drain_kickoff(state, session_id, &raw).await {
                         continue;
                     }
-                    if self.close_or_receive_run_messages(&mut state.messages, Some(&raw)).await {
+                    if self
+                        .close_or_receive_run_messages(&mut state.messages, Some(&raw))
+                        .await
+                    {
                         iterations = iterations.min(step_limit.saturating_sub(1));
                         continue;
                     }
@@ -992,13 +1018,7 @@ impl AgentEngine {
                             self.keep_last_reply(&raw);
                         }
                         match self
-                            .try_closing_ask(
-                                state,
-                                session_id,
-                                &raw,
-                                native_tools.is_some(),
-                                &[],
-                            )
+                            .try_closing_ask(state, session_id, &raw, native_tools.is_some(), &[])
                             .await?
                         {
                             ClosingAsk::Answered => continue,
@@ -1009,10 +1029,13 @@ impl AgentEngine {
                         if self.try_drain_kickoff(state, session_id, &raw).await {
                             continue;
                         }
-                        if self.close_or_receive_run_messages(&mut state.messages, Some(&raw)).await {
-                        iterations = iterations.min(step_limit.saturating_sub(1));
-                        continue;
-                    }
+                        if self
+                            .close_or_receive_run_messages(&mut state.messages, Some(&raw))
+                            .await
+                        {
+                            iterations = iterations.min(step_limit.saturating_sub(1));
+                            continue;
+                        }
                         return Ok(AgentOutcome::None);
                     }
                     // Either malformed JSON or short/incomplete plain text — nudge.
@@ -1027,13 +1050,13 @@ impl AgentEngine {
                             )
                         };
                         let _ = self.persist_assistant_message(&message, session_id).await;
-                        if self
-                            .try_drain_kickoff(state, session_id, &message)
-                            .await
-                        {
+                        if self.try_drain_kickoff(state, session_id, &message).await {
                             continue;
                         }
-                        if self.close_or_receive_run_messages(&mut state.messages, Some(&message)).await {
+                        if self
+                            .close_or_receive_run_messages(&mut state.messages, Some(&message))
+                            .await
+                        {
                             iterations = iterations.min(step_limit.saturating_sub(1));
                             continue;
                         }
@@ -1065,10 +1088,7 @@ impl AgentEngine {
                 .map(|action| ToolUse { action, id: None })
                 .collect();
             let actions = self.translate_listed_calls(actions);
-            if let Some(outcome) = self
-                .execute_action_loop(actions, state, session_id)
-                .await?
-            {
+            if let Some(outcome) = self.execute_action_loop(actions, state, session_id).await? {
                 return Ok(outcome);
             }
         }
@@ -1083,7 +1103,11 @@ impl AgentEngine {
     /// last reply is then its result (doc/background-tasks-spec.md). True:
     /// the loop goes on — with the messages taken, or to Stop's bail when
     /// the run was cancelled while it waited.
-    async fn close_or_receive_run_messages(&mut self, messages: &mut Vec<ChatMessage>, response: Option<&str>) -> bool {
+    async fn close_or_receive_run_messages(
+        &mut self,
+        messages: &mut Vec<ChatMessage>,
+        response: Option<&str>,
+    ) -> bool {
         let (Some(manager), Some(run)) = (self.tools.get_manager(), self.run_id.clone()) else {
             return false;
         };
@@ -1143,8 +1167,16 @@ impl AgentEngine {
         messages: &mut Vec<ChatMessage>,
         session_id: Option<&str>,
     ) {
-        warn!("model '{}' reply was cut at its output limit ({})", self.model_id, cut_at.words());
-        let text = if native { raw.trim().to_string() } else { text_before_first_json(&raw) };
+        warn!(
+            "model '{}' reply was cut at its output limit ({})",
+            self.model_id,
+            cut_at.words()
+        );
+        let text = if native {
+            raw.trim().to_string()
+        } else {
+            text_before_first_json(&raw)
+        };
         if !text.trim().is_empty() {
             self.emit_text_segment(text.clone(), session_id).await;
             self.push_tracked_message(messages, ChatMessage::new("assistant", text));
@@ -1187,6 +1219,17 @@ impl AgentEngine {
         }
         for sent in sent {
             info!("Taking in a message the person sent during the turn");
+            // Said aloud to a listener: the run is listened to from here.
+            if sent.aloud && self.listened_to_from_here(sent.unheard) {
+                if let (Some(manager), Some(run)) =
+                    (self.tools.get_manager(), self.run_id.as_deref())
+                {
+                    manager.mark_run_aloud(run);
+                }
+                if let Some(note) = self.aloud_note() {
+                    self.push_tracked_message(messages, ChatMessage::new("system", note));
+                }
+            }
             let mut message = ChatMessage::new("user", sent.text);
             message.images = sent.images;
             self.push_tracked_message(messages, message);
@@ -1329,10 +1372,7 @@ impl AgentEngine {
             } else if parallel_batch_size >= 2 {
                 let batch: Vec<ToolUse> = actions.drain(..parallel_batch_size).collect();
 
-                if let Some(outcome) = self
-                    .handle_parallel_batch(batch, state, session_id)
-                    .await
-                {
+                if let Some(outcome) = self.handle_parallel_batch(batch, state, session_id).await {
                     return self.batch_ended(outcome, state).await;
                 }
             } else {
@@ -1641,14 +1681,21 @@ mod member_tests {
     /// holds no call that goes unanswered.
     #[test]
     fn a_dropped_call_takes_its_id_with_it() {
-        let calls = [native_call("a", "Done"), native_call("b", "Read"), native_call("c", "")];
+        let calls = [
+            native_call("a", "Done"),
+            native_call("b", "Read"),
+            native_call("c", ""),
+        ];
         let uses = AgentEngine::tool_calls_to_actions(&calls);
         let paired: Vec<(&str, Option<&str>)> = uses
             .iter()
             .map(|u| (u.action.tool.as_str(), u.id.as_deref()))
             .collect();
         assert_eq!(paired, [("Read", Some("b"))]);
-        let row: Vec<String> = AgentEngine::recorded_calls(&calls).into_iter().map(|c| c.id).collect();
+        let row: Vec<String> = AgentEngine::recorded_calls(&calls)
+            .into_iter()
+            .map(|c| c.id)
+            .collect();
         assert_eq!(row, ["b"], "the row holds only the call that is answered");
         // A Done-only turn keeps its calls: the closing ask answers them.
         let done = [native_call("a", "Done")];
@@ -1664,11 +1711,16 @@ mod member_tests {
         std::fs::write(&parent_rules, "parent rules version one").unwrap();
         std::fs::write(root.join(CLAUDE), "workspace rules").unwrap();
         let mut engine = engine_at(&root);
-        let (before, _, _) = engine.prepare_loop_messages("hi", true, super::prompt::PromptPurpose::Turn);
+        let (before, _, _) =
+            engine.prepare_loop_messages("hi", true, super::prompt::PromptPurpose::Turn);
         let before = &before[0].content;
-        assert!(before.find("parent rules version one").unwrap() < before.find("workspace rules").unwrap());
+        assert!(
+            before.find("parent rules version one").unwrap()
+                < before.find("workspace rules").unwrap()
+        );
         std::fs::write(&parent_rules, "parent rules version two").unwrap();
-        let (after, _, _) = engine.prepare_loop_messages("hi again", true, super::prompt::PromptPurpose::Turn);
+        let (after, _, _) =
+            engine.prepare_loop_messages("hi again", true, super::prompt::PromptPurpose::Turn);
         assert!(after[0].content.contains("parent rules version two"));
         assert!(!after[0].content.contains("parent rules version one"));
     }
@@ -1681,7 +1733,11 @@ mod member_tests {
         std::fs::write(root.path().join(CLAUDE), "the rules").unwrap();
         let mut engine = engine_at(root.path());
         engine.prepare_loop_messages("hi", true, crate::engine::prompt::PromptPurpose::Turn);
-        let watch = &engine.cached_system_prompt.as_ref().unwrap().instruction_watch;
+        let watch = &engine
+            .cached_system_prompt
+            .as_ref()
+            .unwrap()
+            .instruction_watch;
         assert!(!watch.is_stale(&engine.instruction_scope()));
         std::fs::write(root.path().join(CLAUDE), "new rules").unwrap();
         assert!(watch.is_stale(&engine.instruction_scope()));
@@ -1731,9 +1787,15 @@ mod member_tests {
         engine
             .handle_parallel_batch(vec![glob("*.txt"), glob("a*")], &mut state, None)
             .await;
-        let results: Vec<&str> = state.messages[before..].iter().map(|m| m.content.as_str()).collect();
+        let results: Vec<&str> = state.messages[before..]
+            .iter()
+            .map(|m| m.content.as_str())
+            .collect();
         assert!(results.iter().all(|r| r.contains("a.txt")), "{results:?}");
-        assert_eq!(state.messages[0].content, opened.replace("the old rules", "the new rules"));
+        assert_eq!(
+            state.messages[0].content,
+            opened.replace("the old rules", "the new rules")
+        );
     }
 
     /// A coding session at `root` that may edit it, its first turn opened.
@@ -1770,14 +1832,30 @@ mod member_tests {
             "Write" => serde_json::json!({ "path": path, "content": "made" }),
             _ => serde_json::json!({ "path": path }),
         };
-        super::ToolUse { action: super::ModelAction { tool: tool.into(), args }, id: Some(format!("{tool}-{path}")) }
+        super::ToolUse {
+            action: super::ModelAction {
+                tool: tool.into(),
+                args,
+            },
+            id: Some(format!("{tool}-{path}")),
+        }
     }
 
     /// One model reply's calls; what they got back.
-    async fn reply(engine: &mut AgentEngine, state: &mut super::LoopState, calls: Vec<super::ToolUse>) -> Vec<String> {
+    async fn reply(
+        engine: &mut AgentEngine,
+        state: &mut super::LoopState,
+        calls: Vec<super::ToolUse>,
+    ) -> Vec<String> {
         let before = state.messages.len();
-        engine.execute_action_loop(calls, state, None).await.unwrap();
-        state.messages[before..].iter().map(|m| m.content.clone()).collect()
+        engine
+            .execute_action_loop(calls, state, None)
+            .await
+            .unwrap();
+        state.messages[before..]
+            .iter()
+            .map(|m| m.content.clone())
+            .collect()
     }
 
     fn place_project() -> tempfile::TempDir {
@@ -1800,15 +1878,35 @@ mod member_tests {
         assert!(!state.messages[0].content.contains("UI RULE"));
         let new_file = root.path().join("ui/src/new.txt");
 
-        let first = reply(&mut engine, &mut state, vec![file_call("Write", "ui/src/new.txt")]).await;
-        assert!(first.iter().any(|r| r.contains("Not changed yet")), "{first:?}");
+        let first = reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Write", "ui/src/new.txt")],
+        )
+        .await;
+        assert!(
+            first.iter().any(|r| r.contains("Not changed yet")),
+            "{first:?}"
+        );
         assert!(!new_file.exists(), "the change waited for the rule");
         assert_eq!(state.messages[0].content.matches("UI RULE").count(), 1);
 
-        let second = reply(&mut engine, &mut state, vec![file_call("Write", "ui/src/new.txt")]).await;
-        assert!(!second.iter().any(|r| r.contains("Not changed yet")), "{second:?}");
+        let second = reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Write", "ui/src/new.txt")],
+        )
+        .await;
+        assert!(
+            !second.iter().any(|r| r.contains("Not changed yet")),
+            "{second:?}"
+        );
         assert!(new_file.exists());
-        assert_eq!(state.messages[0].content.matches("UI RULE").count(), 1, "once, not per call");
+        assert_eq!(
+            state.messages[0].content.matches("UI RULE").count(),
+            1,
+            "once, not per call"
+        );
     }
 
     /// A `.claude/rules/` rule scoped by `paths:` holds a change under its
@@ -1818,21 +1916,60 @@ mod member_tests {
         let root = place_project();
         let rules = super::instruction_files::rules_dir(root.path());
         std::fs::create_dir_all(&rules).unwrap();
-        std::fs::write(rules.join("api.md"), "---\npaths: [\"src/api/**/*.ts\"]\n---\nAPI RULE").unwrap();
+        std::fs::write(
+            rules.join("api.md"),
+            "---\npaths: [\"src/api/**/*.ts\"]\n---\nAPI RULE",
+        )
+        .unwrap();
         let (mut engine, mut state) = coding_turn(root.path());
         assert!(!state.messages[0].content.contains("API RULE"));
-        let other = reply(&mut engine, &mut state, vec![file_call("Write", "src/other.ts")]).await;
-        assert!(!other.iter().any(|r| r.contains("Not changed yet")), "{other:?}");
-        assert!(!state.messages[0].content.contains("API RULE"), "no match, no rule");
+        let other = reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Write", "src/other.ts")],
+        )
+        .await;
+        assert!(
+            !other.iter().any(|r| r.contains("Not changed yet")),
+            "{other:?}"
+        );
+        assert!(
+            !state.messages[0].content.contains("API RULE"),
+            "no match, no rule"
+        );
 
-        let first = reply(&mut engine, &mut state, vec![file_call("Write", "src/api/v1/users.ts")]).await;
-        assert!(first.iter().any(|r| r.contains("Not changed yet")), "{first:?}");
+        let first = reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Write", "src/api/v1/users.ts")],
+        )
+        .await;
+        assert!(
+            first.iter().any(|r| r.contains("Not changed yet")),
+            "{first:?}"
+        );
         assert!(!root.path().join("src/api/v1/users.ts").exists());
-        reply(&mut engine, &mut state, vec![file_call("Write", "src/api/v1/users.ts")]).await;
+        reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Write", "src/api/v1/users.ts")],
+        )
+        .await;
         assert!(root.path().join("src/api/v1/users.ts").exists());
-        reply(&mut engine, &mut state, vec![file_call("Read", "ui/src/a.txt")]).await;
+        reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Read", "ui/src/a.txt")],
+        )
+        .await;
         let system = &state.messages[0].content;
-        assert_eq!((system.matches("API RULE").count(), system.matches("UI RULE").count()), (1, 1));
+        assert_eq!(
+            (
+                system.matches("API RULE").count(),
+                system.matches("UI RULE").count()
+            ),
+            (1, 1)
+        );
     }
 
     /// A Read and a Write in one reply: the reply was written without the
@@ -1841,7 +1978,15 @@ mod member_tests {
     async fn a_change_in_the_reply_that_met_the_rule_still_waits() {
         let root = place_project();
         let (mut engine, mut state) = coding_turn(root.path());
-        let got = reply(&mut engine, &mut state, vec![file_call("Read", "ui/src/a.txt"), file_call("Write", "ui/src/b.txt")]).await;
+        let got = reply(
+            &mut engine,
+            &mut state,
+            vec![
+                file_call("Read", "ui/src/a.txt"),
+                file_call("Write", "ui/src/b.txt"),
+            ],
+        )
+        .await;
         assert!(got.iter().any(|r| r.contains("Not changed yet")), "{got:?}");
         assert!(!root.path().join("ui/src/b.txt").exists());
         assert!(state.messages[0].content.contains("UI RULE"));
@@ -1853,8 +1998,18 @@ mod member_tests {
         let root = place_project();
         let (mut engine, mut state) = coding_turn(root.path());
         let opened = state.messages[0].content.clone();
-        reply(&mut engine, &mut state, vec![file_call("Read", "notes.txt")]).await;
-        reply(&mut engine, &mut state, vec![file_call("Write", "other.txt")]).await;
+        reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Read", "notes.txt")],
+        )
+        .await;
+        reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Write", "other.txt")],
+        )
+        .await;
         assert!(root.path().join("other.txt").exists());
         assert_eq!(state.messages[0].content, opened);
     }
@@ -1864,9 +2019,15 @@ mod member_tests {
     async fn a_met_place_rule_survives_a_prompt_rebuild() {
         let root = place_project();
         let (mut engine, mut state) = coding_turn(root.path());
-        reply(&mut engine, &mut state, vec![file_call("Read", "ui/src/a.txt")]).await;
+        reply(
+            &mut engine,
+            &mut state,
+            vec![file_call("Read", "ui/src/a.txt")],
+        )
+        .await;
         engine.cached_system_prompt = None;
-        let (again, _, _) = engine.prepare_loop_messages("next", true, super::prompt::PromptPurpose::Turn);
+        let (again, _, _) =
+            engine.prepare_loop_messages("next", true, super::prompt::PromptPurpose::Turn);
         assert_eq!(again[0].content.matches("UI RULE").count(), 1);
     }
 
@@ -1880,8 +2041,19 @@ mod member_tests {
         std::fs::write(root.path().join("ui/src/a.txt"), "a").unwrap();
         let (mut engine, mut state) = coding_turn(root.path());
         let opened = state.messages[0].content.clone();
-        let got = reply(&mut engine, &mut state, vec![file_call("Read", "ui/src/a.txt"), file_call("Write", "ui/src/b.txt")]).await;
-        assert!(!got.iter().any(|r| r.contains("Not changed yet")), "{got:?}");
+        let got = reply(
+            &mut engine,
+            &mut state,
+            vec![
+                file_call("Read", "ui/src/a.txt"),
+                file_call("Write", "ui/src/b.txt"),
+            ],
+        )
+        .await;
+        assert!(
+            !got.iter().any(|r| r.contains("Not changed yet")),
+            "{got:?}"
+        );
         assert_eq!(state.messages[0].content, opened);
     }
 
@@ -1906,8 +2078,15 @@ mod member_tests {
             .iter()
             .map(|m| (m.role.as_str(), m.content.as_str(), m.images.len()))
             .collect();
-        assert_eq!(added, [("user", "skip the tests", 0), ("user", "this one", 1)]);
-        assert_eq!(first_taken.try_recv(), Ok(()), "its sender learns it was taken");
+        assert_eq!(
+            added,
+            [("user", "skip the tests", 0), ("user", "this one", 1)]
+        );
+        assert_eq!(
+            first_taken.try_recv(),
+            Ok(()),
+            "its sender learns it was taken"
+        );
     }
 
     fn inbox_message(
@@ -1915,7 +2094,16 @@ mod member_tests {
         images: Vec<String>,
     ) -> (super::InboxMessage, tokio::sync::oneshot::Receiver<()>) {
         let (taken, rx) = tokio::sync::oneshot::channel();
-        (super::InboxMessage { text: text.into(), images, taken }, rx)
+        (
+            super::InboxMessage {
+                text: text.into(),
+                images,
+                aloud: false,
+                unheard: None,
+                taken,
+            },
+            rx,
+        )
     }
 
     /// Stop lands while a message is handed over: the turn does not take it,
@@ -1951,9 +2139,15 @@ mod member_tests {
             })
         }));
         let mut messages = vec![crate::message::ChatMessage::new("user", "build it")];
-        assert!(engine.take_inbox(&mut messages).await, "the run was stopped");
+        assert!(
+            engine.take_inbox(&mut messages).await,
+            "the run was stopped"
+        );
         assert_eq!(messages.len(), 1, "the stopped turn did not take it");
-        assert!(taken.try_recv().is_err(), "its sender runs it as its own turn");
+        assert!(
+            taken.try_recv().is_err(),
+            "its sender runs it as its own turn"
+        );
     }
 
     fn spec_engine(agent: &str, md: &str) -> AgentEngine {
@@ -1966,20 +2160,24 @@ mod member_tests {
 
     #[test]
     fn delegated_loop_inherits_plan_mission_skill_and_nested_ceiling() {
-        use std::collections::HashSet;
         use crate::engine::prompt::PromptPurpose;
-        let set = |names: &[&str]| -> HashSet<String> {
-            names.iter().map(|s| s.to_string()).collect()
-        };
+        use std::collections::HashSet;
+        let set =
+            |names: &[&str]| -> HashSet<String> { names.iter().map(|s| s.to_string()).collect() };
         let effective = |engine: &mut AgentEngine| {
-            engine.prepare_loop_messages("test", true, PromptPurpose::Turn).1
+            engine
+                .prepare_loop_messages("test", true, PromptPurpose::Turn)
+                .1
         };
         let root = tempfile::tempdir().unwrap();
         for source in ["plan", "mission", "skill"] {
             let mut parent = engine_at(root.path());
             match source {
                 "plan" => parent.plan_mode = true,
-                "mission" => parent.cfg.session_toolset = crate::engine::session_spec::Tools::Mission(Some(set(&["Read", "Task"]))),
+                "mission" => {
+                    parent.cfg.session_toolset =
+                        crate::engine::session_spec::Tools::Mission(Some(set(&["Read", "Task"])))
+                }
                 _ => parent.cfg.skill_allowed_tools = Some(set(&["Read", "Task"])),
             }
             let ceiling = effective(&mut parent);
@@ -2005,9 +2203,10 @@ mod member_tests {
     }
 
     fn ling_spec() -> Vec<String> {
-        let (spec, _) =
-            crate::extensions::agents::parse_agent_markdown(include_str!("../../../../agents/ling.md"))
-                .unwrap();
+        let (spec, _) = crate::extensions::agents::parse_agent_markdown(include_str!(
+            "../../../../agents/ling.md"
+        ))
+        .unwrap();
         spec.tools
     }
 
@@ -2034,9 +2233,10 @@ mod member_tests {
 
         let mut ling = spec_engine("ling", include_str!("../../../../agents/ling.md"));
         assert_eq!(ling.allowed_tool_names(), None);
-        let (her_spec, _) =
-            crate::extensions::agents::parse_agent_markdown(include_str!("../../../../agents/yinyue.md"))
-                .unwrap();
+        let (her_spec, _) = crate::extensions::agents::parse_agent_markdown(include_str!(
+            "../../../../agents/yinyue.md"
+        ))
+        .unwrap();
         ling.session_lead = Some("yinyue".into());
         ling.session_tools = Some(her_spec.tools);
         let set = ling.allowed_tool_names().unwrap();
@@ -2094,8 +2294,14 @@ mod member_tests {
         ("browser_scroll", &["browser_act"]),
         ("Browser_wait", &["browser_act"]),
         ("browser_wait", &["browser_act"]),
-        ("Browser_tabs", &["browser_open", "browser_read", "browser_act"]),
-        ("browser_tabs", &["browser_open", "browser_read", "browser_act"]),
+        (
+            "Browser_tabs",
+            &["browser_open", "browser_read", "browser_act"],
+        ),
+        (
+            "browser_tabs",
+            &["browser_open", "browser_read", "browser_act"],
+        ),
     ];
 
     /// A skill that names a browser tool as the ten were named in its
@@ -2107,13 +2313,16 @@ mod member_tests {
     async fn a_declaration_naming_an_old_browser_tool_selects_the_tool_that_holds_it() {
         const THREE: [&str; 3] = ["browser_open", "browser_read", "browser_act"];
         for (old, holders) in OLD_BROWSER_NAMES {
-            let text = format!(
-                "---\nname: web\ndescription: d\nallowed-tools: [{old}]\n---\nRULES."
-            );
-            let skill = crate::extensions::skills::parse_skill_text(&text, crate::engine::skill::SkillSource::Global)
-                .unwrap();
+            let text =
+                format!("---\nname: web\ndescription: d\nallowed-tools: [{old}]\n---\nRULES.");
+            let skill = crate::extensions::skills::parse_skill_text(
+                &text,
+                crate::engine::skill::SkillSource::Global,
+            )
+            .unwrap();
             let mut ling = spec_engine("ling", include_str!("../../../../agents/ling.md"));
-            ling.activate_skill(skill, crate::engine::ActivationMode::Export).await;
+            ling.activate_skill(skill, crate::engine::ActivationMode::Export)
+                .await;
             let offered = ling.allowed_tool_names().unwrap();
             for tool in THREE {
                 let held = holders.contains(&tool);
@@ -2132,7 +2341,11 @@ mod member_tests {
             let mut engine = spec_engine("ling", include_str!("../../../../agents/ling.md"));
             engine.session_withheld = [old.to_string()].into_iter().collect();
             for tool in ["browser_open", "browser_read", "browser_act"] {
-                assert_eq!(engine.is_withheld(tool), holders.contains(&tool), "{old} withheld {tool}");
+                assert_eq!(
+                    engine.is_withheld(tool),
+                    holders.contains(&tool),
+                    "{old} withheld {tool}"
+                );
             }
             assert!(!engine.is_withheld("Read"), "{old}");
         }

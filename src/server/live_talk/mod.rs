@@ -9,6 +9,10 @@
 //! (`crate::engine::live_loop`).
 //!
 //! - [`routes`]: the five doors, and who may stand at them.
+//! - [`mode`]: the two modes of a talk — realtime (a voice model) and
+//!   cascade (the session's own model, read aloud by the page) — and the one
+//!   place that knows them. A cascade talk has no voice: it holds the floor,
+//!   answers `next` and `end`, and its turns are the text side's.
 //! - [`turn`]: opens the turn, serves its calls, and unwinds it.
 //! - [`rows`]: what was said, kept as the session's rows.
 //! - [`text_side`]: the voice's one tool, answered at the `call` door.
@@ -22,14 +26,18 @@
 //! Every way a talk ends goes through [`Talk::end`], the first reason wins,
 //! and the watcher (`turn::watch`) unwinds what is still running.
 
+pub(crate) mod mode;
 pub(crate) mod routes;
 mod rows;
 mod text_side;
 mod turn;
+mod usage;
 pub(crate) mod watch;
 
+use crate::account::data::DataAccount;
 use crate::engine::live_loop::{CallEnd, LiveAnswer, LiveCall, LiveOpening, LiveTalk};
 use crate::util::LockExt;
+use mode::Mode;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -54,7 +62,9 @@ pub(crate) enum Ended {
     Stopped,
     /// Nobody stood at `next`.
     PageGone,
-    /// The same session was opened again: the newest has it.
+    /// The same session was opened again, in either mode (a switch is an
+    /// open), or the same person opened a talk in another session: the
+    /// newest has it.
     OpenedAgain,
     /// The engine is restarting, or has restarted since.
     EngineRestart,
@@ -84,6 +94,10 @@ pub(crate) enum Refusal {
     NotOwner(axum::response::Response),
     /// The session is not theirs to enter, or who they are cannot be told.
     NotTheirs,
+    /// The place takes no talk in the mode asked (`live.modes`), or the
+    /// door is a voice's and the talk has none (a cascade talk's `call`,
+    /// `rows`).
+    ModeNotHere,
     /// The door of a typed turn said no.
     TurnedAway(crate::server::chat::TurnedAway),
     /// A message typed at this page lands in that session, not the one named.
@@ -154,6 +168,9 @@ struct Inner {
     told: HashSet<String>,
     /// The cards the voice has been shown (`card-…`).
     cards: HashMap<String, ShownCard>,
+    /// The mode of the talk that ended this one by an open in the other
+    /// mode (a switch): what its last look speaks to.
+    handed_to: Option<Mode>,
 }
 
 /// A card the voice was shown.
@@ -178,6 +195,14 @@ pub(crate) struct Talk {
     pub(crate) session: String,
     /// Who talks here, with the person.
     agent: String,
+    /// Its mode, fixed as it opens: a switch is a new talk.
+    mode: Mode,
+    /// Whose talk it is (`Person::data_account`): a person holds one talk on
+    /// this Mac, the newest (`turn::take_the_floor`); another account's is
+    /// never touched.
+    account: Option<DataAccount>,
+    /// Its place in the order talks were opened: the newest wins.
+    number: u64,
     /// Where the talk's view of the session starts (`talk_view::start_row`),
     /// fixed as it opens.
     from_row: usize,
@@ -221,15 +246,36 @@ pub(crate) fn find(id: &str, session: &str) -> Found {
     }
 }
 
+/// Who opens a talk, and in which mode.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Opened {
+    pub(crate) mode: Mode,
+    pub(crate) account: Option<DataAccount>,
+}
+
 impl Talk {
-    fn new(session: &str, agent: &str, from_row: usize, seat: watch::Seat) -> (Arc<Self>, oneshot::Receiver<Opening>) {
-        let id = format!("talk-{}-{}", *BOOT, NEXT_TALK.fetch_add(1, Ordering::Relaxed));
+    fn new(
+        session: &str,
+        agent: &str,
+        from_row: usize,
+        seat: watch::Seat,
+        opened: Opened,
+    ) -> (Arc<Self>, oneshot::Receiver<Opening>) {
+        let number = NEXT_TALK.fetch_add(1, Ordering::Relaxed);
+        let id = format!("talk-{}-{number}", *BOOT);
         let (opener, opening) = oneshot::channel();
-        let inner = Inner { quiet_since: Some(Instant::now()), opener: Some(opener), ..Default::default() };
+        let inner = Inner {
+            quiet_since: Some(Instant::now()),
+            opener: Some(opener),
+            ..Default::default()
+        };
         let talk = Arc::new(Self {
             id,
             session: session.to_string(),
             agent: agent.to_string(),
+            mode: opened.mode,
+            account: opened.account,
+            number,
             from_row,
             seat,
             watch: Default::default(),
@@ -269,7 +315,10 @@ impl Talk {
             if let Some(found) = self.look(&see) {
                 return Some(found);
             }
-            if tokio::time::timeout_at(deadline, changed.changed()).await.is_err() {
+            if tokio::time::timeout_at(deadline, changed.changed())
+                .await
+                .is_err()
+            {
                 return None;
             }
         }
@@ -284,12 +333,40 @@ impl Talk {
             t.ended = Some(why);
             t.line.clear();
             t.opener = None;
-            tracing::info!("[live] {} in {} ended: {}", self.id, self.session, why.word());
+            tracing::info!(
+                "[live] {} in {} ended: {}",
+                self.id,
+                self.session,
+                why.word()
+            );
         });
     }
 
     fn ended(&self) -> Option<Ended> {
         self.look(|t| t.ended)
+    }
+
+    /// Whether a voice model speaks in this talk (`Mode::has_a_voice`).
+    pub(crate) fn has_a_voice(&self) -> bool {
+        self.mode.has_a_voice()
+    }
+
+    /// The talk on the session's floor as a turn of the text side meets it:
+    /// this one's mode, or, once a switch ended it, the mode it was handed
+    /// to — the floor's next holder (`mode::answers_aloud`).
+    pub(crate) fn floor_mode(&self) -> Mode {
+        self.look(|t| t.handed_to).unwrap_or(self.mode)
+    }
+
+    /// A newer talk takes over: of this session (a switch, when `to` is the
+    /// other mode) or of the same person elsewhere.
+    fn opened_again(&self, to: Option<Mode>) {
+        self.change(|t| {
+            if t.ended.is_none() {
+                t.handed_to = to.filter(|to| *to != self.mode);
+            }
+        });
+        self.end(Ended::OpenedAgain);
     }
 
     /// The talk's run, once its turn has one: the voice's, never a turn of
@@ -309,7 +386,13 @@ impl Talk {
             if t.ended.is_some() || t.calls.contains_key(&call.id) {
                 return;
             }
-            t.calls.insert(call.id.clone(), Call { state: CallState::Waiting, late: false });
+            t.calls.insert(
+                call.id.clone(),
+                Call {
+                    state: CallState::Waiting,
+                    late: false,
+                },
+            );
             let asked_anew = std::mem::take(&mut t.asked_anew);
             t.line.push_back(LiveCall { asked_anew, ..call });
         });
@@ -326,13 +409,31 @@ impl Talk {
     /// as there is any or the talk is over, or nothing once `wait` is.
     async fn next(&self, after: u64, wait: Duration) -> Value {
         let _here = Listening::at(self);
-        self.until(wait, |t| (t.ended.is_some() || t.told_since(after).next().is_some()).then_some(())).await;
+        self.until(wait, |t| {
+            (t.ended.is_some() || t.told_since(after).next().is_some()).then_some(())
+        })
+        .await;
         self.look(|t| told(t.told_since(after).cloned().collect(), t.ended))
     }
 
     /// Whether a call still runs that the talk's end is to stop.
     fn to_unwind(&self) -> bool {
         self.look(Inner::must_unwind)
+    }
+
+    /// A talk with no voice, until it ends: by its page, by another open,
+    /// by a restart, or as one nobody stands at `next` for. Its turns are
+    /// the text side's, so nothing else is unwound.
+    async fn until_it_ends(&self) {
+        while self
+            .until(turn::TICK, |t| t.ended.map(|_| ()))
+            .await
+            .is_none()
+        {
+            if self.silent_for(SILENCE) {
+                self.end(Ended::PageGone);
+            }
+        }
     }
 
     /// Whether nobody has stood at `next` for `limit`.
@@ -365,7 +466,11 @@ impl Talk {
             if t.ended.is_some() {
                 return;
             }
-            let closed: Vec<String> = t.open_cards().filter(|card| !shown.contains(card)).map(str::to_string).collect();
+            let closed: Vec<String> = t
+                .open_cards()
+                .filter(|card| !shown.contains(card))
+                .map(str::to_string)
+                .collect();
             for card in closed {
                 t.card_closed(&card);
             }
@@ -412,10 +517,19 @@ impl Talk {
     /// reconnect) never asks again a question that was heard. A mark is a
     /// row of the session, so it holds in any talk of it.
     pub(super) fn asked_in_the_talk_before(self: &Arc<Self>) {
-        let before = ENDED.lock_ok().iter().rev().find(|t| t.session == self.session && !Arc::ptr_eq(t, self)).cloned();
+        let before = ENDED
+            .lock_ok()
+            .iter()
+            .rev()
+            .find(|t| t.session == self.session && !Arc::ptr_eq(t, self))
+            .cloned();
         let Some(before) = before else { return };
-        let marks: Vec<(String, usize)> =
-            before.look(|t| t.cards.iter().filter_map(|(card, shown)| Some((card.clone(), shown.asked_at?))).collect());
+        let marks: Vec<(String, usize)> = before.look(|t| {
+            t.cards
+                .iter()
+                .filter_map(|(card, shown)| Some((card.clone(), shown.asked_at?)))
+                .collect()
+        });
         for (card, at) in marks {
             self.card_asked(&card, at);
         }
@@ -429,6 +543,10 @@ impl Talk {
     /// The person typed `text` beside the talk: the page lets the voice say
     /// that the answer comes in the chat.
     pub(crate) fn typed(&self, text: &str) {
+        // No voice to tell: a cascade talk's page reads the chat itself.
+        if !self.has_a_voice() {
+            return;
+        }
         let text: String = text.trim().chars().take(TYPED_CHARS).collect();
         self.change(|t| {
             if t.ended.is_none() {
@@ -472,7 +590,10 @@ impl Inner {
 
     /// The cards shown to the voice that have not closed.
     fn open_cards(&self) -> impl Iterator<Item = &str> {
-        self.cards.iter().filter(|(_, shown)| !shown.closed).map(|(card, _)| card.as_str())
+        self.cards
+            .iter()
+            .filter(|(_, shown)| !shown.closed)
+            .map(|(card, _)| card.as_str())
     }
 
     /// Number an event and keep it: a page whose answer was lost asks again
@@ -490,13 +611,19 @@ impl Inner {
     }
 
     fn told_since(&self, after: u64) -> impl Iterator<Item = &Value> {
-        self.events.iter().filter(move |(n, _)| *n > after).map(|(_, event)| event)
+        self.events
+            .iter()
+            .filter(move |(n, _)| *n > after)
+            .map(|(_, event)| event)
     }
 
     /// Something to say of the call `id` before its time is up: it is over,
     /// it waits for a yes, or the talk is.
     fn settled(&self, id: &str) -> Option<()> {
-        let over = self.calls.get(id).is_none_or(|call| call.state != CallState::Waiting);
+        let over = self
+            .calls
+            .get(id)
+            .is_none_or(|call| call.state != CallState::Waiting);
         (over || self.ended.is_some() || self.waits_for_yes(id)).then_some(())
     }
 
@@ -507,13 +634,25 @@ impl Inner {
     /// A call the talk answered at its own door (`text_side`): over as it is
     /// asked, so the same id sent again is answered the same.
     fn answered_at_the_door(&mut self, id: &str, answer: LiveAnswer) {
-        self.calls.insert(id.to_string(), Call { state: CallState::Over(answer), late: false });
+        self.calls.insert(
+            id.to_string(),
+            Call {
+                state: CallState::Over(answer),
+                late: false,
+            },
+        );
     }
 
     fn answer_now(&mut self, id: &str) -> Value {
         let (ended, waits_for_yes) = (self.ended, self.waits_for_yes(id));
         match (self.calls.get_mut(id), ended) {
-            (Some(Call { state: CallState::Over(answer), .. }), _) => told_of(answer),
+            (
+                Some(Call {
+                    state: CallState::Over(answer),
+                    ..
+                }),
+                _,
+            ) => told_of(answer),
             (_, Some(why)) => ended_answer(why),
             (Some(call), None) => {
                 call.late = true;
@@ -572,7 +711,10 @@ impl LiveTalk for Served {
         // The page begins to stand at `next` only now.
         t.quiet_since = t.quiet_since.map(|_| Instant::now());
         if let Some(page) = t.opener.take() {
-            let _ = page.send(Opening { told: opening, rows: std::mem::take(&mut self.rows) });
+            let _ = page.send(Opening {
+                told: opening,
+                rows: std::mem::take(&mut self.rows),
+            });
         }
     }
 
@@ -599,7 +741,9 @@ impl LiveTalk for Served {
     fn answered(&mut self, id: &str, answer: LiveAnswer) {
         self.talk.change(|t| {
             (t.running, t.card) = (None, None);
-            let Some(call) = t.calls.get_mut(id) else { return };
+            let Some(call) = t.calls.get_mut(id) else {
+                return;
+            };
             let mut event = told_of(&answer);
             call.state = CallState::Over(answer);
             if call.late {

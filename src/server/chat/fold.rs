@@ -186,6 +186,8 @@ mod tests {
         let message = InboxMessage {
             text: text.into(),
             images: Vec::new(),
+            aloud: false,
+            unheard: None,
             taken,
         };
         (message, accepted)

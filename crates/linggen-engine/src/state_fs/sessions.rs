@@ -208,6 +208,13 @@ pub struct SessionMeta {
     /// (`provider::models::effort`, the one resolver).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The mode of a talk last opened here (`realtime` or `cascade`): a
+    /// switch on the talk bar sticks for the session. None: the session's
+    /// default. Written and read only by `server::live_talk::mode`, the one
+    /// place that knows the modes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "test-support"), ts(optional))]
+    pub talk_mode: Option<String>,
     /// The values this session is bound to — the bound skill's declared
     /// session parameters (`session-params`), set once when the session is
     /// made (`POST /api/sessions` `params`) and checked against the
@@ -780,7 +787,10 @@ impl SessionStore {
     /// The session's own effort choice (`SessionMeta::effort`); None for no
     /// choice, an unreadable session, or one that is not there.
     pub fn effort_of(&self, session_id: &str) -> Option<String> {
-        self.get_session_meta(session_id).ok().flatten().and_then(|m| m.effort)
+        self.get_session_meta(session_id)
+            .ok()
+            .flatten()
+            .and_then(|m| m.effort)
     }
 
     /// Keep `effort` as the session's choice; `None` returns it to the
@@ -1055,10 +1065,16 @@ mod tests {
     #[test]
     fn a_session_is_kept_only_under_an_id_safe_as_a_folder_name() {
         let (store, _dir) = temp_store();
-        let meta = |id: &str| SessionMeta { id: id.into(), cwd: "/tmp".into(), ..Default::default() };
+        let meta = |id: &str| SessionMeta {
+            id: id.into(),
+            cwd: "/tmp".into(),
+            ..Default::default()
+        };
         let through: Vec<_> = UNSAFE_SESSION_IDS
             .iter()
-            .filter(|id| store.add_session(&meta(id)).is_ok() || store.add_session_if_new(&meta(id)).is_ok())
+            .filter(|id| {
+                store.add_session(&meta(id)).is_ok() || store.add_session_if_new(&meta(id)).is_ok()
+            })
             .collect();
         assert!(through.is_empty(), "kept under an unsafe id: {through:?}");
     }
@@ -1096,15 +1112,22 @@ mod tests {
                 }
             }
         }
-        assert!(found.is_empty(), "ask state_fs::sessions::safe_session_id instead: {found:#?}");
+        assert!(
+            found.is_empty(),
+            "ask state_fs::sessions::safe_session_id instead: {found:#?}"
+        );
     }
 
     #[test]
     fn concurrent_session_edits_keep_both_fields() {
         let (store, _dir) = temp_store();
-        store.add_session(&SessionMeta {
-            id: "concurrent".into(), cwd: "/tmp".into(), ..Default::default()
-        }).unwrap();
+        store
+            .add_session(&SessionMeta {
+                id: "concurrent".into(),
+                cwd: "/tmp".into(),
+                ..Default::default()
+            })
+            .unwrap();
         let barrier = std::sync::Barrier::new(2);
         std::thread::scope(|scope| {
             for title in [true, false] {
@@ -1113,10 +1136,15 @@ mod tests {
                 scope.spawn(move || {
                     for i in 0..300 {
                         barrier.wait();
-                        store.edit("concurrent", |meta| {
-                            if title { meta.title = format!("title-{i}"); }
-                            else { meta.creator = format!("creator-{i}"); }
-                        }).unwrap();
+                        store
+                            .edit("concurrent", |meta| {
+                                if title {
+                                    meta.title = format!("title-{i}");
+                                } else {
+                                    meta.creator = format!("creator-{i}");
+                                }
+                            })
+                            .unwrap();
                         barrier.wait();
                     }
                 });
@@ -1132,17 +1160,32 @@ mod tests {
         fn walk(dir: &std::path::Path, files: &mut Vec<PathBuf>) {
             for entry in fs::read_dir(dir).unwrap().flatten() {
                 let path = entry.path();
-                if path.is_dir() { walk(&path, files); }
-                else if path.extension().is_some_and(|ext| ext == "rs") { files.push(path); }
+                if path.is_dir() {
+                    walk(&path, files);
+                } else if path.extension().is_some_and(|ext| ext == "rs") {
+                    files.push(path);
+                }
             }
         }
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap();
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .parent()
+            .unwrap();
         let mut files = Vec::new();
         walk(&root.join("src"), &mut files);
         walk(&root.join("crates/linggen-engine/src"), &mut files);
         for file in files {
-            if file == root.join("crates/linggen-engine/src/state_fs/sessions.rs") { continue; }
-            assert!(!fs::read_to_string(&file).unwrap().contains("update_session_meta"), "{}", file.display());
+            if file == root.join("crates/linggen-engine/src/state_fs/sessions.rs") {
+                continue;
+            }
+            assert!(
+                !fs::read_to_string(&file)
+                    .unwrap()
+                    .contains("update_session_meta"),
+                "{}",
+                file.display()
+            );
         }
     }
 
@@ -1197,7 +1240,13 @@ mod tests {
     #[test]
     fn a_sessions_effort_survives_a_reload_and_clears_to_inherit() {
         let (store, _dir) = temp_store();
-        store.add_session(&SessionMeta { id: "s".into(), title: "t".into(), ..Default::default() }).unwrap();
+        store
+            .add_session(&SessionMeta {
+                id: "s".into(),
+                title: "t".into(),
+                ..Default::default()
+            })
+            .unwrap();
         assert!(!yaml_of(&store, "s").contains("effort:"));
         assert_eq!(store.effort_of("s"), None);
         assert!(store.set_effort("s", Some("high".into())).unwrap());
@@ -1229,7 +1278,11 @@ mod tests {
         assert_eq!(meta.project_name.as_deref(), Some("sanji"));
         meta.set_cwd(&path(&loose));
         assert_eq!(meta.cwd, path(&loose), "the folder follows every move");
-        assert_eq!(meta.project_name.as_deref(), Some("sanji"), "the project sticks");
+        assert_eq!(
+            meta.project_name.as_deref(),
+            Some("sanji"),
+            "the project sticks"
+        );
         let other = dir.path().join("zoro");
         fs::create_dir_all(other.join(".git")).unwrap();
         meta.set_cwd(&path(&other));
@@ -1320,6 +1373,7 @@ mod tests {
             withheld_tools: Vec::new(),
             model_fallback: None,
             effort: None,
+            talk_mode: None,
             params: Default::default(),
         };
         store.add_session(&meta).unwrap();
@@ -1411,6 +1465,7 @@ mod tests {
                     withheld_tools: Vec::new(),
                     model_fallback: None,
                     effort: None,
+                    talk_mode: None,
                     params: Default::default(),
                 })
                 .unwrap();
@@ -1453,6 +1508,7 @@ mod tests {
             withheld_tools: Vec::new(),
             model_fallback: None,
             effort: None,
+            talk_mode: None,
             params: Default::default(),
         };
         store.add_session(&meta).unwrap();
@@ -1561,6 +1617,7 @@ mod tests {
                 withheld_tools: Vec::new(),
                 model_fallback: None,
                 effort: None,
+                talk_mode: None,
                 params: Default::default(),
             })
             .unwrap();
@@ -1645,6 +1702,7 @@ mod tests {
                 withheld_tools: Vec::new(),
                 model_fallback: None,
                 effort: None,
+                talk_mode: None,
                 params: Default::default(),
             })
             .unwrap();
@@ -1704,6 +1762,7 @@ mod tests {
                 withheld_tools: Vec::new(),
                 model_fallback: None,
                 effort: None,
+                talk_mode: None,
                 params: Default::default(),
             })
             .unwrap();
@@ -1763,6 +1822,7 @@ mod tests {
                 withheld_tools: Vec::new(),
                 model_fallback: None,
                 effort: None,
+                talk_mode: None,
                 params: Default::default(),
             })
             .is_err());
@@ -1791,6 +1851,7 @@ mod tests {
                 withheld_tools: Vec::new(),
                 model_fallback: None,
                 effort: None,
+                talk_mode: None,
                 params: Default::default(),
             })
             .is_err());
@@ -1819,6 +1880,7 @@ mod tests {
                 withheld_tools: Vec::new(),
                 model_fallback: None,
                 effort: None,
+                talk_mode: None,
                 params: Default::default(),
             })
             .is_err());
@@ -1867,7 +1929,10 @@ mod tests {
         assert!(store.add_session_if_new(&meta).unwrap());
         meta.title = "second".into();
         assert!(!store.add_session_if_new(&meta).unwrap());
-        assert_eq!(store.get_session_meta(&meta.id).unwrap().unwrap().title, "first");
+        assert_eq!(
+            store.get_session_meta(&meta.id).unwrap().unwrap().title,
+            "first"
+        );
         let yaml = store.session_dir(&meta.id).join("session.yaml");
         std::fs::write(&yaml, ": not yaml [").unwrap();
         assert!(!store.add_session_if_new(&meta).unwrap());

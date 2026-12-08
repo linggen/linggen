@@ -20,6 +20,11 @@ pub(super) async fn run_loop_with_tracking(
         .await
         .ok();
     let _life = run_id.as_deref().map(|run| manager.run_life(run));
+    // A turn the person listens to: its run is marked before its first
+    // word, so the page that reads it aloud knows it (`mode::answers_aloud`).
+    if let Some(run) = run_id.as_deref().filter(|_| engine.is_listened_to()) {
+        manager.mark_run_aloud(run);
+    }
     // A held run (a turn the engine started) is known by its id before any
     // of its events goes out: no page draws it (`resident::shows_on_page`).
     if let Some(run) = run_id.as_deref().filter(|_| engine.reply_is_held()) {
@@ -568,7 +573,11 @@ pub(crate) async fn recall_into_thread(
         );
 
         save_recall(
-            &state.manager.global_sessions, &state.events_tx, agent_id, &model_text, session_id,
+            &state.manager.global_sessions,
+            &state.events_tx,
+            agent_id,
+            &model_text,
+            session_id,
         )
         .await;
     }
@@ -600,7 +609,14 @@ pub(super) async fn push_user_turn_with_recall(
     if !ctx.start.keeps_its_kickoff() {
         return;
     }
-    recall_into_thread(&ctx.state, &ctx.agent_id, &ctx.clean_msg, ctx.session_id.as_deref(), engine).await;
+    recall_into_thread(
+        &ctx.state,
+        &ctx.agent_id,
+        &ctx.clean_msg,
+        ctx.session_id.as_deref(),
+        engine,
+    )
+    .await;
     super::thread::add(
         engine,
         crate::message::ChatMessage::new("user", ctx.labeled_msg()),
@@ -784,7 +800,12 @@ pub(crate) async fn close_turn(
 /// TurnComplete and shows it idle; that turn's own end ([`close_turn`]) closes
 /// both. Otherwise as any turn's. (A run's own end holds back its idle the
 /// same way, by the runs still running: `AgentManager::finish_agent_run`.)
-pub(crate) async fn close_voice_turn(state: &ServerState, agent_id: String, session_id: String, run_id: Option<String>) {
+pub(crate) async fn close_voice_turn(
+    state: &ServerState,
+    agent_id: String,
+    session_id: String,
+    run_id: Option<String>,
+) {
     if state.manager.has_pending_turn(&session_id) {
         return;
     }
@@ -803,15 +824,26 @@ mod tests {
         let home = dirs::home_dir().unwrap().to_string_lossy().to_string();
         let day = "sess-day-2026-11-26";
         assert!(crate::state_fs::day_session::is_day_session(day));
-        for cwd in [Some("/Users/x/.linggen/workspace"), Some("/Users/x/work/proj"), None] {
-            assert_eq!(recall_scope_root(None, Some(day), cwd), Some(home.clone()), "{cwd:?}");
+        for cwd in [
+            Some("/Users/x/.linggen/workspace"),
+            Some("/Users/x/work/proj"),
+            None,
+        ] {
+            assert_eq!(
+                recall_scope_root(None, Some(day), cwd),
+                Some(home.clone()),
+                "{cwd:?}"
+            );
         }
         assert_eq!(
             recall_scope_root(None, Some("sess-abc"), Some("/Users/x/work/proj")),
             Some("/Users/x/work/proj".to_string())
         );
         let app = std::path::Path::new("/a/skill");
-        assert_eq!(recall_scope_root(Some(app), Some(day), None), Some("/a/skill".to_string()));
+        assert_eq!(
+            recall_scope_root(Some(app), Some(day), None),
+            Some("/a/skill".to_string())
+        );
     }
 
     /// The injected line shape is a contract with `MemoryRecallMessage.tsx`

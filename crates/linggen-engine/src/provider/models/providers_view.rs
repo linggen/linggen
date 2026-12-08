@@ -403,16 +403,13 @@ impl ModelManager {
 /// card, ready when the account may spend on Linggen Cloud, as far as is known (no network). The engine's own
 /// wires decide them (`live`, `account::cloud_voice`), not a list.
 fn cloud_uses() -> Vec<ProviderModel> {
-    let live = crate::live::PROVIDERS
-        .iter()
-        .find(|p| p.via_cloud())
-        .map(|p| {
-            (
-                Kind::LiveVoice,
-                p.model,
-                crate::account::cloud_voice::live_usable(),
-            )
-        });
+    let live = crate::live::offered_to_pages().map(|p| {
+        (
+            Kind::LiveVoice,
+            p.model,
+            crate::account::cloud_voice::live_usable(),
+        )
+    });
     let speak = Some((
         Kind::Speak,
         crate::account::cloud_voice::SPEECH_MODEL,

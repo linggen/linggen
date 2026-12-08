@@ -1,9 +1,9 @@
 //! Session CRUD: list/create/resolve/remove/rename, plus skill-session
 //! variants and the unified session list/delete endpoints.
 
-use crate::engine::session_spec::ask_work;
 use crate::engine::agent::{AgentRunRecord, AgentRunStatus};
 use crate::engine::events::BackgroundTask;
+use crate::engine::session_spec::ask_work;
 use crate::server::chat::run_calls;
 use crate::server::ServerState;
 use axum::{
@@ -104,7 +104,12 @@ async fn day_for_new_chat(
     if !joins {
         return None;
     }
-    let id = crate::server::day_session::day_for(&state.manager, &crate::server::person::Person::from_wire(req.user_id.as_deref()), req.skill.as_deref()).await?;
+    let id = crate::server::day_session::day_for(
+        &state.manager,
+        &crate::server::person::Person::from_wire(req.user_id.as_deref()),
+        req.skill.as_deref(),
+    )
+    .await?;
     let meta = state.manager.global_sessions.get_session_meta(&id).ok()??;
     Some(Json(serde_json::json!({ "id": id, "cwd": meta.cwd })))
 }
@@ -167,6 +172,7 @@ pub(crate) async fn create_session(
         withheld_tools: req.withheld_tools,
         model_fallback: None,
         effort: None,
+        talk_mode: None,
         params: req.params,
     };
     if let Some(word) = req.work.as_deref() {
@@ -271,8 +277,13 @@ fn with_the_day(
     day: &str,
 ) -> Vec<serde_json::Value> {
     let (days, rest): (Vec<_>, Vec<_>) = sessions.into_iter().partition(|s| s.id == day);
-    let own = rest.into_iter().filter(|s| s.skill.as_deref() == Some(skill));
-    let day_rows = days.into_iter().map(skill_session_row).map(marked_as_the_day);
+    let own = rest
+        .into_iter()
+        .filter(|s| s.skill.as_deref() == Some(skill));
+    let day_rows = days
+        .into_iter()
+        .map(skill_session_row)
+        .map(marked_as_the_day);
     day_rows.chain(own.map(skill_session_row)).collect()
 }
 
@@ -338,8 +349,11 @@ pub(crate) async fn get_skill_session_state(
     }
 
     // A day is shown to its own person, with each row's place.
-    let (messages, day) =
-        crate::server::day_session::rows_for_page(&state.manager, &session_id, &crate::server::person::Person::from_wire(query.user_id.as_deref()));
+    let (messages, day) = crate::server::day_session::rows_for_page(
+        &state.manager,
+        &session_id,
+        &crate::server::person::Person::from_wire(query.user_id.as_deref()),
+    );
 
     let running = run_calls::session_running(&state.manager, &session_id).await;
     let mut mapped = run_calls::with_run_calls(
@@ -390,7 +404,10 @@ pub(crate) async fn get_skill_session_state(
         |run| serde_json::json!([run.meta(), ""]),
     );
     // A notice said aloud while the person was away marks its run's reply.
-    crate::server::resident::mark_rows(&session_id, mapped.iter_mut().filter_map(|row| row.get_mut(0)));
+    crate::server::resident::mark_rows(
+        &session_id,
+        mapped.iter_mut().filter_map(|row| row.get_mut(0)),
+    );
 
     let refs = crate::engine::answer_refs::view::refs_for(
         &state.manager.global_sessions,
@@ -446,11 +463,21 @@ pub(crate) async fn remove_skill_session_api(
 /// Whether the session `req` names is a session of the app the page names:
 /// its own skill, and a page that names none removes nothing.
 fn is_the_apps_own(state: &ServerState, req: &RemoveSkillSessionRequest) -> bool {
-    let Some(app) = req.skill.as_deref().map(str::trim).filter(|s| !s.is_empty()) else {
+    let Some(app) = req
+        .skill
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
         return false;
     };
-    let meta = state.manager.global_sessions.get_session_meta(&req.session_id);
-    meta.ok().flatten().is_some_and(|m| m.skill.as_deref() == Some(app))
+    let meta = state
+        .manager
+        .global_sessions
+        .get_session_meta(&req.session_id);
+    meta.ok()
+        .flatten()
+        .is_some_and(|m| m.skill.as_deref() == Some(app))
 }
 
 #[derive(Deserialize)]
@@ -479,29 +506,57 @@ pub(crate) struct RenameSessionRequest {
 
 /// The model a session's effort is checked against: the one in this request,
 /// else the member the picker shows, else the standing default.
-async fn model_asked_about_effort(state: &ServerState, req: &RenameSessionRequest) -> Option<String> {
+async fn model_asked_about_effort(
+    state: &ServerState,
+    req: &RenameSessionRequest,
+) -> Option<String> {
     if let Some(model) = req.model_id.as_deref().filter(|m| !m.is_empty()) {
         return Some(model.to_string());
     }
     let members = crate::server::chat::members::of_session(&state.manager, &req.session_id).await;
-    let member = req.agent_id.clone().filter(|a| !a.trim().is_empty())
+    let member = req
+        .agent_id
+        .clone()
+        .filter(|a| !a.trim().is_empty())
         .unwrap_or_else(|| crate::server::chat::members::default_responder(&members));
-    let own = members.iter().find(|m| m.id == member).and_then(|m| m.model.clone());
+    let own = members
+        .iter()
+        .find(|m| m.id == member)
+        .and_then(|m| m.model.clone());
     match own {
         Some(model) => Some(model),
-        None => state.manager.get_config_snapshot().await.routing.default_models.first().cloned(),
+        None => state
+            .manager
+            .get_config_snapshot()
+            .await
+            .routing
+            .default_models
+            .first()
+            .cloned(),
     }
 }
 
 /// Refuse an effort the session's model does not offer, before anything is
 /// written. "" (inherit) fits every model; a stored "auto" reads as the model's default.
-async fn effort_refusal(state: &ServerState, req: &RenameSessionRequest) -> Option<axum::response::Response> {
-    let effort = req.effort.as_deref().filter(|e| !e.is_empty() && *e != "auto")?;
+async fn effort_refusal(
+    state: &ServerState,
+    req: &RenameSessionRequest,
+) -> Option<axum::response::Response> {
+    let effort = req
+        .effort
+        .as_deref()
+        .filter(|e| !e.is_empty() && *e != "auto")?;
     let model = model_asked_about_effort(state, req).await;
     check_effort(state, model.as_deref(), effort)
         .await
         .err()
-        .map(|_| (StatusCode::BAD_REQUEST, "that model does not offer this effort").into_response())
+        .map(|_| {
+            (
+                StatusCode::BAD_REQUEST,
+                "that model does not offer this effort",
+            )
+                .into_response()
+        })
 }
 
 /// Check a level against the model's offered choices, for PATCH and agent_run.
@@ -520,7 +575,9 @@ pub(in crate::server) async fn check_effort(
     } else {
         offered.join(", ")
     };
-    Err(format!("Model '{model}' does not offer effort '{effort}'. Available: {levels}"))
+    Err(format!(
+        "Model '{model}' does not offer effort '{effort}'. Available: {levels}"
+    ))
 }
 
 pub(crate) async fn rename_session_api(
@@ -612,7 +669,11 @@ pub(crate) async fn rename_session_api(
     }
     if let Some(ref effort) = req.effort {
         let value = (!effort.is_empty()).then(|| effort.clone());
-        if let Err(e) = state.manager.global_sessions.set_effort(&req.session_id, value) {
+        if let Err(e) = state
+            .manager
+            .global_sessions
+            .set_effort(&req.session_id, value)
+        {
             tracing::warn!("effort not set on '{}': {e}", req.session_id);
             return StatusCode::INTERNAL_SERVER_ERROR.into_response();
         }
@@ -663,7 +724,10 @@ async fn end_native_work(state: &ServerState, session: &str) {
         .list_agent_runs(&std::path::PathBuf::new(), Some(session))
         .await
         .unwrap_or_default();
-    for run in runs.iter().filter(|r| r.parent_run_id.is_none() && r.status == AgentRunStatus::Running) {
+    for run in runs
+        .iter()
+        .filter(|r| r.parent_run_id.is_none() && r.status == AgentRunStatus::Running)
+    {
         let _ = state.manager.cancel_run_tree(&run.run_id).await;
     }
     crate::engine::background::end_session(&state.manager, session).await;
@@ -689,13 +753,24 @@ pub(crate) struct RunningWork {
 /// The work in `runs` and `tasks`, one session's. A background subagent
 /// that is also a running run counts once.
 pub(crate) fn running_work(runs: &[AgentRunRecord], tasks: &[BackgroundTask]) -> RunningWork {
-    let live: Vec<&AgentRunRecord> = runs.iter().filter(|r| r.status == AgentRunStatus::Running).collect();
-    let child_runs: Vec<&str> = live.iter().filter(|r| r.parent_run_id.is_some()).map(|r| r.run_id.as_str()).collect();
+    let live: Vec<&AgentRunRecord> = runs
+        .iter()
+        .filter(|r| r.status == AgentRunStatus::Running)
+        .collect();
+    let child_runs: Vec<&str> = live
+        .iter()
+        .filter(|r| r.parent_run_id.is_some())
+        .map(|r| r.run_id.as_str())
+        .collect();
     let running: Vec<&BackgroundTask> = tasks.iter().filter(|t| t.is_running()).collect();
     let task_subagents = running
         .iter()
         .filter(|t| t.kind == "subagent")
-        .filter(|t| !t.subagent_id.as_deref().is_some_and(|id| child_runs.contains(&id)))
+        .filter(|t| {
+            !t.subagent_id
+                .as_deref()
+                .is_some_and(|id| child_runs.contains(&id))
+        })
         .count();
     RunningWork {
         turn: live.iter().any(|r| r.parent_run_id.is_none()),
@@ -717,10 +792,20 @@ pub(crate) async fn default_model_api(
     State(state): State<Arc<ServerState>>,
     Query(query): Query<DefaultModelQuery>,
 ) -> impl IntoResponse {
-    let given = crate::server::people::household_person_of_session(&state, &query.session_id)
-        .map(|person| crate::server::people::current().ceiling_of(&person, &[]).models);
+    let given = crate::server::people::household_person_of_session(&state, &query.session_id).map(
+        |person| {
+            crate::server::people::current()
+                .ceiling_of(&person, &[])
+                .models
+        },
+    );
     let by = crate::engine::model_choice::AskedBy::of(given);
-    let choice = crate::server::chat::members::default_model_of(&state.manager, &query.session_id, by.asker()).await;
+    let choice = crate::server::chat::members::default_model_of(
+        &state.manager,
+        &query.session_id,
+        by.asker(),
+    )
+    .await;
     Json(serde_json::json!({ "model": choice.map(|c| c.model().to_string()) }))
 }
 
@@ -733,9 +818,15 @@ pub(crate) async fn running_work_api(
 }
 
 pub(crate) async fn session_running_work(state: &ServerState, session: &str) -> RunningWork {
-    let runs = state.manager.list_agent_runs(&std::path::PathBuf::new(), Some(session))
-        .await.unwrap_or_default();
-    let tasks = heard_with_engine(state.tasks.list(session), state.manager.background.list_session(session));
+    let runs = state
+        .manager
+        .list_agent_runs(&std::path::PathBuf::new(), Some(session))
+        .await
+        .unwrap_or_default();
+    let tasks = heard_with_engine(
+        state.tasks.list(session),
+        state.manager.background.list_session(session),
+    );
     running_work(&runs, &tasks)
 }
 
@@ -745,7 +836,10 @@ pub(crate) async fn session_running_work(state: &ServerState, session: &str) -> 
 /// through the event bus, which may not have caught up when the turn that
 /// started it has ended (`tasks::stop`) — and a run is finished for its
 /// caller only when its tasks have, so it must not miss one.
-fn heard_with_engine(mut listed: Vec<BackgroundTask>, engine: Vec<BackgroundTask>) -> Vec<BackgroundTask> {
+fn heard_with_engine(
+    mut listed: Vec<BackgroundTask>,
+    engine: Vec<BackgroundTask>,
+) -> Vec<BackgroundTask> {
     for task in engine {
         match listed.iter_mut().find(|t| t.id == task.id) {
             Some(heard) if heard.is_running() => *heard = task,
@@ -776,6 +870,7 @@ mod tests {
             started_at: 0,
             ended_at: None,
             model: None,
+            aloud: false,
         }
     }
 
@@ -801,7 +896,14 @@ mod tests {
             ended,
         ];
         let work = running_work(&runs, &tasks);
-        assert_eq!(work, RunningWork { turn: true, tasks: 2, subagents: 2 });
+        assert_eq!(
+            work,
+            RunningWork {
+                turn: true,
+                tasks: 2,
+                subagents: 2
+            }
+        );
     }
 
     /// A task the event bus has not told the server list of yet counts as
@@ -815,7 +917,14 @@ mod tests {
         let engine = vec![ended, BackgroundTask::running("sh-2", "shell", "sleep 60")];
         let tasks = heard_with_engine(heard, engine);
         assert_eq!(tasks.len(), 2);
-        assert_eq!(running_work(&[], &tasks), RunningWork { turn: false, tasks: 1, subagents: 0 });
+        assert_eq!(
+            running_work(&[], &tasks),
+            RunningWork {
+                turn: false,
+                tasks: 1,
+                subagents: 0
+            }
+        );
     }
 
     use super::refuse_params;

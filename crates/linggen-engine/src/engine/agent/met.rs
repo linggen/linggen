@@ -463,6 +463,7 @@ mod tests {
             withheld_tools: Vec::new(),
             model_fallback: None,
             effort: None,
+            talk_mode: None,
             params: Default::default(),
         };
         meta.legacy = Default::default();

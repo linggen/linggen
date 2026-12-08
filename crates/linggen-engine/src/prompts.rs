@@ -25,6 +25,9 @@ pub mod keys {
     pub const VOICE_MANNER: &str = "voice.manner";
     pub const VOICE_INSTANT: &str = "voice.instant";
     pub const VOICE_NOW: &str = "voice.now";
+    pub const VOICE_PROJECT: &str = "voice.project";
+    pub const VOICE_ALOUD: &str = "voice.aloud";
+    pub const VOICE_UNHEARD: &str = "voice.unheard";
     // -- talk.* (the text side's watch beside a live talk, `server::live_talk::watch`)
     pub const TALK_LOOK: &str = "talk.look";
     pub const TALK_AFTER: &str = "talk.after";
@@ -134,14 +137,20 @@ const TOML_DEFAULTS: &[(&str, &str)] = &[
         "system-reminder",
         include_str!("../../../prompts/system-reminder.toml"),
     ),
-    ("tool-result", include_str!("../../../prompts/tool-result.toml")),
+    (
+        "tool-result",
+        include_str!("../../../prompts/tool-result.toml"),
+    ),
     ("bailout", include_str!("../../../prompts/bailout.toml")),
     (
         "response-format",
         include_str!("../../../prompts/response-format.toml"),
     ),
     ("plan-mode", include_str!("../../../prompts/plan-mode.toml")),
-    ("plan-execute", include_str!("../../../prompts/plan-execute.toml")),
+    (
+        "plan-execute",
+        include_str!("../../../prompts/plan-execute.toml"),
+    ),
     (
         "task-bootstrap",
         include_str!("../../../prompts/task-bootstrap.toml"),
@@ -482,6 +491,9 @@ mod tests {
             keys::VOICE_MANNER,
             keys::VOICE_INSTANT,
             keys::VOICE_NOW,
+            keys::VOICE_PROJECT,
+            keys::VOICE_ALOUD,
+            keys::VOICE_UNHEARD,
             keys::TALK_LOOK,
             keys::TALK_AFTER,
             keys::TALK_ASKED,

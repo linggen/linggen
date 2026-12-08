@@ -59,7 +59,10 @@ pub struct Plan {
     pub plan_text: String,
     /// Structured todo items from UpdatePlan.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    #[cfg_attr(any(test, feature = "test-support"), ts(as = "Option<Vec<PlanItem>>", optional))]
+    #[cfg_attr(
+        any(test, feature = "test-support"),
+        ts(as = "Option<Vec<PlanItem>>", optional)
+    )]
     pub items: Vec<PlanItem>,
 }
 
@@ -307,6 +310,11 @@ pub struct ContextRecord {
 pub struct InboxMessage {
     pub text: String,
     pub images: Vec<String>,
+    /// Said aloud to a listener (`TurnSettings::aloud`): the run is
+    /// listened to from the step that takes it in.
+    pub aloud: bool,
+    /// What of her last reply they did not hear, when said aloud.
+    pub unheard: Option<String>,
     /// Told once the turn has it. Dropped untold, the message runs as its
     /// own turn instead.
     pub taken: tokio::sync::oneshot::Sender<()>,
@@ -498,6 +506,11 @@ pub struct AgentEngine {
     /// own words, so the world block's doorbell does not also say the Mac
     /// recorded it. Set per turn by whoever drives it; false for any other.
     pub(crate) turn_fault: bool,
+    /// The person listens to this turn (`TurnSettings::aloud`); set per
+    /// turn, and from a step on when a line said aloud joins it.
+    pub(crate) turn_aloud: bool,
+    /// What of her last reply they did not hear (`TurnSettings::unheard`).
+    pub(crate) turn_unheard: Option<String>,
     /// Who made the session this engine serves (`SessionMeta::creator`):
     /// `user`, `skill`, `agent`, `mission`, `external`. `None` for an engine
     /// no stored session owns — a delegated `Task` child, a headless run.
@@ -817,6 +830,8 @@ impl AgentEngine {
             turn_language: None,
             turn_place_text: None,
             turn_fault: false,
+            turn_aloud: false,
+            turn_unheard: None,
             session_creator: None,
             session_spec: super::session_spec::SessionSpec::unclaimed(None),
             prompt_profile: super::prompt::profile::PromptProfile::default(),
@@ -978,7 +993,12 @@ impl AgentEngine {
         self.allow_model_fallback = config.routing.model_fallback;
         let frontmatter = self.spec.as_ref().and_then(|s| s.model.clone());
         let default = self.agent_id.as_deref().and_then(|agent| {
-            crate::engine::agent::AgentManager::default_model_for(&config, &models, agent, frontmatter)
+            crate::engine::agent::AgentManager::default_model_for(
+                &config,
+                &models,
+                agent,
+                frontmatter,
+            )
         });
         self.model_manager = models;
         self.follow_default_model(default);
@@ -1070,7 +1090,8 @@ mod tests {
         // Skill ∩ mission → only tools in BOTH survive.
         let mut c = cfg();
         c.skill_allowed_tools = Some(set(&["Read", "Bash", "Edit"]));
-        c.session_toolset = crate::engine::session_spec::Tools::Mission(Some(set(&["Read", "Bash"])));
+        c.session_toolset =
+            crate::engine::session_spec::Tools::Mission(Some(set(&["Read", "Bash"])));
         let eff = c.effective_tool_restrictions().unwrap();
         assert_eq!(eff, set(&["Read", "Bash"]));
         assert!(!c.is_tool_allowed("Edit"));

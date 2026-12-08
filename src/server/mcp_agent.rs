@@ -274,10 +274,12 @@ pub async fn run(
         // An unpinned run starts on the agent's default in the run's folder.
         let chosen = match &model {
             Some(model) => Some(model.clone()),
-            None => state
-                .manager
-                .agent_model_id(write.as_ref().unwrap_or(&root), &agent_id)
-                .await,
+            None => {
+                state
+                    .manager
+                    .agent_model_id(write.as_ref().unwrap_or(&root), &agent_id)
+                    .await
+            }
         };
         super::api::sessions::check_effort(state, chosen.as_deref(), effort).await?;
     }
@@ -582,7 +584,10 @@ async fn drive(
             // run's would (no model configured, above all).
             let error = format!("failed to create agent '{agent_id}': {e}");
             let why = crate::cannot_run::CannotRun::of_creation_error(&e);
-            state.manager.run_store.record_refusal(&session_id, error.clone(), why);
+            state
+                .manager
+                .run_store
+                .record_refusal(&session_id, error.clone(), why);
             return Err(error);
         }
     };
@@ -648,7 +653,12 @@ async fn drive(
     // Bash stops the `echo > file` end-run around it. cfg isn't reloaded by
     // initialize_loop, so this sticks. (It also flips the session
     // non-interactive on load, matching the permission.json.)
-    let meta = state.manager.global_sessions.get_session_meta(&session_id).ok().flatten();
+    let meta = state
+        .manager
+        .global_sessions
+        .get_session_meta(&session_id)
+        .ok()
+        .flatten();
     seat_delegate(&mut engine, meta.as_ref(), write);
 
     // Register the turn just as typed chat does, including its terminal event.
@@ -669,10 +679,15 @@ async fn drive(
                 .send(crate::server::ServerEvent::StateUpdated);
         },
         async {
-            let search = crate::mcp_client::qualify(crate::mcp_client::BUILTIN_MEMORY, "memory_search");
+            let search =
+                crate::mcp_client::qualify(crate::mcp_client::BUILTIN_MEMORY, "memory_search");
             if !engine.is_withheld(&search) {
                 crate::server::chat::recall_into_thread(
-                    &state, &agent_id, &prompt, Some(&session_id), &mut engine,
+                    &state,
+                    &agent_id,
+                    &prompt,
+                    Some(&session_id),
+                    &mut engine,
                 )
                 .await;
             }
@@ -686,7 +701,10 @@ async fn drive(
             };
             // The session tells a failure as a chat turn's does, before the
             // turn closes.
-            let shown = result.as_ref().err().and_then(crate::server::chat::helpers::turn_error_row);
+            let shown = result
+                .as_ref()
+                .err()
+                .and_then(crate::server::chat::helpers::turn_error_row);
             if let Some(shown) = shown {
                 crate::server::chat::helpers::persist_and_emit_message(
                     &state.manager,
@@ -808,6 +826,7 @@ fn delegate_meta(
         // calling agent to decide — unless the caller opts back in.
         model_fallback: Some(new_session_fallback(model_fallback)),
         effort: None,
+        talk_mode: None,
         params: Default::default(),
     };
     meta.params.insert(HOST_PARAM.into(), host.into());
@@ -910,7 +929,9 @@ fn session_meta(
     session: &str,
 ) -> Result<crate::state_fs::sessions::SessionMeta, String> {
     if crate::state_fs::day_session::is_day_session(session) {
-        return Err(format!("'{session}' is the day's session, not a delegated run"));
+        return Err(format!(
+            "'{session}' is the day's session, not a delegated run"
+        ));
     }
     // A host acts as this Mac's own use: a run of another account here is
     // unknown to it (`day_session::may_enter`).
@@ -1004,7 +1025,14 @@ pub async fn permit(
             "session '{session}' does not ask its caller for permissions"
         ));
     }
-    let label = answer_request((&state.pending_ask_user, &state.events_tx), session, request_id, decision, scope).await?;
+    let label = answer_request(
+        (&state.pending_ask_user, &state.events_tx),
+        session,
+        request_id,
+        decision,
+        scope,
+    )
+    .await?;
     Ok(
         serde_json::json!({"request_id": request_id, "decision": decision, "answer": label})
             .to_string(),
@@ -1013,7 +1041,12 @@ pub async fn permit(
 
 /// Answer the request with the decision's option (`chat::answer_card`).
 async fn answer_request(
-    cards: (&tokio::sync::Mutex<std::collections::HashMap<String, crate::engine::tools::PendingAskUser>>, &crate::engine::event_bus::EventBus),
+    cards: (
+        &tokio::sync::Mutex<
+            std::collections::HashMap<String, crate::engine::tools::PendingAskUser>,
+        >,
+        &crate::engine::event_bus::EventBus,
+    ),
     session: &str,
     request_id: &str,
     decision: &str,
@@ -1023,7 +1056,11 @@ async fn answer_request(
     let choose = |entry: &crate::engine::tools::PendingAskUser| {
         let label = decision_label(entry, session, decision, scope)?;
         chosen = label.clone();
-        Ok(vec![crate::engine::tools::AskUserAnswer { question_index: 0, selected: vec![label], custom_text: None }])
+        Ok(vec![crate::engine::tools::AskUserAnswer {
+            question_index: 0,
+            selected: vec![label],
+            custom_text: None,
+        }])
     };
     use crate::engine::tool_exec::{answer_card, NotAnswered};
     match answer_card(cards, request_id, choose).await {
@@ -1133,7 +1170,10 @@ fn wait_ready(work: &super::api::sessions::RunningWork, pending_turn: bool) -> b
 async fn probe_session(state: &ServerState, session: &str) -> (Vec<serde_json::Value>, bool) {
     let pending = pending_requests(state, session).await;
     let work = super::api::sessions::session_running_work(state, session).await;
-    (pending, wait_ready(&work, state.manager.has_pending_turn(session)))
+    (
+        pending,
+        wait_ready(&work, state.manager.has_pending_turn(session)),
+    )
 }
 
 #[derive(serde::Deserialize)]
@@ -1480,8 +1520,14 @@ mod wait_ready_tests {
         ));
         task.await.unwrap();
         let told = still_running_text(9527, "s1");
-        assert!(told.contains("call agent_status (op=session) once"), "{told}");
-        assert!(told.contains("start a new watch") && told.contains("Never poll"), "{told}");
+        assert!(
+            told.contains("call agent_status (op=session) once"),
+            "{told}"
+        );
+        assert!(
+            told.contains("start a new watch") && told.contains("Never poll"),
+            "{told}"
+        );
     }
 
     #[tokio::test]
@@ -1607,7 +1653,14 @@ mod wait_ready_tests {
     /// follow-up's sender: such a run reads as started by the default host.
     #[test]
     fn a_host_that_names_no_outside_caller_is_not_a_sender() {
-        for host in ["user", "system", "compaction", "world", "memory-recall", "ling"] {
+        for host in [
+            "user",
+            "system",
+            "compaction",
+            "world",
+            "memory-recall",
+            "ling",
+        ] {
             let meta = delegate_meta("s", "t", "ling", None, host, false, None);
             assert_eq!(run_host(&meta), DEFAULT_HOST, "{host}");
         }
@@ -1687,7 +1740,10 @@ mod wait_ready_tests {
             row("system", "Background task sh-2 ended: completed", false),
             row("ling", "", false),
         ];
-        assert_eq!(run_reply(messages, DEFAULT_HOST).as_deref(), Some("The watcher ended."));
+        assert_eq!(
+            run_reply(messages, DEFAULT_HOST).as_deref(),
+            Some("The watcher ended.")
+        );
         // A restart's continue turn, recall and compaction rows are no reply
         // of their own; the restart's turn goes on with the run.
         let mut restart = row("system", "The engine restarted (from 2.1.0 …", false);
@@ -1700,7 +1756,10 @@ mod wait_ready_tests {
             row("ling", "Done after the restart.", false),
             row("compaction", "Summary …", false),
         ];
-        assert_eq!(run_reply(messages, DEFAULT_HOST).as_deref(), Some("Done after the restart."));
+        assert_eq!(
+            run_reply(messages, DEFAULT_HOST).as_deref(),
+            Some("Done after the restart.")
+        );
         // A new prompt starts over: nothing from before answers it.
         let messages = vec![
             row("ling", "old answer", false),
@@ -1717,8 +1776,13 @@ mod wait_ready_tests {
     /// cannot each have their own rule again.
     #[test]
     fn a_runs_end_is_decided_in_wait_ready_alone() {
-        let reads = include_str!("mcp_agent.rs").matches(concat!("work", ".turn")).count();
-        assert_eq!(reads, 1, "a second reading of the running turn: ask wait_ready");
+        let reads = include_str!("mcp_agent.rs")
+            .matches(concat!("work", ".turn"))
+            .count();
+        assert_eq!(
+            reads, 1,
+            "a second reading of the running turn: ask wait_ready"
+        );
     }
 }
 
@@ -1759,8 +1823,13 @@ pub(crate) enum HostMode {
 }
 
 impl HostMode {
-    pub(crate) const ALL: [Self; 5] =
-        [Self::Plan, Self::Default, Self::AcceptEdits, Self::Auto, Self::BypassPermissions];
+    pub(crate) const ALL: [Self; 5] = [
+        Self::Plan,
+        Self::Default,
+        Self::AcceptEdits,
+        Self::Auto,
+        Self::BypassPermissions,
+    ];
 
     /// The word the host sends.
     pub(crate) fn word(self) -> &'static str {
@@ -1821,7 +1890,8 @@ fn live_default(
     default: Option<&str>,
 ) -> Option<String> {
     default.and_then(|id| {
-        crate::engine::model_choice::live(models, crate::engine::model_choice::Asker::Owner, id).ok()
+        crate::engine::model_choice::live(models, crate::engine::model_choice::Asker::Owner, id)
+            .ok()
     })
 }
 
@@ -1975,7 +2045,10 @@ mod tests {
         }
         assert!(permission_mapping(Some("bad"), true).is_err());
         for mode in HostMode::ALL {
-            assert_eq!(permission_mapping(Some(mode.word()), true).unwrap(), mode.grant());
+            assert_eq!(
+                permission_mapping(Some(mode.word()), true).unwrap(),
+                mode.grant()
+            );
         }
         assert_eq!(
             permission_mapping(None, true).unwrap(),
@@ -2121,7 +2194,14 @@ mod permit_tests {
             }
             tokio::task::yield_now().await;
         };
-        let answered = answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", &id, decision, scope).await;
+        let answered = answer_request(
+            (&pending, &crate::engine::event_bus::EventBus::new(4)),
+            "s1",
+            &id,
+            decision,
+            scope,
+        )
+        .await;
         if answered.is_err() {
             ask.abort();
             return (answered, None);
@@ -2201,15 +2281,28 @@ mod permit_tests {
                 }
                 tokio::task::yield_now().await;
             };
-            let refused = answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", &id, decision, scope).await;
+            let refused = answer_request(
+                (&pending, &crate::engine::event_bus::EventBus::new(4)),
+                "s1",
+                &id,
+                decision,
+                scope,
+            )
+            .await;
             assert!(
                 refused.as_ref().unwrap_err().contains("allow_once or deny"),
                 "{refused:?}"
             );
             // Still pending: the caller can answer it once.
-            let label = answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", &id, "allow_once", None)
-                .await
-                .unwrap();
+            let label = answer_request(
+                (&pending, &crate::engine::event_bus::EventBus::new(4)),
+                "s1",
+                &id,
+                "allow_once",
+                None,
+            )
+            .await
+            .unwrap();
             assert_eq!(label, crate::engine::permission::ALLOW_ONCE);
             assert!(ask.await.unwrap().flatten().is_some());
         }
@@ -2272,15 +2365,33 @@ mod permit_tests {
                 },
             );
         }
-        assert!(answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", "other", "allow_once", None)
-            .await
-            .is_err());
-        assert!(answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", "person", "allow_once", None)
-            .await
-            .is_err());
-        assert!(answer_request((&pending, &crate::engine::event_bus::EventBus::new(4)), "s1", "missing", "deny", None)
-            .await
-            .is_err());
+        assert!(answer_request(
+            (&pending, &crate::engine::event_bus::EventBus::new(4)),
+            "s1",
+            "other",
+            "allow_once",
+            None
+        )
+        .await
+        .is_err());
+        assert!(answer_request(
+            (&pending, &crate::engine::event_bus::EventBus::new(4)),
+            "s1",
+            "person",
+            "allow_once",
+            None
+        )
+        .await
+        .is_err());
+        assert!(answer_request(
+            (&pending, &crate::engine::event_bus::EventBus::new(4)),
+            "s1",
+            "missing",
+            "deny",
+            None
+        )
+        .await
+        .is_err());
         assert_eq!(
             pending.lock().await.len(),
             2,
@@ -2445,6 +2556,7 @@ mod permit_tests {
             started_at: 1,
             ended_at: None,
             model: None,
+            aloud: false,
         }
     }
 
@@ -2481,10 +2593,8 @@ mod permit_tests {
     fn a_kept_preset_record_leaves_the_delegate_preset() {
         use crate::engine::session_spec::{Permission, Preset, SessionSpec, Tools};
         let mut meta = delegate_meta("s", "t", "ling", None, "claude-code", true, None);
-        meta.params.insert(
-            crate::server::mcp_grants::GRANTS_PARAM.into(),
-            "{}".into(),
-        );
+        meta.params
+            .insert(crate::server::mcp_grants::GRANTS_PARAM.into(), "{}".into());
         let spec = SessionSpec::of(&meta);
         assert_eq!(spec.preset, Preset::Delegate);
         assert_eq!(spec.tools, Tools::Delegate { write: true });
@@ -2585,7 +2695,10 @@ mod permit_tests {
         assert_eq!(why["reason"], "usage_limit", "{frame}");
         assert_eq!(why["model"], "m");
         assert_eq!(why["resets_at"], "2999-01-01T00:00:00Z");
-        assert!(why["resets_in_secs"].as_u64().unwrap() > 0, "counted when read");
+        assert!(
+            why["resets_in_secs"].as_u64().unwrap() > 0,
+            "counted when read"
+        );
         assert_eq!(why["work_kept"], true);
         assert!(why["line"].as_str().unwrap().contains("never retry before"));
     }
@@ -2690,7 +2803,13 @@ mod permit_tests {
         // An empty preset writes the file a run without one gets.
         let (a, b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
         let mut spec = SessionSpec::of(&meta);
-        seed_permissions(&mut spec, a.path(), "/w/wt", false, Some(PermissionMode::Edit));
+        seed_permissions(
+            &mut spec,
+            a.path(),
+            "/w/wt",
+            false,
+            Some(PermissionMode::Edit),
+        );
         let empty = Sifted::default();
         seed_permissions_with(
             &mut spec,
@@ -2700,8 +2819,7 @@ mod permit_tests {
             Some(PermissionMode::Edit),
             Some(&empty),
         );
-        let read =
-            |d: &tempfile::TempDir| std::fs::read(d.path().join("permission.json")).unwrap();
+        let read = |d: &tempfile::TempDir| std::fs::read(d.path().join("permission.json")).unwrap();
         assert_eq!(read(&a), read(&b));
     }
 
@@ -2715,7 +2833,11 @@ mod permit_tests {
         }
         assert!(grants["properties"].get("tools").is_none());
         assert!(!grants["description"].as_str().unwrap().contains("tools"));
-        assert!(schema["required"].as_array().unwrap().iter().all(|k| k != "grants"));
+        assert!(schema["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|k| k != "grants"));
     }
 
     #[test]

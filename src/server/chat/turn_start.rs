@@ -128,9 +128,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
-            | Self::Hers(_) => {
-                ReadStart::Unattended(was)
-            }
+            | Self::Hers(_) => ReadStart::Unattended(was),
         }
         .standing()
     }
@@ -141,7 +139,9 @@ impl TurnStart {
     fn person_spoke(self) -> bool {
         match self {
             Self::OwnerHere | Self::Person | Self::Aloud | Self::LiveVoice => true,
-            Self::BesideTheTalk | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => false,
+            Self::BesideTheTalk | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
+                false
+            }
         }
     }
 
@@ -159,6 +159,20 @@ impl TurnStart {
             | Self::Resumed
             | Self::Engine
             | Self::Hers(_) => false,
+        }
+    }
+
+    /// Whether the turn speaks to someone listening, when a talk that reads
+    /// replies aloud holds the floor (`live_talk::mode::answers_aloud`, the
+    /// one decider, adds the talk): a person's line said aloud (`heard`), a
+    /// task's end told, and a look beside a talk (the one a switch of mode
+    /// leaves behind). A typed line is read on the screen; her turns,
+    /// relayed and resent lines, and a live voice's own turn are not this.
+    pub(crate) fn is_for_a_listener(self, heard: bool) -> bool {
+        match self {
+            Self::OwnerHere | Self::Person => heard,
+            Self::Engine | Self::BesideTheTalk => true,
+            Self::Aloud | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Hers(_) => false,
         }
     }
 
@@ -267,7 +281,10 @@ impl TurnStart {
     /// session — decided here, where every turn of a session meets, and
     /// never left over from the turn before.
     pub(crate) fn stand_for_reads(self, engine: &mut AgentEngine) {
-        let (was, drove) = (engine.session_spec().read_origin, engine.session_spec().driver);
+        let (was, drove) = (
+            engine.session_spec().read_origin,
+            engine.session_spec().driver,
+        );
         let (stands, drives) = (self.reads(was), self.driver());
         if stands != was || drives != drove {
             engine.respec(|spec| {
@@ -287,7 +304,11 @@ impl TurnStart {
     /// `turn` as this start begins it: whether a person spoke is the
     /// start's, whatever the caller built.
     pub(crate) fn settings(self, turn: TurnSettings) -> TurnSettings {
-        TurnSettings { person_spoke: self.person_spoke(), heard: self.heard(turn.heard), ..turn }
+        TurnSettings {
+            person_spoke: self.person_spoke(),
+            heard: self.heard(turn.heard),
+            ..turn
+        }
     }
 
     /// The words heard, kept on a spoken turn alone — and a spoken turn that
@@ -317,6 +338,15 @@ mod tests {
     /// Every kind of start × what it says — the design table, executable.
     /// (reads after an owner's turn, reads after a task, a person spoke, the
     /// origin's name.)
+    /// Her avatar's spoken words are hers to answer aloud, never a cascade
+    /// talk's line (`live_talk::mode::answers_aloud` holds the rest of the table).
+    #[test]
+    fn her_avatars_words_are_not_a_listeners_turn() {
+        for heard in [false, true] {
+            assert!(!TurnStart::Aloud.is_for_a_listener(heard));
+        }
+    }
+
     #[test]
     fn every_start_projects_as_the_table_says() {
         use ReadOrigin::{LocalOwner, LocalTask, Other};
@@ -328,35 +358,78 @@ mod tests {
             (TurnStart::Relayed, LocalTask, LocalTask, false, "user"),
             (TurnStart::Resumed, LocalTask, LocalTask, false, "user"),
             (TurnStart::Engine, LocalTask, LocalTask, false, "user"),
-            (TurnStart::BesideTheTalk, LocalTask, LocalTask, false, "user"),
-            (TurnStart::Hers(Origin::Asked), LocalTask, LocalTask, false, "asked"),
-            (TurnStart::Hers(Origin::Glance), LocalTask, LocalTask, false, "glance"),
+            (
+                TurnStart::BesideTheTalk,
+                LocalTask,
+                LocalTask,
+                false,
+                "user",
+            ),
+            (
+                TurnStart::Hers(Origin::Asked),
+                LocalTask,
+                LocalTask,
+                false,
+                "asked",
+            ),
+            (
+                TurnStart::Hers(Origin::Glance),
+                LocalTask,
+                LocalTask,
+                false,
+                "glance",
+            ),
         ];
         for (start, after_owner, after_task, spoke, name) in rows {
             assert_eq!(start.reads(LocalOwner), after_owner, "{start:?}");
             assert_eq!(start.reads(LocalTask), after_task, "{start:?}");
-            assert_eq!(start.reads(Other), if start == TurnStart::OwnerHere { LocalOwner } else { Other }, "{start:?}");
+            assert_eq!(
+                start.reads(Other),
+                if start == TurnStart::OwnerHere {
+                    LocalOwner
+                } else {
+                    Other
+                },
+                "{start:?}"
+            );
             assert_eq!(start.person_spoke(), spoke, "{start:?}");
             assert_eq!(start.asked_aloud(), start == TurnStart::Aloud, "{start:?}");
             assert_eq!(start.origin().name(), name, "{start:?}");
             let voice = matches!(start, TurnStart::LiveVoice);
             assert_eq!(start.driver() == Driver::LiveVoice, voice, "{start:?}");
             assert_eq!(start.side() == Side::Voice, voice, "{start:?}");
-            assert_eq!(start.keeps_its_kickoff(), start != TurnStart::BesideTheTalk, "{start:?}");
+            assert_eq!(
+                start.keeps_its_kickoff(),
+                start != TurnStart::BesideTheTalk,
+                "{start:?}"
+            );
             let held = start == TurnStart::BesideTheTalk || start.origin().held();
             assert_eq!(start.holds_its_reply(), held, "{start:?}");
-            assert_eq!(start.keeps_words_over_a_silence(), start == TurnStart::BesideTheTalk, "{start:?}");
+            assert_eq!(
+                start.keeps_words_over_a_silence(),
+                start == TurnStart::BesideTheTalk,
+                "{start:?}"
+            );
         }
     }
 
     #[test]
     fn a_chat_message_is_started_by_its_door_and_session() {
-        assert_eq!(TurnStart::of_chat(LocalPerson, false, true), TurnStart::OwnerHere);
+        assert_eq!(
+            TurnStart::of_chat(LocalPerson, false, true),
+            TurnStart::OwnerHere
+        );
         // Not the owner's own plain chat (a skill's page, a room's guest).
-        assert_eq!(TurnStart::of_chat(LocalPerson, false, false), TurnStart::Person);
+        assert_eq!(
+            TurnStart::of_chat(LocalPerson, false, false),
+            TurnStart::Person
+        );
         // Not at this Mac: a person's words, no standing as the owner.
         assert_eq!(TurnStart::of_chat(Remote, false, true), TurnStart::Person);
-        assert_eq!(TurnStart::of_chat(LocalPerson, true, true), TurnStart::Relayed);
+        assert_eq!(
+            TurnStart::of_chat(LocalPerson, true, true),
+            TurnStart::Relayed
+        );
         assert_eq!(TurnStart::of_chat(Remote, true, false), TurnStart::Relayed);
         // A resent message is nobody's typing now, whoever typed it once.
         assert_eq!(TurnStart::of_chat(Resumed, false, true), TurnStart::Resumed);
@@ -367,7 +440,10 @@ mod tests {
     fn a_turn_told_is_hers_only_to_her() {
         assert_eq!(TurnStart::told("ling", Origin::TaskEnd), TurnStart::Engine);
         assert_eq!(TurnStart::told("ling", Origin::Person), TurnStart::Engine);
-        assert_eq!(TurnStart::told("yinyue", Origin::TaskEnd), TurnStart::Hers(Origin::TaskEnd));
+        assert_eq!(
+            TurnStart::told("yinyue", Origin::TaskEnd),
+            TurnStart::Hers(Origin::TaskEnd)
+        );
         // A delegated run in her session is not her person's words.
         assert_eq!(TurnStart::told("yinyue", Origin::Person), TurnStart::Engine);
     }
@@ -376,12 +452,32 @@ mod tests {
     /// keeps them (an empty line when none came), every other start none.
     #[test]
     fn the_words_heard_are_a_spoken_turns_and_no_other_starts() {
-        let words = || TurnSettings { heard: Some("Allow once".into()), ..Default::default() };
-        assert_eq!(TurnStart::Aloud.settings(words()).heard.as_deref(), Some("Allow once"));
-        assert_eq!(TurnStart::Aloud.settings(TurnSettings::default()).heard.as_deref(), Some(""), "fail closed");
+        let words = || TurnSettings {
+            heard: Some("Allow once".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            TurnStart::Aloud.settings(words()).heard.as_deref(),
+            Some("Allow once")
+        );
+        assert_eq!(
+            TurnStart::Aloud
+                .settings(TurnSettings::default())
+                .heard
+                .as_deref(),
+            Some(""),
+            "fail closed"
+        );
         for start in [
-            TurnStart::OwnerHere, TurnStart::Person, TurnStart::LiveVoice, TurnStart::Relayed, TurnStart::Resumed, TurnStart::Engine,
-            TurnStart::BesideTheTalk, TurnStart::Hers(Origin::Glance), TurnStart::resent_at_her_door(Origin::Person),
+            TurnStart::OwnerHere,
+            TurnStart::Person,
+            TurnStart::LiveVoice,
+            TurnStart::Relayed,
+            TurnStart::Resumed,
+            TurnStart::Engine,
+            TurnStart::BesideTheTalk,
+            TurnStart::Hers(Origin::Glance),
+            TurnStart::resent_at_her_door(Origin::Person),
         ] {
             assert_eq!(start.settings(words()).heard, None, "{start:?}");
         }
@@ -395,7 +491,10 @@ mod tests {
         assert_eq!(TurnStart::at_her_avatar(false), TurnStart::Person);
         assert!(TurnStart::at_her_avatar(true).asked_aloud());
         assert!(!TurnStart::at_her_avatar(false).asked_aloud());
-        for start in [TurnStart::at_her_avatar(true), TurnStart::at_her_avatar(false)] {
+        for start in [
+            TurnStart::at_her_avatar(true),
+            TurnStart::at_her_avatar(false),
+        ] {
             assert!(start.person_spoke());
             assert_eq!(start.origin(), Origin::Person);
         }
@@ -405,9 +504,18 @@ mod tests {
 
     #[test]
     fn her_kinds_are_hers_and_a_persons_is_the_answer_path() {
-        assert_eq!(TurnStart::at_her_door(Origin::Person).origin(), Origin::Person);
-        assert_eq!(TurnStart::at_her_door(Origin::Glance), TurnStart::Hers(Origin::Glance));
-        assert_eq!(TurnStart::resent_at_her_door(Origin::Asked), TurnStart::Hers(Origin::Asked));
+        assert_eq!(
+            TurnStart::at_her_door(Origin::Person).origin(),
+            Origin::Person
+        );
+        assert_eq!(
+            TurnStart::at_her_door(Origin::Glance),
+            TurnStart::Hers(Origin::Glance)
+        );
+        assert_eq!(
+            TurnStart::resent_at_her_door(Origin::Asked),
+            TurnStart::Hers(Origin::Asked)
+        );
     }
 }
 
@@ -425,7 +533,9 @@ mod structure_lock {
             .map(|(rel, code)| {
                 let n = code
                     .match_indices(needle)
-                    .filter(|(at, _)| !code[..*at].ends_with(|c: char| c.is_alphanumeric() || c == '_'))
+                    .filter(|(at, _)| {
+                        !code[..*at].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+                    })
                     .count();
                 (rel, n)
             })
@@ -441,7 +551,10 @@ mod structure_lock {
             .into_iter()
             .filter(|(rel, _)| rel != here && rel.starts_with("src/"))
             .collect();
-        assert!(elsewhere.is_empty(), "`{needle}` is decided in `turn_start` alone: {elsewhere:?}");
+        assert!(
+            elsewhere.is_empty(),
+            "`{needle}` is decided in `turn_start` alone: {elsewhere:?}"
+        );
     }
 
     /// A tripwire for the plain forms, not a proof (the exhaustive matches
@@ -466,7 +579,10 @@ mod structure_lock {
             .collect();
         assert_eq!(
             calls,
-            [("src/server/chat/handler.rs".to_string(), 1), ("src/server/chat/plan_flow.rs".to_string(), 1)],
+            [
+                ("src/server/chat/handler.rs".to_string(), 1),
+                ("src/server/chat/plan_flow.rs".to_string(), 1)
+            ],
         );
     }
 
@@ -485,14 +601,23 @@ mod structure_lock {
                 "crates/linggen-engine/src/engine/side.rs",
                 "src/server/chat/turn_start.rs",
             ];
-            found(needle).into_iter().filter(|(rel, _)| !own.iter().any(|o| rel.starts_with(o))).collect()
+            found(needle)
+                .into_iter()
+                .filter(|(rel, _)| !own.iter().any(|o| rel.starts_with(o)))
+                .collect()
         };
         assert_eq!(outside("driven_by("), [want("src/server/chat/admin.rs", 1)]);
         for set in ["driver = ", "driver: Driver::"] {
             assert!(outside(set).is_empty(), "`{set}`: {:?}", outside(set));
         }
-        assert_eq!(outside("TurnStart::LiveVoice"), [want("src/server/live_talk/turn.rs", 1)]);
-        assert_eq!(outside("stand_down("), [want("src/server/chat/handler.rs", 1)]);
+        assert_eq!(
+            outside("TurnStart::LiveVoice"),
+            [want("src/server/live_talk/turn.rs", 1)]
+        );
+        assert_eq!(
+            outside("stand_down("),
+            [want("src/server/chat/handler.rs", 1)]
+        );
         // A turn beside a talk is driven as a typed one (the voice's driver
         // would give it the lean prompt, no manuals), keeps no kickoff row
         // and holds its reply. The talk's watch is the one file that starts
@@ -502,7 +627,10 @@ mod structure_lock {
         assert_eq!(TurnStart::BesideTheTalk.driver(), Driver::Typed);
         assert!(!TurnStart::BesideTheTalk.keeps_its_kickoff());
         assert!(TurnStart::BesideTheTalk.holds_its_reply());
-        assert_eq!(outside("TurnStart::BesideTheTalk"), [want("src/server/live_talk/watch.rs", 1)]);
+        assert_eq!(
+            outside("TurnStart::BesideTheTalk"),
+            [want("src/server/live_talk/watch.rs", 1)]
+        );
     }
 
     /// The words a person spoke reach the one place that weighs a spoken
@@ -511,7 +639,10 @@ mod structure_lock {
     /// tools, and nothing else names them.
     #[test]
     fn the_words_heard_reach_answer_prompt_by_one_road() {
-        let mut files: Vec<String> = found("heard_aloud").into_iter().map(|(rel, _)| rel).collect();
+        let mut files: Vec<String> = found("heard_aloud")
+            .into_iter()
+            .map(|(rel, _)| rel)
+            .collect();
         files.sort();
         assert_eq!(
             files,
@@ -523,7 +654,14 @@ mod structure_lock {
         );
         // The decision is made in `relay_selection` alone, and called once.
         let tool = found("relay_selection(");
-        assert_eq!(tool, [("crates/linggen-engine/src/engine/tools/builtin/answer_prompt.rs".to_string(), 2)], "the function, and its one call");
+        assert_eq!(
+            tool,
+            [(
+                "crates/linggen-engine/src/engine/tools/builtin/answer_prompt.rs".to_string(),
+                2
+            )],
+            "the function, and its one call"
+        );
     }
 
     /// What a turn may read without asking is decided by one exhaustive
@@ -535,11 +673,25 @@ mod structure_lock {
     fn a_standing_for_reads_is_named_in_one_place() {
         let home = "crates/linggen-engine/src/engine/permission/read_scope.rs";
         let outside = |needle: &str| -> Vec<(String, usize)> {
-            found(needle).into_iter().filter(|(rel, _)| rel != home).collect()
+            found(needle)
+                .into_iter()
+                .filter(|(rel, _)| rel != home)
+                .collect()
         };
-        for word in ["LocalOwner", "LocalDelegate", "LocalTask", "ReadOrigin::Other", "ReadOrigin::{", ".task_child(", ".unattended("] {
+        for word in [
+            "LocalOwner",
+            "LocalDelegate",
+            "LocalTask",
+            "ReadOrigin::Other",
+            "ReadOrigin::{",
+            ".task_child(",
+            ".unattended(",
+        ] {
             let named = outside(word);
-            assert!(named.is_empty(), "`{word}` names a standing for reads outside `read_scope.rs`: {named:?}");
+            assert!(
+                named.is_empty(),
+                "`{word}` names a standing for reads outside `read_scope.rs`: {named:?}"
+            );
         }
         // The starts, one by one: each is made at its own door and nowhere
         // else — this is the design table. (A start moved to another door, or
@@ -548,16 +700,28 @@ mod structure_lock {
         let engine = "crates/linggen-engine/src/engine/";
         let table: [(&str, Vec<(String, usize)>); 5] = [
             // The owner typed it, at this Mac, in their own chat.
-            ("ReadStart::OwnerTyped", vec![want("src/server/chat/turn_start.rs", 1)]),
+            (
+                "ReadStart::OwnerTyped",
+                vec![want("src/server/chat/turn_start.rs", 1)],
+            ),
             // A host program at this Mac, through the owner's own door.
-            ("ReadStart::HostAtThisMac", vec![want("src/server/mcp/mod.rs", 1)]),
+            (
+                "ReadStart::HostAtThisMac",
+                vec![want("src/server/mcp/mod.rs", 1)],
+            ),
             // Any other start of a turn nobody typed; an instruction file the engine reads for the prompt.
             (
                 "ReadStart::Unattended(",
-                vec![want(&format!("{engine}permission/model.rs"), 1), want("src/server/chat/turn_start.rs", 1)],
+                vec![
+                    want(&format!("{engine}permission/model.rs"), 1),
+                    want("src/server/chat/turn_start.rs", 1),
+                ],
             ),
             // A Task child, a Task tool call's and a batch of delegations' alike.
-            ("ReadStart::TaskChild(", vec![want(&format!("{engine}tool_exec.rs"), 1)]),
+            (
+                "ReadStart::TaskChild(",
+                vec![want(&format!("{engine}tool_exec.rs"), 1)],
+            ),
             // Not this Mac's door; a mission or a skill's page (`read_origin()`);
             // a check that names no turn (`check_permission_for`, no caller outside tests).
             (
@@ -570,11 +734,18 @@ mod structure_lock {
             ),
         ];
         for (start, sites) in table {
-            assert_eq!(outside(start), sites, "`{start}` is made at its own doors only");
+            assert_eq!(
+                outside(start),
+                sites,
+                "`{start}` is made at its own doors only"
+            );
         }
         // A session no start has been put on yet stands as no one: the
         // default, which is `NoStanding`, held in these places only.
-        assert_eq!(outside("read_origin: Default::default()"), [want(&format!("{engine}session_spec/mod.rs"), 2)]);
+        assert_eq!(
+            outside("read_origin: Default::default()"),
+            [want(&format!("{engine}session_spec/mod.rs"), 2)]
+        );
         assert_eq!(
             outside("parent_read_origin: Default::default()"),
             [want(&format!("{engine}tools/mod.rs"), 1)],
@@ -585,7 +756,7 @@ mod structure_lock {
             [
                 want("crates/linggen-engine/src/engine/tools/delegation.rs", 1), // the child's, as given
                 want("src/server/chat/turn_start.rs", 1), // `stand_for_reads`
-                want("src/server/mcp_agent.rs", 1), // the door's, as given
+                want("src/server/mcp_agent.rs", 1),       // the door's, as given
             ],
         );
     }
@@ -598,7 +769,10 @@ mod structure_lock {
     fn a_turn_that_can_read_stands_for_reads_from_its_own_start() {
         const READS_NOTHING: &[&str] = &["src/server/chat/light.rs"];
         for (rel, code) in production_code(&["src"]) {
-            let builds = code.replace("struct ChatRunCtx {", "").replace("impl ChatRunCtx {", "").contains("ChatRunCtx {");
+            let builds = code
+                .replace("struct ChatRunCtx {", "")
+                .replace("impl ChatRunCtx {", "")
+                .contains("ChatRunCtx {");
             if !builds || rel.ends_with("tests.rs") || READS_NOTHING.contains(&rel.as_str()) {
                 continue;
             }
@@ -615,13 +789,22 @@ mod structure_lock {
     #[test]
     fn a_guardrail_is_chosen_by_one_mapping_only() {
         for (rel, code) in production_code(&["src"]) {
-            let own = ["src/server/resident/guard.rs", "src/server/resident/triggers.rs"];
+            let own = [
+                "src/server/resident/guard.rs",
+                "src/server/resident/triggers.rs",
+            ];
             if rel.ends_with("tests.rs") || own.contains(&rel.as_str()) {
                 continue;
             }
             for line in code.lines().filter(|l| l.contains("Source::")) {
-                let checks = ["held_now(", "pass_guards(", ".check("].iter().any(|c| line.contains(c));
-                assert!(!checks, "{rel}: `{}` picks a guardrail by hand", line.trim());
+                let checks = ["held_now(", "pass_guards(", ".check("]
+                    .iter()
+                    .any(|c| line.contains(c));
+                assert!(
+                    !checks,
+                    "{rel}: `{}` picks a guardrail by hand",
+                    line.trim()
+                );
             }
         }
     }
@@ -638,10 +821,10 @@ mod structure_lock {
         assert_eq!(
             used,
             [
-                want("src/server/mcp_agent.rs", 1),     // a delegated run told into a session
+                want("src/server/mcp_agent.rs", 1), // a delegated run told into a session
                 want("src/server/resident/triggers.rs", 1), // `unprompted_source`: not unprompted
                 want("src/server/resident/turn.rs", 1), // the sender string
-                want("src/server/restart.rs", 1),       // a plan from before origins were kept
+                want("src/server/restart.rs", 1),   // a plan from before origins were kept
             ],
         );
     }

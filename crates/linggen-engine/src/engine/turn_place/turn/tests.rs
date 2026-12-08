@@ -23,6 +23,8 @@ fn moment() -> TurnSettings {
     TurnSettings {
         person_spoke: true,
         heard: None,
+        aloud: true,
+        unheard: Some("and the test passes".into()),
         withheld: ["agent_chat".to_string()].into(),
         allowlist: Some(["sense".to_string()].into()),
         language: Some("zh-Hans".into()),
@@ -61,14 +63,30 @@ fn an_ended_turn_leaves_nothing_of_its_settings() {
 #[test]
 fn the_words_heard_belong_to_their_turn_alone() {
     let mut engine = engine();
-    engine.begin_turn(TurnSettings { person_spoke: true, heard: Some("Allow once".into()), ..Default::default() });
-    assert_eq!(engine.tools.builtins.heard_aloud.as_deref(), Some("Allow once"));
+    engine.begin_turn(TurnSettings {
+        person_spoke: true,
+        heard: Some("Allow once".into()),
+        ..Default::default()
+    });
+    assert_eq!(
+        engine.tools.builtins.heard_aloud.as_deref(),
+        Some("Allow once")
+    );
     assert_eq!(engine.turn_settings().heard.as_deref(), Some("Allow once"));
     engine.end_turn();
     assert_eq!(engine.tools.builtins.heard_aloud, None);
-    engine.begin_turn(TurnSettings { heard: Some("Deny".into()), ..Default::default() });
-    engine.begin_turn(TurnSettings { person_spoke: true, ..Default::default() });
-    assert_eq!(engine.tools.builtins.heard_aloud, None, "a turn begun after a spoken one has no words heard");
+    engine.begin_turn(TurnSettings {
+        heard: Some("Deny".into()),
+        ..Default::default()
+    });
+    engine.begin_turn(TurnSettings {
+        person_spoke: true,
+        ..Default::default()
+    });
+    assert_eq!(
+        engine.tools.builtins.heard_aloud, None,
+        "a turn begun after a spoken one has no words heard"
+    );
 }
 
 #[test]

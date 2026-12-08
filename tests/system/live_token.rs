@@ -110,8 +110,9 @@ async fn qwen_respond(
             axum::Json(json!({"token": QWEN_TOKEN, "expires_at": 1_800_000_000})).into_response()
         }
         Answer::Status(code) => {
-            let text = json!({"code": "InvalidApiKey", "message": format!("{PROVIDER_BODY} {auth}")})
-                .to_string();
+            let text =
+                json!({"code": "InvalidApiKey", "message": format!("{PROVIDER_BODY} {auth}")})
+                    .to_string();
             (StatusCode::from_u16(code).unwrap(), text).into_response()
         }
     }
@@ -339,17 +340,15 @@ async fn a_page_in_a_loop_is_slowed_down() {
     let api = TokenApi::start(Answer::Token).await;
     let w = world(&api, true, false).await;
     let mut statuses = Vec::new();
-    for _ in 0..8 {
+    for _ in 0..13 {
         statuses.push(post_token(&w, json!({"provider": "google"})).await.0);
     }
-    assert_eq!(
-        statuses,
-        vec![200, 200, 200, 200, 200, 429, 429, 429],
-        "five a minute"
-    );
+    let mut want = vec![200; 10];
+    want.extend([429; 3]);
+    assert_eq!(statuses, want, "ten a minute");
     assert_eq!(
         api.requests().len(),
-        5,
+        10,
         "a refused call reached the provider"
     );
     let (_, got) = post_token(&w, json!({"provider": "google"})).await;
@@ -445,7 +444,10 @@ async fn a_phone_that_is_not_the_owner_is_refused_and_told_why() {
 
 #[tokio::test]
 async fn qwen_card_cleanup_keeps_the_model_key_and_the_live_authorization() {
-    use linggen_engine::{config::Config, credentials::{self, Credentials}};
+    use linggen_engine::{
+        config::Config,
+        credentials::{self, Credentials},
+    };
     const URL: &str = "https://ap-southeast-1.maas.qwencloudapi.com/compatible-mode/v1";
     const ROW: &str = r#"
 [[models]]
@@ -458,38 +460,82 @@ model = "deepseek-v4.1-flash"
     let api = QwenApi::start(Answer::Token).await;
     let w = World::start(Setup {
         config_append: Some(ROW),
-        env: vec![("LINGGEN_LIVE_ALIBABA_BASE", api.url.clone()), ("LINGGEN_LIVE_ALIBABA_KEY", String::new()), ("LINGGEN_LIVE_DEV", "1".into())],
+        env: vec![
+            ("LINGGEN_LIVE_ALIBABA_BASE", api.url.clone()),
+            ("LINGGEN_LIVE_ALIBABA_KEY", String::new()),
+            ("LINGGEN_LIVE_DEV", "1".into()),
+        ],
         ..Setup::default()
-    }).await;
-    assert_eq!(w.api.put_json("/api/credentials", json!({"endpoints":[
-        {"provider":"qwen", "url":URL, "api_key":OTHER},
-        {"provider":"openai", "url":URL, "api_key":QWEN_KEY}
-    ]})).await.0, 200);
+    })
+    .await;
+    assert_eq!(
+        w.api
+            .put_json(
+                "/api/credentials",
+                json!({"endpoints":[
+                    {"provider":"qwen", "url":URL, "api_key":OTHER},
+                    {"provider":"openai", "url":URL, "api_key":QWEN_KEY}
+                ]})
+            )
+            .await
+            .0,
+        200
+    );
     let config: Config = serde_json::from_value(w.api.get("/api/config").await).unwrap();
     let row = config.models.iter().find(|r| r.id == "own-flash").unwrap();
     let path = w.home.linggen_home().join("credentials.json");
     let live = || post_token(&w, json!({"provider":"alibaba"}));
     assert_eq!(live().await.0, 200);
-    assert_eq!(credentials::resolve_api_key(row, &Credentials::load(&path)).as_deref(), Some(QWEN_KEY));
+    assert_eq!(
+        credentials::resolve_api_key(row, &Credentials::load(&path)).as_deref(),
+        Some(QWEN_KEY)
+    );
     let result = w.api.get("/api/providers").await;
-    let groups: Vec<_> = result["providers"].as_array().unwrap().iter().filter(|p| p["label"] == "Qwen Cloud").collect();
+    let groups: Vec<_> = result["providers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|p| p["label"] == "Qwen Cloud")
+        .collect();
     assert_eq!(groups.len(), 1);
-    assert_eq!(groups[0]["key"], json!({"set":true,"conflict":true,"can_keep_model_key":true}));
+    assert_eq!(
+        groups[0]["key"],
+        json!({"set":true,"conflict":true,"can_keep_model_key":true})
+    );
     assert_eq!(groups[0]["models"].as_array().unwrap().len(), 1);
     let id = groups[0]["id"].as_str().unwrap();
     let key_route = format!("/api/providers/{id}/key");
     let action = json!({"action":"keep_model_key"});
     let (status, cleaned) = w.api.put_json(&key_route, action.clone()).await;
     assert_eq!(status, 200);
-    assert_eq!(cleaned["providers"].as_array().unwrap().iter().find(|p| p["id"] == id).unwrap()["key"], json!({"set":true}));
+    assert_eq!(
+        cleaned["providers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|p| p["id"] == id)
+            .unwrap()["key"],
+        json!({"set":true})
+    );
     for answer in [result, cleaned] {
-        for marker in [QWEN_KEY, OTHER, "api_key"] { assert!(!answer.to_string().contains(marker)); }
+        for marker in [QWEN_KEY, OTHER, "api_key"] {
+            assert!(!answer.to_string().contains(marker));
+        }
     }
     let creds = Credentials::load(&path);
     assert!(creds.endpoint_key("qwen", URL).is_none());
-    assert_eq!(credentials::resolve_api_key(row, &creds).as_deref(), Some(QWEN_KEY));
+    assert_eq!(
+        credentials::resolve_api_key(row, &creds).as_deref(),
+        Some(QWEN_KEY)
+    );
     assert_eq!(live().await.0, 200);
-    assert_eq!(api.requests().iter().map(|(auth, _, _)| auth.clone()).collect::<Vec<_>>(), vec![format!("Bearer {QWEN_KEY}"); 2]);
+    assert_eq!(
+        api.requests()
+            .iter()
+            .map(|(auth, _, _)| auth.clone())
+            .collect::<Vec<_>>(),
+        vec![format!("Bearer {QWEN_KEY}"); 2]
+    );
     assert_eq!(w.api.put_json(&key_route, action).await.0, 409);
 }
 
@@ -520,7 +566,10 @@ async fn the_owner_is_given_a_qwen_short_key_address_and_never_the_long_lived_ke
         got["ws_url"],
         format!("wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/realtime?model=qwen-audio-3.1-realtime-flash&api_key={QWEN_TOKEN}")
     );
-    assert_eq!(got["expires"], "2027-01-15T08:00:00Z", "the service's own end");
+    assert_eq!(
+        got["expires"], "2027-01-15T08:00:00Z",
+        "the service's own end"
+    );
     assert!(
         !got.to_string().contains(QWEN_KEY),
         "the page was handed the long-lived key: {got}"
@@ -582,7 +631,10 @@ async fn a_mac_with_only_a_gemini_key_has_google_ready_and_alibaba_not() {
     );
     let (status, got) = post_token(&w, json!({"provider": "alibaba"})).await;
     assert_eq!((status, got), (409, json!({"error": "no_key"})));
-    assert!(api.requests().is_empty(), "the Gemini key went to a call for Qwen");
+    assert!(
+        api.requests().is_empty(),
+        "the Gemini key went to a call for Qwen"
+    );
 }
 
 #[tokio::test]
@@ -591,7 +643,10 @@ async fn qwen_with_no_key_is_a_refusal_that_calls_nobody() {
     let w = qwen_world(&api, false).await;
     let (status, got) = post_token(&w, json!({"provider": "alibaba"})).await;
     assert_eq!((status, got), (409, json!({"error": "no_key"})));
-    assert!(api.requests().is_empty(), "a request went out without a key");
+    assert!(
+        api.requests().is_empty(),
+        "a request went out without a key"
+    );
     assert!(w
         .engine
         .log()

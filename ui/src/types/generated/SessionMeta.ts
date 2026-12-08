@@ -97,6 +97,13 @@ model_fallback?: boolean | null,
  */
 effort?: string | null, 
 /**
+ * The mode of a talk last opened here (`realtime` or `cascade`): a
+ * switch on the talk bar sticks for the session. None: the session's
+ * default. Written and read only by `server::live_talk::mode`, the one
+ * place that knows the modes.
+ */
+talk_mode?: string, 
+/**
  * The values this session is bound to — the bound skill's declared
  * session parameters (`session-params`), set once when the session is
  * made (`POST /api/sessions` `params`) and checked against the

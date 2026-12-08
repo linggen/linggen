@@ -156,6 +156,12 @@ pub struct PageState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_permission: Option<serde_json::Value>,
 
+    /// Whether a talk may be opened in the session at this page's place, and
+    /// in which modes: `{default, allowed}` (`live_talk::mode::takes_talk`,
+    /// the open door's own judgment); absent where none may.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub takes_talk: Option<crate::server::live_talk::mode::Modes>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub files: Option<Vec<serde_json::Value>>,
 }
@@ -170,8 +176,12 @@ pub struct PageState {
 /// run names the place its turn stands in (`told`, from
 /// `turn_place::told_running`), so a page at another app can say so beside
 /// its Stop; its subagents and every other run name none.
-fn run_row(run: crate::engine::agent::AgentRunRecord, told: Option<&str>) -> Option<serde_json::Value> {
-    let top = run.parent_run_id.is_none() && run.status == crate::engine::agent::AgentRunStatus::Running;
+fn run_row(
+    run: crate::engine::agent::AgentRunRecord,
+    told: Option<&str>,
+) -> Option<serde_json::Value> {
+    let top =
+        run.parent_run_id.is_none() && run.status == crate::engine::agent::AgentRunStatus::Running;
     let mut row = serde_json::to_value(run).ok()?;
     if let Some(place) = told.filter(|_| top) {
         row["place"] = serde_json::Value::from(place);
@@ -214,6 +224,25 @@ fn session_row(s: crate::state_fs::sessions::SessionMeta) -> Option<serde_json::
         v["takes_work"] = serde_json::Value::Bool(true);
     }
     Some(v)
+}
+
+/// Whether a talk may be opened in the session `meta` keeps, at the page of
+/// `app` (none at home), and in which modes — asked as the open door asks
+/// it, of the one who answers a line naming nobody there.
+async fn talk_here(
+    state: &ServerState,
+    meta: &crate::state_fs::sessions::SessionMeta,
+    app: Option<&str>,
+) -> Option<crate::server::live_talk::mode::Modes> {
+    let place = crate::engine::turn_place::TurnPlace::of_request(app, Some(meta));
+    let skill = match place.skill.as_deref() {
+        Some(name) => state.manager.skills.get_skill(name).await,
+        None => None,
+    };
+    let members = crate::server::chat::members::effective(meta, skill.as_ref());
+    let lead = crate::server::chat::members::default_responder(&members);
+    let decl = skill.map(|skill| skill.live);
+    crate::server::live_talk::mode::takes_talk(meta, &lead, decl.as_ref())
 }
 
 /// Dirty-flag bits for tracking which data categories changed.
@@ -260,11 +289,15 @@ pub async fn build_page_state(
     let theirs = |sid: &str| crate::server::day_session::may_enter(sid, person);
     let include_global = (dirty & DIRTY_GLOBAL) != 0;
     let include_scoped = (dirty & DIRTY_SCOPED) != 0;
-    let is_admin = whose.is_none() && user.permission == crate::engine::permission::PermissionMode::Admin;
+    let is_admin =
+        whose.is_none() && user.permission == crate::engine::permission::PermissionMode::Admin;
     // The owner is named as this Mac's account is now, not as it was when
     // the channel opened: its list follows a switch of account.
     let owner_now = (whose.is_none() && person.is_owner()).then(|| person.wire());
-    let user_id = &whose.map(str::to_string).or(owner_now).unwrap_or_else(|| user.user_id.clone());
+    let user_id = &whose
+        .map(str::to_string)
+        .or(owner_now)
+        .unwrap_or_else(|| user.user_id.clone());
 
     // Load room config — needed for consumer filtering and owner room_enabled status.
     let room_cfg = super::room_config::load_room_config();
@@ -302,6 +335,7 @@ pub async fn build_page_state(
         tasks: None,
         sessions: None,
         session_permission: None,
+        takes_talk: None,
         files: None,
     };
 
@@ -369,11 +403,28 @@ pub async fn build_page_state(
             crate::provider::kinds::Kind::Chat,
             &people,
             room_cfg.as_ref().map(|cfg| cfg.shared_models.as_slice()),
-        ).await;
+        )
+        .await;
         ps.models = Some(
             models
                 .into_iter()
-                .map(|Listed { config, auth_ok, effort, remembered_effort, name }| model_row(&config, auth_ok, &effort, remembered_effort.as_deref(), &name))
+                .map(
+                    |Listed {
+                         config,
+                         auth_ok,
+                         effort,
+                         remembered_effort,
+                         name,
+                     }| {
+                        model_row(
+                            &config,
+                            auth_ok,
+                            &effort,
+                            remembered_effort.as_deref(),
+                            &name,
+                        )
+                    },
+                )
                 .collect(),
         );
 
@@ -463,7 +514,12 @@ pub async fn build_page_state(
         drop(active);
         // A session whose turn ended still works while its background
         // subagents or tasks run.
-        for sid in state.tasks.sessions_running().into_iter().filter(|sid| scope_check(sid)) {
+        for sid in state
+            .tasks
+            .sessions_running()
+            .into_iter()
+            .filter(|sid| scope_check(sid))
+        {
             busy.entry(sid).or_insert_with(|| "working".into());
         }
         ps.busy_sessions = Some(busy);
@@ -504,6 +560,9 @@ pub async fn build_page_state(
                 .flatten();
             ps.session_id = Some(session_id.clone());
             ps.session_runtime = meta.as_ref().map(|m| m.runtime);
+            if let Some(meta) = &meta {
+                ps.takes_talk = talk_here(state, meta, ctx.skill.as_deref()).await;
+            }
             let root_buf = PathBuf::from(ctx.project_root.as_deref().unwrap_or(""));
             if let Ok(runs) = state
                 .manager
@@ -511,8 +570,16 @@ pub async fn build_page_state(
                 .await
             {
                 let places = &state.manager.global_sessions.running_places;
-                let told = crate::engine::turn_place::told_running(places, session_id, state.manager.daily_session());
-                ps.agent_runs = Some(runs.into_iter().filter_map(|r| run_row(r, told.as_deref())).collect());
+                let told = crate::engine::turn_place::told_running(
+                    places,
+                    session_id,
+                    state.manager.daily_session(),
+                );
+                ps.agent_runs = Some(
+                    runs.into_iter()
+                        .filter_map(|r| run_row(r, told.as_deref()))
+                        .collect(),
+                );
             }
 
             let queued = {
@@ -564,7 +631,13 @@ pub async fn build_page_state(
 /// so the pickers can mark a model that would only bail AUTH_REQUIRED; what
 /// the model signs in with is the engine's answer (`ModelConfig::sign_in`),
 /// told, not worked out again in the UI.
-fn model_row(m: &crate::config::ModelConfig, auth_ok: bool, effort: &[&str], remembered_effort: Option<&str>, name: &str) -> serde_json::Value {
+fn model_row(
+    m: &crate::config::ModelConfig,
+    auth_ok: bool,
+    effort: &[&str],
+    remembered_effort: Option<&str>,
+    name: &str,
+) -> serde_json::Value {
     serde_json::json!({
         "id": m.id,
         "provider": m.provider,
@@ -658,6 +731,7 @@ mod tests {
             started_at: 0,
             ended_at: None,
             model: None,
+            aloud: false,
         };
         let top = run_row(run("r1", None, AgentRunStatus::Running), Some("dice")).unwrap();
         assert_eq!(top["place"], "dice");

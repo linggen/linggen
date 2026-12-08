@@ -185,7 +185,10 @@ impl Talk {
                 st.batched.push((id.to_string(), notice));
                 Some(By::Look(n))
             }
-            AskGoes::ToItsRun(run) => state.manager.queue_run_notice(&run, notice).then_some(By::Run(run)),
+            AskGoes::ToItsRun(run) => state
+                .manager
+                .queue_run_notice(&run, notice)
+                .then_some(By::Run(run)),
             AskGoes::JoinOrLook => self.join(state, &notice).map(By::Run),
         };
         // Nothing took it (the run it went to has ended): the next look reads it.
@@ -426,7 +429,8 @@ fn floor_holds(st: &State, now: Instant) -> Option<Instant> {
 /// Whether a person said any of `rows` aloud in a talk: the one test of it
 /// (a look's need, a spoken answer to a card: `text_side`).
 pub(super) fn a_person_spoke(rows: &[crate::state_fs::sessions::ChatMsg]) -> bool {
-    rows.iter().any(|row| row.side() == Side::Voice && !row.is_observation && row.author().is_person())
+    rows.iter()
+        .any(|row| row.side() == Side::Voice && !row.is_observation && row.author().is_person())
 }
 
 /// A background task of `agent` ended in `session`: when a talk of that
@@ -440,10 +444,18 @@ pub(crate) fn task_end_beside_the_talk(
     agent: &str,
     notice: &str,
 ) -> Option<(chat::helpers::TurnSlot, String)> {
-    crate::server::resident::running_talk(session).filter(|talk| talk.agent == agent)?;
+    let talk = crate::server::resident::running_talk(session).filter(|talk| talk.agent == agent)?;
     let line = state.manager.session_turn(session);
     let (_, place) = chat::helpers::take_turn_place_beside_the_talk(line);
-    Some((place, format!("{notice}{}", prompt(keys::TALK_TASK_ENDED, &[]))))
+    // A talk with no voice has no one talking to be told of: its turn is
+    // answered for the ear (`mode::answers_aloud`).
+    match talk.has_a_voice() {
+        true => Some((
+            place,
+            format!("{notice}{}", prompt(keys::TALK_TASK_ENDED, &[])),
+        )),
+        false => Some((place, notice.to_string())),
+    }
 }
 
 /// How a look's run ended.
@@ -520,7 +532,11 @@ async fn look(
         via: None,
         start: START,
         place: seat.place.clone(),
-        turn: TurnSettings::default(),
+        // The last look after a switch to cascade speaks to the ear.
+        turn: TurnSettings {
+            aloud: super::mode::answers_aloud(START, false, Some(talk.floor_mode())),
+            ..Default::default()
+        },
     };
     drop(gate);
     let _awaiting = AwaitingRun::of(talk, n);
@@ -535,8 +551,9 @@ async fn look(
     let run = engine.last_run_id.clone();
     keep_the_reply(&ctx, &mut engine, run.as_deref()).await;
     let ended = how_it_ended(state, session, run);
-    // A talk still open shows the voice's turn at work: nothing closes it.
-    if crate::server::resident::running_talk(session).is_none() {
+    // A talk with a voice still open shows the voice's turn at work: nothing
+    // closes it. A cascade talk has no turn of its own to show.
+    if !crate::server::resident::running_talk(session).is_some_and(|open| open.has_a_voice()) {
         chat::close_turn(
             state,
             talk.agent.clone(),
@@ -671,19 +688,26 @@ impl AwaitingRun {
 
 impl Drop for AwaitingRun {
     fn drop(&mut self) {
-        AWAITING.lock_ok().retain(|(session, _, n)| !(session == &self.0 && *n == self.1));
+        AWAITING
+            .lock_ok()
+            .retain(|(session, _, n)| !(session == &self.0 && *n == self.1));
     }
 }
 
 /// A held turn's run began (`chat::runtime`, the one place a turn's run is
 /// begun): when it is a look's, the look keeps it.
-pub(crate) fn a_held_run_began(manager: &crate::engine::agent::AgentManager, session: Option<&str>, agent: &str, run: &str) {
+pub(crate) fn a_held_run_began(
+    manager: &crate::engine::agent::AgentManager,
+    session: Option<&str>,
+    agent: &str,
+    run: &str,
+) {
     let Some(session) = session else { return };
     let found = {
         let mut awaiting = AWAITING.lock_ok();
-        let at = awaiting
-            .iter()
-            .position(|(s, talk, _)| s == session && talk.upgrade().is_some_and(|t| t.agent == agent));
+        let at = awaiting.iter().position(|(s, talk, _)| {
+            s == session && talk.upgrade().is_some_and(|t| t.agent == agent)
+        });
         at.map(|at| awaiting.remove(at))
     };
     if let Some((_, talk, n)) = found {
@@ -740,11 +764,17 @@ mod tests {
     #[test]
     fn the_floor_never_holds_the_last_look() {
         let now = Instant::now();
-        let mut st = State { floor_until: Some(now + WATCH_FLOOR), ..Default::default() };
+        let mut st = State {
+            floor_until: Some(now + WATCH_FLOOR),
+            ..Default::default()
+        };
         assert_eq!(floor_holds(&st, now), st.floor_until);
         st.hung_up = true;
         assert_eq!(floor_holds(&st, now), None);
-        st = State { floor_until: Some(now), ..Default::default() };
+        st = State {
+            floor_until: Some(now),
+            ..Default::default()
+        };
         assert_eq!(floor_holds(&st, now), None, "a floor that is over");
     }
 
@@ -753,7 +783,10 @@ mod tests {
     /// start; only with no look does a typed turn in flight take it.
     #[test]
     fn an_ask_joins_only_the_looks_own_run() {
-        let mut st = State { look: Look::Waiting(3), ..Default::default() };
+        let mut st = State {
+            look: Look::Waiting(3),
+            ..Default::default()
+        };
         assert_eq!(where_an_ask_goes(&st), AskGoes::ReadBy(3));
         st.look = Look::Running(3);
         assert_eq!(where_an_ask_goes(&st), AskGoes::Batched(3));

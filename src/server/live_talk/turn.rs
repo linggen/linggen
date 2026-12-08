@@ -2,14 +2,21 @@
 //! voice's own engine and under the session's floor (not its turn lock, which
 //! the text side keeps), served until the talk ends, and unwound. The text
 //! side goes on beside it (`engine::side`).
+//!
+//! A cascade talk (`mode`) takes the floor only: no voice engine, no turn,
+//! no watch. It is on record as the session's talk until it ends, so the mic
+//! is granted while it is open, one person holds one talk, and its lines
+//! said aloud are ordinary turns of the text side, answered for the ear
+//! (`mode::answers_aloud`). A switch is an open in the other mode: the
+//! floor passes from the old talk to the new in one step ([`take_the_floor`]).
 
+use super::mode::{self, Mode, Modes};
 use super::rows::{checked, Line};
 use super::watch::Seat;
-use super::{Ended, Opening, Refusal, Served, Talk};
+use super::{Ended, Opened, Opening, Refusal, Served, Talk};
 use crate::engine::agent::AgentRunStatus;
 use crate::engine::live_loop::talk_was_stopped;
 use crate::engine::permission::PermissionMode;
-use crate::engine::session_spec::takes_a_live_talk;
 use crate::engine::turn_place::entrance::LiveState;
 use crate::engine::turn_place::{RunSetup, TurnSettings};
 use crate::engine::AgentEngine;
@@ -43,7 +50,7 @@ const ROW_CHARS: usize = 600;
 const ROWS_CHARS: usize = 6_000;
 /// How often a running talk is looked at: for a question on the screen, a
 /// Stop, a page gone quiet, a call to unwind.
-const TICK: Duration = Duration::from_millis(200);
+pub(super) const TICK: Duration = Duration::from_millis(200);
 /// The view of the session is built again at most this often.
 const REBUILD_EVERY: Duration = Duration::from_millis(500);
 
@@ -57,24 +64,92 @@ pub(super) struct Asked {
     pub(super) place_text: Option<String>,
     /// Lines of a talk that broke off, not yet kept.
     pub(super) lines: Vec<Line>,
+    /// The mode asked for (`realtime`, `cascade`); none is realtime.
+    pub(super) mode: Option<String>,
 }
 
-/// Open a live talk in its session: what the page gives the voice's service.
-/// The newest talk of a session has it: one running there ends.
+/// Open a talk in its session, in the mode asked: for a realtime one, what
+/// the page gives the voice's service; for a cascade one, its id. The newest
+/// talk of a session, and of a person, has it: one running there ends.
 pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value, Refusal> {
     checked(&asked.lines)?;
-    let place_text = asked.place_text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
-    if place_text.as_ref().is_some_and(|t| t.chars().count() > MAX_PLACE_CHARS) {
+    let mode = Mode::asked(asked.mode.as_deref()).ok_or(Refusal::BadRequest)?;
+    let place_text = asked
+        .place_text
+        .clone()
+        .map(|t| t.trim().to_string())
+        .filter(|t| !t.is_empty());
+    if place_text
+        .as_ref()
+        .is_some_and(|t| t.chars().count() > MAX_PLACE_CHARS)
+    {
         return Err(Refusal::PlaceTooLong);
     }
-    let stood = stand_to_talk(state, &asked.person, &asked.session, asked.app).await?;
+    let (stood, modes) =
+        stand_to_talk(state, &asked.person, &asked.session, asked.app.clone()).await?;
+    if !modes.allows(mode) {
+        return Err(Refusal::ModeNotHere);
+    }
+    let opened = Opened {
+        mode,
+        account: asked.person.data_account(),
+    };
+    if let Some(meta) = &stood.meta {
+        mode::keep_the_pick(&state.manager.global_sessions, meta, mode);
+    }
+    match mode.has_a_voice() {
+        true => open_with_a_voice(state, asked, stood, opened, place_text).await,
+        false => open_without_a_voice(state, asked, stood, opened).await,
+    }
+}
+
+/// A cascade talk: on record as the session's talk, holding its floor until
+/// it ends. Its page stands at `next` (or it ends as one gone quiet) and
+/// ends it at `end`. A line of a talk that broke off is the voice's: it is
+/// sent to that talk before the switch, never to this one.
+async fn open_without_a_voice(
+    state: &Arc<ServerState>,
+    asked: Asked,
+    stood: Stood,
+    opened: Opened,
+) -> Result<Value, Refusal> {
+    if !asked.lines.is_empty() || asked.place_text.is_some() {
+        return Err(Refusal::BadRequest);
+    }
+    let floor = take_the_floor(state, &stood.sid, &opened).await?;
+    let (talk, _opening, running) = record(state, &stood, asked.level, opened).await?;
+    chat::person_is_here(state);
+    tracing::info!(
+        "[live] {} opened in {} ({})",
+        talk.id,
+        talk.session,
+        talk.mode.word()
+    );
+    let held = talk.clone();
+    tokio::spawn(async move {
+        let _floor = floor;
+        let _running = running;
+        held.until_it_ends().await;
+        held.keep_ended();
+    });
+    Ok(json!({"talk": talk.id, "mode": talk.mode.word()}))
+}
+
+/// A realtime talk: the voice's own engine, its turn, and the watch beside it.
+async fn open_with_a_voice(
+    state: &Arc<ServerState>,
+    asked: Asked,
+    stood: Stood,
+    opened: Opened,
+    place_text: Option<String>,
+) -> Result<Value, Refusal> {
     let agent = state
         .manager
         .voice_engine(&stood.sid, &stood.root, &stood.agent_id)
         .await
         .map_err(|_| Refusal::NotHere)?;
-    let floor = take_the_floor(state, &stood.sid).await?;
-    let (talk, opening, running) = record(state, &stood, asked.level).await?;
+    let floor = take_the_floor(state, &stood.sid, &opened).await?;
+    let (talk, opening, running) = record(state, &stood, asked.level, opened).await?;
     // Before its loop pushes anything: what is under way is told once, here.
     let under_way = talk.told_at_open(&talk_view(state, &stood.sid, talk.from_row).await);
     talk.asked_in_the_talk_before();
@@ -107,35 +182,41 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
         return Err(Refusal::NotHere);
     };
     let instruction = format!("{}{under_way}", told.instruction);
-    Ok(json!({"talk": talk.id, "instruction": instruction, "tools": told.tools, "rows": rows}))
+    let mode = talk.mode.word();
+    Ok(
+        json!({"talk": talk.id, "mode": mode, "instruction": instruction, "tools": told.tools, "rows": rows}),
+    )
 }
 
-/// Where the talk stands, by the door of a person's typed turn; and it must
-/// be a kept session they talk with Ling in (`takes_a_live_talk`), the one a
-/// message typed at that page would land in.
+/// Where the talk stands, by the door of a person's typed turn, and the
+/// modes it may be opened in there; it must be a kept session they talk with
+/// Ling in (`mode::takes_talk`, the page's judgment too), the one a message
+/// typed at that page would land in.
 async fn stand_to_talk(
     state: &Arc<ServerState>,
     person: &Person,
     session: &str,
     app: Option<String>,
-) -> Result<Stood, Refusal> {
+) -> Result<(Stood, Modes), Refusal> {
     let req = ChatRequest {
         session_id: Some(session.to_string()),
         skill_name: app,
         user_id: Some(person.wire()),
         ..ChatRequest::saying("")
     };
-    let stood = chat::stand(state, req, TurnOrigin::Person).await.map_err(Refusal::TurnedAway)?;
+    let stood = chat::stand(state, req, TurnOrigin::Person)
+        .await
+        .map_err(Refusal::TurnedAway)?;
     if stood.sid != session {
         return Err(Refusal::WrongSession(stood.sid));
     }
     let Some(meta) = &stood.meta else {
         return Err(Refusal::NoSession);
     };
-    let hers = crate::server::chat::members::is_companion(&stood.agent_id);
-    match takes_a_live_talk(meta) && !hers {
-        true => Ok(stood),
-        false => Err(Refusal::NotHere),
+    let place = mode::place_of(state, &stood.place).await;
+    match mode::takes_talk(meta, &stood.agent_id, place.as_ref()) {
+        Some(modes) => Ok((stood, modes)),
+        None => Err(Refusal::NotHere),
     }
 }
 
@@ -144,18 +225,38 @@ async fn stand_to_talk(
 /// waited for long. The text side's turn is not waited for: a person's typed
 /// words never hold the floor, so the talk opens, and opens again, beside
 /// them (design § 8).
-async fn take_the_floor(state: &ServerState, session: &str) -> Result<OwnedMutexGuard<()>, Refusal> {
+///
+/// The one place that says which talks a new one ends: the session's own
+/// (in either mode: a switch is an open, and the old talk is told the mode
+/// it hands the floor to), and the same person's in any other session — a
+/// person holds one talk on this Mac. Another account's talk is never
+/// touched. Two opens at once in two sessions are settled as they are put
+/// on record ([`record`]): the newest wins.
+async fn take_the_floor(
+    state: &ServerState,
+    session: &str,
+    opened: &Opened,
+) -> Result<OwnedMutexGuard<()>, Refusal> {
     let mut floor = Box::pin(state.manager.session_floor(session).lock_owned());
     let deadline = Instant::now() + LOCK_WAIT;
     while Instant::now() < deadline {
-        if let Some(older) = running_talk(session) {
-            older.end(Ended::OpenedAgain);
+        for older in running_talks()
+            .into_iter()
+            .filter(|t| ends_for(t, session, opened))
+        {
+            older.opened_again(Some(opened.mode).filter(|_| older.session == session));
         }
         if let Ok(held) = timeout(TICK, &mut floor).await {
             return Ok(held);
         }
     }
     Err(Refusal::Busy)
+}
+
+/// Whether a talk opened as `opened` in `session` ends `older`: the
+/// session's own, or the same person's elsewhere.
+fn ends_for(older: &Talk, session: &str, opened: &Opened) -> bool {
+    older.session == session || (opened.account.is_some() && older.account == opened.account)
 }
 
 /// The talk, on record as what runs in its session. Under the admission gate:
@@ -166,12 +267,41 @@ async fn record(
     state: &ServerState,
     stood: &Stood,
     level: PermissionMode,
-) -> Result<(Arc<Talk>, tokio::sync::oneshot::Receiver<Opening>, RunningOrigin), Refusal> {
-    let gate = crate::server::admission::enter(&state.admission).await.ok_or(Refusal::Restarting)?;
+    opened: Opened,
+) -> Result<
+    (
+        Arc<Talk>,
+        tokio::sync::oneshot::Receiver<Opening>,
+        RunningOrigin,
+    ),
+    Refusal,
+> {
+    let gate = crate::server::admission::enter(&state.admission)
+        .await
+        .ok_or(Refusal::Restarting)?;
     let from_row = crate::server::talk_view::start_row(state, &stood.sid);
-    let seat = Seat { root: stood.root.clone(), place: stood.place.clone(), creator: stood.creator, level };
-    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id, from_row, seat);
+    let seat = Seat {
+        root: stood.root.clone(),
+        place: stood.place.clone(),
+        creator: stood.creator,
+        level,
+    };
+    let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id, from_row, seat, opened);
     let running = RunningOrigin::of_talk(talk.clone(), START.origin());
+    // Opened at once in another session of the same person: the older ends.
+    let same_person = |t: &Arc<Talk>| t.account.is_some() && t.account == talk.account;
+    for older in running_talks()
+        .into_iter()
+        .filter(|t| same_person(t) && t.number < talk.number)
+    {
+        older.opened_again(None);
+    }
+    if running_talks()
+        .iter()
+        .any(|t| same_person(t) && t.number > talk.number)
+    {
+        talk.opened_again(None);
+    }
     drop(gate);
     Ok((talk, opening, running))
 }
@@ -185,7 +315,14 @@ async fn hold(
 ) {
     // Only the owner opens a talk (`routes::who_may`).
     let policy = turn_policy(TurnBy::Owner);
-    chat::typed_spec(state, &stood.sid, engine, &policy, (stood.creator, Some(level))).apply(engine);
+    chat::typed_spec(
+        state,
+        &stood.sid,
+        engine,
+        &policy,
+        (stood.creator, Some(level)),
+    )
+    .apply(engine);
     let ctx = ChatRunCtx {
         state: state.clone(),
         manager: state.manager.clone(),
@@ -200,7 +337,10 @@ async fn hold(
         via: None,
         start: START,
         place: stood.place,
-        turn: TurnSettings { place_text, ..Default::default() },
+        turn: TurnSettings {
+            place_text,
+            ..Default::default()
+        },
     };
     let by = (LiveState::Read, ModelBy::TheMembersKeptModel);
     chat::run_session_turn(&ctx, engine, &state.manager, None, by).await;
@@ -216,7 +356,13 @@ pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine)
     };
     let begun = ctx
         .manager
-        .begin_agent_run(&ctx.root, Some(&talk.session), &ctx.agent_id, None, Some("live-talk".to_string()))
+        .begin_agent_run(
+            &ctx.root,
+            Some(&talk.session),
+            &ctx.agent_id,
+            None,
+            Some("live-talk".to_string()),
+        )
         .await;
     let Ok(run) = begun else {
         return;
@@ -226,7 +372,10 @@ pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine)
     engine.begin_run(RunSetup::task(""));
     engine.run_as(Some(run.clone()));
     chat::wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-    let mut served = Served { talk: talk.clone(), rows: last_rows(ctx).await };
+    let mut served = Served {
+        talk: talk.clone(),
+        rows: last_rows(ctx).await,
+    };
     let ended = tokio::select! {
         ended = engine.run_live_loop(Some(&talk.session), &mut served) => ended,
         never = watch(&ctx.state, &talk, &run) => match never {},
@@ -244,7 +393,10 @@ pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine)
     if status == AgentRunStatus::Cancelled {
         talk.end(Ended::Stopped);
     }
-    let _ = ctx.manager.finish_agent_run(&run, status, ended.err().map(|e| e.to_string())).await;
+    let _ = ctx
+        .manager
+        .finish_agent_run(&run, status, ended.err().map(|e| e.to_string()))
+        .await;
     // Before the session is let go: the next turn reads every line kept.
     talk.close_lines().await;
 }
@@ -253,9 +405,15 @@ pub(in crate::server) async fn serve(ctx: &ChatRunCtx, engine: &mut AgentEngine)
 /// without the prompts the engine wrote.
 async fn last_rows(ctx: &ChatRunCtx) -> Vec<Value> {
     let tail = chat::thread::spoken_tail(ctx, ROWS_TOLD).await;
-    let said = tail.iter().filter(|m| m.role != "system" && !is_engine_prompt("user", &m.content));
+    let said = tail
+        .iter()
+        .filter(|m| m.role != "system" && !is_engine_prompt("user", &m.content));
     let rows = said.map(|m| {
-        let who = if m.role == "assistant" { "ling" } else { "person" };
+        let who = if m.role == "assistant" {
+            "ling"
+        } else {
+            "person"
+        };
         (who, m.content.chars().take(ROW_CHARS).collect::<String>())
     });
     newest(rows.collect(), ROWS_CHARS)
@@ -265,7 +423,10 @@ async fn last_rows(ctx: &ChatRunCtx) -> Vec<Value> {
 }
 
 /// The newest of `rows` that come to `most` characters together, in order.
-pub(super) fn newest(mut rows: Vec<(&'static str, String)>, most: usize) -> Vec<(&'static str, String)> {
+pub(super) fn newest(
+    mut rows: Vec<(&'static str, String)>,
+    most: usize,
+) -> Vec<(&'static str, String)> {
     let mut size = 0;
     let kept = rows.iter().rev().take_while(|(_, text)| {
         size += text.chars().count();
@@ -305,7 +466,10 @@ async fn follow(state: &ServerState, talk: &Talk) -> std::convert::Infallible {
         loop {
             match events.recv().await {
                 // A card closed is told at once, not at the next build.
-                Ok(crate::server::ServerEvent::WidgetResolved { widget_id, session_id }) if session_id.as_deref() == Some(talk.session.as_str()) => {
+                Ok(crate::server::ServerEvent::WidgetResolved {
+                    widget_id,
+                    session_id,
+                }) if session_id.as_deref() == Some(talk.session.as_str()) => {
                     talk.card_answered(&widget_id);
                     break;
                 }
@@ -318,7 +482,10 @@ async fn follow(state: &ServerState, talk: &Talk) -> std::convert::Infallible {
         }
         tokio::time::sleep(REBUILD_EVERY).await;
         // What came meanwhile is in the next build.
-        while !matches!(events.try_recv(), Err(TryRecvError::Empty | TryRecvError::Closed)) {}
+        while !matches!(
+            events.try_recv(),
+            Err(TryRecvError::Empty | TryRecvError::Closed)
+        ) {}
     }
 }
 
@@ -335,7 +502,10 @@ async fn unwind(state: &ServerState, run: &str) {
 /// voice's call's: it reaches the voice as the view's Question (`talk_view`).
 async fn card_open(state: &ServerState, talk: &Talk, run: &str) -> Option<String> {
     let cards = open_cards(state, &talk.session, Some(run)).await;
-    cards.into_iter().find(|card| card.voice).map(|card| card.id)
+    cards
+        .into_iter()
+        .find(|card| card.voice)
+        .map(|card| card.id)
 }
 
 /// The engine restarts: every talk ends, its page told so, and none is a turn

@@ -23,8 +23,12 @@ impl AgentEngine {
         // one is for a typed turn, and two guides to one talk contradict.
         match (self.turn_place_text.as_deref(), app) {
             (Some(text), _) => {
-                let here = app.map(|app| format!("{}. {}", app.name, app.description)).unwrap_or_default();
-                prompt.push_str(&self.voice_text(keys::VOICE_PLACE, &[("app", &here), ("text", text)]));
+                let here = app
+                    .map(|app| format!("{}. {}", app.name, app.description))
+                    .unwrap_or_default();
+                prompt.push_str(
+                    &self.voice_text(keys::VOICE_PLACE, &[("app", &here), ("text", text)]),
+                );
             }
             (None, Some(app)) => prompt.push_str(&self.active_skill_section(app)),
             (None, None) => {}
@@ -39,21 +43,62 @@ impl AgentEngine {
     /// she does not hold, her text side does (design § 5.1).
     pub(super) fn spoken_sections(&self) -> String {
         let mut out = self.voice_text(keys::VOICE_LINGGEN, &[]);
-        let apps: Vec<String> = self.apps_here().iter().map(|(app, line)| format!("- {app}: {line}")).collect();
+        let apps: Vec<String> = self
+            .apps_here()
+            .iter()
+            .map(|(app, line)| format!("- {app}: {line}"))
+            .collect();
         if !apps.is_empty() {
             out.push_str(&self.voice_text(keys::VOICE_APPS, &[("apps", &apps.join("\n"))]));
         }
         out.push_str(&self.voice_text(keys::VOICE_MANNER, &[]));
-        let instant = self.active_skill.as_ref().map(|app| app.live.instant.join(", ")).unwrap_or_default();
+        let instant = self
+            .active_skill
+            .as_ref()
+            .map(|app| app.live.instant.join(", "))
+            .unwrap_or_default();
         if !instant.is_empty() {
             out.push_str(&self.voice_text(keys::VOICE_INSTANT, &[("tools", &instant)]));
+        }
+        if let Some(project) = self.coding_project() {
+            out.push_str(&self.voice_text(keys::VOICE_PROJECT, &[("project", &project)]));
         }
         out
     }
 
+    /// The project a coding session (`work: code`) is in, by its folder's
+    /// name: the one line a realtime voice is told of it.
+    fn coding_project(&self) -> Option<String> {
+        self.session_spec().work?;
+        let folder = self.tools.builtins.cwd();
+        let name = folder.file_name()?.to_string_lossy().trim().to_string();
+        (!name.is_empty()).then_some(name)
+    }
+
+    /// The note beside a turn the person listens to (`TurnSettings::aloud`),
+    /// with what of her last reply they did not hear; none on any other
+    /// turn. Never in the system prompt: a talk that switches modes keeps
+    /// the prompt's cache.
+    pub(crate) fn aloud_note(&self) -> Option<String> {
+        if !self.turn_aloud {
+            return None;
+        }
+        let mut note = self.voice_text(keys::VOICE_ALOUD, &[]);
+        if let Some(unheard) = &self.turn_unheard {
+            note.push_str(&self.voice_text(keys::VOICE_UNHEARD, &[("unheard", unheard)]));
+        }
+        Some(note)
+    }
+
     /// The hour the talk is opened, and the world as of then.
-    pub(super) fn spoken_now(&self, allowed: Option<&HashSet<String>>, purpose: PromptPurpose) -> String {
-        let now = chrono::Local::now().format("%A, %Y-%m-%d, %H:%M").to_string();
+    pub(super) fn spoken_now(
+        &self,
+        allowed: Option<&HashSet<String>>,
+        purpose: PromptPurpose,
+    ) -> String {
+        let now = chrono::Local::now()
+            .format("%A, %Y-%m-%d, %H:%M")
+            .to_string();
         let zone = super::local_timezone();
         let mut out = self.voice_text(keys::VOICE_NOW, &[("now", &now), ("zone", &zone)]);
         if let Some(world) = self.world_note(allowed, purpose) {

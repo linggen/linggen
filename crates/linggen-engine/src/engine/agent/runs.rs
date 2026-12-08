@@ -34,6 +34,12 @@ pub struct AgentRunRecord {
     #[serde(default)]
     #[cfg_attr(any(test, feature = "test-support"), ts(optional))]
     pub model: Option<String>,
+    /// The person listens to this run: a page holding a cascade talk reads
+    /// its reply aloud (`TurnSettings::aloud`). Set as the run begins, or
+    /// at the step a line said aloud joins it ([`RunStore::mark_aloud`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[cfg_attr(any(test, feature = "test-support"), ts(as = "Option<bool>", optional))]
+    pub aloud: bool,
 }
 
 /// How a session's latest top-level run ended. The run itself leaves the
@@ -89,20 +95,31 @@ impl RunStore {
     /// with the failure's type at hand. Its outcome carries it.
     pub fn set_cannot_run(&self, run_id: &str, why: CannotRun) {
         if self.runs.lock_ok().contains_key(run_id) {
-            self.reasons.lock_ok().entry(run_id.to_string()).or_default().why = Some(why);
+            self.reasons
+                .lock_ok()
+                .entry(run_id.to_string())
+                .or_default()
+                .why = Some(why);
         }
     }
 
     /// Why the running run `run_id` cannot go on, if that was noted.
     pub fn cannot_run(&self, run_id: &str) -> Option<CannotRun> {
-        self.reasons.lock_ok().get(run_id).and_then(|e| e.why.clone())
+        self.reasons
+            .lock_ok()
+            .get(run_id)
+            .and_then(|e| e.why.clone())
     }
 
     /// The running run's work is held in its session's engine for the turn
     /// that continues it.
     pub fn note_work_kept(&self, run_id: &str) {
         if self.runs.lock_ok().contains_key(run_id) {
-            self.reasons.lock_ok().entry(run_id.to_string()).or_default().work_kept = true;
+            self.reasons
+                .lock_ok()
+                .entry(run_id.to_string())
+                .or_default()
+                .work_kept = true;
         }
     }
 
@@ -120,6 +137,16 @@ impl RunStore {
                 work_kept: false,
             },
         );
+    }
+
+    /// The running run `run_id` is listened to. True when it was not
+    /// before, so the caller tells the pages once.
+    pub fn mark_aloud(&self, run_id: &str) -> bool {
+        let mut runs = self.runs.lock_ok();
+        let Some(run) = runs.get_mut(run_id) else {
+            return false;
+        };
+        !std::mem::replace(&mut run.aloud, true)
     }
 
     /// Note the model that answered (or failed) a run's latest model call.
@@ -140,7 +167,11 @@ impl RunStore {
     /// Keep how a finished top-level run ended, as its session's latest.
     /// A subagent's run is part of its parent's and keeps nothing.
     pub fn record_outcome(&self, run: &AgentRunRecord) {
-        let ending = self.reasons.lock_ok().remove(&run.run_id).unwrap_or_default();
+        let ending = self
+            .reasons
+            .lock_ok()
+            .remove(&run.run_id)
+            .unwrap_or_default();
         if run.parent_run_id.is_some() {
             return;
         }
@@ -331,6 +362,7 @@ mod tests {
             started_at,
             ended_at: None,
             model: None,
+            aloud: false,
         }
     }
 
@@ -405,7 +437,10 @@ mod tests {
         done.status = AgentRunStatus::Failed;
         store.record_outcome(&done);
         store.remove_run("r1");
-        assert_eq!(store.outcome("s1").unwrap().cannot_run, Some(CannotRun::NoModel));
+        assert_eq!(
+            store.outcome("s1").unwrap().cannot_run,
+            Some(CannotRun::NoModel)
+        );
         assert!(store.outcome("s1").unwrap().work_kept);
         assert_eq!(store.cannot_run("r1"), None);
 
@@ -414,11 +449,22 @@ mod tests {
         let mut ok = store.get_run("r2").unwrap();
         ok.status = AgentRunStatus::Completed;
         store.record_outcome(&ok);
-        assert_eq!(store.outcome("s1").unwrap().cannot_run, None, "a completed run has none");
+        assert_eq!(
+            store.outcome("s1").unwrap().cannot_run,
+            None,
+            "a completed run has none"
+        );
 
-        store.record_refusal("s2", "failed to create agent".into(), Some(CannotRun::NoModel));
+        store.record_refusal(
+            "s2",
+            "failed to create agent".into(),
+            Some(CannotRun::NoModel),
+        );
         let refused = store.outcome("s2").unwrap();
-        assert_eq!((refused.status, refused.cannot_run), (AgentRunStatus::Failed, Some(CannotRun::NoModel)));
+        assert_eq!(
+            (refused.status, refused.cannot_run),
+            (AgentRunStatus::Failed, Some(CannotRun::NoModel))
+        );
         assert!(!refused.work_kept, "no run began, no work to keep");
     }
 
@@ -435,7 +481,10 @@ mod tests {
         store.record_outcome(&done);
         let outcome = store.outcome("s1").unwrap();
         assert_eq!(outcome.status, AgentRunStatus::Completed);
-        assert_eq!(outcome.cannot_run, Some(CannotRun::StepLimit { steps: 200 }));
+        assert_eq!(
+            outcome.cannot_run,
+            Some(CannotRun::StepLimit { steps: 200 })
+        );
         assert!(outcome.work_kept);
         let fact = outcome.cannot_run.unwrap().run_fact(true);
         assert_eq!(fact["reason"], "step_limit");
@@ -471,7 +520,11 @@ mod tests {
         store.add_run(&make_run("child", "s1", Some("parent"), 2));
         store.add_run(&make_run("sibling", "s1", Some("parent"), 3));
         store.detach("child");
-        let left: Vec<_> = store.list_children("parent").into_iter().map(|r| r.run_id).collect();
+        let left: Vec<_> = store
+            .list_children("parent")
+            .into_iter()
+            .map(|r| r.run_id)
+            .collect();
         assert_eq!(left, ["sibling"]);
         assert!(store.get_run("child").is_some(), "it still runs");
     }
@@ -496,7 +549,14 @@ mod tests {
         store.add_run(&make_run("parent", "s1", None, 1));
         store.add_run(&make_run("foreground", "s1", Some("parent"), 2));
         store.add_run_with_cascade(&make_run("background", "s1", Some("parent"), 3), false);
-        assert_eq!(store.get_run("background").unwrap().parent_run_id.as_deref(), Some("parent"));
+        assert_eq!(
+            store
+                .get_run("background")
+                .unwrap()
+                .parent_run_id
+                .as_deref(),
+            Some("parent")
+        );
         let children = store.list_children("parent");
         assert_eq!(children.len(), 1);
         assert_eq!(children[0].run_id, "foreground");

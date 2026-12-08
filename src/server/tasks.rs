@@ -144,7 +144,8 @@ pub(crate) async fn stop(
 ) -> axum::response::Response {
     use axum::{http::StatusCode, response::IntoResponse};
     let listed = state.tasks.get(&req.session_id, &req.id);
-    let Some(task) = listed.or_else(|| state.manager.background.get(&req.session_id, &req.id)) else {
+    let Some(task) = listed.or_else(|| state.manager.background.get(&req.session_id, &req.id))
+    else {
         return (StatusCode::NOT_FOUND, "No such background task.").into_response();
     };
     if !task.is_running() {
@@ -231,13 +232,23 @@ async fn settle(state: &std::sync::Arc<super::ServerState>, session: &str, task:
         state.manager.remove_session_engine(session).await;
     }
     // While a talk of its agent is open, its end is told beside the talk.
-    let (place, notice) = match super::live_talk::watch::task_end_beside_the_talk(state, session, &agent_id, &notice) {
-        Some(beside) => beside,
-        None => (super::chat::helpers::take_turn_place(state.manager.session_turn(session)).1, notice),
-    };
+    let (place, notice) =
+        match super::live_talk::watch::task_end_beside_the_talk(state, session, &agent_id, &notice)
+        {
+            Some(beside) => beside,
+            None => (
+                super::chat::helpers::take_turn_place(state.manager.session_turn(session)).1,
+                notice,
+            ),
+        };
     let told = (session.to_string(), agent_id, notice, "system".to_string());
     let origin = crate::server::resident::Origin::TaskEnd;
-    tokio::spawn(tell_in_place(state.clone(), told, (place, started_in), (None, origin)));
+    tokio::spawn(tell_in_place(
+        state.clone(),
+        told,
+        (place, started_in),
+        (None, origin),
+    ));
 }
 
 /// Tell `agent` each of `notices` in a turn of its own, in order: their
@@ -262,7 +273,13 @@ pub(crate) fn tell(
     agent: String,
     notice: String,
 ) -> impl std::future::Future<Output = ()> + Send + 'static {
-    tell_from(state, session, agent, notice, ("system".into(), Origin::TaskEnd))
+    tell_from(
+        state,
+        session,
+        agent,
+        notice,
+        ("system".into(), Origin::TaskEnd),
+    )
 }
 
 pub(crate) fn tell_from(
@@ -273,7 +290,12 @@ pub(crate) fn tell_from(
     (sender, origin): (String, Origin),
 ) -> impl std::future::Future<Output = ()> + Send + 'static {
     let (_, place) = super::chat::helpers::take_turn_place(state.manager.session_turn(&session));
-    tell_in_place(state, (session, agent, notice, sender), (place, None), (None, origin))
+    tell_in_place(
+        state,
+        (session, agent, notice, sender),
+        (place, None),
+        (None, origin),
+    )
 }
 
 /// [`tell`], its notice kept under `mark` (the row's `client_id`); `kept`
@@ -334,20 +356,25 @@ async fn tell_in_place(
     // its plan instead.
     let (held, gate) = match &mark {
         Some(_) => (place.await, None),
-        None => match place_or_plan(&state, place, (&session, &agent, &notice, &sender), told).await {
-            Some((turn, gate)) => (turn, Some(gate)),
-            None => return,
-        },
+        None => {
+            match place_or_plan(&state, place, (&session, &agent, &notice, &sender), told).await {
+                Some((turn, gate)) => (turn, Some(gate)),
+                None => return,
+            }
+        }
     };
     // Where this turn comes from is recorded the moment it holds the lock: a
     // person's message that comes now ends it, and a restart's plan reads it.
     let start = super::chat::TurnStart::told(&agent, told);
     let origin = start.origin();
-    let running = crate::server::resident::RunningOrigin::at_lock(&session, origin, held.asked_at());
+    let running =
+        crate::server::resident::RunningOrigin::at_lock(&session, origin, held.asked_at());
     // A person's message was waiting for the session: this notice's turn does
     // not run. (A restart's own continue turn, `mark`, keeps its retry
     // contract and runs.)
-    let ended = running.as_ref().is_some_and(crate::server::resident::RunningOrigin::was_ended);
+    let ended = running
+        .as_ref()
+        .is_some_and(crate::server::resident::RunningOrigin::was_ended);
     if ended && mark.is_none() {
         return;
     }
@@ -450,15 +477,36 @@ async fn tell_in_place(
         // published by the finalizer, nothing of her reply is kept as prose.
         start,
         place: told_at.clone(),
-        turn: crate::engine::turn_place::TurnSettings { language, ..Default::default() },
+        // Told while a talk that reads replies aloud holds the floor: for the ear.
+        turn: crate::engine::turn_place::TurnSettings {
+            language,
+            aloud: super::live_talk::mode::answers_aloud(
+                start,
+                false,
+                super::live_talk::mode::on_the_floor(&session),
+            ),
+            ..Default::default()
+        },
     };
-    super::chat::run_session_turn(&ctx, &mut engine, &state.manager, cap, (live_state, model_by)).await;
+    super::chat::run_session_turn(
+        &ctx,
+        &mut engine,
+        &state.manager,
+        cap,
+        (live_state, model_by),
+    )
+    .await;
     if let Some(turn) = judged {
         turn.count(&state, &mut engine).await;
     }
-    let ended = running.as_ref().is_some_and(crate::server::resident::RunningOrigin::was_ended);
+    let ended = running
+        .as_ref()
+        .is_some_and(crate::server::resident::RunningOrigin::was_ended);
     if origin.held() && !ended {
-        let reply = engine.last_assistant_text.clone().map(|t| crate::server::resident::Turned::of(t, origin));
+        let reply = engine
+            .last_assistant_text
+            .clone()
+            .map(|t| crate::server::resident::Turned::of(t, origin));
         drop(engine);
         crate::server::resident::say_event(&state, reply.as_ref(), (&session, &told_at)).await;
     }
@@ -478,7 +526,9 @@ async fn judge_task_end(
     let Some(person) = super::people::household_person_of_session(state, session) else {
         return Ok(None);
     };
-    super::chat::policy::person_turn(state, person, None).await.map(Some)
+    super::chat::policy::person_turn(state, person, None)
+        .await
+        .map(Some)
 }
 
 /// How a turn told to `agent` is set up beyond what every session turn gets:
@@ -491,19 +541,36 @@ async fn prepared_for(
     state: &std::sync::Arc<super::ServerState>,
     engine: &mut crate::engine::AgentEngine,
     agent: &str,
-    (session, root, place): (&str, &std::path::Path, &crate::engine::turn_place::TurnPlace),
+    (session, root, place): (
+        &str,
+        &std::path::Path,
+        &crate::engine::turn_place::TurnPlace,
+    ),
     language: Option<String>,
     judged: Option<&super::chat::policy::PersonTurn>,
 ) -> (
     crate::engine::session_policy::SessionPolicy,
     Option<usize>,
-    (crate::engine::turn_place::entrance::LiveState, super::chat::ModelBy),
+    (
+        crate::engine::turn_place::entrance::LiveState,
+        super::chat::ModelBy,
+    ),
 ) {
-    use crate::engine::turn_place::entrance::LiveState;
     use super::chat::ModelBy;
+    use crate::engine::turn_place::entrance::LiveState;
     if super::chat::members::is_companion(agent) {
-        let (policy, cap) = crate::server::resident::prepare_told_turn(state, engine, (session, root, place), language).await;
-        return (policy, cap, (LiveState::ReadAtTheDoor, ModelBy::TheDoorBeforeTheTurn));
+        let (policy, cap) = crate::server::resident::prepare_told_turn(
+            state,
+            engine,
+            (session, root, place),
+            language,
+        )
+        .await;
+        return (
+            policy,
+            cap,
+            (LiveState::ReadAtTheDoor, ModelBy::TheDoorBeforeTheTurn),
+        );
     }
     (
         judged.map_or_else(
@@ -523,7 +590,10 @@ async fn place_or_plan(
     place: super::chat::helpers::TurnSlot,
     (session, agent, notice, sender): (&str, &str, &str, &str),
     origin: Origin,
-) -> Option<(crate::engine::agent::turn_line::HeldTurn, super::admission::Gate)> {
+) -> Option<(
+    crate::engine::agent::turn_line::HeldTurn,
+    super::admission::Gate,
+)> {
     let incoming = super::admission::Incoming {
         session,
         agent,
@@ -596,7 +666,13 @@ mod tests {
             })
         }
 
-        pub fn finish(&self, session: &str, id: &str, status: &str, summary: Option<String>) -> bool {
+        pub fn finish(
+            &self,
+            session: &str,
+            id: &str,
+            status: &str,
+            summary: Option<String>,
+        ) -> bool {
             self.update(session, id, |task| {
                 task.end(status);
                 if summary.is_some() {

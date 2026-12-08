@@ -25,6 +25,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         2,
         "a test builds a session as 2.5.1 stored it",
     ),
+    (
+        "src/server/live_talk/mode_tests.rs",
+        2,
+        "a test: an old Claude session takes no talk",
+    ),
 ];
 
 /// Mentions of the runtime type or its old variant.

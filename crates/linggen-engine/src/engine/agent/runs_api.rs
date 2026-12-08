@@ -70,7 +70,15 @@ impl AgentManager {
         parent_run_id: Option<String>,
         detail: Option<String>,
     ) -> Result<String> {
-        self.begin_delegated_run(project_root, session_id, agent_id, parent_run_id, detail, false).await
+        self.begin_delegated_run(
+            project_root,
+            session_id,
+            agent_id,
+            parent_run_id,
+            detail,
+            false,
+        )
+        .await
     }
 
     pub async fn begin_delegated_run(
@@ -101,19 +109,27 @@ impl AgentManager {
             started_at,
             ended_at: None,
             model: None,
+            aloud: false,
         };
         // Serialize registration with cancellation's tree snapshot. A foreground
         // child cannot be registered after its parent was cancelled or retired.
         let cancelled = self.cancelled_runs.lock().await;
         if !background {
             if let Some(parent) = record.parent_run_id.as_deref() {
-                if cancelled.contains(parent) || !self.run_store.get_run(parent)
-                    .is_some_and(|run| run.status == AgentRunStatus::Running) {
+                if cancelled.contains(parent)
+                    || !self
+                        .run_store
+                        .get_run(parent)
+                        .is_some_and(|run| run.status == AgentRunStatus::Running)
+                {
                     return Err(crate::engine::tools::DelegationCancelled.into());
                 }
             }
         }
-        self.run_messages.lock().unwrap_or_else(|e| e.into_inner()).insert(run_id.clone(), Vec::new());
+        self.run_messages
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(run_id.clone(), Vec::new());
         if record.parent_run_id.is_none() {
             self.run_store.clear_outcome(&record.session_id);
         }
@@ -141,15 +157,29 @@ impl AgentManager {
         Ok(run_id)
     }
 
+    /// The running run `run_id` is listened to (`AgentRunRecord::aloud`):
+    /// the pages are told by the run's row, as of a run that begins. The one
+    /// writer of the mark: as an aloud turn's run begins
+    /// (`chat::runtime`), and at the step a line said aloud joins a run
+    /// (`AgentEngine::take_inbox`).
+    pub fn mark_run_aloud(&self, run_id: &str) {
+        if self.run_store.mark_aloud(run_id) {
+            let _ = self.events.send((AgentEvent::StateUpdated, None));
+        }
+    }
+
     /// Whether another top-level run of `run`'s agent still runs in its
     /// session.
     fn runs_beside(&self, run: &AgentRunRecord) -> bool {
-        self.run_store.list_runs(Some(&run.session_id)).iter().any(|other| {
-            other.run_id != run.run_id
-                && other.agent_id == run.agent_id
-                && other.parent_run_id.is_none()
-                && other.status == AgentRunStatus::Running
-        })
+        self.run_store
+            .list_runs(Some(&run.session_id))
+            .iter()
+            .any(|other| {
+                other.run_id != run.run_id
+                    && other.agent_id == run.agent_id
+                    && other.parent_run_id.is_none()
+                    && other.status == AgentRunStatus::Running
+            })
     }
 
     pub async fn finish_agent_run(
@@ -207,8 +237,14 @@ impl AgentManager {
                 ));
             }
         }
-        self.run_messages.lock().unwrap_or_else(|e| e.into_inner()).remove(run_id);
-        self.run_lives.lock().unwrap_or_else(|e| e.into_inner()).remove(run_id);
+        self.run_messages
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(run_id);
+        self.run_lives
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(run_id);
         self.run_store.remove_run(run_id);
         tracing::info!(
             run_id = %run_id,
@@ -244,17 +280,38 @@ impl AgentManager {
     }
 
     /// Deliver only between live direct parent and child runs in the same session.
-    pub(crate) fn send_run_message(&self, session: &str, sender: &str, target: &str, message: &str) -> Result<()> {
+    pub(crate) fn send_run_message(
+        &self,
+        session: &str,
+        sender: &str,
+        target: &str,
+        message: &str,
+    ) -> Result<()> {
         let mut queues = self.run_messages.lock().unwrap_or_else(|e| e.into_inner());
-        let from = self.run_store.get_run(sender).ok_or_else(|| anyhow::anyhow!("Sender is not running"))?;
-        let to = self.run_store.get_run(target).ok_or_else(|| anyhow::anyhow!("Recipient is not running"))?;
-        if from.session_id != session || to.session_id != session ||
-            from.status != AgentRunStatus::Running || to.status != AgentRunStatus::Running ||
-            !(from.parent_run_id.as_deref() == Some(target) || to.parent_run_id.as_deref() == Some(sender)) {
+        let from = self
+            .run_store
+            .get_run(sender)
+            .ok_or_else(|| anyhow::anyhow!("Sender is not running"))?;
+        let to = self
+            .run_store
+            .get_run(target)
+            .ok_or_else(|| anyhow::anyhow!("Recipient is not running"))?;
+        if from.session_id != session
+            || to.session_id != session
+            || from.status != AgentRunStatus::Running
+            || to.status != AgentRunStatus::Running
+            || !(from.parent_run_id.as_deref() == Some(target)
+                || to.parent_run_id.as_deref() == Some(sender))
+        {
             anyhow::bail!("Recipient must be a running direct parent or child in this session");
         }
-        let queue = queues.get_mut(target).ok_or_else(|| anyhow::anyhow!("Recipient is not running"))?;
-        queue.push(format!("Message from {} (run {}): {}", from.agent_id, sender, message));
+        let queue = queues
+            .get_mut(target)
+            .ok_or_else(|| anyhow::anyhow!("Recipient is not running"))?;
+        queue.push(format!(
+            "Message from {} (run {}): {}",
+            from.agent_id, sender, message
+        ));
         drop(queues);
         self.background.changed.notify_waiters();
         Ok(())
@@ -292,8 +349,12 @@ impl AgentManager {
     }
 
     pub(crate) fn drain_run_messages(&self, run: &str) -> Vec<String> {
-        self.run_messages.lock().unwrap_or_else(|e| e.into_inner())
-            .get_mut(run).map(std::mem::take).unwrap_or_default()
+        self.run_messages
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get_mut(run)
+            .map(std::mem::take)
+            .unwrap_or_default()
     }
 
     pub async fn cancel_run_tree(&self, run_id: &str) -> Result<Vec<AgentRunRecord>> {
@@ -318,8 +379,11 @@ impl AgentManager {
         let now = crate::util::now_ts_secs();
         let to_cancel: Vec<AgentRunRecord> = runs
             .into_iter()
-            .filter(|run| self.run_store.get_run(&run.run_id)
-                .is_some_and(|current| current.status == AgentRunStatus::Running))
+            .filter(|run| {
+                self.run_store
+                    .get_run(&run.run_id)
+                    .is_some_and(|current| current.status == AgentRunStatus::Running)
+            })
             .collect();
         for run in &to_cancel {
             cancelled.insert(run.run_id.clone());
@@ -350,44 +414,124 @@ mod message_tests {
     #[tokio::test]
     async fn cancellation_serializes_child_registration() {
         let manager = AgentManager::new(
-            crate::config::Config::default(), None,
-            Arc::new(crate::engine::test_registries::Empty), Arc::new(crate::engine::test_registries::Empty),
-            Arc::new(crate::engine::test_registries::Empty), crate::engine::InterfaceMode::Web,
-        ).0;
-        let parent = manager.begin_agent_run(Path::new("."), Some("s"), "root", None, None).await.unwrap();
-        let child = manager.begin_agent_run(Path::new("."), Some("s"), "child", Some(parent.clone()), None).await.unwrap();
+            crate::config::Config::default(),
+            None,
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            crate::engine::InterfaceMode::Web,
+        )
+        .0;
+        let parent = manager
+            .begin_agent_run(Path::new("."), Some("s"), "root", None, None)
+            .await
+            .unwrap();
+        let child = manager
+            .begin_agent_run(
+                Path::new("."),
+                Some("s"),
+                "child",
+                Some(parent.clone()),
+                None,
+            )
+            .await
+            .unwrap();
         manager.cancel_run_tree(&parent).await.unwrap();
         assert!(manager.is_run_cancelled(&child).await);
-        assert!(manager.begin_agent_run(Path::new("."), Some("s"), "late", Some(parent.clone()), None).await.is_err());
-        assert!(manager.begin_delegated_run(Path::new("."), Some("s"), "background", Some(parent), None, true).await.is_ok());
+        assert!(manager
+            .begin_agent_run(
+                Path::new("."),
+                Some("s"),
+                "late",
+                Some(parent.clone()),
+                None
+            )
+            .await
+            .is_err());
+        assert!(manager
+            .begin_delegated_run(
+                Path::new("."),
+                Some("s"),
+                "background",
+                Some(parent),
+                None,
+                true
+            )
+            .await
+            .is_ok());
     }
 
     #[tokio::test]
     async fn messages_require_live_direct_relatives_in_same_session() {
         let manager = AgentManager::new(
-            crate::config::Config::default(), None,
+            crate::config::Config::default(),
+            None,
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             crate::engine::InterfaceMode::Web,
-        ).0;
-        let root = manager.begin_agent_run(Path::new("."), Some("s"), "root", None, None).await.unwrap();
-        let child = manager.begin_agent_run(Path::new("."), Some("s"), "child", Some(root.clone()), None).await.unwrap();
-        let sibling = manager.begin_agent_run(Path::new("."), Some("s"), "sibling", Some(root.clone()), None).await.unwrap();
-        let grandchild = manager.begin_agent_run(Path::new("."), Some("s"), "grandchild", Some(child.clone()), None).await.unwrap();
-        assert!(manager.send_run_message("s", &root, &child, "hello").is_ok());
-        assert!(manager.send_run_message("s", &child, &root, "reply").is_ok());
-        assert!(manager.send_run_message("s", &child, &sibling, "no").is_err());
-        assert!(manager.send_run_message("s", &root, &grandchild, "no").is_err());
-        assert!(manager.send_run_message("other", &root, &child, "no").is_err());
+        )
+        .0;
+        let root = manager
+            .begin_agent_run(Path::new("."), Some("s"), "root", None, None)
+            .await
+            .unwrap();
+        let child = manager
+            .begin_agent_run(Path::new("."), Some("s"), "child", Some(root.clone()), None)
+            .await
+            .unwrap();
+        let sibling = manager
+            .begin_agent_run(
+                Path::new("."),
+                Some("s"),
+                "sibling",
+                Some(root.clone()),
+                None,
+            )
+            .await
+            .unwrap();
+        let grandchild = manager
+            .begin_agent_run(
+                Path::new("."),
+                Some("s"),
+                "grandchild",
+                Some(child.clone()),
+                None,
+            )
+            .await
+            .unwrap();
+        assert!(manager
+            .send_run_message("s", &root, &child, "hello")
+            .is_ok());
+        assert!(manager
+            .send_run_message("s", &child, &root, "reply")
+            .is_ok());
+        assert!(manager
+            .send_run_message("s", &child, &sibling, "no")
+            .is_err());
+        assert!(manager
+            .send_run_message("s", &root, &grandchild, "no")
+            .is_err());
+        assert!(manager
+            .send_run_message("other", &root, &child, "no")
+            .is_err());
         assert!(manager.drain_run_messages(&child)[0].contains("hello"));
         assert!(manager.drain_run_messages(&child).is_empty());
-        assert!(manager.send_run_message("s", &root, &child, "during model call").is_ok());
+        assert!(manager
+            .send_run_message("s", &root, &child, "during model call")
+            .is_ok());
         assert!(manager.close_drain_or_wait(&child).unwrap()[0].contains("during model call"));
         assert!(manager.close_drain_or_wait(&child).unwrap().is_empty());
-        assert!(manager.send_run_message("s", &root, &child, "after close").is_err());
-        manager.finish_agent_run(&child, AgentRunStatus::Completed, None).await.unwrap();
-        assert!(manager.send_run_message("s", &root, &child, "late").is_err());
+        assert!(manager
+            .send_run_message("s", &root, &child, "after close")
+            .is_err());
+        manager
+            .finish_agent_run(&child, AgentRunStatus::Completed, None)
+            .await
+            .unwrap();
+        assert!(manager
+            .send_run_message("s", &root, &child, "late")
+            .is_err());
     }
 
     /// A run lives while its life is held; reaping takes its row, mailbox
@@ -395,13 +539,18 @@ mod message_tests {
     #[tokio::test]
     async fn a_run_lives_while_held_and_reaping_clears_its_mailbox() {
         let manager = AgentManager::new(
-            crate::config::Config::default(), None,
+            crate::config::Config::default(),
+            None,
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             crate::engine::InterfaceMode::Web,
-        ).0;
-        let run = manager.begin_agent_run(Path::new("."), Some("s"), "root", None, None).await.unwrap();
+        )
+        .0;
+        let run = manager
+            .begin_agent_run(Path::new("."), Some("s"), "root", None, None)
+            .await
+            .unwrap();
         assert!(!manager.run_lives_on(&run), "nothing holds it yet");
         let life = manager.run_life(&run);
         assert!(manager.run_lives_on(&run));
@@ -417,22 +566,42 @@ mod message_tests {
     #[tokio::test]
     async fn a_new_run_keeps_another_runs_working_paths() {
         let manager = AgentManager::new(
-            crate::config::Config::default(), None,
+            crate::config::Config::default(),
+            None,
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             crate::engine::InterfaceMode::Web,
-        ).0;
-        let repo = Path::new(".").canonicalize().unwrap().to_string_lossy().to_string();
-        let first = manager.begin_agent_run(Path::new("."), Some("s1"), "ling", None, None).await.unwrap();
-        manager.upsert_working_place(&repo, "ling", "a.txt", Some(first.clone())).await;
-        let second = manager.begin_agent_run(Path::new("."), Some("s2"), "ling", None, None).await.unwrap();
+        )
+        .0;
+        let repo = Path::new(".")
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let first = manager
+            .begin_agent_run(Path::new("."), Some("s1"), "ling", None, None)
+            .await
+            .unwrap();
+        manager
+            .upsert_working_place(&repo, "ling", "a.txt", Some(first.clone()))
+            .await;
+        let second = manager
+            .begin_agent_run(Path::new("."), Some("s2"), "ling", None, None)
+            .await
+            .unwrap();
         let places = manager.list_working_places_for_repo(&repo).await;
         assert_eq!(places.len(), 1, "the first run's path is still listed");
         assert_eq!(places[0].run_id.as_deref(), Some(first.as_str()));
-        manager.finish_agent_run(&first, AgentRunStatus::Completed, None).await.unwrap();
+        manager
+            .finish_agent_run(&first, AgentRunStatus::Completed, None)
+            .await
+            .unwrap();
         assert!(manager.list_working_places_for_repo(&repo).await.is_empty());
-        manager.finish_agent_run(&second, AgentRunStatus::Completed, None).await.unwrap();
+        manager
+            .finish_agent_run(&second, AgentRunStatus::Completed, None)
+            .await
+            .unwrap();
     }
 
     /// A run that ends by being reaped — nothing ran it any more — takes its
@@ -440,15 +609,26 @@ mod message_tests {
     #[tokio::test]
     async fn a_reaped_run_takes_its_working_paths() {
         let manager = AgentManager::new(
-            crate::config::Config::default(), None,
+            crate::config::Config::default(),
+            None,
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             Arc::new(crate::engine::test_registries::Empty),
             crate::engine::InterfaceMode::Web,
-        ).0;
-        let repo = Path::new(".").canonicalize().unwrap().to_string_lossy().to_string();
-        let run = manager.begin_agent_run(Path::new("."), Some("s"), "ling", None, None).await.unwrap();
-        manager.upsert_working_place(&repo, "ling", "a.txt", Some(run.clone())).await;
+        )
+        .0;
+        let repo = Path::new(".")
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .to_string();
+        let run = manager
+            .begin_agent_run(Path::new("."), Some("s"), "ling", None, None)
+            .await
+            .unwrap();
+        manager
+            .upsert_working_place(&repo, "ling", "a.txt", Some(run.clone()))
+            .await;
         assert_eq!(manager.reap_runs(&[run.clone()], 0).await, [run.clone()]);
         assert!(manager.list_working_places_for_repo(&repo).await.is_empty());
     }

@@ -2,23 +2,35 @@ use super::*;
 use crate::server::resident::{end_held_turns, gives_way, GivesWay, Origin, RunningOrigin};
 
 fn call(id: &str) -> LiveCall {
-    LiveCall { id: id.into(), tool: "Read".into(), args: json!({}), asked_anew: false }
+    LiveCall {
+        id: id.into(),
+        tool: "Read".into(),
+        args: json!({}),
+        asked_anew: false,
+    }
 }
 
 /// The talk as its turn serves it, without an engine.
 fn served(talk: &Arc<Talk>) -> Served {
-    Served { talk: talk.clone(), rows: Vec::new() }
+    Served {
+        talk: talk.clone(),
+        rows: Vec::new(),
+    }
 }
 
 fn gave(end: CallEnd, text: &str) -> LiveAnswer {
-    LiveAnswer { end, text: text.into(), sound: false }
+    LiveAnswer {
+        end,
+        text: text.into(),
+        sound: false,
+    }
 }
 
 const SOON: Duration = Duration::from_millis(30);
 
 #[tokio::test]
 async fn a_call_runs_once_and_one_at_a_time() {
-    let (talk, _opening) = Talk::new("s-once", "ling", 0, Default::default());
+    let (talk, _opening) = Talk::new("s-once", "ling", 0, Default::default(), Default::default());
     let mut turn = served(&talk);
     talk.ask(call("a"));
     talk.ask(call("a"));
@@ -26,11 +38,17 @@ async fn a_call_runs_once_and_one_at_a_time() {
     assert_eq!(turn.next_call().await.unwrap().id, "a");
     assert_eq!(talk.answer("a", SOON).await["state"], "working");
     turn.answered("a", gave(CallEnd::Done, "fig"));
-    assert_eq!(talk.answer("a", SOON).await, json!({"state": "done", "result": "fig"}));
+    assert_eq!(
+        talk.answer("a", SOON).await,
+        json!({"state": "done", "result": "fig"})
+    );
     assert_eq!(turn.next_call().await.unwrap().id, "b");
     turn.answered("b", gave(CallEnd::Refused, "no"));
     talk.ask(call("a"));
-    assert!(tokio::time::timeout(SOON, turn.next_call()).await.is_err(), "nothing runs again");
+    assert!(
+        tokio::time::timeout(SOON, turn.next_call()).await.is_err(),
+        "nothing runs again"
+    );
     assert_eq!(talk.answer("b", SOON).await["state"], "refused");
 }
 
@@ -38,7 +56,7 @@ async fn a_call_runs_once_and_one_at_a_time() {
 /// does not; a page whose answer was lost is told again.
 #[tokio::test]
 async fn a_late_result_comes_by_next_until_the_page_has_it() {
-    let (talk, _opening) = Talk::new("s-late", "ling", 0, Default::default());
+    let (talk, _opening) = Talk::new("s-late", "ling", 0, Default::default(), Default::default());
     let mut turn = served(&talk);
     for id in ["quick", "slow"] {
         talk.ask(call(id));
@@ -56,7 +74,7 @@ async fn a_late_result_comes_by_next_until_the_page_has_it() {
 
 #[tokio::test]
 async fn a_question_on_the_screen_is_told_at_once_and_once() {
-    let (talk, _opening) = Talk::new("s-card", "ling", 0, Default::default());
+    let (talk, _opening) = Talk::new("s-card", "ling", 0, Default::default(), Default::default());
     let mut turn = served(&talk);
     talk.ask(call("a"));
     turn.next_call().await.unwrap();
@@ -67,7 +85,10 @@ async fn a_question_on_the_screen_is_told_at_once_and_once() {
     talk.card_is(Some("q1".into()));
     talk.card_is(Some("q1".into()));
     assert_eq!(waiting.await.unwrap(), json!({"state": "waiting_for_yes"}));
-    assert_eq!(talk.next(0, SOON).await["events"], json!([{"n": 1, "kind": "card_open", "call_id": "a"}]));
+    assert_eq!(
+        talk.next(0, SOON).await["events"],
+        json!([{"n": 1, "kind": "card_open", "call_id": "a"}])
+    );
     turn.answered("a", gave(CallEnd::Done, "ok"));
     assert_eq!(talk.next(1, SOON).await["events"][0]["state"], "done");
 }
@@ -75,7 +96,7 @@ async fn a_question_on_the_screen_is_told_at_once_and_once() {
 /// The first reason stays; what waited never starts; everyone waiting is told.
 #[tokio::test]
 async fn an_ended_talk_starts_nothing_and_says_why() {
-    let (talk, opening) = Talk::new("s-ended", "ling", 0, Default::default());
+    let (talk, opening) = Talk::new("s-ended", "ling", 0, Default::default(), Default::default());
     let mut turn = served(&talk);
     talk.ask(call("a"));
     let standing = tokio::spawn({
@@ -85,20 +106,35 @@ async fn an_ended_talk_starts_nothing_and_says_why() {
     tokio::task::yield_now().await;
     talk.end(Ended::Stopped);
     talk.end(Ended::PageGone);
-    assert_eq!(standing.await.unwrap(), json!({"events": [], "ended": "stopped"}));
+    assert_eq!(
+        standing.await.unwrap(),
+        json!({"events": [], "ended": "stopped"})
+    );
     assert!(turn.next_call().await.is_none());
     talk.ask(call("b"));
     for id in ["a", "b"] {
-        assert_eq!(talk.answer(id, SOON).await, json!({"state": "ended", "reason": "stopped"}));
+        assert_eq!(
+            talk.answer(id, SOON).await,
+            json!({"state": "ended", "reason": "stopped"})
+        );
     }
-    assert!(opening.await.is_err(), "whoever opened it is not left waiting");
+    assert!(
+        opening.await.is_err(),
+        "whoever opened it is not left waiting"
+    );
 }
 
 /// Silence is counted from when the last `next` was let go, not while one
 /// stands there — also when its page hung up.
 #[tokio::test]
 async fn a_talk_is_silent_only_while_nobody_stands_at_next() {
-    let (talk, _opening) = Talk::new("s-silent", "ling", 0, Default::default());
+    let (talk, _opening) = Talk::new(
+        "s-silent",
+        "ling",
+        0,
+        Default::default(),
+        Default::default(),
+    );
     tokio::time::sleep(SOON).await;
     assert!(talk.silent_for(SOON));
     let standing = tokio::spawn({
@@ -118,7 +154,7 @@ async fn a_talk_is_silent_only_while_nobody_stands_at_next() {
 /// of an engine since restarted is told that, and no other session's is found.
 #[tokio::test]
 async fn a_talk_is_found_in_its_own_session_and_told_of_a_restart() {
-    let (talk, _opening) = Talk::new("s-find", "ling", 0, Default::default());
+    let (talk, _opening) = Talk::new("s-find", "ling", 0, Default::default(), Default::default());
     let found = |id: &str, session: &str| match find(id, session) {
         Found::Talk(talk) => talk.id.clone(),
         Found::Over(why) => why.word().to_string(),
@@ -137,7 +173,7 @@ async fn a_talk_is_found_in_its_own_session_and_told_of_a_restart() {
 /// The text side's turns are on record beside it, and only theirs give way.
 #[tokio::test]
 async fn a_talk_goes_on_when_the_person_types() {
-    let (talk, _opening) = Talk::new("s-way", "ling", 0, Default::default());
+    let (talk, _opening) = Talk::new("s-way", "ling", 0, Default::default(), Default::default());
     assert_eq!(gives_way("s-way", true), GivesWay::No);
     let _running = RunningOrigin::of_talk(talk.clone(), Origin::Person);
     assert_eq!(gives_way("s-way", false), GivesWay::Waits);
@@ -147,7 +183,10 @@ async fn a_talk_goes_on_when_the_person_types() {
     assert_eq!(talk.ended(), None, "typing ends no talk");
     // A typed turn beside it is the text side's, on record as one.
     let typed = RunningOrigin::in_turn("s-way", Origin::Person).expect("recorded beside the talk");
-    assert_eq!(crate::server::resident::running_origin("s-way"), Some(Origin::Person));
+    assert_eq!(
+        crate::server::resident::running_origin("s-way"),
+        Some(Origin::Person)
+    );
     assert!(crate::server::resident::running_talk("s-way").is_some());
     drop(typed);
     // A held turn of the text side still ends for typing, the talk not.
@@ -161,8 +200,18 @@ async fn a_talk_goes_on_when_the_person_types() {
 /// A restart's end stops no call: it may be the one that asked for it.
 #[tokio::test]
 async fn every_end_but_a_restarts_stops_the_running_call() {
-    for (why, stops) in [(Ended::ByPage, true), (Ended::PageGone, true), (Ended::EngineRestart, false)] {
-        let (talk, _opening) = Talk::new("s-unwind", "ling", 0, Default::default());
+    for (why, stops) in [
+        (Ended::ByPage, true),
+        (Ended::PageGone, true),
+        (Ended::EngineRestart, false),
+    ] {
+        let (talk, _opening) = Talk::new(
+            "s-unwind",
+            "ling",
+            0,
+            Default::default(),
+            Default::default(),
+        );
         assert!(!talk.to_unwind());
         talk.ask(call("a"));
         served(&talk).next_call().await.unwrap();
@@ -185,7 +234,10 @@ fn answer_in(step: &Value) -> LiveAnswer {
         "failed" => CallEnd::Failed,
         other => panic!("{other}"),
     };
-    LiveAnswer { sound: step["sound"] == true, ..gave(end, step["text"].as_str().unwrap()) }
+    LiveAnswer {
+        sound: step["sound"] == true,
+        ..gave(end, step["text"].as_str().unwrap())
+    }
 }
 
 /// Every reason, so a new one is in the file before a page can meet it.
@@ -202,7 +254,8 @@ const REASONS: [Ended; 6] = [
 async fn a_page_is_told_what_the_shared_cases_say() {
     for case in page_cases()["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
-        let (talk, _opening) = Talk::new("s-cases", "ling", 0, Default::default());
+        let (talk, _opening) =
+            Talk::new("s-cases", "ling", 0, Default::default(), Default::default());
         let mut turn = served(&talk);
         for step in case["steps"].as_array().unwrap() {
             let id = step["id"].as_str().unwrap_or_default();
@@ -236,7 +289,12 @@ async fn a_page_is_told_what_the_shared_cases_say() {
                     continue;
                 }
                 (_, Some("ends")) => {
-                    talk.end(*REASONS.iter().find(|why| step["why"] == why.word()).unwrap());
+                    talk.end(
+                        *REASONS
+                            .iter()
+                            .find(|why| step["why"] == why.word())
+                            .unwrap(),
+                    );
                     continue;
                 }
                 _ => panic!("{name}: {step}"),
@@ -263,12 +321,15 @@ async fn the_shared_file_names_every_reason_and_refusal() {
         Refusal::Busy,
         Refusal::NotSaved,
         Refusal::Restarting,
+        Refusal::ModeNotHere,
     ];
     let mut told = serde_json::Map::new();
     for refusal in refusals {
         let answer = refusal.into_response();
         let status = answer.status().as_u16();
-        let body = axum::body::to_bytes(answer.into_body(), 4096).await.unwrap();
+        let body = axum::body::to_bytes(answer.into_body(), 4096)
+            .await
+            .unwrap();
         let body: Value = serde_json::from_slice(&body).unwrap();
         told.insert(body["error"].as_str().unwrap().into(), json!(status));
     }
@@ -284,18 +345,29 @@ fn a_line_that_asks_a_card_names_it() {
     let contract = &page_cases()["asks_a_card"]["line"];
     let line: rows::Line = serde_json::from_value(contract.clone()).unwrap();
     assert_eq!(line.asks.as_deref(), contract["asks"].as_str());
-    let plain: rows::Line = serde_json::from_value(json!({"id": "l1", "who": "person", "text": "Yes."})).unwrap();
+    let plain: rows::Line =
+        serde_json::from_value(json!({"id": "l1", "who": "person", "text": "Yes."})).unwrap();
     assert_eq!(plain.asks, None);
 }
 
 /// The voice goes on by the newest words: whole rows, in their order.
 #[test]
 fn the_newest_rows_that_fit_are_told() {
-    let rows = |sizes: &[usize]| sizes.iter().map(|n| ("ling", "x".repeat(*n))).collect::<Vec<_>>();
-    let sizes = |kept: Vec<(&str, String)>| kept.iter().map(|(_, text)| text.len()).collect::<Vec<_>>();
+    let rows = |sizes: &[usize]| {
+        sizes
+            .iter()
+            .map(|n| ("ling", "x".repeat(*n)))
+            .collect::<Vec<_>>()
+    };
+    let sizes =
+        |kept: Vec<(&str, String)>| kept.iter().map(|(_, text)| text.len()).collect::<Vec<_>>();
     assert_eq!(sizes(turn::newest(rows(&[5, 3, 4]), 12)), [5, 3, 4]);
     assert_eq!(sizes(turn::newest(rows(&[5, 3, 4]), 8)), [3, 4]);
-    assert_eq!(sizes(turn::newest(rows(&[1, 9, 4]), 8)), [4], "no hole in the talk");
+    assert_eq!(
+        sizes(turn::newest(rows(&[1, 9, 4]), 8)),
+        [4],
+        "no hole in the talk"
+    );
     assert!(turn::newest(rows(&[9]), 8).is_empty());
 }
 
@@ -303,15 +375,16 @@ fn the_newest_rows_that_fit_are_told() {
 
 /// Files (with a count each) whose production code holds `needle`.
 fn found(needle: &str) -> Vec<(String, usize)> {
-    let mut out: Vec<(String, usize)> = crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
-        .into_iter()
-        .filter(|(rel, _)| !rel.ends_with("tests.rs"))
-        .map(|(rel, code)| {
-            let n = code.matches(needle).count();
-            (rel, n)
-        })
-        .filter(|(_, n)| *n > 0)
-        .collect();
+    let mut out: Vec<(String, usize)> =
+        crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
+            .into_iter()
+            .filter(|(rel, _)| !rel.ends_with("tests.rs"))
+            .map(|(rel, code)| {
+                let n = code.matches(needle).count();
+                (rel, n)
+            })
+            .filter(|(_, n)| *n > 0)
+            .collect();
     out.sort();
     out
 }
@@ -323,12 +396,23 @@ fn found(needle: &str) -> Vec<(String, usize)> {
 #[test]
 fn a_side_is_matched_in_one_place() {
     let files = |needles: &[&str]| -> Vec<String> {
-        let mut all: Vec<String> = needles.iter().flat_map(|n| found(n)).map(|(rel, _)| rel).collect();
+        let mut all: Vec<String> = needles
+            .iter()
+            .flat_map(|n| found(n))
+            .map(|(rel, _)| rel)
+            .collect();
         all.sort();
         all.dedup();
         all
     };
-    let arms = ["Side::Voice =>", "Side::Text =>", "Side::Voice |", "| Side::Voice", "Side::Text |", "| Side::Text"];
+    let arms = [
+        "Side::Voice =>",
+        "Side::Text =>",
+        "Side::Voice |",
+        "| Side::Voice",
+        "Side::Text |",
+        "| Side::Text",
+    ];
     assert_eq!(files(&arms), ["crates/linggen-engine/src/engine/side.rs"]);
     assert_eq!(
         files(&["== Side::", "!= Side::", "matches!(side", "if let Side::"]),
@@ -389,20 +473,24 @@ fn voice_engine_is_the_talks_alone() {
 #[test]
 fn one_place_answers_a_card() {
     let squeezed = |needle: &str| -> Vec<(String, usize)> {
-        let mut out: Vec<(String, usize)> = crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
-            .into_iter()
-            .filter(|(rel, _)| !rel.ends_with("tests.rs"))
-            .map(|(rel, code)| {
-                let code: String = code.split_whitespace().collect();
-                let n = code.matches(needle).count();
-                (rel, n)
-            })
-            .filter(|(_, n)| *n > 0)
-            .collect();
+        let mut out: Vec<(String, usize)> =
+            crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"])
+                .into_iter()
+                .filter(|(rel, _)| !rel.ends_with("tests.rs"))
+                .map(|(rel, code)| {
+                    let code: String = code.split_whitespace().collect();
+                    let n = code.matches(needle).count();
+                    (rel, n)
+                })
+                .filter(|(_, n)| *n > 0)
+                .collect();
         out.sort();
         out
     };
-    let here = [("crates/linggen-engine/src/engine/tool_exec.rs".to_string(), 1)];
+    let here = [(
+        "crates/linggen-engine/src/engine/tool_exec.rs".to_string(),
+        1,
+    )];
     assert_eq!(squeezed(".sender.send("), here);
     assert_eq!(squeezed("pending.remove(card)"), here);
     assert!(squeezed("pending_ask_user.lock().await.remove(").is_empty());

@@ -20,6 +20,14 @@ use crate::engine::{AgentEngine, StreamedToken};
 use std::collections::{BTreeMap, HashSet};
 use tokio::sync::mpsc::UnboundedSender;
 
+/// The most of an unheard reply an aloud turn is told (`TurnSettings::unheard`).
+pub const UNHEARD_CHARS: usize = 200;
+
+/// `words` trimmed and cut to [`UNHEARD_CHARS`].
+fn cut_unheard(words: &str) -> String {
+    words.trim().chars().take(UNHEARD_CHARS).collect()
+}
+
 /// What a turn is started with. The default is an ordinary turn: nothing
 /// withheld, the Linggen language, no hint, no kickoff.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -30,6 +38,17 @@ pub struct TurnSettings {
     /// by voice: the only thing a relayed answer may be weighed against
     /// (`answer_prompt`). `None` on every typed or engine-started turn.
     pub heard: Option<String>,
+    /// The person is listening to this turn: they said it aloud while a
+    /// cascade talk holds the floor, or it tells them a task's end there
+    /// (`server::live_talk::mode::answers_aloud`, the one decider). Its
+    /// reply opens and ends with a sentence they can hear: the turn's note
+    /// says so (`voice.aloud`), and its run is marked for the page that
+    /// reads it aloud.
+    pub aloud: bool,
+    /// The end of her last reply that their voice cut off before they
+    /// heard it (at most `UNHEARD_CHARS`), told in the aloud note; only on
+    /// an aloud turn.
+    pub unheard: Option<String>,
     /// Tools this turn's caller withholds, on top of the session's own.
     pub withheld: HashSet<String>,
     /// The only tools this turn may use, when its caller restricts it.
@@ -135,6 +154,8 @@ impl AgentEngine {
         let TurnSettings {
             person_spoke,
             heard,
+            aloud,
+            unheard,
             withheld,
             allowlist,
             language,
@@ -145,6 +166,11 @@ impl AgentEngine {
         } = turn;
         self.tools.builtins.person_spoke = person_spoke;
         self.tools.builtins.heard_aloud = heard;
+        self.turn_aloud = aloud;
+        self.turn_unheard = unheard
+            .filter(|_| aloud)
+            .map(|words| cut_unheard(&words))
+            .filter(|w| !w.is_empty());
         self.withheld_tools = withheld;
         self.turn_tool_allowlist = allowlist;
         self.turn_language = language;
@@ -168,11 +194,19 @@ impl AgentEngine {
         self.leave_place();
     }
 
+    /// Whether the person listens to the running turn (`TurnSettings::aloud`,
+    /// or a line said aloud taken in since).
+    pub fn is_listened_to(&self) -> bool {
+        self.turn_aloud
+    }
+
     /// The settings of the running turn, as it was started.
     pub fn turn_settings(&self) -> TurnSettings {
         TurnSettings {
             person_spoke: self.tools.builtins.person_spoke,
             heard: self.tools.builtins.heard_aloud.clone(),
+            aloud: self.turn_aloud,
+            unheard: self.turn_unheard.clone(),
             withheld: self.withheld_tools.clone(),
             allowlist: self.turn_tool_allowlist.clone(),
             language: self.turn_language.clone(),
@@ -191,6 +225,8 @@ impl AgentEngine {
     fn put_back_turn_settings(&mut self) {
         self.tools.builtins.person_spoke = false;
         self.tools.builtins.heard_aloud = None;
+        self.turn_aloud = false;
+        self.turn_unheard = None;
         self.withheld_tools.clear();
         self.turn_tool_allowlist = None;
         self.turn_language = None;
@@ -205,6 +241,21 @@ impl AgentEngine {
         // A planning run's caller still reads it once the loop returns (the
         // next-prompt hint is not offered for a plan); the turn's end ends it.
         self.plan_mode = false;
+    }
+
+    /// A line they said aloud was taken in at a step of this run: from now
+    /// on the turn is listened to (`TurnSettings::aloud`), with what of her
+    /// last reply they did not hear. True when it was not before, so the
+    /// caller marks the run and the note is told once.
+    pub(crate) fn listened_to_from_here(&mut self, unheard: Option<String>) -> bool {
+        let unheard = unheard
+            .map(|words| cut_unheard(&words))
+            .filter(|w| !w.is_empty());
+        let was = std::mem::replace(&mut self.turn_aloud, true);
+        if unheard.is_some() {
+            self.turn_unheard = unheard;
+        }
+        !was || self.turn_unheard.is_some()
     }
 
     /// Set up the next run of the loop inside this turn: its task (what it

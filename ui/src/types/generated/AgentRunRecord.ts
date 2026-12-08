@@ -6,4 +6,10 @@ export type AgentRunRecord = { run_id: string, repo_path: string, session_id: st
  * The model that answered this run's latest model call (or the one that
  * failed it) — after a fallback, not the model the run began on.
  */
-model?: string, };
+model?: string, 
+/**
+ * The person listens to this run: a page holding a cascade talk reads
+ * its reply aloud (`TurnSettings::aloud`). Set as the run begins, or
+ * at the step a line said aloud joins it ([`RunStore::mark_aloud`]).
+ */
+aloud?: boolean, };

@@ -97,7 +97,8 @@ pub(crate) async fn status_handler(
 /// instruction of a few thousand characters and a few small settings.
 const MAX_ASK_BYTES: usize = 64 * 1024;
 
-/// What the page asked: the provider it named and the session setup it wants
+/// What the page asked: the provider and role it named (`talk` when it names
+/// none; an unknown pair is no provider) and the session setup it wants
 /// carried in the token (an object in the provider's own shape; absent means
 /// none). A body too large, or a setup that is not an object, is refused.
 fn asked_of(body: &[u8]) -> Result<(Option<&'static Provider>, Value), Refusal> {
@@ -105,10 +106,12 @@ fn asked_of(body: &[u8]) -> Result<(Option<&'static Provider>, Value), Refusal> 
         return Err(Refusal::BadSetup);
     }
     let parsed: Value = serde_json::from_slice(body).unwrap_or(Value::Null);
+    let role = live::Role::named(parsed.get("role").and_then(Value::as_str));
     let provider = parsed
         .get("provider")
         .and_then(Value::as_str)
-        .and_then(live::provider_named);
+        .zip(role)
+        .and_then(|(id, role)| live::provider_named(id, role));
     let setup = match parsed.get("setup") {
         None | Some(Value::Null) => json!({}),
         Some(setup) if setup.is_object() => setup.clone(),
@@ -117,9 +120,10 @@ fn asked_of(body: &[u8]) -> Result<(Option<&'static Provider>, Value), Refusal> 
     Ok((provider, setup))
 }
 
-/// POST /api/live/token `{provider, setup?}` — a token for one new live
-/// session, carrying the setup the page asked for (cut to what a page may
-/// ask, the model and output fixed: `crate::live`).
+/// POST /api/live/token `{provider, role?, setup?}` — a token for one new
+/// socket of a talk in `role` (`talk`, `hear`, `speak`; `talk` when none),
+/// carrying the setup the page asked for (cut to what a page may ask, the
+/// model and output fixed: `crate::live`).
 pub(crate) async fn token_handler(
     State(state): State<Arc<ServerState>>,
     headers: HeaderMap,
@@ -173,13 +177,16 @@ async fn answer(
     }
 }
 
-/// What a page is given for a new session. Linggen Cloud's lesson terms ride
+/// What a page is given for a new socket: the role it is for, the model, the
+/// voice a `speak` socket asks for in its task, and the address with its
+/// short key. Linggen Cloud's lesson terms ride
 /// along only when it names them: the page ends a lesson at its cap
 /// (`max_minutes`); a count of lessons is passed on only if the site sends one
 /// (an older site; the current one sends none, and no page shows it).
 fn grant_body(minted: &live::Minted) -> Value {
     let mut grant = json!({
         "provider": minted.provider,
+        "role": minted.role.word(),
         "model": minted.model,
         "ws_url": minted.ws_url.expose(),
         "token": minted.token.expose(),
@@ -192,6 +199,9 @@ fn grant_body(minted: &live::Minted) -> Value {
         if let Some(n) = value {
             grant[name] = json!(n);
         }
+    }
+    if let Some(voice) = minted.voice {
+        grant["voice"] = json!(voice);
     }
     grant
 }
@@ -265,7 +275,9 @@ mod tests {
     fn a_grant_carries_no_lesson_count_unless_the_site_named_one() {
         let minted = |max: Option<u32>, left: Option<u32>| live::Minted {
             provider: "alibaba",
+            role: live::Role::Talk,
             model: "m",
+            voice: None,
             ws_url: live::Secret::new("wss://h/p"),
             token: live::Secret::new("t"),
             expires: "2027-01-01T00:00:00Z".into(),
@@ -313,7 +325,8 @@ mod tests {
                 "{method} {path}"
             );
             // A room's guest reaches none of them, whatever the room allows.
-            let guest = crate::server::routes::classes::tunnel_allows(PermissionMode::Edit, method, path);
+            let guest =
+                crate::server::routes::classes::tunnel_allows(PermissionMode::Edit, method, path);
             assert!(!guest, "{method} {path} is open to a room");
         }
     }

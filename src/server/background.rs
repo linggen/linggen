@@ -216,7 +216,11 @@ fn prewarm_voice(state: &Arc<ServerState>, pet_enabled: bool) {
 /// is ready first and hearing waits for it. Both only with the pet on; and
 /// hearing only when its model is already on this Mac (a Mac that never
 /// fetched it does nothing here — the first press fetches).
-async fn warm_at_start(tts: &dyn api::tts::TtsProvider, stt: &dyn api::stt::SttProvider, pet_enabled: bool) {
+async fn warm_at_start(
+    tts: &dyn api::tts::TtsProvider,
+    stt: &dyn api::stt::SttProvider,
+    pet_enabled: bool,
+) {
     if !pet_enabled {
         return;
     }
@@ -617,11 +621,17 @@ mod tests {
         let log = Arc::new(std::sync::Mutex::new(Vec::new()));
         let both = Ordered(log.clone());
         warm_at_start(&both, &both, true).await;
-        assert_eq!(*log.lock().unwrap(), ["voice starts", "voice ready", "hearing loads"]);
+        assert_eq!(
+            *log.lock().unwrap(),
+            ["voice starts", "voice ready", "hearing loads"]
+        );
 
         log.lock().unwrap().clear();
         warm_at_start(&both, &both, false).await;
-        assert!(log.lock().unwrap().is_empty(), "the pet is off: nothing is warmed");
+        assert!(
+            log.lock().unwrap().is_empty(),
+            "the pet is off: nothing is warmed"
+        );
     }
 
     const POLL: std::time::Duration = std::time::Duration::from_millis(1);
@@ -672,6 +682,7 @@ mod sweep_tests {
             started_at,
             ended_at: None,
             model: None,
+            aloud: false,
         }
     }
 

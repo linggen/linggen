@@ -58,6 +58,12 @@ pub(crate) struct ChatRequest {
     /// reply (`helpers::heard_mark` decides; not [`TurnSettings::heard`]).
     #[serde(default)]
     pub(crate) heard: bool,
+    /// With `heard` only: the end of her last reply the person's voice cut
+    /// off before they heard it (the page's heard-trim), told to the turn's
+    /// model in its aloud note (`TurnSettings::unheard`, at most
+    /// `UNHEARD_CHARS`). Her row stays whole.
+    #[serde(default)]
+    pub(crate) unheard: Option<String>,
     /// The id the surface gave its bubble for this message. Kept on the
     /// saved row and echoed on its `message` event, so the surface matches
     /// its bubble to the row by id — the row keeps the words after an
@@ -95,6 +101,7 @@ impl ChatRequest {
             via_note: None,
             followups: false,
             heard: false,
+            unheard: None,
             client_id: None,
             welcome_question: None,
             level: None,

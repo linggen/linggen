@@ -628,11 +628,18 @@ pub struct LiveDecl {
     /// too: the voice's prompt names them all.
     #[serde(default)]
     pub instant: Vec<String>,
+    /// The modes of a talk it takes (`modes: [realtime]`): `realtime` (a live
+    /// voice model, her text side beside it) and `cascade` (speech written
+    /// down, the session's own model, its reply read aloud). Absent: both.
+    /// Kept as the words the app wrote; the server reads them
+    /// (`server::live_talk::mode`), the one place that knows the modes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<String>,
 }
 
 impl LiveDecl {
     pub fn is_empty(&self) -> bool {
-        self.instant.is_empty()
+        self.instant.is_empty() && self.modes.is_empty()
     }
 }
 

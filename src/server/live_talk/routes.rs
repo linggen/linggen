@@ -47,6 +47,9 @@ struct OpenRequest {
     /// Lines of a talk that broke off, not known to be kept.
     #[serde(default)]
     rows: Vec<Line>,
+    /// `realtime` or `cascade` (`mode`); none is realtime.
+    #[serde(default)]
+    mode: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -74,12 +77,18 @@ struct NextRequest {
     /// The number of the last event the page has.
     #[serde(default)]
     after: u64,
+    /// What the page's sockets used since it last said (`usage`).
+    #[serde(default)]
+    usage: Vec<super::usage::Used>,
 }
 
 #[derive(Deserialize)]
 struct EndRequest {
     session_id: String,
     talk: String,
+    /// What the page's sockets used since it last said (`usage`).
+    #[serde(default)]
+    usage: Vec<super::usage::Used>,
 }
 
 /// POST /api/live/open
@@ -96,9 +105,13 @@ pub(crate) async fn open_handler(
             person,
             level: crate::server::api::pair::caller_level(&headers),
             session: req.session_id,
-            app: req.app.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()),
+            app: req
+                .app
+                .map(|a| a.trim().to_string())
+                .filter(|a| !a.is_empty()),
             place_text: req.place_text,
             lines: req.rows,
+            mode: req.mode,
         };
         open(&state, asked).await
     };
@@ -115,14 +128,19 @@ pub(crate) async fn call_handler(
 ) -> Response {
     let asked = async {
         let req: CallRequest = read(&body)?;
-        let talk = talk_of((peer, &headers), &req.session_id, &req.talk)?;
+        let talk = voice_of(talk_of((peer, &headers), &req.session_id, &req.talk)?)?;
         if req.id.is_empty() || req.id.len() > MAX_CALL_ID || req.name.trim().is_empty() {
             return Err(Refusal::BadRequest);
         }
         if req.name == crate::server::talk_view::TEXT_SIDE {
             return talk.text_side(&state, &req.id, &req.args).await;
         }
-        talk.ask(LiveCall { id: req.id.clone(), tool: req.name, args: req.args, asked_anew: false });
+        talk.ask(LiveCall {
+            id: req.id.clone(),
+            tool: req.name,
+            args: req.args,
+            asked_anew: false,
+        });
         Ok(talk.answer(&req.id, CALL_WAIT).await)
     };
     answer(asked.await)
@@ -137,7 +155,7 @@ pub(crate) async fn rows_handler(
 ) -> Response {
     let asked = async {
         let req: RowsRequest = read(&body)?;
-        let talk = talk_of((peer, &headers), &req.session_id, &req.talk)?;
+        let talk = voice_of(talk_of((peer, &headers), &req.session_id, &req.talk)?)?;
         Ok(json!({"kept": talk.say(&state, &req.rows).await?}))
     };
     answer(asked.await)
@@ -152,7 +170,10 @@ pub(crate) async fn next_handler(
     let asked = async {
         let req: NextRequest = read(&body)?;
         match talk_of((peer, &headers), &req.session_id, &req.talk) {
-            Ok(talk) => Ok(talk.next(req.after, NEXT_WAIT).await),
+            Ok(talk) => {
+                super::usage::report(&talk, req.usage)?;
+                Ok(talk.next(req.after, NEXT_WAIT).await)
+            }
             Err(Refusal::Ended(why)) => Ok(told(Vec::new(), why)),
             Err(why) => Err(why),
         }
@@ -169,6 +190,7 @@ pub(crate) async fn end_handler(
     let asked = async {
         let req: EndRequest = read(&body)?;
         let talk = talk_of((peer, &headers), &req.session_id, &req.talk)?;
+        super::usage::report(&talk, req.usage)?;
         talk.end(Ended::ByPage);
         Err(Refusal::Ended(talk.ended()))
     };
@@ -186,23 +208,41 @@ fn who_may(peer: SocketAddr, headers: &HeaderMap, session: &str) -> Result<Perso
     if !peer.ip().to_canonical().is_loopback() {
         return Err(Refusal::NotThisMac);
     }
-    if let Some(refused) = crate::server::person::owners_only(crate::server::api::pair::caller_level(headers)) {
+    if let Some(refused) =
+        crate::server::person::owners_only(crate::server::api::pair::caller_level(headers))
+    {
         return Err(Refusal::NotOwner(refused));
     }
     let person = crate::server::person::of_headers(headers);
     let known = person.is_owner() && person.data_account().is_some();
-    match known && !session.trim().is_empty() && crate::server::day_session::may_enter(session, &person) {
+    match known
+        && !session.trim().is_empty()
+        && crate::server::day_session::may_enter(session, &person)
+    {
         true => Ok(person),
         false => Err(Refusal::NotTheirs),
     }
 }
 
 /// The talk a request names, for who may be in its session.
-fn talk_of((peer, headers): (SocketAddr, &HeaderMap), session: &str, talk: &str) -> Result<Arc<Talk>, Refusal> {
+fn talk_of(
+    (peer, headers): (SocketAddr, &HeaderMap),
+    session: &str,
+    talk: &str,
+) -> Result<Arc<Talk>, Refusal> {
     who_may(peer, headers, session)?;
     match find(talk, session) {
         Found::Talk(talk) => Ok(talk),
         Found::Over(why) => Err(Refusal::Ended(Some(why))),
+    }
+}
+
+/// A talk at a door of its voice (`call`, `rows`): a talk with no voice
+/// has nothing there to serve.
+fn voice_of(talk: Arc<Talk>) -> Result<Arc<Talk>, Refusal> {
+    match talk.has_a_voice() {
+        true => Ok(talk),
+        false => Err(Refusal::ModeNotHere),
     }
 }
 
@@ -220,7 +260,9 @@ impl IntoResponse for Refusal {
             Self::TurnedAway(TurnedAway::With { status, .. }) => (StatusCode::CONFLICT, status),
             Self::TurnedAway(away) => return away.into_response(),
             // No failure: the talk is over, and why.
-            Self::Ended(why) => return Json(ended_answer(why.unwrap_or(Ended::ByPage))).into_response(),
+            Self::Ended(why) => {
+                return Json(ended_answer(why.unwrap_or(Ended::ByPage))).into_response()
+            }
             Self::WrongSession(theirs) => {
                 let body = json!({"error": "wrong_session", "session_id": theirs});
                 return (StatusCode::CONFLICT, Json(body)).into_response();
@@ -229,6 +271,7 @@ impl IntoResponse for Refusal {
             Self::PlaceTooLong => (StatusCode::BAD_REQUEST, "place_too_long"),
             Self::NotThisMac => (StatusCode::FORBIDDEN, "not_this_mac"),
             Self::NotTheirs => (StatusCode::FORBIDDEN, "not_theirs"),
+            Self::ModeNotHere => (StatusCode::CONFLICT, "mode_not_here"),
             Self::NoSession => (StatusCode::NOT_FOUND, "no_session"),
             Self::NotHere => (StatusCode::CONFLICT, "not_here"),
             Self::Busy => (StatusCode::CONFLICT, "busy"),
@@ -268,11 +311,27 @@ mod tests {
         assert_eq!(asks("::ffff:127.0.0.1", &page, sid), Ok(()));
         assert_eq!(asks("192.168.1.9", &[], sid), Err("socket"));
         assert_eq!(asks("192.168.1.9", &page, sid), Err("socket"));
-        assert_eq!(asks("127.0.0.1", &[(LEVEL_HEADER, "edit")], sid), Err("level"));
-        assert_eq!(asks("127.0.0.1", &[(LEVEL_HEADER, "nonsense")], sid), Err("level"));
+        assert_eq!(
+            asks("127.0.0.1", &[(LEVEL_HEADER, "edit")], sid),
+            Err("level")
+        );
+        assert_eq!(
+            asks("127.0.0.1", &[(LEVEL_HEADER, "nonsense")], sid),
+            Err("level")
+        );
         // A level with no one it belongs to, a tunnel naming nobody.
-        assert_eq!(asks("127.0.0.1", &[(LEVEL_HEADER, "admin")], sid), Err("person"));
-        assert_eq!(asks("127.0.0.1", &[(TUNNEL_HEADER, "1"), (LEVEL_HEADER, "admin")], sid), Err("person"));
+        assert_eq!(
+            asks("127.0.0.1", &[(LEVEL_HEADER, "admin")], sid),
+            Err("person")
+        );
+        assert_eq!(
+            asks(
+                "127.0.0.1",
+                &[(TUNNEL_HEADER, "1"), (LEVEL_HEADER, "admin")],
+                sid
+            ),
+            Err("person")
+        );
         assert_eq!(asks("127.0.0.1", &[], " "), Err("person"));
     }
 
@@ -280,7 +339,10 @@ mod tests {
     /// but through it.
     #[test]
     fn every_door_asks_who_may() {
-        let code = include_str!("routes.rs").split("#[cfg(test)]").next().unwrap();
+        let code = include_str!("routes.rs")
+            .split("#[cfg(test)]")
+            .next()
+            .unwrap();
         assert_eq!(code.matches("_handler(").count(), 5);
         // The function, open's call, and the other four's through `talk_of`.
         assert_eq!(code.matches("who_may(peer").count(), 3);

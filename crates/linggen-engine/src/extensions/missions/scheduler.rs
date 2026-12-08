@@ -394,6 +394,7 @@ pub(crate) fn mission_session_meta(
         withheld_tools: Vec::new(),
         model_fallback: model_fallback_for(mission),
         effort: None,
+        talk_mode: None,
         params: Default::default(),
     };
     meta.set_cwd(&cwd);
@@ -634,7 +635,10 @@ async fn dispatch_mission_prompt(
     // step or its session.
     if let Some(app) = mission.skill.as_deref() {
         if crate::engine::session_policy::reach_app_under(None, app).is_none() {
-            info!("Mission '{}': this account does not reach {app}; held", mission.id);
+            info!(
+                "Mission '{}': this account does not reach {app}; held",
+                mission.id
+            );
             if let Some(sid) = pre_session_id.as_deref() {
                 let _ = state.manager.global_sessions.remove_session(sid);
                 let _ = state.events_tx.send(ServerEvent::StateUpdated);
@@ -664,8 +668,13 @@ async fn dispatch_mission_prompt(
     // with no model to call, a scheduled run is held, not started to fail in
     // a session the person then opens. A run the person starts still runs,
     // so the page says what is missing.
-    if !matches!(trigger, Trigger::Manual { .. }) && !state.manager.models.read().await.any_credentialed() {
-        info!("Mission '{}': no model has a sign-in or a key; held", mission.id);
+    if !matches!(trigger, Trigger::Manual { .. })
+        && !state.manager.models.read().await.any_credentialed()
+    {
+        info!(
+            "Mission '{}': no model has a sign-in or a key; held",
+            mission.id
+        );
         record_skip(&state, mission, SkipKind::NoModel);
         return;
     }
@@ -686,7 +695,8 @@ async fn dispatch_mission_prompt(
 
     // Use pre-created session or create a new one
     let has_pre_session = pre_session_id.is_some();
-    let session_id = pre_session_id.or_else(|| create_mission_session(state.manager.global_sessions, mission));
+    let session_id =
+        pre_session_id.or_else(|| create_mission_session(state.manager.global_sessions, mission));
 
     // Record the run as `running` up front, finalized at the end of this
     // function — a hang, crash, or daemon restart must leave a visible
@@ -948,7 +958,8 @@ async fn dispatch_mission_prompt(
     let (thinking_tx, mut thinking_rx) =
         tokio::sync::mpsc::unbounded_channel::<crate::engine::StreamedToken>();
     engine.begin_run(
-        crate::engine::turn_place::RunSetup::task(first_message.clone()).thinking(Some(thinking_tx)),
+        crate::engine::turn_place::RunSetup::task(first_message.clone())
+            .thinking(Some(thinking_tx)),
     );
 
     let events_tx_stream = events_tx.clone();
@@ -984,7 +995,8 @@ async fn dispatch_mission_prompt(
     let mut cannot_run = None;
 
     let pending_dream = if mission.id == "dream" {
-        crate::engine::dream_progress::pending(day.as_deref()).await
+        crate::engine::dream_progress::pending(day.as_deref())
+            .await
             .map(|day| day.map(|d| d.line()))
             .unwrap_or_else(|_| Some("Could not verify whether the dream finished.".into()))
     } else {
@@ -997,7 +1009,11 @@ async fn dispatch_mission_prompt(
             // as the loop finished is recorded as stopped, and the mission
             // history says the same.
             use crate::engine::agent::AgentRunStatus;
-            let desired = if pending_dream.is_some() { AgentRunStatus::Failed } else { AgentRunStatus::Completed };
+            let desired = if pending_dream.is_some() {
+                AgentRunStatus::Failed
+            } else {
+                AgentRunStatus::Completed
+            };
             let ended = manager
                 .finish_agent_run(&run_id, desired, pending_dream.clone())
                 .await
@@ -1081,7 +1097,13 @@ async fn dispatch_mission_prompt(
     // the session always ends with what actually happened (the model's
     // own status lines are best-effort and have been observed wrong).
     if status == "completed" || pending_dream.is_some() {
-        append_run_report(&state, agent_id, session_id.as_deref(), pending_dream.as_deref()).await;
+        append_run_report(
+            &state,
+            agent_id,
+            session_id.as_deref(),
+            pending_dream.as_deref(),
+        )
+        .await;
     }
 
     state
@@ -1111,13 +1133,19 @@ async fn dispatch_mission_prompt(
 /// Append the engine-composed run report (see `super::report`) to the
 /// run's session as an agent message, then ping the UI to reload.
 async fn append_run_report(
-    state: &Arc<SchedulerHost>, agent_id: &str, session_id: Option<&str>, pending_dream: Option<&str>,
+    state: &Arc<SchedulerHost>,
+    agent_id: &str,
+    session_id: Option<&str>,
+    pending_dream: Option<&str>,
 ) {
     let Some(sid) = session_id else { return };
     let Ok(messages) = state.manager.global_sessions.get_chat_history(sid) else {
         return;
     };
-    let mut report = match (super::report::compose_memory_report(&messages), pending_dream) {
+    let mut report = match (
+        super::report::compose_memory_report(&messages),
+        pending_dream,
+    ) {
         (Some(report), _) => report,
         (None, Some(_)) => "Mission report:".into(),
         (None, None) => return,
@@ -1370,7 +1398,11 @@ mod tests {
         let mut runs: Vec<MissionRunEntry> = (0..3)
             .map(|h| run(at(17, 8 + h, 0), "completed", false))
             .collect();
-        assert_eq!(catchup_attempts_today(&runs, now), 0, "manual and cron runs are not catch-ups");
+        assert_eq!(
+            catchup_attempts_today(&runs, now),
+            0,
+            "manual and cron runs are not catch-ups"
+        );
         let mut catchup = run(at(17, 12, 0), "interrupted", false);
         catchup.catchup = true;
         runs.push(catchup);
@@ -1384,7 +1416,10 @@ mod tests {
     /// keeps the global default (`None`).
     #[test]
     fn a_mission_that_names_its_model_never_falls_back() {
-        assert_eq!(model_fallback_for(&parsed("model: gpt-6.1-terra\n")), Some(false));
+        assert_eq!(
+            model_fallback_for(&parsed("model: gpt-6.1-terra\n")),
+            Some(false)
+        );
         assert_eq!(model_fallback_for(&parsed("")), None);
     }
 

@@ -13,7 +13,11 @@
 //! one model and to audio output, and hands the page only that.
 //!
 //! Providers are a declared list ([`PROVIDERS`]): adding one is one entry
-//! here. Everything a provider decides — where its token endpoint is, which
+//! here. Each entry serves one role of a talk ([`Role`]): `talk` (a live
+//! voice model, a realtime talk), `hear` (speech written down as it comes)
+//! and `speak` (a reply read aloud as it comes) — a cascade talk's two. A page
+//! asks for a role's grant and opens that socket itself; the grant names
+//! what it needs (the model, and for `speak` the voice). Everything a provider decides — where its token endpoint is, which
 //! model, how its request and answer look, the name its key is stored under —
 //! is in its entry; the code below it names no provider. The engine names no
 //! app: any page may ask.
@@ -62,12 +66,51 @@ struct Answer {
     expires: Option<String>,
 }
 
+/// What a socket of a talk is for. A closed set, matched here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Role {
+    /// A live voice model: hears and speaks in one socket (a realtime talk).
+    Talk,
+    /// Speech written down as it comes (a cascade talk's ear).
+    Hear,
+    /// A reply read aloud as it comes (a cascade talk's voice).
+    Speak,
+}
+
+/// Every role, as a page names them.
+pub const ROLES: [Role; 3] = [Role::Talk, Role::Hear, Role::Speak];
+
+impl Role {
+    /// The word a page and linggen.dev name the role by.
+    pub fn word(self) -> &'static str {
+        match self {
+            Role::Talk => "talk",
+            Role::Hear => "hear",
+            Role::Speak => "speak",
+        }
+    }
+
+    /// The role a page named; none named is `talk`, as every page asked
+    /// before there were three.
+    pub fn named(word: Option<&str>) -> Option<Role> {
+        match word.map(str::trim).filter(|w| !w.is_empty()) {
+            None => Some(Role::Talk),
+            Some(word) => ROLES.into_iter().find(|role| role.word() == word),
+        }
+    }
+}
+
 /// One live provider: everything that differs between providers.
 pub struct Provider {
     /// The name a page asks for (`{provider: "google"}`).
     pub id: &'static str,
+    /// What its socket is for: one entry per provider and role.
+    pub role: Role,
     /// The model every session of this provider is fixed to.
     pub model: &'static str,
+    /// The voice it speaks in, told to the page with its grant: a `speak`
+    /// entry's. Ling's voice is one voice in every mode.
+    pub voice: Option<&'static str>,
     /// The provider's HTTP origin.
     http_base: &'static str,
     /// Where a token is asked for, under the origin.
@@ -125,11 +168,13 @@ impl Provider {
 /// **The order is the order of preference**: `GET /api/live` lists them in
 /// this order and a page takes the first one that is ready. Flipping the
 /// preference is one edit here.
-pub const PROVIDERS: &[Provider] = &[ALIBABA, GOOGLE];
+pub const PROVIDERS: &[Provider] = &[ALIBABA, ALIBABA_HEAR, ALIBABA_SPEAK, GOOGLE];
 
 const GOOGLE: Provider = Provider {
     id: "google",
+    role: Role::Talk,
     model: "gemini-3.8-live",
+    voice: None,
     http_base: "https://generativelanguage.googleapis.com",
     token_path: "/v1beta/auth_tokens",
     key_header: "x-goog-api-key",
@@ -151,7 +196,9 @@ const GOOGLE: Provider = Provider {
 /// own session there, so nothing of the page's setup is sent anywhere.
 const ALIBABA: Provider = Provider {
     id: "alibaba",
+    role: Role::Talk,
     model: "qwen-audio-3.1-realtime-flash",
+    voice: None,
     http_base: "https://ap-southeast-1.maas.qwencloudapi.com",
     token_path: "/api/v1/tokens?expire_in_seconds=60",
     key_header: "Authorization",
@@ -166,6 +213,31 @@ const ALIBABA: Provider = Provider {
     read: alibaba_answer,
     socket_with: alibaba_socket,
 };
+
+/// Qwen's streaming recogniser: the same short key as the live voice, the
+/// same socket path, its own model; the provider's server VAD ends a turn.
+const ALIBABA_HEAR: Provider = Provider {
+    role: Role::Hear,
+    model: "qwen3-asr-flash-realtime",
+    ..ALIBABA
+};
+
+/// Qwen's streaming speech, in Ling's voice: a duplex task socket
+/// (`run-task`, `continue-task`, `finish-task`), the model and voice named
+/// in its `run-task`, so the address carries the short key alone.
+const ALIBABA_SPEAK: Provider = Provider {
+    role: Role::Speak,
+    model: "qwen-audio-3.1-tts-flash",
+    voice: Some("longanqian_v3.1"),
+    socket_url: "wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/inference",
+    socket_with: key_only_socket,
+    ..ALIBABA
+};
+
+/// The short key alone in the query: a socket whose task names its model.
+fn key_only_socket(p: &Provider, token: &Secret) -> String {
+    format!("{}?api_key={}", p.socket_url, token.expose())
+}
 
 /// What a page may ask of a Qwen session: nothing. The page's setup is
 /// checked by the route (an object, the size cap) and dropped here.
@@ -268,15 +340,18 @@ pub fn declares(host: &str, model: &str) -> bool {
     at_model(host, model).is_some()
 }
 
+/// The live-voice entry (`talk`) for `model` at `host`: a configured row of
+/// this model is a live-voice row (`provider::kinds`). Hearing and speaking
+/// entries are no row a person adds.
 pub fn at_model(host: &str, model: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|p| {
+    PROVIDERS.iter().filter(|p| p.role == Role::Talk).find(|p| {
         p.key_host.eq_ignore_ascii_case(host.trim()) && p.model.eq_ignore_ascii_case(model.trim())
     })
 }
 
-/// The provider a page named.
-pub fn provider_named(id: &str) -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|p| p.id == id)
+/// The entry a page named: the provider and the role.
+pub fn provider_named(id: &str, role: Role) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.id == id && p.role == role)
 }
 
 /// Why a token was not made — a fixed word for each, so nothing of the
@@ -463,10 +538,17 @@ pub fn why_no_source() -> Refusal {
     }
 }
 
-/// The one provider a page is offered: the first Linggen Cloud gives keys for. A
-/// development provider (Gemini) is reachable only by an explicit token request under the switch.
+/// The one live voice (`talk`) a page is offered: the first Linggen Cloud
+/// gives keys for. A development provider (Gemini) is reachable only by an
+/// explicit token request under the switch. Hearing and speaking are asked
+/// for by role ([`provider_named`]) and listed nowhere.
 pub fn offered_to_pages() -> Option<&'static Provider> {
-    PROVIDERS.iter().find(|p| p.via_cloud)
+    offered_for(Role::Talk)
+}
+
+/// The entry Linggen Cloud serves for `role`.
+pub fn offered_for(role: Role) -> Option<&'static Provider> {
+    PROVIDERS.iter().find(|p| p.via_cloud && p.role == role)
 }
 
 /// The knob wins when set and not blank; otherwise what is stored.
@@ -481,7 +563,10 @@ fn pick_key(knob: Option<String>, stored: impl FnOnce() -> Option<String>) -> Op
 #[derive(Debug)]
 pub struct Minted {
     pub provider: &'static str,
+    pub role: Role,
     pub model: &'static str,
+    /// The voice a `speak` socket asks for in its task.
+    pub voice: Option<&'static str>,
     pub ws_url: Secret,
     pub token: Secret,
     pub expires: String,
@@ -499,10 +584,30 @@ pub async fn grant(
     now: DateTime<Utc>,
     asked: &Value,
 ) -> Result<Minted, Refusal> {
-    match source {
+    let minted = match source {
         Source::OwnKey(key) => mint(p, &http_base(p), key, now, asked).await,
         Source::LinggenCloud => mint_via_cloud(p).await,
-    }
+    }?;
+    paid(p.role, matches!(source, Source::LinggenCloud));
+    Ok(minted)
+}
+
+/// Who paid for the newest grant of each role this engine gave: true for
+/// Linggen Cloud. What a page reports it used is forwarded to linggen.dev
+/// only for a role Linggen Cloud paid ([`cloud_paid`]); the page's word
+/// never says who paid.
+static PAID_BY_CLOUD: Mutex<Vec<(Role, bool)>> = Mutex::new(Vec::new());
+
+fn paid(role: Role, by_cloud: bool) {
+    let mut paid = PAID_BY_CLOUD.lock().unwrap_or_else(|e| e.into_inner());
+    paid.retain(|(r, _)| *r != role);
+    paid.push((role, by_cloud));
+}
+
+/// Whether Linggen Cloud paid for the newest grant of `role` this engine gave.
+pub fn cloud_paid(role: Role) -> bool {
+    let paid = PAID_BY_CLOUD.lock().unwrap_or_else(|e| e.into_inner());
+    paid.iter().any(|(r, by_cloud)| *r == role && *by_cloud)
 }
 
 /// Linggen Cloud's grant: the site mints the provider's short key with its own
@@ -510,20 +615,24 @@ pub async fn grant(
 /// socket by the page itself, so nothing of it is sent.
 async fn mint_via_cloud(p: &'static Provider) -> Result<Minted, Refusal> {
     use crate::account::cloud_voice::{live_grant, Denied};
-    let got = live_grant(p.id).await.map_err(|why| match why {
-        Denied::SignedOut => Refusal::NoKey,
-        Denied::NotSubscribed => Refusal::NotSubscribed,
-        Denied::TrialUsed => Refusal::TrialUsed,
-        Denied::TrialLessonUsed => Refusal::TrialLessonUsed,
-        Denied::AllowanceUsed => Refusal::AllowanceUsed,
-        Denied::DailyCap => Refusal::DailyCap,
-        Denied::Down => Refusal::ProviderDown,
-        Denied::Unreachable => Refusal::Unreachable,
-        Denied::BadAnswer => Refusal::BadAnswer,
-    })?;
+    let got = live_grant(p.id, p.role.word())
+        .await
+        .map_err(|why| match why {
+            Denied::SignedOut => Refusal::NoKey,
+            Denied::NotSubscribed => Refusal::NotSubscribed,
+            Denied::TrialUsed => Refusal::TrialUsed,
+            Denied::TrialLessonUsed => Refusal::TrialLessonUsed,
+            Denied::AllowanceUsed => Refusal::AllowanceUsed,
+            Denied::DailyCap => Refusal::DailyCap,
+            Denied::Down => Refusal::ProviderDown,
+            Denied::Unreachable => Refusal::Unreachable,
+            Denied::BadAnswer => Refusal::BadAnswer,
+        })?;
     Ok(Minted {
         provider: p.id,
+        role: p.role,
         model: p.model,
+        voice: p.voice,
         ws_url: Secret::new(got.ws_url),
         token: Secret::new(got.token),
         expires: got.expires,
@@ -571,7 +680,9 @@ pub async fn mint(
     let expires = expires.unwrap_or_else(|| stamp(now + Span::minutes(p.token_minutes)));
     Ok(Minted {
         provider: p.id,
+        role: p.role,
         model: p.model,
+        voice: p.voice,
         ws_url: Secret::new((p.socket_with)(p, &token)),
         token,
         expires,
@@ -615,9 +726,11 @@ impl TokenRate {
 }
 
 impl Default for TokenRate {
-    /// Five a minute: a lesson opens one token, a reconnect another.
+    /// Ten a minute: a lesson opens one token, a reconnect another; a
+    /// cascade talk two (`hear`, `speak`), and a switch each way opens the
+    /// other mode's.
     fn default() -> Self {
-        Self::new(5, Duration::from_secs(60))
+        Self::new(10, Duration::from_secs(60))
     }
 }
 
@@ -631,7 +744,7 @@ mod tests {
     }
 
     fn google() -> &'static Provider {
-        provider_named("google").unwrap()
+        provider_named("google", Role::Talk).unwrap()
     }
 
     #[test]
@@ -710,14 +823,61 @@ mod tests {
     }
 
     fn alibaba() -> &'static Provider {
-        provider_named("alibaba").unwrap()
+        provider_named("alibaba", Role::Talk).unwrap()
     }
 
-    /// The list's order is the preference order, and Qwen is first.
+    /// The list's order is the preference order, and Qwen is first; it
+    /// alone serves a cascade talk's two roles, each its own entry.
     #[test]
     fn the_first_provider_listed_is_the_one_preferred() {
-        let ids: Vec<&str> = PROVIDERS.iter().map(|p| p.id).collect();
-        assert_eq!(ids, ["alibaba", "google"]);
+        let ids: Vec<(&str, &str)> = PROVIDERS.iter().map(|p| (p.id, p.role.word())).collect();
+        assert_eq!(
+            ids,
+            [
+                ("alibaba", "talk"),
+                ("alibaba", "hear"),
+                ("alibaba", "speak"),
+                ("google", "talk")
+            ]
+        );
+        for role in ROLES {
+            assert_eq!(
+                offered_for(role).map(|p| (p.id, p.role)),
+                Some(("alibaba", role))
+            );
+            assert_eq!(Role::named(Some(role.word())), Some(role));
+        }
+        assert_eq!(Role::named(None), Some(Role::Talk));
+        assert_eq!(Role::named(Some("sing")), None);
+        // Hearing and speaking are no row a person adds: only `talk` classes one.
+        assert!(at_model(
+            "ap-southeast-1.maas.qwencloudapi.com",
+            "qwen3-asr-flash-realtime"
+        )
+        .is_none());
+        let speak = offered_for(Role::Speak).unwrap();
+        assert_eq!(
+            (speak.model, speak.voice),
+            ("qwen-audio-3.1-tts-flash", Some("longanqian_v3.1"))
+        );
+        let address = (speak.socket_with)(speak, &Secret::new("st-1"));
+        assert_eq!(
+            address,
+            "wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/inference?api_key=st-1"
+        );
+        let hear = offered_for(Role::Hear).unwrap();
+        assert!((hear.socket_with)(hear, &Secret::new("st-1"))
+            .contains("model=qwen3-asr-flash-realtime"));
+    }
+
+    /// Who paid for a role's newest grant is the engine's own record.
+    #[test]
+    fn who_paid_is_kept_per_role() {
+        paid(Role::Hear, true);
+        paid(Role::Speak, false);
+        assert!(cloud_paid(Role::Hear) && !cloud_paid(Role::Speak));
+        paid(Role::Hear, false);
+        assert!(!cloud_paid(Role::Hear));
     }
 
     /// Qwen's token request: a bearer header, the lifetime in the query, no
@@ -765,7 +925,9 @@ mod tests {
         assert!(!format!("{key:?}").contains("secret"));
         let minted = Minted {
             provider: "google",
+            role: Role::Talk,
             model: "m",
+            voice: None,
             ws_url: Secret::new("wss://h/p?access_token=tok-secret"),
             token: Secret::new("tok-secret"),
             expires: "x".into(),
@@ -823,7 +985,7 @@ mod tests {
         );
         assert_eq!(
             production.matches(".expose()").count(),
-            3,
+            4,
             "the key's header and each provider's socket address open a secret"
         );
         assert_eq!(
