@@ -98,6 +98,7 @@ export interface PageState {
   welcome?: import('../lib/welcome.mts').WelcomeView | null;
   /** The session the scoped fields below are for. */
   session_id?: string;
+  takes_talk?: import('../lib/talkView.mts').TalkOffer;
   /** That session's runtime; absent while the session is not known. */
   session_runtime?: string;
   agents?: AgentInfo[];

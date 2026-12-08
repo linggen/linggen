@@ -14,6 +14,7 @@ import type { UiEvent } from '../types';
 import { useSessionStore } from '../stores/sessionStore';
 import { useChatStore } from '../stores/chatStore';
 import { asEventKind } from './eventKinds';
+import { dispatchTalkEvent } from './talkEvents.mts';
 import { eventHandlers } from './eventHandlers';
 import { normalizeAgentStatus } from './messageUtils';
 import { agentTracker } from './agentTracker';
@@ -44,6 +45,7 @@ export function dispatchEvent(item: UiEvent, sessionIdOverride?: string): void {
   }
   // The table's handlers take their own kind's event; `kind` came off this item.
   (eventHandlers[kind] as (e: UiEvent) => void)(item);
+  dispatchTalkEvent(item);
 }
 
 // ---------------------------------------------------------------------------

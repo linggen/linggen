@@ -1,11 +1,9 @@
 // One page's live talk. The page supplies consent and forwards its existing
 // scoped UI events (including page_state); this module owns no DOM or chat run.
-import './channel.js';
 import { encodeWav, micOffInSystem, openStreamingMicrophone, toBase64 } from './hold-to-talk.js';
 import { addUsage, hear, heardOf, isListening, MIC_PIECE_MS, openHearSocket, openSpeakSocket, openTalkSocket, SOUND_LATE_MS, speak, talk } from './live-wire.js';
 import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from './speak-aloud.js';
 
-export const CONSENT = '聊天模式：Qwen 接收麦克风音频，聊天模型读取对话。工作模式：Qwen 转写你的语音，并朗读回复。';
 const LIVE = '/api/live/';
 const ROLES = { realtime: ['talk'], cascade: ['hear', 'speak'] };
 const DIALECT = { talk, hear, speak };
@@ -23,7 +21,9 @@ const pendingCall = answer => ['working', 'waiting_for_yes'].includes(answer.sta
 const quietResult = (name, answer) => `Tool ${name} (${answer.state}): ${answer.result ?? ''}`;
 
 async function channelPost(path, body, budgetMs) {
-  const channel = (typeof window === 'undefined' ? globalThis : window).LinggenChannel;
+  const root = typeof window === 'undefined' ? globalThis : window;
+  if (!root.LinggenChannel?.request) await import('./channel.js');
+  const channel = root.LinggenChannel;
   const reply = await channel.request({ method: 'POST', path, body: JSON.stringify(body), contentType: 'application/json', budgetMs });
   return { status: reply.status, body: await channel.toResponse(reply).json().catch(() => null) };
 }
@@ -62,7 +62,7 @@ function meter(now) {
  * forward changes on the same channel; session-scoped events only affect this
  * talk. chat fields are the ordinary ChatRequest's routing fields (e.g. model_id,
  * project_root); sendChat(request) can use the host's normal chat submission.
- * consent(CONSENT) returns true (or a promise of true) only after acceptance.
+ * consent() returns true (or a promise of true) only after the host's disclosure is accepted.
  * Call start from a gesture and end when the host leaves the page/session.
  * subscribe receives view snapshots; onEvent receives talk door events/codes.
  */
@@ -76,6 +76,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
   const listeners = new Set();
   let snapshot = { state: 'idle', code: null, mode: null, sessionId, heard: '', reply: '', speaking: false };
   let accepted = false;
+  let muted = false;
   let mic, player, current, opening, ending;
   let epoch = 0;
   let recovering = false;
@@ -86,7 +87,16 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
   const announced = new Set();
   let cards = new Map();
   const atPlace = item => !item.place || item.place === (app ?? ':home');
-  const view = () => ({ ...snapshot, speaking: Boolean(player?.playing()) });
+  const view = () => {
+    const speaking = Boolean(player?.playing());
+    const seat = current;
+    const run = seat?.mode === 'cascade' && [...seat.runs.values()].reverse().find(run => run.aloud && !run.done);
+    const tool = (run && run.working) || (seat?.mode === 'realtime' && [...seat.calls.values()]
+      .find(call => !call.answer || call.answer.state === 'working')?.name) || null;
+    const activity = speaking ? 'speaking' : tool ? 'working'
+      : run || seat?.waiting || seat?.making || seat?.transcribing || seat?.sendingChat ? 'thinking' : 'listening';
+    return { ...snapshot, speaking, activity, tool, muted };
+  };
   function show(patch = {}) {
     snapshot = { ...snapshot, ...patch };
     const next = view();
@@ -118,6 +128,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       }
     }
     quietSoon(seat);
+    show();
   }
 
   function event(item) {
@@ -149,11 +160,14 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       if (blockStart) run.muted = false;
       else if (item.kind !== 'turn_complete') return;
     }
+    const previousTool = run.working;
     if (isTool) {
       if (!run.tool) run.openDone = true;
       run.tool = true;
+      run.working = item.data.tool || 'tool';
       run.last = '';
     } else if (isText || savedReply) {
+      run.working = null;
       // Held replies (including the last look after a switch) may have no
       // tokens. The saved row is a fallback, not another delta.
       if (run.tool) {
@@ -165,6 +179,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       run.done = true;
     }
     advanceRun(seat, run);
+    if (previousTool !== run.working || item.kind === 'turn_complete') show();
   }
 
   function start(mode) {
@@ -180,6 +195,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     if (!offer) return Promise.resolve(show({ code: 'not_here' }));
     if (!Object.hasOwn(ROLES, mode) || !offer.allowed.includes(mode)) return Promise.resolve(show({ code: 'mode_not_here' }));
     const mine = ++epoch;
+    if (!current) muted = false;
     if (current?.mode === 'realtime' && mode === 'cascade') handoffEvents = [];
     opening = changeMode(mode, mine).finally(() => { opening = null; handoffEvents = null; });
     return opening;
@@ -191,7 +207,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     if (!old) {
       try {
         if (!accepted) {
-          const yes = consent(CONSENT);
+          const yes = consent();
           accepted = (typeof yes === 'boolean' ? yes : await yes) === true;
           if (mine !== epoch) return view();
           if (!accepted) return show({ state: 'idle', code: 'consent_declined' });
@@ -378,12 +394,12 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     for (const name of ['watch', 'caption', 'line', 'quiet', 'tts']) untimer(seat, name);
     player?.dropQueue();
     player?.duck(false);
-    seat.speaks = seat.making = seat.waiting = false;
+    seat.speaks = seat.making = seat.waiting = seat.transcribing = false;
   }
 
   function micPiece(samples) {
     const seat = current;
-    if (!seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
+    if (muted || !seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
     if (seat.mode === 'cascade') seat.connection.sockets.hear.append(samples);
     else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
   }
@@ -770,6 +786,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       untimer(seat, 'watch'); seat.waiting = false;
       show({ state: 'paused', code: 'sound_here' });
     }
+    show();
     if (entry.late && (!pendingCall(answer) || answer.state === 'waiting_for_yes')) {
       if (!pendingCall(answer)) seat.calls.delete(entry.id);
       if (!answer.sound) seat.notes.push({ text: quietResult(entry.name, answer) });
@@ -960,11 +977,13 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
   }
   function hearEvent(seat, item) {
     switch (item.kind) {
-      case 'speech_started': seat.speaks = true; player.duck(); untimer(seat, 'quiet'); return;
-      case 'transcription_failed': seat.speaks = false; player.duck(false); pumpSpeech(seat); return;
+      case 'speech_started': seat.speaks = true; seat.transcribing = false; player.duck(); untimer(seat, 'quiet'); show(); return;
+      case 'speech_stopped': seat.transcribing = true; show(); return;
+      case 'transcription_failed': seat.speaks = seat.transcribing = false; player.duck(false); pumpSpeech(seat); show(); return;
       case 'transcript': {
-        seat.speaks = false;
-        if (!item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); return; }
+        seat.speaks = seat.transcribing = false;
+        if (!item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
+        seat.sendingChat = (seat.sendingChat ?? 0) + 1;
         const unheard = cutCascade(seat);
         player.duck(false);
         show({ heard: item.text });
@@ -972,7 +991,10 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
           message: item.text, heard: true, ...(unheard ? { unheard } : {}) };
         void Promise.resolve().then(() => sendChat(request)).then(reply => {
           if (reply?.sent === false || (Number.isFinite(reply?.status) && !good(reply))) throw new Error('chat_refused');
-        }).catch(() => { if (active(seat)) show({ code: 'chat_refused' }); });
+        }).catch(() => { if (active(seat)) show({ code: 'chat_refused' }); }).finally(() => {
+          seat.sendingChat--;
+          if (active(seat)) show();
+        });
         quietSoon(seat);
         return;
       }
@@ -994,6 +1016,11 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     else if (current) quietSoon(current);
   }
 
-  return { start, switchMode, end, resume, updatePage, event, view,
+  function toggleMute() {
+    muted = !muted;
+    return show();
+  }
+
+  return { start, switchMode, end, resume, toggleMute, updatePage, event, view,
     subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
 }

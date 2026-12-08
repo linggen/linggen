@@ -22,6 +22,7 @@ export interface ChatWidgetProps {
   sessionId?: string | null;
   projectRoot?: string;
   mode?: 'full' | 'compact' | 'mobile';
+  voiceVisible?: boolean;
   /** Sit flush in the shell rather than as a card (ChatPanel `flush`). */
   flush?: boolean;
   /** The shell's right-sidebar toggle, placed in the chat's top row. */
@@ -31,6 +32,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   sessionId,
   projectRoot,
   mode,
+  voiceVisible,
   flush,
 }) => {
   // --- Stores ---
@@ -149,6 +151,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
       tokensPerSec={tokensPerSec}
       onSwitchModel={switchModel}
       mobile={mode === 'mobile'}
+      voiceVisible={voiceVisible}
       flush={flush}
       scrollToBottom={scrollToBottom}
       showScrollButton={showScrollButton}

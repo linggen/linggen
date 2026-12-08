@@ -13,6 +13,7 @@ import { RtcTransport } from '../lib/rtcTransport';
 import { RelaySignaling } from '../lib/signaling';
 import { dispatchEvent, relayConnectionToSkillIframe } from '../lib/eventDispatcher';
 import { armInterruptCheck } from '../lib/eventHandlers/pageState';
+import { scopeTalkPage } from '../lib/talkEvents.mts';
 import { useUserStore } from '../stores/userStore';
 import { useChatStore } from '../stores/chatStore';
 import { useSessionStore } from '../stores/sessionStore';
@@ -29,11 +30,13 @@ export function sendViewContext() {
     // View is baked in by the entry file (main.tsx / embed.tsx / consumer.tsx)
     // via window.__LINGGEN_VIEW__. Defaults to 'main' for safety.
     const view = ((window as { __LINGGEN_VIEW__?: string }).__LINGGEN_VIEW__ || 'main') as 'main' | 'embed' | 'consumer';
+    const skill = isSkillSession ? activeSkillName : null;
+    scopeTalkPage(activeSessionId, skill);
     transport.sendViewContext({
       sessionId: activeSessionId,
       projectRoot: selectedProjectRoot,
       view,
-      skill: isSkillSession ? activeSkillName : null,
+      skill,
     });
   } catch { /* transport not ready */ }
 }

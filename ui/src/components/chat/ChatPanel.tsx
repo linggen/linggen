@@ -30,6 +30,9 @@ import { useMessageWindow } from './useMessageWindow';
 import { useRunSpinner } from './useRunSpinner';
 import { useSubagentPane } from './useSubagentPane';
 import { ChatInput } from './ChatInput';
+import { TalkButton } from './TalkButton';
+import { VoiceBar } from './VoiceBar';
+import { useChatTalk } from '../../hooks/useChatTalk';
 import { OldClaudeBar } from './OldClaudeBar';
 import { isOldClaude } from '../../lib/oldClaude.mts';
 import { SubagentDrawer } from './SubagentDrawer';
@@ -216,6 +219,7 @@ export const ChatPanel: React.FC<{
   onSwitchModel?: (modelId: string) => void;
   tokensPerSec?: number;
   mobile?: boolean;
+  voiceVisible?: boolean;
   /** Sit flush in the shell (no card radius or outer border): the main UI. */
   flush?: boolean;
   scrollToBottom?: () => void;
@@ -267,6 +271,7 @@ export const ChatPanel: React.FC<{
   onSwitchModel,
   tokensPerSec,
   mobile,
+  voiceVisible = true,
   flush,
   scrollToBottom: scrollToBottomProp,
   showScrollButton: showScrollButtonProp,
@@ -312,6 +317,7 @@ export const ChatPanel: React.FC<{
   // The chat box's slot: this session, or the New chat being made.
   const makingNewChat = useSessionStore((s) => !!s.newChat);
   const draftSlot = boxSlot(sessionId, makingNewChat);
+  const talk = useChatTalk(sessionId, projectRoot, voiceVisible && !oldClaude && !makingNewChat);
 
   const mainAgentIds = useMemo(() => mainAgents.map((agent) => normalizeAgentKey(agent.name)), [mainAgents]);
   // Whom each of the person's lines went to — only where more than one
@@ -537,6 +543,9 @@ export const ChatPanel: React.FC<{
         defaultModels={defaultModelsList}
         onSwitchModel={onSwitchModel}
         mobile={mobile}
+        talkButton={<TalkButton offered={!!talk.offer} active={talk.active} mobile={mobile} onStart={talk.start} />}
+        voiceBar={talk.offer && <VoiceBar offer={talk.offer} view={talk.view} notice={talk.notice} hint={talk.hint}
+          onSwitch={talk.switchMode} onMute={talk.mute} onResume={talk.resume} onEnd={talk.end} />}
       />}
 
       {selectedSubagent && (

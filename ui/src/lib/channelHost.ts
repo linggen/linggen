@@ -40,7 +40,7 @@ declare global {
 
 /** One framed page's call over this page's data channel — the engine's reply
  *  as it came (a byte body still base64; the page decodes it). */
-async function request(req: ChannelRequest): Promise<ProxyReply> {
+export async function requestOnPageChannel(req: ChannelRequest): Promise<ProxyReply> {
   const method = req.method.toUpperCase();
   const what = `${method} ${req.path}`;
   if (!ridesChannel(req.path)) throw new Error(`${what}: not a data call`);
@@ -52,7 +52,7 @@ async function request(req: ChannelRequest): Promise<ProxyReply> {
 
 /** Offer this page's channel to the skill pages it frames. */
 export function installChannelHost(): void {
-  window.__linggenChannel = { request, isOpen: () => connection.isOpen() };
+  window.__linggenChannel = { request: requestOnPageChannel, isOpen: () => connection.isOpen() };
 }
 
 /** The bare channel view (`/?channel=1`): a hidden frame a standalone skill

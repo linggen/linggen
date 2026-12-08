@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { CONSENT, createLiveTalk } from '../../shared/live-talk.js';
+import { createLiveTalk } from '../../shared/live-talk.js';
+import '../../shared/channel.js';
 import { openStreamingMicrophone } from '../../shared/hold-to-talk.js';
 import { rig } from './live-socket-fake.mjs';
 
@@ -50,7 +51,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
     }
   }
   const controller = createLiveTalk({ sessionId: 's', pageState: () => ({ takes_talk: { ...offer, default: mode }, ...page }),
-    consent: text => { assert.equal(text, CONSENT); consents++; return true; }, onEvent: item => events.push(item),
+    consent: () => { consents++; return true; }, onEvent: item => events.push(item),
   }, {
     ...(actualChannel ? {} : { post }), openMic: async piece => { openedMic++; mic = piece; return { close() { closedMic++; } }; },
     now: () => elapsed, setTimer(fn, ms) { const key = ++seq; timers.set(key, { at: elapsed + ms, fn }); return key; },

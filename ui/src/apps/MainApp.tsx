@@ -362,6 +362,7 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
                 sessionId={activeSessionId}
                 projectRoot={selectedProjectRoot}
                 mode={isMobile ? 'mobile' : 'full'}
+                voiceVisible={!covered && !tabs.active}
                 flush
               />
             </div>

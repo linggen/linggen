@@ -29,6 +29,7 @@ export default defineConfig({
     alias: {
       '@linggen/sky': path.resolve(__dirname, '../shared/sky.js'),
       '@linggen/hold-to-talk': path.resolve(__dirname, '../shared/hold-to-talk.js'),
+      '@linggen/live-talk': path.resolve(__dirname, '../shared/live-talk.js'),
     },
   },
   server: {
