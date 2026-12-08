@@ -1491,6 +1491,21 @@ async fn an_ask_is_closed_by_what_its_look_did() {
     w.assert_all_scripted();
 }
 
+/// An ask whose look hands the work to a background task it started is
+/// told to go on there, not done: the task carries the run that started it.
+#[tokio::test]
+async fn an_ask_handed_to_its_looks_background_task_goes_on_there() {
+    let shell = json!({"cmd": "sleep 30", "run_in_background": true});
+    let w = World::start(Setup::default().looks(vec![tool("Bash", shell), text("SILENT")])).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let taken = page.call("t1", "text_side", json!({"op": "ask", "what": "run the long job"})).await;
+    let ask = taken["result"].as_str().unwrap().strip_prefix("taken ").expect("an id").to_string();
+    let goes_on = format!("your ask {ask} (\"run the long job\") goes on in a background task");
+    state_items(&page, |items| items.iter().any(|i| i["text"].as_str().is_some_and(|t| t.contains(&goes_on)))).await;
+    page.end().await;
+}
+
 /// An ask while a look runs joins it at its next step, and while a typed
 /// turn runs joins that: no second run starts beside either.
 #[tokio::test]
