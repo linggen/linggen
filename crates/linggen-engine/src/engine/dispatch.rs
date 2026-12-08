@@ -236,6 +236,7 @@ impl AgentEngine {
                 &target,
                 owner.as_deref(),
                 child_owner,
+                self.run_id.as_deref(),
                 &task_text,
                 started_rx,
                 run,

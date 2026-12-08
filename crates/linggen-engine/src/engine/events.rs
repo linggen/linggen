@@ -115,6 +115,12 @@ pub struct BackgroundTask {
     #[serde(skip)]
     #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
     pub place: Option<String>,
+    /// The run whose call started it (a live talk's view tells an ask's
+    /// work going on in it only when the run serving the ask started it:
+    /// `talk_view`). Never pushed.
+    #[serde(skip)]
+    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
+    pub run: Option<String>,
 }
 
 impl BackgroundTask {
@@ -133,6 +139,7 @@ impl BackgroundTask {
             output_file: None,
             subagent_id: None,
             place: None,
+            run: None,
         }
     }
 

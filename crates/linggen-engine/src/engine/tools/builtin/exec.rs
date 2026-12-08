@@ -81,6 +81,7 @@ async fn background_shell(tools: &Tools, cmd: &str) -> Result<ToolResult> {
         &agent,
         tools.task_owner(),
         tools.delegation_depth() > 0,
+        tools.run_id.as_deref(),
         cmd,
         &tools.cwd(),
     )

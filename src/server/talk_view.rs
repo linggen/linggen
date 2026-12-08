@@ -277,12 +277,20 @@ pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usiz
             .list(session)
             .into_iter()
             .filter(BackgroundTask::is_running)
+            .map(|task| started_by_its_root(state, task))
             .collect(),
         cards: open_cards(state, session, talk_run.as_deref()).await,
         app_writes: app_writes(state, &rows).await,
         served: talk.map(|talk| talk.served(state)).unwrap_or_default(),
     };
     TalkView { rows: total, ..build(&rows, from_row, &live) }
+}
+
+/// `task`, its starting run read as that run's top-level one: a task a
+/// subagent of the run serving an ask started is that ask's work too.
+fn started_by_its_root(state: &ServerState, task: BackgroundTask) -> BackgroundTask {
+    let run = task.run.as_deref().map(|run| crate::server::resident::root_run(&state.manager, run));
+    BackgroundTask { run, ..task }
 }
 
 /// The row a talk's view starts from, fixed as it opens: the first row of
@@ -435,12 +443,16 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
         .collect();
     ends.sort_by_key(|ask| ask.at);
     for ask in ends {
-        let Some((_, Some(failed))) = live.served.asks.get(&ask.id) else {
+        let Some((run, Some(failed))) = live.served.asks.get(&ask.id) else {
             continue;
         };
         // Its run handed the work to a background task that still runs:
         // the ask goes on there, and the task's end tells it (`watch`).
-        let behind = live.tasks.iter().find(|task| task.started_at / 1000 >= ask.when);
+        // Only a task that run started, after the ask.
+        let behind = live
+            .tasks
+            .iter()
+            .find(|task| run.is_some() && task.run == *run && task.started_at / 1000 >= ask.when);
         items.push(ask.ended(*failed, behind.map(|task| task.title.as_str())));
         answered.insert(ask.id.clone());
     }
@@ -554,15 +566,21 @@ impl Ask {
     }
 }
 
-/// The ask a Did of the text side answers: the oldest still open, asked
-/// before it, of those the call's run serves (`live_talk::watch`).
+/// The ask a Did of the text side answers: the one ask open on the call's
+/// run (`live_talk::watch`), asked before it. With several open on that run
+/// the Did is no answer to any: each closes by a `tell_voice{for}` naming
+/// it, or by the run's end. ("Asked before it" is the ask's row, a moment
+/// before it joined the run.)
 fn served_by(call: &Call, asks: &HashMap<String, Ask>, served: &Served, answered: &HashSet<String>) -> Option<String> {
     let run = call.run.as_ref()?;
-    asks.values()
+    let mut open = asks
+        .values()
         .filter(|ask| !ask.dropped && ask.at < call.at && !answered.contains(&ask.id))
-        .filter(|ask| served.asks.get(&ask.id).is_some_and(|(by, _)| by.as_ref() == Some(run)))
-        .min_by_key(|ask| ask.at)
-        .map(|ask| ask.id.clone())
+        .filter(|ask| served.asks.get(&ask.id).is_some_and(|(by, _)| by.as_ref() == Some(run)));
+    match (open.next(), open.next()) {
+        (Some(ask), None) => Some(ask.id.clone()),
+        _ => None,
+    }
 }
 
 /// The voice's asks in the calls, by id, with those it dropped marked.

@@ -304,6 +304,8 @@ pub struct Shell<'a> {
     pub agent: &'a str,
     pub owner: Option<&'a str>,
     pub child_owner: bool,
+    /// The run whose call started it.
+    pub run: Option<&'a str>,
     pub id: String,
     /// The command as the agent gave it (shown, quoted in the end notice).
     pub cmd: &'a str,
@@ -321,6 +323,7 @@ pub async fn spawn_shell(
     agent: &str,
     owner: Option<&str>,
     child_owner: bool,
+    run: Option<&str>,
     cmd: &str,
     cwd: &Path,
 ) -> Result<BackgroundTask> {
@@ -331,6 +334,7 @@ pub async fn spawn_shell(
         agent,
         owner,
         child_owner,
+        run,
         id,
         cmd,
         started: cmd.to_owned(),
@@ -383,6 +387,7 @@ pub async fn watch_shell(
         agent,
         owner,
         child_owner,
+        run,
         id,
         cmd,
         started,
@@ -395,6 +400,7 @@ pub async fn watch_shell(
     let mut task = BackgroundTask::running(&id, "shell", cmd);
     task.owner_agent = if child_owner { None } else { owner.or(Some(agent)).map(str::to_owned) };
     task.place = started_in(manager, session);
+    task.run = run.map(str::to_owned);
     task.child_owner = child_owner;
     task.output_file = Some(output.to_string_lossy().into_owned());
     let (stop_tx, mut stop_rx) = oneshot::channel();
@@ -513,6 +519,7 @@ pub async fn track_subagent(
     target: &str,
     owner: Option<&str>,
     child_owner: bool,
+    started_by: Option<&str>,
     task_text: &str,
     started: oneshot::Receiver<String>,
     run: impl std::future::Future<Output = Result<String>> + Send + 'static,
@@ -522,6 +529,7 @@ pub async fn track_subagent(
     let mut task = BackgroundTask::running(&id, "subagent", &format!("{target}: {title}"));
     task.owner_agent = if child_owner { None } else { owner.or(Some(agent)).map(str::to_owned) };
     task.place = started_in(manager, session);
+    task.run = started_by.map(str::to_owned);
     task.child_owner = child_owner;
     let (stop_tx, mut stop_rx) = oneshot::channel();
     manager
@@ -718,6 +726,7 @@ mod tests {
             "worker",
             None,
             false,
+            None,
             "test",
             started_rx,
             async move {
@@ -772,7 +781,7 @@ mod tests {
         let task = runtime.block_on(async {
             let (started_tx, started_rx) = oneshot::channel();
             started_tx.send("child-run".to_string()).unwrap();
-            track_subagent(&manager, "s", "parent", "child", Some("parent-run"), true,
+            track_subagent(&manager, "s", "parent", "child", Some("parent-run"), true, None,
                 "work", started_rx, async move {
                     let _ = end_rx.await;
                     Ok("done".into())
@@ -862,7 +871,7 @@ mod tests {
         let (started_tx, started_rx) = oneshot::channel();
         started_tx.send("child-run".to_string()).unwrap();
         let (end_tx, end_rx) = oneshot::channel::<()>();
-        track_subagent(&manager, "s", "ling", "ling", Some(&parent), true, "dig",
+        track_subagent(&manager, "s", "ling", "ling", Some(&parent), true, None, "dig",
             started_rx, async move {
                 let _ = end_rx.await;
                 Ok("the answer is 42".into())
@@ -903,6 +912,7 @@ mod tests {
             agent: "ling",
             owner: Some("run-x"),
             child_owner: true,
+            run: None,
             id: "sh-own".into(),
             cmd: "sleep 60",
             started: "sleep 60".into(),

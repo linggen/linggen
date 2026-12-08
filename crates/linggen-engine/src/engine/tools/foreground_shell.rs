@@ -478,6 +478,7 @@ impl Tools {
             agent: &agent,
             owner: self.task_owner(),
             child_owner: self.delegation_depth() > 0,
+            run: self.run_id.as_deref(),
             id,
             cmd: &cmd,
             started,

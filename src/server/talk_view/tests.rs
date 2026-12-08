@@ -258,12 +258,12 @@ fn an_ask_is_answered_by_its_runs_did_or_its_end() {
 
 /// An ask whose look handed the work to a background task is not told done
 /// when the look ends: it goes on in that task, whose end tells it. A task
-/// that ran before the ask is not it.
+/// that ran before the ask is not it, nor one another run started.
 #[test]
 fn an_ask_handed_to_a_background_task_is_not_told_done() {
     let asked = call(Side::Voice, TEXT_SIDE, json!({"op": "ask", "what": "fix the test", "asked": "a0"}), "taken a0", false)
         .map(|row| ChatMsg { timestamp: 100, ..row });
-    let task = |started_at: u64| BackgroundTask {
+    let task = |started_at: u64, run: &str| BackgroundTask {
         id: "t1".into(),
         owner_agent: None,
         child_owner: false,
@@ -277,15 +277,50 @@ fn an_ask_handed_to_a_background_task_is_not_told_done() {
         output_file: None,
         subagent_id: None,
         place: None,
+        run: Some(run.into()),
     };
-    let live = |started_at: u64| Live {
-        tasks: vec![task(started_at)],
+    let live = |started_at: u64, run: &str| Live {
+        tasks: vec![task(started_at, run)],
         served: Served { asks: [("a0".to_string(), (Some("r-look".to_string()), Some(false)))].into(), looking: None },
         ..quiet()
     };
-    let told = |started_at: u64| of(&build(&asked, 0, &live(started_at)), Section::Did)[0].text.clone();
-    assert_eq!(told(100_500), "your ask a0 (\"fix the test\") goes on in a background task (cargo test); its result is told when it ends");
-    assert_eq!(told(99_000), "done with your ask a0 (\"fix the test\"); anything to show is in the chat");
+    let told = |started_at: u64, run: &str| of(&build(&asked, 0, &live(started_at, run)), Section::Did)[0].text.clone();
+    let done = "done with your ask a0 (\"fix the test\"); anything to show is in the chat";
+    assert_eq!(told(100_500, "r-look"), "your ask a0 (\"fix the test\") goes on in a background task (cargo test); its result is told when it ends");
+    assert_eq!(told(99_000, "r-look"), done);
+    assert_eq!(told(100_500, "r-typed"), done, "another run's task");
+}
+
+/// A Did of a run serving one open ask answers it; of a run serving
+/// several it answers none of them: each closes by a `tell_voice` naming
+/// it, or by the run's end.
+#[test]
+fn a_did_answers_an_ask_only_when_it_is_the_runs_one_open_ask() {
+    let ask = |what: &str, id: &str| call(Side::Voice, TEXT_SIDE, json!({"op": "ask", "what": what, "asked": id}), &format!("taken {id}"), false);
+    let by = |run: &str, rows: [ChatMsg; 2]| rows.map(|row| ChatMsg { run_id: Some(run.into()), ..row });
+    let keep = |what: &str| by("r-look", call(Side::Text, "mcp__memory__memory_add", json!({"content": what}), "kept", false));
+    let rows = [
+        ask("I am a nurse", "a0"),
+        keep("works as a nurse"),
+        ask("a podcast", "a4"),
+        ask("the weather", "a6"),
+        keep("likes podcasts"),
+        by("r-look", call(Side::Text, TELL_VOICE, json!({"kind": "found", "text": "sunny", "for": "a6"}), "told", false)),
+        keep("checks the weather"),
+    ]
+    .concat();
+    let open = |id: &str| (id.to_string(), (Some("r-look".to_string()), None));
+    let live = Live { served: Served { asks: [open("a0"), open("a4"), open("a6")].into(), looking: None }, ..quiet() };
+    let view = build(&rows, 0, &live);
+    let did: Vec<(&str, Option<&str>)> = of(&view, Section::Did).iter().map(|i| (i.text.as_str(), i.answers.as_deref())).collect();
+    assert_eq!(
+        did,
+        [
+            ("kept in memory: \"checks the weather\"", Some("a4")),
+            ("kept in memory: \"likes podcasts\"", None),
+            ("kept in memory: \"works as a nurse\"", Some("a0")),
+        ]
+    );
 }
 
 /// Live facts: the running turn (what was typed, its newest call), its tasks,
@@ -308,6 +343,7 @@ fn doing_and_questions_are_what_runs_now() {
         output_file: None,
         subagent_id: None,
         place: None,
+        run: None,
     };
     let card = |id: &str, voice: bool| OpenCard {
         id: id.into(),

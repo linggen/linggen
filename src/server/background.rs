@@ -739,6 +739,7 @@ mod sweep_tests {
             "worker",
             None,
             false,
+            None,
             "work",
             started_rx,
             async move {

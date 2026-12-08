@@ -101,6 +101,7 @@ impl AgentEngine {
             &target,
             Some(&caller),
             false,
+            self.run_id.as_deref(),
             &task_text,
             relayed,
             run,
