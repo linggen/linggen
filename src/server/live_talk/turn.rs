@@ -77,6 +77,7 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
     let (talk, opening, running) = record(state, &stood, asked.level).await?;
     // Before its loop pushes anything: what is under way is told once, here.
     let under_way = talk.told_at_open(&talk_view(state, &stood.sid, talk.from_row).await);
+    talk.asked_in_the_talk_before();
     chat::person_is_here(state);
     let mark = chat::turn_place::mark_turn(&state.manager, &stood.sid, START.side(), &stood.place);
     talk.read_lines_kept(state).await;

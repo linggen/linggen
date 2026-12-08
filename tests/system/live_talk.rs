@@ -50,6 +50,11 @@ impl<'w> Page<'w> {
         self.post("rows", json!({"rows": rows})).await
     }
 
+    /// Her line that asked the card `card` aloud, heard: the page marks it.
+    async fn asks(&self, id: &str, card: &str, text: &str) -> Value {
+        self.post("rows", json!({"rows": [{"id": id, "who": "ling", "text": text, "asks": card}]})).await
+    }
+
     /// Stand at `next` until it tells something after event `after`.
     async fn next(&self, after: u64) -> Value {
         for _ in 0..3 {
@@ -1556,13 +1561,13 @@ async fn a_card_is_answered_aloud_once_they_said_it() {
     let page = Page::open(&w, &sid, None, json!({})).await;
     assert!(page.opened["instruction"].as_str().unwrap().contains(&id), "{}", page.opened["instruction"]);
     let answer = json!({"op": "answer", "card": id, "choice": choice});
-    // Nobody spoke: refused once the moment for their line is over.
+    page.asks("y1", &id, "May I write the notes to that folder?").await;
+    // Nobody spoke since she asked: refused once the moment for their line is over.
     let asked = Instant::now();
     let early = page.call("v1", "text_side", answer.clone()).await;
     assert_eq!(early["state"], "refused", "{early}");
     assert!(early["result"].as_str().unwrap().contains("not answered it aloud"), "{early}");
     assert!(asked.elapsed() >= Duration::from_secs(4), "{:?}", asked.elapsed());
-    page.say(&[("y1", "ling", "May I write the notes to that folder?")]).await;
     // Her call comes before their line is kept: it waits for it.
     let mark = w.mark();
     let (taken, _) = tokio::join!(page.call("v2", "text_side", answer.clone()), async {
@@ -1580,6 +1585,68 @@ async fn a_card_is_answered_aloud_once_they_said_it() {
     page.end().await;
 }
 
+/// A card is answered aloud only once she asked it: shown and never asked,
+/// the person's words answer nothing; their words before her line that
+/// asked it answer nothing; their words after it do.
+#[tokio::test]
+async fn a_card_never_asked_aloud_is_not_answered_aloud() {
+    let script = vec![tool("Write", json!({"path": "notes.md", "content": "figs"})), text("Written.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write the notes.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let choice = card["questions"][0]["options"][0]["label"].as_str().unwrap().to_string();
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let answer = json!({"op": "answer", "card": id, "choice": choice});
+    // Shown as the talk opened; they speak; she never asked it.
+    page.say(&[("y1", "person", "Yes, sure.")]).await;
+    let never = page.call("v1", "text_side", answer.clone()).await;
+    assert_eq!(never["state"], "refused", "{never}");
+    assert!(never["result"].as_str().unwrap().contains("not asked them"), "{never}");
+    // Asked now: their words before it answer nothing.
+    page.asks("y2", &id, "May I write the notes to that folder?").await;
+    let before = page.call("v2", "text_side", answer.clone()).await;
+    assert_eq!(before["state"], "refused", "{before}");
+    assert_eq!(w.api.pending(&sid, None).await.len(), 1, "the card stays");
+    let mark = w.mark();
+    page.say(&[("y3", "person", "Yes, that folder.")]).await;
+    let taken = page.call("v3", "text_side", answer).await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.end().await;
+}
+
+/// A page that opens again (a reconnect) never asks again a question that
+/// was heard: their words in the new talk answer the card she asked in the
+/// talk before.
+#[tokio::test]
+async fn a_card_asked_before_a_reconnect_is_answered_after_it() {
+    let script = vec![tool("Write", json!({"path": "notes.md", "content": "figs"})), text("Written.")];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w.api.create_session(json!({"title": "Chat", "project_root": w.work()})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write the notes.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("not asked")
+    };
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let choice = card["questions"][0]["options"][0]["label"].as_str().unwrap().to_string();
+    let first = Page::open(&w, &sid, None, json!({})).await;
+    first.asks("y1", &id, "May I write the notes to that folder?").await;
+    let second = Page::open(&w, &sid, None, json!({})).await;
+    assert_ne!(first.talk(), second.talk());
+    let mark = w.mark();
+    second.say(&[("y2", "person", "Yes, that folder.")]).await;
+    let taken = second.call("v1", "text_side", json!({"op": "answer", "card": id, "choice": choice})).await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    second.end().await;
+}
+
 /// An allow at admin (here, removing a folder) is a tap only: said aloud,
 /// it is refused with why, and the card stays; a Deny said aloud is taken.
 #[tokio::test]
@@ -1594,6 +1661,7 @@ async fn a_tap_only_allow_is_never_answered_aloud() {
     };
     let id = format!("card-{}", card["question_id"].as_str().unwrap());
     let page = Page::open(&w, &sid, None, json!({})).await;
+    page.asks("y0", &id, "May I remove the old folder?").await;
     page.say(&[("y1", "person", "Yes, remove it.")]).await;
     let grant = card["questions"][0]["options"][0]["label"].as_str().unwrap();
     assert!(grant.starts_with("grant:at:admin:"), "{card}");
@@ -1622,6 +1690,7 @@ async fn a_tap_and_a_spoken_answer_the_first_wins() {
     };
     let id = format!("card-{}", card["question_id"].as_str().unwrap());
     let page = Page::open(&w, &sid, None, json!({})).await;
+    page.asks("y0", &id, "May I write the notes?").await;
     page.say(&[("y1", "person", "Deny it.")]).await;
     let mark = w.mark();
     w.api.answer(&card, "grant:at").await;
@@ -1656,7 +1725,8 @@ async fn a_looks_card_is_asked_aloud_and_answered_aloud() {
     assert_eq!((question["section"].as_str(), question["weight"].as_str()), (Some("question"), Some("tell")), "{question}");
     let choice = card["questions"][0]["options"][0]["label"].as_str().unwrap().to_string();
     assert!(question["text"].as_str().unwrap().contains(&format!("\"{choice}\"")), "{question}");
-    page.say(&[("y1", "ling", "May I write your notes there?"), ("y2", "person", "Yes, go ahead.")]).await;
+    page.asks("y1", &id, "May I write your notes there?").await;
+    page.say(&[("y2", "person", "Yes, go ahead.")]).await;
     let answered = page.call("v1", "text_side", json!({"op": "answer", "card": id, "choice": choice})).await;
     assert_eq!(answered["state"], "done", "{answered}");
     let told = state_items(&page, |items| items.iter().any(|i| i["text"].as_str().is_some_and(|t| t.contains("the notes are written")))).await;

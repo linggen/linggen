@@ -15,6 +15,10 @@
   },
   "limits": { "place_chars": 12000, "line_chars": 8000 },
   "in_hand": ["text_side", "memory_search"],
+  "asks_a_card": {
+    "about": "Her line that asked an open card aloud, heard at least in part, names it as `asks` (the card's id as the view told it), sent with the rows. Her spoken answer to the card (text_side answer) is taken only with a person's line kept after that line; a card never asked so is refused.",
+    "line": { "id": "ly-1", "who": "ling", "text": "May I write your notes? Tap it, or tell me.", "asks": "card-1" }
+  },
   "cases": [
     {
       "name": "a call over in time is answered with what it gave, and tells nothing later",

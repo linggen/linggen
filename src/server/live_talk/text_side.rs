@@ -13,7 +13,8 @@
 //!   answered (`tool_exec::answer_card`), as a tap is: the first answer wins.
 //!   Her call comes inside her reply, before the page keeps the person's
 //!   line: it waits a moment for it (`ANSWER_WAIT`). Refused, with why,
-//!   when nobody spoke since she was shown it, when the
+//!   when she never asked it aloud (her line asking it, heard, is marked by
+//!   the page: `rows::Line::asks`), when nobody spoke since she did, when the
 //!   choice is not one it offers, or when it is a tap only
 //!   (`permission::answer_is_a_tap`).
 //!
@@ -140,18 +141,18 @@ impl Talk {
 const ANSWER_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 impl Talk {
-    /// Until a person's line said since the voice was shown `card` is kept,
-    /// or [`ANSWER_WAIT`] is over. Holds no lock: the line is kept meanwhile.
+    /// Until her line asking `card` and a person's line after it are kept,
+    /// or [`ANSWER_WAIT`] is over: both come on the page's one queue of
+    /// lines. Holds no lock: the lines are kept meanwhile.
     async fn until_they_answered(&self, state: &ServerState, card: &str) {
         let card = format!("card-{}", card.trim().trim_start_matches("card-"));
         let deadline = std::time::Instant::now() + ANSWER_WAIT;
         while std::time::Instant::now() < deadline {
             // Never shown, or closed since: nothing to wait for.
-            let Some(shown_at) = self.card_shown_at(&card).filter(|_| !self.card_is_closed(&card)) else {
+            let Some(shown) = self.shown_card(&card).filter(|shown| !shown.closed) else {
                 return;
             };
-            let (_, since) = state.manager.global_sessions.rows_since(&self.session, shown_at).unwrap_or_default();
-            if super::watch::a_person_spoke(&since) {
+            if shown.asked_at.is_some_and(|at| they_spoke_since(state, &self.session, at)) {
                 return;
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -163,12 +164,17 @@ impl Talk {
     /// line is kept meanwhile.
     async fn answer_card(&self, state: &ServerState, card: &str, choice: &str) -> LiveAnswer {
         let card = format!("card-{}", card.trim().trim_start_matches("card-"));
-        let Some(shown_at) = self.card_shown_at(&card) else {
+        let Some(shown) = self.shown_card(&card) else {
             return answered(CallEnd::Refused, format!("no open card {card} was shown to you"));
         };
-        let (_, since) = state.manager.global_sessions.rows_since(&self.session, shown_at).unwrap_or_default();
-        if !super::watch::a_person_spoke(&since) {
-            return answered(CallEnd::Refused, "they have not answered it aloud since it opened: ask them, and wait for their words");
+        if shown.closed {
+            return answered(CallEnd::Refused, format!("{card} is already answered"));
+        }
+        let Some(asked_at) = shown.asked_at else {
+            return answered(CallEnd::Refused, "you have not asked them aloud yet: ask them, and wait for their words");
+        };
+        if !they_spoke_since(state, &self.session, asked_at) {
+            return answered(CallEnd::Refused, "they have not answered it aloud since you asked: wait for their words");
         }
         let choose = |entry: &PendingAskUser| -> Result<Vec<AskUserAnswer>, String> {
             let question = match entry.questions.as_slice() {
@@ -191,6 +197,12 @@ impl Talk {
             Err(NotAnswered::Unknown | NotAnswered::Expired) => answered(CallEnd::Refused, format!("{card} is already answered")),
         }
     }
+}
+
+/// Whether a person spoke in `session` from row `at` on.
+fn they_spoke_since(state: &ServerState, session: &str, at: usize) -> bool {
+    let (_, since) = state.manager.global_sessions.rows_since(session, at).unwrap_or_default();
+    super::watch::a_person_spoke(&since)
 }
 
 /// What a call already over is answered with.

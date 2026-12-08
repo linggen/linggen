@@ -174,17 +174,9 @@ impl Item {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct TalkView {
     items: Vec<Item>,
-    /// How many rows the session had when it was built: a card first told
-    /// in it was open from here on (`live_talk::text_side`).
-    rows: usize,
 }
 
 impl TalkView {
-    /// How many rows the session had when this was built.
-    pub(crate) fn rows(&self) -> usize {
-        self.rows
-    }
-
     /// The ids of the open cards it shows (`card-…`).
     pub(crate) fn cards(&self) -> impl Iterator<Item = &str> {
         self.items.iter().filter(|item| item.section == Section::Question && item.id.starts_with("card-")).map(|item| item.id.as_str())
@@ -267,7 +259,7 @@ impl TalkView {
 /// every reader calls it.
 pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usize) -> TalkView {
     let store = &state.manager.global_sessions;
-    let (total, rows) = store.rows_since(session, from_row).unwrap_or_default();
+    let (_, rows) = store.rows_since(session, from_row).unwrap_or_default();
     let talk = crate::server::resident::running_talk(session);
     let talk_run = talk.as_ref().and_then(|talk| talk.run());
     let live = Live {
@@ -283,7 +275,7 @@ pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usiz
         app_writes: app_writes(state, &rows).await,
         served: talk.map(|talk| talk.served(state)).unwrap_or_default(),
     };
-    TalkView { rows: total, ..build(&rows, from_row, &live) }
+    build(&rows, from_row, &live)
 }
 
 /// `task`, its starting run read as that run's top-level one: a task a
@@ -464,7 +456,7 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
     items.extend(doing(&calls, typed, live));
     items.extend(live.cards.iter().filter(|card| !card.voice).map(OpenCard::item));
     let items = capped(items);
-    TalkView { items, rows: 0 }
+    TalkView { items }
 }
 
 /// The calls in `rows`, each with its result, and the newest typed line of

@@ -152,10 +152,18 @@ struct Inner {
     /// The ids of the view's items told to this talk already: each is told
     /// once. In process only: a restart ends the talk.
     told: HashSet<String>,
-    /// The cards the voice has been shown (`card-…`), each with the
-    /// session's row count when it first was: only words said after it may
-    /// answer it (`text_side`); and whether it has closed since.
-    cards: HashMap<String, (usize, bool)>,
+    /// The cards the voice has been shown (`card-…`).
+    cards: HashMap<String, ShownCard>,
+}
+
+/// A card the voice was shown.
+#[derive(Debug, Default, Clone, Copy)]
+struct ShownCard {
+    /// The session's row count after her line that asked it aloud, heard (the
+    /// page marks that line: `rows::Line::asks`); the newest such line. Only
+    /// a person's words after it may answer the card (`text_side`).
+    asked_at: Option<usize>,
+    closed: bool,
 }
 
 /// What a page opens its voice with.
@@ -383,15 +391,34 @@ impl Talk {
         });
     }
 
-    /// The row count from which words may answer the card `card` (`card-…`):
-    /// when the voice was first shown it. `None`: never shown.
-    pub(super) fn card_shown_at(&self, card: &str) -> Option<usize> {
-        self.look(|t| t.cards.get(card).map(|(at, _)| *at))
+    /// The card `card` (`card-…`) as the voice was shown it; `None`: never.
+    fn shown_card(&self, card: &str) -> Option<ShownCard> {
+        self.look(|t| t.cards.get(card).copied())
     }
 
-    /// Whether the card `card` (`card-…`) shown to the voice has closed.
-    pub(super) fn card_is_closed(&self, card: &str) -> bool {
-        self.look(|t| t.cards.get(card).is_some_and(|(_, closed)| *closed))
+    /// Her line asking the card `card` aloud was heard and kept: the
+    /// session's rows from `at` on may answer it. Only a card she was shown
+    /// and that is still open.
+    fn card_asked(&self, card: &str, at: usize) {
+        self.change(|t| {
+            if let Some(shown) = t.cards.get_mut(card).filter(|shown| !shown.closed) {
+                shown.asked_at = Some(at);
+            }
+        });
+    }
+
+    /// The marks of the cards the session's talk before this one heard her
+    /// ask, for the cards this one was shown too: a page that opens again (a
+    /// reconnect) never asks again a question that was heard. A mark is a
+    /// row of the session, so it holds in any talk of it.
+    pub(super) fn asked_in_the_talk_before(self: &Arc<Self>) {
+        let before = ENDED.lock_ok().iter().rev().find(|t| t.session == self.session && !Arc::ptr_eq(t, self)).cloned();
+        let Some(before) = before else { return };
+        let marks: Vec<(String, usize)> =
+            before.look(|t| t.cards.iter().filter_map(|(card, shown)| Some((card.clone(), shown.asked_at?))).collect());
+        for (card, at) in marks {
+            self.card_asked(&card, at);
+        }
     }
 
     /// The voice read `view` itself (`text_side read`): its cards were shown.
@@ -430,22 +457,22 @@ impl Inner {
     /// The cards `view` shows, kept from the first view that showed each.
     fn saw_cards(&mut self, view: &crate::server::talk_view::TalkView) {
         for card in view.cards() {
-            self.cards.entry(card.to_string()).or_insert((view.rows(), false));
+            self.cards.entry(card.to_string()).or_default();
         }
     }
 
     /// A card shown to the voice is closed: told once, as `card_closed`.
     fn card_closed(&mut self, card: &str) {
-        let Some((_, closed)) = self.cards.get_mut(card).filter(|(_, closed)| !*closed) else {
+        let Some(shown) = self.cards.get_mut(card).filter(|shown| !shown.closed) else {
             return;
         };
-        *closed = true;
+        shown.closed = true;
         self.tell(json!({"kind": "card_closed", "id": card}));
     }
 
     /// The cards shown to the voice that have not closed.
     fn open_cards(&self) -> impl Iterator<Item = &str> {
-        self.cards.iter().filter(|(_, (_, closed))| !closed).map(|(card, _)| card.as_str())
+        self.cards.iter().filter(|(_, shown)| !shown.closed).map(|(card, _)| card.as_str())
     }
 
     /// Number an event and keep it: a page whose answer was lost asks again

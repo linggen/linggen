@@ -27,6 +27,11 @@ pub(super) struct Line {
     id: String,
     who: Who,
     text: String,
+    /// Hers only: the card (`card-…`) this line asked aloud, heard at least
+    /// in part (the page knows; the voice never says it). From here on the
+    /// person's words may answer it (`text_side`).
+    #[serde(default)]
+    pub(super) asks: Option<String>,
 }
 
 /// The rows of a talk's session.
@@ -81,6 +86,12 @@ impl Talk {
             if !self.keep(state, line).await {
                 kept = Err(Refusal::NotSaved);
                 break;
+            }
+            if let Some(card) = line.asks.as_deref().filter(|_| line.who == Who::Ling) {
+                // Unread, no mark: a mark at row 0 would let any earlier word answer.
+                if let Ok((rows, _)) = state.manager.global_sessions.rows_since(&self.session, usize::MAX) {
+                    self.card_asked(card.trim(), rows);
+                }
             }
             said.kept.insert(line.id.trim().to_string());
             spoke |= line.who == Who::Person;

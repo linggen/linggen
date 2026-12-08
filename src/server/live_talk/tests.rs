@@ -228,7 +228,7 @@ async fn a_page_is_told_what_the_shared_cases_say() {
                 }
                 // Shown to the voice in a view it was told (`tell_view`).
                 (_, Some("shows_card")) => {
-                    talk.change(|t| t.cards.insert(id.to_string(), (0, false)));
+                    talk.change(|t| t.cards.insert(id.to_string(), ShownCard::default()));
                     continue;
                 }
                 (_, Some("closes_card")) => {
@@ -275,6 +275,17 @@ async fn the_shared_file_names_every_reason_and_refusal() {
     assert_eq!(file["refusals"], Value::Object(told));
     assert_eq!(file["limits"]["place_chars"], json!(turn::MAX_PLACE_CHARS));
     assert_eq!(file["limits"]["line_chars"], json!(rows::MAX_LINE_CHARS));
+}
+
+/// Her line that asked a card aloud names it as the shared file says: the
+/// page sends that shape, and the engine reads the card from it.
+#[test]
+fn a_line_that_asks_a_card_names_it() {
+    let contract = &page_cases()["asks_a_card"]["line"];
+    let line: rows::Line = serde_json::from_value(contract.clone()).unwrap();
+    assert_eq!(line.asks.as_deref(), contract["asks"].as_str());
+    let plain: rows::Line = serde_json::from_value(json!({"id": "l1", "who": "person", "text": "Yes."})).unwrap();
+    assert_eq!(plain.asks, None);
 }
 
 /// The voice goes on by the newest words: whole rows, in their order.
