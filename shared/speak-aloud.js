@@ -85,7 +85,7 @@ function speakableText(text) {
     .replace(/\[([^\]\n]*)\]\([^\n]*?\)/g, '$1')
     // URLs, slash paths (absolute or relative), Windows paths, and bare filenames.
     // Keep trailing sentence punctuation, not the path it was attached to.
-    .replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:|\b[A-Za-z]:[\\/]|[~.]{1,2}[\\/]|[\\/]|[\p{L}\p{N}_.-]+[\\/])[^\s<>「」“”"'`，。！？；、]*/giu, keepEnd)
+    .replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:|\b[A-Za-z]:[\\/]|[~.]{1,2}[\\/]|[\\/]|[A-Za-z0-9_.-]+[\\/])[^\s<>「」“”"'`，。！？；、]*/giu, keepEnd)
     .replace(/(?<![\w.])(?:[\w-]+\.)+[a-z][a-z0-9]{1,11}\b/gi, ' ');
   return plainSpeech(clean).replace(/[ \t]+([,.!?;:，。！？；：、])/g, '$1');
 }
