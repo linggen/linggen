@@ -190,8 +190,9 @@ pub(crate) async fn end_handler(
     let asked = async {
         let req: EndRequest = read(&body)?;
         let talk = talk_of((peer, &headers), &req.session_id, &req.talk)?;
-        super::usage::report(&talk, req.usage)?;
+        // Ended whatever its sums say: a page that sent bad ones is told so.
         talk.end(Ended::ByPage);
+        super::usage::report(&talk, req.usage)?;
         Err(Refusal::Ended(talk.ended()))
     };
     answer(asked.await)

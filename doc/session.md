@@ -280,9 +280,10 @@ for the ear (`mode::answers_aloud`, the one decider) when it is a person's
 line said aloud, a task's end told, or a look a switch left; a typed line is
 not. Such a turn gets a per-turn note (`prompts/voice.toml` `[aloud]`), never
 in the system prompt: open with one plain sentence, show code and long output,
-end with the result. Its run is marked `aloud` before its first word, and
-again when a line said aloud joins a run at a step; the page reads a marked
-run aloud. A heard line may carry `unheard` (at most 200 characters): the end
+end with the result. Its run is marked `aloud` as it begins, before its first
+model call, or at the step a line said aloud joins it; the page learns it from
+the run's row in its state (`agent_runs`), which may come a moment after the
+first words, and reads a marked run aloud. A heard line may carry `unheard` (at most 200 characters): the end
 of her last reply their voice cut off, told in the same note. Her row stays
 whole.
 

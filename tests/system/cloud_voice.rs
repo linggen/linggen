@@ -138,12 +138,21 @@ async fn live_token(
     if let Some(refused) = refusal(s.verdict) {
         return refused;
     }
+    // The site serves each role of a talk its own model.
+    let asked: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+    let role = asked["role"].as_str().unwrap_or("talk").to_string();
+    let (model, path) = match role.as_str() {
+        "hear" => ("qwen3-asr-flash-realtime", "realtime"),
+        "speak" => ("qwen-audio-3.1-tts-flash", "inference"),
+        _ => ("qwen-audio-3.1-realtime-flash", "realtime"),
+    };
     match s.verdict {
         Verdict::Refuse(..) | Verdict::RefuseAt(..) => unreachable!("refused above"),
         Verdict::Allow => axum::Json(json!({
             "provider": "alibaba",
-            "model": "qwen-audio-3.1-realtime-flash",
-            "ws_url": format!("wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/realtime?model=qwen-audio-3.1-realtime-flash&api_key={SHORT_KEY}"),
+            "role": role,
+            "model": model,
+            "ws_url": format!("wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/{path}?api_key={SHORT_KEY}"),
             "token": SHORT_KEY,
             "expires": "2027-01-15T08:00:00Z",
             "max_minutes": 20,
@@ -152,6 +161,20 @@ async fn live_token(
         }))
         .into_response(),
     }
+}
+
+/// What a talk's sockets used, as the engine forwards it: kept, taken.
+async fn live_usage(
+    State(s): State<SiteState>,
+    headers: HeaderMap,
+    body: String,
+) -> axum::response::Response {
+    s.seen.lock().unwrap().push((
+        "/api/live/usage".into(),
+        bearer(&headers),
+        serde_json::from_str(&body).unwrap_or(Value::Null),
+    ));
+    axum::Json(json!({"ok": true})).into_response()
 }
 
 async fn tts(
@@ -200,6 +223,7 @@ impl Site {
         let app = Router::new()
             .route("/api/entitlement", get(entitlement))
             .route("/api/live/token", post(live_token))
+            .route("/api/live/usage", post(live_usage))
             .route("/api/tts", post(tts))
             .route("/api/hear", post(hear))
             .with_state(state);
@@ -275,7 +299,7 @@ async fn a_subscriber_without_a_key_of_their_own_is_given_a_lesson_key_by_lingge
         .collect();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert_eq!(asked[0].1, format!("Bearer {ACCOUNT_KEY}"));
-    assert_eq!(asked[0].2, json!({"provider": "alibaba"}));
+    assert_eq!(asked[0].2, json!({"provider": "alibaba", "role": "talk"}));
 
     // Neither key is in the log, and the log is being read.
     let log = w.engine.log();
@@ -785,4 +809,115 @@ async fn a_refusal_that_names_its_limit_reaches_the_page_as_that_fact() {
         asked, 1,
         "a spent month is asked once, then left alone for a while"
     );
+}
+
+/// A cascade talk's ear and voice are granted by role from Linggen Cloud,
+/// the voice named for the page; what the page says its sockets used is
+/// forwarded to the site with the engine's own model for the role, only for
+/// roles Linggen Cloud paid; a bad sum is refused and nothing goes on.
+#[tokio::test]
+async fn a_cascade_talks_ear_and_voice_are_granted_by_role_and_their_use_reported() {
+    let site = Site::start(Plan::Subscriber, Verdict::Allow).await;
+    let w = world(&site, true).await;
+    let grant = |role: &'static str| {
+        let w = &w;
+        async move {
+            let (status, got) = w
+                .api
+                .post_with_status(
+                    "/api/live/token",
+                    json!({"provider": "alibaba", "role": role}),
+                )
+                .await;
+            assert_eq!(status, 200, "{got}");
+            got
+        }
+    };
+    let hear = grant("hear").await;
+    assert_eq!(
+        (&hear["role"], &hear["model"]),
+        (&json!("hear"), &json!("qwen3-asr-flash-realtime")),
+        "{hear}"
+    );
+    assert!(hear.get("voice").is_none(), "{hear}");
+    let speak = grant("speak").await;
+    assert_eq!(
+        (&speak["role"], &speak["model"], &speak["voice"]),
+        (
+            &json!("speak"),
+            &json!("qwen-audio-3.1-tts-flash"),
+            &json!("longanqian_v3.1")
+        ),
+        "{speak}"
+    );
+    let (status, got) = w
+        .api
+        .post_with_status(
+            "/api/live/token",
+            json!({"provider": "alibaba", "role": "sing"}),
+        )
+        .await;
+    assert_eq!(status, 400, "{got}");
+
+    let sid = w
+        .api
+        .create_session(json!({"title": "Chat", "project_root": w.work()}))
+        .await;
+    let (status, opened) = w
+        .api
+        .post_with_status(
+            "/api/live/open",
+            json!({"session_id": sid, "mode": "cascade"}),
+        )
+        .await;
+    assert_eq!(status, 200, "{opened}");
+    let talk = opened["talk"].as_str().unwrap().to_string();
+    let used = json!([
+        {"role": "hear", "usage": {"duration": 12}},
+        {"role": "speak", "usage": {"characters": 300}},
+        {"role": "talk", "usage": {"input_tokens": 9}},
+    ]);
+    let next = json!({"session_id": sid, "talk": talk, "after": 0, "usage": used});
+    let (status, _) = w.api.post_with_status("/api/live/next", next).await;
+    assert_eq!(status, 200);
+    let reported = || -> Vec<Value> {
+        site.requests()
+            .into_iter()
+            .filter(|(p, ..)| p == "/api/live/usage")
+            .map(|(_, key, body)| {
+                assert_eq!(key, format!("Bearer {ACCOUNT_KEY}"));
+                body
+            })
+            .collect()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while reported().len() < 2 && std::time::Instant::now() < deadline {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let mut got = reported();
+    got.sort_by_key(|b| b["role"].as_str().unwrap_or_default().to_string());
+    assert_eq!(
+        got,
+        [
+            json!({"talk": talk, "role": "hear", "model": "qwen3-asr-flash-realtime", "usage": {"duration": 12}}),
+            json!({"talk": talk, "role": "speak", "model": "qwen-audio-3.1-tts-flash", "usage": {"characters": 300}}),
+        ],
+        "only what Linggen Cloud paid for, with the engine's model"
+    );
+
+    let bad = json!({"session_id": sid, "talk": talk, "usage": [{"role": "hear", "usage": 3}]});
+    let (status, refused) = w.api.post_with_status("/api/live/end", bad).await;
+    assert_eq!(
+        (status, &refused["error"]),
+        (400, &json!("bad_request")),
+        "{refused}"
+    );
+    let next = json!({"session_id": sid, "talk": talk, "after": 0});
+    let (_, after) = w.api.post_with_status("/api/live/next", next).await;
+    assert_eq!(
+        after["ended"], "ended",
+        "ended whatever its sums said: {after}"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert_eq!(reported().len(), 2, "a bad sum goes nowhere");
 }

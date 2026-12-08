@@ -252,10 +252,11 @@ impl AgentEngine {
             .map(|words| cut_unheard(&words))
             .filter(|w| !w.is_empty());
         let was = std::mem::replace(&mut self.turn_aloud, true);
-        if unheard.is_some() {
+        let fresh = unheard.is_some();
+        if fresh {
             self.turn_unheard = unheard;
         }
-        !was || self.turn_unheard.is_some()
+        !was || fresh
     }
 
     /// Set up the next run of the loop inside this turn: its task (what it

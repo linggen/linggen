@@ -62,8 +62,17 @@ fn model(id: &str, url: &str) -> crate::config::ModelConfig {
     }
 }
 
-#[tokio::test]
-async fn steer_during_a_reply_keeps_what_it_said_and_takes_the_message() {
+/// What a steered turn sent: its second request's messages, whether the
+/// message was taken in, whether the steer is still pending, and the reply.
+struct Steered {
+    sent: Vec<serde_json::Value>,
+    accepted: bool,
+    pending: bool,
+    reply: Option<String>,
+}
+
+/// A turn telling a long story, steered by `message` (said aloud or typed).
+async fn steer_with(message: &str, aloud: bool, unheard: Option<&str>) -> Steered {
     let fake = Fake::default();
     let app = Router::new()
         .route("/api/chat", post(chat))
@@ -95,10 +104,10 @@ async fn steer_during_a_reply_keeps_what_it_said_and_takes_the_message() {
     let waiting = Arc::new(Mutex::new(None::<InboxMessage>));
     let (taken, mut accepted) = tokio::sync::oneshot::channel();
     *waiting.lock().unwrap() = Some(InboxMessage {
-        text: "stop, just say hi".into(),
+        text: message.into(),
         images: vec![],
-        aloud: false,
-        unheard: None,
+        aloud,
+        unheard: unheard.map(str::to_string),
         taken,
     });
     engine.inbox = Some(Arc::new({
@@ -133,7 +142,22 @@ async fn steer_during_a_reply_keeps_what_it_said_and_takes_the_message() {
 
     let requests = fake.requests.lock().unwrap().clone();
     assert_eq!(requests.len(), 2, "the turn went on with the message");
-    let sent = requests[1]["messages"].as_array().unwrap();
+    Steered {
+        sent: requests[1]["messages"].as_array().unwrap().clone(),
+        accepted: accepted.try_recv() == Ok(()),
+        pending: steer.pending(),
+        reply: engine.last_assistant_text.clone(),
+    }
+}
+
+#[tokio::test]
+async fn steer_during_a_reply_keeps_what_it_said_and_takes_the_message() {
+    let Steered {
+        sent,
+        accepted,
+        pending,
+        reply,
+    } = steer_with("stop, just say hi", false, Some("ignored")).await;
     let tail: Vec<(&str, &str)> = sent[sent.len() - 2..]
         .iter()
         .map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
@@ -145,10 +169,33 @@ async fn steer_during_a_reply_keeps_what_it_said_and_takes_the_message() {
             ("user", "stop, just say hi")
         ]
     );
-    assert_eq!(accepted.try_recv(), Ok(()), "the message was taken in");
-    assert!(!steer.pending(), "the step that took it settled the steer");
-    assert_eq!(
-        engine.last_assistant_text.as_deref(),
-        Some("Answered the new message.")
+    assert!(accepted, "the message was taken in");
+    assert!(!pending, "the step that took it settled the steer");
+    assert_eq!(reply.as_deref(), Some("Answered the new message."));
+}
+
+/// A line said aloud that joins a run at a step: the run is listened to
+/// from there, told so in a note before the line, with what their voice cut
+/// off of her reply (cut to `UNHEARD_CHARS`).
+#[tokio::test]
+async fn a_line_said_aloud_that_joins_a_run_is_answered_for_the_ear() {
+    let cut_off = format!("and then the dragon {}", "x".repeat(400));
+    let Steered { sent, accepted, .. } = steer_with("wait, stop", true, Some(&cut_off)).await;
+    assert!(accepted);
+    let tail: Vec<(&str, &str)> = sent[sent.len() - 2..]
+        .iter()
+        .map(|m| (m["role"].as_str().unwrap(), m["content"].as_str().unwrap()))
+        .collect();
+    assert_eq!(tail[1], ("user", "wait, stop"));
+    let (role, note) = tail[0];
+    assert_eq!(role, "system");
+    assert!(
+        note.contains("They said this aloud and are listening."),
+        "{note}"
     );
+    let heard = format!(
+        "They did not hear: \"{}\"",
+        &cut_off[..crate::engine::turn_place::turn::UNHEARD_CHARS]
+    );
+    assert!(note.contains(&heard), "{note}");
 }

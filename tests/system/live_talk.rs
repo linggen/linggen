@@ -1714,6 +1714,54 @@ async fn a_restarts_plan_has_no_turn_for_a_talk() {
     .await;
 }
 
+/// A typed turn that ran beside a talk is a turn the restart goes on with;
+/// the talk itself is not (a person holds one talk, so this is the case the
+/// test above cannot hold beside its own).
+#[tokio::test]
+async fn a_restart_goes_on_with_a_typed_turn_beside_a_talk() {
+    let script = vec![tool("Bash", json!({"cmd": "rm -rf there"}))];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let typing = w
+        .api
+        .create_session(json!({"title": "Typing", "project_root": w.work()}))
+        .await;
+    let page = Page::open(&w, &typing, None, json!({})).await;
+    let mark = w.mark();
+    w.api.chat(&typing, &w.work(), "Remove it.").await;
+    let crate::support::engine::RunEnd::Asked(_) = w.wait_run(&typing, Agent::Ling, mark).await
+    else {
+        panic!("not asked")
+    };
+    let dir = w.home.linggen_home().join("restart");
+    std::fs::create_dir_all(dir.join("status.json")).unwrap();
+    std::fs::write(dir.join("resume.json.new"), "").unwrap();
+    std::fs::hard_link(dir.join("resume.json.new"), dir.join("seen.json")).unwrap();
+    let build = w.home.root.join("a-build");
+    std::fs::write(&build, "#!/bin/sh\necho ling 9.9.9\n").unwrap();
+    std::fs::set_permissions(&build, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let ask = json!({"binary": build, "session_id": typing, "wait_secs": 2});
+    let (status, said) = w.api.post_for_bytes("/api/engine/restart", ask).await;
+    let said = String::from_utf8_lossy(&said);
+    assert!(
+        status == 500 && said.contains("restart status"),
+        "{status} {said}"
+    );
+    assert_eq!(page.ended().await, "engine_restart");
+    let plan: Value =
+        serde_json::from_slice(&std::fs::read(dir.join("seen.json")).unwrap()).unwrap();
+    let sessions = plan["sessions"].as_array().unwrap();
+    assert_eq!(sessions.len(), 1, "{plan}");
+    assert_eq!(
+        (
+            &sessions[0]["session_id"],
+            &sessions[0]["agent_id"],
+            &sessions[0]["turn_interrupted"]
+        ),
+        (&json!(typing), &json!("ling"), &json!(true)),
+        "{plan}"
+    );
+}
+
 /// No session, another's, one where another page's talk would be, one where a
 /// turn the engine started runs: refused, with a word for each, and nothing is
 /// started. Beside a person's typed turn that runs, a talk opens.
@@ -3156,11 +3204,12 @@ async fn talk_run_on_page(w: &World, sid: &str) -> String {
     panic!("the talk's run on the page never came");
 }
 
-/// The page's state of `sid`: what it is told of the session, its runs and
-/// whether a talk may be held there (`takes_talk`).
-async fn session_state(w: &World, sid: &str) -> Value {
+/// The page's state of `sid` at the page of `app` (none: home): what it is
+/// told of the session, its runs and whether a talk may be held there
+/// (`takes_talk`).
+async fn session_state(w: &World, sid: &str, app: Option<&str>) -> Value {
     let mut peer = Peer::connect(&w.engine.base_url(), None).await;
-    peer.send(json!({"type": "set_view_context", "view": "main", "session_id": sid, "project_root": w.work()}));
+    peer.send(json!({"type": "set_view_context", "view": "main", "session_id": sid, "project_root": w.work(), "skill": app}));
     let pushed = peer
         .message(|msg| msg["kind"] == "page_state" && msg["data"]["session_id"] == sid)
         .await;
@@ -3183,7 +3232,7 @@ async fn line_listened_to(
     assert_eq!(sent["agent_id"], "ling", "routed elsewhere: {sent}");
     let mut run = Value::Null;
     until("the turn's run on the page", async || {
-        let runs = session_state(w, sid).await["agent_runs"]
+        let runs = session_state(w, sid, None).await["agent_runs"]
             .as_array()
             .cloned()
             .unwrap_or_default();
@@ -3209,7 +3258,9 @@ const ALOUD_NOTE: &str = "They said this aloud and are listening.";
 /// listened to.
 #[tokio::test]
 async fn a_cascade_talk_answers_its_lines_said_aloud_for_the_ear() {
+    let nobody = json!({"kind": "found", "text": "No voice hears this."});
     let replies = vec![
+        tool("tell_voice", nobody),
         slow(text("Fixing it now.")),
         slow(text("Typed reply.")),
         text("After."),
@@ -3219,7 +3270,7 @@ async fn a_cascade_talk_answers_its_lines_said_aloud_for_the_ear() {
         .api
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
         .await;
-    let state = session_state(&w, &sid).await;
+    let state = session_state(&w, &sid, None).await;
     assert_eq!(
         state["takes_talk"],
         json!({"default": "realtime", "allowed": ["realtime", "cascade"]}),
@@ -3279,10 +3330,32 @@ async fn a_cascade_talk_answers_its_lines_said_aloud_for_the_ear() {
         !system.contains(ALOUD_NOTE),
         "the note is the turn's, never the system prompt's"
     );
+    assert!(
+        told_aloud(&calls[1]).is_some(),
+        "told on at the turn's next step"
+    );
     assert_eq!(
-        told_aloud(&calls[1]),
+        told_aloud(&calls[2]),
         None,
         "a typed line is not listened to"
+    );
+    // No voice holds the talk: her text side tells none.
+    let told: Vec<(bool, String)> = w
+        .raw_rows(&sid)
+        .iter()
+        .filter_map(|r| {
+            Some((
+                r["failed"] == true,
+                r["content"]
+                    .as_str()?
+                    .strip_prefix("Tool tell_voice: ")?
+                    .to_string(),
+            ))
+        })
+        .collect();
+    assert!(
+        told.len() == 1 && told[0].0 && told[0].1.contains("no talk is open"),
+        "{told:?}"
     );
 
     assert_eq!(page.post("end", json!({})).await["state"], "ended");
@@ -3319,7 +3392,7 @@ async fn a_switch_is_an_open_and_a_person_holds_one_talk() {
     let work = Page::open(&w, &sid, None, json!({"mode": "cascade"})).await;
     assert_eq!(voice.ended().await, "opened_again");
     assert_eq!(
-        session_state(&w, &sid).await["takes_talk"]["default"],
+        session_state(&w, &sid, None).await["takes_talk"]["default"],
         "cascade",
         "the switch sticks"
     );
@@ -3354,13 +3427,44 @@ async fn a_place_takes_the_modes_its_app_declares_and_code_starts_in_cascade() {
         .await;
     let (status, refused) = try_open(&w, &sid, Some("lessons"), json!({"mode": "cascade"})).await;
     assert_eq!((status, &refused["error"]), (409, &json!("mode_not_here")));
+    // The page is told what the door says.
+    let at_the_app = session_state(&w, &sid, Some("lessons")).await;
+    assert_eq!(
+        at_the_app["takes_talk"],
+        json!({"default": "realtime", "allowed": ["realtime"]}),
+        "{at_the_app}"
+    );
 
     let code = w
         .api
         .create_session(json!({"title": "Code", "project_root": w.work(), "work": "code"}))
         .await;
     assert_eq!(
-        session_state(&w, &code).await["takes_talk"]["default"],
+        session_state(&w, &code, None).await["takes_talk"]["default"],
         "cascade"
     );
+    // Its realtime voice is told the project her text side works in.
+    let voice = Page::open(&w, &code, None, json!({"mode": "realtime"})).await;
+    let project = std::path::Path::new(&w.work())
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    let said = voice.opened["instruction"].as_str().unwrap();
+    assert!(
+        said.contains(&format!(
+            "This is a coding session, on the project {project}."
+        )),
+        "{said}"
+    );
+    assert_eq!(voice.post("end", json!({})).await["state"], "ended");
+    let plain = w
+        .api
+        .create_session(json!({"title": "Plain", "project_root": w.work()}))
+        .await;
+    let chat = Page::open(&w, &plain, None, json!({})).await;
+    assert!(!chat.opened["instruction"]
+        .as_str()
+        .unwrap()
+        .contains("This is a coding session"));
 }

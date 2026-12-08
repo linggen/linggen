@@ -496,3 +496,57 @@ fn one_place_answers_a_card() {
     assert!(squeezed("pending_ask_user.lock().await.remove(").is_empty());
     assert!(squeezed("pending.remove(&req").is_empty());
 }
+
+/// Which talks a new open ends: the session's own, whoever opened it; the
+/// same person's in another session; never another account's, and never
+/// on the word of a person who carries no account.
+#[test]
+fn an_open_ends_its_sessions_talk_and_its_persons_never_another_accounts() {
+    use super::mode::Mode;
+    use crate::account::data::DataAccount;
+    let of = |who: Option<DataAccount>| Opened {
+        mode: Mode::default(),
+        account: who,
+    };
+    let mine = || Some(DataAccount::Account("u-me".into()));
+    let theirs = || Some(DataAccount::Account("u-friend".into()));
+    let talk = |session: &str, who| Talk::new(session, "ling", 0, Default::default(), of(who)).0;
+    let (here, elsewhere, friends, no_ones) = (
+        talk("s-1", mine()),
+        talk("s-2", mine()),
+        talk("s-3", theirs()),
+        talk("s-4", None),
+    );
+    let ends = |opened: &Opened, session: &str| -> Vec<&str> {
+        [&here, &elsewhere, &friends, &no_ones]
+            .into_iter()
+            .filter(|t| t.ends_for(session, opened))
+            .map(|t| t.session.as_str())
+            .collect()
+    };
+    assert_eq!(
+        ends(&of(mine()), "s-9"),
+        ["s-1", "s-2"],
+        "the same person's, in any session"
+    );
+    assert_eq!(
+        ends(&of(mine()), "s-3"),
+        ["s-1", "s-2", "s-3"],
+        "and the session's own, whoever's"
+    );
+    assert_eq!(
+        ends(&of(theirs()), "s-9"),
+        ["s-3"],
+        "another account's never"
+    );
+    assert_eq!(
+        ends(&of(None), "s-9"),
+        Vec::<&str>::new(),
+        "no account is no one's to end"
+    );
+    assert_eq!(
+        ends(&of(Some(DataAccount::Local)), "s-9"),
+        Vec::<&str>::new(),
+        "a signed-out Mac's is its own"
+    );
+}

@@ -358,6 +358,19 @@ impl Talk {
         self.look(|t| t.handed_to).unwrap_or(self.mode)
     }
 
+    /// Whether this talk is the same person's as one opened by `account`:
+    /// a person who carries no account is no one's to end.
+    pub(super) fn same_person(&self, account: &Option<DataAccount>) -> bool {
+        account.is_some() && self.account == *account
+    }
+
+    /// Whether a talk opened as `opened` in `session` ends this one: the
+    /// session's own (in either mode), or the same person's elsewhere.
+    /// Another account's talk never.
+    pub(super) fn ends_for(&self, session: &str, opened: &Opened) -> bool {
+        self.session == session || self.same_person(&opened.account)
+    }
+
     /// A newer talk takes over: of this session (a switch, when `to` is the
     /// other mode) or of the same person elsewhere.
     fn opened_again(&self, to: Option<Mode>) {

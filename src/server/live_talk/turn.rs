@@ -94,13 +94,16 @@ pub(super) async fn open(state: &Arc<ServerState>, asked: Asked) -> Result<Value
         mode,
         account: asked.person.data_account(),
     };
-    if let Some(meta) = &stood.meta {
-        mode::keep_the_pick(&state.manager.global_sessions, meta, mode);
-    }
-    match mode.has_a_voice() {
+    let meta = stood.meta.clone();
+    let answer = match mode.has_a_voice() {
         true => open_with_a_voice(state, asked, stood, opened, place_text).await,
         false => open_without_a_voice(state, asked, stood, opened).await,
+    }?;
+    // Opened: the next talk in this session starts in this mode.
+    if let Some(meta) = &meta {
+        mode::keep_the_pick(&state.manager.global_sessions, meta, mode);
     }
+    Ok(answer)
 }
 
 /// A cascade talk: on record as the session's talk, holding its floor until
@@ -113,7 +116,8 @@ async fn open_without_a_voice(
     stood: Stood,
     opened: Opened,
 ) -> Result<Value, Refusal> {
-    if !asked.lines.is_empty() || asked.place_text.is_some() {
+    // The page's text for the place is the voice's: not read here.
+    if !asked.lines.is_empty() {
         return Err(Refusal::BadRequest);
     }
     let floor = take_the_floor(state, &stood.sid, &opened).await?;
@@ -242,7 +246,7 @@ async fn take_the_floor(
     while Instant::now() < deadline {
         for older in running_talks()
             .into_iter()
-            .filter(|t| ends_for(t, session, opened))
+            .filter(|t| t.ends_for(session, opened))
         {
             older.opened_again(Some(opened.mode).filter(|_| older.session == session));
         }
@@ -251,12 +255,6 @@ async fn take_the_floor(
         }
     }
     Err(Refusal::Busy)
-}
-
-/// Whether a talk opened as `opened` in `session` ends `older`: the
-/// session's own, or the same person's elsewhere.
-fn ends_for(older: &Talk, session: &str, opened: &Opened) -> bool {
-    older.session == session || (opened.account.is_some() && older.account == opened.account)
 }
 
 /// The talk, on record as what runs in its session. Under the admission gate:
@@ -289,7 +287,7 @@ async fn record(
     let (talk, opening) = Talk::new(&stood.sid, &stood.agent_id, from_row, seat, opened);
     let running = RunningOrigin::of_talk(talk.clone(), START.origin());
     // Opened at once in another session of the same person: the older ends.
-    let same_person = |t: &Arc<Talk>| t.account.is_some() && t.account == talk.account;
+    let same_person = |t: &Arc<Talk>| t.same_person(&talk.account);
     for older in running_talks()
         .into_iter()
         .filter(|t| same_person(t) && t.number < talk.number)
