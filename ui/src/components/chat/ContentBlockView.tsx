@@ -42,7 +42,6 @@ export const ContentBlockView: React.FC<{
 }> = React.memo(({ block, isLast }) => {
   const [expanded, setExpanded] = useState(false);
   const [bashExpanded, setBashExpanded] = useState(false);
-  const outputEndRef = useRef<HTMLDivElement | null>(null);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
   const isRunning = block.status === 'running';
@@ -87,9 +86,10 @@ export const ContentBlockView: React.FC<{
   };
 
   useEffect(() => {
-    if (isRunning && hasOutput && isAtBottomRef.current && outputEndRef.current) {
-      outputEndRef.current.scrollIntoView({ behavior: 'auto', block: 'nearest' });
-    }
+    // Scroll only the output box: scrollIntoView would also move the chat
+    // list around it and pull a reader who scrolled up back down.
+    const box = scrollContainerRef.current;
+    if (isRunning && hasOutput && isAtBottomRef.current && box) box.scrollTop = box.scrollHeight;
   }, [isRunning, hasOutput, block.output?.length]);
 
   const showExpanded = isFailed || expanded;
@@ -131,7 +131,6 @@ export const ContentBlockView: React.FC<{
           >
             <div className="font-mono text-[11px] leading-4 text-slate-600 dark:text-slate-300">
               {lines.map(prefixedLine)}
-              <div ref={outputEndRef} />
             </div>
           </div>
           {expandBtn}
