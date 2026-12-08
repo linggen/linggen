@@ -306,7 +306,7 @@ async fn rebuilt_plan_run(prepare: impl FnOnce(&World, &str) -> Option<Value>) -
 
 /// A member that does not lead the session sits at the lead's table: the
 /// lead's tools are the session's set — in the plan's run on a rebuilt
-/// engine too.
+/// engine too. Hers is the whole set (`*`), as Ling's is.
 #[tokio::test]
 async fn a_plan_run_on_a_rebuilt_engine_sits_at_the_leads_table() {
     let (_, run, typed) = rebuilt_plan_run(|w, sid| {
@@ -314,8 +314,11 @@ async fn a_plan_run_on_a_rebuilt_engine_sits_at_the_leads_table() {
         None
     })
     .await;
-    assert!(!typed.tool_names().contains(&"Bash".to_string()), "a typed turn sits at her table: {:?}", typed.tool_names());
-    assert!(!run.tool_names().contains(&"Bash".to_string()), "the plan's run sits nowhere: {:?}", run.tool_names());
+    let holds = |call: &Call, tool: &str| call.tool_names().iter().any(|n| n == tool) || call.text().contains(tool);
+    for tool in ["Bash", "Write"] {
+        assert!(holds(&typed, tool), "a typed turn sits at her table: {:?}", typed.tool_names());
+        assert!(holds(&run, tool), "the plan's run sits at her table: {:?}", run.tool_names());
+    }
 }
 
 /// The model a member keeps (the picker's) is the one its turns ask for —

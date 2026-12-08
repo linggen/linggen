@@ -385,8 +385,8 @@ async fn with_the_setting_off_an_apps_session_is_its_own() {
 }
 
 /// With the setting on there is no app session for her to sit in: an app's
-/// moment wakes her in the day's session, standing in that app — its tools
-/// for her (`place.yinyue.tools`), her line one row there and nowhere else —
+/// moment wakes her in the day's session, standing in that app — its reads
+/// for her own turn (none it withholds), her line one row there and nowhere else —
 /// even when the moment names an app chat from before.
 #[tokio::test]
 async fn an_apps_moment_wakes_her_in_the_day_in_that_apps_place() {

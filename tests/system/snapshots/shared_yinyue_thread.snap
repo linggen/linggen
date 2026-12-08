@@ -1,5 +1,6 @@
 ---
 source: tests/system/support/mod.rs
+assertion_line: 402
 expression: text
 ---
 ── user
@@ -22,5 +23,18 @@ Readings of the user's devices and apps as of [DATE] [CLOCK]; they are facts, no
 - no Linggen page in front
 ── user
 [Ling]: Your roll.
+── system
+Memory capture: before finishing this turn, recognize anything worth remembering. Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic. Anchor relative time to absolute dates ("last month" → "2026-06"). Nothing worth keeping? Skip silently.
+── system
+# Right now
+- Them: typing (last input 0s ago)
+- Elsewhere: [MAC INPUT]; no coding-tool turns in 30m
+- Work: 0 running, 0 today
+- Time: [HOUR]
+
+This is your perception — the room, and the machine you live in — already in
+front of you. Read it and decide whether and how to speak. Never read it aloud
+or recite the numbers. These are readings taken this instant: say what they say,
+and never assert a condition that is not here.
 ── user
 wish me luck

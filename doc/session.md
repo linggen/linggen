@@ -29,7 +29,7 @@ memory decisions called out below. A listed tool still needs permission.
 | A person's chat | Ling; home tools, narrowed by place | Home recall, scoped by workspace | Own | Ask the person |
 | An app's chat | App's declared members, Ling by default; [the app's tools beside hers](#the-apps-tools-and-hers) | Core and app recall | The day's, or own if the day is off | Ask the person |
 | Linggen's daily session | Ling leads, Yinyue sits with Ling; tools follow speaker and place | Home recall at home; core and app recall in an app | One per person per day | Ask the person |
-| Companion's own thread | Yinyue; companion tools | Core and personal recall | Rolling when the day is off | Ask the person if interactive; otherwise refuse |
+| Companion's own thread | Yinyue; Ling's set when the person asked her, else her narrow set | Core and personal recall | Rolling when the day is off | Ask the person if interactive; otherwise refuse |
 | Hand-off | Ling continues at the receiving place; its tools | Home or app scope | The day's where eligible, otherwise own | Ask the person |
 | Mission | Ling in the mission's role; mission and declared skill tools, no app reach by default | No personal memory for unattended work | Own | Nobody on an unattended run |
 | Delegated run (`agent_run`) | Caller selects the worker, normally Ling; delegate tool set, no general app reach | Owner recall only where caller policy admits it | Own | Ask the caller |
@@ -81,7 +81,8 @@ recall scope. A task's end or an approved plan in that talk has the same set.
 | Who, at an app's place | Tools |
 | --- | --- |
 | Ling, leading the owner's own talk | Hers, and the app's beside them |
-| The companion | What `place.<agent>.tools` names, else the app's set |
+| The companion, on a turn the person asked her at the owner's table | Ling's set, less what the place withholds from her (`place.<agent>.withhold`) |
+| The companion, on a turn of her own | Her own narrow set and the app's reads |
 | A mission, an `agent_run` delegate, a subagent, a one-off or an NPC | The app's narrow set |
 | Another person, or a device below the owner | The app's narrow set, within their limits |
 | A model without native tools | The app's narrow set |
@@ -97,7 +98,9 @@ recall scope. A task's end or an approved plan in that talk has the same set.
 - In hand at an app that names its tools (`allowed-tools`): the app's, those of
   a skill she takes up there, her memory and notes, `AskUser` and `Voice`. Her
   other tools are a line each in the directory, under the same gate. At an app
-  that names none, hers are in hand as at home.
+  that names none, hers are in hand as at home. The companion's hand is
+  shorter, everywhere: her talk's few tools, her memory and notes, and the
+  place's own; the rest is in the directory (`toolset.rs` `HER_HAND`).
 - Her prompt carries the owner's memory part, and the manuals of the tools in
   hand only: a game's talk stays a talk, not a coding session. What is put
   before her words is the app's recall only.
@@ -415,9 +418,10 @@ the thread. One place decides it,
 
 The table owns its thread, grants and turn lock. One member speaks at a time;
 independent sessions can run concurrently. Each member keeps its persona
-and model. At home in the day each uses its own tools; at an app the place
-can name tools for a non-lead member, who keeps her `Voice` and her hand-off
-to the lead (`agent_chat`) there too (`skill_activation.rs` `MEMBER_KEEPS`). The model a page requests for one
+and model. Who holds what is said by who started the turn, not whose table it is
+(`turn_place/toolset.rs` `companion_turn`): asked by the person, the companion
+holds Ling's set; on her own turns, her narrow set. An app keeps its moves from
+a member with `place.<agent>.withhold`. The model a page requests for one
 turn is not the day's saved member model. For dispatch see
 [Who answers](agent-spec.md#who-answers).
 

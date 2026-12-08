@@ -115,8 +115,8 @@ async fn the_prompt_indexes_the_apps_with_actions_offered_anywhere() {
     w.assert_all_scripted();
 }
 
-/// "放首歌" to Yinyue: she calls `AppTool` and answers once she has the
-/// result — two model calls, and the result is in her second.
+/// "放首歌" to Yinyue: she finds the action in her directory, calls it and
+/// answers once she has the result — two model calls, the result in her second.
 #[tokio::test]
 async fn asked_to_play_yinyue_runs_the_action_in_two_model_calls() {
     let play = tool("AppTool", json!({"app": "jukebox", "tool": "Play", "args": {"what": "jazz"}}));
@@ -130,7 +130,8 @@ async fn asked_to_play_yinyue_runs_the_action_in_two_model_calls() {
     let calls = w.model.calls_of(Agent::Yinyue);
     assert_eq!(calls.len(), 2, "her call that emits AppTool, and her answer after the result");
     assert!(calls[1].text().contains("playing jazz"), "the result did not reach her: {}", calls[1].text());
-    assert!(calls[0].text().contains("Apps you can reach"), "she was not shown the index");
+    // Asked, she has Ling's directory, the app's actions among its lines.
+    assert!(calls[0].text().contains("jukebox/Play"), "she was not shown the action: {}", calls[0].text());
     assert!(w.model.calls_of(Agent::Ling).is_empty(), "no message went to Ling");
     w.assert_all_scripted();
 }

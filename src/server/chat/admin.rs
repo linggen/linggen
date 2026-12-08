@@ -143,6 +143,9 @@ pub(crate) async fn get_system_prompt_api(
     // skill's or a mission's session gets no core block and no memory
     // protocol), and the world as its creator decides.
     export_spec(session_meta.as_ref(), &place).driven_by(query.driver).apply(&mut engine);
+    // The turn shown is one a person's words start: whose tools the
+    // companion holds hangs on it (`turn_place::toolset`).
+    engine.begin_turn(super::turn_start::TurnStart::Person.settings(Default::default()));
     // Seated as the member it is, on the model it runs on there.
     let at = session_meta.as_ref().map(|m| (m.id.as_str(), &place));
     seat_for_export(&state, &mut engine, (&root, at), &members, agent_id).await;
@@ -158,9 +161,7 @@ pub(crate) async fn get_system_prompt_api(
         // The page's place, entered as a real turn enters it (its memory
         // index, its tools, its SKILL.md, its folder).
         let skill = crate::engine::turn_place::skill_at(&state.manager, &meta.id, &place).await;
-        if skill.is_some() || !place.own {
-            engine.enter_place(place, skill, ActivationMode::Export).await;
-        }
+        engine.enter_place(place, skill, ActivationMode::Export).await;
         if let Some(ref mission_id) = meta.mission_id {
             let mission = state
                 .missions

@@ -36,6 +36,62 @@ pub(crate) const VOICE_HAND: [&str; 2] = [crate::engine::tools::TEXT_SIDE, VOICE
 /// The one name in the voice's hand that is not instant: it takes a moment.
 pub(crate) const VOICE_SEARCH: &str = "mcp__memory__memory_search";
 
+/// Which of her turns the companion is in (agent-spec § Two agents): the
+/// person asked her (her whole set, as Ling's, less what an app keeps from
+/// her), or the turn is her own (a herald, an app moment, a glance, a word
+/// passed to her) and she holds a narrow set that changes nothing. Decided
+/// in [`AgentEngine::companion_turn`] alone. Locked by
+/// `lock_tests::what_the_companion_holds_is_decided_once`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CompanionTurn {
+    /// A person's words to her, at the owner's own table.
+    Asked,
+    /// Every other turn of hers.
+    Own,
+}
+
+/// What she has in hand when the person asked her: the few tools her talk
+/// needs; the rest of her whole set is a line in the directory. Her memory,
+/// her notes and the place's own tools come beside it ([`AgentEngine::in_hand`]).
+const HER_HAND: &[&str] = &[
+    "WebSearch",
+    "WebFetch",
+    "Express",
+    "Voice",
+    "agent_chat",
+    "sense",
+    "recent_activity",
+    "answer_prompt",
+];
+
+/// What she holds on a turn of her own at home: she reads, remembers,
+/// speaks and passes things on; a change to an app is only read
+/// (`skill::judge`, `Asker::Companion`).
+const HER_OWN_TURN: &[&str] = &[
+    "mcp__memory",
+    "WebSearch",
+    "WebFetch",
+    "Express",
+    "Voice",
+    "sense",
+    "recent_activity",
+    "note_write",
+    "note_done",
+    "answer_prompt",
+    "agent_chat",
+    "AppTool",
+];
+
+/// What she holds on a turn of her own at an app's place, beside the
+/// app's own reads it does not withhold from her.
+const HER_OWN_TURN_AT_AN_APP: &[&str] =
+    &["AppTool", "WebSearch", "Voice", "note_write", "note_done", "agent_chat"];
+
+/// What is never hers, whoever asked: the question cards she has no screen
+/// for, and handing work to a helper — a helper is another agent, and long
+/// work is Ling's (her soul: "setting others to work is Ling's").
+const NEVER_HERS: &[&str] = &["AskUser", "EnterPlanMode", "ExitPlanMode", "Task"];
+
 impl AgentEngine {
     /// Whose tools this turn holds at its place.
     pub(crate) fn place_tools(&self) -> PlaceTools {
@@ -47,34 +103,103 @@ impl AgentEngine {
     /// Whether this turn could have an agent's whole set in reach, wherever
     /// it stands: the leading agent in an open talk, on a model that takes
     /// native tools (a live voice's does; the session's text model has no
-    /// say in it). Never the companion, a mission's run or a subagent.
+    /// say in it), or the companion when a person asked her. Never a
+    /// mission's run or a subagent.
     pub(crate) fn may_hold_whole_set(&self) -> bool {
-        let takes_tools = match self.session_spec.driver {
+        match self.companion_turn() {
+            Some(turn) => turn == CompanionTurn::Asked,
+            None => {
+                self.takes_native_tools()
+                    && self.role == AgentRole::Lead
+                    && self.active_mission.is_none()
+                    && self.session_spec.preset.is_open_talk()
+            }
+        }
+    }
+
+    /// Which of her turns this is, for the companion; `None` for any other
+    /// agent. Asked: a person's words started it (`person_spoke`), at the
+    /// owner's own table (no ceiling, no limits), on a model that takes
+    /// native tools, in a talk of theirs (an open talk or her own thread),
+    /// never a mission's run or a subagent. The one place that says so.
+    pub(crate) fn companion_turn(&self) -> Option<CompanionTurn> {
+        if self.agent_id.as_deref() != Some(COMPANION_AGENT_ID) {
+            return None;
+        }
+        let preset = self.session_spec.preset;
+        let asked = self.tools.builtins.person_spoke
+            && self.takes_native_tools()
+            && self.owners_own()
+            && self.active_mission.is_none()
+            && self.parent_agent_id.is_none()
+            && self.tools.builtins.delegation_depth() == 0
+            && (preset.is_open_talk() || preset == crate::engine::session_spec::Preset::Companion);
+        Some(match asked {
+            true => CompanionTurn::Asked,
+            false => CompanionTurn::Own,
+        })
+    }
+
+    /// Whether this turn's model takes native tools (a live voice's does).
+    fn takes_native_tools(&self) -> bool {
+        match self.session_spec.driver {
             Driver::Typed => self.model_manager.supports_tools(&self.model_id),
             Driver::LiveVoice => true,
-        };
-        takes_tools
-            && self.role == AgentRole::Lead
-            && self.agent_id.as_deref() != Some(COMPANION_AGENT_ID)
-            && self.active_mission.is_none()
-            && self.session_spec.preset.is_open_talk()
+        }
+    }
+
+    /// The owner's own table: no ceiling, no limits on what they use.
+    fn owners_own(&self) -> bool {
+        let spec = &self.session_spec;
+        spec.ceiling.is_none() && spec.policy.as_ref().is_none_or(|p| p.is_unlimited())
     }
 
     /// The decision, for a turn entering `skill`'s place: Ling, leading the
     /// owner's own talk at an app that does not keep its talk to itself, has
-    /// hers too. Anyone and anything else is held to what the app names.
-    pub(super) fn tools_at(&self, skill: &Skill) -> PlaceTools {
+    /// hers too, and so has the companion when the person asked her. Anyone
+    /// and anything else is held to what the app names.
+    pub(super) fn tools_at(&self, _skill: &Skill) -> PlaceTools {
         let ling_leads = self.may_hold_whole_set()
             && self.agent_id.as_deref() == Some(LEAD_AGENT_ID)
             && self.is_lead()
-            && self.parent_agent_id.is_none();
-        let spec = &self.session_spec;
-        let owners_own =
-            spec.ceiling.is_none() && spec.policy.as_ref().is_none_or(|p| p.is_unlimited());
-        match ling_leads && owners_own {
+            && self.parent_agent_id.is_none()
+            && self.owners_own();
+        let her_whole = self.companion_turn() == Some(CompanionTurn::Asked);
+        match ling_leads || her_whole {
             true => PlaceTools::WithHers,
             false => PlaceTools::AppOnly,
         }
+    }
+
+    /// Whether `name` is kept from the companion on this turn: what is never
+    /// hers ([`NEVER_HERS`]), whoever asked. An app's own tools it withholds
+    /// from her are never registered for her engine at all
+    /// (`skill_activation::offered`), nor offered through `AppTool`
+    /// (`Tools::app_action`). Read by `is_withheld`, the gate every call
+    /// passes.
+    pub(crate) fn kept_from_her(&self, name: &str) -> bool {
+        self.companion_turn().is_some() && NEVER_HERS.contains(&name)
+    }
+
+    /// The tools she holds on a turn of her own: at home [`HER_OWN_TURN`];
+    /// at `app`'s place [`HER_OWN_TURN_AT_AN_APP`] and the app's own reads
+    /// registered for her (none it withholds). `None` for any other turn.
+    pub(crate) fn her_own_turn_tools(&self, app: Option<&Skill>) -> Option<Vec<String>> {
+        if self.companion_turn() != Some(CompanionTurn::Own) {
+            return None;
+        }
+        let Some(app) = app else {
+            return Some(HER_OWN_TURN.iter().map(|t| t.to_string()).collect());
+        };
+        let mut set: Vec<String> = HER_OWN_TURN_AT_AN_APP.iter().map(|t| t.to_string()).collect();
+        set.extend(
+            self.tools
+                .skill_tools
+                .values()
+                .filter(|def| def.skill_name.as_deref() == Some(app.name.as_str()) && !def.class.changes_things())
+                .map(|def| def.name.clone()),
+        );
+        Some(set)
     }
 
     /// The person named skill `name` for this turn (`/name`, a trigger): the
@@ -97,7 +222,8 @@ impl AgentEngine {
     /// translate to). At an app that names its tools she carries those, the
     /// app's own, whatever she takes up there, her memory and notes and the
     /// ways to ask and to be heard; a game's turn does not carry the manual of
-    /// every tool she has.
+    /// every tool she has. The companion, when the person asked her, carries
+    /// [`HER_HAND`], her memory and notes, and the place's own tools.
     ///
     /// A live voice: [`VOICE_HAND`] and the app's own tools it names
     /// instant ([`AgentEngine::is_instant`]), unless one would take a
@@ -115,6 +241,12 @@ impl AgentEngine {
         let grows = name.starts_with("mcp__") && !memory;
         if grows || matches!(name, "AppTool" | "RunApp" | "Skill") {
             return false;
+        }
+        if self.companion_turn() == Some(CompanionTurn::Asked) {
+            return HER_HAND.contains(&name)
+                || memory
+                || self.tools.skill_tools.contains_key(name)
+                || self.own_note_tools().any(|note| note == name);
         }
         let app = match self.place_tools() {
             PlaceTools::AppOnly => return true,
@@ -169,10 +301,15 @@ impl AgentEngine {
             && self.session_takes_a_talk
     }
 
-    /// The names of the tools sent in full at an app's place where she has
-    /// hers too; `None` anywhere else.
+    /// The names of the tools sent in full where the turn holds a whole set
+    /// beside a shorter hand: at an app's place where she has hers too, and
+    /// on the companion's turn the person asked her, anywhere. `None`
+    /// elsewhere. The prompt's voice goes by these, not by the directory: the
+    /// companion talks, she does not code.
     pub(crate) fn offered_names_at_an_app(&self, allowed: Option<&HashSet<String>>) -> Option<HashSet<String>> {
-        (self.place_tools() == PlaceTools::WithHers).then(|| self.in_hand_names(allowed))
+        let short_hand = self.place_tools() == PlaceTools::WithHers
+            || self.companion_turn() == Some(CompanionTurn::Asked);
+        short_hand.then(|| self.in_hand_names(allowed))
     }
 
     /// The names of the tools in hand this turn, by the engine's own names —

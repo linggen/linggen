@@ -703,11 +703,10 @@ mod tests {
         let mut engine = her_engine();
         let quiet = Turn { reach: Reach::SpeakOnly, ..turn(true) };
         ready(&mut engine, &quiet);
-        let (spec, _) = crate::extensions::agents::parse_agent_markdown(include_str!("../../../agents/yinyue.md")).unwrap();
-        let classified = ["mcp__memory", "WebSearch", "WebFetch", "Express", "Voice", "sense", "recent_activity", "note_write", "note_done", "answer_prompt", "agent_chat", "AppTool"];
-        for tool in &spec.tools {
-            assert!(classified.contains(&tool.as_str()), "classify new tool: {tool}");
-            assert_eq!(!engine.is_withheld(tool), QUIET_TOOLS.contains(&tool.as_str()), "{tool}");
+        // Her own turn's set (`turn_place::toolset` `HER_OWN_TURN`).
+        let own_turn = ["mcp__memory", "WebSearch", "WebFetch", "Express", "Voice", "sense", "recent_activity", "note_write", "note_done", "answer_prompt", "agent_chat", "AppTool"];
+        for tool in own_turn {
+            assert_eq!(!engine.is_withheld(tool), QUIET_TOOLS.contains(&tool), "{tool}");
         }
         for tool in ["agent_chat", "AppTool", "Write", "mcp__memory__memory_add"] { assert!(engine.is_withheld(tool)); }
         ready(&mut engine, &Turn { reach: Reach::Open, ..turn(true) });

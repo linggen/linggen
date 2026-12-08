@@ -105,6 +105,8 @@ impl AgentEngine {
             ..Entered::default()
         };
         self.tools.builtins.turn_place.set(Some(place));
+        self.tools.builtins.companion_asked =
+            self.companion_turn() == Some(super::toolset::CompanionTurn::Asked);
         self.cached_system_prompt = None;
         let Some(skill) = skill else {
             self.entered_place = Some(entered);
@@ -147,6 +149,7 @@ impl AgentEngine {
         self.skill_bound = false;
         self.tools.builtins.turn_place.clear();
         self.tools.builtins.whole_memory = false;
+        self.tools.builtins.companion_asked = false;
         self.cached_system_prompt = None;
         if let Some(scopes) = entered.scopes {
             self.tools.skill_tools = scopes.skill_tools;

@@ -10,7 +10,7 @@ guide: |
 # Agent — who is there and what they can do
 
 - One Ling and one Yinyue on every device. A device is where a turn runs, not who answers.
-- Ling does the work. Yinyue is the companion: she talks, notices and leaves tasks to Ling.
+- Ling does the work. Yinyue is the companion: she talks, notices, does what the person asks of her when it is quick, and leaves long work to Ling.
 - A turn carries only the tools it needs. A short app index lets Ling reach further without loading every app.
 - The same action runs through one writer on its owning device, whether called by a button or a tool.
 - Yinyue chooses her own words from facts. She need not speak, and she never approves for the person.
@@ -20,9 +20,19 @@ guide: |
 
 Ling runs tasks, operates apps and owns results and safety. Skills give Ling
 specialized behavior without making a new identity. Yinyue is a peer,
-not a manager or another worker; she can make a read, respond to a direct
-request within her companion limits or carry the person's decision. Both
-share the [world and memory](session.md#beside-the-turn).
+not a manager or another worker. Both have one tool set and one gate: on a
+turn the person asked her, at the owner's own table, she holds Ling's set
+(less the question cards and `Task`, and less what an app withholds from her);
+what needs the person's yes still asks them, with the same card. Her soul
+splits the work: quick things she does, long work goes to Ling by
+`agent_chat`. On a turn of her own (a herald, an app moment, a glance) she
+holds a narrow set that reads, remembers and speaks: she never starts work.
+One place decides which turn it is (`turn_place/toolset.rs`
+`companion_turn`). **Decided, not built:** the phone's loop does the same —
+one `holds(turn)` on its chat member (a person's turn: the whole registry;
+her hidden and forwarded turns: today's companion tools), a pack's tools
+filtered by the place's `withhold`, and the same yes for what needs one.
+Both share the [world and memory](session.md#beside-the-turn).
 
 ### Who answers
 
@@ -146,8 +156,9 @@ index and the skills listing; it is not a fifth way beside them.
   and hang-up. A lock test holds that every name in `VOICE_HAND` other than
   `memory_search` is instant and none needs a yes.
 - An ordinary app place adds its tools to Ling's; it does not replace them.
-  Missions, delegates, one-offs, the companion and people with
-  limits keep narrow sets: [The app's tools and hers](session.md#the-apps-tools-and-hers).
+  So does the companion's when the person asked her. Missions, delegates,
+  one-offs, her own turns and people with limits keep narrow sets:
+  [The app's tools and hers](session.md#the-apps-tools-and-hers).
 - Keep it thin: a directory and two tools, no ranking or recommendation. The
   search uses memory's embedding.
 - The phone's toolboxes already find before they load; they join the
@@ -200,9 +211,9 @@ has `admin`. Classify the actual effect, including a remote mutation. An
 agent's destructive call needs a one-time confirm on the executing side;
 an OS confirmation counts, so do not ask twice. A person's tap is not an
 agent decision: the app owns confirmation for its button, and the route
-still checks access. Yinyue never runs destructive actions herself; she can
-read what an app offers and make a permitted edit only when the person asks
-her. An offer she carries runs only on the person's tap. See
+still checks access. Yinyue, asked by the person, calls an app as Ling does and her
+destructive call asks the person with the same card; on a turn of her own she
+only reads. An offer she carries runs only on the person's tap. See
 [App actions](permission-spec.md#app-actions).
 
 ### AppTool
@@ -217,7 +228,8 @@ home, and app instructions load only when taken up. See
 
 At an ordinary app Ling reaches the other apps as she does at home, through
 [the tool catalogue](#the-tool-catalogue). A turn held to the app's set
-(`allowed-tools`, or a member override) is not offered the reach tool there.
+(`allowed-tools`) is not offered the reach tool there. An app withholds its
+own moves from a member with `place.<agent>.withhold`, however reached.
 
 ### The symmetry rule
 

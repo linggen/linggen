@@ -85,9 +85,11 @@ impl Tool for AppTool {
             .ok_or_else(|| anyhow::anyhow!(crate::account::data::not_your_app(&skill.name)))?;
         // Called from a session of this app: its bound values come along.
         let params = tools.session_params_for(Some(&skill.name));
-        let ran = match tools.is_companion() {
-            true => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke, &reach).await,
-            false => run(&skill, tool, &tool_args, &params, &reach).await,
+        // Her own turn's call is judged by her own rules again here; any
+        // other was judged at the permission gate (`tool_exec`).
+        let ran = match tools.app_caller() {
+            Caller::Companion => run_for_pet(&skill, tool, &tool_args, &params, tools.person_spoke, &reach).await,
+            Caller::Ling | Caller::CompanionAsked | Caller::Outside => run(&skill, tool, &tool_args, &params, &reach).await,
         };
         ran.map_err(|r| anyhow::anyhow!(r.to_string()))
     }
@@ -149,6 +151,9 @@ impl Tools {
         let (def, offer) = resolve_offered(&skill, tool, self.app_caller(), |offer| {
             self.app_reachable(&skill, offer)
         })?;
+        if self.withheld_from_me(&skill, tool) {
+            return Err(crate::engine::skill::judge::not_offered(app, tool));
+        }
         let def = def.clone();
         Ok((skill, def, offer))
     }
@@ -168,11 +173,18 @@ impl Tools {
     }
 
     /// Who this run is to an app that is not its own.
-    fn app_caller(&self) -> Caller {
-        match self.is_companion() {
-            true => Caller::Companion,
-            false => Caller::Ling,
+    pub(crate) fn app_caller(&self) -> Caller {
+        match (self.is_companion(), self.companion_asked) {
+            (true, true) => Caller::CompanionAsked,
+            (true, false) => Caller::Companion,
+            (false, _) => Caller::Ling,
         }
+    }
+
+    /// Whether `skill` keeps its action `tool` from this run's agent
+    /// (`place.<agent>.withhold`), however it is reached.
+    fn withheld_from_me(&self, skill: &Skill, tool: &str) -> bool {
+        self.agent_id().is_some_and(|agent| skill.withholds(agent, tool))
     }
 
     /// `skill`'s actions this run's model is offered from where it stands:
@@ -185,10 +197,11 @@ impl Tools {
             Caller::Companion => pet_tools(skill, self.person_spoke)
                 .map(|t| (t, Offer::to(t, caller)))
                 .collect(),
-            Caller::Ling | Caller::Outside => offered_tools(skill, caller).collect(),
+            Caller::Ling | Caller::CompanionAsked | Caller::Outside => offered_tools(skill, caller).collect(),
         };
         offered
             .into_iter()
+            .filter(|(tool, _)| !self.withheld_from_me(skill, &tool.name))
             .filter(|(_, offer)| self.app_reachable(skill, *offer).is_ok())
             .map(|(tool, _)| tool)
             .collect()
@@ -394,6 +407,28 @@ mod tests {
         assert_eq!(tools_named(&listed), ["List", "Play", "Peek"], "an asked turn adds the change");
         let why = call(&tools, json!({"app": "jukebox", "tool": "Delete"})).await.unwrap_err();
         assert!(why.contains("the person does this themselves, in the app"), "{why}");
+    }
+
+    /// On a turn the person asked her she is offered what Ling is, her own
+    /// reads beside it, and nothing the app withholds from her. Whether a
+    /// change runs is the permission gate's, as for Ling (`tool_exec`).
+    #[tokio::test]
+    async fn asked_she_is_offered_what_ling_is_less_what_the_app_withholds() {
+        let dir = tempfile::tempdir().unwrap();
+        let keeps_play = "place:\n  yinyue:\n    withhold: [Play]\n";
+        let mut hers = tools_for(dir.path(), "yinyue", vec![jukebox(dir.path(), keeps_play), radio(dir.path(), "")]);
+        hers.person_spoke = true;
+        hers.companion_asked = true;
+        let listed = call(&hers, json!({"app": "jukebox"})).await.unwrap();
+        assert_eq!(tools_named(&listed), ["List", "Delete", "Peek"], "{listed}");
+        assert_eq!(tools_named(&call(&hers, json!({"app": "radio"})).await.unwrap()), ["Tune"], "Ling's");
+        let why = call(&hers, json!({"app": "jukebox", "tool": "Play"})).await.unwrap_err();
+        assert_eq!(why, "'jukebox' does not offer 'Play' to you");
+        assert!(call(&hers, json!({"app": "radio", "tool": "Tune"})).await.unwrap().contains("tuned"));
+
+        let mut ling = tools_for(dir.path(), "ling", vec![jukebox(dir.path(), keeps_play)]);
+        ling.person_spoke = true;
+        assert!(call(&ling, json!({"app": "jukebox", "tool": "Play"})).await.unwrap().contains("playing"));
     }
 
     /// An app whose world she hasn't entered yet offers her nothing —

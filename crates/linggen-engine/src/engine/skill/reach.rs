@@ -70,8 +70,11 @@ impl Serialize for Reach {
 pub enum Caller {
     /// The model of a talk: Ling's, or another agent's the person sits with.
     Ling,
-    /// Yinyue.
+    /// Yinyue, on a turn of her own (a herald, an app moment, a glance).
     Companion,
+    /// Yinyue, on a turn the person asked her: offered what Ling is, and
+    /// her own reads beside it.
+    CompanionAsked,
     /// An agent outside Linggen, through the MCP door.
     Outside,
 }
@@ -97,8 +100,8 @@ impl Offer {
     pub fn to(tool: &SkillToolDef, caller: Caller) -> Self {
         match (tool.reach, caller) {
             (Reach::Anywhere, _) if !tool.page_only => Self::Anywhere,
-            (_, Caller::Companion) if tool.pet => Self::HerRead,
-            (Reach::Ling, Caller::Ling) if !tool.page_only => Self::Ling,
+            (_, Caller::Companion | Caller::CompanionAsked) if tool.pet => Self::HerRead,
+            (Reach::Ling, Caller::Ling | Caller::CompanionAsked) if !tool.page_only => Self::Ling,
             (Reach::Ling | Reach::Here | Reach::Anywhere, _) => Self::Nobody,
         }
     }

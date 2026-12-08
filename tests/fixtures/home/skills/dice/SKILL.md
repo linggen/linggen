@@ -17,7 +17,7 @@ app:
   assets: assets.json
 place:
   yinyue:
-    tools: [Peek]
+    withhold: [Look, Roll]
     text: >-
       You sit at the dice table beside the player. Ling runs the table; you
       never roll for them.

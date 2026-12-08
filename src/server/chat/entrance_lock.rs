@@ -112,7 +112,9 @@ fn files_with(needles: &[&str]) -> Vec<String> {
 /// `open_session_turn` or is listed with its reason.
 #[test]
 fn a_turn_is_begun_by_the_entrance_and_nowhere_else() {
-    let mut allowed: Vec<&str> = vec![ENTRANCE, "src/server/chat/light.rs"];
+    // The prompt export begins a person's turn on its throwaway engine,
+    // and runs no loop.
+    let mut allowed: Vec<&str> = vec![ENTRANCE, "src/server/chat/admin.rs", "src/server/chat/light.rs"];
     allowed.sort();
     assert_eq!(files_with(&[concat!(".begin", "_turn(")]), allowed);
 }

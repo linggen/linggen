@@ -2210,11 +2210,11 @@ mod member_tests {
         spec.tools
     }
 
-    /// Her daily thread is hers: its tool set is her own narrow list — no
-    /// Bash, no Write, no Skill to take up a skill and its habits
+    /// Her own turns (a herald, an app moment, a glance) hold her narrow
+    /// set — no Bash, no Write, no Skill to take up a skill and its habits
     /// (2026-09-23: she loaded lingjing and copied Ling's AskUser).
     #[test]
-    fn her_daily_thread_lacks_bash_write_and_skill() {
+    fn her_own_turn_lacks_bash_write_and_skill() {
         let set = yinyue_engine().allowed_tool_names().unwrap();
         for absent in ["Bash", "Write", "Edit", "Skill", "AskUser", "Task"] {
             assert!(!set.contains(absent), "{absent} in {set:?}");
@@ -2222,55 +2222,76 @@ mod member_tests {
         assert!(set.contains("WebSearch") && set.contains("Express") && set.contains("Voice"));
     }
 
-    /// The tool set is the session's, set by its lead: at Ling's table she
-    /// uses his (unrestricted) set; at hers, he uses her narrow one.
+    /// Wherever she sits, her own turn holds her narrow set; a turn the
+    /// person asked her holds the whole set, as Ling's. A lead's declared
+    /// set is still the session's for another agent.
     #[test]
-    fn a_member_uses_the_sessions_tool_set_its_lead_set() {
+    fn her_set_follows_who_started_the_turn_not_whose_table() {
         let mut her = yinyue_engine();
         her.session_lead = Some("ling".into());
         her.session_tools = Some(ling_spec());
-        assert_eq!(her.allowed_tool_names(), None, "Ling's set: everything");
+        assert!(!her.allowed_tool_names().unwrap().contains("Bash"), "her own turn");
+        her.tools.builtins.person_spoke = true;
+        assert_eq!(her.allowed_tool_names(), None, "asked: everything");
 
         let mut ling = spec_engine("ling", include_str!("../../../../agents/ling.md"));
         assert_eq!(ling.allowed_tool_names(), None);
-        let (her_spec, _) = crate::extensions::agents::parse_agent_markdown(include_str!(
-            "../../../../agents/yinyue.md"
-        ))
-        .unwrap();
-        ling.session_lead = Some("yinyue".into());
-        ling.session_tools = Some(her_spec.tools);
+        ling.session_lead = Some("coder".into());
+        ling.session_tools = Some(vec!["Read".into(), "WebSearch".into()]);
         let set = ling.allowed_tool_names().unwrap();
         assert!(!set.contains("Bash") && set.contains("WebSearch"));
     }
 
     fn lingjing_like() -> crate::engine::skill::Skill {
-        let text = "---\nname: game\ndescription: d\nallowed-tools: [AskUser]\nmembers: [ling, yinyue]\nplace:\n  yinyue:\n    text: At the player's side.\n    tools: [AppTool, Story]\ntools:\n  - name: Story\n    description: read\n    cmd: \"echo story\"\n    tier: read\n  - name: Resolve\n    description: move\n    cmd: \"echo move\"\n    tier: edit\n---\nTHE GAME'S RULES.";
+        let text = "---\nname: game\ndescription: d\nallowed-tools: [AskUser]\nmembers: [ling, yinyue]\nplace:\n  yinyue:\n    text: At the player's side.\n    withhold: [Resolve]\ntools:\n  - name: Story\n    description: read\n    cmd: \"echo story\"\n    tier: read\n  - name: Resolve\n    description: move\n    cmd: \"echo move\"\n    tier: edit\n  - name: Restart\n    description: again\n    cmd: \"echo again\"\n    tier: edit\n---\nTHE GAME'S RULES.";
         crate::extensions::skills::parse_skill_text(text, crate::engine::skill::SkillSource::Global)
             .unwrap()
     }
 
-    /// At a skill's table she leads nothing: she uses what the skill names
-    /// for her — never its moves or its question widget — and Ling keeps
-    /// the skill's whole set.
+    /// At a skill's table a move it withholds from her is never hers: not
+    /// registered, not allowed, on any turn. Asked, she has the rest of its
+    /// tools; on her own turn, only its reads. Ling keeps the whole set.
     #[tokio::test]
-    async fn at_a_skills_table_a_member_uses_only_what_the_skill_names_for_her() {
-        let mut her = yinyue_engine();
-        her.session_lead = Some("ling".into());
-        her.activate_skill(lingjing_like(), crate::engine::ActivationMode::Export)
+    async fn at_a_skills_table_what_it_withholds_from_her_is_never_hers() {
+        for asked in [false, true] {
+            let mut her = yinyue_engine();
+            her.session_lead = Some("ling".into());
+            her.tools.builtins.person_spoke = asked;
+            her.enter_place(
+                crate::engine::turn_place::TurnPlace {
+                    skill: Some("game".into()),
+                    params: Default::default(),
+                    own: true,
+                },
+                Some(lingjing_like()),
+                crate::engine::ActivationMode::Export,
+            )
             .await;
-        let set = her.allowed_tool_names().unwrap();
-        for absent in ["Resolve", "AskUser", "Skill", "Bash"] {
-            assert!(!set.contains(absent), "{absent} in {set:?}");
+            assert!(!her.tools.skill_tools.contains_key("Resolve"), "asked={asked}");
+            let set = her.allowed_tool_names();
+            let holds = |t: &str| set.as_ref().is_none_or(|s| s.contains(t)) && her.cfg.is_tool_allowed(t) && !her.is_withheld(t);
+            assert!(holds("Story") && holds("agent_chat"), "asked={asked} {set:?}");
+            assert!(!holds("AskUser"), "asked={asked}");
+            assert_eq!(holds("Restart"), asked, "a change is hers only when asked");
+            assert_eq!(holds("Bash"), asked, "asked={asked}");
         }
-        assert!(set.contains("AppTool"));
-        assert!(her.cfg.is_tool_allowed("AppTool") && !her.cfg.is_tool_allowed("Resolve"));
-        // What she cannot do here she can still pass to Ling.
-        assert!(set.contains("agent_chat") && her.cfg.is_tool_allowed("agent_chat"), "{set:?}");
 
         let mut ling = spec_engine("ling", include_str!("../../../../agents/ling.md"));
         ling.activate_skill(lingjing_like(), crate::engine::ActivationMode::Export)
             .await;
         assert!(ling.cfg.is_tool_allowed("Resolve") && ling.cfg.is_tool_allowed("AskUser"));
+        assert!(ling.tools.skill_tools.contains_key("Resolve"));
+    }
+
+    /// A place may withhold only its own model-facing tools: any other name
+    /// would withhold nothing, so the skill is refused at load.
+    #[test]
+    fn a_withhold_naming_no_tool_of_the_skill_is_refused() {
+        let text = "---\nname: game\ndescription: d\nplace:\n  yinyue:\n    withhold: [Bash]\ntools:\n  - name: Story\n    description: read\n    cmd: \"echo story\"\n---\nBody.";
+        let err = crate::extensions::skills::parse_skill_text(text, crate::engine::skill::SkillSource::Global)
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("withhold") && err.contains("'Bash'"), "{err}");
     }
 
     /// The ten browser names a declaration may still carry, and the tools

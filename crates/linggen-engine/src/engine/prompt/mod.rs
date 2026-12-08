@@ -502,16 +502,6 @@ impl AgentEngine {
         self.active_skill.as_ref().and_then(|s| s.place.as_ref())
     }
 
-    /// The tools the active skill names for this agent as a member who isn't
-    /// its lead (`place.<agent>.tools`), if it names any.
-    pub(crate) fn member_tools(&self) -> Option<&[String]> {
-        if self.is_lead() {
-            return None;
-        }
-        let agent = self.agent_id.as_deref()?;
-        self.active_skill.as_ref()?.place.as_ref()?.tools_for(agent)
-    }
-
     /// `## Where you are` for the speaking agent — none in a consumer frame
     /// or for an agent no place speaks of.
     pub(crate) fn place_section(&self) -> Option<String> {
@@ -938,7 +928,7 @@ impl AgentEngine {
                 }
             } else {
                 // Legacy mode: inject JSON action format + inline tool schemas.
-                let own: Vec<&str> = self.own_note_tools().collect();
+                let own: Vec<&str> = self.own_listed_tools().collect();
                 let tools_json = self
                     .tools
                     .tool_schema_json(allowed_tools, &own, |t| self.is_withheld(t));
@@ -1283,7 +1273,13 @@ impl AgentEngine {
     ///
     /// Built per request, never kept in history — the next turn has its own.
     fn right_now_block(&self, allowed_tools: Option<&HashSet<String>>) -> Option<String> {
-        if !allowed_tools.is_some_and(|s| s.contains("sense")) {
+        // A whole set (`None`) holds `sense` for the companion alone: hers is
+        // a person's companion's turn, Ling's is not one that reads the room.
+        let offered = match allowed_tools {
+            Some(set) => set.contains("sense"),
+            None => self.tools.builtins.is_companion(),
+        };
+        if !offered || self.is_withheld("sense") {
             return None;
         }
         let now = tools::RightNow::gather(&self.tools.builtins)?;
@@ -1331,31 +1327,46 @@ impl AgentEngine {
             .filter(move |t| owner && listed.iter().any(|l| l == t))
     }
 
-    /// Whether the agent's own spec lists the note tool `name`, and an
-    /// unrestricted set (`allowed` is `None`) therefore holds it too.
-    pub(crate) fn holds_own_note_tool(
+    /// The listed-only tools (`tools::is_listed_only`) this agent's own spec
+    /// names beside a wildcard: its notes, and the companion's body and
+    /// relay (`Express`, `answer_prompt`). An unrestricted set holds these
+    /// and no other listed-only tool.
+    pub(crate) fn own_listed_tools(&self) -> impl Iterator<Item = &'static str> + '_ {
+        let listed = self
+            .spec
+            .as_ref()
+            .map(|s| s.tools.as_slice())
+            .unwrap_or_default();
+        self.own_note_tools()
+            .chain(["Express", "answer_prompt"].into_iter().filter(move |t| listed.iter().any(|l| l == t)))
+    }
+
+    /// Whether the agent's own spec lists the listed-only tool `name`, and
+    /// an unrestricted set (`allowed` is `None`) therefore holds it too.
+    pub(crate) fn holds_own_listed_tool(
         &self,
         allowed: Option<&HashSet<String>>,
         name: &str,
     ) -> bool {
-        allowed.is_none() && self.own_note_tools().any(|t| t == name)
+        allowed.is_none() && self.own_listed_tools().any(|t| t == name)
     }
 
     fn session_tool_names(&self) -> Option<HashSet<String>> {
-        // A member who isn't the skill's lead uses what the skill names for
-        // it, when it names any — and nothing else of the skill's.
-        if let Some(named) = self.member_tools() {
-            let mut allowed: HashSet<String> = named
-                .iter()
-                .flat_map(|tool| self.resolve_declared_tool(tool))
-                .collect();
-            allowed.extend(crate::engine::skill_activation::MEMBER_KEEPS.map(String::from));
+        // The companion's own turn holds her narrow set, wherever it stands
+        // (`turn_place::toolset`).
+        let place_tools = self.place_tools();
+        let app = self.active_skill.as_ref().filter(|_| place_tools == PlaceTools::AppOnly);
+        if let Some(own) = self.her_own_turn_tools(app) {
+            let mut allowed: HashSet<String> =
+                own.iter().flat_map(|tool| self.resolve_declared_tool(tool)).collect();
+            if app.is_none() {
+                self.add_owner_extras(&mut allowed);
+            }
             return Some(allowed);
         }
         // When a skill is active and declares allowed-tools, those take
         // precedence — the agent can only use the tools the skill permits.
         // Not where the place adds them to hers (`turn_place::toolset`).
-        let place_tools = self.place_tools();
         if let Some(skill) = self
             .active_skill
             .as_ref()
@@ -1451,6 +1462,7 @@ impl AgentEngine {
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
             || self.not_in_a_voices_hand(name)
+            || self.kept_from_her(name)
             || self.session_spec.driver.withholds(name)
             || self
                 .turn_tool_allowlist
@@ -1508,7 +1520,7 @@ impl AgentEngine {
     ) -> Vec<serde_json::Value> {
         let mut defs = self.tools.oai_tool_definitions(allowed);
         if allowed.is_none() {
-            let own: Vec<&str> = self.own_note_tools().collect();
+            let own: Vec<&str> = self.own_listed_tools().collect();
             defs.extend(self.tools.own_tool_definitions(&own));
         }
         defs.retain(|d| {

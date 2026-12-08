@@ -172,9 +172,10 @@ fn register_skill_tools(engine: &mut AgentEngine, skill: &Skill) {
         return;
     }
     // A page-only tool is the skill page's door, never the model's; a pet
-    // tool is the companion's, never another member's.
-    let companion = is_companion(engine);
-    for tool_def in skill.tool_defs.iter().filter(|t| offered(t, companion)) {
+    // tool is the companion's, never another member's; a tool the skill
+    // withholds from this agent is never hers, however she reaches for it.
+    let offered_here: Vec<_> = skill.tool_defs.iter().filter(|t| offered(engine, skill, t)).collect();
+    for tool_def in offered_here {
         if let Some(existing) = engine.tools.skill_tools.get(&tool_def.name) {
             let prev_owner = existing.skill_name.as_deref().unwrap_or("<unknown>");
             if prev_owner != skill.name {
@@ -196,9 +197,11 @@ fn register_skill_tools(engine: &mut AgentEngine, skill: &Skill) {
 }
 
 /// Whether a skill tool reaches this engine's model: never a page-only one,
-/// and a `pet: true` one only for the companion (skill-spec.md § Pet tools).
-fn offered(tool: &crate::engine::skill_tool::SkillToolDef, companion: bool) -> bool {
-    !tool.page_only && (!tool.pet || companion)
+/// a `pet: true` one only for the companion (skill-spec.md § Pet tools), and
+/// never one the skill withholds from this agent (`place.<agent>.withhold`).
+fn offered(engine: &AgentEngine, skill: &Skill, tool: &crate::engine::skill_tool::SkillToolDef) -> bool {
+    let kept = engine.agent_id.as_deref().is_some_and(|agent| skill.withholds(agent, &tool.name));
+    !tool.page_only && (!tool.pet || is_companion(engine)) && !kept
 }
 
 fn is_companion(engine: &AgentEngine) -> bool {
@@ -253,7 +256,11 @@ fn apply_skill_scopes(engine: &mut AgentEngine, skill: &Skill) {
         PlaceTools::AppOnly => {
             apply_skill_app_scope(engine, skill);
             engine.cfg.skill_allowed_tools = engine.skill_tool_scope(skill);
-            apply_member_tool_scope(engine, skill);
+            // The companion's own turn here holds her narrow set, not the
+            // app's (`turn_place::toolset`).
+            if let Some(own) = engine.her_own_turn_tools(Some(skill)) {
+                engine.cfg.skill_allowed_tools = Some(own.into_iter().collect());
+            }
         }
     }
 }
@@ -290,8 +297,7 @@ impl AgentEngine {
     /// skill that declares `allowed-tools` could never render its dashboard.)
     pub(crate) fn skill_tool_scope(&self, skill: &Skill) -> Option<HashSet<String>> {
         let mut set = crate::engine::tool_scope::compute_tool_scope(skill.allowed_tools.as_deref().unwrap_or(&[]))?;
-        let companion = is_companion(self);
-        set.extend(skill.tool_defs.iter().filter(|t| offered(t, companion)).map(|t| t.name.clone()));
+        set.extend(skill.tool_defs.iter().filter(|t| offered(self, skill, t)).map(|t| t.name.clone()));
         // A person can ask anyone to mute Yinyue — in an app's chat too.
         set.insert("Voice".to_string());
         add_own_notes(self, &mut set);
@@ -304,32 +310,6 @@ impl AgentEngine {
 fn add_own_notes(engine: &AgentEngine, set: &mut std::collections::HashSet<String>) {
     let own: Vec<String> = engine.own_note_tools().map(String::from).collect();
     set.extend(own);
-}
-
-/// What a member keeps at every table, beside what a place names for her: a
-/// person can ask anyone to mute Yinyue (`Voice`), and what she cannot do she
-/// passes to the lead (`agent_chat`, agent-spec § agent_chat; Hanli 2026-12-08 —
-/// asked in 灵境 to restart the game, she had no way to pass it on). The one
-/// list both the offered set (`prompt::session_tool_names`) and the gate read.
-pub(crate) const MEMBER_KEEPS: [&str; 2] = ["Voice", "agent_chat"];
-
-/// A member who isn't the skill's lead, and for whom the skill names tools
-/// (`place.<agent>.tools`), is scoped to exactly those and [`MEMBER_KEEPS`] —
-/// the skill's own set is its lead's.
-fn apply_member_tool_scope(engine: &mut AgentEngine, skill: &Skill) {
-    if engine.is_lead() {
-        return;
-    }
-    let Some(agent) = engine.agent_id.clone() else {
-        return;
-    };
-    let Some(named) = skill.place.as_ref().and_then(|p| p.tools_for(&agent)) else {
-        return;
-    };
-    let mut scope = crate::engine::tool_scope::compute_tool_scope(named).unwrap_or_default();
-    scope.extend(MEMBER_KEEPS.map(String::from));
-    add_own_notes(engine, &mut scope);
-    engine.cfg.skill_allowed_tools = Some(scope);
 }
 
 /// Stamp a skill's declared `permission.paths` grants into the engine's

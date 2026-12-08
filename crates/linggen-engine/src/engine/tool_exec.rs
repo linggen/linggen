@@ -1,6 +1,7 @@
 use super::types::*;
 use crate::engine::permission;
 use crate::engine::skill::judge;
+use crate::engine::skill::reach::{Caller, Offer};
 use crate::engine::render::{
     normalize_tool_path_arg, render_tool_result, render_tool_result_public,
     sanitize_tool_args_for_display, tool_call_signature,
@@ -476,7 +477,7 @@ impl AgentEngine {
         if tools::is_listed_only(t.canonical)
             && !(matches!(t.canonical, "find_tools" | "use_tool") && self.tools.builtins.catalogue.is_some())
             && !matches!(allowed_tools, Some(set) if set.contains(t.canonical))
-            && !self.holds_own_note_tool(allowed_tools.as_ref(), t.canonical)
+            && !self.holds_own_listed_tool(allowed_tools.as_ref(), t.canonical)
         {
             let rendered = listed_only_refusal(t.canonical);
             self.upsert_observation("error", t.canonical, rendered.clone());
@@ -711,10 +712,19 @@ impl AgentEngine {
             tools::AppCall::Refused(why) => return Err(why),
             tools::AppCall::Action(a) => a,
         };
+        let offer = action.offer;
         let called = AppActionCall { app: action.app, tool: action.tool, class: action.class, skill: Some(action.skill) };
-        if self.tools.builtins.is_companion() {
+        // Her own turn is judged by her own rules first, and so is what is
+        // hers alone to read (`pet`); the rest of a turn the person asked
+        // her is judged as Ling's is, below.
+        let her_rules = match self.tools.builtins.app_caller() {
+            Caller::Companion => true,
+            Caller::CompanionAsked => offer == Offer::HerRead,
+            Caller::Ling | Caller::Outside => false,
+        };
+        if her_rules {
             let cwd = self.tools.builtins.cwd();
-            let asker = judge::Asker::Companion { offer: action.offer, person_asked: self.tools.builtins.person_spoke };
+            let asker = judge::Asker::Companion { offer, person_asked: self.tools.builtins.person_spoke };
             if let judge::Verdict::Refuse(why) = judge::judge(asker, &called.action(&cwd)) {
                 return Err(why.to_string());
             }

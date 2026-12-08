@@ -784,6 +784,18 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
             bad.name
         );
     }
+    // A withheld name is one of the skill's own tools a model is offered:
+    // anything else would withhold nothing, silently.
+    if let Some((agent, bad)) = frontmatter.place.as_ref().and_then(|p| {
+        p.all_withheld()
+            .find(|(_, name)| !tool_defs.iter().any(|t| t.name == *name && !t.page_only))
+            .map(|(a, n)| (a.to_string(), n.to_string()))
+    }) {
+        anyhow::bail!(
+            "skill '{}': place.{agent}.withhold names '{bad}', which is not one of its own model-facing tools",
+            frontmatter.name
+        );
+    }
     for tool_def in &mut tool_defs {
         tool_def.senses = senses.clone();
         tool_def.session_params = session_params.clone();

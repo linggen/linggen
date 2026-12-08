@@ -399,6 +399,10 @@ pub struct Tools {
     pub(crate) delegated_session: bool,
     /// The current turn answers a person directly.
     pub(crate) person_spoke: bool,
+    /// The companion's turn is one the person asked her: she reaches apps
+    /// as Ling does. Copied from `AgentEngine::companion_turn` when a turn
+    /// enters its place (`turn_place::bind`), the one place it is set.
+    pub(crate) companion_asked: bool,
     /// The words the person said aloud to start this turn, as heard — set only
     /// on a spoken turn (`TurnSettings::heard`). What `answer_prompt` weighs
     /// is these, never the model's rendering of them.
@@ -481,6 +485,7 @@ impl Tools {
             parent_work: None,
             delegated_session: false,
             person_spoke: false,
+            companion_asked: false,
             heard_aloud: None,
             parent_ceiling: None,
             parent_read_origin: Default::default(),

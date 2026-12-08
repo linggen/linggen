@@ -26,7 +26,7 @@ async fn install_bench(w: &World) {
 }
 
 async fn install_bench_with(w: &World, front: &str) {
-    let front = format!("{front}members: [ling, yinyue]\nplace:\n  yinyue:\n    tools: [AskUser]\n    text: You sit at the bench.\n");
+    let front = format!("{front}members: [ling, yinyue]\nplace:\n  yinyue:\n    withhold: [Saw]\n    text: You sit at the bench.\n");
     let tools = action("Saw", "edit", false, "echo sawed {{what}}");
     install_app_with(w, "bench", "A test workbench.", &front, &tools).await;
 }
@@ -621,11 +621,13 @@ async fn memory_at_the_bench(keeps: &str) {
     );
 }
 
-// ── Every other turn keeps the app's narrow set ────────────────────────────
+// ── The companion asked holds hers; every other turn the app's narrow set ──
 
-/// The companion beside her holds what the app names for her.
+/// The companion beside her, asked by the person, holds Ling's set — the
+/// directory, her memory — less the move the app withholds from her and
+/// the question card that is never hers.
 #[tokio::test]
-async fn the_companion_at_the_table_keeps_what_the_app_names_for_her() {
+async fn the_companion_asked_at_the_table_holds_lings_set_less_what_the_app_withholds() {
     let (w, _) = day_world_at(
         12,
         Setup::default().script(Agent::Yinyue, vec![text("Here.")]),
@@ -635,13 +637,11 @@ async fn the_companion_at_the_table_keeps_what_the_app_names_for_her() {
     let day = the_day(&w).await;
     turn_at(&w, &day, Some("bench"), "@银月 look at this", Agent::Yinyue).await;
     let call = &w.model.calls_of(Agent::Yinyue)[0];
-    lacks_hers(call, "the companion");
-    assert!(call.tool_names().contains(&"AskUser".to_string()));
-    assert!(
-        !call.tool_names().contains(&"Saw".to_string()),
-        "{:?}",
-        call.tool_names()
-    );
+    has(call, AT_AN_APP);
+    let names = call.tool_names();
+    for never in ["Saw", "AskUser", "Task"] {
+        assert!(!names.iter().any(|n| n == never), "{never} in {names:?}");
+    }
 }
 
 /// A subagent started at the place holds the app's set, not hers.

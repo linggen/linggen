@@ -306,11 +306,13 @@ pub struct GatedPlace {
     /// the skill keeps is set.
     #[serde(default)]
     pub absent_until: Option<StateFlag>,
-    /// The tools this agent uses at the skill's table when it is not the
-    /// lead — in place of the skill's own set (a companion reads the game,
-    /// she never makes its moves). Absent: the skill's set.
+    /// The skill's own tools this agent never calls, wherever it stands
+    /// and however it reaches them (a game's story moves are its
+    /// storyteller's). Absent: nothing is withheld. Only the skill's own,
+    /// model-facing tools may be named: the skill is refused at load
+    /// otherwise (`extensions::skills`).
     #[serde(default)]
-    pub tools: Option<Vec<String>>,
+    pub withhold: Vec<String>,
 }
 
 /// A value the skill keeps in one of its own JSON files: `path` is a
@@ -339,12 +341,24 @@ impl Places {
         Some(text.trim()).filter(|t| !t.is_empty())
     }
 
-    /// The tools the skill names for `agent` at its table, if it names any.
-    pub fn tools_for(&self, agent: &str) -> Option<&[String]> {
-        match self.0.get(agent)? {
-            PlaceEntry::Gated(g) => g.tools.as_deref(),
-            _ => None,
+    /// The skill's own tools it withholds from `agent` (`withhold`).
+    pub fn withheld_from(&self, agent: &str) -> &[String] {
+        match self.0.get(agent) {
+            Some(PlaceEntry::Gated(g)) => &g.withhold,
+            _ => &[],
         }
+    }
+
+    /// Every name any agent's entry withholds, with the agent: what the
+    /// load checks against the skill's own tools.
+    pub fn all_withheld(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().flat_map(|(agent, entry)| {
+            let names: &[String] = match entry {
+                PlaceEntry::Gated(g) => &g.withhold,
+                _ => &[],
+            };
+            names.iter().map(move |n| (agent.as_str(), n.as_str()))
+        })
     }
 
     /// Whether `agent` is absent from this skill's sessions right now: its
@@ -677,6 +691,15 @@ impl Skill {
             (Some(dir), Some(reach)) => places.is_absent_in(agent, &reach.folder(dir), params),
             _ => places.is_gated(agent),
         }
+    }
+
+    /// Whether this skill keeps its tool `tool` from `agent`
+    /// (`place.<agent>.withhold`): asked by every way an agent reaches a
+    /// skill's tool (`turn_place::toolset` § kept from a member).
+    pub fn withholds(&self, agent: &str, tool: &str) -> bool {
+        self.place
+            .as_ref()
+            .is_some_and(|p| p.withheld_from(agent).iter().any(|n| n == tool))
     }
 }
 

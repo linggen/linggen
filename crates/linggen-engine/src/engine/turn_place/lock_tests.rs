@@ -584,3 +584,31 @@ fn a_write_is_told_from_a_read() {
     assert_eq!(writes("let x = engine.last_call.take();", "last_run_id"), 0);
     assert_eq!(writes("e.plan.as_ref().map(|p| p.x = 1)", "plan_mode"), 0);
 }
+
+/// Which of her turns the companion is in — the person asked her, or it is
+/// her own — is decided by `toolset::companion_turn` alone; the tools carry
+/// a copy (`companion_asked`) written only as a turn enters its place. A
+/// second decider, or a second writer of the copy, does not pass.
+#[test]
+fn what_the_companion_holds_is_decided_once() {
+    let deciders = mismatches(|text| text.matches("fn companion_turn").count(), &[]);
+    assert!(deciders.is_empty(), "a second decider of her turn:\n{deciders:#?}");
+    assert_eq!(include_str!("toolset.rs").matches("fn companion_turn(").count(), 1);
+
+    let copies = mismatches(
+        |text| writes(text, "companion_asked"),
+        &[(
+            "crates/linggen-engine/src/engine/tools/builtin/app_tool.rs",
+            1,
+            "a test",
+        )],
+    );
+    assert!(copies.is_empty(), "her turn's copy written outside bind:\n{copies:#?}");
+    assert_eq!(writes(include_str!("bind.rs"), "companion_asked"), 2, "set as a turn enters; cleared as it leaves");
+
+    let readers = mismatches(
+        |text| text.matches(".companion_turn()").count(),
+        &[],
+    );
+    assert!(readers.is_empty(), "ask `may_hold_whole_set`, `in_hand` or the tools' copy instead:\n{readers:#?}");
+}

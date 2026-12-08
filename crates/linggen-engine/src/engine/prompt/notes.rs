@@ -14,7 +14,7 @@ impl AgentEngine {
     pub(super) fn notes_block(&self, allowed_tools: Option<&HashSet<String>>) -> Option<String> {
         let done = crate::notes::DONE_TOOL;
         let offered = allowed_tools.map_or_else(
-            || self.holds_own_note_tool(None, done),
+            || self.holds_own_listed_tool(None, done),
             |s| s.contains(done),
         );
         if !offered || self.is_withheld(done) {
@@ -168,7 +168,8 @@ mod tests {
         clear(hers);
     }
 
-    /// Her notes follow her to Ling's own chat, whose tool set is his `*`.
+    /// Her notes follow her to Ling's own chat, where a turn the person
+    /// asked her holds the whole set (`*`).
     #[test]
     fn her_notes_follow_her_into_lings_unrestricted_chat() {
         let agent = "test-notes-block-hers-at-his";
@@ -178,7 +179,8 @@ mod tests {
         let (ling_spec, _) = crate::extensions::agents::parse_agent_markdown(LING).unwrap();
         her.session_lead = Some("ling".into());
         her.session_tools = Some(ling_spec.tools);
-        assert!(her.allowed_tool_names().is_none(), "the lead's set: everything");
+        her.tools.builtins.person_spoke = true;
+        assert!(her.allowed_tool_names().is_none(), "asked: everything");
         let (block, offered) = notes_in(&mut her);
         assert!(block.unwrap().contains(": the parcel"));
         assert!(offered.iter().any(|t| t == "note_done"), "{offered:?}");

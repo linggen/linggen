@@ -245,7 +245,7 @@ A skill's page runs the skill's declared shell tools through `POST /api/skills/{
 
 ### Pet tools
 
-`pet: true` offers a read tool to the companion (Yinyue), who calls it through her `AppTool` — `AppTool` with an `app` and no `tool` lists what that app offers her. The engine runs it through the same door as a page (lock, grant, cloud gate) and refuses a `pet` tool whose `tier` is above `read`: `pet` alone is a read, never a change. A pet tool is hers alone: no other member's model is offered it (the skill's lead included, `AppTool` included); at a shared table she has it where `place.yinyue.tools` names it.
+`pet: true` offers a read tool to the companion (Yinyue), who calls it through her `AppTool` — `AppTool` with an `app` and no `tool` lists what that app offers her. The engine runs it through the same door as a page (lock, grant, cloud gate) and refuses a `pet` tool whose `tier` is above `read`: `pet` alone is a read, never a change. A pet tool is hers alone: no other member's model is offered it (the skill's lead included, `AppTool` included).
 
 ### Reach: offered anywhere
 
@@ -259,9 +259,9 @@ An action with no `reach:` is Ling's: she is offered it from any of the owner's 
     reach: anywhere
 ```
 
-The prompt carries a short index of such apps (`## Apps you can reach`: one line each — name, its description cut to one line, the names of its offered actions), so a model knows that "play" is in this app and asks `AppTool{app}` for the actions' arguments only when it needs them. An app with no offered action adds no line and nothing to any tool schema. What a caller may then run is the tool's class (`tier:`), judged in one place (`permission-spec.md` § App actions), where the app runs — its own folder, under the grants its own `permission` block declares there, as its own session holds them (the caller's session table is not changed): a read passes; a change needs edit there; a destructive action always asks the person. A turn a ceiling holds (another device's, a person's) reaches nothing in Linggen's own folder, which holds every installed app: from such a turn no app is reached through `AppTool`. For Yinyue: a read; a change only in a turn the person started by asking her, never in one she started herself; a destructive action never — the person does that in the app.
+The prompt carries a short index of such apps (`## Apps you can reach`: one line each — name, its description cut to one line, the names of its offered actions), so a model knows that "play" is in this app and asks `AppTool{app}` for the actions' arguments only when it needs them. An app with no offered action adds no line and nothing to any tool schema. What a caller may then run is the tool's class (`tier:`), judged in one place (`permission-spec.md` § App actions), where the app runs — its own folder, under the grants its own `permission` block declares there, as its own session holds them (the caller's session table is not changed): a read passes; a change needs edit there; a destructive action always asks the person. A turn a ceiling holds (another device's, a person's) reaches nothing in Linggen's own folder, which holds every installed app: from such a turn no app is reached through `AppTool`. For Yinyue on a turn the person asked her: what Ling is offered, judged as Ling's is (a destructive action asks the person, with the same card), and her `pet` reads. On a turn of her own: a read only.
 
-What does not reach through `AppTool`, whatever `reach` says: a person's turn is held to the apps the owner gave them; a user-only app (`disable-model-invocation: true`); an app that keeps the caller away (`place.<agent>.absent_until`); a mission and an `agent_run` delegate (they have no `AppTool`). A tool that is `page_only` cannot be `anywhere` — the skill is refused at load.
+What does not reach through `AppTool`, whatever `reach` says: a person's turn is held to the apps the owner gave them; a user-only app (`disable-model-invocation: true`); an app that keeps the caller away (`place.<agent>.absent_until`) or withholds the action from it (`place.<agent>.withhold`); a mission and an `agent_run` delegate (they have no `AppTool`). A tool that is `page_only` cannot be `anywhere` — the skill is refused at load.
 
 An agent outside Linggen reaches the same `anywhere` actions through the MCP door's `app` tool (`mcp-spec.md` § The app tool), for the owner at this Mac only: a destructive action is refused there, and an app declaring `outside-agents: closed` answers only once the owner has opened it in Settings → Tools & MCP.
 
@@ -477,12 +477,12 @@ members: [ling, yinyue]
 place:
   yinyue:
     text: At the player's side, on the road with them.
-    tools: [AppTool, Story]
+    withhold: [Look, Resolve, Move]
     absent_until: {file: data/state.json, path: companion.joined}
 ```
 
 - **Text** (a plain string, or `text:`). When that agent sits at the skill's table as a member who isn't its lead, the engine puts the text under `## Where you are`, after the soul and voice, in place of the engine's member block (`agents/places/member.md`) — and the SKILL.md body is the lead's, never hers. A member with no entry gets the member block. An entry for the lead is ignored — its place is the SKILL.md.
-- **`tools`** — what that member uses at the table, in place of the skill's `allowed-tools` (a companion reads the game, she never makes its moves). Absent: the skill's set.
+- **`withhold`** — the skill's own tools that agent never calls, however it reaches them: not registered for it at the table, not offered through `AppTool` anywhere (a game's story moves are its storyteller's). It names only the skill's own tools a model is offered; any other name refuses the skill at load. Everything else the agent's turn holds is unchanged (`session.md` § The app's tools and hers). Absent: nothing withheld.
 - **`absent_until`** — the agent isn't in the skill's sessions until the value at `path` (dot-separated keys) in the skill's JSON `file` (relative to the skill folder) is set: present and not `null`, `false`, `0`, `""`, `[]` or `{}`. Read on every check; unreadable counts as unset. `session_file: "data/saves/{{session.save}}/state.json"` is the file a session bound to those session params reads instead (§ Session parameters) — used when the session holds every value it names, `file` otherwise; a path that climbs out of the skill folder reads as unset. Checks with no session (an app moment naming only the skill, `AppTool`'s list for another app) read `file`. While absent:
   - a message addressed to it in the skill's chat runs no turn and keeps nothing: `/api/chat` answers `{"status": "absent", "agent_id", "session_id"}`, and the embedded chat posts `linggen-skill-event` `agent_absent {agent, text}` to the page, which says its own line;
   - an app moment for it naming the skill's chat (or the skill as `app`) is refused (`409 absent`) and never queued;
@@ -593,8 +593,9 @@ Which channel a page uses, nearest first: remotely (linggen.dev) the connect pag
 **Addressing someone else in the app's chat.** A message that opens `@name`
 (an agent's id or a declared alias — `@银月 …`) goes to that agent in the same
 session, a member of its table; with no mention it goes to the session's
-default responder. A member who isn't the lead uses the tools the skill names
-for it (`place.<agent>.tools`). A page's own ask box sends its text into the
+default responder. A member who isn't the lead holds what its turn holds
+(`session.md` § Several members at one table), less the skill's own tools the
+place withholds from it (`place.<agent>.withhold`). A page's own ask box sends its text into the
 chat as `@银月 …` through the chat bridge. An app moment for her can carry
 `session` (and `converse`) so her turn runs at this table —
 `doc/agent-spec.md` § App moments — an app tells her, she speaks when it has gone quiet.

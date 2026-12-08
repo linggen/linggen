@@ -138,6 +138,65 @@ fn only_ling_in_the_owners_own_talk_at_an_ordinary_app_has_hers_too() {
     assert_eq!(beside.tools_at(&app("")), AppOnly, "a subagent");
 }
 
+/// The companion has the whole set as Ling has it on a turn the person
+/// asked her, at the owner's own table; every other turn of hers keeps her
+/// own narrow set (agent-spec § Two agents).
+#[test]
+fn the_companion_has_the_whole_set_when_the_person_asked_her() {
+    use super::CompanionTurn::{Asked, Own};
+    let owner = SessionPolicy::owner;
+    let friend = SessionPolicy::person(vec!["zz-app".into()], vec!["m".into()], None);
+    let mission = SessionMeta {
+        mission_id: Some("zz-mission".into()),
+        ..meta("sess-1-mission")
+    };
+    let asked = |meta: &SessionMeta, policy: SessionPolicy, ceiling| {
+        let mut her = turn_of("yinyue", meta, policy, ceiling);
+        her.tools.builtins.person_spoke = true;
+        her
+    };
+    let rows = [
+        ("a day's page", asked(&meta("sess-day-2026-11-16"), owner(), None), Asked, WithHers),
+        ("the app's own chat", asked(&app_chat(), owner(), None), Asked, WithHers),
+        ("her own turn", turn_of("yinyue", &app_chat(), owner(), None), Own, AppOnly),
+        ("another person's talk", asked(&app_chat(), friend, None), Own, AppOnly),
+        ("a device below the owner", asked(&app_chat(), owner(), Some(PermissionMode::Edit)), Own, AppOnly),
+        ("a mission", asked(&mission, owner(), None), Own, AppOnly),
+    ];
+    for (who, her, turn, place) in rows {
+        assert_eq!(her.companion_turn(), Some(turn), "{who}");
+        assert_eq!(her.tools_at(&app("")), place, "{who}");
+        assert_eq!(her.may_hold_whole_set(), turn == Asked, "{who}");
+    }
+    let mut child = asked(&app_chat(), owner(), None);
+    child.parent_agent_id = Some("ling".into());
+    assert_eq!(child.companion_turn(), Some(Own), "working for another agent");
+    assert_eq!(turn_of("ling", &app_chat(), owner(), None).companion_turn(), None);
+}
+
+/// What is never hers, whoever asked: the question cards and `Task`. On a
+/// turn the person asked her she has the rest of Ling's set, her short hand
+/// in full and the rest through the directory.
+#[test]
+fn asked_she_has_lings_set_less_what_is_never_hers_and_a_short_hand() {
+    let mut her = turn_of("yinyue", &meta("sess-day-2026-11-16"), SessionPolicy::owner(), None);
+    her.tools.builtins.person_spoke = true;
+    for never in ["AskUser", "EnterPlanMode", "ExitPlanMode", "Task"] {
+        assert!(her.is_withheld(never), "{never}");
+    }
+    for hers in ["Bash", "Write", "WebSearch", "agent_chat", "AppTool"] {
+        assert!(!her.is_withheld(hers), "{hers}");
+    }
+    for in_hand in ["WebSearch", "Express", "agent_chat", "mcp__memory__memory_search"] {
+        assert!(her.in_hand(in_hand), "{in_hand}");
+    }
+    for in_directory in ["Bash", "Write", "Read", "Glob"] {
+        assert!(!her.in_hand(in_directory), "{in_directory}");
+    }
+    her.tools.builtins.person_spoke = false;
+    assert!(her.is_withheld("AskUser"), "never hers on her own turn either");
+}
+
 const APP: &str = "/zz/skills/app";
 
 /// The app's block on its folder, on another, and on everything; and what
