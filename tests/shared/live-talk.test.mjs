@@ -1,0 +1,411 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { CONSENT, createLiveTalk } from '../../shared/live-talk.js';
+import { openStreamingMicrophone } from '../../shared/hold-to-talk.js';
+import { rig } from './live-socket-fake.mjs';
+
+const cases = JSON.parse(readFileSync(new URL('../../src/server/live_talk/page_cases.json', import.meta.url)));
+const ok = body => ({ status: 200, body });
+const refused = (status, error) => ({ status, body: { error } });
+const settle = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
+const offer = { default: 'cascade', allowed: ['cascade', 'realtime'] };
+
+function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false } = {}) {
+  const calls = [], polls = [], sockets = [], events = [];
+  const timers = new Map();
+  let elapsed = 0, seq = 0, id = 0, openedMic = 0, closedMic = 0, consents = 0;
+  let liveSeat, mic, quiet, left = 0, ducked = false;
+  const player = {
+    prime() {}, playing: () => left > 0, leftMs: () => left,
+    duck(on = true) { ducked = on; },
+    playPcm() { left += 3000; return 3000; },
+    dropQueue() { player.cut(); },
+    cut() { if (left) { left = 0; quiet(); } },
+    close() { player.cut(); },
+  };
+  function post(path, body, budget) {
+    const name = path.split('/').at(-1);
+    calls.push({ name, body, budget });
+    const override = door(name, body);
+    if (override) return override;
+    switch (name) {
+      case 'open': {
+        const old = liveSeat;
+        liveSeat = `talk-${++id}`;
+        if (old) polls.find(poll => poll.body.talk === old)?.take({ events: [], ended: 'opened_again' });
+        return ok({ talk: liveSeat, mode: body.mode, ...(body.mode === 'realtime' ? {
+          instruction: 'Engine instruction', tools: cases.in_hand.map(name => ({ name })), rows: [{ who: 'person', text: 'Earlier words.' }],
+        } : {}) });
+      }
+      case 'end': return ok({ state: 'ended', reason: 'ended' });
+      case 'next': return new Promise(resolve => {
+        const poll = { body, take(value) { polls.splice(polls.indexOf(poll), 1); resolve(ok(value)); }, fail() { polls.splice(polls.indexOf(poll), 1); resolve(refused(503, 'restarting')); } };
+        polls.push(poll);
+      });
+      case 'token': return ok({ provider: 'alibaba', role: body.role, ws_url: 'wss://voice.invalid/realtime', token: 'fake' });
+      case 'rows': return ok({ kept: body.rows.map(row => row.id) });
+      case 'chat': return ok({});
+      default: throw new Error(name);
+    }
+  }
+  const controller = createLiveTalk({ sessionId: 's', pageState: () => ({ takes_talk: { ...offer, default: mode }, ...page }),
+    consent: text => { assert.equal(text, CONSENT); consents++; return true; }, onEvent: item => events.push(item),
+  }, {
+    ...(actualChannel ? {} : { post }), openMic: async piece => { openedMic++; mic = piece; return { close() { closedMic++; } }; },
+    now: () => elapsed, setTimer(fn, ms) { const key = ++seq; timers.set(key, { at: elapsed + ms, fn }); return key; },
+    clearTimer: key => timers.delete(key), newId: () => `id-${++seq}`,
+    makePlayer(onQuiet) { quiet = onQuiet; return player; },
+    openSocket(url) {
+      const r = rig();
+      r.deps.openSocket(url);
+      sockets.push(r);
+      queueMicrotask(() => {
+        if (!r.ws.onopen) return;
+        r.ws.open(); r.ws.receive({ type: 'session.created' }); r.ws.receive({ type: 'session.updated' });
+      });
+      return r.ws;
+    },
+  });
+  return {
+    controller, calls, polls, sockets, events, player,
+    post, mic: () => mic(new Float32Array(1600)),
+    micCounts: () => [openedMic, closedMic, consents], ducked: () => ducked,
+    latest: () => sockets.at(-1), hear: () => sockets.findLast(s => s.url.searchParams.get('model')?.includes('asr')),
+    speak: () => sockets.findLast(s => s.url.pathname.endsWith('/inference')),
+    async time(ms) {
+      const target = elapsed + ms;
+      while (true) {
+        const next = [...timers].filter(([, value]) => value.at <= target).sort((a, b) => a[1].at - b[1].at)[0];
+        if (!next) break;
+        elapsed = next[1].at;
+        timers.delete(next[0]); next[1].fn(); await settle();
+      }
+      elapsed = target;
+    },
+    ui(kind, fields = {}) { controller.event({ kind, session_id: 's', run_id: 'run-1', ...fields }); },
+    aloud(rows = [{ run_id: 'run-1', aloud: true }]) { controller.updatePage({ takes_talk: offer, agent_runs: rows }); },
+    said(text, duration = 2) { this.hear().ws.receive({ type: 'conversation.item.input_audio_transcription.completed', transcript: text, usage: { duration } }); },
+    task(name, usage) {
+      const socket = this.speak();
+      const id = socket.sent.findLast(frame => frame.header.action === 'run-task').header.task_id;
+      socket.ws.receive({ header: { event: name, task_id: id }, payload: { usage } });
+    },
+  };
+}
+const speech = r => r.speak().sent.filter(f => f.header.action === 'continue-task').map(f => f.payload.input.text.trimEnd());
+
+for (const mode of offer.allowed) test(`opens ${mode} with consent, mic, grants and a standing next`, async () => {
+  const r = room({ mode });
+  assert.equal((await r.controller.start()).state, 'live');
+  assert.equal(r.controller.view().mode, mode);
+  assert.deepEqual(r.micCounts(), [1, 0, 1]);
+  assert.equal(r.calls[0].body.mode, mode);
+  assert.equal(r.polls[0].body.after, 0);
+  assert.deepEqual(r.calls.filter(c => c.name === 'token').map(c => c.body.role), mode === 'cascade' ? ['hear', 'speak'] : ['talk']);
+  r.mic();
+  assert.equal((mode === 'cascade' ? r.hear() : r.latest()).sent.at(-1).type, 'input_audio_buffer.append');
+  await r.controller.end();
+  assert.deepEqual(r.micCounts(), [1, 1, 1]);
+});
+
+test('default engine adapter uses the shared channel request, including long-poll budget', async () => {
+  const channel = globalThis.LinggenChannel;
+  const r = room({ actualChannel: true });
+  const seen = [];
+  channel.request = async req => {
+    seen.push(req);
+    const r2 = await r.post(req.path, JSON.parse(req.body), req.budgetMs);
+    return { status: r2.status, content_type: 'application/json', body: JSON.stringify(r2.body) };
+  };
+  try {
+    await r.controller.start();
+    r.said('Run the tests.'); await settle();
+    assert.equal(seen.find(q => q.path === '/api/live/next').budgetMs, 30_000);
+    assert.ok(seen.every(q => q.method === 'POST' && q.contentType === 'application/json'));
+    assert.equal(JSON.parse(seen.find(q => q.path === '/api/chat').body).heard, true);
+    await r.controller.end();
+  } finally { delete channel.request; }
+});
+
+test('cascade holds late-marked text, streams the opening, skips intermediate segments and shares the budget', async () => {
+  const r = room(); await r.controller.start();
+  r.said('Run the tests.'); await settle();
+  assert.deepEqual(r.calls.find(c => c.name === 'chat').body, { project_root: '', message: 'Run the tests.', heard: true, session_id: 's' });
+  r.ui('token', { text: 'I will check the tests. ' });
+  assert.equal(r.speak().sent.length, 0);
+  r.aloud();
+  r.task('task-started');
+  assert.deepEqual(speech(r), ['I will check the tests.']);
+  r.task('task-finished', { characters: 23 });
+  const tool = () => r.ui('content_block', { phase: 'start', data: { block_type: 'tool_use' } });
+  tool();
+  r.ui('token', { text: 'Intermediate text. ' });
+  tool();
+  r.ui('token', { text: `${'结'.repeat(235)}。Do not say this.` });
+  r.ui('turn_complete');
+  r.task('task-started');
+  const lines = speech(r);
+  assert.equal(lines.length, 2);
+  assert.equal(lines[1], '结'.repeat(240 - lines[0].length - 1));
+  assert.equal(lines.join(' ').length, 240);
+  await r.controller.end();
+});
+
+test('cascade ducks, unducks on a listening sound, and cancels only speech on a real interruption', async () => {
+  const r = room(); await r.controller.start();
+  r.aloud(); r.ui('token', { text: 'Here is my opening. More output is coming. ' });
+  r.task('task-started'); r.speak().ws.receive(new ArrayBuffer(4));
+  const starts = () => r.hear().ws.receive({ type: 'input_audio_buffer.speech_started' });
+  starts(); assert.equal(r.ducked(), true);
+  r.said('嗯。'); await settle();
+  assert.equal(r.ducked(), false);
+  assert.equal(r.player.playing(), true);
+  assert.ok(!r.calls.some(c => c.name === 'chat'));
+  starts(); r.said('Actually check the logs.'); await settle();
+  assert.equal(r.player.playing(), false);
+  assert.equal(r.speak().sent.at(-1).payload.input.directive, 'cancel');
+  assert.deepEqual(r.calls.filter(c => c.name === 'chat').map(c => c.body), [{ project_root: '', session_id: 's', heard: true,
+    message: 'Actually check the logs.', unheard: 'Here is my opening. More output is coming.' }]);
+  r.speak().ws.receive(new ArrayBuffer(4)); r.task('task-finished', { characters: 18 });
+  r.ui('token', { text: 'Do not read the rest of this run.' }); r.ui('turn_complete');
+  assert.equal(r.player.playing(), false);
+  assert.equal(r.speak().sent.filter(f => f.header.action === 'run-task').length, 1);
+  assert.ok(!r.calls.some(c => c.name === 'stop'));
+  await r.controller.end();
+});
+
+test('a pending card is spoken once at quiet and never answered by the cascade controller', async () => {
+  const card = { question_id: 'q', session_id: 's', questions: [{ question: 'May I edit the file?' }] };
+  const r = room({ page: { pending_ask_user: [card] } }); await r.controller.start();
+  r.hear().ws.receive({ type: 'input_audio_buffer.speech_started' });
+  await r.time(620); assert.equal(r.speak().sent.length, 0);
+  r.said('Yes.'); await r.time(620);
+  r.task('task-started'); r.task('task-finished', { characters: 20 });
+  assert.deepEqual(speech(r), ['May I edit the file?']);
+  r.controller.updatePage({ takes_talk: offer, pending_ask_user: [card] });
+  await r.time(1000);
+  assert.deepEqual(speech(r), ['May I edit the file?']);
+  assert.ok(!r.calls.some(c => c.name === 'chat' || c.name === 'call'));
+  await r.controller.end();
+});
+
+test('switches both ways on open, cuts old audio, keeps the mic and never stops the text run', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const first = r.latest();
+  first.ws.receive({ type: 'response.created' });
+  first.ws.receive({ type: 'response.audio_transcript.delta', delta: 'Your changes are saved.' });
+  first.ws.receive({ type: 'response.audio.delta', delta: 'AAAAAA==' });
+  assert.equal((await r.controller.switchMode('cascade')).state, 'live');
+  assert.equal(first.ws.readyState, 3);
+  assert.equal(r.player.playing(), false);
+  r.aloud(); r.ui('token', { text: 'I will check. ' }); r.task('task-started'); r.speak().ws.receive(new ArrayBuffer(4));
+  const cascade = [r.hear(), r.speak()];
+  assert.equal((await r.controller.switchMode('realtime')).state, 'live');
+  assert.ok(cascade.every(s => s.ws.readyState === 3));
+  assert.equal(r.player.playing(), false);
+  assert.deepEqual(r.calls.filter(c => c.name === 'open').map(c => c.body.mode), ['realtime', 'cascade', 'realtime']);
+  assert.deepEqual(r.micCounts(), [1, 0, 1]);
+  assert.ok(!r.calls.some(c => c.name === 'stop'));
+  await r.controller.end();
+});
+
+test('cascade takes a held last-look reply that races the switch response', async () => {
+  let completeOpen;
+  const r = room({ mode: 'realtime', door(name, body) {
+    if (name === 'open' && body.mode === 'cascade') return new Promise(resolve => { completeOpen = resolve; });
+  } });
+  await r.controller.start();
+  const switching = r.controller.switchMode('cascade'); await settle();
+  r.ui('message', { place: ':home', text: 'I saved your notes.', data: { role: 'assistant' } });
+  r.ui('turn_complete', { place: ':home' });
+  r.aloud();
+  completeOpen(ok({ talk: 'cascade-seat', mode: 'cascade' })); await switching;
+  r.task('task-started');
+  assert.deepEqual(speech(r), ['I saved your notes.']);
+  await r.controller.end();
+});
+
+test('usage retries freeze per-role sequences, with new deltas on the next sequence and on end', async () => {
+  let ends = 0;
+  const r = room({ door(name) { if (name === 'end' && !ends++) return refused(503, 'restarting'); } });
+  await r.controller.start(); r.said('嗯。', 2); r.aloud(); r.ui('token', { text: 'I will check. ' });
+  r.task('task-started'); r.task('task-finished', { characters: 13 });
+  await r.time(60_000);
+  r.polls[0].take({ events: [] }); await settle();
+  const first = [{ role: 'hear', sequence: 0, usage: { seconds: 2 } }, { role: 'speak', sequence: 0, usage: { characters: 13 } }];
+  assert.deepEqual(r.polls[0].body.usage, first);
+  r.said('嗯。', 3); r.polls[0].fail(); await settle(); await r.time(1500);
+  assert.deepEqual(r.polls[0].body.usage, first);
+  r.polls[0].take({ events: [] }); await settle();
+  const ended = r.controller.end(); await settle(); await r.time(1500); await ended;
+  const second = [{ role: 'hear', sequence: 1, usage: { seconds: 3 } }];
+  assert.deepEqual(r.calls.filter(c => c.name === 'end').map(c => c.body.usage), [second, second]);
+});
+
+test('a refusal during a switch leaves the old seat and mic intact', async () => {
+  const r = room({ door(name, body) { if (name === 'open' && body.mode === 'realtime') return refused(cases.refusals.mode_not_here, 'mode_not_here'); } });
+  await r.controller.start();
+  const view = await r.controller.switchMode('realtime');
+  assert.equal(view.code, 'mode_not_here'); assert.equal(view.mode, 'cascade'); assert.equal(view.state, 'live');
+  assert.deepEqual(r.micCounts(), [1, 0, 1]);
+  await r.controller.end();
+});
+
+for (const [code, status] of Object.entries(cases.refusals)) test(`open refusal is state: ${code}`, async () => {
+  const r = room({ door: name => name === 'open' ? refused(status, code) : undefined });
+  assert.equal((await r.controller.start()).code, code);
+  assert.equal(r.sockets.length, 0);
+  assert.deepEqual(r.micCounts(), [1, 1, 1]);
+});
+
+test('grant refusal keeps its code, opens no sockets, and ends the seat', async () => {
+  const r = room({ mode: 'realtime', door: name => name === 'token' ? refused(429, 'slow_down') : undefined });
+  assert.equal((await r.controller.start()).code, 'slow_down');
+  assert.equal(r.sockets.length, 0);
+  assert.equal(r.calls.filter(c => c.name === 'end').length, 1);
+});
+
+const begins = s => s.ws.receive({ type: 'response.created' });
+const finishes = (s, usage) => s.ws.receive({ type: 'response.done', response: { status: 'completed', usage } });
+const toolCall = (s, id) => s.ws.receive({ type: 'response.function_call_arguments.done', call_id: id, name: 'memory_search', arguments: '{"query":"fig"}' });
+const outputs = s => s.sent.filter(f => f.item?.type === 'function_call_output').map(f => JSON.parse(f.item.output));
+
+for (const fixture of cases.cases) test(`engine page case: ${fixture.name}`, async () => {
+  const scriptedCalls = [];
+  const r = room({ mode: 'realtime', door(name, body) {
+    if (name !== 'call') return;
+    const scripted = scriptedCalls.shift();
+    assert.equal(body.id, scripted.id);
+    assert.deepEqual(body.args, { query: 'fig' });
+    return ok(scripted.gets);
+  } });
+  await r.controller.start();
+  const s = r.latest();
+  let delivered = 0;
+  for (const step of fixture.steps) {
+    if (step.page === 'call' && r.controller.view().state !== 'ended') {
+      scriptedCalls.push(step);
+      const before = outputs(s).length;
+      begins(s); toolCall(s, step.id); finishes(s); await settle();
+      assert.equal(scriptedCalls.length, 0);
+      const last = outputs(s).slice(before);
+      assert.equal(last.length, 1);
+      assert.equal(last[0].state, step.gets.state);
+      assert.equal(last[0].result, step.gets.result);
+      if (step.gets.sound) assert.equal(r.controller.view().code, 'sound_here');
+      if (r.controller.view().state === 'paused') r.controller.resume();
+    } else if (step.page === 'next') {
+      const poll = r.polls[0];
+      // The replay can repeat an already delivered event even though the
+      // client has advanced its cursor (a late replay must not take twice).
+      assert.ok(poll.body.after >= step.after);
+      poll.take(step.gets); await settle(); await r.time(100);
+      for (const item of step.gets.events) if (item.n > delivered) {
+        assert.ok(r.events.includes(item)); delivered = item.n;
+        if (item.sound) assert.equal(r.controller.view().code, 'sound_here');
+      }
+      assert.equal(r.events.filter(e => e.n).length, delivered);
+      if (step.gets.ended) assert.equal(r.controller.view().code, step.gets.ended);
+    }
+  }
+  await r.controller.end();
+});
+
+test('realtime keeps the heard card marker and person line in order, then reconnects with that history', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const line = cases.asks_a_card.line;
+  r.polls[0].take({ events: [{ n: 1, kind: 'state', items: [{ id: line.asks, section: 'question', weight: 'tell', text: line.text }] }] });
+  await settle(); await r.time(600);
+  begins(s);
+  s.ws.receive({ type: 'response.audio_transcript.delta', delta: line.text });
+  s.ws.receive({ type: 'response.audio.delta', delta: 'AAAAAA==' });
+  finishes(s, { input_tokens_details: { audio_tokens: 4 }, output_tokens_details: { text_tokens: 3 } });
+  r.player.cut(); await r.time(1000);
+  s.ws.receive({ type: 'conversation.item.input_audio_transcription.completed', transcript: 'No.' });
+  await settle();
+  assert.deepEqual(r.calls.filter(c => c.name === 'rows').flatMap(c => c.body.rows).map(({ id, ...row }) => row), [
+    { who: 'ling', asks: line.asks, text: line.text }, { who: 'person', text: 'No.' },
+  ]);
+  s.ws.close(); await settle();
+  assert.equal(r.controller.view().state, 'live');
+  const instruction = r.latest().sent[0].session.instructions;
+  assert.ok(instruction.includes(line.text) && instruction.includes('Person: No.'));
+  assert.deepEqual(r.micCounts(), [1, 0, 1]);
+  await r.controller.end();
+  assert.deepEqual(r.calls.findLast(c => c.name === 'end').body.usage, [{ role: 'talk', sequence: 0, usage: { text_in: 0, audio_in: 4, text_out: 3, audio_out: 0 } }]);
+});
+
+test('realtime cut resumes a listening sound but keeps only the heard part on interruption', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const frame = (type, fields) => s.ws.receive({ type, ...fields });
+  begins(s);
+  frame('response.audio_transcript.delta', { delta: 'This is an unheard reply.' });
+  frame('response.audio.delta', { delta: Buffer.alloc(144000).toString('base64') });
+  finishes(s);
+  const cut = text => {
+    frame('input_audio_buffer.speech_started');
+    assert.equal(r.player.playing(), false);
+    frame('input_audio_buffer.committed', { previous_item_id: 'anchor' });
+    frame('conversation.item.input_audio_transcription.completed', { transcript: text });
+  };
+  cut('嗯。');
+  assert.equal(r.player.playing(), true);
+  begins(s); finishes(s); // discard the service's answer to the listening sound
+  cut('Tell me about the next step.'); await settle();
+  const note = s.sent.find(f => f.previous_item_id === 'anchor');
+  assert.match(note.item.content[0].text, /They did not hear: "This is an unheard reply\."/);
+  assert.deepEqual(r.calls.filter(c => c.name === 'rows').flatMap(c => c.body.rows).map(row => row.text), ['Tell me about the next step.']);
+  await r.controller.end();
+});
+
+for (const reason of cases.ended) test(`next end reason: ${reason}`, async () => {
+  const r = room(); await r.controller.start();
+  r.polls[0].take({ events: [], ended: reason }); await settle();
+  if (reason === 'engine_restart' || reason === 'page_gone') {
+    assert.equal(r.controller.view().state, 'live');
+    assert.equal(r.calls.filter(c => c.name === 'open').length, 2);
+    assert.deepEqual(r.micCounts(), [1, 0, 1]);
+  } else {
+    assert.equal(r.controller.view().state, 'ended');
+    assert.equal(r.controller.view().code, reason);
+    assert.deepEqual(r.micCounts(), [1, 1, 1]);
+  }
+  await r.controller.end();
+});
+
+test('realtime watchdog nudges once only when the provider took a turn', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  s.ws.receive({ type: 'input_audio_buffer.committed' });
+  await r.time(5000);
+  assert.equal(s.sent.filter(f => f.type === 'response.create').length, 1);
+  await r.time(6000);
+  assert.equal(r.controller.view().code, 'no_answer');
+  assert.equal(s.sent.filter(f => f.type === 'response.create').length, 1);
+  await r.controller.end();
+});
+
+test('streaming microphone uses the common worklet and releases tracks', async () => {
+  const pieces = [];
+  let stopped = 0, closed = 0, lost = 0;
+  const track = { stop() { stopped++; } };
+  const node = () => ({ connect() {}, disconnect() {} });
+  const tap = { ...node(), port: {} };
+  const mic = await openStreamingMicrophone(piece => pieces.push(piece), {
+    mediaDevices: () => ({ async getUserMedia({ audio }) {
+      assert.equal(audio.echoCancellation, true);
+      return { getTracks: () => [track] };
+    } }),
+    newAudioContext: () => ({ sampleRate: 48000, async close() { closed++; }, async resume() {}, async ready() {},
+      createTap: () => tap, createMediaStreamSource: node }), onLost: () => { lost++; },
+  });
+  tap.port.onmessage({ data: new Float32Array(2000).fill(0.5) });
+  tap.port.onmessage({ data: new Float32Array(7600).fill(0.5) });
+  assert.deepEqual(pieces.map(piece => [piece.length, piece[0]]), [[1600, 0.5], [1600, 0.5]]);
+  track.onended(); assert.equal(lost, 1);
+  mic.close(); mic.close();
+  assert.deepEqual([stopped, closed, tap.port.onmessage, track.onended], [1, 1, null, null]);
+});

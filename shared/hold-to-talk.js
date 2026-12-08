@@ -355,7 +355,7 @@ export function createHoldToTalk(deps) {
     const wake = audio;
     if (!wake) throw new Error('no audio context');
     await wake.ready;
-    const stream = await devices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const stream = await requestMicrophone(devices);
     const stopTracks = () => { for (const t of stream.getTracks()) t.stop(); };
     try {
       const { ctx } = wake;
@@ -665,6 +665,64 @@ export async function openMicrophoneSettings(win) {
 }
 
 // ── The microphone's recorder ──
+
+function requestMicrophone(devices) {
+  return devices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+}
+
+/** Open the same recorder for an ongoing talk. Each piece is mono 16 kHz. */
+export async function openStreamingMicrophone(onPiece, {
+  mediaDevices = () => navigator.mediaDevices,
+  newAudioContext = newSpeechContext,
+  onLost = () => {},
+  pieceMs = 100,
+} = {}) {
+  const devices = mediaDevices();
+  if (!devices?.getUserMedia) throw new Error('no_mic');
+  const ctx = newAudioContext();
+  let stream, source, tap;
+  let closed = false;
+  function close() {
+    if (closed) return;
+    closed = true;
+    if (tap) tap.port.onmessage = null;
+    source?.disconnect();
+    tap?.disconnect();
+    for (const track of stream?.getTracks() ?? []) {
+      track.onended = null;
+      track.stop();
+    }
+    void (ctx.close ? ctx.close() : ctx.suspend()).catch(() => {});
+  }
+  try {
+    await ctx.resume();
+    await ctx.ready();
+    stream = await requestMicrophone(devices);
+    source = ctx.createMediaStreamSource(stream);
+    tap = ctx.createTap();
+    const piece = new Float32Array(Math.round(ctx.sampleRate * pieceMs / 1000));
+    let at = 0;
+    tap.port.onmessage = ({ data }) => {
+      if (closed) return;
+      for (const sample of data) {
+        piece[at++] = sample;
+        if (at === piece.length) {
+          at = 0;
+          onPiece(toSpeechSamples(piece, ctx.sampleRate));
+          if (closed) return;
+        }
+      }
+    };
+    source.connect(tap);
+    tap.connect(ctx.destination);
+    for (const track of stream.getTracks()) track.onended = onLost;
+    return { close };
+  } catch (error) {
+    close();
+    throw error;
+  }
+}
+
 //
 // The page's audio context for hearing: an AudioWorklet taps the microphone's
 // samples in blocks and posts them to the page, so capture never runs on the
@@ -710,6 +768,7 @@ export function newSpeechContext() {
     destination: ctx.destination,
     resume: () => ctx.resume(),
     suspend: () => ctx.suspend(),
+    close: () => ctx.close(),
     async ready() {
       const url = URL.createObjectURL(new Blob([WORKLET], { type: 'text/javascript' }));
       try {

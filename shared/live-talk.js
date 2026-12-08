@@ -1,0 +1,993 @@
+// One page's live talk. The page supplies consent and forwards its existing
+// scoped UI events (including page_state); this module owns no DOM or chat run.
+import './channel.js';
+import { encodeWav, micOffInSystem, openStreamingMicrophone, toBase64 } from './hold-to-talk.js';
+import { addUsage, hear, heardOf, isListening, MIC_PIECE_MS, openHearSocket, openSpeakSocket, openTalkSocket, SOUND_LATE_MS, speak, talk } from './live-wire.js';
+import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from './speak-aloud.js';
+
+export const CONSENT = '聊天模式：Qwen 接收麦克风音频，聊天模型读取对话。工作模式：Qwen 转写你的语音，并朗读回复。';
+const LIVE = '/api/live/';
+const ROLES = { realtime: ['talk'], cascade: ['hear', 'speak'] };
+const DIALECT = { talk, hear, speak };
+const END_REASONS = new Set(['ended', 'stopped', 'page_gone', 'opened_again', 'engine_restart', 'failed']);
+const REPORT_MS = 60_000;
+const RETRY_MS = 1_500;
+const QUIET_MS = 600;
+const CONNECT_MS = 8_000;
+const trim = (text, max) => Array.from(text ?? '').slice(0, max).join('');
+const tail = (text, max) => Array.from(text).slice(-max).join('');
+const tidy = text => text.replace(/\s+/g, ' ').trim();
+const codeOf = (body, fallback) => /^[a-z_]{1,40}$/.test(body?.error ?? '') ? body.error : fallback;
+const good = r => r.status >= 200 && r.status < 300;
+const pendingCall = answer => ['working', 'waiting_for_yes'].includes(answer.state);
+const quietResult = (name, answer) => `Tool ${name} (${answer.state}): ${answer.result ?? ''}`;
+
+async function channelPost(path, body, budgetMs) {
+  const channel = (typeof window === 'undefined' ? globalThis : window).LinggenChannel;
+  const reply = await channel.request({ method: 'POST', path, body: JSON.stringify(body), contentType: 'application/json', budgetMs });
+  return { status: reply.status, body: await channel.toResponse(reply).json().catch(() => null) };
+}
+
+function meter(now) {
+  let due = now() + REPORT_MS;
+  let retry = [];
+  let sums = {};
+  const sequences = {};
+  return {
+    add(role, usage) { sums[role] = addUsage(sums[role] ?? DIALECT[role].noUsage(), usage); },
+    batch(force) {
+      if (!force && !retry.length && now() < due) return [];
+      // Freeze an in-flight report: an ambiguous failure may already have
+      // reached the site. New increments get a new sequence, never this one.
+      const held = new Set(retry.map(report => report.role));
+      retry = retry.concat(Object.entries(sums).filter(([role, usage]) => !held.has(role) && Object.values(usage).some(Boolean))
+        .map(([role, usage]) => {
+          delete sums[role];
+          return { role, sequence: sequences[role] ?? 0, usage };
+        }));
+      if (!retry.length) due = now() + REPORT_MS;
+      return retry;
+    },
+    kept(batch) {
+      if (!batch.length) return;
+      for (const report of batch) sequences[report.role] = Math.max(sequences[report.role] ?? 0, report.sequence + 1);
+      retry = retry.filter(report => !batch.includes(report));
+      due = now() + REPORT_MS;
+    },
+  };
+}
+
+/**
+ * pageState() returns this place's state. updatePage(state) and event(UiEvent)
+ * forward changes on the same channel; session-scoped events only affect this
+ * talk. chat fields are the ordinary ChatRequest's routing fields (e.g. model_id,
+ * project_root); sendChat(request) can use the host's normal chat submission.
+ * consent(CONSENT) returns true (or a promise of true) only after acceptance.
+ * Call start from a gesture and end when the host leaves the page/session.
+ * subscribe receives view snapshots; onEvent receives talk door events/codes.
+ */
+export function createLiveTalk({ sessionId, app, placeText, language, pageState = () => null,
+  chat = {}, consent = () => false, onEvent = () => {} }, {
+  post = channelPost, sendChat = request => post('/api/chat', request),
+  openSocket, openMic = openStreamingMicrophone, makePlayer = quiet => createStreamPlayer(undefined, quiet),
+  now = Date.now, setTimer = setTimeout, clearTimer = clearTimeout,
+  newId = () => crypto.randomUUID(),
+} = {}) {
+  const listeners = new Set();
+  let snapshot = { state: 'idle', code: null, mode: null, sessionId, heard: '', reply: '', speaking: false };
+  let accepted = false;
+  let mic, player, current, opening, ending;
+  let epoch = 0;
+  let recovering = false;
+  let handoffEvents = null;
+  let page;
+  const unsaved = [];
+  const finalReports = new Set();
+  const announced = new Set();
+  let cards = new Map();
+  const atPlace = item => !item.place || item.place === (app ?? ':home');
+  const view = () => ({ ...snapshot, speaking: Boolean(player?.playing()) });
+  function show(patch = {}) {
+    snapshot = { ...snapshot, ...patch };
+    const next = view();
+    for (const listener of listeners) listener(next);
+    return next;
+  }
+  const delay = ms => new Promise(resolve => setTimer(resolve, ms));
+  async function ask(path, body, budgetMs) {
+    try { return await post(path, body, budgetMs); } catch { return { status: 0 }; }
+  }
+  const door = (seat, name, body, budget) => ask(LIVE + name, { session_id: seat.session, talk: seat.id, ...body }, budget);
+  const active = seat => Boolean(seat && current === seat && !seat.retired);
+  const ready = seat => active(seat) && seat.connection?.ready;
+
+  function updatePage(state) {
+    page = state;
+    const seat = current;
+    if (Array.isArray(state?.pending_ask_user)) {
+      cards = new Map(state.pending_ask_user.filter(card => card.session_id === snapshot.sessionId && atPlace(card))
+        .map(card => [card.question_id, card.questions]));
+    }
+    if (!activeCascade(seat)) return;
+    for (const row of state?.agent_runs ?? []) {
+      if (row.parent_run_id) { seat.runs.delete(row.run_id); continue; }
+      if (row.aloud === true) {
+        const run = runOf(seat, row.run_id);
+        run.aloud = true;
+        advanceRun(seat, run);
+      }
+    }
+    quietSoon(seat);
+  }
+
+  function event(item) {
+    if (item.kind === 'page_state') { updatePage(item.data); return; }
+    if (item.session_id !== snapshot.sessionId) return;
+    if (!atPlace(item)) return;
+    // The last look may emit before the cascade open response crosses the
+    // channel. Replay only after this page really holds the cascade seat.
+    if (handoffEvents && ['token', 'message', 'content_block', 'turn_complete'].includes(item.kind)) {
+      if (handoffEvents.length === 2048) handoffEvents.shift();
+      handoffEvents.push(item);
+    }
+    if (item.kind === 'ask_user') cards.set(item.data.question_id, item.data.questions);
+    if (item.kind === 'widget_resolved') cards.delete(item.data.widget_id);
+    const seat = current;
+    if (!activeCascade(seat)) return;
+    if (item.kind === 'ask_user' || item.kind === 'widget_resolved') { quietSoon(seat); return; }
+    const isTool = item.kind === 'content_block' && item.phase === 'start' && item.data?.block_type === 'tool_use';
+    const isText = item.kind === 'token' && !item.data?.thinking && typeof item.text === 'string' && item.text;
+    const savedReply = item.kind === 'message' && item.data?.role === 'assistant' && !item.data.silent && item.text;
+    if (!item.run_id || item.data?.parent_run_id || item.data?.parent_agent_id || (!isTool && !isText && !savedReply && item.kind !== 'turn_complete')) return;
+    const run = runOf(seat, item.run_id);
+    if (run.done) return;
+    if (isTool) {
+      if (!run.tool) run.openDone = true;
+      run.tool = true;
+      run.last = '';
+    } else if (run.cut) {
+      if (item.kind === 'turn_complete') run.done = true;
+    } else if (isText || savedReply) {
+      // Held replies (including the last look after a switch) may have no
+      // tokens. The saved row is a fallback, not another delta.
+      if (run.tool) {
+        if (isText) run.last += item.text;
+        else if (!run.last) run.last = item.text;
+      } else if (isText || !run.sawText) run.opening += item.text;
+      run.sawText = true;
+    } else {
+      run.done = true;
+    }
+    advanceRun(seat, run);
+  }
+
+  function start(mode) {
+    if (opening || ending || current || recovering) return Promise.resolve(view());
+    return move(mode ?? (page ?? pageState())?.takes_talk?.default);
+  }
+  function switchMode(mode) {
+    if (opening || ending || !current || current.mode === mode) return Promise.resolve(view());
+    return move(mode);
+  }
+  function move(mode) {
+    const offer = (page ?? pageState())?.takes_talk;
+    if (!offer) return Promise.resolve(show({ code: 'not_here' }));
+    if (!Object.hasOwn(ROLES, mode) || !offer.allowed.includes(mode)) return Promise.resolve(show({ code: 'mode_not_here' }));
+    const mine = ++epoch;
+    if (current?.mode === 'realtime' && mode === 'cascade') handoffEvents = [];
+    opening = changeMode(mode, mine).finally(() => { opening = null; handoffEvents = null; });
+    return opening;
+  }
+
+  async function changeMode(mode, mine) {
+    const old = current;
+    show({ state: old ? 'switching' : 'starting', code: null });
+    if (!old) {
+      try {
+        if (!accepted) {
+          const yes = consent(CONSENT);
+          accepted = (typeof yes === 'boolean' ? yes : await yes) === true;
+          if (mine !== epoch) return view();
+          if (!accepted) return show({ state: 'idle', code: 'consent_declined' });
+        }
+        player = makePlayer(playerQuiet);
+        player.prime();
+        const openedMic = await openMic(samples => micPiece(samples), { pieceMs: MIC_PIECE_MS,
+          onLost: () => { if (mic) void end('mic_lost'); } });
+        if (mine !== epoch) { openedMic.close(); return view(); }
+        mic = openedMic;
+      } catch (error) {
+        const blocked = ['NotAllowedError', 'SecurityError'].includes(error?.name);
+        const system = blocked && typeof window !== 'undefined' && await micOffInSystem(window);
+        if (mine !== epoch) return view();
+        releaseMedia();
+        return show({ state: 'idle', code: system ? 'mic_off_in_system' : blocked ? 'mic_blocked' : 'no_mic' });
+      }
+    } else {
+      // The cascade door cannot accept realtime rows. Keep the audible part
+      // before handing off the floor so it is available to the last look.
+      if (old.mode === 'realtime') {
+        old.handingOff = true;
+        flushVoice(old, true);
+        if (old.making) old.connection?.sockets.talk?.send(talk.stop()[0]);
+        old.making = false;
+        await flushRows(old);
+      }
+      if (mine !== epoch) return view();
+    }
+    const result = await openSeat(mode, snapshot.sessionId);
+    if (mine !== epoch) { if (result.seat) await retire(result.seat); return view(); }
+    if (!result.seat) {
+      if (!old) releaseMedia();
+      if (old) old.handingOff = false;
+      if (old?.engineEnded) return finishSeat(old, old.engineEnded);
+      else show({ state: old ? (old.paused ? 'paused' : ready(old) ? 'live' : 'reconnecting') : 'idle', code: result.code });
+      return view();
+    }
+    const buffered = handoffEvents;
+    handoffEvents = null;
+    installSeat(result.seat, old);
+    for (const item of buffered ?? []) event(item);
+    const code = await connect(result.seat, CONNECT_MS);
+    if (!active(result.seat) || mine !== epoch) return view();
+    if (code) return finishSeat(result.seat, code);
+    if (mode === 'cascade') pumpSpeech(result.seat);
+    else quietSoon(result.seat);
+    return show({ state: result.seat.paused ? 'paused' : 'live', code: result.seat.paused ? 'sound_here' : null });
+  }
+
+  async function openSeat(mode, session) {
+    const rows = mode === 'realtime' ? unsaved.filter(line => line.session === session).map(line => line.row) : [];
+    const fields = { mode, ...(app ? { app } : {}), ...(mode === 'realtime' && placeText ? { place_text: placeText } : {}) };
+    const open = (id, sent) => ask(LIVE + 'open', { ...fields, session_id: id, rows: sent }, 30_000);
+    let reply = await open(session, rows);
+    let sent = rows;
+    if (reply.body?.error === 'wrong_session' && reply.body.session_id && reply.body.session_id !== session) {
+      session = reply.body.session_id;
+      sent = [];
+      reply = await open(session, sent);
+    }
+    const body = reply.body;
+    if (!good(reply) || typeof body?.talk !== 'string' || (mode === 'realtime' && typeof body.instruction !== 'string')) {
+      return { code: codeOf(body, reply.status ? 'talk_failed' : 'engine_away') };
+    }
+    keptRows(sent.map(row => row.id));
+    return { seat: { id: body.talk, session, mode, instruction: body.instruction, tools: body.tools ?? [],
+      history: (body.rows ?? []).slice(-40), meter: meter(now), after: 0, timers: {}, calls: new Map(),
+      runs: new Map(), speech: [], notes: [], asides: [], knownItems: new Map(), askedCards: new Set(), closedCards: new Set() } };
+  }
+
+  function installSeat(seat, old) {
+    current = seat;
+    if (old) void retire(old);
+    if (seat.session !== snapshot.sessionId) { cards.clear(); announced.clear(); page = null; }
+    show({ sessionId: seat.session, mode: seat.mode, heard: '', reply: '' });
+    updatePage(page ?? pageState());
+    void poll(seat);
+  }
+
+  async function poll(seat) {
+    while (active(seat) && !seat.finishing) {
+      const usage = seat.meter.batch(false);
+      const since = now();
+      const reply = await door(seat, 'next', { after: seat.after, usage }, 30_000);
+      // A tombstone (engine_restart) cannot have accepted an in-flight report.
+      if (good(reply) && Array.isArray(reply.body?.events) && reply.body.ended !== 'engine_restart') seat.meter.kept(usage);
+      if (!active(seat) || seat.finishing) return;
+      if (!good(reply) || !Array.isArray(reply.body?.events)) {
+        const code = codeOf(reply.body, 'engine_away');
+        onEvent({ kind: 'refused', door: 'next', code });
+        if (now() - (seat.lastNext ?? since) >= 30_000) { engineEnded(seat, 'page_gone'); return; }
+        seat.lastNext ??= since;
+        await delay(RETRY_MS);
+        continue;
+      }
+      seat.lastNext = now();
+      for (const item of reply.body.events) {
+        if (!(item.n > seat.after)) continue;
+        seat.after = item.n;
+        seatEvent(seat, item);
+        if (!active(seat)) return;
+      }
+      if (reply.body.ended) { engineEnded(seat, reply.body.ended); return; }
+      // A long poll normally supplies its own wait. Avoid a spin on an empty
+      // immediate answer, without leaving a gap near the 20 s silence limit.
+      if (now() - since < 100 && !reply.body.events.length) await delay(100);
+    }
+  }
+
+  function timer(seat, name, ms, fn) {
+    clearTimer(seat.timers[name]);
+    seat.timers[name] = setTimer(() => { delete seat.timers[name]; if (active(seat)) fn(); }, ms);
+  }
+  function untimer(seat, name) { clearTimer(seat.timers[name]); delete seat.timers[name]; }
+
+  async function connect(seat, timeout) {
+    const conn = { sockets: {}, up: new Set(), ready: false };
+    seat.connection = conn;
+    const roles = ROLES[seat.mode];
+    const known = seat.history.map(row => `${row.who === 'ling' ? 'Ling' : 'Person'}: ${row.text}`).join('\n');
+    const remembered = Array.from(seat.knownItems.values()).join('\n');
+    const setup = seat.mode === 'realtime' ? talk.setup({ tools: seat.tools,
+      instruction: seat.instruction + (known ? '\n\nRecent conversation (continue from here):\n' + tail(known, 6000) : '')
+        + (remembered ? '\n\nText side context:\n' + tail(remembered, 1500) : '') }) : null;
+    // A single deadline covers mint and handshake; late grants are ignored.
+    return new Promise(resolve => {
+      const here = () => active(seat) && seat.connection === conn;
+      const settle = code => {
+        clearTimer(deadline);
+        conn.abort = null;
+        if (code) disconnect(seat, conn);
+        else conn.ready = true;
+        resolve(code);
+      };
+      const deadline = setTimer(() => settle('no_connection'), timeout);
+      conn.abort = () => settle('closed');
+      const receive = (role, item) => {
+        if (!here()) return;
+        if (item.usage) seat.meter.add(role, item.usage);
+        if (item.kind === 'socket_error' || item.kind === 'socket_closed') {
+          if (!conn.ready) settle('no_connection');
+          else void reconnect(seat);
+          return;
+        }
+        if (item.kind === 'refused' && !conn.ready) { settle('setup_refused'); return; }
+        if (role === 'talk' && item.kind === 'greeted') conn.sockets.talk.send(setup);
+        if ((role === 'speak' ? item.kind === 'socket_open' : item.kind === 'ready') && !conn.ready) {
+          conn.up.add(role);
+          if (roles.every(r => conn.up.has(r))) settle(null);
+          return;
+        }
+        if (!conn.ready) return;
+        if (role === 'talk') realtimeEvent(seat, item);
+        else if (role === 'hear') hearEvent(seat, item);
+        else speakEvent(seat, item);
+      };
+      for (const role of roles) void (async () => {
+        const reply = await ask(LIVE + 'token', { provider: 'alibaba', role, ...(setup ? { setup: setup.session } : {}) });
+        if (!here()) return;
+        const grant = reply.body;
+        const address = role === 'talk' ? grant?.ws_url : grant?.token;
+        if (!good(reply) || typeof address !== 'string' || !address) {
+          const code = codeOf(grant, 'grant_failed');
+          settle(code === 'not_subscribed' && grant.limit === 'trial' ? 'trial_used'
+            : code === 'not_subscribed' && grant.limit === 'trial_lessons' ? 'trial_lesson_used' : code);
+          return;
+        }
+        const opts = { openSocket, language, newTaskId: newId, onEvent: item => receive(role, item) };
+        try {
+          const opener = { talk: openTalkSocket, hear: openHearSocket, speak: openSpeakSocket }[role];
+          conn.sockets[role] = opener(address, opts);
+        } catch { settle('no_connection'); }
+      })();
+    });
+  }
+
+  function disconnect(seat, conn = seat.connection) {
+    if (!conn || seat.connection !== conn) return;
+    seat.connection = null;
+    seat.uncaptioned = false;
+    conn.abort?.();
+    for (const socket of Object.values(conn.sockets)) socket.close();
+    for (const name of ['watch', 'caption', 'line', 'quiet', 'tts']) untimer(seat, name);
+    player?.dropQueue();
+    player?.duck(false);
+    seat.speaks = seat.making = seat.waiting = false;
+  }
+
+  function micPiece(samples) {
+    const seat = current;
+    if (!seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
+    if (seat.mode === 'cascade') seat.connection.sockets.hear.append(samples);
+    else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
+  }
+
+  async function reconnect(seat) {
+    if (!active(seat) || seat.reconnecting || seat.finishing || ending) return;
+    seat.reconnecting = true;
+    if (seat.mode === 'realtime') flushVoice(seat, true);
+    else cutCascade(seat);
+    disconnect(seat);
+    seat.batch = seat.cut = seat.dropping = null;
+    if (seat.question) seat.notes.unshift(seat.question);
+    seat.question = null;
+    for (const call of seat.calls.values()) call.late = true;
+    if (!opening) show({ state: 'reconnecting', code: null });
+    const code = await connect(seat, 4_000);
+    seat.reconnecting = false;
+    if (!active(seat)) return;
+    if (code) { await finishSeat(seat, code); return; }
+    if (!opening) show({ state: seat.paused ? 'paused' : 'live', code: seat.paused ? 'sound_here' : null });
+    quietSoon(seat);
+  }
+
+  function engineEnded(seat, reason) {
+    if (!active(seat)) return;
+    const code = END_REASONS.has(reason) ? reason : 'failed';
+    seat.engineEnded = code;
+    // During a switch the old poll may hear opened_again before open returns.
+    if (opening && snapshot.state === 'switching') return;
+    if (!opening && !ending && !recovering && (code === 'engine_restart' || code === 'page_gone')) {
+      recovering = true;
+      void regainFloor(seat, code).finally(() => { recovering = false; });
+      return;
+    }
+    void finishSeat(seat, code);
+  }
+
+  async function regainFloor(seat, why) {
+    const mine = ++epoch;
+    flushVoice(seat, true);
+    current = null;
+    void retire(seat);
+    show({ state: 'reconnecting', code: why });
+    for (let tries = 0; tries < 20 && mine === epoch; tries++) {
+      const result = await openSeat(seat.mode, seat.session);
+      if (mine !== epoch) { if (result.seat) void retire(result.seat); return; }
+      if (result.seat) {
+        installSeat(result.seat);
+        const code = await connect(result.seat, CONNECT_MS);
+        if (mine !== epoch || !active(result.seat)) return;
+        if (code) await finishSeat(result.seat, code);
+        else show({ state: 'live', code: null });
+        return;
+      }
+      if (!['engine_away', 'restarting', 'busy'].includes(result.code)) { why = result.code; break; }
+      await delay(RETRY_MS);
+    }
+    if (mine === epoch) { releaseMedia(); show({ state: 'ended', code: why }); }
+  }
+
+  function releaseMedia() {
+    mic?.close(); mic = null;
+    player?.close(); player = null;
+  }
+
+  function retire(seat) {
+    if (seat.retired) return seat.retired;
+    disconnect(seat);
+    for (const name of Object.keys(seat.timers)) untimer(seat, name);
+    // 'end' may race an outstanding 'next'. Send its exact snapshot again;
+    // the site's (talk, role, sequence) key makes this safe.
+    const report = { seat };
+    finalReports.add(report);
+    seat.retired = reportEnd(report);
+    return seat.retired;
+  }
+
+  function reportEnd(report) {
+    if (report.sending) return report.sending;
+    const { seat } = report;
+    report.sending = (async () => {
+      for (let tries = 0; tries < 3; tries++) {
+        const usage = seat.meter.batch(true);
+        const reply = await door(seat, 'end', { usage });
+        if (good(reply) && reply.body?.state === 'ended') {
+          if (reply.body.reason !== 'engine_restart') seat.meter.kept(usage);
+          if (reply.body.reason === 'engine_restart' || !seat.meter.batch(true).length) {
+            finalReports.delete(report);
+            return reply.body.reason === 'engine_restart' && usage.length ? 'usage_unconfirmed' : null;
+          }
+        } else {
+          if (tries < 2) await delay(RETRY_MS);
+        }
+      }
+      return 'end_unconfirmed';
+    })().finally(() => { report.sending = null; });
+    return report.sending;
+  }
+
+  async function finishSeat(seat, code) {
+    if (!active(seat) || seat.finishing) return view();
+    seat.finishing = true;
+    flushVoice(seat, true);
+    disconnect(seat);
+    releaseMedia();
+    await flushRows(seat);
+    if (!active(seat)) return view();
+    current = null;
+    void retire(seat);
+    return show({ state: 'ended', code });
+  }
+
+  function end(code = null) {
+    if (ending) return ending;
+    ++epoch;
+    const seat = current;
+    show({ state: 'ending', code });
+    if (seat) {
+      flushVoice(seat, true);
+      disconnect(seat);
+    }
+    releaseMedia();
+    ending = (async () => {
+      if (seat) {
+        await flushRows(seat);
+        if (current === seat) current = null;
+      }
+      const previous = [...finalReports];
+      const result = seat ? await retire(seat) : null;
+      const older = await Promise.all(previous.map(reportEnd));
+      await opening;
+      return show({ state: 'ended', code: code ?? result ?? older.find(Boolean) ?? 'ended' });
+    })().finally(() => { ending = null; });
+    return ending;
+  }
+
+  // Realtime rows are idempotent, ordered, and also serve as reconnect context.
+  function say(seat, who, text, asks) {
+    if (!text) return;
+    const row = { id: 'voice-' + newId(), who, text: trim(text, 8000), ...(asks ? { asks } : {}) };
+    seat.history = seat.history.concat(row).slice(-40);
+    unsaved.push({ session: seat.session, row });
+    void flushRows(seat);
+  }
+  function keptRows(ids) {
+    const kept = new Set(ids);
+    for (let i = unsaved.length - 1; i >= 0; i--) if (kept.has(unsaved[i].row.id)) unsaved.splice(i, 1);
+  }
+  function flushRows(seat) {
+    if (seat.mode !== 'realtime' || seat.engineEnded || seat.retired) return Promise.resolve();
+    if (seat.writing) return seat.writing;
+    seat.writing = (async () => {
+      while (!seat.retired && !seat.engineEnded) {
+        const rows = unsaved.filter(line => line.session === seat.session).slice(0, 20).map(line => line.row);
+        if (!rows.length) return;
+        const reply = await door(seat, 'rows', { rows }, 4_000);
+        if (!good(reply) || !Array.isArray(reply.body?.kept) || !reply.body.kept.length) {
+          if (reply.body?.state === 'ended') seat.engineEnded = reply.body.reason;
+          else timer(seat, 'rows', RETRY_MS, () => void flushRows(seat));
+          return;
+        }
+        keptRows(reply.body.kept);
+      }
+    })().finally(() => { seat.writing = null; });
+    return seat.writing;
+  }
+
+  function send(seat, frames) {
+    if (ready(seat)) for (const frame of frames) seat.connection.sockets.talk.send(frame);
+  }
+  function watchdog(seat) {
+    seat.waiting = true;
+    timer(seat, 'watch', 5_000, () => {
+      if (!ready(seat) || seat.paused) return;
+      send(seat, talk.nudge());
+      timer(seat, 'watch', 6_000, () => {
+        seat.waiting = false;
+        if (seat.question) seat.notes.unshift(seat.question);
+        seat.question = null;
+        show({ code: 'no_answer' });
+        quietSoon(seat);
+      });
+    });
+  }
+
+  function newLine(seat) {
+    return { text: '', played: 0, audio: [], whole: false, question: seat.question };
+  }
+  function finishLine(seat, line, part) {
+    if (!line) return;
+    const text = part ? part.heard + (part.heard && part.unheard ? '…' : '') : tidy(line.text);
+    const question = line.question;
+    if (question && !seat.closedCards.has(question.id)) {
+      if (text) seat.askedCards.add(question.id);
+      if (!text || part?.unheard || !line.whole) seat.notes.unshift(question);
+    }
+    say(seat, 'ling', text, question?.id);
+    if (seat.line === line) seat.line = null;
+  }
+  function heardLine(seat, line) {
+    if (!line?.played) return { heard: '', unheard: tidy(line?.text ?? '') };
+    return heardOf({ text: tidy(line.text), spokenMs: line.played, leftMs: player.leftMs(), whole: line.whole, pace: seat.pace });
+  }
+  function flushVoice(seat, cut) {
+    if (seat.mode !== 'realtime') return;
+    untimer(seat, 'line');
+    if (seat.cut) resolveCut(seat, false, false);
+    const line = seat.line;
+    if (line) finishLine(seat, line, cut ? heardLine(seat, line) : null);
+    if (cut) player?.cut();
+  }
+
+  function cutVoice(seat) {
+    const line = seat.line;
+    if (!line || seat.cut) return;
+    const left = player.leftMs();
+    const part = heardLine(seat, line);
+    // Keep only the queued tail of already completed audio for a filler.
+    let bytes = Math.ceil((left + SOUND_LATE_MS) * talk.voiceRate / 1000) * 2;
+    const rest = [];
+    if (line.whole && left > 0) for (let i = line.audio.length - 1; i >= 0 && bytes > 0; i--) {
+      const pcm = line.audio[i];
+      rest.unshift(pcm.subarray(Math.max(0, pcm.length - bytes)));
+      bytes -= pcm.length;
+    }
+    player.cut();
+    if (!part.unheard && !seat.making && !rest.length) { finishLine(seat, line, part); return; }
+    seat.cut = { line, part, rest, making: seat.making, hers: [] };
+    seat.line = null;
+  }
+  function resolveCut(seat, filler, tell = true) {
+    const cut = seat.cut;
+    if (!cut) return;
+    seat.cut = null;
+    untimer(seat, 'caption');
+    const { line, part, rest, hers, after } = cut;
+    if (filler && rest.length) {
+      if (cut.taken) seat.dropping = { ids: [] };
+      seat.line = line;
+      for (const pcm of rest) player.playPcm(pcm, talk.voiceRate);
+      finishWhenQuiet(seat, line);
+    } else {
+      finishLine(seat, line, part);
+      if (tell && part.unheard) send(seat, talk.cut(after, part));
+    }
+    if (tell) for (const item of hers) realtimeEvent(seat, item);
+  }
+  function finishWhenQuiet(seat, line) {
+    timer(seat, 'line', 1_000, () => {
+      if (seat.line !== line || seat.cut || seat.making) return;
+      if (player.playing() || seat.uncaptioned) finishWhenQuiet(seat, line);
+      else finishLine(seat, line, line.played ? null : { heard: '', unheard: line.text });
+      quietSoon(seat);
+    });
+  }
+
+  const replyEvents = new Set(['ling_starts', 'ling_item', 'ling_text', 'ling_audio', 'tool_call', 'turn_over']);
+  function realtimeEvent(seat, item) {
+    if (item.kind === 'turn_over' && item.cut && seat.cut?.making) {
+      seat.cut.making = false;
+      seat.making = false;
+      answerTools(seat, false);
+      return;
+    }
+    if (replyEvents.has(item.kind)) {
+      if (seat.cut?.taken) { seat.cut.hers.push(item); return; }
+      if (seat.dropping) {
+        if (item.kind === 'ling_starts') send(seat, talk.stop());
+        if (item.kind === 'ling_item') seat.dropping.ids.push(item.id);
+        if (item.kind === 'turn_over') { send(seat, talk.forget(seat.dropping.ids)); seat.dropping = null; quietSoon(seat); }
+        return;
+      }
+    }
+    switch (item.kind) {
+      case 'student_starts':
+        seat.speaks = true; seat.turn = (seat.turn ?? 0) + 1;
+        if (seat.cut?.taken) resolveCut(seat, false);
+        untimer(seat, 'watch'); seat.waiting = false;
+        break;
+      case 'cut_off': cutVoice(seat); break;
+      case 'student_done':
+        seat.speaks = false; seat.uncaptioned = true;
+        if (seat.cut) { seat.cut.after = item.after; seat.cut.taken = true; }
+        timer(seat, 'caption', 1_000, () => { seat.uncaptioned = false; resolveCut(seat, false); });
+        watchdog(seat);
+        break;
+      case 'turn_withdrawn': {
+        const incomplete = seat.cut && !seat.cut.rest.length;
+        seat.speaks = seat.uncaptioned = false;
+        resolveCut(seat, true);
+        if (incomplete) watchdog(seat);
+        break;
+      }
+      case 'student_text': {
+        const asks = seat.cut?.line.question?.id;
+        const filler = Boolean(seat.cut?.rest.length && isListening(item.text) && !seat.askedCards.size && !asks);
+        seat.uncaptioned = false;
+        untimer(seat, 'caption');
+        if (filler) { untimer(seat, 'watch'); seat.waiting = false; resolveCut(seat, true); break; }
+        const buffered = seat.cut?.hers.splice(0) ?? [];
+        resolveCut(seat, false);
+        say(seat, 'person', tidy(item.text));
+        show({ heard: tidy(item.text) });
+        for (const next of buffered) realtimeEvent(seat, next);
+        break;
+      }
+      case 'ling_starts':
+        untimer(seat, 'watch'); seat.waiting = false;
+        if (seat.line?.whole) flushVoice(seat, true);
+        seat.line ??= newLine(seat);
+        seat.question = null;
+        seat.making = true;
+        if (snapshot.code === 'no_answer') show({ code: null });
+        break;
+      case 'ling_text':
+        if (seat.cut && !seat.cut.taken) break;
+        seat.line ??= newLine(seat);
+        seat.line.text += item.text;
+        show({ reply: tidy(seat.line.text) });
+        break;
+      case 'ling_audio': {
+        if (seat.paused || (seat.cut && !seat.cut.taken)) break;
+        seat.line ??= newLine(seat);
+        const pcm = Uint8Array.from(atob(item.data), c => c.charCodeAt(0));
+        // The ear only needs the unplayed tail, plus the output latency.
+        const audio = seat.line.audio;
+        audio.push(pcm);
+        seat.line.played += player.playPcm(pcm, item.rate);
+        let bytes = Math.ceil((player.leftMs() + SOUND_LATE_MS) * item.rate / 1000) * 2;
+        let i = audio.length;
+        while (i && bytes > 0) bytes -= audio[--i].length;
+        if (i) audio.splice(0, i);
+        break;
+      }
+      case 'tool_call': callTool(seat, item); break;
+      case 'turn_over': {
+        if (item.cut) { flushVoice(seat, true); seat.making = false; answerTools(seat, false); break; }
+        if (answerTools(seat, true)) break;
+        seat.making = false;
+        if (seat.line) {
+          seat.line.whole = true;
+          if (seat.line.played >= 3000) seat.pace = tidy(seat.line.text).length / seat.line.played;
+          finishWhenQuiet(seat, seat.line);
+        }
+        break;
+      }
+      case 'refused': show({ code: 'service_refused' }); break;
+      default: return;
+    }
+    show();
+    quietSoon(seat);
+  }
+
+  function callTool(seat, item) {
+    const entry = { id: item.id, name: item.name, answer: null, late: false };
+    seat.calls.set(item.id, entry);
+    (seat.batch ??= []).push(entry);
+    entry.request = (async () => {
+      let args;
+      try { args = JSON.parse(item.args); } catch { entry.answer = { state: 'failed', result: 'invalid_arguments' }; return; }
+      const body = { id: item.id, name: item.name, args };
+      if (item.name === 'text_side' && args?.op === 'answer') await flushRows(seat);
+      if (!active(seat) || seat.engineEnded) return;
+      let reply = await door(seat, 'call', body);
+      if (!reply.status && active(seat)) reply = await door(seat, 'call', body);
+      if (!active(seat)) return;
+      const answer = good(reply) && reply.body?.state ? reply.body : { state: 'failed', result: codeOf(reply.body, 'engine_away') };
+      if (answer.state === 'ended') { engineEnded(seat, answer.reason); return; }
+      // A long poll can deliver the terminal result or card before the
+      // earlier call response. Do not replace it with an older snapshot.
+      if (entry.answer && (!pendingCall(entry.answer) || (entry.answer.state === 'waiting_for_yes' && answer.state === 'working'))) return;
+      if (item.name === 'text_side' && args?.op === 'answer' && answer.state === 'done' && typeof args.card === 'string') {
+        closeCard(seat, 'card-' + args.card.replace(/^card-/, ''));
+      }
+      callAnswered(seat, entry, answer);
+    })();
+  }
+  function callAnswered(seat, entry, answer) {
+    entry.answer = answer;
+    if (answer.sound) {
+      seat.paused = true;
+      if (seat.making) send(seat, talk.stop());
+      flushVoice(seat, true);
+      untimer(seat, 'watch'); seat.waiting = false;
+      show({ state: 'paused', code: 'sound_here' });
+    }
+    if (entry.late && (!pendingCall(answer) || answer.state === 'waiting_for_yes')) {
+      if (!pendingCall(answer)) seat.calls.delete(entry.id);
+      if (!answer.sound) seat.notes.push({ text: quietResult(entry.name, answer) });
+      quietSoon(seat);
+    }
+  }
+  function answerTools(seat, goOn) {
+    const batch = seat.batch;
+    seat.batch = null;
+    if (!batch?.length) return false;
+    const turn = seat.turn;
+    const connection = seat.connection;
+    void Promise.all(batch.map(entry => entry.request)).then(() => {
+      if (!active(seat)) return;
+      const same = connection === seat.connection;
+      const continueReply = same && goOn && turn === seat.turn && !seat.paused && !seat.cut;
+      const answers = batch.map(entry => {
+        const answer = entry.answer ?? { state: 'failed', result: 'engine_away' };
+        entry.late = !same || pendingCall(answer);
+        if (!entry.late) seat.calls.delete(entry.id);
+        if (!same && !pendingCall(answer) && seat.calls.has(entry.id)) {
+          seat.calls.delete(entry.id);
+          if (!answer.sound) seat.notes.push({ text: quietResult(entry.name, answer) });
+        }
+        return { id: entry.id, output: JSON.stringify({ state: answer.state, result: answer.result,
+          ...(answer.state === 'working' ? { note: 'The result will come later.' } : {}),
+          ...(answer.state === 'waiting_for_yes' ? { note: 'The question is on screen; nothing has happened yet.' } : {}) }) };
+      });
+      if (same) {
+        send(seat, talk.tool(answers, continueReply));
+        if (continueReply) { if (seat.line) seat.line.text += ' '; watchdog(seat); }
+        else if (turn === seat.turn) seat.making = false;
+      }
+      quietSoon(seat);
+    });
+    return goOn;
+  }
+
+  function closeCard(seat, id) {
+    seat.closedCards.add(id);
+    seat.knownItems.delete(id);
+    seat.askedCards.delete(id);
+    seat.notes = seat.notes.filter(note => note.id !== id);
+    if (seat.question?.id === id) seat.question = null;
+  }
+  function seatEvent(seat, item) {
+    onEvent(item);
+    if (seat.mode !== 'realtime') return;
+    switch (item.kind) {
+      case 'state':
+        for (const value of item.items ?? []) {
+          if (seat.knownItems.has(value.id) || seat.closedCards.has(value.id) || !value.text) continue;
+          seat.knownItems.set(value.id, value.text);
+          if (value.section === 'question') seat.notes.push({ id: value.id, text: value.text + '\nAsk this aloud, with the choices.' });
+          else if (value.weight === 'tell') seat.notes.push({ text: value.text });
+          else if (value.weight === 'quiet') seat.asides.push(value.text);
+        }
+        break;
+      case 'typed': seat.notes.push({ text: 'They typed in chat. Say briefly that your text side will answer there.' }); break;
+      case 'card_closed': closeCard(seat, item.id); break;
+      case 'card_open': {
+        const entry = seat.calls.get(item.call_id);
+        if (entry && (!entry.answer || entry.answer.state === 'working')) callAnswered(seat, entry, { state: 'waiting_for_yes' });
+        break;
+      }
+      case 'call': {
+        const entry = seat.calls.get(item.call_id);
+        if (entry) callAnswered(seat, entry, item);
+        break;
+      }
+    }
+    quietSoon(seat);
+  }
+
+  function quietSoon(seat) {
+    if (!ready(seat) || seat.paused || seat.handingOff || seat.speaks || player.playing() || seat.timers.quiet !== undefined) return;
+    if (seat.mode === 'realtime') {
+      if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned) return;
+      for (const text of seat.asides.splice(0)) send(seat, talk.aside(text));
+      if (!seat.notes.length) return;
+    } else if (seat.task || seat.speech.length || ![...cards.keys()].some(id => !announced.has(id))) return;
+    timer(seat, 'quiet', QUIET_MS, () => {
+      if (!ready(seat) || seat.paused || seat.speaks || player.playing()) return;
+      if (seat.mode === 'realtime') {
+        if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned) return;
+        const note = seat.notes.shift();
+        if (!note) return;
+        seat.question = note.id ? note : null;
+        send(seat, talk.note(note.text));
+        watchdog(seat);
+      } else {
+        if (seat.task || seat.speech.length) return;
+        for (const [id, questions] of cards) {
+          if (announced.has(id)) continue;
+          announced.add(id);
+          const text = spokenPart((questions ?? []).map(question => question.question).join('\n'));
+          if (!text) continue;
+          queueSpeech(seat, text, id);
+          break;
+        }
+      }
+    });
+  }
+
+  // Cascade: only the first model segment can stream immediately. After a
+  // tool boundary, a segment is not known to be the final answer until the
+  // turn completes. Keep just the current candidate, not intermediate replies.
+  const activeCascade = seat => Boolean(seat && active(seat) && seat.mode === 'cascade');
+  function runOf(seat, id) {
+    if (!seat.runs.has(id)) {
+      if (seat.runs.size >= 128) seat.runs.delete(seat.runs.keys().next().value);
+      seat.runs.set(id, { id, opening: '', last: '', stream: createSpokenStream(), sentences: 0, chars: 0 });
+    }
+    return seat.runs.get(id);
+  }
+  function advanceRun(seat, run) {
+    if (!run.aloud || run.cut || run.spoken) return;
+    const accept = pieces => {
+      for (const piece of pieces) {
+        if (run.sentences >= 2 || run.chars >= CLAUSE_CHARS) break;
+        const separator = run.sentences ? 1 : 0;
+        const text = piece.slice(0, CLAUSE_CHARS - run.chars - separator).replace(/[\uD800-\uDBFF]$/, '').trimEnd();
+        if (!text) break;
+        run.sentences++;
+        run.chars += text.length + separator;
+        queueSpeech(seat, text, null, run.id);
+      }
+    };
+    if (run.opening) { accept(run.stream.push(run.opening)); run.opening = ''; }
+    if ((run.openDone || run.done) && !run.flushed) { run.flushed = true; accept(run.stream.finish()); }
+    if (run.done) {
+      if (run.tool && run.sentences < 2) {
+        const final = createSpokenStream();
+        accept(final.push(run.last));
+        accept(final.finish());
+      }
+      run.last = '';
+      run.spoken = true;
+    }
+  }
+  function queueSpeech(seat, text, card, run) {
+    seat.speech.push({ text, card, run });
+    pumpSpeech(seat);
+  }
+  function pumpSpeech(seat) {
+    if (!ready(seat) || seat.speaks || seat.task || player.playing()) return;
+    while (seat.speech[0]?.card && !cards.has(seat.speech[0].card)) seat.speech.shift();
+    if (!seat.speech.length) { quietSoon(seat); return; }
+    const socket = seat.connection.sockets.speak;
+    const id = socket.start();
+    if (!id) return;
+    const line = seat.speech.shift();
+    seat.task = { ...line, id, spokenMs: 0, whole: false };
+    seat.audible = seat.task;
+    socket.text(line.text);
+    socket.finish();
+    timer(seat, 'tts', 12_000, () => void reconnect(seat));
+  }
+  function speakEvent(seat, item) {
+    if (seat.task?.id !== item.id) return;
+    if (item.kind === 'audio') {
+      seat.task.spokenMs += player.playPcm(item.data, item.rate);
+      show();
+    } else if (item.kind === 'task_finished' || item.kind === 'task_failed') {
+      untimer(seat, 'tts');
+      seat.task.whole = item.kind === 'task_finished' && !item.cancelled && seat.task.spokenMs > 0;
+      seat.task = null;
+      pumpSpeech(seat);
+    }
+  }
+  function cutCascade(seat) {
+    const line = seat.audible;
+    const playing = player.playing();
+    const left = player.leftMs();
+    const part = line && (seat.task || playing) && !line.card ? heardOf({ ...line, leftMs: left }) : null;
+    const unsaid = seat.speech.filter(piece => !piece.card && (!line?.run || piece.run === line.run)).map(piece => piece.text);
+    for (const run of seat.runs.values()) {
+      if (!run.aloud) continue;
+      run.cut = true;
+      run.opening = run.last = '';
+      run.stream = null;
+    }
+    seat.speech = [];
+    seat.audible = null;
+    seat.connection?.sockets.speak?.cancel();
+    player.dropQueue();
+    return tail([part?.unheard, ...unsaid].filter(Boolean).join(' '), 200);
+  }
+  function hearEvent(seat, item) {
+    switch (item.kind) {
+      case 'speech_started': seat.speaks = true; player.duck(); untimer(seat, 'quiet'); return;
+      case 'transcription_failed': seat.speaks = false; player.duck(false); pumpSpeech(seat); return;
+      case 'transcript': {
+        seat.speaks = false;
+        if (!item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); return; }
+        const unheard = cutCascade(seat);
+        player.duck(false);
+        show({ heard: item.text });
+        const request = { project_root: '', ...(app ? { skill_name: app } : {}), ...chat, session_id: seat.session,
+          message: item.text, heard: true, ...(unheard ? { unheard } : {}) };
+        void Promise.resolve().then(() => sendChat(request)).then(reply => {
+          if (reply?.sent === false || (Number.isFinite(reply?.status) && !good(reply))) throw new Error('chat_refused');
+        }).catch(() => { if (active(seat)) show({ code: 'chat_refused' }); });
+        quietSoon(seat);
+        return;
+      }
+    }
+  }
+
+  function resume() {
+    if (!current?.paused || !ready(current) || opening || ending) return view();
+    current.paused = false;
+    quietSoon(current);
+    return show({ state: 'live', code: null });
+  }
+
+  // Playback may outlast the TTS task. Start the next queued sentence only
+  // after the player reaches quiet, so a cut has one audible line to measure.
+  function playerQuiet() {
+    show();
+    if (activeCascade(current)) pumpSpeech(current);
+    else if (current) quietSoon(current);
+  }
+
+  return { start, switchMode, end, resume, updatePage, event, view,
+    subscribe(listener) { listeners.add(listener); return () => listeners.delete(listener); } };
+}
