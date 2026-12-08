@@ -18,20 +18,10 @@ export const SubagentDetail: React.FC<{
   pendingAskUser?: PendingAskUser | null;
   onRespondToAskUser?: (questionId: string, answers: AskUserAnswer[]) => void;
 }> = ({ entry, pendingAskUser, onRespondToAskUser }) => {
-  // Auto-scroll the same way the main chat does: follow tool calls and the
-  // final result as they stream in, cancel when the user scrolls up, resume
-  // when they scroll back to bottom. Tool-step count drives the
-  // message-length signal; currentActivity + resultText drive the
-  // streaming-text growth signal. The pane mounts this keyed by subagent,
-  // so the hook resets cleanly when another one is opened.
-  const { chatEndRef, showScrollButton, scrollToBottom } = useAutoScroll(
-    { length: entry.toolSteps?.length ?? 0 },
-    {
-      isGenerating: entry.status === 'running',
-      text: (entry.resultText || '') + (entry.report || ''),
-      liveText: entry.currentActivity || '',
-    },
-  );
+  // Auto-scroll the same way the main chat does: follow what streams in,
+  // stop when the reader scrolls up, resume at the bottom. The pane mounts
+  // this keyed by subagent, so it starts fresh for each one.
+  const { chatEndRef, showScrollButton, scrollToBottom } = useAutoScroll();
   const name = entry.agentName || entry.subagentId;
 
   return (

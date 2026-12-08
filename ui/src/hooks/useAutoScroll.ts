@@ -1,5 +1,10 @@
 /**
- * Auto-scroll hook — follows new messages and content blocks to the bottom.
+ * Auto-scroll hook — follows the list down to its bottom while it grows.
+ *
+ * What grows is watched in the DOM (a MutationObserver on the list), not
+ * guessed from message fields: a new chat's first reply streamed with an
+ * extra row after it in the store and was never followed. `place` names what
+ * the list shows (a session); a new one starts at the bottom, following.
  *
  * Whether it follows is decided in lib/followBottom.mts after every scroll the
  * reader makes, whatever moved it (wheel, trackpad, touch, scrollbar,
@@ -12,10 +17,8 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { followsAfter } from '../lib/followBottom.mts';
 
-export function useAutoScroll(messages: { length: number }, lastMsg: { isGenerating?: boolean; content?: readonly unknown[]; text?: string; liveText?: string; segments?: readonly unknown[] } | undefined) {
+export function useAutoScroll(place?: string | null) {
   const chatEndRef = useRef<HTMLDivElement>(null);
-  const lastChatCountRef = useRef(0);
-  const lastContentLenRef = useRef(0);
   const isNearBottomRef = useRef(true);
   const ownTopRef = useRef<number | null>(null);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -63,30 +66,37 @@ export function useAutoScroll(messages: { length: number }, lastMsg: { isGenerat
       updateScrollButton(container);
     };
 
+    // Follow any change in the list, at most once a frame.
+    let frame = 0;
+    const grown = new MutationObserver(() => {
+      if (!isNearBottomRef.current || frame) return;
+      frame = requestAnimationFrame(() => {
+        frame = 0;
+        if (isNearBottomRef.current) doScrollToBottom();
+      });
+    });
+    grown.observe(container, { childList: true, subtree: true, characterData: true });
+
     container.addEventListener('wheel', onWheel, { passive: true });
     container.addEventListener('touchstart', onTouchStart, { passive: true });
     container.addEventListener('touchmove', onTouchMove, { passive: true });
     container.addEventListener('scroll', onScroll, { passive: true });
     return () => {
+      grown.disconnect();
+      cancelAnimationFrame(frame);
       container.removeEventListener('wheel', onWheel);
       container.removeEventListener('touchstart', onTouchStart);
       container.removeEventListener('touchmove', onTouchMove);
       container.removeEventListener('scroll', onScroll);
     };
-  }, [updateScrollButton]);
+  }, [updateScrollButton, doScrollToBottom]);
 
-  const lastContentLen = lastMsg?.isGenerating ? (lastMsg.content?.length || 0) : 0;
-  // Track text growth (liveText during streaming, text after finalize) and segments
-  // so multi-line output triggers auto-scroll, not just new messages or content blocks.
-  const lastTextLen = (lastMsg?.liveText?.length || 0) + (lastMsg?.text?.length || 0);
-  const lastSegmentsLen = lastMsg?.segments?.length || 0;
+  // Another session shown: start at its bottom, following.
   useEffect(() => {
-    if (isNearBottomRef.current) {
-      doScrollToBottom();
-    }
-    lastChatCountRef.current = messages.length;
-    lastContentLenRef.current = lastContentLen;
-  }, [messages.length, lastContentLen, lastTextLen, lastSegmentsLen, doScrollToBottom]);
+    isNearBottomRef.current = true;
+    setShowScrollButton(false);
+    doScrollToBottom();
+  }, [place, doScrollToBottom]);
 
   const scrollToBottom = useCallback(() => {
     isNearBottomRef.current = true;

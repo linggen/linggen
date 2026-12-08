@@ -37,7 +37,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
 }) => {
   // --- Stores ---
   const displayMessages = useChatStore((s) => s.displayMessages);
-  const chatMessages = useChatStore((s) => s.messages);
   const agents = useServerStore((s) => s.agents);
   const models = useServerStore((s) => s.models);
   const skills = useServerStore((s) => s.skills);
@@ -65,8 +64,7 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   const modelPickerOpen = useUiStore((s) => s.modelPickerOpen);
 
   // --- Auto-scroll ---
-  const lastMsg = chatMessages[chatMessages.length - 1];
-  const { chatEndRef, scrollToBottom, showScrollButton } = useAutoScroll(chatMessages, lastMsg);
+  const { chatEndRef, scrollToBottom, showScrollButton } = useAutoScroll(sessionId);
 
   // --- Run info ---
   const { runningMainRunIds, runningRunIdBySession } = useRunInfo();
