@@ -395,6 +395,16 @@ fn the_caps_hold_and_the_render_fits() {
     );
 }
 
+#[test]
+fn opening_marks_only_rendered_items_told() {
+    let items = (0..8).map(|n| Item::new(format!("d{n}"), Section::Did, "x".repeat(200), n)).collect();
+    let view = TalkView { items, rows: 0 };
+    let (opening, ids) = view.at_open().unwrap();
+    assert!(ids.len() < 8);
+    for id in &ids { assert!(opening.contains(&format!("did {id}:"))); }
+    assert_eq!(view.untold(&ids.into_iter().collect()).len(), 8 - opening.matches("\n- did ").count());
+}
+
 /// The view's start: the first row of the newest text turn, typed or the
 /// engine's; a spoken line is not one.
 #[test]

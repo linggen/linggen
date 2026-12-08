@@ -240,14 +240,17 @@ impl TalkView {
             return None;
         }
         let mut out = format!("\n\n{MARKER} as this talk opens:");
+        let mut ids = Vec::new();
         for item in &items {
             let line = format!("\n- {} {}: {}", item.section.word(), item.id, item.text);
             if out.chars().count() + line.chars().count() > RENDER_CHARS {
                 break;
             }
             out.push_str(&line);
+            if pushed(item) {
+                ids.push(item.id.clone());
+            }
         }
-        let ids = items.into_iter().filter(|i| pushed(i)).map(|i| i.id.clone()).collect();
         Some((out, ids))
     }
 
