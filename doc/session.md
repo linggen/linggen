@@ -99,8 +99,8 @@ recall scope. A task's end or an approved plan in that talk has the same set.
   a skill she takes up there, her memory and notes, `AskUser` and `Voice`. Her
   other tools are a line each in the directory, under the same gate. At an app
   that names none, hers are in hand as at home. The companion's hand is
-  shorter, everywhere: her talk's few tools, her memory and notes, and the
-  place's own; the rest is in the directory (`toolset.rs` `HER_HAND`).
+  shorter, everywhere: her talk's few tools, her memory's search and save, her
+  notes, and the place's own; the rest is in the directory (`toolset.rs` `HER_HAND`).
 - Her prompt carries the owner's memory part, and the manuals of the tools in
   hand only: a game's talk stays a talk, not a coding session. What is put
   before her words is the app's recall only.

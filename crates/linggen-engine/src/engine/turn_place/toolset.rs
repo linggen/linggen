@@ -87,6 +87,14 @@ const HER_OWN_TURN: &[&str] = &[
 const HER_OWN_TURN_AT_AN_APP: &[&str] =
     &["AppTool", "WebSearch", "Voice", "note_write", "note_done", "agent_chat"];
 
+/// Her memory's upkeep, kept out of her hand: she searches and saves as she
+/// talks; mending rows is rare, and in her directory.
+const HER_MEMORY_IN_THE_DIRECTORY: &[&str] = &[
+    "mcp__memory__memory_upkeep",
+    "mcp__memory__memory_update",
+    "mcp__memory__memory_delete",
+];
+
 /// What is never hers, whoever asked: the question cards she has no screen
 /// for, and handing work to a helper — a helper is another agent, and long
 /// work is Ling's (her soul: "setting others to work is Ling's").
@@ -223,7 +231,8 @@ impl AgentEngine {
     /// app's own, whatever she takes up there, her memory and notes and the
     /// ways to ask and to be heard; a game's turn does not carry the manual of
     /// every tool she has. The companion, when the person asked her, carries
-    /// [`HER_HAND`], her memory and notes, and the place's own tools.
+    /// [`HER_HAND`], her memory's search and save, her notes, and the place's
+    /// own tools.
     ///
     /// A live voice: [`VOICE_HAND`] and the app's own tools it names
     /// instant ([`AgentEngine::is_instant`]), unless one would take a
@@ -244,7 +253,7 @@ impl AgentEngine {
         }
         if self.companion_turn() == Some(CompanionTurn::Asked) {
             return HER_HAND.contains(&name)
-                || memory
+                || (memory && !HER_MEMORY_IN_THE_DIRECTORY.contains(&name))
                 || self.tools.skill_tools.contains_key(name)
                 || self.own_note_tools().any(|note| note == name);
         }

@@ -190,7 +190,7 @@ fn asked_she_has_lings_set_less_what_is_never_hers_and_a_short_hand() {
     for in_hand in ["WebSearch", "Express", "agent_chat", "mcp__memory__memory_search"] {
         assert!(her.in_hand(in_hand), "{in_hand}");
     }
-    for in_directory in ["Bash", "Write", "Read", "Glob"] {
+    for in_directory in ["Bash", "Write", "Read", "Glob", "mcp__memory__memory_upkeep", "mcp__memory__memory_delete"] {
         assert!(!her.in_hand(in_directory), "{in_directory}");
     }
     her.tools.builtins.person_spoke = false;
