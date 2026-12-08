@@ -60,6 +60,11 @@ export function clausesOf(text) {
 const sentencePieces = (text) => text.split(SENTENCE_END).map((p) => p.trim()).filter(Boolean);
 const joinSpeech = (before, after) => before ? before + (/[。！？]$/.test(before) ? '' : ' ') + after : after;
 
+// Where something shown, not said (inline code, a path, a URL, a file name, a
+// picture) was taken out of a sentence. Such a sentence would sound broken
+// ("I checked and."), so it is not spoken at all: the next whole one is.
+const LOST = '\u2063';
+
 // Strip display-only blocks before plainSpeech flattens Markdown into words.
 function speakableText(text) {
   let fence = null;
@@ -80,18 +85,18 @@ function speakableText(text) {
   }
   const clean = lines.join('\n')
     .replace(/<!--[^]*?(?:-->|$)|<(pre|code)\b[^>]*>[^]*?(?:<\/\1\s*>|$)/gi, ' ')
-    .replace(/(`+)[^\n]*?(?:\1|(?=\n|$))/g, ' ')
-    .replace(/!\[[^\]\n]*\](?:\([^\n]*?\)|\[[^\]\n]*\])?/g, ' ')
+    .replace(/(`+)[^\n]*?(?:\1|(?=\n|$))/g, ` ${LOST} `)
+    .replace(/!\[[^\]\n]*\](?:\([^\n]*?\)|\[[^\]\n]*\])?/g, ` ${LOST} `)
     .replace(/\[([^\]\n]*)\]\([^\n]*?\)/g, '$1')
     // URLs, slash paths (absolute or relative), Windows paths, and bare filenames.
     // Keep trailing sentence punctuation, not the path it was attached to.
     .replace(/(?:\b[a-z][a-z0-9+.-]*:\/\/|\bwww\.|\bmailto:|\b[A-Za-z]:[\\/]|[~.]{1,2}[\\/]|[\\/]|[A-Za-z0-9_.-]+[\\/])[^\s<>「」“”"'`，。！？；、]*/giu, keepEnd)
-    .replace(/(?<![\w.])(?:[\w-]+\.)+[a-z][a-z0-9]{1,11}\b/gi, ' ');
+    .replace(/(?<![\w.])(?:[\w-]+\.)+[a-z][a-z0-9]{1,11}\b/gi, ` ${LOST} `);
   return plainSpeech(clean).replace(/[ \t]+([,.!?;:，。！？；：、])/g, '$1');
 }
 
 function keepEnd(token) {
-  return ' ' + (token.match(/[.!?,;:)\]]+$/)?.[0] ?? '');
+  return ` ${LOST}` + (token.match(/[.!?,;:)\]]+$/)?.[0] ?? '');
 }
 
 function speakablePieces(text, final) {
@@ -101,7 +106,7 @@ function speakablePieces(text, final) {
   // abbreviations); Chinese punctuation is unambiguous at the end of a delta.
   if (!final && !/[。！？]$/.test(clean) && !/\n[ \t]*$/.test(text)
       && !(/[.!?…]$/.test(clean) && /\s$/.test(text))) pieces.pop();
-  return pieces.filter((piece) => /[\p{L}\p{N}]/u.test(piece));
+  return pieces.filter((piece) => !piece.includes(LOST) && /[\p{L}\p{N}]/u.test(piece));
 }
 
 function budgetedSpeech(pieces) {

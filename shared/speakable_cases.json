@@ -13,15 +13,16 @@
   {"name":"unclosed fence","input":"我先试一下。\n```sh\necho hidden.","spoken":"我先试一下。"},
   {"name":"tilde fence","input":"~~~~python\nprint('no')\n~~~~\nThe sample works.","spoken":"The sample works."},
   {"name":"indented code","input":"    print('no')\n\treturn false\nIt passed.","spoken":"It passed."},
-  {"name":"inline code","input":"用了 `parseValue()` 就没问题了。","spoken":"用了 就没问题了。"},
+  {"name":"inline code","input":"用了 `parseValue()` 就没问题了。","spoken":""},
   {"name":"unordered list and continuation","input":"Here is the result.\n- Do not read.\n  Neither this.\n- Not this either.\n\nThe test passed.","spoken":"Here is the result. The test passed."},
   {"name":"ordered list only","input":"1. Start here.\n2) Then go there.","spoken":""},
   {"name":"table with pipes","input":"| Test | Result |\n| --- | --- |\n| Build | OK |\n\nAll checks passed.","spoken":"All checks passed."},
   {"name":"table without outer pipes","input":"Test | Status\n--- | :---:\nA | Passed\n\nReady.","spoken":"Ready."},
-  {"name":"absolute and relative paths","input":"I checked /tmp/build.log and ./out/result.txt. All passed.","spoken":"I checked and. All passed."},
+  {"name":"absolute and relative paths","input":"I checked /tmp/build.log and ./out/result.txt. All passed.","spoken":"All passed."},
   {"name":"filename and Windows path alone","input":"parse.rs\nC:\\Users\\builder\\notes.txt\nFixed the parser.","spoken":"Fixed the parser."},
   {"name":"bare URL only","input":"https://example.com/report?x=1\nwww.example.com","spoken":""},
-  {"name":"Chinese path and URL punctuation","input":"日志在/tmp/build.log。详情见https://example.com/report。任务结束了。","spoken":"日志在。详情见。"},
+  {"name":"Chinese path and URL punctuation","input":"日志在/tmp/build.log。详情见https://example.com/report。任务结束了。","spoken":"任务结束了。"},
   {"name":"image not read aloud","input":"![A screenshot](https://example.com/image.png)\nEverything is ready.","spoken":"Everything is ready."},
-  {"name":"long reply cut at a word boundary","input":"I checked the build, read the notes, and compared the results with the previous version before writing a summary of everything that happened during the afternoon while the rest of the team was working on their own tasks and waiting for a quick update from me. Every test passed.","spoken":"I checked the build, read the notes, and compared the results with the previous version before writing a summary of everything that happened during the afternoon while the rest of the team was working on their own tasks and waiting for a"}
+  {"name":"long reply cut at a word boundary","input":"I checked the build, read the notes, and compared the results with the previous version before writing a summary of everything that happened during the afternoon while the rest of the team was working on their own tasks and waiting for a quick update from me. Every test passed.","spoken":"I checked the build, read the notes, and compared the results with the previous version before writing a summary of everything that happened during the afternoon while the rest of the team was working on their own tasks and waiting for a"},
+  {"name":"inline code then a plain sentence","input":"I renamed `parse_value` to `parse`. The tests pass.","spoken":"The tests pass."}
 ]
