@@ -127,7 +127,8 @@ pub async fn mission_fact_loop(state: Arc<ServerState>) {
         }
         let quiet = quiet_now(&state).await;
         record_waits(&waiting, quiet.as_ref());
-        let ready = quiet.is_none() && super::triggers::user_sees(&state, super::triggers::Sight::Screen);
+        let ready =
+            quiet.is_none() && super::triggers::user_sees(&state, super::triggers::Sight::Screen);
         let taken = take_ready(&mut HELD.lock().unwrap_or_else(|e| e.into_inner()), ready);
         for run in taken {
             hand(&state, &run).await;
@@ -172,14 +173,30 @@ fn later_clean_run(runs: &[MissionRunEntry], run_id: &str) -> Option<u64> {
 fn kickoff(label: &str, entry: &MissionRunEntry, lines: &[String]) -> String {
     format!(
         "You've been woken by a background event on the user's machine. The background \
-         job \"{label}\" ran on its own at {} (status: {}). What the engine recorded about \
-         the run:\n{}\n\nDecide whether it's worth telling the user. If so, say one or \
-         two brief sentences in your voice. If it's not worth interrupting them, say nothing. \
-         Never nag.",
+         job \"{label}\" ran on its own at {} (status: {}). {} What the engine recorded \
+         about the run:\n{}\n\nDecide whether it's worth telling the user. If so, say one \
+         or two brief sentences in your voice. If it's not worth interrupting them, say \
+         nothing. Never nag.",
         local_time(entry.triggered_at),
         entry.status,
+        outcome(entry),
         lines.join("\n"),
     )
+}
+
+/// Whether the run got to the end, said plainly: "completed" beside a list of
+/// failed calls once read to her as "it didn't run" (2026-12-09, a dream whose
+/// one refused call was a side check).
+fn outcome(entry: &MissionRunEntry) -> &'static str {
+    match (entry.status.as_str(), entry.hit_limit) {
+        ("completed", false) => {
+            "It ran to the end; the steps below went wrong along the \
+                                 way and the run went on without them."
+        }
+        ("completed", true) => "It stopped at its step limit, short of the end.",
+        ("failed", _) => "It did not finish.",
+        _ => "Whether it finished is not recorded.",
+    }
 }
 
 /// One line per fact, in the record's own terms.
@@ -276,6 +293,7 @@ mod tests {
             "{text}"
         );
         assert!(text.contains("(status: completed)"), "{text}");
+        assert!(text.contains("It ran to the end;"), "{text}");
         assert!(
             text.contains(
                 "- fetch exited with status 3; the last of its error output: \"host unreachable\""
