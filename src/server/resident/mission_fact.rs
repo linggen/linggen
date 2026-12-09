@@ -150,7 +150,7 @@ async fn hand(state: &Arc<ServerState>, run: &Held) {
 fn for_run(state: &ServerState, run: &Held) -> Option<String> {
     let runs = state.missions.list_mission_runs(&run.mission_id).ok()?;
     let entry = runs.iter().find(|r| r.run_id == run.run_id)?;
-    if entry.attended || !entry.faulted() {
+    if entry.attended || !worth_telling(entry) {
         return None;
     }
     let streak = streak::streak(&runs, &run.run_id);
@@ -160,6 +160,20 @@ fn for_run(state: &ServerState, run: &Held) -> Option<String> {
         later.map(|at| format!("- a later run, at {}, had nothing go wrong", local_time(at))),
     );
     Some(kickoff(&run.label, entry, &lines))
+}
+
+/// Refusals alone need no wake; unkept failures have unknown kinds.
+fn worth_telling(entry: &MissionRunEntry) -> bool {
+    use crate::engine::run_faults::FailureKind;
+
+    entry.status == "failed"
+        || entry.hit_limit
+        || entry.failure_count as usize > entry.failures.len()
+        || (entry.faulted()
+            && entry
+                .failures
+                .iter()
+                .any(|f| f.kind != FailureKind::Refused))
 }
 
 /// When the newest run that ran is a later one than `run_id` and nothing
@@ -273,6 +287,68 @@ mod tests {
             failure_count: 1,
             ..Default::default()
         }
+    }
+
+    fn refused() -> ToolFailure {
+        ToolFailure {
+            tool: "probe".into(),
+            kind: FailureKind::Refused,
+            exit: None,
+            tail: None,
+        }
+    }
+
+    #[test]
+    fn completed_with_only_refusals_is_not_worth_telling() {
+        let e = MissionRunEntry {
+            failures: vec![refused()],
+            ..entry()
+        };
+        assert!(!worth_telling(&e));
+        assert!(!worth_telling(&MissionRunEntry {
+            failures: vec![],
+            failure_count: 0,
+            ..entry()
+        }));
+    }
+
+    #[test]
+    fn unkept_failures_are_unknown_and_worth_telling() {
+        let e = MissionRunEntry {
+            failures: vec![refused()],
+            failure_count: 2,
+            ..entry()
+        };
+        assert!(worth_telling(&e));
+    }
+
+    #[test]
+    fn refusal_with_real_failure_is_told_and_both_are_named() {
+        let e = MissionRunEntry {
+            failures: vec![refused(), failed_fetch()],
+            failure_count: 2,
+            ..entry()
+        };
+        assert!(worth_telling(&e));
+        let lines = fact_lines(&e, None);
+        assert!(lines.iter().any(|line| line.contains("probe was refused")));
+        assert!(lines.iter().any(|line| line.contains("fetch exited")));
+    }
+
+    #[test]
+    fn failed_or_limited_runs_are_told_even_with_only_refusals() {
+        let e = MissionRunEntry {
+            failures: vec![refused()],
+            ..entry()
+        };
+        assert!(worth_telling(&MissionRunEntry {
+            status: "failed".into(),
+            ..e.clone()
+        }));
+        assert!(worth_telling(&MissionRunEntry {
+            hit_limit: true,
+            ..e
+        }));
     }
 
     #[test]

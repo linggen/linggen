@@ -312,7 +312,7 @@ option for her to relay. Her own failures do not wake her again.
 
 An unattended mission fault is separate: keep the recorded facts for when
 the person is back, outside quiet hours. She may put them in her own words
-or stay silent; a clean or cancelled run is not news.
+or stay silent; a clean or cancelled run is not news. A completed run whose only failures are known refusals and which did not hit its limit does not wake her; unkept failures remain unknown.
 
 ### App moments — an app tells her, she speaks when it has gone quiet
 
