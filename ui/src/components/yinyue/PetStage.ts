@@ -192,7 +192,6 @@ export class PetStage {
   async loadFox(url: string): Promise<void> {
     const fox = await FoxBody.load(url, FOX_HEIGHT);
     fox.root.rotation.y = FOX_TURN;
-    this.placeFox(fox);
     fox.root.visible = false;
     this.scene.add(fox.root);
     this.fox = fox;
@@ -727,14 +726,6 @@ export class PetStage {
    *  the spell or hidden as the fox, and a resize must still frame the girl. */
   private humanBox: { center: THREE.Vector3; size: THREE.Vector3 } | null = null;
 
-  /** The fox stands a little below the middle of the girl's frame, not at her
-   *  feet: the dock's talk input and buttons cover its lower third. */
-  private placeFox(fox: FoxBody) {
-    if (!this.humanBox) return;
-    const { center, size } = this.humanBox;
-    fox.root.position.set(center.x, center.y - size.y * 0.08, center.z);
-  }
-
   private frameCamera(vrm: VRM) {
     if (!this.humanBox) {
       const box = new THREE.Box3().setFromObject(vrm.scene);
@@ -752,7 +743,6 @@ export class PetStage {
 
     this.camera.position.set(center.x, center.y, center.z + dist);
     this.camera.lookAt(center.x, center.y, center.z);
-    if (this.fox) this.placeFox(this.fox);
   }
 
   private resize() {

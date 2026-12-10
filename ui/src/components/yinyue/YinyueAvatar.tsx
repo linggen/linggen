@@ -358,7 +358,7 @@ export const YinyueAvatar: React.FC = () => {
         </button>
       )}
       {composing && (
-        <div className="absolute inset-x-2 bottom-20 flex items-center gap-1.5" data-no-drag>
+        <div className="absolute inset-x-2 bottom-2 flex items-center gap-1.5" data-no-drag>
           <button
             type="button"
             data-no-drag
