@@ -21,12 +21,18 @@
  * storage): the renderer is taken down, her voice and bubble stay, and a small
  * button in her corner brings her back.
  *
+ * Two forms: quiet, she is the fox (`/yinyue-fox.glb`); while she talks — her
+ * voice playing or her words in the bubble — she is the girl. Double-click
+ * switches by hand; her next start or end of talking goes back to that rule.
+ * This component is the one place that decides the form; PetStage plays it.
+ * Without the fox file she stays the girl.
+ *
  * Loads `/yinyue.vrm` — Yinyue's original VRoid model (authored in-house).
  * Audio is independent of the model, so the voice still works if it fails.
  */
 import React, { useEffect, useRef, useState } from 'react';
 // Type-only: the renderer (three.js + three-vrm) is loaded on mount, in its own chunk.
-import type { PetStage, EmotionName, ActionName, SeqStep } from './PetStage';
+import type { PetStage, EmotionName, ActionName, SeqStep, Form } from './PetStage';
 import { loadIntents, pickClip } from './petActions';
 import { getMouthOpening } from '../../lib/eventHandlers/yinyue';
 import { useUiStore } from '../../stores/uiStore';
@@ -56,6 +62,9 @@ const readBodyHidden = (): boolean => {
   try { return window.localStorage.getItem(BODY_HIDDEN_KEY) === '1'; } catch { return false; }
 };
 
+/** After she stops talking, the girl stays this long before the fox returns. */
+const FOX_RETURN_MS = 1500;
+
 export const YinyueAvatar: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<PetStage | null>(null);
@@ -65,6 +74,7 @@ export const YinyueAvatar: React.FC = () => {
   const express = useUiStore((s) => s.petExpress);
   const thinking = useUiStore((s) => s.petThinking);
   const speaking = useUiStore((s) => s.petSpeaking);
+  const talking = useUiStore((s) => s.petSpeaking || s.yinyueSpeech !== null);
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState('');
   const { view: heardView, label: talkState } = useTalk();
@@ -114,6 +124,7 @@ export const YinyueAvatar: React.FC = () => {
           .load('/yinyue.vrm')
           .then(() => { if (stageRef.current === s) tellHost('ready'); })
           .catch((e) => console.warn('[yinyue] avatar model load failed', e));
+        s.loadFox('/yinyue-fox.glb').catch((e) => console.info('[yinyue] no fox form here — she stays the girl', e));
         const tick = () => {
           raf = requestAnimationFrame(tick);
           s.setMouthTarget(getMouthOpening());
@@ -185,6 +196,21 @@ export const YinyueAvatar: React.FC = () => {
     // first comes up, not when the store hands back an equal object.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [express?.id, stage]);
+
+  // Her form: the girl while she talks, the fox once she has been quiet a moment.
+  // A double-click picks one by hand until her next start or end of talking.
+  const [quietForm, setQuietForm] = useState<Form>(talking ? 'human' : 'fox');
+  const [handForm, setHandForm] = useState<Form | null>(null);
+  useEffect(() => {
+    setHandForm(null);
+    if (talking) { setQuietForm('human'); return; }
+    const t = window.setTimeout(() => setQuietForm('fox'), FOX_RETURN_MS);
+    return () => window.clearTimeout(t);
+  }, [talking]);
+  const form = handForm ?? quietForm;
+  useEffect(() => {
+    stage?.setForm(form);
+  }, [stage, form]);
 
   // A reply is in flight → hold the pondering pose until she responds.
   useEffect(() => {
@@ -290,6 +316,7 @@ export const YinyueAvatar: React.FC = () => {
         onPointerUp={releaseBody}
         onPointerCancel={() => { pressedAt.current = null; talk.cancel(); }}
         onClick={() => { if (!swallowClick.current) setComposing((c) => !c); }}
+        onDoubleClick={() => { setComposing(false); setHandForm(form === 'fox' ? 'human' : 'fox'); }}
       />
       )}
       {!composing && (heardView.heard || heardView.note || talkState) && (

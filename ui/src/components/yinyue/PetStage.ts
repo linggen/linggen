@@ -10,11 +10,25 @@
 //   - Face = VRM blendshapes (expressionManager): emotion + visemes + blink.
 //   - Body = procedural per-frame bone offsets over the captured rest pose.
 //   - Gaze = VRM lookAt eyes + subtle head follow.
+//
+// Two forms share this one renderer: the girl (the VRM above) and the fox
+// (`petFox.ts`). `setForm` is the one door between them; the change plays the
+// spell in `petMorph.ts` and swaps the bodies at its peak. Which form she should
+// be in is decided by the avatar (YinyueAvatar), not here.
 
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VRMLoaderPlugin, VRMUtils, type VRM, type VRMHumanBoneName } from '@pixiv/three-vrm';
 import { bakedUrl, loadBakedAnimation, trimClip } from './petBaked';
+import { FoxBody } from './petFox';
+import { MorphEffect, MORPH_DURATION, PEAK } from './petMorph';
+
+export type Form = 'human' | 'fox';
+
+/** The fox stands this tall (m) beside the girl's ~1.55 m: a kit, as in the story. */
+const FOX_HEIGHT = 0.72;
+/** She is turned a little, so she reads as a fox and not a face. */
+const FOX_TURN = 0.45;
 
 export type EmotionName = 'neutral' | 'happy' | 'angry' | 'sad' | 'relaxed';
 export type ActionName = 'nod' | 'shake' | 'wave' | 'bow' | 'dance' | 'cheer';
@@ -109,6 +123,14 @@ export class PetStage {
   private talkingClip: THREE.AnimationClip | null | undefined = undefined;
   private talkingAction: THREE.AnimationAction | null = null;
   private cursor = { x: 0, y: 0 };
+  // Forms: `form` is the body shown; `wantForm` the one asked for. A change runs
+  // `morphT` 0..1 and swaps `form` at PEAK; a request during one waits its end.
+  private fox: FoxBody | null = null;
+  private form: Form = 'human';
+  private wantForm: Form = 'human';
+  private morphT = -1;
+  private morph: MorphEffect;
+  private humanHeight = 1.55;
 
   constructor(private canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
@@ -122,6 +144,7 @@ export class PetStage {
     const dir = new THREE.DirectionalLight(0xffffff, 1.2);
     dir.position.set(0.5, 1.5, 1.2);
     this.scene.add(amb, dir);
+    this.morph = new MorphEffect(this.scene);
 
     this.resizeObs = new ResizeObserver(() => this.resize());
     this.resizeObs.observe(canvas);
@@ -165,7 +188,59 @@ export class PetStage {
     });
   }
 
+  /** Load the fox form. If it fails she simply stays the girl. */
+  async loadFox(url: string): Promise<void> {
+    const fox = await FoxBody.load(url, FOX_HEIGHT);
+    fox.root.rotation.y = FOX_TURN;
+    fox.root.visible = false;
+    this.scene.add(fox.root);
+    this.fox = fox;
+    this.applyWantedForm();
+  }
+
   // --- Director API ---
+
+  /** Ask for a form. Changes with the spell; with no body shown yet, at once. */
+  setForm(form: Form) {
+    this.wantForm = form;
+    this.applyWantedForm();
+  }
+
+  private applyWantedForm() {
+    if (this.morphT >= 0 || this.wantForm === this.form) return;
+    if (this.wantForm === 'fox' && !this.fox) return; // not loaded (or missing): stay the girl
+    const shownLoaded = this.form === 'human' ? !!this.vrm : !!this.fox;
+    if (!shownLoaded) { this.swapTo(this.wantForm); return; }
+    this.morphT = 0;
+    this.morph.start(new THREE.Vector3(0, this.baseY, 0), this.humanHeight);
+  }
+
+  private swapTo(form: Form) {
+    this.form = form;
+    if (form === 'fox') this.fox?.reset();
+  }
+
+  private updateMorph(dt: number) {
+    this.morph.update(dt);
+    if (this.morphT < 0) return;
+    const before = this.morphT;
+    this.morphT += dt / MORPH_DURATION;
+    if (before < PEAK && this.morphT >= PEAK) this.swapTo(this.form === 'human' ? 'fox' : 'human');
+    if (this.morphT < 1) return;
+    this.morphT = -1;
+    this.applyWantedForm(); // asked again meanwhile
+  }
+
+  /** How much of a form's body shows now (0..1): shrinking into the flash, growing out of it. */
+  private formScale(f: Form): number {
+    if (this.morphT < 0) return f === this.form ? 1 : 0;
+    if (f !== this.form) return 0;
+    const ease = (x: number) => 1 - (1 - Math.min(Math.max(x, 0), 1)) ** 3;
+    return this.morphT < PEAK
+      ? 1 - ease(this.morphT / PEAK)
+      : ease((this.morphT - PEAK) / (1 - PEAK));
+  }
+
 
   setEmotion(name: EmotionName) {
     this.emotion = name;
@@ -554,13 +629,20 @@ export class PetStage {
   /** appear / disappear: scale + fade the whole avatar toward `visibility`.
    *  Skips per-frame material churn once fully settled at visible. */
   private applyVisibility() {
-    if (!this.vrm) return;
-    if (Math.abs(this.visibility - this.visApplied) < 0.004 && this.visibility > 0.999) return;
-    this.visApplied = this.visibility;
     const v = this.visibility;
+    if (this.fox) {
+      const fs = v * this.formScale('fox');
+      this.fox.root.scale.setScalar(Math.max(0.001, fs));
+      this.fox.root.visible = fs > 0.01;
+    }
+    if (!this.vrm) return;
     const s = this.vrm.scene;
-    s.scale.setScalar(Math.max(0.001, v));
-    s.visible = v > 0.01;
+    const hs = v * this.formScale('human');
+    s.scale.setScalar(Math.max(0.001, hs));
+    s.visible = hs > 0.01;
+    // Opacity follows appear / disappear only; skip the material churn once settled.
+    if (Math.abs(v - this.visApplied) < 0.004 && v > 0.999) return;
+    this.visApplied = v;
     s.traverse((o) => {
       const mats = (o as THREE.Mesh).material;
       const list = Array.isArray(mats) ? mats : mats ? [mats] : [];
@@ -584,6 +666,11 @@ export class PetStage {
     this.emotionWeight = THREE.MathUtils.damp(
       this.emotionWeight, this.emotion === 'neutral' ? 0 : 1, 8, dt,
     );
+
+    this.updateMorph(dt);
+    if (this.fox && this.formScale('fox') > 0) this.fox.update(dt);
+    this.visibility = THREE.MathUtils.damp(this.visibility, this.visible ? 1 : 0, 9, dt);
+    this.applyVisibility();
 
     if (this.vrm) {
       // Base layer: talking clip while speaking, else idle when nothing else plays.
@@ -629,19 +716,24 @@ export class PetStage {
       this.updateBlink(dt);
       this.updateLipSync(dt);
       this.applyExpressions();
-      this.visibility = THREE.MathUtils.damp(this.visibility, this.visible ? 1 : 0, 9, dt);
-      this.applyVisibility();
       this.vrm.update(dt);
     }
 
     this.renderer.render(this.scene, this.camera);
   };
 
+  /** Her full-size bounds, measured once at load: later she may be shrunk into
+   *  the spell or hidden as the fox, and a resize must still frame the girl. */
+  private humanBox: { center: THREE.Vector3; size: THREE.Vector3 } | null = null;
+
   private frameCamera(vrm: VRM) {
-    const box = new THREE.Box3().setFromObject(vrm.scene);
-    const center = box.getCenter(new THREE.Vector3());
-    const size = box.getSize(new THREE.Vector3());
+    if (!this.humanBox) {
+      const box = new THREE.Box3().setFromObject(vrm.scene);
+      this.humanBox = { center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
+    }
+    const { center, size } = this.humanBox;
     this.baseY = vrm.scene.position.y;
+    this.humanHeight = size.y;
     this.gazeY = center.y + size.y * 0.38;
 
     const fov = (this.camera.fov * Math.PI) / 180;
@@ -671,6 +763,9 @@ export class PetStage {
       VRMUtils.deepDispose?.(this.vrm.scene);
     }
     this.clipCache.clear();
+    this.fox?.dispose();
+    this.fox = null;
+    this.morph.dispose();
     this.mixer = null;
     this.vrm = null;
     this.currentAction = null;
