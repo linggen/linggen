@@ -231,7 +231,7 @@ const HTTP_ALLOWED: RegExp[] = [
   /^GET \/settings(\/[a-z-]+)?$/, // the full-window settings route (and a section of it) on load or reload
   /^GET \/embed$/, // an app's chat, the page an app frames (`/embed?skill=…`)
   /^GET \/assets\//, // its scripts, styles, lazy chunks
-  /^GET \/(yinyue\.vrm|logo\.svg|favicon\.ico)$/, // static files from ui/public
+  /^GET \/(yinyue\.vrm|yinyue-fox\.glb|logo\.svg|favicon\.ico)$/, // static files from ui/public
   /^GET \/anim\//, // Yinyue's animations
   /^GET \/anim-baked\/[A-Za-z0-9_-]+\.bin$/, // the same clips, baked (ui/public)
   /^GET \/(jieqi|festivals)\/[a-z]+\.webp$/, // the sky's pictures (ui/public, lib/skyArt)

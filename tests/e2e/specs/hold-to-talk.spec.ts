@@ -115,12 +115,15 @@ test.describe('asked aloud by a held press', () => {
 
   });
 
-  test('a tap still opens the typing box, and opens no microphone', async ({ page, context, world, httpRequests }) => {
+  test('a tap opens her menu, whose Chat opens the typing box, and no microphone', async ({ page, context, world, httpRequests }) => {
     await context.grantPermissions(['microphone'], { origin: world.url });
     await page.addInitScript(fakeHearing, { clip: { status: 200, body: { text: HEARD } } });
     await page.goto(world.url);
     await expectWebRtc(page, httpRequests);
     await her(page).click();
+    const menu = page.getByTestId('yinyue-menu');
+    await expect(menu.getByRole('menuitem')).toHaveText([/^(Mute|Unmute)$/, 'Transform', 'Chat', 'Hide']);
+    await menu.getByRole('menuitem', { name: 'Chat' }).click();
     await expect(page.getByPlaceholder('Talk to Yinyue…')).toBeVisible();
     expect(await page.evaluate(() => (window as unknown as { __streams: unknown[] }).__streams.length)).toBe(0);
   });

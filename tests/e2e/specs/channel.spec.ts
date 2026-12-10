@@ -63,6 +63,7 @@ function watchBackgrounded() {
 /** Click Yinyue's avatar and say `text` to her. */
 async function talkToYinyue(page: Page, text: string) {
   await page.getByTitle('Talk to Yinyue').click();
+  await page.getByTestId('yinyue-menu').getByRole('menuitem', { name: 'Chat' }).click();
   const box = page.getByPlaceholder('Talk to Yinyue…');
   await box.fill(text);
   await box.press('Enter');

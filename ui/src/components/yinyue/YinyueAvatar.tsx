@@ -5,25 +5,26 @@
  * so lip-sync stays in step with the voice it doesn't own; expression follows
  * the current speech's emotion.
  *
- * Click her to type: a small input opens and the message is sent to the Yinyue
- * agent (`lib/askYinyue.ts`); her reply comes back over the event spine
+ * Click her: a small menu — mute (or unmute), transform, chat, hide. Chat opens
+ * a small input; the message is sent to the Yinyue agent (`lib/askYinyue.ts`);
+ * her reply comes back over the event spine
  * (she speaks + the bubble). Hold her (or the space bar) to speak instead:
  * shared/hold-to-talk.js hears the line and sends it the same way, asked aloud. While a stage on an app page with a chat holds
  * her, the engine says it in that chat instead — as the user's `@银月 …` line,
  * answered there. The click also satisfies browser autoplay so her
  * voice can play.
  *
- * The click also shows a speaker button beside the box: her voice off or on on
- * this Mac (the one `pet.muted`, as /mute and Settings); muted, a small speaker
- * stays in her corner, and a tap there turns it back on.
+ * Mute is her voice off or on on this Mac (the one `pet.muted`, as /mute and
+ * Settings); muted, a small speaker stays in her corner, and a tap there turns
+ * it back on.
  *
- * Beside it, an eye hides her body on this surface (kept in this browser's
- * storage): the renderer is taken down, her voice and bubble stay, and a small
- * button in her corner brings her back.
+ * Hide takes her body off this surface (kept in this browser's storage): the
+ * renderer is taken down, her voice and bubble stay, and a small button in her
+ * corner brings her back.
  *
  * Two forms: quiet, she is the fox (`/yinyue-fox.glb`); while she talks — her
  * voice playing or her words in the bubble — she is the girl. Double-click
- * switches by hand; her next start or end of talking goes back to that rule.
+ * (or the menu's Transform) switches by hand; her next start or end of talking goes back to that rule.
  * This component is the one place that decides the form; PetStage plays it.
  * Without the fox file she stays the girl.
  *
@@ -39,7 +40,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { postToParent } from '../../lib/parentFrame';
 import { askYinyue, setYinyueVoice } from '../../lib/askYinyue';
 import { appConfig } from '../../lib/endpoints';
-import { Eye, EyeOff, Volume2, VolumeX } from 'lucide-react';
+import { Eye, VolumeX } from 'lucide-react';
 import { talk, useTalk } from '../../lib/yinyueTalk';
 import { DRAG_PX, isTalkKey, openMicrophoneSettings, WORDS } from '@linggen/hold-to-talk';
 
@@ -62,6 +63,10 @@ const readBodyHidden = (): boolean => {
   try { return window.localStorage.getItem(BODY_HIDDEN_KEY) === '1'; } catch { return false; }
 };
 
+/** The click menu's size (px), to keep it inside her box. */
+const MENU_W = 96;
+const MENU_H = 128;
+
 /** After she stops talking, the girl stays this long before the fox returns. */
 const FOX_RETURN_MS = 1500;
 
@@ -76,6 +81,8 @@ export const YinyueAvatar: React.FC = () => {
   const speaking = useUiStore((s) => s.petSpeaking);
   const talking = useUiStore((s) => s.petSpeaking || s.yinyueSpeech !== null);
   const [composing, setComposing] = useState(false);
+  /** The click menu, where it opened (px in her box); null when closed. */
+  const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
   const [draft, setDraft] = useState('');
   const { view: heardView, label: talkState } = useTalk();
   const muted = useUiStore((s) => s.petMuted);
@@ -89,6 +96,7 @@ export const YinyueAvatar: React.FC = () => {
   function setBodyHidden(next: boolean) {
     setBodyHiddenState(next);
     setComposing(false);
+    setMenuAt(null);
     try { window.localStorage.setItem(BODY_HIDDEN_KEY, next ? '1' : '0'); } catch { /* private mode: this visit only */ }
   }
   async function toggleVoice() {
@@ -226,7 +234,7 @@ export const YinyueAvatar: React.FC = () => {
   // (app switch) doesn't fire the input's own blur in a webview, so it would
   // otherwise stay open.
   useEffect(() => {
-    const close = () => setComposing(false);
+    const close = () => { setComposing(false); setMenuAt(null); };
     window.addEventListener('blur', close);
     return () => window.removeEventListener('blur', close);
   }, []);
@@ -285,8 +293,24 @@ export const YinyueAvatar: React.FC = () => {
     await askYinyue(text);
   }
 
-  // Click her to talk: the input opens + focuses; it hides again on blur. Her
-  // body is also a drag handle in the pet window, so the input is data-no-drag.
+  /** Open the menu where she was clicked, kept inside her box. */
+  function openMenu(e: React.MouseEvent<HTMLCanvasElement>) {
+    const box = e.currentTarget.getBoundingClientRect();
+    const x = Math.min(Math.max(e.clientX - box.left, 4), box.width - MENU_W - 4);
+    const y = Math.min(Math.max(e.clientY - box.top, 4), box.height - MENU_H - 4);
+    setComposing(false);
+    setMenuAt((m) => (m ? null : { x, y }));
+  }
+  const switchForm = () => setHandForm(form === 'fox' ? 'human' : 'fox');
+  const MENU: { label: string; run: () => void }[] = [
+    { label: muted ? 'Unmute' : 'Mute', run: () => { void toggleVoice(); } },
+    { label: 'Transform', run: switchForm },
+    { label: 'Chat', run: () => setComposing(true) },
+    { label: 'Hide', run: () => setBodyHidden(true) },
+  ];
+
+  // Click her for the menu; Chat opens the input, which hides again on blur. Her
+  // body is also a drag handle in the pet window, so the menu and input are data-no-drag.
   return (
     <div
       ref={wrapRef}
@@ -315,8 +339,8 @@ export const YinyueAvatar: React.FC = () => {
         onPointerMove={moveBody}
         onPointerUp={releaseBody}
         onPointerCancel={() => { pressedAt.current = null; talk.cancel(); }}
-        onClick={() => { if (!swallowClick.current) setComposing((c) => !c); }}
-        onDoubleClick={() => { setComposing(false); setHandForm(form === 'fox' ? 'human' : 'fox'); }}
+        onClick={(e) => { if (!swallowClick.current) openMenu(e); }}
+        onDoubleClick={() => { setMenuAt(null); setComposing(false); switchForm(); }}
       />
       )}
       {!composing && (heardView.heard || heardView.note || talkState) && (
@@ -357,36 +381,35 @@ export const YinyueAvatar: React.FC = () => {
           <VolumeX className="size-3.5" />
         </button>
       )}
+      {menuAt && (
+        <>
+          {/* A press anywhere else closes it. */}
+          <div className="absolute inset-0" data-no-drag onPointerDown={() => setMenuAt(null)} />
+          <div
+            role="menu"
+            data-no-drag
+            data-testid="yinyue-menu"
+            className="absolute flex flex-col overflow-hidden rounded-lg bg-zinc-900/90 py-1 text-[13px] text-zinc-100 shadow-lg ring-1 ring-violet-400/40"
+            style={{ left: menuAt.x, top: menuAt.y, width: MENU_W }}
+            onKeyDown={(e) => { if (e.key === 'Escape') setMenuAt(null); }}
+          >
+            {MENU.map((item) => (
+              <button
+                key={item.label}
+                type="button"
+                role="menuitem"
+                data-no-drag
+                onClick={() => { setMenuAt(null); item.run(); }}
+                className="px-3 py-1.5 text-left hover:bg-violet-500/30"
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
       {composing && (
         <div className="absolute inset-x-2 bottom-2 flex items-center gap-1.5" data-no-drag>
-          <button
-            type="button"
-            data-no-drag
-            data-testid="yinyue-voice"
-            title={muted ? 'Voice off — tap to turn on' : 'Voice on — tap to mute'}
-            aria-label={muted ? "Turn Yinyue's voice on" : "Mute Yinyue's voice"}
-            aria-pressed={Boolean(muted)}
-            // Keep the box focused: its blur would close it before the click lands.
-            onPointerDown={(e) => e.preventDefault()}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => { void toggleVoice(); }}
-            className="shrink-0 rounded-lg bg-zinc-900/90 p-1.5 text-zinc-200 ring-1 ring-violet-400/40 hover:bg-zinc-800"
-          >
-            {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-          </button>
-          <button
-            type="button"
-            data-no-drag
-            data-testid="yinyue-hide"
-            title="Hide Yinyue"
-            aria-label="Hide Yinyue"
-            onPointerDown={(e) => e.preventDefault()}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => setBodyHidden(true)}
-            className="shrink-0 rounded-lg bg-zinc-900/90 p-1.5 text-zinc-200 ring-1 ring-violet-400/40 hover:bg-zinc-800"
-          >
-            <EyeOff className="size-4" />
-          </button>
           <input
             autoFocus
             data-no-drag
