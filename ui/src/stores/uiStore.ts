@@ -110,6 +110,11 @@ interface UiState {
   petSpeaking: boolean;
   setPetSpeaking: (v: boolean) => void;
 
+  // Her voice muted on this Mac (`pet.muted`): read once when her avatar mounts,
+  // then kept by the `pet_voice` event (handlePetVoice). null = not known yet.
+  petMuted: boolean | null;
+  setPetMuted: (v: boolean) => void;
+
   // Yinyue presenter — true when THIS surface holds the server's FCFS singleton
   // lock and should render her avatar + bubble + play her voice. Set by the
   // `yinyue_present` control push. Others stay false (blank + silent).
@@ -237,6 +242,9 @@ export const useUiStore = create<UiState>((set) => ({
 
   petSpeaking: false,
   setPetSpeaking: (v) => set({ petSpeaking: v }),
+
+  petMuted: null,
+  setPetMuted: (v) => set({ petMuted: v }),
 
   setCurrentPage: (page) => set({ currentPage: page }),
   setSidebarTab: (tab) => set({ sidebarTab: tab }),

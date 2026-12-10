@@ -13,6 +13,10 @@
  * answered there. The click also satisfies browser autoplay so her
  * voice can play.
  *
+ * The click also shows a speaker button beside the box: her voice off or on on
+ * this Mac (the one `pet.muted`, as /mute and Settings); muted, a small speaker
+ * stays in her corner, and a tap there turns it back on.
+ *
  * Loads `/yinyue.vrm` — Yinyue's original VRoid model (authored in-house).
  * Audio is independent of the model, so the voice still works if it fails.
  */
@@ -23,7 +27,9 @@ import { loadIntents, pickClip } from './petActions';
 import { getMouthOpening } from '../../lib/eventHandlers/yinyue';
 import { useUiStore } from '../../stores/uiStore';
 import { postToParent } from '../../lib/parentFrame';
-import { askYinyue } from '../../lib/askYinyue';
+import { askYinyue, setYinyueVoice } from '../../lib/askYinyue';
+import { appConfig } from '../../lib/endpoints';
+import { Volume2, VolumeX } from 'lucide-react';
 import { talk, useTalk } from '../../lib/yinyueTalk';
 import { DRAG_PX, isTalkKey, openMicrophoneSettings, WORDS } from '@linggen/hold-to-talk';
 
@@ -51,6 +57,18 @@ export const YinyueAvatar: React.FC = () => {
   const [composing, setComposing] = useState(false);
   const [draft, setDraft] = useState('');
   const { view: heardView, label: talkState } = useTalk();
+  const muted = useUiStore((s) => s.petMuted);
+  const setMuted = useUiStore((s) => s.setPetMuted);
+  // Her voice switch as it stands on this Mac; `pet_voice` keeps it after.
+  useEffect(() => {
+    if (useUiStore.getState().petMuted !== null) return;
+    appConfig.get().then((c) => { if (useUiStore.getState().petMuted === null) setMuted(Boolean(c.pet?.muted)); }).catch(() => {});
+  }, [setMuted]);
+  async function toggleVoice() {
+    const next = !muted;
+    setMuted(next); // shown at once; the event confirms it
+    if (!(await setYinyueVoice(next))) setMuted(!next);
+  }
 
   // Mount the renderer + drive the mouth from the live audio signal each frame.
   // The renderer module (three.js) is imported here so it stays out of the
@@ -265,8 +283,36 @@ export const YinyueAvatar: React.FC = () => {
           )}
         </div>
       )}
+      {muted && !composing && (
+        <button
+          type="button"
+          data-no-drag
+          data-testid="yinyue-unmute"
+          title="Voice off — tap to turn on"
+          aria-label="Turn Yinyue's voice on"
+          onClick={() => { void toggleVoice(); }}
+          className="absolute right-2 top-2 rounded-full bg-zinc-900/80 p-1.5 text-zinc-300 ring-1 ring-violet-400/30 hover:bg-zinc-800"
+        >
+          <VolumeX className="size-3.5" />
+        </button>
+      )}
       {composing && (
-        <div className="absolute inset-x-2 bottom-20" data-no-drag>
+        <div className="absolute inset-x-2 bottom-20 flex items-center gap-1.5" data-no-drag>
+          <button
+            type="button"
+            data-no-drag
+            data-testid="yinyue-voice"
+            title={muted ? 'Voice off — tap to turn on' : 'Voice on — tap to mute'}
+            aria-label={muted ? "Turn Yinyue's voice on" : "Mute Yinyue's voice"}
+            aria-pressed={Boolean(muted)}
+            // Keep the box focused: its blur would close it before the click lands.
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => { void toggleVoice(); }}
+            className="shrink-0 rounded-lg bg-zinc-900/90 p-1.5 text-zinc-200 ring-1 ring-violet-400/40 hover:bg-zinc-800"
+          >
+            {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+          </button>
           <input
             autoFocus
             data-no-drag
@@ -281,7 +327,7 @@ export const YinyueAvatar: React.FC = () => {
             }}
             onBlur={() => setComposing(false)}
             placeholder="Talk to Yinyue…"
-            className="w-full rounded-lg bg-zinc-900/90 px-3 py-1.5 text-[13px] text-zinc-100 outline-none ring-1 ring-violet-400/40 placeholder:text-zinc-500"
+            className="min-w-0 flex-1 rounded-lg bg-zinc-900/90 px-3 py-1.5 text-[13px] text-zinc-100 outline-none ring-1 ring-violet-400/40 placeholder:text-zinc-500"
           />
         </div>
       )}

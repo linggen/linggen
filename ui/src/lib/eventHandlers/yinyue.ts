@@ -185,6 +185,7 @@ export function handlePetSpeak(item: UiEventOf<'pet_speak'>): void {
 /// Her voice was turned off or on (`/mute`, her Voice tool, Settings). Every
 /// surface hears it: muting cuts off whatever she is saying now.
 export function handlePetVoice(item: UiEventOf<'pet_voice'>): void {
+  if (typeof item.data?.muted === 'boolean') useUiStore.getState().setPetMuted(item.data.muted);
   if (item.data?.muted !== true) return;
   hush();
 }

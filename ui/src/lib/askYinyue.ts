@@ -41,3 +41,20 @@ async function refused(resp: Response): Promise<LineSent> {
   console.error(`[yinyue] chat refused ${resp.status}`);
   return { sent: false, reason: typeof body?.reason === 'string' && body.reason ? body.reason : null };
 }
+
+/** Her voice off or on from her avatar's speaker button: `/mute` · `/unmute` through
+ *  the same door (the engine catches them before any model runs, api/yinyue.rs
+ *  voice_command). The `pet_voice` event that follows sets the avatar's state. */
+export async function setYinyueVoice(muted: boolean): Promise<boolean> {
+  try {
+    const resp = await fetch('/api/yinyue/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: muted ? '/mute' : '/unmute' }),
+    });
+    return resp.ok;
+  } catch (e) {
+    console.error('[yinyue] voice switch failed', e);
+    return false;
+  }
+}
