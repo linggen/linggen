@@ -343,6 +343,7 @@ export const ZH: Record<string, string> = {
   'Voice on — tap to mute': '点一下静音',
   "Turn Yinyue's voice on": '打开银月的声音',
   "Mute Yinyue's voice": '银月静音',
+  'Hide Yinyue': '隐藏银月',
   'Talk to Yinyue…': '和银月说话…',
   'Spoken': '语音',
   'Listening…': '正在听…',

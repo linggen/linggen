@@ -17,6 +17,10 @@
  * this Mac (the one `pet.muted`, as /mute and Settings); muted, a small speaker
  * stays in her corner, and a tap there turns it back on.
  *
+ * Beside it, an eye hides her body on this surface (kept in this browser's
+ * storage): the renderer is taken down, her voice and bubble stay, and a small
+ * button in her corner brings her back.
+ *
  * Loads `/yinyue.vrm` — Yinyue's original VRoid model (authored in-house).
  * Audio is independent of the model, so the voice still works if it fails.
  */
@@ -29,7 +33,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { postToParent } from '../../lib/parentFrame';
 import { askYinyue, setYinyueVoice } from '../../lib/askYinyue';
 import { appConfig } from '../../lib/endpoints';
-import { Volume2, VolumeX } from 'lucide-react';
+import { Eye, EyeOff, Volume2, VolumeX } from 'lucide-react';
 import { talk, useTalk } from '../../lib/yinyueTalk';
 import { DRAG_PX, isTalkKey, openMicrophoneSettings, WORDS } from '@linggen/hold-to-talk';
 
@@ -44,6 +48,13 @@ const asAction = (a?: string): ActionName | null =>
 /** The pet window has no page around her: the space bar is hers there, whoever
  *  has focus (a field keeps it). On the page it is hers only while she has focus. */
 const IN_PET_WINDOW = new URLSearchParams(window.location.search).get('pet') === '1';
+
+/** Her body hidden on this surface: a view choice, so it lives in this browser's
+ *  storage, one key for the pet window and the page alike (same origin). */
+const BODY_HIDDEN_KEY = 'linggen.yinyue.bodyHidden';
+const readBodyHidden = (): boolean => {
+  try { return window.localStorage.getItem(BODY_HIDDEN_KEY) === '1'; } catch { return false; }
+};
 
 export const YinyueAvatar: React.FC = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -64,6 +75,12 @@ export const YinyueAvatar: React.FC = () => {
     if (useUiStore.getState().petMuted !== null) return;
     appConfig.get().then((c) => { if (useUiStore.getState().petMuted === null) setMuted(Boolean(c.pet?.muted)); }).catch(() => {});
   }, [setMuted]);
+  const [bodyHidden, setBodyHiddenState] = useState(readBodyHidden);
+  function setBodyHidden(next: boolean) {
+    setBodyHiddenState(next);
+    setComposing(false);
+    try { window.localStorage.setItem(BODY_HIDDEN_KEY, next ? '1' : '0'); } catch { /* private mode: this visit only */ }
+  }
   async function toggleVoice() {
     const next = !muted;
     setMuted(next); // shown at once; the event confirms it
@@ -73,8 +90,10 @@ export const YinyueAvatar: React.FC = () => {
   // Mount the renderer + drive the mouth from the live audio signal each frame.
   // The renderer module (three.js) is imported here so it stays out of the
   // main bundle; `stage` state lets the effects below re-apply once it exists.
+  // Hidden, no renderer runs at all (no GPU, no model); shown again, it mounts afresh.
   const [stage, setStage] = useState<PetStage | null>(null);
   useEffect(() => {
+    if (bodyHidden) return;
     let cancelled = false;
     let mounted: PetStage | null = null;
     let raf = 0;
@@ -109,10 +128,11 @@ export const YinyueAvatar: React.FC = () => {
       if (mounted) {
         mounted.dispose();
         stageRef.current = null;
+        setStage(null);
         tellHost('gone');
       }
     };
-  }, []);
+  }, [bodyHidden]);
 
   // Express tool → set emotion (sustained) once, then play the action(s) as a
   // (possibly single-step) sequence dispatched by render kind. `action` may be a
@@ -248,6 +268,19 @@ export const YinyueAvatar: React.FC = () => {
       className="relative h-full w-full outline-none"
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) talk.cancel(); }}
     >
+      {bodyHidden ? (
+        <button
+          type="button"
+          data-no-drag
+          data-testid="yinyue-show"
+          title="Show Yinyue"
+          aria-label="Show Yinyue"
+          onClick={() => setBodyHidden(false)}
+          className="absolute bottom-2 right-2 rounded-full bg-zinc-900/80 p-1.5 text-zinc-300 ring-1 ring-violet-400/30 hover:bg-zinc-800"
+        >
+          <Eye className="size-3.5" />
+        </button>
+      ) : (
       <canvas
         ref={canvasRef}
         className="h-full w-full cursor-pointer touch-none select-none"
@@ -258,6 +291,7 @@ export const YinyueAvatar: React.FC = () => {
         onPointerCancel={() => { pressedAt.current = null; talk.cancel(); }}
         onClick={() => { if (!swallowClick.current) setComposing((c) => !c); }}
       />
+      )}
       {!composing && (heardView.heard || heardView.note || talkState) && (
         <div data-testid="talk-status" className="pointer-events-none absolute inset-x-2 bottom-20 flex flex-col items-center gap-1 text-center">
           {heardView.heard && (
@@ -312,6 +346,19 @@ export const YinyueAvatar: React.FC = () => {
             className="shrink-0 rounded-lg bg-zinc-900/90 p-1.5 text-zinc-200 ring-1 ring-violet-400/40 hover:bg-zinc-800"
           >
             {muted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+          </button>
+          <button
+            type="button"
+            data-no-drag
+            data-testid="yinyue-hide"
+            title="Hide Yinyue"
+            aria-label="Hide Yinyue"
+            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => setBodyHidden(true)}
+            className="shrink-0 rounded-lg bg-zinc-900/90 p-1.5 text-zinc-200 ring-1 ring-violet-400/40 hover:bg-zinc-800"
+          >
+            <EyeOff className="size-4" />
           </button>
           <input
             autoFocus
