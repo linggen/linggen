@@ -27,8 +27,8 @@ export type Form = 'human' | 'fox';
 
 /** The fox stands this tall (m) beside the girl's ~1.55 m: a kit, as in the story. */
 const FOX_HEIGHT = 0.72;
-/** She is turned a little, so she reads as a fox and not a face. */
-const FOX_TURN = 0.45;
+/** She is turned a little toward the person's eyes (screen left, as the girl looks), so she reads as a fox and not a face. */
+const FOX_TURN = -0.35;
 
 export type EmotionName = 'neutral' | 'happy' | 'angry' | 'sad' | 'relaxed';
 export type ActionName = 'nod' | 'shake' | 'wave' | 'bow' | 'dance' | 'cheer';
