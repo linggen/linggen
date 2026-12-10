@@ -41,6 +41,8 @@ export interface SeqStep {
   clipUrl?: string;
   loop?: boolean;
   visible?: boolean;
+  /** The fox's clip for this step (the intent's `fox`); she plays it while the fox shows. */
+  fox?: string;
 }
 
 const EMOTIONS: Exclude<EmotionName, 'neutral'>[] = ['happy', 'angry', 'sad', 'relaxed'];
@@ -459,6 +461,12 @@ export class PetStage {
 
   /** Dispatch one step by render kind; returns how long to dwell before the next. */
   private async playStep(step: SeqStep): Promise<number> {
+    // The fox shown (and staying): the step is hers, or nothing; showing and
+    // hiding apply to either body.
+    if (step.render !== 'visibility' && this.form === 'fox' && this.wantForm === 'fox') {
+      if (!step.fox || !this.fox) return 0;
+      return this.fox.gesture(step.fox, !!step.loop) * 1000;
+    }
     switch (step.render) {
       case 'proc':
         if (!step.proc) return 0;

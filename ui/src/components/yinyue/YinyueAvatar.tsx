@@ -34,7 +34,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 // Type-only: the renderer (three.js + three-vrm) is loaded on mount, in its own chunk.
 import type { PetStage, EmotionName, ActionName, SeqStep, Form } from './PetStage';
-import { loadIntents, pickClip } from './petActions';
+import { loadIntents, pickClip, type PetIntent } from './petActions';
 import { getMouthOpening } from '../../lib/eventHandlers/yinyue';
 import { useUiStore } from '../../stores/uiStore';
 import { postToParent } from '../../lib/parentFrame';
@@ -51,6 +51,23 @@ const asEmotion = (e?: string): EmotionName | null =>
   (EMOTION_NAMES as string[]).includes(e ?? '') ? (e as EmotionName) : null;
 const asAction = (a?: string): ActionName | null =>
   (ACTION_NAMES as string[]).includes(a ?? '') ? (a as ActionName) : null;
+
+/** An intent's step for the girl, or null when she has nothing to play for it. */
+function girlStep(intent: PetIntent): SeqStep | null {
+  switch (intent.render) {
+    case 'proc': {
+      const a = asAction(intent.proc);
+      return a ? { render: 'proc', proc: a } : null;
+    }
+    case 'visibility':
+      return { render: 'visibility', visible: intent.visible !== false };
+    case 'clip': {
+      const url = pickClip(intent);
+      if (!url) console.info(`[pet] '${intent.name}' has no clip yet — emotion only`);
+      return url ? { render: 'clip', clipUrl: url } : null;
+    }
+  }
+}
 
 /** The pet window has no page around her: the space bar is hers there, whoever
  *  has focus (a field keeps it). On the page it is hers only while she has focus. */
@@ -181,22 +198,9 @@ export const YinyueAvatar: React.FC = () => {
           if (a) steps.push({ render: 'proc', proc: a });
           continue;
         }
-        switch (intent.render) {
-          case 'proc': {
-            const a = asAction(intent.proc);
-            if (a) steps.push({ render: 'proc', proc: a });
-            break;
-          }
-          case 'visibility':
-            steps.push({ render: 'visibility', visible: intent.visible !== false });
-            break;
-          case 'clip': {
-            const url = pickClip(intent);
-            if (url) steps.push({ render: 'clip', clipUrl: url, loop: intent.type === 'loop' });
-            else console.info(`[pet] '${intent.name}' has no clip yet — emotion only`);
-            break;
-          }
-        }
+        const step = girlStep(intent);
+        // The fox's clip rides along; an intent with only a fox clip is a step too.
+        if (step || intent.fox) steps.push({ ...(step ?? { render: 'clip' }), fox: intent.fox, loop: intent.type === 'loop' });
       }
       if (steps.length) void stage.playSequence(steps);
     });

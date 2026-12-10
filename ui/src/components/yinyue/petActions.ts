@@ -31,6 +31,8 @@ export interface PetIntent {
   clips?: string[];
   /** render === 'visibility' — true = appear, false = disappear. */
   visible?: boolean;
+  /** The fox form's clip (a clip name in /yinyue-fox.glb), played instead while she is the fox. */
+  fox?: string;
 }
 
 interface Manifest {
