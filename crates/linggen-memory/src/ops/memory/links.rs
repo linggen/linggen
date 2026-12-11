@@ -265,6 +265,7 @@ mod tests {
             ("days.rs", 1, false, "renew: the recall count and the clock, no words"),
             ("recalls.rs", 1, false, "add_recalled: a count, no words"),
             ("memory/links.rs", 1, true, "the backfill"),
+            ("tasks.rs", 1, true, "a commit's line on a task: links derived with the words"),
         ];
         let re = regex::Regex::new(
             r"(?s)\b(?:store|episodic|other|target_store|current_store|pick_store\([^)]*\))\s*\.\s*(?:insert|insert_with_dedup|insert_with_dedup_except|update|update_quiet|update_full_public|put_synced|renew|put_links|add_recalled)\s*\(",

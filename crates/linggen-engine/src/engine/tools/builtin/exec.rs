@@ -61,9 +61,14 @@ impl Tool for BashTool {
         if let (Some(bid), Some(mgr)) = (&call.block_id, &tools.manager) {
             args.cancel_flag = Some(mgr.register_tool_cancel_flag(bid));
         }
-        let result = tools.run_command(args).await;
+        let cmd = args.cmd.clone();
+        let mut result = tools.run_command(args).await;
         if let (Some(bid), Some(mgr)) = (&call.block_id, &tools.manager) {
             mgr.clear_tool_cancel_flag(bid);
+        }
+        // A commit naming a task moves it (as the plugin's commit hook does).
+        if let Ok(out) = result.as_mut() {
+            super::super::commit_task::after_bash(tools, &cmd, out).await;
         }
         result
     }

@@ -17,6 +17,7 @@ fn the_replica_lists_are_the_writes_and_the_dreaming() {
         "/api/memory/issue_add",
         "/api/memory/recalled",
         "/api/memory/harvest_day",
+        "/api/memory/task_commit",
     ];
     let primary_only = [
         "/api/memory/remember_day",

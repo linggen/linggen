@@ -59,6 +59,28 @@ pub(crate) fn doubt(row: &Row, day: &str, text: &str) -> MemoryPatch {
     }
 }
 
+/// A row a commit may name (`ops::tasks::task_commit`): a task, open or
+/// closed — short-term, with a status.
+pub(crate) fn commit_names(row: &Row) -> bool {
+    row.tier == Tier::Episodic && row.status != Status::None
+}
+
+/// What a commit naming a task does to it: one dated line, and a `todo`
+/// turns `active` (work started); `closes` (`Task: <id> close`) closes it. A
+/// closed task stays closed: a later commit is a line, not a reopening.
+pub(crate) fn committed(row: &Row, day: &str, text: &str, closes: bool) -> MemoryPatch {
+    let status = match (closes, row.status) {
+        (true, _) => Status::Close,
+        (false, Status::Todo) => Status::Active,
+        (false, other) => other,
+    };
+    MemoryPatch {
+        content: Some(with_line(&row.content, day, text)),
+        status: Some(status),
+        ..Default::default()
+    }
+}
+
 /// Text of any shape as one line: what [`doubt`] takes.
 pub(crate) fn one_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")

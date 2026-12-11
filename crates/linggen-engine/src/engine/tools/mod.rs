@@ -12,6 +12,7 @@ pub(crate) use builtin::{AppCall, RightNow};
 
 pub mod browser_def;
 pub mod browser_tool;
+mod commit_task;
 mod file_tools;
 pub(crate) use file_tools::glob_roots;
 mod foreground_shell;

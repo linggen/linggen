@@ -492,6 +492,7 @@ mod tests {
             [
                 "session_start",
                 "recall",
+                "task_commit",
                 "harvest_day",
                 "days",
                 "remember_day",

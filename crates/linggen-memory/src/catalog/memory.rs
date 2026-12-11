@@ -51,7 +51,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_upkeep",
-        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start, recall its call before each turn. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
+        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start, recall its call before each turn, task_commit its call after a git commit. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
         implicit_op: None,
     },
     ToolDoc {
@@ -322,6 +322,29 @@ pub const BRANCHES: &[Branch<&str>] = &[
         timeout_ms: CALL_TIMEOUT_MS,
         views: Views::ALL,
         dispatch: "recall",
+    },
+    Branch {
+        tool: "memory_upkeep",
+        op: "task_commit",
+        note: "",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "message": {"type": "string", "description": "The commit's whole message. A line `Task: <id>` records the commit on that task and makes it active; `Task: <id> close` closes it."},
+                    "sha":     {"type": "string", "description": "The commit's hash."}
+                },
+                "required": ["message", "sha"]
+            })
+        },
+        extra: None,
+        hidden: &[],
+        stamps: &[],
+        fixed: &[],
+        check: None,
+        timeout_ms: CALL_TIMEOUT_MS,
+        views: Views::ALL,
+        dispatch: "task_commit",
     },
     Branch {
         tool: "memory_search",

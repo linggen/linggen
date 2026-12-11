@@ -405,6 +405,7 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
         ),
         // An older Linggen's fallback: the recall's own args less its op.
         ("recall.sh", "del(.op, .min_score)"),
+        ("commit-task.sh", "{op: \"task_commit\", message: $m, sha: $s}"),
     ];
     for (file, shape) in written {
         assert!(
@@ -413,6 +414,11 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
         );
     }
     let mut calls = vec![
+        // commit-task.sh, and Linggen's own Bash (engine/tools/commit_task.rs).
+        (
+            "memory_upkeep",
+            serde_json::json!({"op": "task_commit", "message": "fix\n\nTask: abcdefghij", "sha": "0123456789abcdef"}),
+        ),
         (
             "memory_upkeep",
             serde_json::json!({"op": "session_start", "cwd": "/w/p", "root": "/w"}),

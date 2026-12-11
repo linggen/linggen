@@ -459,7 +459,7 @@ the answers). With the two texts above and no end-of-turn check:
 Still proposed: the 600-character cap counts the top only; the log may be
 tidied away once the row is `solved`.
 
-## Decided 2026-12-11: tasks, and a task wall (built: status, links, `task_get`, the reminders; the rest not built)
+## Decided 2026-12-11: tasks, and a task wall (built: status, links, `task_get`, the reminders, `summary`, the instruction files, commits; the board not built)
 
 **Why.** Agents kept progress as ordinary rows and left `solve` rows open
 for days: a follow-up list nobody is pushed to read is not kept. The list
@@ -516,7 +516,18 @@ must be easy to write, hard to miss, and visible to the person.
   built: a `ling uninstall` (there is none yet; it would call
   `rules-block.sh remove` on the three files).
 - **Commits**: a message carrying `Task: <id>` advances or closes that task
-  (the plugin's hook).
+  (the plugin's hook). Built: a trailer line `Task: <id>` adds
+  `[date] commit <sha7> <subject>` to the task and turns a `todo` `active`;
+  `Task: <id> close` closes it (`Task:` and `close` in any case; several
+  lines allowed). The store decides (`ops/tasks.rs` `task_commit`, the status
+  move in `settle::committed`): only a short-term row with a status is a
+  task, another person's id is unknown, the same commit hash is written once.
+  Forwarded as `memory_upkeep op=task_commit {message, sha}` by Claude Code's
+  PostToolUse hook on Bash (`hooks/commit-task.sh`) and by Linggen's own
+  Bash after a successful `git commit` (`engine/tools/commit_task.rs`); both
+  read the last commit in the session's cwd. Not built: Codex (no
+  PostToolUse hook wired) and Antigravity. A `git -C <dir> commit` from
+  Claude Code reads the session cwd's HEAD instead, so nothing moves.
 - **Board**: a tab of the memory page; columns `todo` / `active` / `close`;
   a card shows id, title, the next step, scope, links; untouched two days is
   marked.

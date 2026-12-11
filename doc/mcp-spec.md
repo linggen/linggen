@@ -73,11 +73,12 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   clears it: `catalog/memory.rs` `said_empty`, before the check drops empty
   fields.
 - **`memory_upkeep`** — `op` is required: `session_start`, `recall`,
-  `harvest_day`, `days`, `remember_day`, `role`, `sweep`, `chains`,
-  `dream_status`, `dream_run`. `session_start` and `recall` are the hosts'
-  calls (the hooks and the engine's chat): `recall` is a turn's recall,
-  rendered — `{rows, block, capture}`, every word memory's
-  (`ops/reminders.rs`).
+  `task_commit`, `harvest_day`, `days`, `remember_day`, `role`, `sweep`,
+  `chains`, `dream_status`, `dream_run`. `session_start`, `recall` and
+  `task_commit` are the hosts' calls (the hooks and the engine's chat):
+  `recall` is a turn's recall, rendered — `{rows, block, capture}`, every
+  word memory's (`ops/reminders.rs`); `task_commit {message, sha}` is a
+  commit whose `Task: <id>` lines move those tasks (`ops/tasks.rs`).
   `dream_lease` is retired (2026-11-30): not listed, but an older runbook's
   call is answered ok and does nothing (`Views::RETIRED`), as are the
   `holder` and `promoted` it still sends to `remember_day`.

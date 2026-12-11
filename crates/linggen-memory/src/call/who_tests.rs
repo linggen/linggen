@@ -34,7 +34,7 @@ fn refusal(e: MemError) -> (u16, &'static str, String) {
 
 /// The verbs an account other than home may run, written out — the table
 /// must say the same.
-const ONE_ACCOUNT: [&str; 13] = [
+const ONE_ACCOUNT: [&str; 14] = [
     "search",
     "list",
     "count",
@@ -48,6 +48,7 @@ const ONE_ACCOUNT: [&str; 13] = [
     "stats",
     "tasks",
     "recall",
+    "task_commit",
 ];
 
 #[test]

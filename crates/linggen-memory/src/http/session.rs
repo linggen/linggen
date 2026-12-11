@@ -16,7 +16,7 @@ use super::state::SharedState;
 use super::verb;
 use crate::ops::reminders::RecallRequest;
 use crate::ops::session::SessionStartRequest;
-use crate::ops::tasks::TasksRequest;
+use crate::ops::tasks::{TaskCommitRequest, TasksRequest};
 use axum::extract::{Request, State};
 use axum::response::Response;
 use axum::routing::post;
@@ -27,6 +27,7 @@ pub fn router() -> Router<SharedState> {
         .route("/api/memory/session_start", post(session_start))
         .route("/api/memory/tasks", post(tasks))
         .route("/api/memory/recall", post(recall))
+        .route("/api/memory/task_commit", post(task_commit))
 }
 
 async fn session_start(State(state): State<SharedState>, req: Request) -> Response {
@@ -41,4 +42,9 @@ async fn recall(State(state): State<SharedState>, req: Request) -> Response {
 /// `task_get` (`ops::tasks`).
 async fn tasks(State(state): State<SharedState>, req: Request) -> Response {
     verb::serve::<TasksRequest>(state, "tasks", req).await
+}
+
+/// A commit naming tasks (`ops::tasks::task_commit`).
+async fn task_commit(State(state): State<SharedState>, req: Request) -> Response {
+    verb::serve::<TaskCommitRequest>(state, "task_commit", req).await
 }

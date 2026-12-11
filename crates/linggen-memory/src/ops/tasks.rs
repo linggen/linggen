@@ -183,6 +183,115 @@ fn item(row: &Row, now: DateTime<Utc>) -> Value {
     out
 }
 
+// ── A commit that names a task ──────────────────────────────────────────────
+
+/// `task_commit`: a commit whose message names tasks in a trailer line.
+/// The plugin's hook (`hooks/commit-task.sh`, Claude Code's PostToolUse on
+/// Bash) and Linggen's own Bash forward the commit; the store reads the
+/// trailers and acts (`doc/memory-spec.md` § Decided 2026-12-11, Commits).
+#[derive(Debug, Deserialize)]
+pub struct TaskCommitRequest {
+    /// Whose tasks: the call's fitted account. Another person's id is
+    /// skipped as unknown.
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
+    /// The commit's whole message.
+    pub message: String,
+    /// The commit's hash.
+    pub sha: String,
+}
+
+/// The most characters of a commit's subject its line carries.
+const SUBJECT_CHARS: usize = 120;
+
+/// The tasks a commit message names, in order, each once: a line
+/// `Task: <id>` advances it, `Task: <id> close` closes it (the word the
+/// status uses). `Task:` and `close` in any case; an id is a row's id
+/// (10 letters and digits); any other line is not a trailer.
+pub(crate) fn trailers(message: &str) -> Vec<(String, bool)> {
+    let mut named: Vec<(String, bool)> = Vec::new();
+    for line in message.lines() {
+        let line = line.trim();
+        if !line.get(..5).is_some_and(|h| h.eq_ignore_ascii_case("task:")) {
+            continue;
+        }
+        let mut words = line[5..].split_whitespace();
+        let (Some(id), rest) = (words.next(), words.collect::<Vec<_>>()) else {
+            continue;
+        };
+        let closes = match rest.as_slice() {
+            [] => false,
+            [word] if word.eq_ignore_ascii_case("close") => true,
+            _ => continue,
+        };
+        if id.len() != 10 || !id.chars().all(|c| c.is_ascii_alphanumeric()) {
+            continue;
+        }
+        match named.iter_mut().find(|(seen, _)| seen == id) {
+            Some(seen) => seen.1 |= closes,
+            None => named.push((id.to_string(), closes)),
+        }
+    }
+    named
+}
+
+/// What became of each task a commit named.
+pub(in crate::ops) async fn task_commit(state: &Memory, req: TaskCommitRequest) -> Result<Value, MemError> {
+    let sha = req.sha.trim();
+    if sha.len() < 7 || !sha.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(MemError::bad_request("sha is a commit hash"));
+    }
+    let short = &sha[..7];
+    let subject: String = settle::one_line(req.message.lines().next().unwrap_or("")).chars().take(SUBJECT_CHARS).collect();
+    let line = format!("commit {short} {subject}").trim_end().to_string();
+    let whose = req.scope.scope();
+    let mut said = Vec::new();
+    for (id, closes) in trailers(&req.message) {
+        // Boxed: the store's futures nest deep enough to overflow the
+        // compiler's Send check on the router otherwise.
+        let what = Box::pin(commit_on(state, &whose, &id, &line, short, closes)).await?;
+        said.push(json!({ "id": id, "action": what }));
+    }
+    Ok(json!({ "tasks": said }))
+}
+
+/// The commit's line on one task, written by the store (the person's words
+/// on the row are kept: one line is added, nothing rewritten). A commit
+/// already on it (the hook runs again after a failed or amended commit) is
+/// not written twice.
+async fn commit_on(
+    state: &Memory,
+    whose: &AccountScope,
+    id: &str,
+    line: &str,
+    short: &str,
+    closes: bool,
+) -> Result<&'static str, MemError> {
+    let Some(row) = state.episodic.get(id).await?.filter(|r| whose.admits(r)) else {
+        return Ok("not_found");
+    };
+    if !settle::commit_names(&row) {
+        return Ok("not_a_task");
+    }
+    if row.content.contains(&format!("commit {short}")) {
+        return Ok("already");
+    }
+    let mut patch = settle::committed(&row, &crate::ops::days::today_local(), line, closes);
+    if let Some(content) = patch.content.clone() {
+        let vector = state.embedder().await?.embed_passage(content.clone()).await.map_err(MemError::internal)?;
+        patch.vector = Some(Some(vector));
+        patch.links = Some(crate::ops::memory::links::derive(state, whose, &content, id).await?);
+    }
+    let now = state
+        .episodic
+        .update(id, &patch)
+        .await?
+        .ok_or_else(|| MemError::not_found(format!("no row with id {id}")))?;
+    // Its words and status changed: the dream judges it again.
+    crate::ops::days::unmark_kept(&state.data_dir, id).await?;
+    Ok(if now.status.is_open() { "advanced" } else { "closed" })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -251,6 +360,66 @@ mod tests {
         assert_eq!((ids(&one).len(), one["more"].as_u64()), (1, Some(2)));
         let full = get(&state, json!({ "task_id": old_todo.id })).await;
         assert_eq!(full["task"]["content"], old_todo.content);
+    }
+
+    #[test]
+    fn the_trailers_a_commit_message_names() {
+        let msg = "fix the hives\n\nbody says Task: later\n\nTask: abcdefghij\ntask: KLMNOPQRST CLOSE\nTask: abcdefghij close\nTask: short\nTask: uvwxyz0123 done\n  Task:   0123456789  ";
+        assert_eq!(
+            trailers(msg),
+            [("abcdefghij".to_string(), true), ("KLMNOPQRST".to_string(), true), ("0123456789".to_string(), false)]
+        );
+        assert!(trailers("no trailers here\nTasks: abcdefghij").is_empty());
+    }
+
+    async fn commit(state: &Arc<Memory>, message: &str, sha: &str) -> Value {
+        state
+            .call(&crate::Who::Owner, "task_commit", json!({ "message": message, "sha": sha }))
+            .await
+            .unwrap()
+            .into_result()
+            .unwrap()
+    }
+
+    /// `Task: <id>` adds the commit's line and starts a todo; `close`
+    /// closes; a closed task gets the line and stays closed; the same commit
+    /// twice is written once; an unknown id, another person's task and a
+    /// row that is no task are left alone.
+    #[tokio::test]
+    async fn a_commit_advances_or_closes_the_tasks_it_names() {
+        let (_dir, state) = scratch().await;
+        let mut his = task("Alex's words\n[2026-12-10] opened", Status::Todo, 5);
+        his.origin = Origin::User;
+        let to_close = task("ship it\n[2026-12-10] opened", Status::Active, 5);
+        let done = task("done one", Status::Close, 5);
+        let plain = task("a note", Status::None, 5);
+        let mut theirs = task("their task", Status::Todo, 5);
+        theirs.account_id = Some("acct-alex".into());
+        state.episodic.insert(&[his.clone(), to_close.clone(), done.clone(), plain.clone(), theirs.clone()]).await.unwrap();
+        let message = format!(
+            "hives: move them\n\nTask: {}\nTask: {} close\nTask: {}\nTask: {}\nTask: {}\nTask: zzzzzzzzzz",
+            his.id, to_close.id, done.id, plain.id, theirs.id
+        );
+        let sha = "0123456789abcdef0123456789abcdef01234567";
+        let said = commit(&state, &message, sha).await;
+        let actions: Vec<&str> = said["tasks"].as_array().unwrap().iter().map(|t| t["action"].as_str().unwrap()).collect();
+        assert_eq!(actions, ["advanced", "closed", "closed", "not_a_task", "not_found", "not_found"], "{said}");
+        let day = crate::ops::days::today_local();
+        let line = format!("[{day}] commit 0123456 hives: move them");
+        let now = state.episodic.get(&his.id).await.unwrap().unwrap();
+        assert_eq!((now.status, now.content.clone()), (Status::Active, format!("{}\n{line}", his.content)));
+        assert!(now.updated_at > his.updated_at, "a commit is a touch");
+        assert_eq!(state.episodic.get(&to_close.id).await.unwrap().unwrap().status, Status::Close);
+        let still = state.episodic.get(&done.id).await.unwrap().unwrap();
+        assert_eq!((still.status, still.content.ends_with(&line)), (Status::Close, true));
+        assert_eq!(state.episodic.get(&plain.id).await.unwrap().unwrap(), plain);
+        assert_eq!(state.episodic.get(&theirs.id).await.unwrap().unwrap(), theirs);
+        // The hook again after a failed or amended commit: no second line.
+        let again = commit(&state, &message, sha).await;
+        assert_eq!(again["tasks"][0]["action"], "already");
+        assert_eq!(state.episodic.get(&his.id).await.unwrap().unwrap().content, now.content);
+        let bad = state.call(&crate::Who::Owner, "task_commit", json!({"message": message, "sha": "nothex!"})).await.and_then(|r| r.into_result());
+        assert!(bad.is_err());
     }
 
     #[tokio::test]

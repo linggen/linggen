@@ -626,7 +626,7 @@ mod tests {
     /// machine and the owner's own phone nothing changed.
     #[test]
     fn a_phone_that_is_another_person_runs_only_its_persons_verbs() {
-        const PERSON_VERBS: [&str; 13] = [
+        const PERSON_VERBS: [&str; 14] = [
             "search",
             "list",
             "count",
@@ -640,6 +640,7 @@ mod tests {
             "stats",
             "tasks",
             "recall",
+            "task_commit",
         ];
         const DEVICE_FORBIDDEN_VERBS: [&str; 2] = ["restamp", "accounts"];
         let verbs = memory_router_verbs();

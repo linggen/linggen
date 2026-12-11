@@ -226,6 +226,11 @@ const UNFILTERED: &[(&str, &str)] = &[
         "ops/tasks.rs",
         "if let Some(row) = store.get(id).await?.filter(|r| whose.admits(r)) {",
     ),
+    // A task a commit names: one the caller's account admits, else unknown.
+    (
+        "ops/tasks.rs",
+        "let Some(row) = state.episodic.get(id).await?.filter(|r| whose.admits(r)) else {",
+    ),
     // The user-voice guard reads only rows the write already admitted.
     (
         "ops/memory/voice.rs",
@@ -332,6 +337,7 @@ async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
         "list" | "count" | "session_start" | "stats" => Some(json!({})),
         "get" | "delete" => Some(json!({"id": id})),
         "tasks" => Some(json!({"task_id": id})),
+        "task_commit" => Some(json!({"message": format!("x\n\nTask: {id} close"), "sha": "0123456789abcdef"})),
         "recall" => Some(json!({"query": "home keeps bees"})),
         "update" => Some(json!({"id": id, "content": "b keeps bees", "tier": "core"})),
         "add" => Some(json!({"content": "b keeps wasps", "type": "learned", "replace_ids": [id]})),

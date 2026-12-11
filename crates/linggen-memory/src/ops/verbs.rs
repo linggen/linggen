@@ -22,7 +22,7 @@ use crate::ops::recalls::RecalledRequest;
 use crate::ops::reminders::RecallRequest;
 use crate::ops::session::SessionStartRequest;
 use crate::ops::stats::StatsRequest;
-use crate::ops::tasks::TasksRequest;
+use crate::ops::tasks::{TaskCommitRequest, TasksRequest};
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -313,6 +313,15 @@ pub(crate) const VERBS: &[Verb] = &[
         Person,
         tasks::tasks,
         TasksRequest
+    ),
+    // A commit naming tasks in its trailers (the hosts' commit hooks).
+    verb!(
+        "task_commit",
+        "/api/memory/task_commit",
+        Write,
+        Person,
+        tasks::task_commit,
+        TaskCommitRequest
     ),
 ];
 

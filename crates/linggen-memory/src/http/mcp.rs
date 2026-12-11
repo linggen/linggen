@@ -503,10 +503,11 @@ mod tests {
             "chains",
             "tasks",
             "recall",
+            "task_commit",
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 16, "{reached:?}");
+        assert_eq!(reached.len(), 17, "{reached:?}");
     }
 
     /// The audit says what it cannot settle on the row itself: the line is
@@ -643,7 +644,7 @@ mod tests {
             ("memory_add", "6efe052452aac8e4"),
             ("memory_update", "966ca2eca611f371"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "941805870fe59e00"),
+            ("memory_upkeep", "8f4774302035fb29"),
             ("task_get", "4c47bad2eae43f1c"),
         ];
         let shown: Vec<String> = actual
@@ -661,7 +662,7 @@ mod tests {
 
     /// `/mcp` publishes memory's six tools and nothing of the engine: no
     /// dream branch (a dream run from inside a run would delegate itself),
-    /// no agent and no browser tool; `memory_upkeep` names the eight ops
+    /// no agent and no browser tool; `memory_upkeep` names the nine ops
     /// this server runs and no other.
     #[test]
     fn the_surface_is_memory_alone() {
@@ -673,7 +674,7 @@ mod tests {
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(ops.len(), 8, "{ops:?}");
+        assert_eq!(ops.len(), 9, "{ops:?}");
         let text = defs[4]["description"].as_str().unwrap();
         assert!(text.contains(&format!("Ops here: {}.", ops.join(", "))), "{text}");
         let all = serde_json::to_string(&defs).unwrap();
