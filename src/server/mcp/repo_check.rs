@@ -761,3 +761,48 @@ fn the_recall_notes_are_the_plugins_files() {
         "recall.sh still counts undreamed days"
     );
 }
+
+/// A row's status is empty, `todo`, `active` or `close` (doc/memory-spec.md
+/// § Fields; `ling_mem::memory::Status` decides it). The words before v3
+/// are gone from every file a model, a host or a person reads: a runbook
+/// that still says `status=solved` teaches a write the store refuses. The
+/// v3 step names them once, to rewrite them; `kind=solve`, `/linggen:solve`
+/// and the `memory-solve` mission are the name of the run, not a status.
+#[test]
+fn no_file_names_an_old_status_word() {
+    let said = regex::Regex::new(
+        r#"(?i:status)["'`]?\s*(=|:|\s)\s*["'`]?solved?\b|'solved'|"solved""#,
+    )
+    .unwrap();
+    let allowed = ["crates/linggen-memory/src/ops/store_v3.rs", "src/server/mcp/repo_check.rs"];
+    // The test that the store refuses them.
+    let allowed_lines = [(
+        "crates/linggen-memory/src/ops/memory/write.rs",
+        r#"for bad in ["unknown", "solve", "solved", "new"] {"#,
+    )];
+    let mut files = Vec::new();
+    for dir in [
+        "src", "crates", "tests", "plugins", "agents", "missions", "doc", "ui/src", "ui/tests",
+    ] {
+        walk(&root().join(dir), &mut files);
+    }
+    let texts = ["rs", "md", "txt", "sh", "json", "ts", "tsx", "mts", "toml", "yaml", "yml"];
+    let mut found = Vec::new();
+    for path in files {
+        let rel = path.strip_prefix(root()).unwrap().to_string_lossy().to_string();
+        let text_file = path.extension().is_some_and(|e| texts.contains(&e.to_string_lossy().as_ref()));
+        if !text_file || allowed.contains(&rel.as_str()) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        for (n, line) in text.lines().enumerate() {
+            if allowed_lines.contains(&(rel.as_str(), line.trim())) {
+                continue;
+            }
+            if let Some(m) = said.find(line) {
+                found.push(format!("{rel}:{}: {}", n + 1, m.as_str()));
+            }
+        }
+    }
+    assert!(found.is_empty(), "old status words (now todo / close):\n{}", found.join("\n"));
+}

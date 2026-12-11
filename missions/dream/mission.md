@@ -57,9 +57,9 @@ kickoff-then:
       candidate that clears the completion bar (a `MERGE` line); settle
       the rest from evidence yourself — `memory_search` op=get the rows,
       `memory_search` the subject for a newer row — and set the rows
-      that stay as they are `status: solved` (a `SETTLE` line); leave a
+      that stay as they are `status: close` (a `SETTLE` line); leave a
       row for the solve with
-      `memory_update({"id":"<newest row>","status":"solve","log_line":"<question>"})`
+      `memory_update({"id":"<newest row>","status":"todo","log_line":"<question>"})`
       only for the three reasons in your system prompt (a `QUEUE` line). End with
       `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
     - >-
@@ -67,10 +67,10 @@ kickoff-then:
       your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch. For
       each row read the evidence you can reach (its files, git, newer
-      rows), then exactly one of: still true — set it `status: solved`
+      rows), then exactly one of: still true — set it `status: close`
       (a `LOOK` line); finished or no longer true — write what is true
       now, or move it down (a `LOOK` line); cannot tell — leave it for
-      the solve with `status: solve` and your question as `log_line`
+      the solve with `status: todo` and your question as `log_line`
       (a `QUEUE` line). Change nothing you cannot
       decide. End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`,
       then stop and wait.
@@ -80,8 +80,8 @@ kickoff-then:
       `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
       fetch; digest each cluster you are confident is one subject (a
       `MERGE` line), rule clearly separate ones yourself (every member
-      `status: solved`, a `SETTLE` line), leave for the solve only the
-      ones you cannot tell — `status: solve` and the question on the
+      `status: close`, a `SETTLE` line), leave for the solve only the
+      ones you cannot tell — `status: todo` and the question on the
       newest member, naming ALL the others (a `QUEUE` line). Then the scope and index lane per your system
       prompt: apply the sure scope / summary fixes yourself (a
       `FIX` line each, at most 10). Then reply exactly: DONE.
@@ -197,7 +197,7 @@ kickoff-attended:
     and, if candidates return, settle each from evidence first
     (`SETTLE` lines); confirm only what is left with the user in ONE
     AskUser call — merge only what they approve; on timeout or error
-    leave the candidates for the solve instead (`status: solve` and the
+    leave the candidates for the solve instead (`status: todo` and the
     question on the newest row of each, `QUEUE` lines). Then
     reply exactly: DONE.
 # The dream is unattended (cron at 3am, or a turn-seam catch-up the
@@ -239,7 +239,7 @@ permission:
     confidence it settles from evidence like an attended solve
     (its own rows, and the user's own long-term rows that are not
     standing rules — those are archived, never deleted; a row it rules
-    on is marked solved), looks again at ten old rows a night, and
+    on is closed), looks again at ten old rows a night, and
     leaves for your solve (the row marked, one dated line with its
     question added under your words) only what needs the user: a
     core row or a standing rule of his, two of his statements that disagree,
@@ -276,8 +276,8 @@ For evidence, prefer Read, Grep and Glob before Bash.
   — MERGE when the completion bar is met (a strictly newer
   same-subject neighbor of your own asserts the marked work done); settle
   the rest from evidence yourself — the rows in full, a newer row on
-  the subject — setting the rows that stay as they are `status: solved`
-  (a `SETTLE` line); `status: solve` with the question as `log_line` on
+  the subject — setting the rows that stay as they are `status: close`
+  (a `SETTLE` line); `status: todo` with the question as `log_line` on
   the newest row (a `QUEUE` line) only when a user-voice
   row would change, the user must pick, or the answer needs code or
   git this run cannot read; end with
@@ -285,17 +285,17 @@ For evidence, prefer Read, Grep and Glob before Bash.
   `memory_upkeep({"op":"chains","kind":"due","limit":10})` — the review
   stage: the rows that read as true for a period, then the rest, each
   the longest untouched first; ten a night. Read the evidence you can reach
-  and rule exactly one of: still true → `status: solved`;
+  and rule exactly one of: still true → `status: close`;
   finished or no longer true → write what is true now (a `from=user`
   row only when it is long-term and has no `summary` — it is archived, never
-  deleted) or move it down; cannot tell → `status: solve` with the
+  deleted) or move it down; cannot tell → `status: todo` with the
   question as `log_line`. A `LOOK` line for every ruling; `QUEUE` only
   for what you cannot decide; end
   with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`; (4)
   `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
   — the digest stage: collapse each quiet cluster you are confident
   shares one subject into a single digest row (a `MERGE` line each);
-  rule clearly separate ones yourself (every member `status: solved`, a
+  rule clearly separate ones yourself (every member `status: close`, a
   `SETTLE` line); leave for the solve only the ones you cannot tell —
   the question on the newest member, naming ALL the others (a `QUEUE`
   line each); then the scope and index lane — apply up to

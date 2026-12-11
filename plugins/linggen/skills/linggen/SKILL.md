@@ -110,8 +110,8 @@ MCP tools only — see Interface order above.)
 | Stamp  | `ling mem remember-day <date> --judged N` (MCP: `memory_upkeep` op=remember_day) — mark a day judged after a remember pass |
 | Sweep  | `ling mem sweep [--dry-run]` (MCP: `memory_upkeep` op=sweep) — the forget stage: evict judged episodic rows past TTL; never touches un-judged rows |
 | Chains | `ling mem chains [--kind cited\|marker\|subject\|due\|solve] [--derived-only] [--limit N] [--offset N]` (MCP: `memory_upkeep` op=chains) — condense scan: stale same-subject chains in long-term memory (read-only; judgment is yours) |
-| To check | `ling mem chains --kind solve` (MCP: `memory_upkeep` op=chains kind=solve) — the long-term rows with `status: solve`: the leftovers a dream could not settle itself, each with its doubt as a dated line under its text (facts only; you are the solver — see the Solve mode) |
-| Settle | `ling mem edit <id> --status solved [--content "..."]` (MCP: `memory_update {id, status:"solved"}`) — the row is checked: corrected, or fine as it is |
+| To check | `ling mem chains --kind solve` (MCP: `memory_upkeep` op=chains kind=solve) — the long-term rows with `status: todo`: the leftovers a dream could not settle itself, each with its doubt as a dated line under its text (facts only; you are the solver — see the Solve mode) |
+| Settle | `ling mem edit <id> --status close [--content "..."]` (MCP: `memory_update {id, status:"close"}`) — the row is checked: corrected, or fine as it is |
 
 **Anchor relative time in every saved row** — substitute today's date in before writing (e.g. if today is 2026-07-07: "turned 3 last month" → "turned 3 in 2026-06, as of 2026-07-07"); relative words rot silently.
 
@@ -344,7 +344,7 @@ first.
 
 ### Solve — `/linggen solve`
 
-Goes through the long-term rows with `status: solve`: the rare leftovers a
+Goes through the long-term rows with `status: todo`: the rare leftovers a
 dream could not settle itself. You are the solver, in the main chat, with this session's
 model, tools and user. The procedure is `references/solve-flow.md` —
 read it when solving, not before.

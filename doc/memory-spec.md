@@ -191,17 +191,17 @@ a live file carries the old sentences or a fixture drifts from the server text.
   same-subject clusters. Merged semantic losers are archived (`superseded_by`),
   not deleted; episodic losers are deleted.
 - Anything else it settles from evidence (rows, files, git; read-only); rows
-  it rules "leave apart" are each set `solved`. It leaves a row for the solve
+  it rules "leave apart" are each set `close`. It leaves a row for the solve
   (next section) only when a user-voice row would change, the user must
   choose, or the evidence is out of reach.
-- The merge scans read no `solve` row and none a doubt names. What they serve
-  has a `new` row in it: rows ruled on come back only beside a newer one, which
-  may overtake them. The subject scan reads `new` rows alone.
+- The merge scans read no `todo` row and none a doubt names. What they serve
+  has an ordinary row (no status) in it: rows ruled on come back only beside a
+  newer one, which may overtake them. The subject scan reads ordinary rows alone.
 - **Review** (its own stage, ten rows a night): the dream looks again at
   long-term rows nobody touched for 14 days — those that read as true for a
   period first, then the rest, each the longest untouched first; never a
-  `solve` one. It reads the evidence it can reach, and rules one of: still
-  true (`solved`, which moves it to the back), finished or no longer true
+  `todo` one. It reads the evidence it can reach, and rules one of: still
+  true (`close`, which moves it to the back), finished or no longer true
   (what is true now, or moved down), cannot tell (left for the solve). It may replace one of the user's own long-term rows that is not a
   standing rule with a newer truth — the old row is archived, recoverable
   (`ops::memory::voice` decides who may do what to such a row); a core row, a
@@ -241,17 +241,17 @@ a live file carries the old sentences or a fixture drifts from the server text.
 ## Solve
 
 - No list is kept beside the store. A doubt about an old row is on the row:
-  `status: solve` and one dated line under its text
+  `status: todo` and one dated line under its text
   (`[2026-12-04] still two, or four?`). About several rows: one line on the
-  newest, naming the others by id. `solved` = checked, corrected or fine as it
+  newest, naming the others by id. `close` = checked, corrected or fine as it
   is. The rules of a status are in `ops/memory/settle.rs`.
 - The dream may add that line to any long-term row, the user's own included:
   the store writes it (`log_line` on `memory_update`, taken from the dream and
   the user's own word, in no tool's text) and changes no other character.
 - Attended path for what the dream could not settle: goes through the
-  long-term `solve` rows from evidence, whatever directory they are about, asks
+  long-term `todo` rows from evidence, whatever directory they are about, asks
   the user one plain question at a time with a recommendation for the rest,
-  and sets each `solved`. A user-voice row changes only
+  and sets each `close`. A user-voice row changes only
   after their answer. Runs on the primary. Started from Settings → Memory or
   `/linggen:solve`; the settings page shows each row with its doubt, to correct
   or to leave as it is. Session start counts them in the upkeep line.
@@ -307,8 +307,8 @@ Memory follows the account (`product-spec.md` design principle 9).
 - Stars: one primary, any number of replicas; the setting is in Settings →
   Memory. Reads come from the local copy; writes go to the primary, queued
   while it is away. The primary wins a conflict: what the queued write said is
-  kept as a dated line on the row that won, set to `solve` — on a row of its
-  own, short-term and `solve`, when that row was deleted.
+  kept as a dated line on the row that won, set to `todo` — on a row of its
+  own, short-term and `todo`, when that row was deleted.
 - A replica joins by asking; Allow/Deny happens only on the primary's machine.
 - A replica's writes reach the primary stamped and scoped by the replica's
   own engine, and run there as sent. Each pull names the primary's home
@@ -333,7 +333,9 @@ routing, dedup, reconcile, decay, secrets) against a throwaway store.
 
 ## Decided 2026-12-04: solve on the row, fewer fields (both built)
 
-The sections above describe what runs today. **Built:** `status`, the text
+The sections above describe what runs today. Since store v3 (§ Fields) the
+words below are `todo` for `solve`, `close` for `solved`, and no status for
+`new`; this section keeps the words of its day. **Built:** `status`, the text
 kept like minutes, when the agent is told, the dream's clock, the review
 queue gone (a doubt is on its row; review goes by the longest untouched), and
 the fewer fields below.
@@ -434,7 +436,7 @@ the answers). With the two texts above and no end-of-turn check:
 Still proposed: the 600-character cap counts the top only; the log may be
 tidied away once the row is `solved`.
 
-## Decided 2026-12-11: tasks, and a task wall (not built)
+## Decided 2026-12-11: tasks, and a task wall (status and the links column built in store v3; the rest not built)
 
 **Why.** Agents kept progress as ordinary rows and left `solve` rows open
 for days: a follow-up list nobody is pushed to read is not kept. The list
@@ -446,7 +448,8 @@ must be easy to write, hard to miss, and visible to the person.
 - **`status`**: empty (an ordinary row) · `todo` · `active` · `close` (done
   or given up). The tier tells two kinds of `todo` apart: short-term = a
   task; long-term = an old row to check (the dream's doubt), shown on the
-  board as one count that opens `/linggen:solve`.
+  board as one count that opens `/linggen:solve`. Built: the values, the
+  rewrite of the old words, and `todo` refused without a new `[date]` line.
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps

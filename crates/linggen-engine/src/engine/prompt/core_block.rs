@@ -70,7 +70,7 @@ pub const RECONCILE_FOOTER: &str = concat!(
 );
 
 /// The line a turn's recall ends with when it pushed a row that is not
-/// settled (`status = solve`): `<ids>` is filled by the caller. The text is
+/// settled (`status` todo or active): `<ids>` is filled by the caller. The text is
 /// one file, `plugins/linggen/hooks/solve-note.txt`, which the plugin's
 /// `recall.sh` prints too; a repo check holds the two together.
 pub const SOLVE_NOTE: &str = include_str!("../../../../../plugins/linggen/hooks/solve-note.txt");

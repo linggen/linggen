@@ -858,7 +858,7 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_settles_the_row() {
         ),
         tool(
             "mcp__memory__memory_update",
-            json!({"id": id, "status": "solved"}),
+            json!({"id": id, "status": "close"}),
         ),
         text("KEPT harbor-db-1 \"SQLite it is\"\nSolved 0, kept 1, left open 0.\nDONE"),
     ];
@@ -914,7 +914,7 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_settles_the_row() {
     let left = w.memory.call("chains", json!({"kind": "solve"})).await;
     assert_eq!(left["total"], 0, "still to check: {left}");
     let row = w.memory.call("get", json!({"id": id})).await;
-    assert_eq!(row["status"], "solved", "{row}");
+    assert_eq!(row["status"], "close", "{row}");
     assert_eq!(row["content"], said, "{row}");
 }
 

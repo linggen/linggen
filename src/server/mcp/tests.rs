@@ -387,11 +387,11 @@ async fn the_published_surface_is_locked() {
     };
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
-        ("memory_search", "8ad293ffcb0e2326"),
-        ("memory_add", "acd7ed1bcbd0328d"),
-        ("memory_update", "0ac37669a644720f"),
+        ("memory_search", "9045b388544bbc9a"),
+        ("memory_add", "89f2826ae9106372"),
+        ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "778719d7f0e9691e"),
+        ("memory_upkeep", "024fd92d4dce0373"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -404,11 +404,11 @@ async fn the_published_surface_is_locked() {
     assert_eq!(local, want(expected_local), "local:\n{}", print(&local));
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
-        ("memory_search", "8ad293ffcb0e2326"),
-        ("memory_add", "acd7ed1bcbd0328d"),
-        ("memory_update", "0ac37669a644720f"),
+        ("memory_search", "9045b388544bbc9a"),
+        ("memory_add", "89f2826ae9106372"),
+        ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "854a4cb3b3265084"),
+        ("memory_upkeep", "2cb671405657e306"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (
@@ -488,8 +488,8 @@ async fn a_retired_name_is_told_to_update_and_runs_nothing() {
 async fn a_retired_op_is_told_to_update_and_runs_nothing() {
     for (args, now) in [
         (json!({"op": "issues"}), "memory_upkeep op=chains kind=solve"),
-        (json!({"op": "issue_add", "kind": "review", "note": "n"}), "memory_update status=solve"),
-        (json!({"op": "issue_resolve", "id": "i", "outcome": "dismissed"}), "memory_update status=solved"),
+        (json!({"op": "issue_add", "kind": "review", "note": "n"}), "memory_update status=todo"),
+        (json!({"op": "issue_resolve", "id": "i", "outcome": "dismissed"}), "memory_update status=close"),
     ] {
         for view in [View::Local, View::Remote] {
             let res = call(view, "memory_upkeep", args.clone()).await;

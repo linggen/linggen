@@ -1093,13 +1093,13 @@ mod tests {
 
         // Its doubt, on the rule itself; another agent may not add one.
         let update = qualify(BUILTIN_MEMORY, "memory_update");
-        let doubt = json!({"id": rule, "status": "solve", "log_line": "still first? a newer note says last"});
+        let doubt = json!({"id": rule, "status": "todo", "log_line": "still first? a newer note says last"});
         let sent = augment_in(&reg, &as_agent("ling"), &update, doubt.clone()).await.unwrap();
         let said = reg.call(&update, sent).await.unwrap_or_else(|e| format!("{e:#}"));
         assert!(said.contains("BLOCKED by the user-voice merge guard"), "{said}");
         let sent = augment_in(&reg, &as_agent(dream), &update, doubt).await.unwrap();
         let row: Value = serde_json::from_str(&reg.call(&update, sent).await.unwrap()).unwrap();
-        assert_eq!(row["status"], "solve", "{row}");
+        assert_eq!(row["status"], "todo", "{row}");
         let content = row["content"].as_str().unwrap();
         assert!(content.starts_with("Always run the tests first\n["), "{content}");
         assert!(content.ends_with("] still first? a newer note says last"), "{content}");

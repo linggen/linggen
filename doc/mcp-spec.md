@@ -85,7 +85,7 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
   alone. Hosts are steered to run the dream with their own model
   (`/linggen:dream`) and use `dream_run` only to offload to the engine's
   executor. The calling agent is the solver: `chains` with `kind=solve` lists
-  the old rows to check, and `memory_update` with `status=solved` settles one.
+  the old rows to check, and `memory_update` with `status=close` settles one.
 
 The memory protocol (three tiers, voice law, `replace_ids` / `user_directed`
 guard, the status-replaces-status rule) lives in the server text and in the
@@ -383,8 +383,8 @@ Calling a retired name runs nothing; the answer names the new form.
 | `x_search`, `x_targets`, `x_following`, `x_whotofollow`, `x_own`, `x_mentions` | none — they left the door |
 
 Ops retired since: `memory_upkeep` `op=issues` → `op=chains` `kind=solve`;
-`op=issue_add` → `memory_update` `status=solve`; `op=issue_resolve` →
-`memory_update` `status=solved`.
+`op=issue_add` → `memory_update` `status=todo`; `op=issue_resolve` →
+`memory_update` `status=close`.
 
 Kept names: `memory_search`, `memory_add`, `memory_update`, `memory_delete`,
 `agent_run`, `agent_status`, `agent_permit`. The `mcp__plugin_linggen_memory__*`

@@ -4,7 +4,7 @@
 #   compaction (source `compact`), for Claude Code and for Codex; it asks for
 #   the upkeep line once, saying whether Linggen is on this machine; an
 #   engine older than that field is asked again without it.
-# - UserPromptSubmit (recall.sh) says "not settled" on a recalled `solve` row
+# - UserPromptSubmit (recall.sh) says "not settled" on a recalled open (`todo`) row
 #   and ends with solve-note.txt naming it; with no such row it says nothing
 #   of the kind; it never counts undreamed days or review items.
 # A fake MCP door (python) stands in for the engine on a free port.
@@ -121,13 +121,13 @@ recall() { # <client or ''> <session id>
     | env ${1:+LINGGEN_CLIENT=$1} bash "$plugin/hooks/recall.sh" 2>/dev/null
 }
 solve_note="$(cat "$plugin/hooks/solve-note.txt")"
-rows_solve='[{"id":"o1","type":"decision","from":"agent","host":"claude-code","created_at":"2026-12-02T10:00:00Z","score":0.9,"content":"move the vet visit","status":"solve"},{"id":"n2","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-01T10:00:00Z","score":0.8,"content":"Alex keeps bees"},{"id":"o3","type":"decision","from":"agent","host":"claude-code","created_at":"2026-12-03T10:00:00Z","score":0.7,"content":"pick the router","status":"solve"}]'
-rows_plain='[{"id":"n2","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-01T10:00:00Z","score":0.8,"content":"Alex keeps bees"},{"id":"s4","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-02T10:00:00Z","score":0.7,"content":"solved row","status":"solved"}]'
+rows_solve='[{"id":"o1","type":"decision","from":"agent","host":"claude-code","created_at":"2026-12-02T10:00:00Z","score":0.9,"content":"move the vet visit","status":"todo"},{"id":"n2","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-01T10:00:00Z","score":0.8,"content":"Alex keeps bees"},{"id":"o3","type":"decision","from":"agent","host":"claude-code","created_at":"2026-12-03T10:00:00Z","score":0.7,"content":"pick the router","status":"active"}]'
+rows_plain='[{"id":"n2","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-01T10:00:00Z","score":0.8,"content":"Alex keeps bees"},{"id":"s4","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-02T10:00:00Z","score":0.7,"content":"closed row","status":"close"}]'
 for client in "" codex; do
   who="${client:-claude}"
   printf '%s' "$rows_solve" >"$tmp/search.json"; : >"$tmp/calls"
   out="$(recall "$client" "s-$who-1")"
-  case "$out" in *"From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.9, id=o1): move the vet visit"*) ;; *) fail "$who: the solve row does not say it is not settled: $out" ;; esac
+  case "$out" in *"From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.9, id=o1): move the vet visit"*) ;; *) fail "$who: the open row does not say it is not settled: $out" ;; esac
   case "$out" in *"From memory (fact, from=user, claude-code, 2026-11-01, score=0.8, id=n2): Alex keeps bees"*) ;; *) fail "$who: an ordinary row changed: $out" ;; esac
   want="${solve_note//<ids>/o1, o3}"
   [ "$(printf '%s\n' "$out" | tail -n 1)" = "$want" ] || fail "$who: the recall does not end with the solve note: $out"
@@ -138,7 +138,7 @@ for client in "" codex; do
   printf '%s' "$rows_plain" >"$tmp/search.json"
   out="$(recall "$client" "s-$who-2")"
   case "$out" in *"not settled"*|*"Not settled"*) fail "$who: nothing is open, yet: $out" ;; esac
-  case "$out" in *"id=s4"*) ;; *) fail "$who: a solved row was not recalled as an ordinary row: $out" ;; esac
+  case "$out" in *"id=s4"*) ;; *) fail "$who: a closed row was not recalled as an ordinary row: $out" ;; esac
   case "$out" in *"memory upkeep"*) fail "$who: upkeep printed on a prompt: $out" ;; esac
 done
 

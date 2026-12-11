@@ -208,7 +208,7 @@ pub(super) struct RecallRow {
     pub date: String,
     pub content: String,
     pub score: f32,
-    /// The row is `status = solve`: talked about and not settled. Its line
+    /// The row is open (`status` todo or active): not settled. Its line
     /// says so, and the turn's recall ends with the solve note.
     pub not_settled: bool,
 }
@@ -443,7 +443,7 @@ async fn auto_recall_memory(
             continue;
         }
         let score = row_score(row);
-        let not_settled = row.get("status").and_then(|v| v.as_str()) == Some("solve");
+        let not_settled = matches!(row.get("status").and_then(|v| v.as_str()), Some("todo" | "active"));
         hits.push(RecallRow {
             id,
             r#type: typ,
@@ -886,7 +886,7 @@ mod tests {
             "From memory (decision, from=agent, linggen, 2026-12-02, not settled, score=0.80, id=r1): move the vet visit"
         );
         let text = format_recall_for_model(&[row("r1", true), row("r2", false), row("r3", true)]);
-        let note = "Not settled: r1, r3. If this turn moves one on, memory_update that row (correct the top, add one \"[date] what changed\" line); finished or given up: status=solved.";
+        let note = "Not settled: r1, r3. If this turn moves one on, memory_update that row (correct the top, add one \"[date] what changed\" line); finished or given up: status=close.";
         assert!(text.ends_with(note), "{text}");
         assert_eq!(text.matches("Not settled:").count(), 1);
         let plain = format_recall_for_model(&[row("r2", false)]);

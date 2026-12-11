@@ -41,7 +41,7 @@ permission:
     git history under your home directory (read only — anything that
     writes is refused), fixes the agent's own notes where the evidence
     settles it (a replace_ids merge archives the old rows, recoverable),
-    and marks the row solved. A row in your own words
+    and closes the row. A row in your own words
     changes only after you answer its question. The engine snapshots the
     store before each run.
 ---
@@ -59,6 +59,6 @@ adds only:
   continues, and reply `DONE`.
 - **Asking.** AskUser is in your tools only when the user started this
   run and is watching. Without it, a row that needs the user stays
-  `solve` with its question in your report.
+  `todo` with its question in your report.
 - **Report as you go.** The status lines are the whole surface. Never
   print one for a tool call you did not make.

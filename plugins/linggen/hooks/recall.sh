@@ -78,15 +78,15 @@ hits="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score
   | map(select((.hybrid_score // .score // 0) >= $min))
   | .[:$k]
   | .[]
-  | "From memory (\(.type), from=\(.from // "agent"), \(.host // "unknown"), \((.created_at // "")[0:10])\(if .status == "solve" then ", not settled" else "" end), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
+  | "From memory (\(.type), from=\(.from // "agent"), \(.host // "unknown"), \((.created_at // "")[0:10])\(if .status == "todo" or .status == "active" then ", not settled" else "" end), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
 ' 2>/dev/null || true)"
 
-# The rows this turn pushed that are not settled (status solve), by id: the
+# The rows this turn pushed that are not settled (status todo or active), by id: the
 # turn's recall ends with solve-note.txt naming them.
 solve_ids="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score" '
   (if type == "array" then . else [] end)
   | map(select((.hybrid_score // .score // 0) >= $min)) | .[:$k]
-  | map(select(.status == "solve" and .id) | .id) | join(", ")
+  | map(select((.status == "todo" or .status == "active") and .id) | .id) | join(", ")
 ' 2>/dev/null || true)"
 
 hit_count="$(printf '%s\n' "$hits" | grep -c .)"

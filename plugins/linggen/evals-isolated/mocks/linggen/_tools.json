@@ -55,11 +55,11 @@
           "status": {
             "type": "string",
             "enum": [
-              "new",
-              "solve",
-              "solved"
+              "todo",
+              "active",
+              "close"
             ],
-            "description": "solve = not settled yet. Asked what is left, list these: a short-term one is the person's unfinished business; the long-term ones are old rows to check, said as one count (/linggen:solve goes through them)."
+            "description": "todo and active = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."
           },
           "has_summary": {
             "type": "boolean",
@@ -96,7 +96,7 @@
     },
     {
       "name": "memory_add",
-      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
+      "description": "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD] why it is open\"; if such a row exists, memory_update it instead of adding another.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -107,10 +107,11 @@
           "status": {
             "type": "string",
             "enum": [
-              "solve",
-              "solved"
+              "todo",
+              "active",
+              "close"
             ],
-            "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."
+            "description": "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -193,7 +194,7 @@
     },
     {
       "name": "memory_update",
-      "description": "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
+      "description": "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo or active): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -207,10 +208,11 @@
           "status": {
             "type": "string",
             "enum": [
-              "solve",
-              "solved"
+              "todo",
+              "active",
+              "close"
             ],
-            "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."
+            "description": "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -274,7 +276,7 @@
     },
     {
       "name": "memory_upkeep",
-      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, role, sweep, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=solved. dream_status: undreamed days, first_unscanned, open_issues (the old rows to check), in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
+      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, role, sweep, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close. dream_status: undreamed days, first_unscanned, open_issues (the old rows to check), in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -354,7 +356,7 @@
               "due",
               "solve"
             ],
-            "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=solve, whatever directory they are about."
+            "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=todo, whatever directory they are about."
           },
           "limit": {
             "type": "integer",

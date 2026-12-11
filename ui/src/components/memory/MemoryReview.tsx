@@ -12,7 +12,7 @@ interface Props {
   canOpenRun: boolean;
 }
 
-/** The old rows to check (long-term, `status: solve`): each with its doubt,
+/** The old rows to check (long-term, `status: todo`): each with its doubt,
  *  corrected or left as it is, here or by Ling's solve run. */
 export const MemoryReview: React.FC<Props> = ({ onCount, onSettled, canOpenRun }) => {
   const [items, setItems] = useState<MemoryRow[] | null>(null);
@@ -41,7 +41,7 @@ export const MemoryReview: React.FC<Props> = ({ onCount, onSettled, canOpenRun }
     finally { if (mounted.current) setSolving(false); }
   };
   const settle = async (id: string, patch: Patch) => {
-    await memory.update(id, { ...patch, status: 'solved' });
+    await memory.update(id, { ...patch, status: 'close' });
     setItems((cur) => cur?.filter((i) => i.id !== id) ?? null);
     setCount(Math.max(0, count - 1));
     onCount(Math.max(0, count - 1));

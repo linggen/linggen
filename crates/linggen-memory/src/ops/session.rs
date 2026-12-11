@@ -343,10 +343,10 @@ fn render(core: &[Row]) -> String {
 
 /// The words that open the block of rows not settled. Said once at session
 /// start (and again after a compaction), with one example line.
-const OPEN_HEADER: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=solved.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"";
+const OPEN_HEADER: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=close.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"";
 
 fn open_more_note(more: usize) -> String {
-    format!("\n({more} more: memory_search op=list status=solve)")
+    format!("\n({more} more: memory_search op=list status=todo)")
 }
 
 /// The local day a row was last written (`updated_at`, else `created_at`).
@@ -592,7 +592,7 @@ mod tests {
         m
     }
 
-    const OPEN_WORDS: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=solved.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"\n- ";
+    const OPEN_WORDS: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=close.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"\n- ";
 
     #[test]
     fn the_open_block_has_its_words_and_one_line_per_row_latest_first() {
@@ -661,7 +661,7 @@ mod tests {
         );
         assert!(
             block.ends_with(&format!(
-                "({skipped} more: memory_search op=list status=solve)"
+                "({skipped} more: memory_search op=list status=todo)"
             )),
             "{block}"
         );

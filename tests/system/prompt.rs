@@ -276,9 +276,9 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
     let harbor = w.home.work().join("harbor");
     std::fs::create_dir_all(harbor.join(".git")).expect("harbor repo");
     let harbor = harbor.display().to_string();
-    let vet = json!({"content": "Vet visit: which day is open", "status": "solve", "global": true});
+    let vet = json!({"content": "Vet visit: which day is open\n[2026-12-01] asked", "status": "todo", "global": true});
     w.memory.call("add", vet).await;
-    let dock = json!({"content": "Dock plan: waits for the surveyor", "status": "solve", "scope": harbor});
+    let dock = json!({"content": "Dock plan: waits for the surveyor\n[2026-12-01] asked", "status": "todo", "scope": harbor});
     w.memory.call("add", dock).await;
 
     let at_home = w

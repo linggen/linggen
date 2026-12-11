@@ -187,14 +187,14 @@ evidence first, then the fix. Main run only: no Task or subagents,
 this run is the only writer.
 
 A doubt stands on its row; there is no list beside the memory.
-`status: solve` on a long-term row = an old row to check, with what you
-saw as one line: `memory_update {"id":"<id>","status":"solve","log_line":"<one plain line, ≤ 300 characters>"}`
+`status: todo` on a long-term row = an old row to check, with what you
+saw as one line: `memory_update {"id":"<id>","status":"todo","log_line":"<one plain line, ≤ 300 characters>"}`
 (`log_line` is taken though the tool's fields do not list it: the store
 writes `[<today>] …` under the row's text and changes nothing else in
 it). A question about several rows is one line on the **newest**, naming
 the others by id. Only Linggen's own dream may add a line to a row in the
-user's words: refused here → set `"status":"solve"` alone and put the
-question in your report. `status: solved` = looked at, stands as it is;
+user's words: refused here → leave the row as it is (`todo` needs that
+line) and put the question in your report. `status: close` = looked at, stands as it is;
 set it on **each** row you rule "leave apart". A short-term row's status
 is the user's: leave it.
 
@@ -207,8 +207,8 @@ Three capped passes:
    `references/condense-flow.md` for drafting rules.
 2. **Markers** — `memory_upkeep {"op":"chains","kind":"marker","limit":5}` (no
    `derived_only`: user-voice candidates still need judging). The
-   memory excludes rows that are `solve`, rows a doubt names and rows all
-   `solved` (`ruled_skipped` reports how many); a `solved` row comes only
+   memory excludes rows that are `todo`, rows a doubt names and rows all
+   `close` (`ruled_skipped` reports how many); a `close` row comes only
    beside a newer one. Per candidate, in order:
    - **MERGE on the completion bar** — row AND neighbor are agent
      notes (`from=agent`, `tier=semantic`); the neighbor is strictly
@@ -236,7 +236,7 @@ Three capped passes:
      - a change is due → ONE `memory_add` + `replace_ids` writing
        current truth;
      - nothing to change (still true, keep separate) → set each of the
-       rows `"status":"solved"`, change no word.
+       rows `"status":"close"`, change no word.
        No newer row is not evidence a status still holds: "still
        true" on a status claim needs a file, doc or row showing it
        pending now — otherwise it is out of reach: leave it for solve (a
@@ -248,7 +248,7 @@ Three capped passes:
      user's consent), rows disagree and the user must pick, or the
      evidence is out of reach on this host
      (permission declined, outside your grants, project not on this
-     machine, no tool to check). `memory_update {"id":"<the newest row>","status":"solve","log_line":"..."}`.
+     machine, no tool to check). `memory_update {"id":"<the newest row>","status":"todo","log_line":"..."}`.
      The line is ONE plain-word question with your recommendation — it
      may become the user's question as is. The same line sent again the
      same day is written once.
@@ -265,11 +265,11 @@ Three capped passes:
      subject: one digest row per the condense drafting rules — `memory_add`
      with `"tier":"semantic"` + `replace_ids` = the coherent subset
      only; outliers untouched. Members are archived, not deleted.
-   - **SETTLE kept** — clearly different stories: `"status":"solved"` on
+   - **SETTLE kept** — clearly different stories: `"status":"close"` on
      EVERY member, the why in your `SETTLE` line. That is the ruling;
      the cluster never re-forms.
    - **QUEUE** — only when you genuinely cannot tell from the full
-     members: `"status":"solve"` on the newest member, `log_line` = one
+     members: `"status":"todo"` on the newest member, `log_line` = one
      plain question + your guess + ALL the other members' ids.
 
 What stays open is the rare leftover for the attended `/linggen:solve`.

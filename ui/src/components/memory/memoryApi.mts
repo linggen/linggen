@@ -23,8 +23,8 @@ export interface MemoryRow {
   scope?: string | null;
   /** A standing rule's one line: a row with one is in its scope's index. */
   summary?: string | null;
-  /** `solve` = not settled, `solved` = settled; absent = an ordinary row. */
-  status?: 'solve' | 'solved' | null;
+  /** `todo` / `active` = open, `close` = done or given up; absent = an ordinary row. */
+  status?: 'todo' | 'active' | 'close' | null;
   created_at?: string;
   updated_at?: string | null;
   occurred_at?: string | null;
@@ -197,7 +197,7 @@ export interface Patch {
   tier?: Tier;
   scope?: string | null;
   /** The row is checked: corrected, or fine as it is. */
-  status?: 'solved';
+  status?: 'close';
 }
 
 export function updateBody(id: string, patch: Patch): Record<string, unknown> {
