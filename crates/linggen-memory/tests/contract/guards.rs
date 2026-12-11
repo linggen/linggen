@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 /// acts on its recovery steps.
 fn voice_refusal(rows: &str) -> String {
     format!(
-        "BLOCKED by the user-voice merge guard: this write replaces, rewrites or reopens (status=solve) rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
+        "BLOCKED by the user-voice merge guard: this write replaces, rewrites or reopens (status=todo or active) rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
     )
 }
 

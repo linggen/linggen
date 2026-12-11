@@ -9,7 +9,7 @@
 //! the meantime is NOT applied; nor is one the primary refuses (its own
 //! guards — the user-voice rule among them — run on every forwarded or
 //! replayed write). Either way what the write said is kept on the primary
-//! (`ops::memory::lost`: a log line on the row that won, set to `solve`) and
+//! (`ops::memory::lost`: a log line on the row that won, set to `todo`) and
 //! the touched rows are restored here from the primary's copy. Rows the local
 //! apply created are always dropped after replay; the pull brings the
 //! primary's own.

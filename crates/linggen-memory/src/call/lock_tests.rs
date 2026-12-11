@@ -150,6 +150,12 @@ const SCOPES: &[(&str, &str)] = &[
         "hosted.rs",
         "&Filters::of(crate::memory::AccountScope::Any),",
     ),
+    // The store's step to v3 lists every account's open rows, to report
+    // whose log wants tidying (ids only).
+    (
+        "ops/store_v3.rs",
+        "let filters = crate::ops::memory::settle::open_rows(AccountScope::Any);",
+    ),
     // A device's rows, to move them (`restamp`).
     (
         "memory/store.rs",

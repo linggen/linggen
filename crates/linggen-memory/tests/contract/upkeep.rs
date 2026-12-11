@@ -197,7 +197,7 @@ async fn chains_finds_rows_that_cite_each_other() {
     );
 }
 
-/// The long-term rows with `status: solve`, whatever directory they are
+/// The long-term rows with `status: todo`, whatever directory they are
 /// about: one list, and one count under the name hosts read — in `days`,
 /// `stats` and the session's upkeep line. A short-term one is the person's
 /// unfinished business and in neither.
@@ -218,10 +218,10 @@ async fn the_old_rows_to_check_are_one_list_and_one_count() {
     let count = |v: &Value| v["open_issues"].clone();
     assert_eq!(count(&m.ok("days", json!({})).await), json!(0));
     for (row, doubt) in [(0, "still Lisbon?"), (1, "two or four?")] {
-        m.ok("update", json!({"id": ids[row], "status": "solve", "log_line": doubt, "dream": true}))
+        m.ok("update", json!({"id": ids[row], "status": "todo", "log_line": doubt, "dream": true}))
             .await;
     }
-    m.ok("update", json!({"id": ids[3], "status": "solve", "user_directed": true})).await;
+    m.ok("update", json!({"id": ids[3], "status": "todo", "log_line": "a task, not a doubt", "user_directed": true})).await;
 
     let list = m.ok("chains", json!({"kind": "solve"})).await;
     assert_eq!((&list["kind"], &list["total"]), (&json!("solve"), &json!(2)), "{list}");
@@ -238,8 +238,8 @@ async fn the_old_rows_to_check_are_one_list_and_one_count() {
     );
 
     // Settled: the person's answer, then the word that it is fine as it is.
-    m.ok("update", json!({"id": ids[1], "content": "Alex keeps four hives", "status": "solved", "user_directed": true})).await;
-    m.ok("update", json!({"id": ids[0], "status": "solved"})).await;
+    m.ok("update", json!({"id": ids[1], "content": "Alex keeps four hives", "status": "close", "user_directed": true})).await;
+    m.ok("update", json!({"id": ids[0], "status": "close"})).await;
     assert_eq!(m.ok("chains", json!({"kind": "solve"})).await["total"], 0);
     assert_eq!(count(&m.ok("stats", json!({})).await), json!(0));
 }
@@ -262,18 +262,18 @@ async fn a_doubted_or_settled_row_is_not_served_by_a_merge_scan() {
         }
     };
     assert_eq!((total("cited").await, total("marker").await), ((1, 0), (1, 0)));
-    let doubt = json!({"id": b, "status": "solve", "log_line": format!("one with {c}?"), "dream": true});
+    let doubt = json!({"id": b, "status": "todo", "log_line": format!("one with {c}?"), "dream": true});
     m.ok("update", doubt).await;
     assert_eq!((total("marker").await, total("cited").await), ((0, 3), (0, 3)));
-    for (row, status) in [(&a, "solved"), (&b, "solved"), (&c, "solve")] {
-        m.ok("update", json!({"id": row, "status": status, "dream": true})).await;
+    for (row, status) in [(&a, "close"), (&b, "close"), (&c, "todo")] {
+        m.ok("update", json!({"id": row, "status": status, "log_line": format!("{status} again"), "dream": true})).await;
     }
     for kind in ["cited", "marker", "subject"] {
         assert_eq!(total(kind).await, (0, 3), "{kind}");
     }
     m.ok("update", json!({"id": a, "content": "the hive build is in progress again", "dream": true})).await;
     assert_eq!((total("cited").await, total("marker").await), ((1, 2), (0, 2)));
-    m.ok("update", json!({"id": a, "status": "solved"})).await;
+    m.ok("update", json!({"id": a, "status": "close"})).await;
     let d = id(&m.add(json!({"content": "the hive is not started", "tier": "semantic", "dream": true})).await);
     assert_eq!((total("cited").await, total("marker").await), ((0, 3), (1, 3)));
     m.ok("update", json!({"id": d, "content": format!("the hive is done, closes {a}"), "dream": true})).await;
@@ -283,7 +283,7 @@ async fn a_doubted_or_settled_row_is_not_served_by_a_merge_scan() {
 }
 
 /// A write that lost on another machine, as it comes to the primary: a line
-/// on the row that won (an archived one's successor), which turns `solve`
+/// on the row that won (an archived one's successor), which turns `todo`
 /// without counting as an edit; with no such row, an open short-term row of
 /// its own words; nothing when it had none. Sent twice, kept once.
 #[tokio::test]
@@ -312,7 +312,7 @@ async fn a_lost_write_is_kept_on_the_row_that_won_or_on_its_own() {
         won["content"],
         json!(format!("Alex keeps four hives\n[{}] it said: three hives", days_ago(0)))
     );
-    assert_eq!((&won["status"], &won["updated_at"]), (&json!("solve"), &now["updated_at"]));
+    assert_eq!((&won["status"], &won["updated_at"]), (&json!("todo"), &now["updated_at"]));
 
     // Deleted here: kept as the write said it, in its writer's words.
     let gone = json!({"row_ids": ["deleted"], "note": "not taken — it said: three hives",
@@ -320,7 +320,7 @@ async fn a_lost_write_is_kept_on_the_row_that_won_or_on_its_own() {
     for _ in 0..2 {
         m.ok("issue_add", gone.clone()).await;
     }
-    let open = m.ok("list", json!({"episodic": true, "status": "solve"})).await;
+    let open = m.ok("list", json!({"episodic": true, "status": "todo"})).await;
     assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
     assert_eq!((&open[0]["from"], &open[0]["type"]), (&json!("user"), &json!("preference")));
     assert_eq!(
@@ -381,14 +381,14 @@ async fn session_start_answers_core_memory_as_a_block() {
     );
 }
 
-/// The rows not settled that a session sees: short-term `solve` rows under
+/// The rows not settled that a session sees: short-term open rows under
 /// its root, at its parents and about the person; none of another project,
-/// another account, a `solved` row, an ordinary row or a long-term one.
+/// another account, a closed row, an ordinary row or a long-term one.
 #[tokio::test]
 async fn session_start_lists_the_open_rows_this_session_could_recall() {
     let m = Mem::start().await;
     let solve =
-        |content: &str, cwd: &str| json!({"content": content, "cwd": cwd, "status": "solve"});
+        |content: &str, cwd: &str| json!({"content": format!("{content}\n[2026-12-01] asked"), "cwd": cwd, "status": "todo"});
     let here = m
         .add(solve("move the vet visit to Wednesday", "/opt/alex/proj"))
         .await;
@@ -399,26 +399,26 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         .add(solve("renew the passport in spring", "/opt/alex"))
         .await;
     let person = m
-        .add(json!({"content": "learn to bake sourdough", "global": true, "status": "solve"}))
+        .add(json!({"content": "learn to bake sourdough\n[2026-12-01] asked", "global": true, "status": "todo"}))
         .await;
     m.add(solve("sell the old bicycle", "/opt/other/shed"))
         .await;
     m.add(
-        json!({"content": "water the ferns on Sunday", "cwd": "/opt/alex/proj", "status": "solve"}),
+        json!({"content": "water the ferns on Sunday\n[2026-12-01] asked", "cwd": "/opt/alex/proj", "status": "todo"}),
     )
     .await;
     let done = m.add(solve("book the dentist", "/opt/alex/proj")).await;
-    m.ok("update", json!({"id": id(&done), "status": "solved"}))
+    m.ok("update", json!({"id": id(&done), "status": "close"}))
         .await;
     m.add(json!({"content": "Alex keeps goats", "cwd": "/opt/alex/proj"}))
         .await;
     let long_term = m
-        .add(json!({"content": "Alex plans a long hike", "cwd": "/opt/alex/proj", "tier": "semantic", "user_directed": true, "status": "solve"}))
+        .add(json!({"content": "Alex plans a long hike\n[2026-12-01] asked", "cwd": "/opt/alex/proj", "tier": "semantic", "user_directed": true, "status": "todo"}))
         .await;
     // It was stored as not settled: leaving it out below is the tier's doing.
     assert_eq!(long_term["tier"], "semantic");
-    assert_eq!(long_term["status"], "solve");
-    m.add_given(json!({"content": "the guest plans a boat trip", "cwd": "/opt/alex/proj", "status": "solve", "account_id": "u-guest"}))
+    assert_eq!(long_term["status"], "todo");
+    m.add_given(json!({"content": "the guest plans a boat trip\n[2026-12-01] asked", "cwd": "/opt/alex/proj", "status": "todo", "account_id": "u-guest"}))
         .await;
 
     let start = m
@@ -561,7 +561,7 @@ async fn stats_counts_each_tier() {
             "open_issues": 0,
             "per_tier": {"core": 1, "semantic": 1, "episodic": 1},
             "remembered_days": 0,
-            "schema_version": 2,
+            "schema_version": 3,
             "total": 3,
             "ttl_days": 30,
         })
@@ -687,7 +687,7 @@ async fn the_schema_step_runs_on_a_scratch_store_and_backs_it_up() {
     let (status, env) = m.post("/api/schema/apply", json!({"confirm": true})).await;
     assert_eq!(status, 200, "{env}");
     let data = &env["data"];
-    assert_eq!(data["schema_version"], 2);
+    assert_eq!(data["schema_version"], 3);
     let backup = std::path::PathBuf::from(data["backup_dir"].as_str().unwrap());
     assert!(
         backup.starts_with(m.data_dir().join("memory/backups")),

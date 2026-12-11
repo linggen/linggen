@@ -7,9 +7,9 @@
 //! worklist, never a verdict: the dream reads the evidence and rules.
 //!
 //! A ruling takes the row off the front by itself: "still true" is
-//! `status: solved`, which moves `updated_at`, so the row goes to the back;
+//! `status: close`, which moves `updated_at`, so the row goes to the back;
 //! a correction moves it too; a move down takes it out of long-term, a doubt
-//! (`solve`) out of the list.
+//! (`todo`) out of the list.
 
 use super::public_row;
 use crate::memory::Memory as Row;

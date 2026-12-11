@@ -37,7 +37,7 @@ const SUBJECT_MAX_ROWS: usize = 12;
 ///
 /// Rows already in a cited chain are excluded — collapse provable
 /// chains (v1) before digesting what remains. A cluster ruled "leave
-/// apart" has ALL its members set `solved`, which takes them out of the pool:
+/// apart" has ALL its members set `close`, which takes them out of the pool:
 /// it can't re-form around a neighboring seed and re-serve a settled
 /// ruling. Clusters whose newest member is younger than
 /// [`SUBJECT_QUIET_DAYS`] are skipped: a live subject keeps its detail.

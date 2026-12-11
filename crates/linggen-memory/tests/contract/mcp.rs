@@ -308,7 +308,7 @@ async fn the_folded_surface_is_five_tools_and_memory_alone() {
 }
 
 /// The hooks and the engine's recall read `status` off a `memory_search`
-/// answer: a row not settled arrives with `status: "solve"`, an ordinary one
+/// answer: an open row arrives with `status: "todo"`, an ordinary one
 /// without the field.
 #[tokio::test]
 async fn a_searched_row_carries_its_status() {
@@ -316,7 +316,7 @@ async fn a_searched_row_carries_its_status() {
     call(
         &m,
         "memory_add",
-        json!({"content": "move the vet visit to Wednesday", "status": "solve"}),
+        json!({"content": "move the vet visit to Wednesday\n[2026-12-01] asked on Monday", "status": "todo"}),
     )
     .await;
     call(&m, "memory_add", json!({"content": "Alex keeps goats"})).await;
@@ -329,6 +329,6 @@ async fn a_searched_row_carries_its_status() {
             .unwrap_or_else(|| panic!("{word} not in {hits}"))
             .clone()
     };
-    assert_eq!(hit("vet visit")["status"], "solve", "{hits}");
+    assert_eq!(hit("vet visit")["status"], "todo", "{hits}");
     assert!(hit("goats").get("status").is_none(), "{hits}");
 }

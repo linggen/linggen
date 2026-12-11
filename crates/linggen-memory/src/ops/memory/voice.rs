@@ -4,9 +4,9 @@
 //! [`allowed`], a table over a closed set of actions, so a new way to
 //! change such a row is a compile error here, not a gap.
 //!
-//! - **Anyone** may rewrite a short-term row that is `solve`: a talk still
+//! - **Anyone** may rewrite a short-term row that is open (`todo`, `active`): a talk still
 //!   open, corrected as it goes, its log lines kept (`settle`). So turning
-//!   an ordinary one into `solve` is guarded like a rewrite.
+//!   an ordinary one into an open one is guarded like a rewrite.
 //! - **The person** (`user_directed`) may do all.
 //! - **The dream** may do two. It replaces a long-term row that is not a
 //!   standing rule (`semantic`, not in its directory's index) with a newer truth: the
@@ -110,7 +110,7 @@ pub(super) async fn guard_user_voice(
 /// What a caller with no warrant reads: how to get the person's word.
 fn person_needed(rows: &str) -> String {
     format!(
-        "BLOCKED by the user-voice merge guard: this write replaces, rewrites or reopens (status=solve) rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
+        "BLOCKED by the user-voice merge guard: this write replaces, rewrites or reopens (status=todo or active) rows in the USER'S VOICE (from=user): {rows}. The user's voice changes only with the user (merge law). Recovery — pick ONE: (1) if the user's CURRENT message states this change as SETTLED — a command (\"update X to Y\", \"forget X\"), a declaration (\"my X is now Y\"), or a commitment (\"from now on, X\") — retry the exact same call with \"user_directed\": true; a hedged reflection (\"X feels about right to me\") does NOT qualify; (2) otherwise ask the user to choose (the host's ask-user primitive, or a plain question in chat), then retry with \"user_directed\": true after their answer. Do NOT work around it by writing a new row without replace_ids — that creates the drift this guard exists to prevent."
     )
 }
 
@@ -118,7 +118,7 @@ fn person_needed(rows: &str) -> String {
 /// doubt on the row.
 fn dream_refusal(rows: &str) -> String {
     format!(
-        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, no summary), with a newer truth — never a core row, a row with a summary or a short-term row, never rewrite his text in place, never move it down. Do not retry: leave a long-term row for the solve with memory_update id, status=solve and log_line = the question and your recommendation in one line; leave a short-term row as it is."
+        "NOT FOR THE DREAM: this write changes rows in the USER'S VOICE (from=user): {rows}. The dream may replace only a long-term row that is not a standing rule (semantic, no summary), with a newer truth — never a core row, a row with a summary or a short-term row, never rewrite his text in place, never move it down. Do not retry: leave a long-term row for the solve with memory_update id, status=todo and log_line = the question and your recommendation in one line; leave a short-term row as it is."
     )
 }
 
@@ -175,7 +175,7 @@ mod tests {
         let rule = row(Origin::User, Tier::Semantic, true);
         let err = check(&[rule], VoiceAction::Replace, Warrant::Dream).unwrap_err();
         let text = err.message;
-        assert!(text.contains("status=solve and log_line"), "{text}");
+        assert!(text.contains("status=todo and log_line"), "{text}");
         assert!(!text.contains("user_directed"), "{text}");
     }
 }

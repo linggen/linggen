@@ -61,7 +61,7 @@ async fn due(m: &Mem) -> Vec<String> {
 }
 
 /// Each ruling takes the row off the front of the list: still true (also
-/// the second time, on a row already `solved`), a doubt, new words, a move
+/// the second time, on a row already `close`), a doubt, new words, a move
 /// down. Never more than ten a night; the rest are reached as they go.
 #[tokio::test]
 async fn a_ruled_row_leaves_the_front_of_the_review_list() {
@@ -83,8 +83,8 @@ async fn a_ruled_row_leaves_the_front_of_the_review_list() {
     assert_eq!(front[..3], [still.clone(), doubted.clone(), moved.clone()]);
     assert_eq!(front[3..], rest[..7]);
 
-    m.ok("update", json!({"id": still, "status": "solved", "dream": true})).await;
-    m.ok("update", json!({"id": doubted, "status": "solve", "log_line": "held?", "dream": true})).await;
+    m.ok("update", json!({"id": still, "status": "close", "dream": true})).await;
+    m.ok("update", json!({"id": doubted, "status": "todo", "log_line": "held?", "dream": true})).await;
     m.ok("update", json!({"id": moved, "tier": "episodic", "user_directed": true})).await;
     assert_eq!(due(&m).await, rest);
 }
@@ -215,7 +215,7 @@ async fn the_dream_cannot_replace(m: &Mem, victim: &Value, tier: &str, text: &st
         .await;
     let why = error_of(&got);
     assert!(why.starts_with("NOT FOR THE DREAM"), "{why}");
-    assert!(why.contains("status=solve and log_line"), "{why}");
+    assert!(why.contains("status=todo and log_line"), "{why}");
     assert!(
         !why.contains("user_directed"),
         "teaches no retry flag: {why}"

@@ -340,6 +340,13 @@ pub(super) fn preserve(row: &Row, content: &str) -> String {
     out.join("\n")
 }
 
+/// A log out of date order, or saying a line twice: what the store's step
+/// to v3 lists for a person to tidy (it holds their words).
+pub(crate) fn untidy_log(content: &str) -> bool {
+    let lines: Vec<&str> = content.lines().collect();
+    ordered(&lines, &[]) != lines
+}
+
 /// What [`check_log`] saw an edit of an open row come to.
 #[derive(Debug, PartialEq)]
 pub(super) struct LogCheck {

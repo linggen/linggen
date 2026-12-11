@@ -36,8 +36,8 @@ pub fn short_id() -> String {
 ///
 /// Fields mapping to nullable columns are `Option<T>`.
 ///
-/// Its JSON form is [`Sent`]: these fields, and the flag older builds read
-/// their index by.
+/// Its JSON form is [`Sent`]: these fields, and the flag that says its
+/// summary is an index line (`index::stored`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(remote = "Self")]
 pub struct Memory {

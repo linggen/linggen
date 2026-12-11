@@ -15,6 +15,7 @@ use super::{Branch, Card, CardArg, Catalog, Retired, Stamp, ToolDoc, Views};
 use crate::call::Who;
 use crate::http::envelope::ApiError;
 use crate::http::state::SharedState;
+use crate::memory::Status;
 use axum::response::Response;
 use serde_json::{json, Map, Value};
 use std::sync::LazyLock;
@@ -35,12 +36,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or a decision with nothing done yet, is kept as one row with status=solve; if such a row exists, memory_update it instead of adding another.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD] why it is open\"; if such a row exists, memory_update it instead of adding another.",
         implicit_op: None,
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For a status=solve row: correct the top to what holds now and add one line \"[date] what changed\"; when it is finished or given up set status=solved.",
+        description: "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo or active): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
         implicit_op: None,
     },
     ToolDoc {
@@ -50,7 +51,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_upkeep",
-        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=solved.",
+        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
         implicit_op: None,
     },
 ];
@@ -68,11 +69,14 @@ pub const CARDS: &[(&str, Card)] = &[
     ),
 ];
 
+/// What a write's `status` says, on `memory_add` and `memory_update`.
+const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row.";
+
 // What does the review queue's work, since a doubt is on its row.
 const NOW_ISSUES: &str = "memory_upkeep op=chains kind=solve";
 const NOW_ISSUE_ADD: &str =
-    "memory_update status=solve on the row, the doubt added to its text as one \"[date] …\" line";
-const NOW_ISSUE_RESOLVE: &str = "memory_update status=solved on the row";
+    "memory_update status=todo on the row, the doubt added to its text as one \"[date] …\" line";
+const NOW_ISSUE_RESOLVE: &str = "memory_update status=close on the row";
 
 /// The ops `memory_upkeep` had for the review queue.
 pub const RETIRED_OPS: &[Retired] = &[
@@ -206,7 +210,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "properties": {
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"]},
                     "types":    {"type": "array", "items": {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]}, "description": "Only rows of these types."},
-                    "status": {"type": "string", "enum": ["new", "solve", "solved"], "description": "solve = not settled yet. Asked what is left, list these: a short-term one is the person's unfinished business; the long-term ones are old rows to check, said as one count (/linggen:solve goes through them)."},
+                    "status": {"type": "string", "enum": Status::NAMES, "description": "todo and active = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."},
                     "scope_root": {"type": "string", "description": "A session root: rows whose stored scope is under it or at its parents, and rows about the person (no scope). A skill's dir sees only its own rows."},
                     "has_summary": {"type": "boolean", "description": "Only rows with a summary (true): the standing rules, each in its scope's index. Or only the rest (false)."},
                     "past_ttl": {"type": "boolean", "description": "Return only rows past the configured episodic TTL. Implies tier=episodic."},
@@ -282,7 +286,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "content":  {"type": "string", "description": "The fact text the model will see when this row is recalled."},
-                    "status": {"type": "string", "enum": ["solve", "solved"], "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."},
+                    "status": {"type": "string", "enum": Status::NAMES, "description": STATUS_WORDS},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "from":     {"type": "string", "enum": ["user", "agent"], "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"))},
@@ -346,7 +350,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "properties": {
                     "id":       {"type": "string"},
                     "content":  {"type": "string", "description": "Replacement fact text."},
-                    "status": {"type": "string", "enum": ["solve", "solved"], "description": "solve = talked about and not settled, or settled and not done yet. solved = finished or given up. Leave it out on an ordinary row."},
+                    "status": {"type": "string", "enum": Status::NAMES, "description": STATUS_WORDS},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."},
                     "scope":    {"type": "string", "description": "Move the row: its stored scope, the absolute directory it is about (~/… allowed)."},
@@ -508,7 +512,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             json!({
                 "type": "object",
                 "properties": {
-                    "kind":   {"type": "string", "enum": ["cited", "marker", "subject", "due", "solve"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=solve, whatever directory they are about."},
+                    "kind":   {"type": "string", "enum": ["cited", "marker", "subject", "due", "solve"], "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=todo, whatever directory they are about."},
                     "limit":  {"type": "integer", "description": "Clusters (kind=solve: rows) per page (default 10)."},
                     "offset": {"type": "integer", "description": "Pagination offset over the cluster list."},
                     "derived_only": {"type": "boolean", "description": "Only clusters mergeable unattended (every row your own note: from=agent, tier=semantic). Unattended condense passes MUST set true."}

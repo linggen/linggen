@@ -38,7 +38,14 @@ use std::path::{Path, PathBuf};
 /// `cwd` renamed `scope`, `summary` + `indexed` added (a v1 store that took
 /// the additive pair names the first `hook`; v2 renames it `summary`). The
 /// step waits for an explicit `ling-mem apply-schema` — see [`run_migrations`].
-pub const STORE_SCHEMA_VERSION: u32 = 2;
+///
+/// v3 (2026-12-11, `doc/memory-spec.md` § Fields): `status` holds the task
+/// state (`todo` · `active` · `close`; the old words are gone), `outcome`,
+/// `indexed`, `used` and `review_at` dropped, `links` added. An older build
+/// reads `todo` as an ordinary row and its sweep would delete open tasks,
+/// so it must refuse the store. The step runs at the store's open
+/// (`ops::store_v3`), which writes 3 before any `todo` is on disk.
+pub const STORE_SCHEMA_VERSION: u32 = 3;
 
 /// Oldest on-disk version this binary can open / migrate up from. A store
 /// older than this is refused with export→reset→import guidance.
@@ -123,10 +130,14 @@ pub fn classify(data_dir: &Path) -> Compat {
 ///   older binary still opens the store. Additive columns (`summary`,
 ///   `indexed`) ride `ensure_late_schema_additions` like every nullable add
 ///   before them — under the v1 name `hook` on a store that already has it.
+///
+/// - **2 → 3**: not here. It needs both tables open, so it runs at the
+///   store's open, `crate::hosted` → `ops::store_v3`.
 pub fn run_migrations(from: u32) -> Result<()> {
     for v in from..STORE_SCHEMA_VERSION {
         match v {
             1 => {} // gated: see above
+            2 => {} // at the open of both tables: see above
             other => {
                 return Err(anyhow::anyhow!(
                     "store schema v{other} needs migration to v{STORE_SCHEMA_VERSION}, but this \
@@ -140,19 +151,17 @@ pub fn run_migrations(from: u32) -> Result<()> {
     Ok(())
 }
 
-/// Stamp the layout the store actually has: [`LEGACY_LAYOUT`] while any
-/// table still carries the v1 columns, [`STORE_SCHEMA_VERSION`] once none
-/// does. Idempotent — writes only when the value differs.
-pub fn stamp_layout(data_dir: &Path, legacy: bool) -> Result<()> {
-    let v = if legacy {
-        LEGACY_LAYOUT
-    } else {
-        STORE_SCHEMA_VERSION
-    };
-    if read_version(data_dir) != Some(v) {
-        write_version(data_dir, v)?;
+/// Stamp the version the store's columns are of (`layout`: the oldest of
+/// its tables'). Never takes back [`STORE_SCHEMA_VERSION`]: the step to v3
+/// writes it before it rewrites a status, and a table may still carry v1
+/// or v2 columns after it (v1's wait for their gated step; v2's are
+/// dropped last). Idempotent — writes only when the value differs.
+pub fn stamp_layout(data_dir: &Path, layout: u32) -> Result<()> {
+    let on_disk = read_version(data_dir);
+    if on_disk == Some(STORE_SCHEMA_VERSION) || on_disk == Some(layout) {
+        return Ok(());
     }
-    Ok(())
+    write_version(data_dir, layout)
 }
 
 /// For a refuse case ([`Compat::TooNew`] / [`Compat::TooOld`]), the actionable
@@ -226,10 +235,25 @@ mod tests {
         write_version(d.path(), 1).unwrap();
         assert_eq!(classify(d.path()), Compat::Migrate { from: 1 });
         run_migrations(1).unwrap();
-        stamp_layout(d.path(), true).unwrap();
+        stamp_layout(d.path(), LEGACY_LAYOUT).unwrap();
         assert_eq!(read_version(d.path()), Some(1));
-        stamp_layout(d.path(), false).unwrap();
+        stamp_layout(d.path(), 2).unwrap();
         assert_eq!(read_version(d.path()), Some(2));
+        run_migrations(2).unwrap();
+    }
+
+    /// Once the step to v3 wrote 3, no table's open takes it back: an older
+    /// build must go on refusing the store.
+    #[test]
+    fn a_v3_sidecar_is_never_taken_back() {
+        let d = tempdir().unwrap();
+        write_version(d.path(), STORE_SCHEMA_VERSION).unwrap();
+        for layout in [LEGACY_LAYOUT, 2] {
+            stamp_layout(d.path(), layout).unwrap();
+            assert_eq!(read_version(d.path()), Some(STORE_SCHEMA_VERSION));
+        }
+        write_version(d.path(), 4).unwrap();
+        assert_eq!(classify(d.path()), Compat::TooNew { on_disk: 4 });
     }
 
     #[test]

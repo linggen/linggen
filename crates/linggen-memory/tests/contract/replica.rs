@@ -169,7 +169,7 @@ async fn a_replica_forwards_pulls_and_replays_its_outbox() {
 
 /// An edit B queued while A was unreachable, of a row A changed in the
 /// meantime: A's version stands with what B's edit said in a log line under
-/// it, `solve`, and B gets that row back.
+/// it, `todo`, and B gets that row back.
 #[tokio::test]
 async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
     let (a, b, front) = paired().await;
@@ -211,7 +211,7 @@ async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
             days_ago(0)
         ))
     );
-    assert_eq!(won["status"], "solve");
+    assert_eq!(won["status"], "todo");
     let back = b.ok("get", json!({"id": id})).await;
     assert_eq!((&back["content"], &back["status"]), (&won["content"], &won["status"]));
 }
@@ -247,7 +247,7 @@ async fn no_queued_words_are_thrown_away() {
     let sold = a.ok("get", json!({"id": hot})).await;
     assert_eq!((&sold["content"], &sold["recalled"]), (&json!("Alex sells honey"), &json!(1)));
     assert_eq!(sold.get("status"), None, "{sold}");
-    let open = a.ok("list", json!({"episodic": true, "status": "solve"})).await;
+    let open = a.ok("list", json!({"episodic": true, "status": "todo"})).await;
     assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
     assert!(open[0]["content"].as_str().unwrap().starts_with("Alex keeps three hives\n["), "{open}");
     assert_eq!(contents(&b).await, contents(&a).await);

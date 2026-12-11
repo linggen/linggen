@@ -9,10 +9,10 @@
 //! actual `replace_ids` merges belong to the caller.
 //!
 //! Five lists, selected by `kind`. Which rows each reads goes by their
-//! `status` (`settle`): no scan reads a doubted row (`solve`), and no merge
+//! `status` (`settle`): no scan reads a doubted row (`todo`), and no merge
 //! scan one a doubt names (a question about several rows stands on one of
 //! them). What a merge scan serves always has a `new` row in it: rows ruled
-//! on (`solved`) are not served again by themselves, only beside a newer
+//! on (`close`) are not served again by themselves, only beside a newer
 //! one. The subject scan reads `new` rows alone.
 //!
 //! - **`cited`** (tier-1) — rows whose content cites another row's id
@@ -31,7 +31,7 @@
 //! - **`due`** — the review worklist: long-term rows that read as true for
 //!   a period, then the rest, each the longest untouched first. At most
 //!   [`due::DUE_NIGHTLY_CAP`] a call; a ruling moves the row to the back
-//!   (`status: solved`), gives it new words, or takes it out (`solve`).
+//!   (`status: close`), gives it new words, or takes it out (`todo`).
 //! - **`solve`** — the old rows to check, whatever directory they are about:
 //!   what `/linggen:solve` goes through.
 //!

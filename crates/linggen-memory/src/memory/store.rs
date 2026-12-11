@@ -17,7 +17,7 @@ use super::schema::{
 use super::scope::RecallScope;
 use super::types::{Memory, MemoryType, Origin, Status, Tier};
 use anyhow::{anyhow, Context, Result};
-use arrow_array::{RecordBatch, RecordBatchIterator, RecordBatchReader};
+use arrow_array::{Array, RecordBatch, RecordBatchIterator, RecordBatchReader};
 use chrono::{DateTime, SubsecRound, Utc};
 use futures::TryStreamExt;
 use lancedb::{
@@ -132,6 +132,9 @@ pub struct Filters {
     /// Set by the store, never by callers: the table still names the scope
     /// column `cwd` (the v1 name), so the SQL says `cwd`.
     pub(crate) legacy_cwd: bool,
+    /// Set by the store, never by callers: the table still names the
+    /// summary column `hook` (the v1 name).
+    pub(crate) legacy_hook: bool,
     /// The table is the short-term one, whose rows are dated by their life
     /// clock. Set by the store, never by a caller.
     pub(crate) short_term: bool,
@@ -205,6 +208,7 @@ impl Filters {
             no_skills: false,
             legacy_contexts: false,
             legacy_cwd: false,
+            legacy_hook: false,
             short_term: false,
             account,
             types: Vec::new(),
@@ -285,7 +289,8 @@ impl Filters {
         }
 
         if let Some(wanted) = self.in_index {
-            clauses.push(super::index::sql(wanted).to_string());
+            let column = if self.legacy_hook { "hook" } else { "summary" };
+            clauses.push(super::index::sql(wanted, column));
         }
 
         if self.no_skills {
@@ -603,7 +608,8 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
     // Every column added after the initial schema, in add order:
     // `host` (2026-05-20), the archive pair (2026-08-17), the account pair
     // (2026-09-08), the scope pair (2026-10-04), the heat pair (2026-11-25),
-    // the review date (2026-11-30), the status (2026-12-04).
+    // the status (2026-12-04), the links (2026-12-11). The columns v3
+    // dropped (`schema::V2_COLUMNS`) are not added back.
     let late: &[(&str, DataType)] = &[
         ("host", DataType::Utf8),
         (
@@ -614,14 +620,9 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
         ("account_id", DataType::Utf8),
         ("account_name", DataType::Utf8),
         ("summary", DataType::Utf8),
-        ("indexed", DataType::Boolean),
         ("recalled", DataType::UInt32),
-        ("used", DataType::UInt32),
-        (
-            "review_at",
-            DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())),
-        ),
         ("status", DataType::Utf8),
+        ("links", super::schema::links_type()),
     ];
     // A v1 table may carry a renamed column under its v1 name (`hook` for
     // `summary`); the 1→2 step renames it, so it is not added twice.
@@ -701,11 +702,24 @@ struct Layout {
     hook: bool,
     /// Any column under its v1 name (`cwd`, `hook`).
     renamed: bool,
+    /// A column v3 dropped (`schema::V2_COLUMNS`).
+    v2: bool,
 }
 
 impl Layout {
     fn is_v1(&self) -> bool {
         self.lists || self.renamed
+    }
+
+    /// The store version this table's columns are of.
+    fn version(&self) -> u32 {
+        if self.is_v1() {
+            super::schema_version::LEGACY_LAYOUT
+        } else if self.v2 {
+            2
+        } else {
+            super::schema_version::STORE_SCHEMA_VERSION
+        }
     }
 }
 
@@ -719,23 +733,23 @@ async fn read_layout(table: &lancedb::Table) -> Result<Layout> {
         renamed: super::schema::LEGACY_RENAMES
             .iter()
             .any(|(old, _)| has(old)),
+        v2: super::schema::V2_COLUMNS.iter().any(|c| has(c)),
     })
 }
 
-/// Does any *other* table in this store still carry the v1 layout?
-/// The sidecar describes the whole store, so one legacy table keeps it v1.
-async fn any_table_legacy(conn: &Connection, names: &[String], skip: &str) -> Result<bool> {
+/// The oldest store version the *other* tables' columns are of: the
+/// sidecar describes the whole store.
+async fn other_tables_version(conn: &Connection, names: &[String], skip: &str) -> Result<u32> {
+    let mut version = super::schema_version::STORE_SCHEMA_VERSION;
     for name in names.iter().filter(|n| n.as_str() != skip) {
         let t = conn
             .open_table(name)
             .execute()
             .await
             .with_context(|| format!("opening `{name}` table"))?;
-        if read_layout(&t).await?.is_v1() {
-            return Ok(true);
-        }
+        version = version.min(read_layout(&t).await?.version());
     }
-    Ok(false)
+    Ok(version)
 }
 
 /// Rows whose status is (`is`) or is not one of `set`, spelled by
@@ -970,11 +984,12 @@ impl MemoryStore {
             super::schema_version::run_migrations(from)?;
         }
 
-        // Record the layout this store actually has: v1 while any table still
-        // carries the v1 layout, v2 once none does. Idempotent.
+        // Record the layout this store actually has: the oldest of its
+        // tables' (`schema_version::stamp_layout`, which never takes back
+        // the v3 the store's step wrote). Idempotent.
         let layout = read_layout(&table).await?;
-        let any_legacy = layout.is_v1() || any_table_legacy(&conn, &names, table_name).await?;
-        super::schema_version::stamp_layout(data_dir, any_legacy)?;
+        let version = layout.version().min(other_tables_version(&conn, &names, table_name).await?);
+        super::schema_version::stamp_layout(data_dir, version)?;
 
         Ok(Self {
             _conn: conn,
@@ -1058,6 +1073,7 @@ impl MemoryStore {
         f.short_term = self.table.name() == EPISODIC_TABLE_NAME;
         f.legacy_contexts = layout.lists;
         f.legacy_cwd = layout.cwd;
+        f.legacy_hook = layout.hook;
         f.to_sql()
     }
 
@@ -1714,22 +1730,66 @@ impl MemoryStore {
         self.upsert_all(&rows).await
     }
 
-    /// Have every row of a table written before 2026-12 say the same by its
-    /// summary as by the flag beside it (`index`): a summary of a row that
-    /// is not in the index goes, and a row in it that has none gets its
-    /// line, the one it reads with already. Two statements over the table;
-    /// `updated_at` stays. Answers how many rows of each there were: none
-    /// is a table this was done to, and one written by this build only.
-    pub async fn settle_summaries(&self) -> Result<(usize, usize)> {
+    // ── the store's step to v3 (`ops::store_v3`), and nothing else ───────
+
+    /// Does this table still have a column v3 dropped?
+    pub(crate) async fn has_v2_columns(&self) -> Result<bool> {
+        Ok(read_layout(&self.table).await?.v2)
+    }
+
+    /// Rows, live or archived, that match a raw SQL predicate.
+    pub(crate) async fn count_raw(&self, predicate: &str) -> Result<usize> {
+        self.table
+            .count_rows(Some(predicate.to_string()))
+            .await
+            .with_context(|| format!("counting rows where {predicate}"))
+    }
+
+    /// `(tier, status)` of every live row, read from the raw columns: what
+    /// the step counts before and after, whatever words the column holds.
+    pub(crate) async fn tier_status_pairs(&self) -> Result<Vec<(String, Option<String>)>> {
+        let mut stream = self
+            .table
+            .query()
+            .only_if("expired_at IS NULL")
+            .select(lancedb::query::Select::columns(&["tier", "status"]))
+            .execute()
+            .await
+            .context("reading tier and status")?;
+        let mut out = Vec::new();
+        while let Some(batch) = stream.try_next().await.context("reading a batch")? {
+            let col = |name: &str| {
+                batch
+                    .column_by_name(name)
+                    .and_then(|c| c.as_any().downcast_ref::<arrow_array::StringArray>().cloned())
+            };
+            let (Some(tiers), Some(statuses)) = (col("tier"), col("status")) else {
+                continue;
+            };
+            for i in 0..batch.num_rows() {
+                let status = (!statuses.is_null(i)).then(|| statuses.value(i).to_string());
+                out.push((tiers.value(i).to_string(), status));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Every summary made to say what the retired `indexed` flag said: a
+    /// summary of a row that is not in the index goes, and a row in it that
+    /// has none gets the line the index showed for it. Statements on the
+    /// one column, so no other value of a row (its status, its age) is
+    /// read or written. Then checked: the rows with a summary are the rows
+    /// the flag named, or an error. Answers how many of each there were.
+    pub(crate) async fn settle_summaries_by_flag(&self) -> Result<(usize, usize)> {
+        if self.table.schema().await?.field_with_name("indexed").is_err() {
+            return Ok((0, 0));
+        }
         let column = if self.layout().hook { "hook" } else { "summary" };
         let (stale, bare) = super::index::unsettled_sql(column);
         let _guard = self.write_lock.lock().await;
-        // Named in the change log first: cut short after the statement, they
-        // would never be. What a replica reads of such a row is the same
-        // before and after.
-        let ids = self.ids_where(Some(&stale)).await?;
-        if !ids.is_empty() {
-            self.record(super::changes::Op::Upsert, &ids);
+        let mut flagged = self.ids_where(Some(super::index::FLAGGED_SQL)).await?;
+        let cleared = self.count_raw(&stale).await?;
+        if cleared > 0 {
             self.table
                 .update()
                 .only_if(stale)
@@ -1738,15 +1798,107 @@ impl MemoryStore {
                 .await
                 .context("clearing the summaries of rows that are not in the index")?;
         }
-        let rows = self.collect_query(self.table.query().only_if(bare)).await?;
-        self.upsert_all(&rows).await?;
-        Ok((ids.len(), rows.len()))
+        let mut stream = self
+            .table
+            .query()
+            .only_if(bare)
+            .select(lancedb::query::Select::columns(&["id", "content"]))
+            .execute()
+            .await
+            .context("reading the rows in the index without a summary")?;
+        let mut named = Vec::new();
+        while let Some(batch) = stream.try_next().await.context("reading a batch")? {
+            let col = |name: &str| {
+                batch
+                    .column_by_name(name)
+                    .and_then(|c| c.as_any().downcast_ref::<arrow_array::StringArray>().cloned())
+            };
+            let (Some(ids), Some(contents)) = (col("id"), col("content")) else {
+                continue;
+            };
+            for i in 0..ids.len() {
+                let line = super::index::stored(None, true, contents.value(i));
+                named.push((ids.value(i).to_string(), line));
+            }
+        }
+        for (id, line) in &named {
+            let value = line
+                .as_deref()
+                .map_or("CAST(NULL AS STRING)".to_string(), |l| format!("'{}'", escape_sql(l)));
+            self.table
+                .update()
+                .only_if(format!("id = '{}'", escape_sql(id)))
+                .column(column, value)
+                .execute()
+                .await
+                .context("giving a row in the index its line")?;
+        }
+        let mut summed = self.ids_where(Some(&super::index::sql(true, column))).await?;
+        flagged.sort();
+        summed.sort();
+        if flagged != summed {
+            return Err(anyhow!(
+                "`{}`: {} rows are in the index by the flag but {} have a summary; nothing else was changed",
+                self.table.name(),
+                flagged.len(),
+                summed.len()
+            ));
+        }
+        Ok((cleared, named.len()))
     }
 
-    /// Put on a row what a build before 2026-12 could: a summary and the
-    /// flag beside it, each as it likes.
-    #[cfg(test)]
-    pub(crate) async fn as_an_older_build(&self, id: &str, summary: Option<&str>, flag: bool) {
+    /// Every row whose status is `old` given `now` (`None`: empty). The
+    /// status column alone is written: `updated_at` stays.
+    pub(crate) async fn rewrite_status(&self, old: &str, now: Option<&str>) -> Result<usize> {
+        let _guard = self.write_lock.lock().await;
+        let predicate = format!("status = '{}'", escape_sql(old));
+        let n = self.count_raw(&predicate).await?;
+        if n == 0 {
+            return Ok(0);
+        }
+        let value = now.map_or("CAST(NULL AS STRING)".to_string(), |v| format!("'{}'", escape_sql(v)));
+        self.table
+            .update()
+            .only_if(predicate)
+            .column("status", value)
+            .execute()
+            .await
+            .with_context(|| format!("rewriting status {old}"))?;
+        Ok(n)
+    }
+
+    /// Drop the columns v3 dropped, those this table has. Idempotent.
+    pub(crate) async fn drop_v2_columns(&self) -> Result<()> {
+        let _guard = self.write_lock.lock().await;
+        let schema = self.table.schema().await.context("reading table schema")?;
+        let present: Vec<&str> = super::schema::V2_COLUMNS
+            .iter()
+            .copied()
+            .filter(|c| schema.field_with_name(c).is_ok())
+            .collect();
+        if !present.is_empty() {
+            self.table
+                .drop_columns(&present)
+                .await
+                .with_context(|| format!("dropping {present:?}"))?;
+        }
+        let layout = read_layout(&self.table).await?;
+        *self.layout.write().unwrap_or_else(|e| e.into_inner()) = layout;
+        Ok(())
+    }
+
+    /// Put on a row what a build before v3 could: a summary and the flag
+    /// beside it, each as it likes (the flag's column added first).
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn as_an_older_build(&self, id: &str, summary: Option<&str>, flag: bool) {
+        if self.table.schema().await.unwrap().field_with_name("indexed").is_err() {
+            let add = Arc::new(arrow_schema::Schema::new(vec![arrow_schema::Field::new(
+                "indexed",
+                arrow_schema::DataType::Boolean,
+                true,
+            )]));
+            self.table.add_columns().transform(NewColumnTransform::AllNulls(add)).execute().await.unwrap();
+        }
         let column = if self.layout().hook { "hook" } else { "summary" };
         let summary = summary.map_or("CAST(NULL AS STRING)".to_string(), |s| format!("'{}'", escape_sql(s)));
         self.table
@@ -1757,6 +1909,42 @@ impl MemoryStore {
             .execute()
             .await
             .unwrap();
+    }
+
+    /// Give the table the columns v3 dropped, as a v2 build left it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn as_a_v2_table(&self) {
+        use arrow_schema::{DataType, Field, Schema, TimeUnit};
+        let add = Arc::new(Schema::new(vec![
+            Field::new("outcome", DataType::Utf8, true),
+            Field::new("indexed", DataType::Boolean, true),
+            Field::new("used", DataType::UInt32, true),
+            Field::new("review_at", DataType::Timestamp(TimeUnit::Microsecond, Some("UTC".into())), true),
+        ]));
+        self.table.add_columns().transform(NewColumnTransform::AllNulls(add)).execute().await.unwrap();
+        *self.layout.write().unwrap() = read_layout(&self.table).await.unwrap();
+    }
+
+    /// Put a word in a row's status column as it is, as an older build did.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn set_status_raw(&self, id: &str, word: &str) {
+        self.table
+            .update()
+            .only_if(format!("id = '{id}'"))
+            .column("status", format!("'{word}'"))
+            .execute()
+            .await
+            .unwrap();
+    }
+
+    /// The table's columns, by name and type: what a test holds to
+    /// `build_schema`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn column_types(&self) -> Vec<(String, arrow_schema::DataType)> {
+        let schema = self.table.schema().await.unwrap();
+        let mut out: Vec<_> = schema.fields().iter().map(|f| (f.name().clone(), f.data_type().clone())).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
     }
 
     /// The second chance (`memory::expiry`): `recalled` back to 0, life
@@ -2290,6 +2478,7 @@ mod tests {
             no_skills: true,
             legacy_contexts: false,
             legacy_cwd: false,
+            legacy_hook: false,
             short_term: false,
             types: vec![MemoryType::Fixed],
             exclude_types: Vec::new(),
@@ -2309,7 +2498,7 @@ mod tests {
             account: AccountScope::Home(None),
         };
         let sql = f.to_sql().unwrap();
-        assert!(sql.contains("indexed = true"), "{sql}");
+        assert!(sql.contains("summary IS NOT NULL"), "{sql}");
         assert!(sql.contains("scope IN ('/w/a')"), "{sql}");
         assert!(sql.contains("(scope IS NULL OR NOT (scope = '"), "{sql}");
         // A v1 table not yet renamed: the same filter says `cwd`.
@@ -3393,7 +3582,7 @@ mod tests {
         store.apply_v2_layout().await.unwrap();
         episodic.apply_v2_layout().await.unwrap();
         assert!(!store.is_legacy() && !store.is_v1_layout());
-        crate::memory::schema_version::stamp_layout(dir.path(), false).unwrap();
+        crate::memory::schema_version::stamp_layout(dir.path(), crate::memory::schema_version::STORE_SCHEMA_VERSION).unwrap();
         drop(store);
         drop(episodic);
 
@@ -3407,7 +3596,7 @@ mod tests {
         for gone in ["contexts", "tags", "cwd", "hook"] {
             assert!(!cols.contains(&gone.to_string()), "{gone} in {cols:?}");
         }
-        for kept in ["scope", "summary", "indexed"] {
+        for kept in ["scope", "summary"] {
             assert!(cols.contains(&kept.to_string()), "{kept} missing: {cols:?}");
         }
         assert_eq!(reopened.count().await.unwrap(), 2);
@@ -3449,18 +3638,16 @@ mod tests {
 
     /// Every column added after the first schema, in the order
     /// `ensure_late_schema_additions` adds them.
-    const LATE_COLUMNS: [&str; 11] = [
+    const LATE_COLUMNS: [&str; 9] = [
         "host",
         "expired_at",
         "superseded_by",
         "account_id",
         "account_name",
         "summary",
-        "indexed",
         "recalled",
-        "used",
-        "review_at",
         "status",
+        "links",
     ];
 
     /// A table from before every late column (the first schema, v2 names):
@@ -3608,15 +3795,13 @@ mod tests {
 
     // ── The index, and a store an older build wrote ────────────────────────
 
-    /// What an older build left: rows with a summary that are not in the
-    /// index, rows in it without one, and both at once. The store reads the
-    /// index as that build showed it before anything is done to it, and the
-    /// same after; done again it finds nothing.
+    /// What a v2 build left: rows with a summary that are not in the index,
+    /// rows in it without one, and both at once. The step to v3 makes the
+    /// summary say what the flag said, by statements on the one column
+    /// (each row's status and age untouched); done again it finds nothing.
     #[tokio::test]
-    async fn an_older_stores_index_is_the_same_before_and_after_it_is_settled() {
-        let (store, dir) = fresh_store().await;
-        let log = Arc::new(crate::memory::changes::ChangeLog::open(crate::memory::changes::log_path(dir.path())).unwrap());
-        store.attach_changes(Arc::clone(&log));
+    async fn a_v2_tables_summaries_are_settled_by_their_flag() {
+        let (store, _dir) = fresh_store().await;
         let mut rows = Vec::new();
         for (content, summary, flag) in [
             ("a note", Some("what it is for"), false),
@@ -3626,30 +3811,25 @@ mod tests {
         ] {
             let mut row = make_fact(content, MemoryType::Fact);
             row.vector = Some(unit_vec_at(rows.len()));
+            row.status = Status::Todo;
             store.insert(std::slice::from_ref(&row)).await.unwrap();
             store.as_an_older_build(&row.id, summary, flag).await;
             rows.push(row);
         }
-        let seen = || async {
-            let mut lines = Vec::new();
-            for row in &rows {
-                let now = store.get(&row.id).await.unwrap().unwrap();
-                assert_eq!((&now.vector, now.updated_at), (&row.vector, None), "no edit");
-                lines.push(now.summary);
-            }
-            let within = Filters { in_index: Some(true), ..Default::default() };
-            (lines, store.count_filtered(&within).await.unwrap())
-        };
-        let want = (vec![None, Some("a rule in two lines".to_string()), Some("the rule".to_string()), None], 2);
-        assert_eq!(seen().await, want);
-        let head = log.head();
-        assert_eq!(store.settle_summaries().await.unwrap(), (1, 1));
-        assert_eq!(seen().await, want);
-        let told: Vec<String> = log.since(head, 10).0.into_iter().map(|e| e.id).collect();
-        assert_eq!(told, [rows[0].id.clone(), rows[1].id.clone()]);
+        assert_eq!(store.settle_summaries_by_flag().await.unwrap(), (1, 1));
+        let mut lines = Vec::new();
+        for row in &rows {
+            let now = store.get(&row.id).await.unwrap().unwrap();
+            assert_eq!((&now.vector, now.updated_at, now.status), (&row.vector, None, Status::Todo), "no edit");
+            lines.push(now.summary);
+        }
+        assert_eq!(lines, [None, Some("a rule in two lines".to_string()), Some("the rule".to_string()), None]);
         let version = store.table.version().await.unwrap();
-        assert_eq!(store.settle_summaries().await.unwrap(), (0, 0));
+        assert_eq!(store.settle_summaries_by_flag().await.unwrap(), (0, 0));
         assert_eq!(store.table.version().await.unwrap(), version, "done: nothing is written");
+        store.drop_v2_columns().await.unwrap();
+        assert!(!store.has_v2_columns().await.unwrap());
+        assert_eq!(store.settle_summaries_by_flag().await.unwrap(), (0, 0));
     }
 
     /// The same on a table that still calls the summary `hook`.
@@ -3658,10 +3838,11 @@ mod tests {
         let dir = TempDir::new().unwrap();
         let kept = v1_store(dir.path(), true).await;
         let store = MemoryStore::open_semantic(dir.path()).await.unwrap();
+        store.as_an_older_build(&kept.id, kept.summary.as_deref(), true).await;
         let note = make_fact("a note", MemoryType::Fact);
         store.insert(std::slice::from_ref(&note)).await.unwrap();
         store.as_an_older_build(&note.id, Some("a note's line"), false).await;
-        assert_eq!(store.settle_summaries().await.unwrap(), (1, 0));
+        assert_eq!(store.settle_summaries_by_flag().await.unwrap(), (1, 0));
         assert_eq!(store.get(&note.id).await.unwrap().unwrap().summary, None);
         assert_eq!(store.get(&kept.id).await.unwrap().unwrap().summary, kept.summary);
     }

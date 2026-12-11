@@ -218,7 +218,7 @@ pub struct AddArgs {
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
 
-    #[arg(long, value_parser = ["new", "solve", "solved"])]
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(crate::memory::Status::NAMES))]
     pub status: Option<String>,
 
     /// The directory the row is about — a candidate the session showed
@@ -398,7 +398,7 @@ pub struct FilterArgs {
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
 
-    #[arg(long, value_parser = ["new", "solve", "solved"])]
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(crate::memory::Status::NAMES))]
     pub status: Option<String>,
 
     #[arg(long, value_enum)]
@@ -549,7 +549,7 @@ pub struct UpdateArgs {
     #[arg(long, value_enum)]
     pub tier: Option<CliTier>,
 
-    #[arg(long, value_parser = ["new", "solve", "solved"])]
+    #[arg(long, value_parser = clap::builder::PossibleValuesParser::new(crate::memory::Status::NAMES))]
     pub status: Option<String>,
 
     #[arg(long, value_enum)]

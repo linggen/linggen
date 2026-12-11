@@ -5,13 +5,11 @@
 //! `summary`. Core rows are never in it: they are shown whole.
 //!
 //! Until 2026-12 a flag beside the summary said so (`indexed`), and most
-//! rows that were not in the index had a summary too. The flag is no field
-//! of a row any more, but it is still written, on disk and on the way to
-//! another machine, always the same as "has a summary", and a summary is
-//! believed only where it stands ([`stored`]). So an older build that opens
-//! this store, and a replica one release older, show the same index as this
-//! one; and a row an older build wrote, or one `ops::summary_move` has not
-//! come to yet, does not slip into it.
+//! rows that were not in the index had a summary too. The store's step to
+//! v3 (`ops::store_v3`) settled every summary by that flag
+//! ([`unsettled_sql`]) and dropped the column. In JSON the flag is still
+//! sent beside a summary, so a row of an older build's export or backup is
+//! read as that build showed it ([`stored`]).
 
 use super::types::{Memory, Tier};
 use serde_json::{json, Map, Value};
@@ -24,28 +22,34 @@ pub fn in_index(row: &Memory) -> bool {
     row.summary.is_some()
 }
 
-/// [`in_index`] as a table is asked, by the flag: a v1 table has another
-/// name for the summary.
-pub(super) fn sql(wanted: bool) -> &'static str {
+/// [`in_index`] as a table is asked, where the table calls the summary
+/// `column` (a v1 table: `hook`).
+pub(super) fn sql(wanted: bool, column: &str) -> String {
     if wanted {
-        "indexed = true"
+        format!("{column} IS NOT NULL")
     } else {
-        "(indexed IS NULL OR indexed = false)"
+        format!("{column} IS NULL")
     }
 }
 
-/// The rows of a table whose summary and flag do not say the same:
-/// summaries of rows that are not in the index, where the table calls the
-/// summary `column`, and rows in it that have none.
+/// The rows of a v2 table whose summary and retired flag do not say the
+/// same: summaries of rows that are not in the index, where the table
+/// calls the summary `column`, and rows in it that have none. Only the
+/// store's step to v3 asks, before it drops the flag.
 pub(super) fn unsettled_sql(column: &str) -> (String, String) {
     (
-        format!("{column} IS NOT NULL AND {}", sql(false)),
-        format!("{column} IS NULL AND {}", sql(true)),
+        format!("{column} IS NOT NULL AND (indexed IS NULL OR indexed = false)"),
+        format!("{column} IS NULL AND indexed = true"),
     )
 }
 
-/// The summary of a row as it was stored or sent: none where the flag does
-/// not stand, and where it stands alone the line the index showed for it.
+/// The rows of a v2 table its retired flag put in the index.
+pub(super) const FLAGGED_SQL: &str = "indexed = true";
+
+/// The summary of a row as JSON sent it: none where the flag does not
+/// stand, and where it stands alone the line the index showed for it.
+/// Every build sends the flag beside a summary (`types::Memory`'s JSON), so
+/// an export from before the summary was the index restores as it read.
 pub(super) fn stored(summary: Option<String>, flag: bool, content: &str) -> Option<String> {
     if !flag {
         return None;
@@ -278,7 +282,7 @@ mod tests {
         assert_eq!(said(json!({"id": "a", "summary": ""})), cleared);
         assert_eq!(said(json!({"id": "a", "summary": "", "content": "", "global": false, "dream": true, "home": true})), cleared);
         assert_eq!(said(json!({"id": "a", "indexed": false})), cleared);
-        for more in [json!({"content": "new words"}), json!({"status": "solved"}), json!({"tier": "episodic"})] {
+        for more in [json!({"content": "new words"}), json!({"status": "close"}), json!({"tier": "episodic"})] {
             let mut args = json!({"id": "a", "summary": ""});
             args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             assert_eq!(said(args), (None, None));

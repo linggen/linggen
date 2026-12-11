@@ -54,6 +54,7 @@ impl FilterDTO {
             no_skills: false,
             legacy_contexts: false,
             legacy_cwd: false,
+            legacy_hook: false,
             short_term: false,
             account: self.scope.scope(),
             types,

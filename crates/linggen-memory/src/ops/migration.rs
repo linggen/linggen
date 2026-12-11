@@ -29,7 +29,8 @@ pub(in crate::ops) async fn apply_schema(state: &Memory, req: ApplySchemaRequest
     state.store.apply_v2_layout().await?;
     state.episodic.apply_v2_layout().await?;
     let legacy = state.store.is_v1_layout() || state.episodic.is_v1_layout();
-    crate::memory::schema_version::stamp_layout(&state.data_dir, legacy)
+    let layout = if legacy { crate::memory::schema_version::LEGACY_LAYOUT } else { 2 };
+    crate::memory::schema_version::stamp_layout(&state.data_dir, layout)
         .map_err(MemError::internal)?;
     Ok(json!({
         "schema_version": crate::memory::schema_version::read_version(&state.data_dir),
@@ -44,12 +45,13 @@ pub(in crate::ops) async fn apply_schema(state: &Memory, req: ApplySchemaRequest
 /// are immutable once written, and a manifest copied mid-commit only leaves
 /// the copy one version behind.
 fn backup(data_dir: &Path) -> std::io::Result<PathBuf> {
+    backup_store(data_dir, crate::memory::backups::SCHEMA_V2)
+}
+
+/// [`backup`] under a migration backup `kind`.
+pub(crate) fn backup_store(data_dir: &Path, kind: &str) -> std::io::Result<PathBuf> {
     let mem = data_dir.join("memory");
-    let dest = crate::memory::backups::migration_backup_dir(
-        data_dir,
-        crate::memory::backups::SCHEMA_V2,
-        Utc::now(),
-    );
+    let dest = crate::memory::backups::migration_backup_dir(data_dir, kind, Utc::now());
     copy_dir(&mem.join("memory.lancedb"), &dest.join("memory.lancedb"))?;
     let version = mem.join("SCHEMA_VERSION");
     if version.exists() {

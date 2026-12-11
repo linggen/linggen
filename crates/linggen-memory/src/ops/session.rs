@@ -5,7 +5,7 @@
 //! - **core** — who the user is (`tier = core`). Every session.
 //! - **candidates** — given a `cwd`, the scopes a row written here may take
 //!   (see `memory::scope`), as one line the model reads once.
-//! - **open** — given a `cwd`, the short-term rows with `status = solve` this
+//! - **open** — given a `cwd`, the short-term open rows (`todo`, `active`) this
 //!   session's recall could see, one line each, within [`OPEN_BUDGET_CHARS`].
 //!   The agent updates THAT row when one moves on (`doc/memory-spec.md`
 //!   "When the agent is told": said here once, never as a count per turn).

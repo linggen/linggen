@@ -35,7 +35,7 @@ Show this table whenever memory's fields are discussed.
 | `type` | text | no | agent | `fact` · `preference` · `decision` · `tried` · `fixed` · `learned` · `built` |
 | `from` | text | no | agent | `user` (the person said or decided it) · `agent` (everything else; old `derived` reads as this) |
 | `tier` | text | no | store | `core` · `semantic` · `episodic`; the agent leaves it out (see Tiers) |
-| `status` | text | yes | agent | empty = an ordinary row · `solve` = not settled · `solved` = settled |
+| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` needs a new `[date]` line saying why |
 | `scope` | text | yes | store (the agent may name another) | the directory the row is about; empty = about the person, seen everywhere |
 | `summary` | text | yes | agent | one line ≤ 80 chars; a row with one is in its directory's index |
 | `created_at` | time (µs, UTC) | no | store | when the row was written |
@@ -48,19 +48,20 @@ Show this table whenever memory's fields are discussed.
 | `account_id` | text | yes | store | whose memory; empty = the store owner's |
 | `account_name` | text | yes | store | that account's display name |
 | `recalled` | count | yes | store | times handed to a model; empty = 0 |
-| `outcome` | text | yes | — | retired 2026-12-04, always empty; to be removed |
-| `used` | count | yes | — | retired 2026-12-04, always empty; to be removed |
-| `review_at` | time | yes | — | retired 2026-12-04, always empty; to be removed |
-| `indexed` | yes/no | yes | store | retired 2026-12-04, kept as a copy of "has a summary"; to be removed |
+| `links` | list of ids | yes | store | the row ids the text names that exist; empty until the store derives them (not built yet) |
 
 `tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
-migrated still has them.
+migrated still has them. The v3 store (built 2026-12-11) dropped
+`outcome`, `used`, `review_at` and `indexed`; in a row's JSON `indexed`
+is still sent beside a summary, so an older export restores as it read.
+The store's step to v3 runs at its open: a copy under
+`backups/schema-v3-<ts>/`, the summaries settled by the old flag, the
+sidecar set to 3 (an older engine then refuses the store), the old status
+words rewritten in place (`solve` → `todo`, `solved` → `close`, `new` →
+empty; `updated_at` kept), the columns dropped last.
 
-**Decided 2026-12-11, not built** (Hanli; § Tasks): `status` becomes the
-task state — empty = an ordinary row, `todo`, `active`, `close` (done or
-given up); `solve` reads as `todo`, `solved` as `close`. A `links` column,
-written by the store. `summary` written by the dream only. The retired
-columns are removed from the code and the table.
+**Decided 2026-12-11, not built** (Hanli; § Tasks): the store derives
+`links`; `summary` is written by the dream only.
 
 ## Tiers
 

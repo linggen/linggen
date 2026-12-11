@@ -513,7 +513,7 @@ mod tests {
     /// taken with the status, and shown in no tool's text.
     #[test]
     fn the_dream_can_say_its_doubt_on_a_row() {
-        let sent = json!({"id": "a", "status": "solve", "log_line": "is it still so?"});
+        let sent = json!({"id": "a", "status": "todo", "log_line": "is it still so?"});
         assert_eq!(ran("memory_update", sent.clone()), sent);
         let shown = serde_json::to_string(&tool_defs()).unwrap();
         assert!(!shown.contains("log_line"), "{shown}");
@@ -632,11 +632,11 @@ mod tests {
             .map(|t| (t["name"].as_str().unwrap().to_string(), fingerprint(t)))
             .collect();
         let expected: &[(&str, &str)] = &[
-            ("memory_search", "8ad293ffcb0e2326"),
-            ("memory_add", "acd7ed1bcbd0328d"),
-            ("memory_update", "0ac37669a644720f"),
+            ("memory_search", "9045b388544bbc9a"),
+            ("memory_add", "89f2826ae9106372"),
+            ("memory_update", "019c0daa6e220dc1"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "8a5b19b57d2bebfb"),
+            ("memory_upkeep", "ee82695e619bba06"),
         ];
         let shown: Vec<String> = actual
             .iter()

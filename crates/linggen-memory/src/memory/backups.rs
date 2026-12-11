@@ -24,10 +24,13 @@ use std::path::{Path, PathBuf};
 /// it replaced, kept so the copies that build left behind still expire.
 /// A new migration adds its kind here and builds its path with
 /// [`migration_backup_dir`].
-pub const MIGRATION_BACKUP_KINDS: &[&str] = &[SCHEMA_V2, "scope-migration", TAKEOVER];
+pub const MIGRATION_BACKUP_KINDS: &[&str] = &[SCHEMA_V2, SCHEMA_V3, "scope-migration", TAKEOVER];
 
 /// The gated v1 → v2 schema step's backup kind.
 pub const SCHEMA_V2: &str = "schema-v2";
+
+/// The store's step to v3 (`ops::store_v3`).
+pub const SCHEMA_V3: &str = "schema-v3";
 
 /// The copy taken before a new host version first opens the store
 /// (`crate::hosted::backup_once`).

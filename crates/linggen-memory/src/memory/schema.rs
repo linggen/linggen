@@ -11,12 +11,11 @@
 //! Changes to any field (rename, type change, nullability flip) must be made
 //! in lockstep here, in `types.rs` and in that table.
 
-use super::index::{in_index, stored};
 use super::types::{Memory, MemoryType, Origin, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{
     builder::{FixedSizeListBuilder, Float32Builder, ListBuilder, StringBuilder},
-    Array, BooleanArray, FixedSizeListArray, ListArray, RecordBatch, StringArray,
+    Array, FixedSizeListArray, ListArray, RecordBatch, StringArray,
     TimestampMicrosecondArray, UInt32Array,
 };
 use arrow_schema::{DataType, Field, Schema, TimeUnit};
@@ -41,11 +40,11 @@ pub const VECTOR_DIM: i32 = 1024;
 
 const TZ_UTC: &str = "UTC";
 
-/// Columns no row has a field for any more (2026-12): what came of it and
-/// until when go in the text, and only `recalled` counts. They stay in the
-/// table, empty in every row written from here on, so a build one release
-/// older opens the store and reads it.
-pub const RETIRED_COLUMNS: [&str; 3] = ["outcome", "used", "review_at"];
+/// Columns of the v2 layout that v3 dropped (retired 2026-12-04: what came
+/// of a row and until when go in its text, only `recalled` counts, and a
+/// summary is the index). The store's step to v3 (`ops::store_v3`) drops
+/// them; a table that still has one is a v2 table.
+pub const V2_COLUMNS: [&str; 4] = ["outcome", "indexed", "used", "review_at"];
 
 /// Build the Arrow schema for a memory table.
 pub fn build_schema() -> Arc<Schema> {
@@ -60,7 +59,6 @@ pub fn build_schema() -> Arc<Schema> {
             true,
         ),
         Field::new("type", DataType::Utf8, false),
-        Field::new("outcome", DataType::Utf8, true),
         Field::new("from", DataType::Utf8, false),
         Field::new("tier", DataType::Utf8, false),
         // The directory the row is about; null = about the person. A v1
@@ -95,23 +93,25 @@ pub fn build_schema() -> Arc<Schema> {
         // store owner's; set only on rows from another person's phone.
         Field::new("account_id", DataType::Utf8, true),
         Field::new("account_name", DataType::Utf8, true),
-        // Scope pair (2026-10-04, doc/scope-index-spec.md): the one-line
-        // summary the index shows, and the flag that says it does (`index`).
-        // A v1 store names the first one `hook` (see [`LEGACY_RENAMES`]).
+        // The one-line summary the index shows (2026-10-04,
+        // doc/scope-index-spec.md; `index`). A v1 store names it `hook`
+        // (see [`LEGACY_RENAMES`]).
         Field::new("summary", DataType::Utf8, true),
-        Field::new("indexed", DataType::Boolean, true),
         // `recalled` (2026-11-25, `memory::expiry`): handed to a model. NULL
-        // reads as 0. `used` beside it is retired.
+        // reads as 0.
         Field::new("recalled", DataType::UInt32, true),
-        Field::new("used", DataType::UInt32, true),
-        Field::new(
-            "review_at",
-            DataType::Timestamp(TimeUnit::Microsecond, Some(TZ_UTC.into())),
-            true,
-        ),
-        // `new` is NULL; text an older or newer build wrote reads as `new`.
+        // The task state (2026-12-11, `ops::memory::settle`): an ordinary
+        // row is NULL; text this build does not know reads as one.
         Field::new("status", DataType::Utf8, true),
+        // The row ids the text names that exist (2026-12-11): written by the
+        // store; NULL until it has derived them.
+        Field::new("links", links_type(), true),
     ]))
+}
+
+/// The type of the `links` column: a list of row ids.
+pub fn links_type() -> DataType {
+    DataType::List(Arc::new(Field::new("item", DataType::Utf8, true)))
 }
 
 /// Columns of the v1 layout that v2 dropped. A store keeps them until its
@@ -232,7 +232,6 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
 
     let vectors = build_vector_column(facts)?;
     let summaries = StringArray::from_iter(facts.iter().map(|f| f.summary.clone()));
-    let indexed = BooleanArray::from_iter(facts.iter().map(|f| Some(in_index(f))));
     let recalled = UInt32Array::from_iter(facts.iter().map(|f| Some(f.recalled)));
 
     let created_at = TimestampMicrosecondArray::from_iter_values(
@@ -263,12 +262,6 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let superseded_bys = StringArray::from_iter(facts.iter().map(|f| f.superseded_by.clone()));
     let account_ids = StringArray::from_iter(facts.iter().map(|f| f.account_id.clone()));
     let account_names = StringArray::from_iter(facts.iter().map(|f| f.account_name.clone()));
-    let retired = |name: &str| {
-        let field = schema
-            .field_with_name(name)
-            .expect("a column of build_schema");
-        arrow_array::new_null_array(field.data_type(), facts.len())
-    };
 
     RecordBatch::try_new(
         schema.clone(),
@@ -277,7 +270,6 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(contents),
             Arc::new(vectors),
             Arc::new(types),
-            retired("outcome"),
             Arc::new(froms),
             Arc::new(tiers),
             Arc::new(scopes),
@@ -291,13 +283,11 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(account_ids),
             Arc::new(account_names),
             Arc::new(summaries),
-            Arc::new(indexed),
             Arc::new(recalled),
-            retired("used"),
-            retired("review_at"),
             Arc::new(StringArray::from_iter(
                 facts.iter().map(|f| f.status.stored()),
             )),
+            arrow_array::new_null_array(&links_type(), facts.len()),
         ],
     )
     .context("building facts RecordBatch")
@@ -339,7 +329,6 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
                 .collect::<Vec<_>>()
         })
         .unwrap_or_else(|| vec![None; n]);
-    let indexed = col_bool_missing_ok(batch, "indexed");
     let recalled = col_u32_missing_ok(batch, "recalled");
     let statuses = col_utf8_opt_missing_ok(batch, "status");
 
@@ -367,11 +356,7 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
                 .unwrap_or_default(),
             origin,
             scope: scopes.get(i).copied().flatten().map(str::to_string),
-            summary: stored(
-                summaries.get(i).cloned().flatten(),
-                indexed[i],
-                contents.value(i),
-            ),
+            summary: summaries.get(i).cloned().flatten(),
             created_at: created_at[i],
             updated_at: updated_at.get(i).copied().flatten(),
             occurred_at: occurred_at.get(i).copied().flatten(),
@@ -451,20 +436,6 @@ fn col_utf8_opt_missing_ok(batch: &RecordBatch, name: &str) -> Vec<Option<String
                 Some(arr.value(i).to_string())
             }
         })
-        .collect()
-}
-
-/// A nullable Boolean column, all-false when absent (a v1 table before
-/// `ensure_late_schema_additions` ran) — null reads as false.
-fn col_bool_missing_ok(batch: &RecordBatch, name: &str) -> Vec<bool> {
-    let Some(arr) = batch
-        .column_by_name(name)
-        .and_then(|c| c.as_any().downcast_ref::<BooleanArray>())
-    else {
-        return vec![false; batch.num_rows()];
-    };
-    (0..arr.len())
-        .map(|i| !arr.is_null(i) && arr.value(i))
         .collect()
 }
 
@@ -704,9 +675,9 @@ mod tests {
     }
 
     #[test]
-    fn schema_has_twentythree_fields() {
+    fn schema_has_twenty_fields() {
         let schema = build_schema();
-        assert_eq!(schema.fields().len(), 23);
+        assert_eq!(schema.fields().len(), 20);
         assert!(schema.field_with_name("contexts").is_err());
         assert!(schema.field_with_name("tags").is_err());
     }
@@ -722,7 +693,6 @@ mod tests {
                 "content",
                 "vector",
                 "type",
-                "outcome",
                 "from",
                 "tier",
                 "scope",
@@ -736,11 +706,9 @@ mod tests {
                 "account_id",
                 "account_name",
                 "summary",
-                "indexed",
                 "recalled",
-                "used",
-                "review_at",
                 "status",
+                "links",
             ]
         );
     }
@@ -776,14 +744,11 @@ mod tests {
         let facts = sample_facts();
         let batch = memories_to_record_batch(&facts).unwrap();
 
-        // The retired columns are there, for an older build, and empty.
-        for name in RETIRED_COLUMNS {
-            assert_eq!(
-                batch.column_by_name(name).unwrap().null_count(),
-                facts.len(),
-                "{name}"
-            );
+        // The retired columns are gone; `links` is the store's, empty here.
+        for name in V2_COLUMNS {
+            assert!(batch.column_by_name(name).is_none(), "{name}");
         }
+        assert_eq!(batch.column_by_name("links").unwrap().null_count(), facts.len());
 
         // f2 carries updated_at; f1 and f3 leave it null.
         let updated_at = batch
@@ -882,40 +847,6 @@ mod tests {
         assert!(err.to_string().contains("tier"));
     }
 
-    /// A table without the late columns no row has a field for decodes as
-    /// one with them does.
-    #[test]
-    fn a_table_without_the_retired_columns_still_decodes() {
-        let facts = sample_facts();
-        let batch = memories_to_record_batch(&facts).unwrap();
-        let schema = batch.schema();
-        let keep: Vec<usize> = (0..schema.fields().len())
-            .filter(|&i| !RETIRED_COLUMNS.contains(&schema.field(i).name().as_str()))
-            .collect();
-        let decoded = record_batch_to_memories(&batch.project(&keep).unwrap()).unwrap();
-        assert_eq!(decoded, facts);
-    }
-
-    /// A table as an older build left it: a summary without the flag is no
-    /// line of the index, a flag without a summary is the row's opening,
-    /// and `derived` is the agent's.
-    #[test]
-    fn an_older_builds_rows_read_as_the_index_was() {
-        let facts = sample_facts();
-        let batch = memories_to_record_batch(&facts).unwrap();
-        let schema = batch.schema();
-        let mut cols = batch.columns().to_vec();
-        let at = |name: &str| schema.index_of(name).unwrap();
-        cols[at("summary")] = Arc::new(StringArray::from(vec![Some("reply style"), None, None]));
-        cols[at("indexed")] = Arc::new(BooleanArray::from(vec![Some(false), Some(true), None]));
-        cols[at("from")] = Arc::new(StringArray::from(vec!["user", "derived", "agent"]));
-        let rows =
-            record_batch_to_memories(&RecordBatch::try_new(schema.clone(), cols).unwrap()).unwrap();
-        let lines: Vec<Option<&str>> = rows.iter().map(|r| r.summary.as_deref()).collect();
-        assert_eq!(lines, [None, Some("webrtc dc closes after 30s idle"), None]);
-        assert_eq!(rows[1].origin, Origin::Agent);
-    }
-
     /// The other direction, for a build older than this one reading a newer
     /// store: a column it has never heard of is ignored by name, and a batch
     /// built without it is filled with nulls for it (`conform_to`).
@@ -951,6 +882,6 @@ mod tests {
             .filter(|&i| !matches!(schema.field(i).name().as_str(), "summary" | "indexed"))
             .collect();
         let decoded = record_batch_to_memories(&batch.project(&keep).unwrap()).unwrap();
-        assert!(!decoded.iter().any(in_index));
+        assert!(!decoded.iter().any(crate::memory::index::in_index));
     }
 }

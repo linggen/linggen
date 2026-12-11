@@ -1,7 +1,7 @@
 //! A write that lost: queued on another machine while this primary was out
 //! of reach, then not taken (the row had changed here, or a guard refused
 //! it). Nobody's words are thrown away: what it said is kept as a log line
-//! on the row that won, which becomes `solve` (`settle`).
+//! on the row that won, which becomes `todo` (`settle`).
 //!
 //! The replica sends it (`replica::outbox`), at the path the review queue
 //! was filed at, with that queue's fields: a machine one release older

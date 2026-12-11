@@ -219,6 +219,11 @@ async fn open_with(
             .await
             .with_context(|| format!("opening episodic store under {}", data_dir.display()))?,
     );
+    // Before anything is served or logged as a change: a v2 store moves to
+    // v3 here, or the open fails.
+    crate::ops::store_v3::run(data_dir, [&semantic, &episodic])
+        .await
+        .with_context(|| format!("moving the memory store under {} to v3", data_dir.display()))?;
     attach_change_log(data_dir, &semantic, &episodic).await?;
     let recall = Arc::new(Recall::new(Arc::clone(&semantic), Arc::clone(&episodic)));
     let embedder = Arc::new(LoadOnce::new(load));
