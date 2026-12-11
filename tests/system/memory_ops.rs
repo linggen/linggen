@@ -3,6 +3,7 @@
 //! `memory-scan` / `memory-solve` missions run through the trigger route.
 
 use crate::support::model::Agent;
+use crate::support::engine::RunEnd;
 use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
 use std::path::Path;
@@ -1108,4 +1109,57 @@ async fn an_older_clis_forget_with_a_retired_filter_deletes_nothing() {
     assert!(resp["error"].as_str().unwrap_or("").contains("`indexed` was retired"), "{resp}");
     let left = w.memory.call("list", json!({"type": "fact", "limit": 10})).await.to_string();
     assert!(left.contains("Alex keeps bees"), "{left}");
+}
+
+/// Linggen's own Bash runs `git commit` with a `Task: <id>` trailer: the
+/// engine forwards the commit (`engine/tools/commit_task.rs` →
+/// `memory_upkeep op=task_commit`), the task gets the commit's line and turns
+/// active, and the Bash's answer says so.
+#[tokio::test]
+async fn a_commit_from_lings_bash_moves_the_task_it_names() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "a_commit_from_lings_bash_moves_the_task_it_names",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
+    let commit = "git init -q && git -c user.name=t -c user.email=t@example.com \
+        commit -q --allow-empty -m 'hives: move them' -m \"Task: $(cat task-id)\"";
+    let setup = Setup {
+        embedder: true,
+        ..Setup::default().script(
+            Agent::Ling,
+            vec![tool("Bash", json!({"cmd": commit})), text("Committed.")],
+        )
+    };
+    let w = World::start(setup).await;
+    let task = w
+        .memory
+        .call("add", json!({"content": "Move the hives\n[2026-12-11] asked", "status": "todo", "global": true}))
+        .await;
+    let task = task["fact"]["id"].as_str().unwrap().to_string();
+    let repo = w.home.work().join("hives");
+    std::fs::create_dir_all(&repo).unwrap();
+    std::fs::write(repo.join("task-id"), &task).unwrap();
+    let repo = repo.display().to_string();
+    let sid = w.api.create_session(json!({"title": "hives", "project_root": repo})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &repo, "Commit it.").await;
+    if let RunEnd::Asked(ask) = w.wait_run(&sid, Agent::Ling, mark).await {
+        w.api.answer(&ask, "grant:all").await;
+        w.finish_run(&sid, Agent::Ling, mark).await;
+    }
+
+    let sha = String::from_utf8(
+        Command::new("git").args(["-C", &repo, "log", "-1", "--format=%h", "--abbrev=7"]).output().unwrap().stdout,
+    )
+    .unwrap();
+    let sha = sha.trim();
+    let said = w.model.calls_of(Agent::Ling)[1].text();
+    assert!(said.contains(&format!("Linggen recorded commit {sha} on task: {task} advanced.")), "{said}");
+    let row = w.memory.call("get", json!({"id": task})).await;
+    assert_eq!(row["status"], "active", "{row}");
+    assert!(row["content"].as_str().unwrap().ends_with(&format!("commit {sha} hives: move them")), "{row}");
+    w.assert_all_scripted();
 }

@@ -524,8 +524,9 @@ must be easy to write, hard to miss, and visible to the person.
   task, another person's id is unknown, the same commit hash is written once.
   Forwarded as `memory_upkeep op=task_commit {message, sha}` by Claude Code's
   PostToolUse hook on Bash (`hooks/commit-task.sh`) and by Linggen's own
-  Bash after a successful `git commit` (`engine/tools/commit_task.rs`); both
-  read the last commit in the session's cwd. Not built: Codex (no
+  Bash after a successful `git commit` (`engine/tools/commit_task.rs`, a
+  system test runs it end to end); both read the last commit in the
+  session's cwd. Not built: Codex (no
   PostToolUse hook wired) and Antigravity. A `git -C <dir> commit` from
   Claude Code reads the session cwd's HEAD instead, so nothing moves.
 - **Board**: a tab of the memory page; columns `todo` / `active` / `close`;

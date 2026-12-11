@@ -159,7 +159,7 @@ If `task_get` is not among your tools, ignore this block.
 - At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.
 - A rule and the work to carry it out are two rows: the rule long-term, the work a short-term task naming the rule's id.
 - Brief a subagent with the task id plus how to run it: the worktree, the model, the tests, and the report form (what changed / what was verified / what was not). One task, one agent at a time.
-- A commit for a task carries the trailer line `Task: <id>` (the task records the commit and turns active), or `Task: <id> close` when the commit finishes it.
+- A commit for a task carries the trailer line `Task: <id>`, or `Task: <id> close` when the commit finishes it.
 
 ## How to respond
 
