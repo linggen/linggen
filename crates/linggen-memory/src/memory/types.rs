@@ -148,6 +148,12 @@ pub struct Memory {
     /// row's second period is given for ([`super::expiry`]), nothing else.
     #[serde(skip_serializing_if = "is_zero", default)]
     pub recalled: u32,
+
+    /// The row ids `content` names that exist, written by the store alone
+    /// (`ops::memory::links`), never taken from a caller. `None` = not
+    /// derived yet: the store's open derives it (`links::backfill`).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub links: Option<Vec<String>>,
 }
 
 /// A row as JSON, wherever one goes: its fields, and the flag an older build
@@ -212,6 +218,7 @@ impl Memory {
             account_id: None,
             account_name: None,
             recalled: 0,
+            links: None,
         }
     }
 

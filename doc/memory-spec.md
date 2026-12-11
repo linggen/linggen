@@ -48,7 +48,7 @@ Show this table whenever memory's fields are discussed.
 | `account_id` | text | yes | store | whose memory; empty = the store owner's |
 | `account_name` | text | yes | store | that account's display name |
 | `recalled` | count | yes | store | times handed to a model; empty = 0 |
-| `links` | list of ids | yes | store | the row ids the text names that exist; empty until the store derives them (not built yet) |
+| `links` | list of ids | yes | store | the ids of live rows of the same person that the text names (at most 20, first named first), derived on every write of the text; NULL until derived — the store's open derives those once |
 
 `tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
 migrated still has them. The v3 store (built 2026-12-11) dropped
@@ -60,8 +60,9 @@ sidecar set to 3 (an older engine then refuses the store), the old status
 words rewritten in place (`solve` → `todo`, `solved` → `close`, `new` →
 empty; `updated_at` kept), the columns dropped last.
 
-**Decided 2026-12-11, not built** (Hanli; § Tasks): the store derives
-`links`; `summary` is written by the dream only.
+**Decided 2026-12-11** (Hanli; § Tasks): the store derives `links`
+(built: `ops/memory/links.rs`; a caller never writes it); `summary` is
+written by the dream only (not built).
 
 ## Tiers
 

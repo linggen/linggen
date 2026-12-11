@@ -91,6 +91,10 @@ pub(crate) fn fact_public(fact: &Row) -> Value {
     if let Some(obj) = v.as_object_mut() {
         obj.remove("vector");
         obj.remove("indexed");
+        // A row that names no other row says nothing of links.
+        if obj.get("links").and_then(Value::as_array).is_some_and(Vec::is_empty) {
+            obj.remove("links");
+        }
     }
     v
 }

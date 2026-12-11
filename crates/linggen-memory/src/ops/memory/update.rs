@@ -80,7 +80,8 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     let Some((current_store, existing)) = located else {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
     };
-    if !req.scope.scope().admits(&existing) {
+    let whose = req.scope.scope();
+    if !whose.admits(&existing) {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
     }
     // A write with nothing to change is no edit: the counts an older plugin
@@ -132,6 +133,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             .await
             .map_err(MemError::internal)?;
         patch.vector = Some(Some(vector));
+        patch.links = Some(super::links::derive(state, &whose, content, &req.id).await?);
     }
 
     let mut target_tier = patch.tier.unwrap_or(existing.tier);

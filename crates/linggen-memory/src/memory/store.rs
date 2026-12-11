@@ -77,7 +77,12 @@ impl AccountScope {
     /// clause, for the by-id verbs (`get` / `update` / `delete`) that
     /// fetch first and must not touch another person's row.
     pub fn admits(&self, fact: &Memory) -> bool {
-        match (self, fact.account_id.as_deref()) {
+        self.admits_account(fact.account_id.as_deref())
+    }
+
+    /// [`Self::admits`] for a row known by its account alone.
+    pub fn admits_account(&self, account: Option<&str>) -> bool {
+        match (self, account) {
             (Self::Any, _) => true,
             (Self::Home(_), None) => true,
             (Self::Home(home), Some(id)) => home.as_deref() == Some(id),
@@ -548,6 +553,10 @@ pub struct MemoryPatch {
     pub source_session: Option<Option<String>>,
     pub host: Option<Option<String>>,
     pub vector: Option<Option<Vec<f32>>>,
+    /// The ids the new `content` names (`ops::memory::links::derive`). A
+    /// content change without them leaves the row's links underived (NULL)
+    /// for the next open to derive, never the old text's.
+    pub links: Option<Vec<String>>,
 }
 
 impl MemoryPatch {
@@ -555,7 +564,13 @@ impl MemoryPatch {
     /// [`MemoryStore::update`]; exposed for tests.
     pub fn apply(&self, f: &mut Memory) {
         if let Some(v) = &self.content {
+            if *v != f.content {
+                f.links = None;
+            }
             f.content = v.clone();
+        }
+        if let Some(v) = &self.links {
+            f.links = Some(v.clone());
         }
         if let Some(v) = &self.summary {
             f.summary = v.clone();
@@ -842,6 +857,7 @@ fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
         merged.vector = candidate.vector.clone();
+        merged.links = candidate.links.clone();
     }
 
     if merged.scope.is_none() {
@@ -1728,6 +1744,59 @@ impl MemoryStore {
             row.recalled = row.recalled.saturating_add(counts[&row.id]);
         }
         self.upsert_all(&rows).await
+    }
+
+    // ── links (`ops::memory::links`), and nothing else ───────────────────
+
+    /// Of `ids`, the live rows this table holds, each with its account.
+    pub(crate) async fn live_accounts_of(&self, ids: &[String]) -> Result<Vec<(String, Option<String>)>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let quoted: Vec<String> = ids.iter().map(|id| format!("'{}'", escape_sql(id))).collect();
+        let rows = self
+            .collect_query(
+                self.table
+                    .query()
+                    .only_if(format!("id IN ({}) AND expired_at IS NULL", quoted.join(", "))),
+            )
+            .await?;
+        Ok(rows.into_iter().map(|r| (r.id, r.account_id)).collect())
+    }
+
+    /// Every row, live or archived, whose links are not derived yet.
+    pub(crate) async fn underived(&self) -> Result<Vec<Memory>> {
+        let rows = self.collect_query(self.table.query()).await?;
+        Ok(rows.into_iter().filter(|r| r.links.is_none()).collect())
+    }
+
+    /// Write derived links, `(id, the content they were derived from,
+    /// links)`, in one version of the table. A row whose content changed
+    /// since, or whose links were written meanwhile, is left as it is. No
+    /// edit: `updated_at` stays, as for [`Self::add_recalled`].
+    pub(crate) async fn put_links(&self, derived: &[(String, String, Vec<String>)]) -> Result<usize> {
+        if derived.is_empty() {
+            return Ok(0);
+        }
+        let _guard = self.write_lock.lock().await;
+        let by_id: HashMap<&str, (&str, &Vec<String>)> = derived
+            .iter()
+            .map(|(id, content, links)| (id.as_str(), (content.as_str(), links)))
+            .collect();
+        let quoted: Vec<String> = by_id.keys().map(|id| format!("'{}'", escape_sql(id))).collect();
+        let mut rows = self
+            .collect_query(self.table.query().only_if(format!("id IN ({})", quoted.join(", "))))
+            .await?;
+        rows.retain_mut(|row| {
+            let (content, links) = by_id[row.id.as_str()];
+            let still = row.links.is_none() && row.content == content;
+            if still {
+                row.links = Some(links.clone());
+            }
+            still
+        });
+        self.upsert_all(&rows).await?;
+        Ok(rows.len())
     }
 
     // ── the store's step to v3 (`ops::store_v3`), and nothing else ───────

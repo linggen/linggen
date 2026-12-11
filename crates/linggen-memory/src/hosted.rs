@@ -143,7 +143,24 @@ pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     let _warmup = start_embedding_warmup(&state);
     crate::ops::upkeep::spawn(Arc::clone(&state));
     crate::replica::spawn(Arc::clone(&state));
+    spawn_links_backfill(&state);
     Ok(state)
+}
+
+/// The links of rows that have none yet, once, in the background
+/// (`ops::memory::links::backfill`). A replica takes its primary's.
+fn spawn_links_backfill(state: &SharedState) {
+    if state.replica.upstream().is_some() {
+        return;
+    }
+    let state = Arc::clone(state);
+    tokio::spawn(async move {
+        match crate::ops::memory::links::backfill(&state).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("memory: links derived for {n} rows"),
+            Err(e) => tracing::warn!("memory: links not derived: {e:?}"),
+        }
+    });
 }
 
 fn start_embedding_warmup(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {

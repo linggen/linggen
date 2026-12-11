@@ -9,7 +9,7 @@
 //! newer one. `kind` decides nothing here.
 
 use super::dto::{AccountScopeDTO, AddRequest};
-use super::{settle, stores_for_read, write};
+use super::{links, settle, stores_for_read, write};
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
@@ -46,8 +46,9 @@ pub(in crate::ops) async fn lost_write(
     if note.is_empty() {
         return Err(MemError::bad_request("note is required"));
     }
-    if let Some((store, won)) = winner(state, &req.row_ids, &req.scope.scope()).await? {
-        return on_the_winner(state, &store, &won, &note).await;
+    let whose = req.scope.scope();
+    if let Some((store, won)) = winner(state, &req.row_ids, &whose).await? {
+        return on_the_winner(state, &store, &won, &whose, &note).await;
     }
     // No row won (it was deleted here, or the write was a new row): its
     // words are kept as an open short-term row, which nothing sweeps.
@@ -118,11 +119,13 @@ async fn on_the_winner(
     state: &Memory,
     store: &MemoryStore,
     won: &Row,
+    whose: &AccountScope,
     note: &str,
 ) -> Result<Value, MemError> {
     let mut patch = settle::doubt(won, &today_local(), note);
-    if let Some(content) = patch.content.as_ref().filter(|c| **c != won.content) {
-        patch.vector = Some(Some(embed(state, content).await?));
+    if let Some(content) = patch.content.clone().filter(|c| *c != won.content) {
+        patch.vector = Some(Some(embed(state, &content).await?));
+        patch.links = Some(links::derive(state, whose, &content, &won.id).await?);
     }
     store.update_quiet(&won.id, &patch).await?;
     Ok(json!({ "action": "noted", "fact": { "id": won.id } }))
@@ -145,6 +148,7 @@ async fn on_its_own(state: &Memory, words: Value, note: &str) -> Result<Value, M
         return Ok(json!({ "action": "noted", "fact": { "id": there.id } }));
     }
     row.vector = Some(embed(state, &row.content).await?);
+    row.links = Some(links::derive(state, &whose, &row.content, &row.id).await?);
     state.episodic.insert(std::slice::from_ref(&row)).await?;
     Ok(json!({ "action": "added", "fact": { "id": row.id } }))
 }

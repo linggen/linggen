@@ -52,6 +52,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     fact.host = req.host;
     fact.account_id = account_id;
     fact.account_name = req.account_name.filter(|a| !a.trim().is_empty());
+    fact.links = Some(super::links::derive(state, &whose, &fact.content, &fact.id).await?);
 
     // Embed the content so the row is immediately searchable. Serialized +
     // off the async workers so concurrent adds can't stack forward passes.
@@ -210,7 +211,9 @@ pub(in crate::ops) async fn add_batch(
         let _ = r.writers_scope();
         rows.extend(batch_row(r)?);
     }
-    for fact in rows {
+    for mut fact in rows {
+        let whose = super::links::whose_row(fact.account_id.as_deref());
+        fact.links = Some(super::links::derive(state, &whose, &fact.content, &fact.id).await?);
         if fact.tier == Tier::Episodic {
             episodic.push(fact);
         } else {
@@ -349,6 +352,7 @@ fn merge_with_existing(
     if candidate.content.len() > existing.content.len() {
         merged.content = candidate.content.clone();
         merged.vector = candidate.vector.clone();
+        merged.links = candidate.links.clone();
     }
     if merged.scope.is_none() && merged.tier != crate::memory::Tier::Core {
         merged.scope = candidate.scope.clone();

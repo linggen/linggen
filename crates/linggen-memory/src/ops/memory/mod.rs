@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 pub mod admin;
 pub mod dto;
+pub(crate) mod links;
 pub mod lost;
 mod place;
 pub(crate) mod settle;
