@@ -1042,3 +1042,41 @@ async fn an_old_plugins_call_is_remembered_for_the_person() {
     let today = seen["claude-code"]["day"].clone();
     assert!(today.as_str().is_some_and(|d| d.len() == 10), "{seen}");
 }
+
+/// A Ling turn's recall is memory's words, by the engine's own call
+/// (`chat/runtime.rs` → `memory_upkeep op=recall`): the recalled row's line
+/// and the open-task count line, naming the task whose links hold that row,
+/// reach the model.
+#[tokio::test]
+async fn a_turn_recalls_in_memorys_words_and_counts_the_open_tasks() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "a_turn_recalls_in_memorys_words_and_counts_the_open_tasks",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
+    let setup = Setup {
+        embedder: true,
+        ..Setup::default().script(Agent::Ling, vec![text("Noted.")])
+    };
+    let w = World::start(setup).await;
+    let bees = w
+        .memory
+        .call("add", json!({"content": "Alex keeps bees on the roof of the shop", "from": "user", "global": true}))
+        .await;
+    let bees = bees["fact"]["id"].as_str().unwrap().to_string();
+    let hives = format!("Move the hives before winter\nWaits on {bees}\n[2026-12-11] asked the landlord");
+    let task = w
+        .memory
+        .call("add", json!({"content": hives, "status": "active", "global": true}))
+        .await;
+    let task = task["fact"]["id"].as_str().unwrap().to_string();
+    let home = w.home.home().display().to_string();
+    let sid = w.api.create_session(json!({"title": "bees", "project_root": home})).await;
+    w.turn(&sid, &home, "Where does Alex keep the bees on the shop roof?", Agent::Ling).await;
+    let said = w.model.calls_of(Agent::Ling)[0].text();
+    assert!(said.contains("from=user, ") && said.contains(&format!("id={bees}): Alex keeps bees")), "{said}");
+    let count = format!("Open tasks: 1 (task_get lists them). This turn touches: {task}.");
+    assert!(said.contains(&count), "{said}");
+}

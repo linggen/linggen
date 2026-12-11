@@ -512,8 +512,9 @@ fn stamp_hook(tool: &str, args: &serde_json::Value) -> serde_json::Value {
 fn memory_calls() -> Vec<(&'static str, serde_json::Value)> {
     let cat = catalog();
     let mut calls = Vec::new();
+    let memorys = ling_mem::catalog::memory::catalog();
     for branch in cat.branches() {
-        if !branch.tool.starts_with("memory_") {
+        if !memorys.tools().iter().any(|t| t.name == branch.tool) {
             continue;
         }
         let mut args = serde_json::json!({});
@@ -559,6 +560,38 @@ fn the_stamp_hook_adds_what_the_catalogue_says_the_host_fills() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// The stamp hook runs on every memory tool a host stamps: the PreToolUse
+/// matcher of both hook files (Claude Code's and Codex's) matches each tool
+/// with a branch the catalogue stamps. A tool left out is called unstamped,
+/// and sees what its stamp would have narrowed (task_get, 2026-12-11).
+#[test]
+fn the_stamp_hook_runs_on_every_stamped_memory_tool() {
+    let hooks = root().join("plugins/linggen/hooks");
+    let memorys = ling_mem::catalog::memory::catalog();
+    let stamped: Vec<&str> = memorys
+        .branches()
+        .iter()
+        .filter(|b| !b.stamps.is_empty())
+        .map(|b| b.tool)
+        .collect();
+    for file in ["hooks.json", "codex.hooks.json"] {
+        let text = std::fs::read_to_string(hooks.join(file)).unwrap();
+        let json: serde_json::Value = serde_json::from_str(&text).unwrap();
+        let matchers: Vec<regex::Regex> = json["hooks"]["PreToolUse"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|h| h["hooks"].to_string().contains("stamp-cwd.sh"))
+            .map(|h| regex::Regex::new(&format!("^(?:{})$", h["matcher"].as_str().unwrap())).unwrap())
+            .collect();
+        assert!(!matchers.is_empty(), "{file} runs no stamp hook");
+        for tool in &stamped {
+            let called = format!("mcp__plugin_linggen_linggen__{tool}");
+            assert!(matchers.iter().any(|m| m.is_match(&called)), "{file}: the stamp hook misses {tool}");
+        }
+    }
 }
 
 /// The names an alternation like `a_(b|c)|d` stands for: `a_b`, `a_c`, `d`.

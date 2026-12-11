@@ -92,8 +92,8 @@ pub struct RecallRequest {
     /// The search the rows come from; `query` is the person's prompt.
     #[serde(flatten)]
     pub search: SearchRequest,
-    /// Say the open-task count line. An app's own recall says no (an app's
-    /// session holds no `task_get`).
+    /// Say the open-task count line. An app's own recall says no: it is
+    /// held to the app's own rows, and the person's tasks are not the app's.
     #[serde(default = "yes")]
     pub tasks: bool,
 }
