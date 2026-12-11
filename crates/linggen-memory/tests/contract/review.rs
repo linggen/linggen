@@ -22,7 +22,7 @@ async fn a_write_with_a_key_from_a_later_build_is_taken() {
     let edited = m
         .ok(
             "update",
-            json!({"id": id(&row), "summary": "bees", "from_a_later_build": "y"}),
+            json!({"id": id(&row), "summary": "bees", "dream": true, "from_a_later_build": "y"}),
         )
         .await;
     assert_eq!(edited["summary"], "bees");
@@ -241,7 +241,7 @@ async fn the_dream_cannot_replace_a_standing_rule_of_his() {
     let rule = his(
         &m,
         "Always run the tests first",
-        json!({"summary": "tests first"}),
+        json!({"summary": "tests first", "dream": true}),
     )
     .await;
     the_dream_cannot_replace(&m, &rule, "semantic", "Always run the tests first").await;
@@ -338,7 +338,7 @@ async fn the_person_may_change_his_words_and_outranks_the_dream() {
         .await;
     assert_eq!(moved["tier"], "episodic");
 
-    let rule = his(&m, "Always run the tests first", json!({"summary": "tests first"})).await;
+    let rule = his(&m, "Always run the tests first", json!({"summary": "tests first", "dream": true})).await;
     let rewritten = m
         .ok(
             "update",

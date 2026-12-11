@@ -593,14 +593,14 @@ async fn memory_runs_through_the_engines_door_without_an_account_or_a_model() {
     assert_eq!(hits[0]["id"], json!(id));
     let got = run("memory_search", json!({"op": "get", "id": id})).await;
     assert!(text(&got).contains("Alex keeps bees"));
-    let updated = run("memory_update", json!({"id": id, "summary": "bees"})).await;
+    // A host's call is never the dream's (`dispatch::memory` drops the
+    // stamp), so its summary is not taken, and the answer says so.
+    let updated = run("memory_update", json!({"id": id, "summary": "bees", "type": "preference"})).await;
     assert_eq!(updated["isError"], false, "{updated}");
+    assert!(text(&updated).contains(ling_mem::memory::index::NOT_THE_DREAMS), "{updated}");
     let listed = run("memory_search", json!({"op": "list", "tier": "semantic"})).await;
-    assert!(
-        text(&listed).contains("\"summary\":\"bees\""),
-        "{}",
-        text(&listed)
-    );
+    assert!(text(&listed).contains("\"type\":\"preference\""), "{}", text(&listed));
+    assert!(!text(&listed).contains("\"summary\""), "{}", text(&listed));
     let started = run("memory_upkeep", json!({"op": "session_start"})).await;
     assert_eq!(started["isError"], false, "{started}");
     let days = run("memory_upkeep", json!({"op": "days"})).await;

@@ -77,11 +77,11 @@ async fn the_old_words_are_refused_at_the_door() {
 #[tokio::test]
 async fn an_empty_summary_takes_a_row_out_of_the_index() {
     let m = Mem::start().await;
-    let rule = call(&m, "memory_add", json!({"content": "Alex signs commits", "summary": "sign commits"})).await;
+    let rule = call(&m, "memory_add", json!({"content": "Alex signs commits", "summary": "sign commits", "dream": true})).await;
     let id = &rule["fact"]["id"];
     let kept = call(&m, "memory_update", json!({"id": id, "type": "preference", "summary": "", "status": ""})).await;
     assert_eq!(kept["summary"], "sign commits");
-    let out = call(&m, "memory_update", json!({"id": id, "summary": "", "content": ""})).await;
+    let out = call(&m, "memory_update", json!({"id": id, "summary": "", "content": "", "dream": true})).await;
     assert!(out.get("summary").is_none(), "{out}");
     assert_eq!(out["content"], "Alex signs commits");
 }

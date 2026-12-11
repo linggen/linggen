@@ -974,7 +974,7 @@ export const ZH: Record<string, string> = {
   'Archived': '已归档',
   'Last dream': '上次梦境',
   'In the index': '在索引里',
-  'For a standing rule: its line in the index. Empty keeps it out.': '长期规则用：它在索引里的那一行。留空就不进索引。',
+  'A standing rule\'s line in the index. The nightly dream writes it.': '长期规则在索引里的那一行，由每晚的梦写。',
   'A directory. Empty means the person.': '一个目录。留空表示关于这个人。',
   'This device is not allowed to open memory.': '这台设备无权打开记忆。',
   'Memory is not reachable right now.': '暂时无法连接记忆。',

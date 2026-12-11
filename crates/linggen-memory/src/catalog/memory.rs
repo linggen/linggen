@@ -36,12 +36,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. A standing rule, and nothing else, gets a one-line summary: that puts it in the index every session there starts with. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD] why it is open\"; if such a row exists, memory_update it instead of adding another.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD] why it is open\"; if such a row exists, memory_update it instead of adding another.",
         implicit_op: None,
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global, summary); a tier change keeps the id. A summary puts the row in its scope's index; summary:\"\" on its own takes it out. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo or active): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
+        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo or active): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
         implicit_op: None,
     },
     ToolDoc {
@@ -357,7 +357,6 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "from":     {"type": "string", "enum": ["user", "agent"], "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", crate::tier_rule!())},
                     "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."},
-                    "summary":  {"type": "string", "description": "For a standing rule the user states (\"always…\", \"from now on…\"), and for nothing else: one line, ≤ 80 chars, saying what the rule is. It puts the row in its scope's index: the line loads at every session start in that directory or below. Leave it out on an ordinary row."},
                     "host":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the committing runtime."},
                     "source_session": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps this session. Only a promote pass carrying an original row's session forward passes it."},
                     "cwd":      {"type": "string", "description": "HOST-FILLED, request only — leave it out; the host stamps the session's working directory: the stored scope when you name none, and the base a named one is checked against. Never stored under this name."},
@@ -371,8 +370,10 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: Some(add_extra),
         // `dream` is the engine's stamp for its `memory` agent — accepted,
-        // never shown to a model (`place::Warrant`).
-        hidden: &["skip_dedup", "force", "dream"],
+        // never shown to a model (`place::Warrant`). `summary` is the
+        // dream's alone (`memory::index`): its runbook names it; anyone
+        // else's is dropped with a note.
+        hidden: &["skip_dedup", "force", "dream", "summary"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -419,7 +420,6 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Moving tier relocates the row across tables, id preserved. Raising a row to semantic or core needs the user's \"remember this\" (user_directed:true)."},
                     "scope":    {"type": "string", "description": "Move the row: its stored scope, the absolute directory it is about (~/… allowed)."},
-                    "summary":  {"type": "string", "description": "A standing rule's one line (≤ 80 chars): puts the row in its scope's index, or changes its line there. An empty string, with nothing else to change, clears it: the row leaves the index."},
                     "global":   {"type": "boolean", "description": "true = clear the row's stored scope so it applies everywhere."},
                     "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."}
                 },
@@ -427,10 +427,11 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        // `log_line` is the dream's: its runbook (`agents/memory.md`) names
-        // it, the everyday tool text does not. `clear_summary` is what an
-        // empty `summary` becomes.
-        hidden: &["dream", "log_line", "clear_summary"],
+        // `log_line` and `summary` are the dream's: its runbook
+        // (`agents/memory.md`) names them, the everyday tool text does not
+        // (`memory::index` drops anyone else's summary). `clear_summary` is
+        // what an empty `summary` becomes.
+        hidden: &["dream", "log_line", "summary", "clear_summary"],
         stamps: &[],
         fixed: &[],
         check: None,

@@ -56,7 +56,7 @@ async fn replacing_or_rewriting_the_users_voice_needs_user_directed() {
     // Nothing was written; metadata-only patches pass unguarded.
     assert_eq!(m.ok("count", json!({})).await["count"], 1);
     assert_eq!(
-        m.ok("update", json!({"id": id(&voice), "summary": "tea"}))
+        m.ok("update", json!({"id": id(&voice), "summary": "tea", "dream": true}))
             .await["summary"],
         "tea"
     );
@@ -151,7 +151,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
     let again = m
         .ok(
             "add",
-            json!({"content": "Alex bakes sourdough", "summary": "bakes", "source_session": "s-9"}),
+            json!({"content": "Alex bakes sourdough", "summary": "bakes", "dream": true, "source_session": "s-9"}),
         )
         .await;
     assert_eq!(
@@ -193,14 +193,14 @@ async fn cross_tier_dedup_promotes_or_merges() {
 async fn a_core_row_has_no_scope_and_no_index() {
     let m = Mem::start().await;
     let core = m
-        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "cwd": "/opt/alex/notes", "scope": "/opt/alex", "summary": "Lisbon"}))
+        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "cwd": "/opt/alex/notes", "scope": "/opt/alex", "summary": "Lisbon", "dream": true}))
         .await;
     assert_eq!(
         scrub(&core),
         row("Alex lives in Lisbon", "fact", "core", "agent", json!({}))
     );
     let scoped = m
-        .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "summary": "Alex uses tabs in Go", "tier": "semantic", "user_directed": true}))
+        .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "summary": "Alex uses tabs in Go", "dream": true, "tier": "semantic", "user_directed": true}))
         .await;
     assert_eq!(scoped["scope"], "/opt/alex/go");
     assert_eq!(scoped["summary"], "Alex uses tabs in Go");
@@ -208,7 +208,7 @@ async fn a_core_row_has_no_scope_and_no_index() {
     let raised = m
         .ok(
             "update",
-            json!({"id": id(&scoped), "tier": "core", "scope": "/opt/alex/go", "summary": "tabs", "user_directed": true}),
+            json!({"id": id(&scoped), "tier": "core", "scope": "/opt/alex/go", "summary": "tabs", "dream": true, "user_directed": true}),
         )
         .await;
     assert!(raised.get("scope").is_none(), "{raised}");

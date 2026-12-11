@@ -185,7 +185,7 @@ When a candidate emerges, route to one of two tiers or drop it.
 | tier | When | Action |
 |:---|:---|:---|
 | `core` | Universal about the person (no scope, never a preference) | `ling mem add "..." --tier core --user-directed --type fact ...` |
-| `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] [--summary "..."] ...` |
+| `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] ...` |
 | (skip) | Project-internal implementation detail / activity / session-arc / meta-feedback | Drop. The agent reads code or user-authored project files when needed. |
 
 Most candidates skip. The core tier grows slowly by design — a noisy
@@ -199,11 +199,11 @@ rows.
   session cwd (request `cwd`) as the default; pass `scope` (one of the session's
   "Memory scopes here" candidates) when the row is about another
   directory; `global: true` when it is about the person. Core has none.
-- **Summary** — one line, ≤ 80 chars, for a standing rule the user
-  states and for nothing else. It puts the row in its scope's index: the
-  line loads at every session start there. The dream also sets or clears
-  it on its own when sure; `memory_update {"id","summary":""}`, with
-  nothing else in the call, clears it.
+- **Summary** — one line, ≤ 80 chars, for a standing rule and nothing
+  else. It puts the row in its scope's index: the line loads at every
+  session start there. The nightly dream alone writes and clears it
+  (2026-12-11); anyone else's is dropped, and the answer says so
+  (`summary_note`). A merge with `replace_ids` keeps a member's line.
 
 ## What came of it, and until when
 

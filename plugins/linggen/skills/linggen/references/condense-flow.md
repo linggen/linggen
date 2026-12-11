@@ -65,15 +65,14 @@ memory_add {
   "content": "<current state first; history as a short dated span; keep lessons, drop dead provisional markers>",
   "type": "<most current member's type>",
   "tier": "semantic",
-  "summary": "<one line — only when a member has one>",
   "replace_ids": ["<every member id>"]
 }
 ```
 
 No `cwd` / `scope`: with `replace_ids` memory files the survivor
 under the members' common directory (none when any member has none).
-Pass `summary` only when a member has one: it is a standing rule's, and
-puts the survivor in its directory's index.
+Never pass `summary`: the survivor keeps the first member's index line
+itself, and only the nightly dream writes one.
 CLI: `ling mem add "<survivor>" --tier semantic --replace <id>` per
 member — the same atomic call.
 

@@ -109,7 +109,7 @@ async fn the_mcp_door_takes_the_persons_remember_this_and_hides_the_dreams_field
 async fn a_summary_alone_does_not_raise_a_row() {
     let m = Mem::start().await;
     let rule = m
-        .ok("add", json!({"content": "Always run the tests first", "summary": "tests first", "from": "user"}))
+        .ok("add", json!({"content": "Always run the tests first", "summary": "tests first", "dream": true, "from": "user"}))
         .await;
     assert_eq!(rule["fact"]["tier"], "episodic", "{rule}");
     assert_eq!(rule["fact"]["summary"], "tests first");
@@ -166,7 +166,7 @@ async fn a_raise_by_update_needs_the_same_warrant() {
         .await;
     assert_eq!(down["tier"], "episodic");
     let note = m
-        .ok("update", json!({"id": id(&staged), "summary": "tea"}))
+        .ok("update", json!({"id": id(&staged), "summary": "tea", "dream": true}))
         .await;
     assert_eq!(note["summary"], "tea");
     // A raise still meets the cap.

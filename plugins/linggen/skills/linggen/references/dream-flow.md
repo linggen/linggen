@@ -276,7 +276,11 @@ What stays open is the rare leftover for the attended `/linggen:solve`.
 
 ## Scope and index lane
 
-Fixes you apply yourself, never leave for solve. A row's scope and
+Fixes you apply yourself, never leave for solve. The summary fixes are
+the Linggen engine's memory agent's alone: its calls carry the dream's
+stamp, and memory drops a summary from any other caller (`summary_note`
+in the answer). A pass a host runs itself fixes scope only and prints no
+`FIX … summary=` line. A row's scope and
 summary say where it is filed and how its directory's index shows it,
 not what it says. A row with a `summary` is in the index, every other
 row is not: change them on any row, `from=user` included, via
@@ -292,7 +296,7 @@ judging, fix:
   `{"id":"<id>","summary":"<one line, ≤ 80 chars>"}`;
 - **index out** — a row with a `summary` that is no standing rule, or no
   longer holds → `{"id":"<id>","summary":""}`, with nothing else in the
-  call (CLI: `--clear-summary`);
+  call;
 - **summary** — one that misreads its row →
   `{"id":"<id>","summary":"<one line>"}`.
 

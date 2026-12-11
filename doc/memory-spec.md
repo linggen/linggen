@@ -37,7 +37,7 @@ Show this table whenever memory's fields are discussed.
 | `tier` | text | no | store | `core` · `semantic` · `episodic`; the agent leaves it out (see Tiers) |
 | `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` needs a new `[date]` line saying why |
 | `scope` | text | yes | store (the agent may name another) | the directory the row is about; empty = about the person, seen everywhere |
-| `summary` | text | yes | agent | one line ≤ 80 chars; a row with one is in its directory's index |
+| `summary` | text | yes | dream | one line ≤ 80 chars; a row with one is in its directory's index |
 | `created_at` | time (µs, UTC) | no | store | when the row was written |
 | `updated_at` | time | yes | store | last edit; the expiry and dream clock |
 | `occurred_at` | time | yes | store | when the thing happened, if not when written |
@@ -66,7 +66,7 @@ empty; `updated_at` kept), the columns dropped last.
 
 **Decided 2026-12-11** (Hanli; § Tasks): the store derives `links`
 (built: `ops/memory/links.rs`; a caller never writes it); `summary` is
-written by the dream only (not built).
+written by the dream only (built: § Scope & index).
 
 ## Tiers
 
@@ -160,8 +160,19 @@ a live file carries the old sentences or a fixture drifts from the server text.
   summary. `memory/index.rs` decides it for every reader. Each session loads the
   summaries of its directory and parents, nearest first, within 7000 chars, and
   reads a row in full when its summary bears on the task.
+- **The summary is the dream's alone** (Hanli 2026-12-11; built): a line
+  or a clear is taken only from a call carrying the dream's stamp (the
+  engine's `memory` agent). Anyone else's — an agent, the CLI, the settings
+  page, a batch add — is dropped, never refused, and the answer says so
+  (`summary_note`). `memory_add` / `memory_update` do not show the field;
+  the CLI has no `--summary`; the settings page shows it read-only. A
+  `replace_ids` merge keeps the line of the first row it replaces that has
+  one. A rule said today is in the index the next night; recall finds it
+  before. `ling mem import` (the store directly) and replica sync keep an
+  export's lines. One place decides: `Asked::of` in `memory/index.rs`.
 - The dream fixes scope, index and summary itself when sure (≤ 10 per run,
-  never content); unsure → left alone.
+  never content); unsure → left alone. A dream a host runs itself (no
+  stamp) fixes scope only.
 
 ## Dream (nightly, memory agent)
 
@@ -400,7 +411,8 @@ the count line every turn is now wanted, with the ids it touches):
 
 **Fields: 19, from 22** (each column: § Fields above).
 - The agent fills five: `content`, `type`, `from`, `status` (only `solve`
-  and `solved`), `summary` (a standing rule only). An ordinary row needs the
+  and `solved`), `summary` (a standing rule only; since 2026-12-11 the
+  dream's alone, § Scope & index). An ordinary row needs the
   first three. Code fills the rest.
 - Retired: `indexed` (a row with a `summary` is in the index), `used` (only
   `recalled` counts, kept by the store for every host; a row recalled in its
@@ -494,6 +506,7 @@ must be easy to write, hard to miss, and visible to the person.
 - **`summary`** is the dream's alone: nightly it writes the index line for a
   standing rule and checks the lines there; the agent's tools lose the field.
   A rule said today is in the index the next night; recall finds it before.
+  Built (§ Scope & index).
 
 ## Open / next
 

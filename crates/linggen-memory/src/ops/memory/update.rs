@@ -53,7 +53,8 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         (None, false) => None,
     };
 
-    let asked = Asked::of(req.summary.as_deref(), req.clear_summary);
+    let asked = Asked::of(req.summary.as_deref(), req.clear_summary, req.dream);
+    let index_note = asked.note();
     let mut patch = MemoryPatch {
         content: req.content,
         r#type: req.r#type,
@@ -86,8 +87,12 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     }
     // A write with nothing to change is no edit: the counts an older plugin
     // sends after a turn, or a retired field alone.
-    if patch == MemoryPatch::default() && asked == Asked::Nothing && req.log_line.is_none() {
-        return Ok(fact_public(&existing));
+    if patch == MemoryPatch::default() && matches!(asked, Asked::Nothing | Asked::NotTheDreams) && req.log_line.is_none() {
+        let mut result = fact_public(&existing);
+        if let Some(note) = index_note {
+            result[crate::memory::index::NOTE_KEY] = serde_json::json!(note);
+        }
+        return Ok(result);
     }
     if let Some(text) = &req.log_line {
         let text = super::settle::line_text(text)?;
@@ -191,6 +196,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         if let Some(check) = &log_check {
             result["log"] = check.to_json();
         }
+        if let Some(note) = index_note {
+            result[crate::memory::index::NOTE_KEY] = serde_json::json!(note);
+        }
         return Ok(result);
     }
 
@@ -218,6 +226,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     }
     if let Some(check) = &log_check {
         result["log"] = check.to_json();
+    }
+    if let Some(note) = index_note {
+        result[crate::memory::index::NOTE_KEY] = serde_json::json!(note);
     }
     Ok(result)
 }
@@ -510,8 +521,7 @@ mod tests {
             crate::hosted::hold_embedding_warmup(&state, std::time::Duration::from_millis(50))
                 .await;
 
-        let meta =
-            serde_json::json!({"id": row.id, "summary": "bees", "content": "Alex keeps bees"});
+        let meta = serde_json::json!({"id": row.id, "summary": "bees", "content": "Alex keeps bees", "dream": true});
         assert!(patch(&state, meta).await.is_ok());
         let rewrite = serde_json::json!({"id": row.id, "content": "Alex races sailboats"});
         assert!(patch(&state, rewrite).await.is_err());
@@ -607,9 +617,60 @@ mod tests {
         ] {
             let mut args = say.clone();
             args["id"] = serde_json::json!(id);
+            args["dream"] = serde_json::json!(true);
             let row = call(&state, "update", args).await.unwrap();
             assert_eq!(row.get("summary").and_then(Value::as_str), want, "{say}");
             assert!(row.get("indexed").is_none(), "{row}");
+            assert!(row.get(crate::memory::index::NOTE_KEY).is_none(), "{row}");
         }
+    }
+
+    /// The summary is the dream's alone (`memory::index`): an agent's line or
+    /// clear, on an add or an update, the person's warrant beside it or not,
+    /// changes nothing and is said as not taken; the call is not refused.
+    #[tokio::test]
+    async fn an_agents_summary_is_dropped_and_said_so() {
+        use crate::memory::index::{NOTE_KEY, NOT_THE_DREAMS};
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let added = call(&state, "add", serde_json::json!({"content": "Run the tests first, always", "summary": "tests first", "tier": "semantic", "user_directed": true})).await.unwrap();
+        assert!(added["fact"].get("summary").is_none(), "{added}");
+        assert_eq!(added[NOTE_KEY], NOT_THE_DREAMS);
+        let id = added["fact"]["id"].as_str().unwrap().to_string();
+        let dreamed = call(&state, "update", serde_json::json!({"id": id, "summary": "tests first", "dream": true, "user_directed": true})).await.unwrap();
+        assert_eq!(dreamed["summary"], "tests first");
+        for say in [
+            serde_json::json!({"summary": "something else"}),
+            serde_json::json!({"summary": ""}),
+            serde_json::json!({"clear_summary": true}),
+            serde_json::json!({"summary": "something else", "user_directed": true, "type": "preference"}),
+        ] {
+            let mut args = say.clone();
+            args["id"] = serde_json::json!(id);
+            let row = call(&state, "update", args).await.unwrap();
+            assert_eq!(row["summary"], "tests first", "{say}");
+            assert_eq!(row[NOTE_KEY], NOT_THE_DREAMS, "{say}");
+        }
+    }
+
+    /// A `replace_ids` merge of a row in the index keeps its line (the first
+    /// loser's that has one); the dream's own line beats it.
+    #[tokio::test]
+    async fn a_merge_keeps_the_replaced_rows_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut ids = Vec::new();
+        for (text, line) in [("Alex drinks tea", None), ("Alex drinks green tea, always", Some("green tea")), ("Alex drinks it hot", Some("hot"))] {
+            let mut row = Row::new(text, MemoryType::Preference, Origin::Agent);
+            row.tier = Tier::Semantic;
+            row.summary = line.map(str::to_string);
+            state.store.insert(std::slice::from_ref(&row)).await.unwrap();
+            ids.push(row.id);
+        }
+        let merged = call(&state, "add", serde_json::json!({"content": "Alex drinks green tea, hot, always", "replace_ids": ids[..2]})).await.unwrap();
+        assert_eq!(merged["fact"]["tier"], "semantic", "{merged}");
+        assert_eq!(merged["fact"]["summary"], "green tea", "{merged}");
+        let dreamed = call(&state, "add", serde_json::json!({"content": "Alex drinks his tea hot", "replace_ids": [ids[2]], "summary": "hot tea", "dream": true})).await.unwrap();
+        assert_eq!(dreamed["fact"]["summary"], "hot tea", "{dreamed}");
     }
 }

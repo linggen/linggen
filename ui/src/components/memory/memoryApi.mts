@@ -168,7 +168,6 @@ export interface NewRow {
   tier: Tier;
   type: string;
   from: string;
-  summary?: string;
   /** A directory the row is about; empty = about the person. */
   scope?: string;
 }
@@ -182,16 +181,15 @@ export function addBody(row: NewRow): Record<string, unknown> {
   // core or semantic only for that (or the dream), so say so.
   if (row.tier === 'episodic') body.episodic = true;
   else { body.tier = row.tier; body.user_directed = true; }
-  if (row.summary && row.tier !== 'core') body.summary = row.summary;
   if (row.scope && row.tier !== 'core') body.scope = row.scope;
   else body.global = true;
   return body;
 }
 
-/** The fields an edit can change; `null` clears a nullable one. */
+/** The fields an edit can change; `null` clears a nullable one. The summary
+ *  is not one: the nightly dream alone writes it (memory drops anyone else's). */
 export interface Patch {
   content?: string;
-  summary?: string | null;
   type?: string;
   from?: string;
   tier?: Tier;
@@ -207,11 +205,8 @@ export function updateBody(id: string, patch: Patch): Record<string, unknown> {
   for (const key of ['content', 'type', 'from', 'tier', 'status'] as const) {
     if (patch[key] !== undefined) body[key] = patch[key];
   }
-  for (const key of ['summary', 'scope'] as const) {
-    if (patch[key] === undefined) continue;
-    if (patch[key] === null) body[`clear_${key}`] = true;
-    else body[key] = patch[key];
-  }
+  if (patch.scope === null) body.clear_scope = true;
+  else if (patch.scope !== undefined) body.scope = patch.scope;
   return body;
 }
 

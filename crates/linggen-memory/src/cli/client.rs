@@ -211,12 +211,6 @@ pub(crate) async fn update(base: &str, args: UpdateArgs, format: OutputFormat) -
     if let Some(content) = args.content {
         body["content"] = Value::String(content);
     }
-    if let Some(summary) = args.summary {
-        body["summary"] = Value::String(summary);
-    }
-    if args.clear_summary {
-        body["clear_summary"] = Value::Bool(true);
-    }
     if let Some(t) = args.r#type {
         body["type"] = Value::String(cli_memory_type_str(t).to_string());
     }
@@ -615,7 +609,6 @@ fn build_add_body(args: &AddArgs, content: String, host: Option<String>) -> Valu
         ("cwd", &args.cwd),
         ("scope", &args.scope),
         ("root", &args.root),
-        ("summary", &args.summary),
         ("source_session", &args.source_session),
     ];
     for (key, value) in strings {

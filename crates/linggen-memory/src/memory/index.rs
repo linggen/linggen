@@ -4,6 +4,13 @@
 //! line; a row without one is not. To take a row out is to clear its
 //! `summary`. Core rows are never in it: they are shown whole.
 //!
+//! The summary is the nightly dream's alone (Hanli 2026-12-11,
+//! `doc/memory-spec.md` § Scope & index): [`Asked::of`] takes a line, or a
+//! clear, only from a call carrying the dream's stamp. Anyone else's is
+//! dropped, never refused (an older plugin still sends one), and the answer
+//! says so ([`NOT_THE_DREAMS`]). A `replace_ids` merge keeps its losers'
+//! line ([`Asked::summary`]'s `was`).
+//!
 //! Until 2026-12 a flag beside the summary said so (`indexed`), and most
 //! rows that were not in the index had a summary too. The store's step to
 //! v3 (`ops::store_v3`) settled every summary by that flag
@@ -65,6 +72,14 @@ pub(super) fn opening(content: &str) -> Option<String> {
     line(content)
 }
 
+/// What the answer of a write whose summary was dropped says, under
+/// [`NOTE_KEY`].
+pub const NOT_THE_DREAMS: &str = "summary not taken: the nightly dream writes the index line";
+
+/// Where a write's answer says it ([`Asked::note`]): beside the row, never
+/// in place of the row's own `summary`.
+pub const NOTE_KEY: &str = "summary_note";
+
 /// What a write says about the index.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) enum Asked {
@@ -73,32 +88,53 @@ pub(crate) enum Asked {
     /// In, under this line.
     In(String),
     Out,
+    /// A line or a clear from a caller that is not the dream: no change.
+    NotTheDreams,
 }
 
 impl Asked {
     /// Read off the two ways a caller may say it: a `summary`, and
     /// `clear_summary` (what an empty `summary` on its own becomes,
-    /// [`read_empty_summary`]).
-    pub(crate) fn of(summary: Option<&str>, clear: bool) -> Self {
-        match summary.and_then(line) {
+    /// [`read_empty_summary`]); `dream` = the call carries the dream's stamp
+    /// (the raw stamp, not the tier warrant: the dream's call that also says
+    /// `user_directed` is still the dream's).
+    pub(crate) fn of(summary: Option<&str>, clear: bool, dream: bool) -> Self {
+        let asked = match summary.and_then(line) {
             Some(line) => Self::In(line),
             None if clear => Self::Out,
             None => Self::Nothing,
+        };
+        match asked {
+            Self::In(_) | Self::Out if !dream => Self::NotTheDreams,
+            asked => asked,
         }
     }
 
-    /// The summary the row has after the write: `was` before it, with
+    /// The summary the row has after the write: `was` before it (for a new
+    /// row, the line of the first row it replaces that has one), with
     /// `tier` as it is after it.
     pub(crate) fn summary(self, was: Option<&str>, tier: Tier) -> Option<String> {
         if tier == Tier::Core {
             return None;
         }
         match self {
-            Self::Nothing => was.map(str::to_string),
+            Self::Nothing | Self::NotTheDreams => was.map(str::to_string),
             Self::In(line) => Some(line),
             Self::Out => None,
         }
     }
+
+    /// What the write's answer says under [`NOTE_KEY`]: only that a line
+    /// was not taken.
+    pub(crate) fn note(&self) -> Option<&'static str> {
+        (*self == Self::NotTheDreams).then_some(NOT_THE_DREAMS)
+    }
+}
+
+/// The line a new row that replaces `losers` keeps: the first of them (in
+/// `replace_ids` order) that has one.
+pub(crate) fn inherited<'a>(losers: impl IntoIterator<Item = &'a Memory>) -> Option<&'a str> {
+    losers.into_iter().find_map(|row| row.summary.as_deref())
 }
 
 /// A row an equal text was written onto: in the index when either was,
@@ -183,7 +219,7 @@ mod tests {
     #[test]
     fn what_a_write_says_about_the_index() {
         let row = |asked: Asked, was, tier| asked.summary(was, tier);
-        let of = Asked::of;
+        let of = |summary, clear| Asked::of(summary, clear, true);
         let some = |s: &str| Some(s.to_string());
         assert_eq!(row(of(Some("tea"), false), None, Tier::Episodic), some("tea"));
         assert_eq!(row(of(Some("tea"), false), Some("was"), Tier::Semantic), some("tea"));
@@ -192,6 +228,35 @@ mod tests {
         assert_eq!(row(of(None, false), Some("was"), Tier::Semantic), some("was"));
         assert_eq!(row(of(Some("tea"), false), Some("was"), Tier::Core), None);
         assert_eq!(opening("Alex drinks\n tea").as_deref(), Some("Alex drinks tea"));
+    }
+
+    /// The summary is the dream's alone: anyone else's line or clear changes
+    /// nothing and is said as not taken; the dream's is taken, also beside
+    /// `user_directed`.
+    #[test]
+    fn only_the_dream_writes_a_summary() {
+        for (summary, clear) in [(Some("tea"), false), (None, true), (Some(""), true)] {
+            let asked = Asked::of(summary, clear, false);
+            assert_eq!(asked, Asked::NotTheDreams, "{summary:?} {clear}");
+            assert_eq!(asked.note(), Some(NOT_THE_DREAMS));
+            assert_eq!(asked.summary(Some("was"), Tier::Semantic).as_deref(), Some("was"));
+        }
+        assert_eq!(Asked::of(Some(""), false, false), Asked::Nothing);
+        assert_eq!(Asked::of(None, false, false).note(), None);
+        assert_eq!(Asked::of(Some("tea"), false, true).summary(Some("was"), Tier::Semantic).as_deref(), Some("tea"));
+        assert_eq!(Asked::of(None, true, true).summary(Some("was"), Tier::Semantic), None);
+    }
+
+    #[test]
+    fn a_new_row_keeps_the_first_line_of_the_rows_it_replaces() {
+        let row = |summary: Option<&str>| {
+            let mut row = Memory::new("x", MemoryType::Fact, Origin::User);
+            row.summary = summary.map(str::to_string);
+            row
+        };
+        let losers = [row(None), row(Some("tea first")), row(Some("coffee"))];
+        assert_eq!(inherited(&losers), Some("tea first"));
+        assert_eq!(inherited(&[row(None)]), None);
     }
 
     #[test]

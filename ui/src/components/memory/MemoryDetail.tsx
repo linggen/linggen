@@ -86,7 +86,7 @@ export const MemoryDetail: React.FC<Props> = ({ row, onSaved, onDeleted, onClose
         <PickField label="Tier" value={draft.tier} options={TIERS} show={tierLabel} onChange={(v) => set('tier', v as Tier)} />
         <PickField label="Type" value={draft.type} options={TYPES} onChange={(v) => set('type', v)} />
         <PickField label="From" value={draft.from} options={ORIGINS} onChange={(v) => set('from', v)} />
-        <TextField label="Summary" value={isCore ? '' : draft.summary} disabled={isCore} hint={isCore ? 'These memories are about you.' : 'For a standing rule: its line in the index. Empty keeps it out.'} onChange={(v) => set('summary', v)} />
+        <TextField label="Summary" value={isCore ? '' : row.summary ?? ''} disabled hint={isCore ? 'These memories are about you.' : 'A standing rule\'s line in the index. The nightly dream writes it.'} onChange={() => {}} />
         <TextField label="Scope" value={isCore ? '' : draft.scope} disabled={isCore} hint={isCore ? 'These memories are about you.' : 'A directory. Empty means the person.'} onChange={(v) => set('scope', v)} />
       </div>
 

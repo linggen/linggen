@@ -102,8 +102,8 @@ MCP tools only — see Interface order above.)
 | Search | `ling mem search "..." [--scope-root <root>] [--app <name>] [--limit N]` (MCP: `memory_search {query}`) |
 | Get    | `ling mem get <id>` (MCP: `memory_search {op:"get", id}`) |
 | List   | (MCP: `memory_search {op:"list", …}`) `ling mem list [--type ...] [--day YYYY-MM-DD] [--has-summary true] [--source-session <id>] [--limit N] ...` |
-| Add    | `ling mem add "..." --type <t> --from <user\|agent> [--tier ...] [--scope <dir>] [--summary "..."] [--global] [--source-session <id>] [--replace <id>]` — omitted `--tier` = episodic; pass the host session id on live captures so a later `scan` of the day skips sessions that already contributed |
-| Update | `ling mem edit <id> [--content ...] [--summary "..."\|--clear-summary] [--scope <dir>\|--clear-scope]` (or the back-compat alias `ling mem update <id> ...`) |
+| Add    | `ling mem add "..." --type <t> --from <user\|agent> [--tier ...] [--scope <dir>] [--global] [--source-session <id>] [--replace <id>]` — omitted `--tier` = episodic; pass the host session id on live captures so a later `scan` of the day skips sessions that already contributed |
+| Update | `ling mem edit <id> [--content ...] [--scope <dir>\|--clear-scope]` (or the back-compat alias `ling mem update <id> ...`) |
 | Session start | `ling mem session-start [--cwd <dir>] [--root <dir>]` (MCP: `memory_upkeep` op=session_start, the host's call) — core, the scope candidates line, and the index for that dir |
 | Delete | `ling mem delete <id> --yes` |
 | Days   | `ling mem days [--undreamed]` (MCP: `memory_upkeep` op=days) — per-day verb flags (scanned / dreamed) + `first_unscanned` / `first_undreamed`; `--undreamed` = the dream worklist, oldest first |
@@ -198,7 +198,7 @@ dream decides.
 2. **Location / timezone** — *"I live in Shanghai"*, *"my timezone is PST"* → add with `--tier core`, `--type fact`.
 3. **Role / identity** — *"I'm a robotics engineer"*, *"I founded Linggen"* → add with `--tier core`, `--type fact`.
 4. **Long-term goal / vision** — *"I'm building X as Y"* → add with `--tier semantic --type fact`, scoped to the directory it is about (or `--global` when it spans the person's work). **Do NOT** use `--tier core` — goals belong in the long-term tier.
-5. **Commitment-language preference** — *"always X"*, *"never Y"*, *"from now on Z"* → add with `--type preference --from user --tier semantic --summary "<one line>"`, `--global` when it holds everywhere, else scoped to its directory. **Not** core (decided 2026-09-09): core is who they are, not how they want the work done — the always-on block stays tiny, and recall surfaces a rule when its subject comes up.
+5. **Commitment-language preference** — *"always X"*, *"never Y"*, *"from now on Z"* → add with `--type preference --from user --tier semantic`, `--global` when it holds everywhere, else scoped to its directory. **Not** core (decided 2026-09-09): core is who they are, not how they want the work done — the always-on block stays tiny, and recall surfaces a rule when its subject comes up.
 
 Detect these patterns semantically, not lexically — works in any
 language. *"我的猫叫 …"*, *"以后别再 …"* trigger the same routing.
@@ -285,14 +285,13 @@ CLAUDE.md: a session sees its directory and every parent.
   main" → `~/workspace`). Memory accepts an existing dir inside the
   root or a parent of the root below `$HOME`, else falls back to the
   session cwd. `global: true` = about the person.
-- **Index.** A `summary` puts the row into every session under its
+- **Index.** A row's `summary` puts it into every session under its
   scope at start (nearest dir first, 7000-char budget): `## Index —
-  <dir>` then `- summary (id=…)`. Write one (one line, ≤ 80 chars, what
-  the rule is) for standing rules the user states ("always…",
-  "以后都…"), and for no other row. `memory_update {"id","summary":""}`,
-  with nothing else in the call, takes a row out. An index line is a pointer — `memory_search {op:"get", id}`
-  the row when it bears on the task. Rules already in a project file get a pointer summary
-  (`写作规则见 DESIGN.md § 五·六`).
+  <dir>` then `- summary (id=…)`. The nightly dream alone writes and
+  clears summaries (2026-12-11); never send one — memory drops it and
+  says so (`summary_note`). A standing rule said today is in the index
+  the next night; recall finds it before. An index line is a pointer —
+  `memory_search {op:"get", id}` the row when it bears on the task.
 - **Moving.** `memory_update {"id","scope":"<abs dir>"}` (`~/` allowed)
   moves a row; `global: true` makes it about the person.
 - **Recall scope.** A session in a project recalls rows under its root,
@@ -334,11 +333,11 @@ first.
 | `dream` | **Remember all undreamed days, oldest first, then sweep.** Worklist via `ling mem days --undreamed`; per day: list its episodic rows → cluster → promote durable signal to semantic → `ling mem remember-day` stamp. Never deletes; the final `ling mem sweep` ages out judged rows past TTL, then the audit settles stale long-term rows itself from evidence and queues only what needs the user. See `references/dream-flow.md`. |
 | `dream <YYYY-MM-DD>` | **Remember one day.** Same procedure, one day. |
 | `scan <YYYY-MM-DD>` | **Stage one day's session logs (backfill).** See `references/scan-flow.md`. In Linggen itself a day can also be scanned from Settings → Memory. |
-| `add "<content>" [--type ...] [--tier ...] [--scope <dir>] [--summary "..."]` | Insert a new memory row. Omitted tier = episodic. |
+| `add "<content>" [--type ...] [--tier ...] [--scope <dir>]` | Insert a new memory row. Omitted tier = episodic. |
 | `search "<query>" [--limit N]` | Semantic search across `semantic` + `episodic`. |
 | `list [--type ...] [--tier ...] [--limit N]` | Paginated listing. |
 | `delete <id>` | Remove a specific row by id. |
-| `update <id> --content "<new>"` | Edit a row in-place (content / summary / scope). |
+| `update <id> --content "<new>"` | Edit a row in-place (content / scope). |
 | `solve` | **Go through the old rows to check** — see `references/solve-flow.md`. |
 | `status` | **Glanceable install status** — binary versions + cached update probes, store size (`ling mem stats`), and upkeep: `scanned_days`/`dreamed_days`/`total_days` counts, `first_unscanned` / `first_undreamed`, old rows to check (`open_issues`), last run (from `memory_upkeep` op=dream_status or `ling mem days`). |
 

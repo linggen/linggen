@@ -57,13 +57,15 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   `sort`, `limit`, `offset`. A call with only `query` is a semantic search. An
   `id` or list filters without `op` are refused with the form that works.
 - **`memory_add`** — `content` (required), `type`, `from`, `tier`, `scope`,
-  `summary`, `status`, `global`, `replace_ids`, `user_directed`,
+  `status`, `global`, `replace_ids`, `user_directed`,
   `occurred_at`, and `host`, `source_session`, `cwd`, `root` (filled by the
   host).
 - **`memory_update`** — `id` (required), `content`, `type`, `tier`, `scope`,
-  `summary` (an empty string on its own clears it), `global`, `status`,
-  `user_directed`. It takes no `host`, `cwd`,
+  `global`, `status`, `user_directed`. It takes no `host`, `cwd`,
   `root` or `source_session`; a stamped one is refused.
+- `summary` (both) is taken but not shown: it is the nightly dream's alone
+  (2026-12-11, `memory-spec.md` § Scope & index). Anyone else's is dropped
+  and the answer says so in `summary_note`.
 - **`memory_delete`** — `id`.
 - Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
   `bump_used`, `from: derived`) are refused like any unknown field since

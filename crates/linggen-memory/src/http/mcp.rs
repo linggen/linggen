@@ -62,7 +62,7 @@ const INSTRUCTIONS: &str = concat!(
 - "remember / forget / update X", in any language: search, act, user_directed:true.
 - Anchor relative time to dates ("last month" → "2026-08").
 - A row's scope is the directory it is about (default: the host's cwd); pass scope (one of "Memory scopes here") otherwise, global:true when it is about the person.
-- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true and a one-line summary (≤ 80 chars); the index loads it at session start. No other row has a summary.
+- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true. The nightly dream gives it its index line, which loads at session start.
 - Never save secrets or file bodies you can re-read.
 
 # Recall
@@ -559,18 +559,25 @@ mod tests {
     }
 
     /// `from` was missing from the add schema, so every row a model wrote
-    /// defaulted to the agent's — the user's own words included.
+    /// defaulted to the agent's — the user's own words included. `summary`
+    /// is the dream's alone (2026-12-11): taken, never shown on add or
+    /// update.
     #[test]
-    fn add_takes_from_scope_and_summary_and_no_retired_field() {
+    fn add_takes_from_and_scope_and_shows_no_summary_or_retired_field() {
         let def = tool_defs()
             .into_iter()
             .find(|t| t["name"] == json!("memory_add"))
             .unwrap();
         let props = def["inputSchema"]["properties"].as_object().unwrap();
+        for tool in ["memory_add", "memory_update"] {
+            let def = tool_defs().into_iter().find(|t| t["name"] == json!(tool)).unwrap();
+            let shown = serde_json::to_string(&def).unwrap();
+            assert!(!def["inputSchema"]["properties"].as_object().unwrap().contains_key("summary"), "{tool}");
+            assert!(!shown.contains("summary"), "{tool}: {shown}");
+        }
         for f in [
             "from",
             "scope",
-            "summary",
             "cwd",
             "root",
             "source_session",
@@ -633,8 +640,8 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "9045b388544bbc9a"),
-            ("memory_add", "89f2826ae9106372"),
-            ("memory_update", "019c0daa6e220dc1"),
+            ("memory_add", "6efe052452aac8e4"),
+            ("memory_update", "966ca2eca611f371"),
             ("memory_delete", "bbc85f7c3b3268e1"),
             ("memory_upkeep", "941805870fe59e00"),
             ("task_get", "4c47bad2eae43f1c"),
@@ -649,7 +656,7 @@ mod tests {
             .collect();
         assert_eq!(actual, want, "actual:\n{}", shown.join("\n"));
         let text = fingerprint(&Value::String(INSTRUCTIONS.to_string()));
-        assert_eq!(text, "dc7c75a2d4af2b99", "instructions changed: {text}");
+        assert_eq!(text, "1ad812c71ab29582", "instructions changed: {text}");
     }
 
     /// `/mcp` publishes memory's six tools and nothing of the engine: no

@@ -21,10 +21,15 @@ test('only the fields that differ go in the patch', () => {
 });
 
 test('emptying a nullable field clears it; filling one sets it', () => {
-  const cleared = patchOf(row, { ...draftOf(row), summary: ' ', scope: '  ' });
-  assert.deepEqual(cleared, { summary: null, scope: null });
-  const set = patchOf({ ...row, summary: undefined }, draftOf(row));
-  assert.deepEqual(set, { summary: 'Harbor: tabs' });
+  const cleared = patchOf(row, { ...draftOf(row), scope: '  ' });
+  assert.deepEqual(cleared, { scope: null });
+  const set = patchOf({ ...row, scope: undefined }, draftOf(row));
+  assert.deepEqual(set, { scope: '/Users/alex/harbor' });
+});
+
+test('the summary is never in an edit: the nightly dream writes it', () => {
+  assert.equal('summary' in draftOf(row), false);
+  assert.equal(patchOf({ ...row, summary: 'other' }, draftOf(row)), null);
 });
 
 test('a row with no content cannot be saved', () => {

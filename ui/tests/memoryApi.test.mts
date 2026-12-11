@@ -46,21 +46,22 @@ test('a search by a person lifts the recall floor, is no recall, and has no offs
 });
 
 test('an add always names its tier (long-term is the person\'s own hands), and a row about the person is global', () => {
-  assert.deepEqual(addBody({ content: 'Alex likes tea.', tier: 'core', type: 'fact', from: 'user', scope: '~/x', summary: 'Tea' }), {
+  assert.deepEqual(addBody({ content: 'Alex likes tea.', tier: 'core', type: 'fact', from: 'user', scope: '~/x' }), {
     content: 'Alex likes tea.', type: 'fact', from: 'user', tier: 'core', user_directed: true, global: true,
   });
   assert.deepEqual(addBody({ content: 'Ran the tests.', tier: 'episodic', type: 'built', from: 'user' }), {
     content: 'Ran the tests.', type: 'built', from: 'user', episodic: true, global: true,
   });
-  assert.deepEqual(addBody({ content: 'Tabs here.', tier: 'semantic', type: 'preference', from: 'user', scope: '~/harbor', summary: 'Tabs' }), {
-    content: 'Tabs here.', type: 'preference', from: 'user', tier: 'semantic', user_directed: true, summary: 'Tabs', scope: '~/harbor',
+  assert.deepEqual(addBody({ content: 'Tabs here.', tier: 'semantic', type: 'preference', from: 'user', scope: '~/harbor' }), {
+    content: 'Tabs here.', type: 'preference', from: 'user', tier: 'semantic', user_directed: true, scope: '~/harbor',
   });
 });
 
 test('an update is directed by the person, and clears a field with its clear_ twin', () => {
-  assert.deepEqual(updateBody('a1', { content: 'New', tier: 'core', summary: null, scope: '~/x' }), {
-    id: 'a1', user_directed: true, content: 'New', tier: 'core', clear_summary: true, scope: '~/x',
+  assert.deepEqual(updateBody('a1', { content: 'New', tier: 'core', scope: '~/x' }), {
+    id: 'a1', user_directed: true, content: 'New', tier: 'core', scope: '~/x',
   });
+  assert.deepEqual(updateBody('a1', { scope: null }), { id: 'a1', user_directed: true, clear_scope: true });
 });
 
 test('count and forget address one table at a time, with the same filter', () => {
