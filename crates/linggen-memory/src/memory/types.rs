@@ -6,8 +6,8 @@
 //! enum type, so keeping validation in Rust gives us typo-safety without
 //! migration cost.
 //!
-//! Schema matches `doc/tech-spec.md`. Any field change here must also update
-//! `schema.rs` and bump the store's format version.
+//! Each column is described in `doc/memory-spec.md` § Fields. Any field change
+//! here must also update `schema.rs`, that table, and the store's format version.
 
 use chrono::{DateTime, SubsecRound, Utc};
 use rand::Rng;

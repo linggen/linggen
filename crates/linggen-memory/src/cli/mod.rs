@@ -1,6 +1,6 @@
 //! `ling-mem` CLI — clap-parsed subcommands, dispatched to [`MemoryStore`].
 //!
-//! The contract is documented in `doc/tech-spec.md`:
+//! The contract (the row's columns: `doc/memory-spec.md` § Fields):
 //! - **Default output**: NDJSON on stdout, one fact per line for list-like
 //!   results; single JSON object for single-row results.
 //! - **Errors**: JSON on stderr, non-zero exit (`{"error": "...", "code": ""}`).

@@ -20,6 +20,47 @@ who they are, how they work, decisions with their reasons, gotchas they re-hit.
 **Isn't:** an activity log (git), a codebase snapshot (the files), a transcript
 (the session store). Memory never writes to project files.
 
+## Fields (the store's schema)
+
+One row per column of the memory table, as `build_schema` in
+`crates/linggen-memory/src/memory/schema.rs` builds it; a test there
+(`the_spec_lists_every_column`) fails when this table and the code differ.
+Show this table whenever memory's fields are discussed.
+
+| Column | Type | Empty? | Written by | What it holds |
+|---|---|---|---|---|
+| `id` | text | no | store | 10 base62 characters; the row's one name, also in links and commits |
+| `content` | text | no | agent | the memory; an open row keeps what holds now on top, then one `[date]` line per change |
+| `vector` | 1024 floats | yes | store | embedding of `content`; empty for a moment after a write |
+| `type` | text | no | agent | `fact` · `preference` · `decision` · `tried` · `fixed` · `learned` · `built` |
+| `from` | text | no | agent | `user` (the person said or decided it) · `agent` (everything else; old `derived` reads as this) |
+| `tier` | text | no | store | `core` · `semantic` · `episodic`; the agent leaves it out (see Tiers) |
+| `status` | text | yes | agent | empty = an ordinary row · `solve` = not settled · `solved` = settled |
+| `scope` | text | yes | store (the agent may name another) | the directory the row is about; empty = about the person, seen everywhere |
+| `summary` | text | yes | agent | one line ≤ 80 chars; a row with one is in its directory's index |
+| `created_at` | time (µs, UTC) | no | store | when the row was written |
+| `updated_at` | time | yes | store | last edit; the expiry and dream clock |
+| `occurred_at` | time | yes | store | when the thing happened, if not when written |
+| `expired_at` | time | yes | store | when a merge or digest retired the row; empty = live |
+| `superseded_by` | text | yes | store | the row that replaced it |
+| `source_session` | text | yes | store | the session it came from |
+| `host` | text | yes | store | `linggen` · `claude-code` · `codex` · … |
+| `account_id` | text | yes | store | whose memory; empty = the store owner's |
+| `account_name` | text | yes | store | that account's display name |
+| `recalled` | count | yes | store | times handed to a model; empty = 0 |
+| `outcome` | text | yes | — | retired 2026-12-04, always empty; to be removed |
+| `used` | count | yes | — | retired 2026-12-04, always empty; to be removed |
+| `review_at` | time | yes | — | retired 2026-12-04, always empty; to be removed |
+| `indexed` | yes/no | yes | store | retired 2026-12-04, kept as a copy of "has a summary"; to be removed |
+
+`tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
+migrated still has them.
+
+**Decided 2026-12-11, not built** (Hanli): `status` becomes the task state:
+empty = an ordinary row, `todo`, `active`, `close` (done or given up) —
+`solve` reads as `todo`, `solved` as `close`. The retired columns are removed
+from the code and the table.
+
 ## Tiers
 
 The tier stored as `core` is called the profile, and “About you” in the UI.
@@ -340,16 +381,10 @@ always there and is not read):
 - Asked what is left: the agent lists them afresh, the long-term ones as one
   count. `/linggen:solve` goes through those.
 
-**Fields: 19, from 22.**
+**Fields: 19, from 22** (each column: § Fields above).
 - The agent fills five: `content`, `type`, `from`, `status` (only `solve`
   and `solved`), `summary` (a standing rule only). An ordinary row needs the
-  first three.
-- `from` has two values: `user` (the person said or decided it) and `agent`
-  (everything else, and the default). An old `derived` reads as `agent`.
-- Code fills the rest: `id`, `vector`, `tier`, `scope` (the agent may name
-  another), `account_id`, `account_name`, `source_session`, `host`,
-  `created_at`, `updated_at`, `occurred_at`, `expired_at`, `superseded_by`,
-  `recalled`.
+  first three. Code fills the rest.
 - Retired: `indexed` (a row with a `summary` is in the index), `used` (only
   `recalled` counts, kept by the store for every host; a row recalled in its
   30 days gets one more period), `outcome` and `review_at` (both go in the

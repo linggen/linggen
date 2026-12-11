@@ -1,7 +1,6 @@
 //! # memory — memory types and storage
 //!
-//! v0.1 memory-store primitives for `ling-mem`. See `doc/tech-spec.md` for the
-//! locked schema and CLI contract.
+//! Memory-store primitives. Each column of a row: `doc/memory-spec.md` § Fields.
 //!
 //! This module is deliberately thin: a [`Memory`] struct, its validated enums
 //! ([`MemoryType`], [`Origin`], …), and the Arrow/LanceDB plumbing

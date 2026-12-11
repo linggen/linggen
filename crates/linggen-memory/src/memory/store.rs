@@ -7,9 +7,8 @@
 //! the `episodic` table (staged short-term memory) — same connection, same
 //! schema, per-table ANN-index isolation.
 //!
-//! See `doc/tech-spec.md` for the full CLI contract. This module implements
-//! just the storage primitives: `open_semantic`, `insert`, `get`. Search,
-//! list, and mutation ops land in subsequent commits.
+//! Each column of a row: `doc/memory-spec.md` § Fields. This module holds the
+//! storage primitives: `open_semantic`, `insert`, `get`.
 
 use super::schema::{
     build_schema, memories_to_record_batch, record_batch_to_memories, EPISODIC_TABLE_NAME,

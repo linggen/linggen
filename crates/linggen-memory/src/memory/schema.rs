@@ -3,12 +3,13 @@
 //! Defines:
 //! - [`SEMANTIC_TABLE_NAME`] — the curated long-term (semantic) table.
 //! - [`VECTOR_DIM`] — embedding dimension (1024, matches `Qwen3-Embedding-0.6B`).
-//! - [`build_schema`] — the Arrow schema matching `doc/tech-spec.md`.
+//! - [`build_schema`] — the Arrow schema; each column is described in
+//!   `doc/memory-spec.md` § Fields (a test below holds the two together).
 //! - [`memories_to_record_batch`] — encode `&[Memory]` as a single `RecordBatch`.
 //! - [`record_batch_to_memories`] — decode a `RecordBatch` back into `Vec<Memory>`.
 //!
 //! Changes to any field (rename, type change, nullability flip) must be made
-//! in lockstep here and in `types.rs`.
+//! in lockstep here, in `types.rs` and in that table.
 
 use super::index::{in_index, stored};
 use super::types::{Memory, MemoryType, Origin, Status, Tier};
@@ -263,7 +264,9 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let account_ids = StringArray::from_iter(facts.iter().map(|f| f.account_id.clone()));
     let account_names = StringArray::from_iter(facts.iter().map(|f| f.account_name.clone()));
     let retired = |name: &str| {
-        let field = schema.field_with_name(name).expect("a column of build_schema");
+        let field = schema
+            .field_with_name(name)
+            .expect("a column of build_schema");
         arrow_array::new_null_array(field.data_type(), facts.len())
     };
 
@@ -366,7 +369,11 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
                 .unwrap_or_default(),
             origin,
             scope: scopes.get(i).copied().flatten().map(str::to_string),
-            summary: stored(summaries.get(i).cloned().flatten(), indexed[i], contents.value(i)),
+            summary: stored(
+                summaries.get(i).cloned().flatten(),
+                indexed[i],
+                contents.value(i),
+            ),
             created_at: created_at[i],
             updated_at: updated_at.get(i).copied().flatten(),
             occurred_at: occurred_at.get(i).copied().flatten(),
@@ -620,6 +627,38 @@ fn col_timestamp_opt(batch: &RecordBatch, name: &str) -> Result<Vec<Option<DateT
 mod tests {
     use super::*;
     use chrono::Duration;
+    use std::collections::BTreeSet;
+
+    /// `doc/memory-spec.md` § Fields describes every column, one table row
+    /// each: a column added, dropped or renamed here fails until the table
+    /// says so too.
+    #[test]
+    fn the_spec_lists_every_column() {
+        let spec = std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../doc/memory-spec.md"),
+        )
+        .expect("doc/memory-spec.md");
+        let section = spec
+            .split("\n## Fields")
+            .nth(1)
+            .and_then(|rest| rest.split("\n## ").next())
+            .expect("memory-spec.md has a § Fields");
+        let in_spec: BTreeSet<&str> = section
+            .lines()
+            .filter_map(|line| line.strip_prefix("| `"))
+            .filter_map(|rest| rest.split('`').next())
+            .collect();
+        let in_code: BTreeSet<String> = build_schema()
+            .fields()
+            .iter()
+            .map(|f| f.name().clone())
+            .collect();
+        let in_code: BTreeSet<&str> = in_code.iter().map(String::as_str).collect();
+        assert_eq!(
+            in_spec, in_code,
+            "doc/memory-spec.md § Fields vs build_schema"
+        );
+    }
 
     fn sample_facts() -> Vec<Memory> {
         let mut f1 = Memory::new(
@@ -741,7 +780,11 @@ mod tests {
 
         // The retired columns are there, for an older build, and empty.
         for name in RETIRED_COLUMNS {
-            assert_eq!(batch.column_by_name(name).unwrap().null_count(), facts.len(), "{name}");
+            assert_eq!(
+                batch.column_by_name(name).unwrap().null_count(),
+                facts.len(),
+                "{name}"
+            );
         }
 
         // f2 carries updated_at; f1 and f3 leave it null.
@@ -868,7 +911,8 @@ mod tests {
         cols[at("summary")] = Arc::new(StringArray::from(vec![Some("reply style"), None, None]));
         cols[at("indexed")] = Arc::new(BooleanArray::from(vec![Some(false), Some(true), None]));
         cols[at("from")] = Arc::new(StringArray::from(vec!["user", "derived", "agent"]));
-        let rows = record_batch_to_memories(&RecordBatch::try_new(schema.clone(), cols).unwrap()).unwrap();
+        let rows =
+            record_batch_to_memories(&RecordBatch::try_new(schema.clone(), cols).unwrap()).unwrap();
         let lines: Vec<Option<&str>> = rows.iter().map(|r| r.summary.as_deref()).collect();
         assert_eq!(lines, [None, Some("webrtc dc closes after 30s idle"), None]);
         assert_eq!(rows[1].origin, Origin::Agent);
