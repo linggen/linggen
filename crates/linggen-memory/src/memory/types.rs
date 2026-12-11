@@ -258,6 +258,13 @@ pub enum Status {
 }
 
 impl Status {
+    /// Is this an open status (a task being worked on, or a row to check)?
+    /// `ops::memory::settle` decides; this is its answer for code outside
+    /// the crate, and for the repo lock that holds the hooks and the page to it.
+    pub fn is_open(self) -> bool {
+        crate::ops::memory::settle::open(self)
+    }
+
     /// The values a caller names, in board order: what the tool schemas and
     /// the CLI offer.
     pub const NAMED: [Status; 3] = [Status::Todo, Status::Active, Status::Close];

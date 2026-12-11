@@ -806,3 +806,34 @@ fn no_file_names_an_old_status_word() {
     }
     assert!(found.is_empty(), "old status words (now todo / close):\n{}", found.join("\n"));
 }
+
+/// The hooks, the engine's recall and the memory page each name the status
+/// values in their own language; `ling_mem::memory::Status` decides them and
+/// `settle` decides which are open. Each copy is built here from those two:
+/// a value added or an open set changed fails until every copy follows.
+#[test]
+fn the_status_words_outside_the_store_follow_it() {
+    use ling_mem::memory::Status;
+    let open: Vec<&str> = Status::NAMES
+        .iter()
+        .copied()
+        .filter(|n| n.parse::<Status>().unwrap().is_open())
+        .collect();
+    let quoted = |q: &str, sep: &str, words: &[&str]| {
+        words.iter().map(|w| format!("{q}{w}{q}")).collect::<Vec<_>>().join(sep)
+    };
+    let jq = open.iter().map(|w| format!(".status == \"{w}\"")).collect::<Vec<_>>().join(" or ");
+    let copies = [
+        ("src/server/chat/runtime.rs", format!("Some({})", quoted("\"", " | ", &open)), 1),
+        ("plugins/linggen/hooks/recall.sh", jq, 2),
+        (
+            "ui/src/components/memory/memoryApi.mts",
+            format!("status?: {} | null;", quoted("'", " | ", &Status::NAMES)),
+            1,
+        ),
+    ];
+    for (file, want, times) in copies {
+        let text = std::fs::read_to_string(root().join(file)).unwrap();
+        assert_eq!(text.matches(&want).count(), times, "{file} should say {want} {times}x");
+    }
+}
