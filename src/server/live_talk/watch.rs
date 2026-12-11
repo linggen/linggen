@@ -33,8 +33,14 @@
 //!
 //! A look's note rides as the run's last message, never a row
 //! (`TurnStart::keeps_its_kickoff`); its reply is held
-//! (`TurnStart::holds_its_reply`): a SILENT one leaves nothing, any other is
-//! kept as her reply in the chat.
+//! (`TurnStart::holds_its_reply`): a SILENT or empty one leaves nothing, any
+//! other is kept as her reply in the chat ([`reply_kept`]). A model that
+//! answers nothing ends the run clean (`engine/held_loop_tests.rs`): an empty
+//! look is SILENT, never a failure ([`ended_of`]).
+//!
+//! The phone's text side keeps a copy of this watch
+//! (`linggen-mobile` `talk_watch.dart`). Its decisions are exported as cases
+//! (`watch_cases.json`, built by `watch/cases.rs`) that both suites run.
 
 use super::Talk;
 use crate::engine::agent::AgentRunStatus;
@@ -578,7 +584,7 @@ async fn keep_the_reply(
     let Some(reply) = engine.last_assistant_text.clone() else {
         return;
     };
-    if reply.trim().is_empty() || crate::server::resident::is_silent_reply(&ctx.agent_id, &reply) {
+    if reply_kept(&ctx.agent_id, &reply).is_none() {
         return;
     }
     let session = ctx.session_id.as_deref();
@@ -598,23 +604,43 @@ async fn keep_the_reply(
     .await;
 }
 
+/// What of a look's held reply is kept in the chat: nothing when it is
+/// empty or SILENT, else all of it.
+pub(super) fn reply_kept<'a>(agent: &str, reply: &'a str) -> Option<&'a str> {
+    if reply.trim().is_empty() || crate::server::resident::is_silent_reply(agent, reply) {
+        return None;
+    }
+    Some(reply)
+}
+
 /// How the look's run ended, by the session's outcome: still this run's,
 /// since the look holds the session's turn (any top-level run's start
 /// clears it; a finished run's record is gone).
 fn how_it_ended(state: &ServerState, session: &str, run: Option<String>) -> Ended {
-    use crate::cannot_run::CannotRun;
-    use crate::provider::error::ProviderErrorKind;
     let outcome = state
         .manager
         .run_store
         .outcome(session)
-        .filter(|o| Some(&o.run_id) == run.as_ref());
+        .filter(|o| Some(&o.run_id) == run.as_ref())
+        .map(|o| (o.status, o.cannot_run));
+    ended_of(run, outcome)
+}
+
+/// How a look ended, from its run (none: it never began) and that run's
+/// status and why it could not run. A run that completed did not fail,
+/// whatever it said (an empty answer completes: `held_loop_tests`).
+fn ended_of(
+    run: Option<String>,
+    outcome: Option<(AgentRunStatus, Option<crate::cannot_run::CannotRun>)>,
+) -> Ended {
+    use crate::cannot_run::CannotRun;
+    use crate::provider::error::ProviderErrorKind;
     let failed = run.is_none()
         || outcome
             .as_ref()
-            .is_some_and(|o| o.status != AgentRunStatus::Completed);
+            .is_some_and(|(status, _)| *status != AgentRunStatus::Completed);
     let rate_limited = outcome
-        .and_then(|o| o.cannot_run)
+        .and_then(|(_, why)| why)
         .is_some_and(|why| match why {
             CannotRun::UsageLimit { .. } => true,
             CannotRun::Provider { kind, .. } => kind == ProviderErrorKind::RateLimit,
@@ -737,13 +763,15 @@ fn said(row: &crate::state_fs::sessions::ChatMsg) -> Option<String> {
     if row.is_observation || row.side() != Side::Voice {
         return None;
     }
-    let who = if row.author().is_person() {
-        "them"
-    } else {
-        "you, aloud"
-    };
-    let words: String = row.content.trim().chars().take(SAID_CHARS).collect();
-    Some(format!("{who}: {words}"))
+    Some(quoted(row.author().is_person(), &row.content))
+}
+
+/// One spoken line as a notice quotes it: who said it, and its first
+/// [`SAID_CHARS`] characters.
+fn quoted(person: bool, words: &str) -> String {
+    let who = if person { "them" } else { "you, aloud" };
+    let words: String = words.trim().chars().take(SAID_CHARS).collect();
+    format!("{who}: {words}")
 }
 
 /// One of the watch's texts (`prompts/talk.toml`, a user's override over it).
@@ -753,6 +781,9 @@ fn prompt(key: &str, vars: &[(&str, &str)]) -> String {
         std::sync::LazyLock::new(|| PromptStore::load(Some(&PromptStore::default_override_dir())));
     PROMPTS.render_or_fallback(key, vars)
 }
+
+#[cfg(test)]
+mod cases;
 
 #[cfg(test)]
 mod tests {
