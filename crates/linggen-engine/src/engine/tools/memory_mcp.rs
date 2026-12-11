@@ -1067,7 +1067,9 @@ mod tests {
             args
         };
         let plain = write("ling", his("Ship 3.0 in December", json!({}))).await.unwrap();
-        let rule = write("ling", his("Always run the tests first", json!({"summary": "tests first"}))).await.unwrap();
+        // A standing rule is one with an index line, which only the dream writes.
+        let rule = write(dream, his("Always run the tests first", json!({"summary": "tests first"}))).await.unwrap();
+        assert_eq!(rule["fact"]["summary"], "tests first", "{rule}");
         let (plain, rule) = (plain["fact"]["id"].clone(), rule["fact"]["id"].clone());
         assert_eq!(plain.is_string() && rule.is_string(), true);
 
