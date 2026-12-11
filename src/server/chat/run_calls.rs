@@ -12,6 +12,14 @@
 //!   the run's last row, so the chat can show the work and say it stopped. A
 //!   turn the user never saw open (a `[HIDDEN]` kickoff, which may end in
 //!   silence) leaves no such row.
+//! - A live talk's two sides write into one session at once (`ChatMsg::side`):
+//!   each side's runs are read on their own, so the voice's rows never cut
+//!   the text side's run, and a line said aloud answers only the voice's.
+//! - A look beside a talk (`live_talk::watch`) has no kickoff row: its note
+//!   is none, and its reply is held, so it may end in silence. Its calls
+//!   with no words after them are its work, shown as done (`"run": "quiet"`),
+//!   never as cut off. A text-side run is read as a look when what came
+//!   since the text side's last opening row was the voice's ([`Kickoffs`]).
 //! - The last run of a session still running is the live turn: its row says
 //!   `"run": "running"`, a call not yet back is `running`, so a page loaded
 //!   mid-run shows the work so far (a reload replays no live events).
@@ -22,6 +30,7 @@
 //! back never ended: failed.
 
 use super::restored_tools::{cut_args, tool_row, ToolRow};
+use crate::engine::side::Side;
 use crate::engine::tool_render::tool_call_status;
 use crate::state_fs::sessions::ChatMsg;
 use serde_json::{json, Value};
@@ -136,6 +145,9 @@ pub(crate) struct UnansweredRun {
     /// The person's message joined the run here and it went on (`fold.rs`):
     /// these calls are its work so far, not a run cut off.
     pub continued: bool,
+    /// A look beside a live talk: no row opened it, and with no words after
+    /// its calls it ended in silence, not cut off ([`Kickoff::Beside`]).
+    pub beside: bool,
 }
 
 impl UnansweredRun {
@@ -149,13 +161,29 @@ impl UnansweredRun {
             "ts": self.started,
             "ended": self.ended,
             "task_id": null,
-            "run": if self.live { "running" } else if self.continued { "continued" } else { "interrupted" },
+            "run": self.state(),
             "tools": calls_json(&self.calls, self.live),
         });
         if let Some(run_id) = &self.run_id {
             meta["run_id"] = run_id.as_str().into();
         }
         meta
+    }
+}
+
+impl UnansweredRun {
+    /// What the row says of the run: still going, gone on past a message,
+    /// a look that ended in silence, or cut off.
+    fn state(&self) -> &'static str {
+        if self.live {
+            "running"
+        } else if self.continued {
+            "continued"
+        } else if self.beside {
+            "quiet"
+        } else {
+            "interrupted"
+        }
     }
 }
 
@@ -167,14 +195,80 @@ pub(crate) struct RunCalls {
     pub unanswered: Vec<UnansweredRun>,
 }
 
-/// The run being read: its calls so far, and whether a hidden kickoff opened it.
+/// What opened a run: a row the person saw, a hidden kickoff (`[HIDDEN]`,
+/// which may end in silence and leaves no trace), or no row at all (a look
+/// beside a live talk).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kickoff {
+    Shown,
+    Hidden,
+    Beside,
+}
+
+/// What opens the text side's next run, read row by row: the kind of its
+/// last opening row, and whether the voice spoke or called since that row
+/// opened a run. A look's note is no row, and a person's spoken line (or
+/// the voice's ask) is what starts it (`live_talk::watch`): a text-side run
+/// that opens after the voice's rows, with no text-side row of its own, is
+/// a look.
+#[derive(Debug, Clone, Copy)]
+struct Kickoffs {
+    /// The last text-side opening row's kind; it holds for the runs of its
+    /// turn (a kickoff's next item has no row of its own).
+    last: Kickoff,
+    /// That row has opened no run yet.
+    unread: bool,
+    /// The voice's rows came after it opened one.
+    voice_since: bool,
+}
+
+impl Kickoffs {
+    fn new() -> Self {
+        Self {
+            last: Kickoff::Shown,
+            unread: false,
+            voice_since: false,
+        }
+    }
+
+    /// A row that opens a text-side turn: a person's, or one addressed to
+    /// an agent by another.
+    fn opened(&mut self, hidden: bool) {
+        self.last = if hidden {
+            Kickoff::Hidden
+        } else {
+            Kickoff::Shown
+        };
+        (self.unread, self.voice_since) = (true, false);
+    }
+
+    /// A row of the voice's.
+    fn voice(&mut self) {
+        if !self.unread {
+            self.voice_since = true;
+        }
+    }
+
+    /// A text-side run opens: what opened it.
+    fn take(&mut self) -> Kickoff {
+        let kickoff = if self.voice_since {
+            Kickoff::Beside
+        } else {
+            self.last
+        };
+        (self.unread, self.voice_since) = (false, false);
+        kickoff
+    }
+}
+
+/// The run being read: its calls so far, and what opened it.
 struct Open {
     run: UnansweredRun,
-    hidden: bool,
+    kickoff: Kickoff,
 }
 
 impl Open {
-    fn new(i: usize, m: &ChatMsg, hidden: bool) -> Self {
+    fn new(i: usize, m: &ChatMsg, kickoff: Kickoff) -> Self {
         Open {
             run: UnansweredRun {
                 after: i,
@@ -186,8 +280,9 @@ impl Open {
                 run_id: m.run_id.clone(),
                 live: false,
                 continued: false,
+                beside: kickoff == Kickoff::Beside,
             },
-            hidden,
+            kickoff,
         }
     }
 
@@ -226,29 +321,66 @@ fn same_run(run: &UnansweredRun, m: &ChatMsg) -> bool {
     }
 }
 
+/// Each side's open run: the text side's and the voice's, read apart.
+#[derive(Default)]
+struct OpenRuns {
+    text: Option<Open>,
+    voice: Option<Open>,
+}
+
+impl OpenRuns {
+    fn of(&mut self, side: Side) -> &mut Option<Open> {
+        match side {
+            Side::Text => &mut self.text,
+            Side::Voice => &mut self.voice,
+        }
+    }
+}
+
+/// A row that opens a turn of the text side: a person's (or the engine's
+/// prompt in their place), or the engine's notice to an agent (a task's end).
+fn opens_a_turn(m: &ChatMsg) -> bool {
+    use crate::state_fs::RowAuthor;
+    let to_an_agent = matches!(RowAuthor::of(&m.to_id), RowAuthor::Agent(_));
+    m.author().is_person() || (m.author() == RowAuthor::System && to_an_agent)
+}
+
+/// The run `open` held is over with no words after it: its row, unless a
+/// hidden kickoff opened it.
+fn close(open: &mut Option<Open>, out: &mut RunCalls) {
+    if let Some(o) = open.take() {
+        if o.kickoff != Kickoff::Hidden {
+            out.unanswered.push(o.run);
+        }
+    }
+}
+
 /// Every run's calls in `history`. `running`: the session has a run in
-/// flight, so its last run is still live, not cut off.
+/// flight, so its last run on each side is still live, not cut off.
 pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
     let mut out = RunCalls::default();
-    let mut open: Option<Open> = None;
-    // Whether the turn now being answered was opened by a hidden kickoff.
-    let mut hidden_turn = false;
-    let close = |open: &mut Option<Open>, out: &mut RunCalls| {
-        if let Some(o) = open.take() {
-            if !o.hidden {
-                out.unanswered.push(o.run);
-            }
-        }
-    };
+    let mut open = OpenRuns::default();
+    let mut kickoffs = Kickoffs::new();
 
     for (i, m) in history.iter().enumerate() {
+        let side = m.side();
+        if side == Side::Voice {
+            kickoffs.voice();
+        }
         if m.is_observation {
+            let open = open.of(side);
             match tool_row(m, &m.from_id) {
                 Some(ToolRow::Call { name, args }) => {
                     if open.as_ref().is_some_and(|o| !same_run(&o.run, m)) {
-                        close(&mut open, &mut out);
+                        close(open, &mut out);
                     }
-                    let o = open.get_or_insert_with(|| Open::new(i, m, hidden_turn));
+                    let o = open.get_or_insert_with(|| {
+                        let kickoff = match side {
+                            Side::Text => kickoffs.take(),
+                            Side::Voice => Kickoff::Shown,
+                        };
+                        Open::new(i, m, kickoff)
+                    });
                     o.run.calls.push(RunCall {
                         tool: name,
                         args: cut_args(args),
@@ -264,9 +396,14 @@ pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
             }
             continue;
         }
-        // A spoken row: the run's own words answer it (and carry its calls);
-        // a new turn's opener (the user, or another agent addressing it)
-        // means it never did.
+        // A spoken row: its side's run's own words answer it (and carry its
+        // calls); a new turn's opener on that side (the user, or another
+        // agent addressing it) means it never did.
+        if side == Side::Text && opens_a_turn(m) {
+            let hidden = crate::server::resident::is_engine_prompt(&m.from_id, &m.content);
+            kickoffs.opened(hidden);
+        }
+        let open = open.of(side);
         if let Some(agent) = open.as_ref().map(|o| o.run.agent.clone()) {
             if m.from_id == agent {
                 let calls = open.take().map(|o| o.run.calls).unwrap_or_default();
@@ -276,22 +413,27 @@ pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
                 // after it, so it went on rather than stopping here.
                 if let Some(o) = open.as_mut() {
                     o.run.continued = o.run.run_id.as_ref().is_some_and(|run| {
-                        history[i + 1..].iter().any(|r| r.run_id.as_ref() == Some(run))
+                        history[i + 1..]
+                            .iter()
+                            .any(|r| r.run_id.as_ref() == Some(run))
                     });
                 }
-                close(&mut open, &mut out);
+                close(open, &mut out);
             }
-        }
-        if m.author().is_person() {
-            hidden_turn = crate::server::resident::is_engine_prompt(&m.from_id, &m.content);
         }
     }
     if running {
-        if let Some(o) = open.as_mut() {
+        for o in [open.text.as_mut(), open.voice.as_mut()]
+            .into_iter()
+            .flatten()
+        {
             o.run.live = true;
         }
     }
-    close(&mut open, &mut out);
+    close(&mut open.text, &mut out);
+    close(&mut open.voice, &mut out);
+    // Each side closes its runs in its own order: the rows go by where each run ends.
+    out.unanswered.sort_by_key(|run| run.after);
     out
 }
 
@@ -538,8 +680,16 @@ mod tests {
     /// done; the text test is only for rows from before the flag.
     #[test]
     fn a_marked_row_is_read_by_its_mark_not_its_text() {
-        let ok = |text: &str| of_run(row("system", "ling", &format!("Tool Bash: {text}"), true, 3), "r1");
-        for text in ["Permission denied by user", "tool_error: in the file it read"] {
+        let ok = |text: &str| {
+            of_run(
+                row("system", "ling", &format!("Tool Bash: {text}"), true, 3),
+                "r1",
+            )
+        };
+        for text in [
+            "Permission denied by user",
+            "tool_error: in the file it read",
+        ] {
             let h = vec![user("q", 1), of_run(call("Bash", 2), "r1"), ok(text)];
             let runs = unanswered_runs(&h, false);
             assert_eq!(runs[0].meta()["tools"][0]["status"], "done", "{text}");
@@ -549,7 +699,10 @@ mod tests {
             ..ok("Permission denied by user")
         };
         let h = vec![user("q", 1), of_run(call("Bash", 2), "r1"), refused];
-        assert_eq!(unanswered_runs(&h, false)[0].meta()["tools"][0]["status"], "failed");
+        assert_eq!(
+            unanswered_runs(&h, false)[0].meta()["tools"][0]["status"],
+            "failed"
+        );
     }
 
     #[test]
@@ -628,7 +781,11 @@ mod tests {
         let rc = run_calls(&h, false);
         assert_eq!(rc.unanswered.len(), 1);
         assert_eq!(rc.unanswered[0].meta()["run"], "continued");
-        assert_eq!(rc.answered[&6].len(), 1, "the reply carries the calls after the message");
+        assert_eq!(
+            rc.answered[&6].len(),
+            1,
+            "the reply carries the calls after the message"
+        );
 
         // The same run with nothing after the message did stop there.
         let cut = run_calls(&h[..4], false);
@@ -656,5 +813,123 @@ mod tests {
             1,
             "r2's reply carries r2's call alone"
         );
+    }
+
+    /// A row of the voice's side of a live talk.
+    fn aloud(m: ChatMsg) -> ChatMsg {
+        ChatMsg {
+            side: Side::Voice.on_row(),
+            ..m
+        }
+    }
+
+    /// His Mac talk of 2026-12-11 (talk-0b6b88ba419a-2, rows 68-96): the
+    /// voice's run and the text side's looks write into one session at once,
+    /// and each look ends without words of its own (SILENT, or empty) after
+    /// its `tell_voice`. Every look completed; none may read as cut off
+    /// (已中断), the voice's words carry only the voice's calls, and a look's
+    /// kept reply carries its own.
+    #[test]
+    fn looks_beside_a_talk_are_never_cut_off_by_the_voices_rows() {
+        let v = |m: ChatMsg| aloud(of_run(m, "v"));
+        let h = vec![
+            aloud(user("能听见吗？", 1)),
+            v(reply("听得见。", 2)),
+            of_run(call("tell_voice", 3), "l5"),
+            of_run(result("tell_voice", 3), "l5"),
+            of_run(reply("能听见。", 4), "l5"),
+            v(call("text_side", 5)),
+            v(result("text_side", 5)),
+            aloud(user("你可以去CF里查。", 6)),
+            of_run(call("find_tools", 7), "l6"),
+            of_run(result("find_tools", 7), "l6"),
+            v(reply("好，我去 cfo 里查。", 8)),
+            of_run(call("tell_voice", 9), "l6"),
+            of_run(result("tell_voice", 9), "l6"),
+            v(call("text_side", 10)),
+            v(result("text_side", 10)),
+            v(reply("查了。", 11)),
+            aloud(user("看得到投资吗？", 12)),
+            of_run(call("AppTool", 13), "l7"),
+            of_run(result("AppTool", 13), "l7"),
+            of_run(call("tell_voice", 14), "l7"),
+            of_run(result("tell_voice", 14), "l7"),
+            v(call("text_side", 15)),
+            v(result("text_side", 15)),
+            v(reply("看不到。", 16)),
+            aloud(user("你确认一下再说。", 17)),
+        ];
+        let rc = run_calls(&h, false);
+        let states: Vec<(Option<String>, Value)> = rc
+            .unanswered
+            .iter()
+            .map(|r| (r.run_id.clone(), r.meta()["run"].clone()))
+            .collect();
+        assert!(
+            states.iter().all(|(_, state)| state != "interrupted"),
+            "nothing completed reads as 已中断: {states:?}"
+        );
+        let looks: Vec<_> = states
+            .iter()
+            .filter(|(run, _)| run.as_deref() != Some("v"))
+            .cloned()
+            .collect();
+        assert_eq!(
+            looks,
+            [
+                (Some("l6".into()), json!("quiet")),
+                (Some("l7".into()), json!("quiet"))
+            ],
+            "a look that ended in silence shows its work, as done"
+        );
+        let tools = |i: usize| -> Vec<String> {
+            rc.answered
+                .get(&i)
+                .into_iter()
+                .flatten()
+                .map(|c| c.tool.clone())
+                .collect()
+        };
+        assert_eq!(
+            tools(4),
+            ["tell_voice"],
+            "a look's reply carries its own calls"
+        );
+        assert!(
+            tools(10).is_empty(),
+            "her spoken words never take the look's calls"
+        );
+        assert_eq!(tools(15), ["text_side"]);
+        let l6 = rc
+            .unanswered
+            .iter()
+            .find(|r| r.run_id.as_deref() == Some("l6"))
+            .unwrap();
+        assert_eq!(
+            l6.calls.len(),
+            2,
+            "one look is one row: find_tools and tell_voice"
+        );
+        let order: Vec<usize> = rc.unanswered.iter().map(|r| r.after).collect();
+        assert!(
+            order.windows(2).all(|w| w[0] < w[1]),
+            "rows in the order they end"
+        );
+    }
+
+    /// Beside a talk, a turn the person typed is still theirs: cut off
+    /// before its reply, it reads as cut off.
+    #[test]
+    fn a_typed_turn_beside_a_talk_cut_off_is_still_cut_off() {
+        let h = vec![
+            aloud(user("Let's talk.", 1)),
+            user("Fix the build.", 2),
+            aloud(of_run(reply("Your text side is on it.", 3), "v")),
+            of_run(call("Bash", 4), "t1"),
+            of_run(result("Bash", 5), "t1"),
+        ];
+        let runs = unanswered_runs(&h, false);
+        assert_eq!(runs.len(), 1);
+        assert_eq!(runs[0].meta()["run"], "interrupted");
     }
 }
