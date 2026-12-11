@@ -373,7 +373,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
         if (item.usage) seat.meter.add(role, item.usage);
         if (item.kind === 'socket_error' || item.kind === 'socket_closed') {
           if (!conn.ready) settle('no_connection');
-          else void reconnect(seat);
+          else void reconnect(seat, { dropped: true });
           return;
         }
         if (item.kind === 'refused' && !conn.ready) { settle('setup_refused'); return; }
@@ -427,9 +427,10 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
   }
 
-  async function reconnect(seat) {
+  /** `dropped`: a socket closed (the speech watchdog's stall is no drop). */
+  async function reconnect(seat, { dropped = false } = {}) {
     if (!active(seat) || seat.reconnecting || seat.finishing || ending) return;
-    if (seat.reconnectedAt !== undefined && now() - seat.reconnectedAt < DROPS_AGAIN_MS) {
+    if (dropped && seat.reconnectedAt !== undefined && now() - seat.reconnectedAt < DROPS_AGAIN_MS) {
       await finishSeat(seat, 'no_connection');
       return;
     }
