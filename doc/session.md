@@ -247,7 +247,11 @@ stops the text side**, every top-level run of the session but the talk's own,
 and drops the cards they asked; the talk goes on and ends only by its own
 reasons above. A page's hidden kickoff and Yinyue's turns still wait for the
 talk's end (`turn_line`). A background task's end does not: it is told beside
-the open talk ([background tasks](background-tasks-spec.md)).
+the open talk ([background tasks](background-tasks-spec.md)). Whether its
+turn is told that her voice is talking is decided as the turn starts, never
+when it was queued (a talk may end or switch to cascade meanwhile): a note
+beside that turn (`TurnSettings::note`, `prompts/talk.toml` `[task_ended]`),
+never part of the notice's row.
 When a talk ends, a call still running is stopped, the voice's run tree is
 unwound, and its text side's last look runs on (§ Two sides and the shared
 view). A card is answered aloud only through `text_side` (below); a bare
@@ -256,8 +260,10 @@ turn does that, and reads the spoken rows in their place.
 
 #### A talk's two modes
 
-**Decided 2026-12-08. Built in the engine:** the modes, the switch, the heard
-line answered aloud. **Not built:** the pages (Mac, phone).
+**Decided 2026-12-08. Built:** the modes, the switch, the heard line answered
+aloud (engine); the Mac pages (the chat's voice controls and the shared page
+client, `shared/live-talk.js`, 2026-12-08). **Not built:** cascade on the
+phone.
 
 A talk opens in one of two modes, one closed set (`live_talk::mode`, the one
 place that knows them):
@@ -331,7 +337,13 @@ sides are Ling: the same soul, memory, place, gate and thread.
 - **`tell_voice {kind, text, for?}`** (the text side's tool; `kind` is `found`,
   `correct` or `ask_them`): what she should know for her next line, in a
   sentence or two. It is in hand wherever a talk may open
-  (`takes_a_live_talk`) and answers "no talk is open" when none is.
+  (`takes_a_live_talk`) and answers "no talk is open" when none is. `for`
+  says what it answers: her ask's id, or `them` when it is what the person
+  asked for aloud. **What was asked for is said aloud; what the text side
+  finds or does unasked stays quiet** (2026-12-11). The text side judges which
+  (its prompt and the tool's card); the engine only delivers it, through
+  `Section::weight`. The cases are in `watch_cases.json` (`told`), which the
+  phone runs too.
 - **The view** is `talk_view` (`src/server/talk_view.rs`), built there alone
   and **never stored**: no file is written, in any session. It is read from
   what the session already records: the thread's rows and the engine's live
