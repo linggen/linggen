@@ -43,28 +43,28 @@ pub const CAPTURE_REMINDER: &str = concat!(
 /// recalled rows (one or more).
 pub const RECONCILE_NOTE: &str = "Note: a recalled row is wrong if it disagrees with the user's turn, with what you see now (files, git, a tool result), or with another row. Handle it this turn; never silently. Own rows (from=agent): memory_add with replace_ids = current truth, no ask. User rows (from=user): ask one line \"memory says X, I now see Y\", then replace_ids + user_directed:true. Exact duplicates: memory_delete. If the user is steering memory, follow them.";
 
-/// What to do with the open tasks (Hanli 2026-12-11: "These are your open
-/// tasks — check them before work, continue the related ones, set status
-/// close when done"), said where they are listed: a session's start
-/// ([`OPEN_HEADER`]) and `task_get` ([`TASK_GET`]).
-macro_rules! open_tasks_rule {
+/// How an open task is moved on, said where the tasks are listed: a
+/// session's start ([`OPEN_HEADER`]) and `task_get` ([`TASK_GET`]).
+macro_rules! move_on_rule {
     () => {
-        "These are your open tasks (active first) — check them before work, continue the related ones. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up."
+        "When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up."
     };
 }
 
 /// The words that open a session's open tasks, said once at its start (and
 /// again after a compaction), with one example line.
 pub const OPEN_HEADER: &str = concat!(
-    "## Open tasks\n",
-    open_tasks_rule!(),
+    "## Open tasks\nThese are your open tasks (active first) — check them before work, continue the related ones. ",
+    move_on_rule!(),
     "\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\""
 );
 
-/// `task_get`'s description: the same rule, then how a task is read.
+/// `task_get`'s description: Hanli's words first (2026-12-11), then how a
+/// task is read, then the same rule.
 pub const TASK_GET: &str = concat!(
-    open_tasks_rule!(),
-    " A task is a short-term memory row with status todo or active; task_id reads one in full."
+    "These are your open tasks — check them before work, continue the related ones, set status close when done. ",
+    "A task is a short-term memory row with status todo or active, active first; task_id reads one in full. ",
+    move_on_rule!()
 );
 
 /// What opens the rows recalled for a task a host is handing to a helper
@@ -287,5 +287,24 @@ mod tests {
             "{block}"
         );
         assert!(!block.contains(other["fact"]["id"].as_str().unwrap()));
+    }
+
+    /// Rows recalled for a delegated task: the header and the rows' lines
+    /// alone — no note, no count line, no capture nudge; nothing when no row
+    /// is found.
+    #[tokio::test]
+    async fn a_delegated_recall_is_the_header_and_the_rows() {
+        let (_dir, state) = scratch().await;
+        call(&state, "add", json!({"content": "Alex keeps bees on the roof", "tier": "semantic", "user_directed": true, "from": "user"})).await;
+        call(&state, "add", json!({"content": "move the hives\n[2026-12-11] asked", "episodic": true, "status": "active"})).await;
+        let got = recall_of(&state, json!({ "query": "Alex keeps bees on the roof", "limit": 1, "delegated": true })).await;
+        let block = got["block"].as_str().unwrap();
+        let mut lines = block.lines();
+        assert_eq!(lines.next(), Some(DELEGATED_HEADER), "{block}");
+        assert!(lines.next().unwrap().starts_with("From memory (fact, from=user, "), "{block}");
+        assert_eq!(lines.next(), None, "{block}");
+        assert!(got.get("capture").is_none(), "{got}");
+        let none = recall_of(&state, json!({ "query": "ok", "delegated": true })).await;
+        assert_eq!(none["block"], "");
     }
 }

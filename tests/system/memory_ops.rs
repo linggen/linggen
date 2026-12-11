@@ -1080,3 +1080,32 @@ async fn a_turn_recalls_in_memorys_words_and_counts_the_open_tasks() {
     let count = format!("Open tasks: 1 (task_get lists them). This turn touches: {task}.");
     assert!(said.contains(&count), "{said}");
 }
+
+/// An older `ling forget --type fact --indexed false --yes`, at the
+/// engine's own memory routes: refused, and nothing is deleted (a retired
+/// filter read past would have matched every fact).
+#[tokio::test]
+async fn an_older_clis_forget_with_a_retired_filter_deletes_nothing() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "an_older_clis_forget_with_a_retired_filter_deletes_nothing",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
+    let w = World::start(Setup { embedder: true, ..Setup::default() }).await;
+    w.memory.call("add", json!({"content": "Alex keeps bees", "type": "fact", "global": true})).await;
+    let resp: Value = reqwest::Client::new()
+        .post(format!("{}/api/memory/forget", w.memory.url))
+        .json(&json!({"type": "fact", "indexed": false}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(resp["ok"], json!(false), "{resp}");
+    assert!(resp["error"].as_str().unwrap_or("").contains("`indexed` was retired"), "{resp}");
+    let left = w.memory.call("list", json!({"type": "fact", "limit": 10})).await.to_string();
+    assert!(left.contains("Alex keeps bees"), "{left}");
+}
