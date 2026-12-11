@@ -1533,25 +1533,28 @@ async fn stop_in_the_chat_stops_the_text_side_not_the_talk() {
 /// A background task's end is told beside the talk while it is open (the
 /// text side tells the voice the result: U4), its notice kept as a row a
 /// later typed turn reads; a page's hidden kickoff still waits for the
-/// talk's end, and neither ends it.
+/// talk's end, and neither ends it. That her voice is talking is a note
+/// beside the turn, never the notice's row: the chat shows the notice as it
+/// came.
 #[tokio::test]
 async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
     let background = tool(
         "Bash",
         json!({"cmd": "sleep 4; echo TASK-DONE", "run_in_background": true}),
     );
+    let told = tool(
+        "tell_voice",
+        json!({"kind": "found", "text": "the job printed TASK-DONE", "for": "them"}),
+    );
     let script = vec![
         background,
         text("Started."),
+        told,
+        text("The job is done."),
         text("First after."),
         text("Typed after."),
     ];
-    let told = tool(
-        "tell_voice",
-        json!({"kind": "found", "text": "the job printed TASK-DONE"}),
-    );
-    let looks = vec![told, text("The job is done.")];
-    let w = World::start(Setup::default().script(Agent::Ling, script).looks(looks)).await;
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
     let sid = w
         .api
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
@@ -1571,7 +1574,7 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
         .chat(&sid, &w.work(), "[HIDDEN] The page says good morning.")
         .await;
     // The task ends during the talk: its turn runs now, and what it told
-    // the voice reaches the page while the talk is open.
+    // the voice reaches the page while the talk is open, told.
     let items = state_items(&page, |items| {
         items
             .iter()
@@ -1582,17 +1585,40 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
         .iter()
         .find(|i| i["text"].as_str().is_some_and(|t| t.contains("TASK-DONE")))
         .unwrap();
-    assert_eq!(found["section"], "found", "{found}");
+    assert_eq!(
+        (&found["section"], &found["weight"]),
+        (&json!("found"), &json!("tell")),
+        "{found}"
+    );
+    until("the task end's turn over", async || {
+        w.model.calls_of(Agent::Ling).len() == before + 2
+    })
+    .await;
     let ended = w
         .model
-        .looks()
+        .calls_of(Agent::Ling)
         .into_iter()
-        .find(|c| c.last_user().contains("TASK-DONE"))
-        .expect("the task's end told beside the talk");
+        .nth(before)
+        .unwrap();
     assert!(
-        ended.last_user().contains(LOOK) && ended.last_user().contains("tell_voice"),
+        ended.last_user().contains("TASK-DONE"),
         "{}",
         ended.last_user()
+    );
+    assert!(
+        !ended.last_user().contains(TASK_NOTE),
+        "the note is no part of the notice: {}",
+        ended.last_user()
+    );
+    assert!(
+        beside_note(&ended)
+            .is_some_and(|note| note.starts_with(LOOK) && note.contains("tell_voice")),
+        "{:#?}",
+        ended.thread()
+    );
+    assert!(
+        kept(&w, &sid).iter().all(|row| !row.contains(TASK_NOTE)),
+        "no row holds the note"
     );
     assert_eq!(
         page.call("c1", "text_side", json!({"op": "read"})).await["state"],
@@ -1601,15 +1627,15 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
     );
     assert_eq!(
         w.model.calls_of(Agent::Ling).len(),
-        before,
+        before + 2,
         "the kickoff ran under the talk"
     );
     page.end().await;
     until("the kickoff after the talk", async || {
-        w.model.calls_of(Agent::Ling).len() == before + 1
+        w.model.calls_of(Agent::Ling).len() == before + 3
     })
     .await;
-    assert!(w.model.calls_of(Agent::Ling)[before]
+    assert!(w.model.calls_of(Agent::Ling)[before + 2]
         .text()
         .contains("good morning"));
     // The end is a row of the thread: a later typed turn reads it.
@@ -1620,6 +1646,91 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
         "{typed:#?}"
     );
     w.assert_all_scripted();
+}
+
+/// What the note beside a task end's turn says while her voice is talking
+/// (`prompts/talk.toml` `[task_ended]`).
+const TASK_NOTE: &str = "Your voice is talking with them live now.";
+
+/// The note beside a task end's turn, when it was given one: a system
+/// message of the call (`prompt::insert_before_turn`), never its notice.
+fn beside_note(call: &Call) -> Option<String> {
+    call.thread()
+        .into_iter()
+        .find(|(role, text)| role == "system" && text.contains(TASK_NOTE))
+        .map(|(_, text)| text)
+}
+
+/// A task that ended while the realtime talk was open, its turn waiting
+/// behind a look, runs after the talk switched to cascade (Hanli 12-11,
+/// 「切换到工作, 不好用」): what it is told is decided as it starts. No
+/// voice is talking, so it gets no note to tell her (its `tell_voice` would
+/// find no talk open); it is answered for the ear instead.
+#[tokio::test]
+async fn a_task_end_waiting_through_a_switch_to_cascade_is_answered_for_the_ear() {
+    // The task waits for this file: it ends when the test says.
+    let gate = std::path::Path::new(&std::env::var("HOME").unwrap())
+        .join(format!(".cache/task-gate-{}", std::process::id()))
+        .to_string_lossy()
+        .to_string();
+    let _ = std::fs::remove_file(&gate);
+    let background = tool(
+        "Bash",
+        json!({"cmd": format!("while [ ! -f '{gate}' ]; do sleep 0.1; done; echo TASK-DONE"), "run_in_background": true}),
+    );
+    let script = vec![
+        background,
+        text("Started."),
+        text("Your job printed TASK-DONE."),
+    ];
+    let looks = vec![slow(text(
+        "Once upon a time there was a quiet lake, and a heron waited there.",
+    ))];
+    let w = World::start(Setup::default().script(Agent::Ling, script).looks(looks)).await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Chat", "project_root": w.work()}))
+        .await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Run it behind.").await;
+    let mut finished = false;
+    while !finished {
+        match w.wait_run(&sid, Agent::Ling, mark).await {
+            crate::support::engine::RunEnd::Finished => finished = true,
+            crate::support::engine::RunEnd::Asked(card) => w.api.answer(&card, "grant").await,
+        }
+    }
+    let voice = Page::open(&w, &sid, None, json!({})).await;
+    voice.say(&[("p1", "person", "Tell me a story.")]).await;
+    until("a look", async || w.model.looks().len() == 1).await;
+    // The task ends while the look holds the turn: its turn waits behind it.
+    std::fs::write(&gate, "").unwrap();
+    // Its end is heard at once; the look streams for seconds more.
+    tokio::time::sleep(Duration::from_millis(2000)).await;
+    assert_eq!(w.model.looks().len(), 1, "the look still holds the turn");
+    let work = Page::open(&w, &sid, None, json!({"mode": "cascade"})).await;
+    assert_eq!(voice.ended().await, "opened_again");
+    until("the task end's turn", async || {
+        w.model
+            .calls_of(Agent::Ling)
+            .iter()
+            .any(|c| c.last_user().contains("TASK-DONE"))
+    })
+    .await;
+    let ended = w
+        .model
+        .calls_of(Agent::Ling)
+        .into_iter()
+        .find(|c| c.last_user().contains("TASK-DONE"))
+        .unwrap();
+    assert!(
+        beside_note(&ended).is_none() && !ended.last_user().contains(TASK_NOTE),
+        "no voice is talking to be told: {:#?}",
+        ended.thread()
+    );
+    assert!(told_aloud(&ended).is_some(), "{:#?}", ended.thread());
+    assert_eq!(work.post("end", json!({})).await["state"], "ended");
+    let _ = std::fs::remove_file(&gate);
 }
 
 /// The engine restarts in the middle of a talk: the page is told so, and the

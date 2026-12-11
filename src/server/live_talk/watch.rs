@@ -22,9 +22,10 @@
 //!   nor the last look after the hang-up (`floor_holds`).
 //! - **A background task's end** while a talk of its agent is open
 //!   ([`task_end_beside_the_talk`]): its turn stands beside the talk (the
-//!   turn lock alone, as typed words do), its notice kept as a row as ever
-//!   and told that the voice is talking, so it can tell her the result while
-//!   the talk is open (design § 7.1, U4).
+//!   turn lock alone, as typed words do), its notice kept as a row as ever.
+//!   As the turn starts, while a talk with a voice is still open, a note
+//!   beside it says the voice is talking ([`note_beside_the_talk`]), so it
+//!   can tell her the result (design § 7.1, U4).
 //! - **Hang-up** ([`Talk::hung_up`]): one last look over the rest, its note
 //!   saying the talk is over; asks still open go on to their end.
 //! - **Which run serves an ask**, and how that run ended, is kept here in
@@ -441,27 +442,32 @@ pub(super) fn a_person_spoke(rows: &[crate::state_fs::sessions::ChatMsg]) -> boo
 
 /// A background task of `agent` ended in `session`: when a talk of that
 /// agent is open there, its turn's place in line beside the talk (it waits
-/// for no talk to end) and its notice, told that the voice is talking. `None`
-/// with no such talk: it waits for the floor as every engine-started turn
-/// does (`turn_line`). The one place a task's end stands beside a talk.
+/// for no talk to end). `None` with no such talk: it waits for the floor as
+/// every engine-started turn does (`turn_line`). The one place a task's end
+/// stands beside a talk. What its turn is told of the talk is decided when
+/// it starts ([`note_beside_the_talk`]): the talk may have ended, or
+/// switched modes, while it waited.
 pub(crate) fn task_end_beside_the_talk(
     state: &ServerState,
     session: &str,
     agent: &str,
-    notice: &str,
-) -> Option<(chat::helpers::TurnSlot, String)> {
-    let talk = crate::server::resident::running_talk(session).filter(|talk| talk.agent == agent)?;
+) -> Option<chat::helpers::TurnSlot> {
+    crate::server::resident::running_talk(session).filter(|talk| talk.agent == agent)?;
     let line = state.manager.session_turn(session);
     let (_, place) = chat::helpers::take_turn_place_beside_the_talk(line);
-    // A talk with no voice has no one talking to be told of: its turn is
-    // answered for the ear (`mode::answers_aloud`).
-    match talk.has_a_voice() {
-        true => Some((
-            place,
-            format!("{notice}{}", prompt(keys::TALK_TASK_ENDED, &[])),
-        )),
-        false => Some((place, notice.to_string())),
-    }
+    Some(place)
+}
+
+/// The note beside a task end's turn of `agent` in `session` as it starts,
+/// its turn lock held: while a talk of that agent with a voice is open,
+/// that her voice is talking and how to tell her (`talk.toml`
+/// `[task_ended]`). None with no talk, or a talk with no voice (cascade:
+/// the turn answers for the ear, `mode::answers_aloud`). A note beside the
+/// turn, never the notice's row: the chat shows the notice as it came.
+pub(crate) fn note_beside_the_talk(session: &str, agent: &str) -> Option<String> {
+    crate::server::resident::running_talk(session)
+        .filter(|talk| talk.agent == agent && talk.has_a_voice())
+        .map(|_| prompt(keys::TALK_TASK_ENDED, &[]))
 }
 
 /// How a look's run ended.

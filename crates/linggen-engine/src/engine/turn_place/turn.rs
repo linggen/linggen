@@ -56,6 +56,12 @@ pub struct TurnSettings {
     /// The language a turn the person did not type answers in, when its
     /// caller knows it; `None` is the Linggen language.
     pub language: Option<String>,
+    /// A note its caller sets beside this turn, for this turn alone: it
+    /// rides beside the turn's opening message, as the aloud note does,
+    /// never in the system prompt and never a row. A task's end told while
+    /// her voice is talking says so here
+    /// (`server::live_talk::watch::note_beside_the_talk`).
+    pub note: Option<String>,
     /// What the page a live voice is opened at says goes on there (a
     /// lesson's part of the instruction); a typed turn has none.
     pub place_text: Option<String>,
@@ -159,6 +165,7 @@ impl AgentEngine {
             withheld,
             allowlist,
             language,
+            note,
             place_text,
             fault,
             followups,
@@ -174,6 +181,7 @@ impl AgentEngine {
         self.withheld_tools = withheld;
         self.turn_tool_allowlist = allowlist;
         self.turn_language = language;
+        self.turn_note = note;
         self.turn_place_text = place_text;
         self.turn_fault = fault;
         self.suggest_followups = followups;
@@ -210,6 +218,7 @@ impl AgentEngine {
             withheld: self.withheld_tools.clone(),
             allowlist: self.turn_tool_allowlist.clone(),
             language: self.turn_language.clone(),
+            note: self.turn_note.clone(),
             place_text: self.turn_place_text.clone(),
             fault: self.turn_fault,
             followups: self.suggest_followups,
@@ -230,6 +239,7 @@ impl AgentEngine {
         self.withheld_tools.clear();
         self.turn_tool_allowlist = None;
         self.turn_language = None;
+        self.turn_note = None;
         self.turn_place_text = None;
         self.turn_fault = false;
         self.suggest_followups = false;

@@ -28,6 +28,7 @@ fn moment() -> TurnSettings {
         withheld: ["agent_chat".to_string()].into(),
         allowlist: Some(["sense".to_string()].into()),
         language: Some("zh-Hans".into()),
+        note: Some("Her voice is talking".into()),
         place_text: Some("What goes on here".into()),
         fault: true,
         followups: true,

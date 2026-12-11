@@ -511,6 +511,8 @@ pub struct AgentEngine {
     pub(crate) turn_aloud: bool,
     /// What of her last reply they did not hear (`TurnSettings::unheard`).
     pub(crate) turn_unheard: Option<String>,
+    /// The note the turn's caller sets beside it (`TurnSettings::note`).
+    pub(crate) turn_note: Option<String>,
     /// Who made the session this engine serves (`SessionMeta::creator`):
     /// `user`, `skill`, `agent`, `mission`, `external`. `None` for an engine
     /// no stored session owns — a delegated `Task` child, a headless run.
@@ -832,6 +834,7 @@ impl AgentEngine {
             turn_fault: false,
             turn_aloud: false,
             turn_unheard: None,
+            turn_note: None,
             session_creator: None,
             session_spec: super::session_spec::SessionSpec::unclaimed(None),
             prompt_profile: super::prompt::profile::PromptProfile::default(),

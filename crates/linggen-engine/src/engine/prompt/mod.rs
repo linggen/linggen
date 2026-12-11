@@ -1208,6 +1208,10 @@ impl AgentEngine {
         if let Some(aloud) = self.aloud_note() {
             insert_before_turn(&mut messages, ChatMessage::new("system", aloud));
         }
+        // What the turn's caller set beside it rides the same way.
+        if let Some(note) = self.turn_note.clone().filter(|_| beside) {
+            insert_before_turn(&mut messages, ChatMessage::new("system", note));
+        }
         if beside && purpose == PromptPurpose::Preview {
             if let Some(world) = self.world_preview() {
                 messages.push(ChatMessage::new("system", world));

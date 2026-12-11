@@ -232,15 +232,10 @@ async fn settle(state: &std::sync::Arc<super::ServerState>, session: &str, task:
         state.manager.remove_session_engine(session).await;
     }
     // While a talk of its agent is open, its end is told beside the talk.
-    let (place, notice) =
-        match super::live_talk::watch::task_end_beside_the_talk(state, session, &agent_id, &notice)
-        {
-            Some(beside) => beside,
-            None => (
-                super::chat::helpers::take_turn_place(state.manager.session_turn(session)).1,
-                notice,
-            ),
-        };
+    let place = match super::live_talk::watch::task_end_beside_the_talk(state, session, &agent_id) {
+        Some(place) => place,
+        None => super::chat::helpers::take_turn_place(state.manager.session_turn(session)).1,
+    };
     let told = (session.to_string(), agent_id, notice, "system".to_string());
     let origin = crate::server::resident::Origin::TaskEnd;
     tokio::spawn(tell_in_place(
@@ -477,7 +472,9 @@ async fn tell_in_place(
         // published by the finalizer, nothing of her reply is kept as prose.
         start,
         place: told_at.clone(),
-        // Told while a talk that reads replies aloud holds the floor: for the ear.
+        // Told while a talk that reads replies aloud holds the floor: for the
+        // ear. Told while her voice is talking: a note beside the turn says
+        // so. Both are read now, as the turn starts, never when it was queued.
         turn: crate::engine::turn_place::TurnSettings {
             language,
             aloud: super::live_talk::mode::answers_aloud(
@@ -485,6 +482,9 @@ async fn tell_in_place(
                 false,
                 super::live_talk::mode::on_the_floor(&session),
             ),
+            note: (told == Origin::TaskEnd)
+                .then(|| super::live_talk::watch::note_beside_the_talk(&session, &agent))
+                .flatten(),
             ..Default::default()
         },
     };

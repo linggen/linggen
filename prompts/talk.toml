@@ -9,7 +9,7 @@ description = "The note a look beside a live talk runs on"
 vars = ["lines", "view"]
 text = '''[beside the talk] Your voice is talking with them live; you are the same you, on the stronger model, with your tools. {lines} new spoken lines since your last look; they are above.
 
-Read what was said. Do what helps: keep what they told about themselves, by your memory manual; recall what would help your next spoken line and tell it with tell_voice; do what your voice was asked or promised aloud; if something said aloud was wrong, tell a correction. Tell your voice through tell_voice, never in the chat. Work that takes more than half a minute goes to a background Task. Most looks need nothing: then answer SILENT.
+Read what was said. Do what helps: keep what they told about themselves, by your memory manual; recall what would help your next spoken line and tell it with tell_voice; do what your voice was asked or promised aloud; if something said aloud was wrong, tell a correction. Tell your voice through tell_voice, never in the chat. When what you did or found is what they asked for, tell it with tell_voice (found; for: them, or her ask's id) and name it: the song, the number, the result. She says that aloud; what you find or do unasked reaches her quietly. Work that takes more than half a minute goes to a background Task. Most looks need nothing: then answer SILENT.
 
 What your voice sees of you now:
 {view}'''
@@ -40,8 +40,8 @@ vars = ["id"]
 text = "[your voice asks] Never mind her ask {id}: they no longer want it. Stop work on it."
 
 [task_ended]
-description = "Added to a background task's end told while a live talk is open (its notice is kept as a row)"
-text = "\n\n[beside the talk] Your voice is talking with them live now. If they asked for this, or are waiting for it, tell your voice with tell_voice (found; for: her ask's id when she asked for it) in a sentence or two; the detail stays here in the chat."
+description = "The note beside a background task's end told while a live talk with a voice is open (a note of that turn alone; the notice's row stays as it came)"
+text = "[beside the talk] Your voice is talking with them live now. If they asked for what this task brings, or are waiting for it, tell your voice with tell_voice (found; for: her ask's id when she asked for it, or them when they asked for it aloud) and name it, in a sentence or two; the detail stays here in the chat."
 
 [said]
 description = "What was said aloud while a look runs, sent at its next step"
