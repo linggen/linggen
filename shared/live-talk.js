@@ -12,6 +12,10 @@ const REPORT_MS = 60_000;
 const RETRY_MS = 1_500;
 const QUIET_MS = 600;
 const CONNECT_MS = 8_000;
+// A connection made again that drops this soon after does not keep coming
+// back: each round mints new grants until the service refuses (seen 12-11,
+// a cascade talk looped every 5 s for half a minute). The talk ends instead.
+const DROPS_AGAIN_MS = 15_000;
 const trim = (text, max) => Array.from(text ?? '').slice(0, max).join('');
 const tail = (text, max) => Array.from(text).slice(-max).join('');
 const tidy = text => text.replace(/\s+/g, ' ').trim();
@@ -425,6 +429,10 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
 
   async function reconnect(seat) {
     if (!active(seat) || seat.reconnecting || seat.finishing || ending) return;
+    if (seat.reconnectedAt !== undefined && now() - seat.reconnectedAt < DROPS_AGAIN_MS) {
+      await finishSeat(seat, 'no_connection');
+      return;
+    }
     seat.reconnecting = true;
     if (seat.mode === 'realtime') flushVoice(seat, true);
     else cutCascade(seat);
@@ -438,6 +446,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     seat.reconnecting = false;
     if (!active(seat)) return;
     if (code) { await finishSeat(seat, code); return; }
+    seat.reconnectedAt = now();
     if (!opening) show({ state: seat.paused ? 'paused' : 'live', code: seat.paused ? 'sound_here' : null });
     quietSoon(seat);
   }

@@ -30,6 +30,14 @@ test('ASR uses the short-key URL, waits for the greeting and ready, then sends P
   assert.equal(socket.append(pcm), false);
 });
 
+test('ASR is told the base language code: zh-Hans is zh', () => {
+  const r = rig();
+  openHearSocket('fake', { ...r.deps, language: 'zh-Hans' });
+  r.ws.open();
+  r.ws.receive({ type: 'session.created' });
+  assert.deepEqual(r.sent[0].session.input_audio_transcription, { language: 'zh' });
+});
+
 test('ASR emits VAD and final lines only, with seconds even for an empty transcript', () => {
   const r = rig();
   const socket = openHearSocket('fake', r.deps);

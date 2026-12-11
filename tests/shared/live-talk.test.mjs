@@ -163,6 +163,29 @@ test('default engine adapter uses the shared channel request, including long-pol
   } finally { delete channel.request; }
 });
 
+test('a cascade connection that drops again soon after it came back ends the talk instead of looping', async () => {
+  const r = room(); await r.controller.start();
+  const tokens = () => r.calls.filter(c => c.name === 'token').length;
+  assert.equal(tokens(), 2);
+  r.hear().ws.close(); await settle();
+  assert.equal(r.controller.view().state, 'live', 'one drop comes back');
+  assert.equal(tokens(), 4);
+  await r.time(5_000);
+  r.hear().ws.close(); await settle();
+  assert.deepEqual([r.controller.view().state, r.controller.view().code], ['ended', 'no_connection']);
+  assert.equal(tokens(), 4, 'no new grants for a connection that keeps dropping');
+});
+
+test('a connection that held a while comes back again when it drops', async () => {
+  const r = room(); await r.controller.start();
+  r.hear().ws.close(); await settle();
+  await r.time(20_000);
+  r.speak().ws.close(); await settle();
+  assert.equal(r.controller.view().state, 'live');
+  assert.equal(r.calls.filter(c => c.name === 'token').length, 6);
+  await r.controller.end();
+});
+
 test('cascade holds late-marked text, streams the opening, skips intermediate segments and shares the budget', async () => {
   const r = room(); await r.controller.start();
   r.said('Run the tests.'); await settle();

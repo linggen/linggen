@@ -100,7 +100,9 @@ export const hear = Object.freeze({
   noUsage: () => ({ seconds: 0 }),
   setup: ({ language } = {}) => session({
     input_audio_format: 'pcm', sample_rate: SPEECH_RATE,
-    input_audio_transcription: language ? { language } : {},
+    // The service names a language by its base code (zh, en); the page's
+    // may carry a script or region (zh-Hans, en-US).
+    input_audio_transcription: language ? { language: language.split('-')[0].toLowerCase() } : {},
     // As measured in S0 (clean synthesized speech). Unproven in a real room:
     // tune threshold and silence by ear with a person and a fan (slice S7).
     turn_detection: { type: 'server_vad', threshold: 0, silence_duration_ms: 500 },
