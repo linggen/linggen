@@ -1,0 +1,164 @@
+{
+  "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back.",
+  "floor_secs": 30,
+  "said_chars": 600,
+  "lines": [
+    {
+      "name": "a person's line starts a look",
+      "who": "person",
+      "gets": {
+        "looks": true
+      }
+    },
+    {
+      "name": "her own line starts no look: the look would tell her what she said, and she would say it again",
+      "who": "ling",
+      "gets": {
+        "looks": false
+      }
+    }
+  ],
+  "looks": [
+    {
+      "name": "a reply with words is kept whole",
+      "reply": "Found it.\n\nThe exam is in May.",
+      "gets": {
+        "kept": "Found it.\n\nThe exam is in May.",
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "a model that answers nothing ends clean: SILENT, never a failure",
+      "reply": "",
+      "gets": {
+        "kept": null,
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "blank space is nothing said",
+      "reply": "  \n ",
+      "gets": {
+        "kept": null,
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "SILENT keeps nothing",
+      "reply": "SILENT",
+      "gets": {
+        "kept": null,
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "SILENT is read in any case, its stop dropped",
+      "reply": "Silent.",
+      "gets": {
+        "kept": null,
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "a final paragraph that is SILENT keeps nothing",
+      "reply": "Checked it.\n\nSILENT",
+      "gets": {
+        "kept": null,
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "SILENT inside a sentence is words",
+      "reply": "I will stay silent",
+      "gets": {
+        "kept": "I will stay silent",
+        "failed": false,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "a provider failure fails the look",
+      "error": "failed",
+      "gets": {
+        "kept": null,
+        "failed": true,
+        "rate_limited": false
+      }
+    },
+    {
+      "name": "a rate limit fails the look and holds the next",
+      "error": "rate_limit",
+      "gets": {
+        "kept": null,
+        "failed": true,
+        "rate_limited": true
+      }
+    },
+    {
+      "name": "a used-up allowance fails the look and holds the next",
+      "error": "usage_limit",
+      "gets": {
+        "kept": null,
+        "failed": true,
+        "rate_limited": true
+      }
+    }
+  ],
+  "quotes": [
+    {
+      "who": "person",
+      "words": "  I moved to Halifax.  ",
+      "gets": "them: I moved to Halifax."
+    },
+    {
+      "who": "ling",
+      "words": "Since when?",
+      "gets": "you, aloud: Since when?"
+    },
+    {
+      "who": "person",
+      "words": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
+      "gets": "them: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
+    }
+  ],
+  "floor": [
+    {
+      "name": "no floor holds nothing",
+      "ends_in_ms": null,
+      "hung_up": false,
+      "gets": {
+        "holds": false
+      }
+    },
+    {
+      "name": "a floor still ahead holds a person's row",
+      "ends_in_ms": 1000,
+      "hung_up": false,
+      "gets": {
+        "holds": true
+      }
+    },
+    {
+      "name": "a floor that is over holds nothing",
+      "ends_in_ms": 0,
+      "hung_up": false,
+      "gets": {
+        "holds": false
+      }
+    },
+    {
+      "name": "the hang-up's last look waits for no floor",
+      "ends_in_ms": 1000,
+      "hung_up": true,
+      "gets": {
+        "holds": false
+      }
+    }
+  ]
+}

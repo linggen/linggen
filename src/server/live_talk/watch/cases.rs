@@ -1,0 +1,200 @@
+//! The watch's decisions, exported for the phone's text side.
+//!
+//! The phone keeps its own watch beside a live talk (`linggen-mobile`
+//! `lib/services/live/talk_watch.dart`, design-chat-voice C1). It drifted
+//! from this one once (2026-12-11: her own lines started looks, and an empty
+//! look failed), so the rules both must keep are built here, through the
+//! engine's own functions, and kept in `src/server/live_talk/watch_cases.json`
+//! beside `talk_view_cases.json`. The phone's tests read a copy of that file;
+//! this test fails when the file is not what the engine says now.
+//!
+//! Rewrite it after a change on purpose:
+//! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh live_talk::watch::cases`.
+//!
+//! What is in it: which kept line starts a look; what a look's reply keeps
+//! and whether the look failed; how a notice quotes a spoken line; when the
+//! rate limit's floor holds. Not in it: the order of looks (one at a time,
+//! what comes meanwhile), and where an ask goes — the phone differs there on
+//! purpose (`talk_watch.dart`'s header).
+
+use super::super::rows::Who;
+use super::*;
+use crate::cannot_run::CannotRun;
+use crate::provider::error::ProviderErrorKind;
+use serde_json::{json, Value};
+
+const FILE: &str = "src/server/live_talk/watch_cases.json";
+
+/// The agent a look runs as in the cases.
+const AGENT: &str = "ling";
+
+/// Which kept lines start a look.
+fn lines() -> Vec<Value> {
+    let case = |name: &str, who: Who, word: &str| json!({"name": name, "who": word, "gets": {"looks": who.starts_a_look()}});
+    vec![
+        case("a person's line starts a look", Who::Person, "person"),
+        case(
+            "her own line starts no look: the look would tell her what she said, and she would say it again",
+            Who::Ling,
+            "ling",
+        ),
+    ]
+}
+
+/// How a look ended: its reply (a run that completed), or how its model
+/// refused it. `error`: `failed` (a provider failure), `rate_limit`,
+/// `usage_limit`.
+fn looks() -> Vec<Value> {
+    let reply = |name: &str, reply: &str| json!({"name": name, "reply": reply});
+    let error = |name: &str, error: &str| json!({"name": name, "error": error});
+    vec![
+        reply(
+            "a reply with words is kept whole",
+            "Found it.\n\nThe exam is in May.",
+        ),
+        reply(
+            "a model that answers nothing ends clean: SILENT, never a failure",
+            "",
+        ),
+        reply("blank space is nothing said", "  \n "),
+        reply("SILENT keeps nothing", "SILENT"),
+        reply("SILENT is read in any case, its stop dropped", "Silent."),
+        reply(
+            "a final paragraph that is SILENT keeps nothing",
+            "Checked it.\n\nSILENT",
+        ),
+        reply("SILENT inside a sentence is words", "I will stay silent"),
+        error("a provider failure fails the look", "failed"),
+        error(
+            "a rate limit fails the look and holds the next",
+            "rate_limit",
+        ),
+        error(
+            "a used-up allowance fails the look and holds the next",
+            "usage_limit",
+        ),
+    ]
+    .into_iter()
+    .map(|mut case| {
+        case["gets"] = look_outcome(&case);
+        case
+    })
+    .collect()
+}
+
+/// What the engine makes of one look case: its run's status as the run
+/// loop leaves it (a reply, even none, completes: `held_loop_tests`), then
+/// the watch's own rules.
+fn look_outcome(case: &Value) -> Value {
+    let provider = |kind| CannotRun::Provider { model: None, kind };
+    let (status, why) = match case["error"].as_str() {
+        None => (AgentRunStatus::Completed, None),
+        Some("failed") => (
+            AgentRunStatus::Failed,
+            Some(provider(ProviderErrorKind::Server5xx)),
+        ),
+        Some("rate_limit") => (
+            AgentRunStatus::Failed,
+            Some(provider(ProviderErrorKind::RateLimit)),
+        ),
+        Some("usage_limit") => (
+            AgentRunStatus::Failed,
+            Some(CannotRun::UsageLimit {
+                model: None,
+                resets_at: "later".into(),
+                resets_in_secs: 60,
+            }),
+        ),
+        Some(other) => panic!("no such error: {other}"),
+    };
+    let ended = ended_of(Some("r1".into()), Some((status, why)));
+    let kept = case["reply"]
+        .as_str()
+        .and_then(|reply| reply_kept(AGENT, reply));
+    json!({"kept": kept, "failed": ended.failed, "rate_limited": ended.rate_limited})
+}
+
+/// How a notice quotes a spoken line.
+fn quotes() -> Vec<Value> {
+    let long = "word ".repeat(200);
+    [
+        ("person", "  I moved to Halifax.  "),
+        ("ling", "Since when?"),
+        ("person", long.as_str()),
+    ]
+    .into_iter()
+    .map(|(who, words)| json!({"who": who, "words": words, "gets": quoted(who == "person", words)}))
+    .collect()
+}
+
+/// When a person's row waits for the floor: `ends_in_ms` from now (null:
+/// no floor; 0: it is over now).
+fn floor() -> Vec<Value> {
+    let now = Instant::now();
+    let case = |name: &str, ends_in_ms: Option<u64>, hung_up: bool| {
+        let st = State {
+            floor_until: ends_in_ms.map(|ms| now + Duration::from_millis(ms)),
+            hung_up,
+            ..Default::default()
+        };
+        json!({"name": name, "ends_in_ms": ends_in_ms, "hung_up": hung_up,
+               "gets": {"holds": floor_holds(&st, now).is_some()}})
+    };
+    vec![
+        case("no floor holds nothing", None, false),
+        case(
+            "a floor still ahead holds a person's row",
+            Some(1_000),
+            false,
+        ),
+        case("a floor that is over holds nothing", Some(0), false),
+        case(
+            "the hang-up's last look waits for no floor",
+            Some(1_000),
+            true,
+        ),
+    ]
+}
+
+/// The file as the engine says it now.
+fn exported() -> Value {
+    json!({
+        "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back.",
+        "floor_secs": WATCH_FLOOR.as_secs(),
+        "said_chars": SAID_CHARS,
+        "lines": lines(),
+        "looks": looks(),
+        "quotes": quotes(),
+        "floor": floor(),
+    })
+}
+
+/// Lock: the case file is what the engine says now.
+#[test]
+fn the_case_file_for_the_phone_is_current() {
+    let now = exported();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
+    let text = format!("{}\n", serde_json::to_string_pretty(&now).unwrap());
+    if std::env::var_os("LINGGEN_WRITE_CASES").is_some() {
+        std::fs::write(&path, &text).unwrap();
+    }
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+        .unwrap_or_default();
+    assert!(kept == now, "{FILE} is not what the engine says now: rewrite it (LINGGEN_WRITE_CASES=1) and give the phone its copy");
+}
+
+/// The two rules the phone broke, said plainly: her line starts no look;
+/// an empty answer is SILENT and no failure.
+#[test]
+fn her_line_starts_no_look_and_an_empty_look_is_silent() {
+    assert!(Who::Person.starts_a_look());
+    assert!(!Who::Ling.starts_a_look());
+    let empty = looks()
+        .into_iter()
+        .find(|case| case["reply"] == "")
+        .unwrap();
+    assert_eq!(
+        empty["gets"],
+        json!({"kept": null, "failed": false, "rate_limited": false})
+    );
+}

@@ -20,6 +20,19 @@ pub(super) enum Who {
     Ling,
 }
 
+impl Who {
+    /// Whether a line of theirs, once kept, has the text side look (design
+    /// § 7.1): a person's does; hers never does: a look on her own line
+    /// tells her what she said and she says it again. The one rule of it
+    /// (`watch_cases.json` holds the phone's text side to it).
+    pub(super) fn starts_a_look(self) -> bool {
+        match self {
+            Who::Person => true,
+            Who::Ling => false,
+        }
+    }
+}
+
 /// One line of the talk.
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct Line {
@@ -94,7 +107,7 @@ impl Talk {
                 }
             }
             said.kept.insert(line.id.trim().to_string());
-            spoke |= line.who == Who::Person;
+            spoke |= line.who.starts_a_look();
         }
         drop(said);
         if spoke {
