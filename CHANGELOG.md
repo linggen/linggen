@@ -17,7 +17,7 @@
 - **Linggen Cloud pays for hearing and speaking** as it does for the live
   voice; what a page used is reported only for what Linggen Cloud paid.
 
-## [3.0.3] - not published yet — fixes after 3.0, and Ling's voice with her text side beside it
+## [3.0.3] - 2026-12-08 — fixes after 3.0, and Ling's voice with her text side beside it
 
 - **The nightly memory tidy can read again.** Unattended, it was refused
   read-only searches such as `rg -m 5 …`: the count was taken for a folder
