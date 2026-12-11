@@ -355,28 +355,33 @@ fn the_eval_snapshot_is_the_doors_list() {
 }
 
 /// Each eval case is shown this door's server text for this machine, as a
-/// host shows its MCP server's instructions — not an older server's.
+/// host shows its MCP server's instructions — not an older server's. A case
+/// tagged `tasks` is also shown the engine's task rules block, as a person's
+/// global rules file carries it; plugin-eval.sh writes both, and this holds
+/// the copy equal to `ling_mem::reminders::RULES_BLOCK` (the one text,
+/// see `the_task_rules_are_the_engines_text`).
 #[test]
 fn the_eval_cases_carry_the_doors_server_text() {
     let text = super::instructions(View::Local);
-    let body = format!("# MCP Server Instructions\n\n## plugin:linggen:linggen\n{text}");
-    let block: String = body
-        .split('\n')
-        .map(|l| {
-            if l.is_empty() {
-                String::new()
-            } else {
-                format!("  {l}")
-            }
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
+    let server = format!("# MCP Server Instructions\n\n## plugin:linggen:linggen\n{text}");
+    let rules = format!(
+        "{server}\n\n# Global rules file (the task rules block, as ~/.claude/CLAUDE.md carries it)\n{}",
+        ling_mem::reminders::RULES_BLOCK
+    );
+    let indent = |body: &str| -> String {
+        body.split('\n')
+            .map(|l| if l.is_empty() { String::new() } else { format!("  {l}") })
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
     let mut cases = Vec::new();
     walk(&root().join("plugins/linggen/evals-isolated"), &mut cases);
     cases.retain(|p| p.file_name().is_some_and(|n| n == "prompt.md"));
     assert!(cases.len() >= 5, "{cases:?}");
     for case in cases {
         let said = std::fs::read_to_string(&case).unwrap();
+        let tasks = said.lines().any(|l| l.starts_with("tags:") && l.contains("tasks"));
+        let block = indent(if tasks { &rules } else { &server });
         assert!(
             said.contains(&format!("append_system_prompt: |\n{block}\n---")),
             "{} carries another server text",
@@ -818,6 +823,11 @@ fn the_task_rules_are_the_engines_text() {
     }
     let mut files = Vec::new();
     walk(&root().join("plugins/linggen"), &mut files);
+    // An eval case's prompt carries the block as plugin-eval.sh writes it from
+    // the engine's answer; `the_eval_cases_carry_the_doors_server_text` holds
+    // that copy equal to the engine's text.
+    let evals = root().join("plugins/linggen/evals-isolated");
+    files.retain(|f| !(f.starts_with(&evals) && f.file_name().is_some_and(|n| n == "prompt.md")));
     files.push(root().join("plugins/linggen/.antigravity-plugin/rules/AGENTS.md"));
     let lines: Vec<&str> = ling_mem::reminders::RULES_TEXT.lines().filter(|l| l.len() > 40).collect();
     assert!(lines.len() > 5, "{lines:?}");
