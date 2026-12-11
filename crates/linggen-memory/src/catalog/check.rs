@@ -36,7 +36,7 @@ pub(super) fn resolve<'a, D: Copy + 'static>(
         _ => return Resolved::Refused(format!("{name}: arguments must be an object")),
     };
     obj.retain(|_, v| !v.is_null());
-    (cat.older_words)(name, &mut obj);
+    (cat.said_empty)(name, &mut obj);
     if let Some(gone) = obj.get("op").and_then(Value::as_str).and_then(|op| cat.retired_op(name, op)) {
         return Resolved::Retired(gone);
     }
@@ -505,7 +505,7 @@ mod tests {
     fn a_models_sloppy_types_are_repaired_per_branch() {
         let (_, args) = call(
             "memory_search",
-            json!({"op": "list", "types": "fact", "indexed": "true", "offset": "10", "day": "", "tier": null}),
+            json!({"op": "list", "types": "fact", "has_summary": "true", "offset": "10", "day": "", "tier": null}),
         );
         assert_eq!(
             args,
@@ -513,11 +513,11 @@ mod tests {
         );
         let (_, args) = call(
             "memory_add",
-            json!({"content": "x", "indexed": "false", "replace_ids": "abc", "skip_dedup": "true", "scope": ""}),
+            json!({"content": "x", "replace_ids": "abc", "skip_dedup": "true", "scope": ""}),
         );
         assert_eq!(
             args,
-            json!({"content": "x", "indexed": false, "replace_ids": ["abc"], "skip_dedup": true})
+            json!({"content": "x", "replace_ids": ["abc"], "skip_dedup": true})
         );
         // The required field is kept even when empty: the store names it.
         let (_, args) = call("memory_add", json!({"content": ""}));

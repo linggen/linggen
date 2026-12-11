@@ -66,8 +66,10 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   `root` or `source_session`; a stamped one is refused.
 - **`memory_delete`** — `id`.
 - Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
-  `bump_used`, `from: derived`) are not listed, but an older plugin's call still
-  works: `catalog/memory.rs` `older_words` (memory-spec.md § Decided).
+  `bump_used`, `from: derived`) are refused like any unknown field since
+  2026-12-11 (no shims). An `update` whose whole change is an empty `summary`
+  clears it: `catalog/memory.rs` `said_empty`, before the check drops empty
+  fields.
 - **`memory_upkeep`** — `op` is required: `session_start`, `recall`,
   `harvest_day`, `days`, `remember_day`, `role`, `sweep`, `chains`,
   `dream_status`, `dream_run`. `session_start` and `recall` are the hosts'

@@ -332,12 +332,10 @@ mod tests {
                 "content": "x",
                 "scope": "~/workspace/linggen/linggen",
                 "summary": "s",
-                "indexed": "false",
                 "global": "TRUE",
                 "replace_ids": "abc123"
             }),
         );
-        assert_eq!(args["indexed"], json!(false));
         assert_eq!(args["global"], json!(true));
         assert_eq!(args["replace_ids"], json!(["abc123"]));
         assert_eq!(args["scope"], json!("~/workspace/linggen/linggen"));
@@ -348,7 +346,7 @@ mod tests {
 
         let search = ran("memory_search", json!({"query": "q", "limit": "5"}));
         assert_eq!(search["limit"], json!(5));
-        let list = ran("memory_search", json!({"op": "list", "indexed": "true", "offset": "10"}));
+        let list = ran("memory_search", json!({"op": "list", "has_summary": "true", "offset": "10"}));
         assert_eq!(list["has_summary"], json!(true));
         assert_eq!(list["offset"], json!(10));
 
@@ -386,13 +384,13 @@ mod tests {
     async fn a_plain_text_refusal_is_reported_as_said() {
         let refusal = (
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Failed to deserialize the JSON body: indexed: invalid type",
+            "Failed to deserialize the JSON body: global: invalid type",
         )
             .into_response();
         let err = read_answer("add", refusal).await.unwrap_err();
         assert!(err.message.contains("HTTP 422"), "{}", err.message);
         assert!(
-            err.message.contains("indexed: invalid type"),
+            err.message.contains("global: invalid type"),
             "{}",
             err.message
         );
@@ -582,7 +580,7 @@ mod tests {
             assert!(props.contains_key(f), "memory_add lacks {f}");
         }
         assert!(!props.contains_key("contexts"));
-        // Gone 2026-12 (an older caller's are read, `older_words`).
+        // Gone 2026-12; a call naming one is refused (strict schemas).
         let texts = format!("{INSTRUCTIONS}{}", serde_json::to_string(&tool_defs()).unwrap());
         for gone in ["indexed", "outcome", "review_at", "derived (", "from=derived", "bump_"] {
             assert!(!texts.contains(gone), "an agent still reads `{gone}`");

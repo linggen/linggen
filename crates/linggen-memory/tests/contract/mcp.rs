@@ -52,31 +52,24 @@ async fn initialize_and_tools_list() {
     }
 }
 
-/// What the plugins of the last release say works at the door that refuses
-/// what it does not know: their fields are read in today's words or past.
+/// The words of the releases before 2026-12 are no call's any more: the
+/// door refuses each (no real users yet: no shims).
 #[tokio::test]
-async fn the_last_releases_calls_are_taken_at_the_door() {
+async fn the_old_words_are_refused_at_the_door() {
     let m = Mem::start().await;
-    let rule = call(
-        &m,
-        "memory_add",
-        json!({"content": "Alex signs commits", "indexed": "true", "from": "derived", "outcome": "positive", "review_at": "2026-12-30"}),
-    )
-    .await["fact"]
-        .clone();
-    assert_eq!((&rule["summary"], &rule["from"]), (&json!("Alex signs commits"), &json!("agent")));
-    let id = &rule["id"];
-    for gone in [json!({"bump_recalled": 1, "bump_used": 1}), json!({"review_at": "2027-01-01"})] {
-        let mut args = gone;
-        args["id"] = id.clone();
-        assert_eq!(call(&m, "memory_update", args).await, rule, "changes nothing");
+    for (tool, args) in [
+        ("memory_add", json!({"content": "x", "indexed": true})),
+        ("memory_add", json!({"content": "x", "from": "derived"})),
+        ("memory_add", json!({"content": "x", "outcome": "positive"})),
+        ("memory_update", json!({"id": "a", "bump_recalled": 1})),
+        ("memory_update", json!({"id": "a", "review_at": "2027-01-01"})),
+        ("memory_update", json!({"id": "a", "status": "solved"})),
+        ("memory_search", json!({"op": "list", "indexed": true})),
+    ] {
+        let env = m.mcp("tools/call", json!({"name": tool, "arguments": args})).await;
+        let refused = env["result"]["isError"] == json!(true) || env.get("error").is_some();
+        assert!(refused, "{tool} {args}: {env}");
     }
-    let rules = |flag: &'static str| json!({"op": "list", flag: true, "from": "derived", "outcome": "positive"});
-    for flag in ["indexed", "has_summary"] {
-        assert_eq!(call(&m, "memory_search", rules(flag)).await.as_array().unwrap().len(), 1);
-    }
-    let out = call(&m, "memory_update", json!({"id": id, "indexed": false})).await;
-    assert!(out.get("summary").is_none(), "{out}");
 }
 
 /// Out of the index the way the tool's own text says it, and not by an
@@ -99,7 +92,7 @@ async fn add_search_list_and_delete_through_tools_call() {
     let added = call(
         &m,
         "memory_add",
-        json!({"content": "Alex prefers green tea", "tier": "semantic", "user_directed": true, "indexed": "false"}),
+        json!({"content": "Alex prefers green tea", "tier": "semantic", "user_directed": true}),
     )
     .await;
     assert_eq!(

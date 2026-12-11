@@ -373,9 +373,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: Some(add_extra),
         // `dream` is the engine's stamp for its `memory` agent — accepted,
-        // never shown to a model (`place::Warrant`). `indexed` is an older
-        // caller's (`memory::index`).
-        hidden: &["skip_dedup", "force", "dream", "indexed"],
+        // never shown to a model (`place::Warrant`).
+        hidden: &["skip_dedup", "force", "dream"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -431,9 +430,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: None,
         // `log_line` is the dream's: its runbook (`agents/memory.md`) names
-        // it, the everyday tool text does not. `indexed` is an older
-        // caller's, `clear_summary` what an empty `summary` becomes.
-        hidden: &["dream", "log_line", "indexed", "clear_summary"],
+        // it, the everyday tool text does not. `clear_summary` is what an
+        // empty `summary` becomes.
+        hidden: &["dream", "log_line", "clear_summary"],
         stamps: &[],
         fixed: &[],
         check: None,
@@ -646,37 +645,19 @@ pub fn catalog() -> &'static Catalog<&'static str> {
     static CATALOG: LazyLock<Catalog<&'static str>> = LazyLock::new(|| {
         Catalog::new(TOOLS.to_vec(), BRANCHES.to_vec(), RETIRED.to_vec())
             .and_then(|c| c.with_retired_ops(RETIRED_OPS.to_vec()))
-            .map(|c| c.with_older_words(older_words))
+            .map(|c| c.with_said_empty(said_empty))
             .expect("memory's catalogue is consistent")
     });
     &CATALOG
 }
 
-/// The fields rows had until 2026-12 and nothing reads any more, with the
-/// counts the last release's hook sends after a turn.
-const DROPPED: [&str; 5] = ["outcome", "clear_outcome", "review_at", "bump_recalled", "bump_used"];
-
-/// What the plugins of the last release say, in today's fields; so their
-/// calls are not refused for a field or a value the tools no longer show.
-/// `indexed` on a write stays as it is: the store reads it
-/// (`memory::index::Asked`).
-pub fn older_words(tool: &str, args: &mut Map<String, Value>) {
-    if !matches!(tool, "memory_search" | "memory_add" | "memory_update") {
-        return;
-    }
-    args.retain(|field, _| !DROPPED.contains(&field.as_str()));
-    if args.get("from").and_then(Value::as_str) == Some("derived") {
-        args.insert("from".into(), json!("agent"));
-    }
-    match tool {
-        "memory_search" => {
-            if let Some(flag) = args.remove("indexed") {
-                args.entry("has_summary").or_insert(flag);
-            }
-        }
-        // Said before the empty fields a model fills in are dropped.
-        "memory_update" => crate::memory::index::read_empty_summary(args),
-        _ => {}
+/// What an empty field means in a memory call, said before the door's check
+/// drops it: an `update` whose whole change is an empty `summary` clears it
+/// (`memory::index::read_empty_summary`, which `call::run` asks too, for
+/// the calls that do not come through a door).
+pub fn said_empty(tool: &str, args: &mut Map<String, Value>) {
+    if tool == "memory_update" {
+        crate::memory::index::read_empty_summary(args);
     }
 }
 

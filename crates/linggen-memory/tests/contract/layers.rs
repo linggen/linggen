@@ -149,8 +149,7 @@ async fn every_write_route_and_only_those_is_queued() {
         ),
         (
             "/api/memory/update",
-            // As sent on: a primary one release older reads the flag.
-            json!({"id": row["id"], "summary": "bees", "indexed": true}),
+            json!({"id": row["id"], "summary": "bees"}),
         ),
         ("/api/memory/delete", json!({"id": "no-such-row"})),
         ("/api/memory/forget", json!({"type": "tried"})),

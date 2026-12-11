@@ -82,15 +82,10 @@ where
 /// it bloats every response by ~13 KB / row (noisy for the model, for logs,
 /// and for the data UI). The CLI's NDJSON output keeps vectors — they
 /// matter for `add --stdin` round-trips.
-///
-/// The flag another machine's older build reads (`memory::index`) is left
-/// out too: whoever is answered here sees the summary, and nothing that
-/// reads an answer (the phone, the skills) asks for more.
 pub(crate) fn fact_public(fact: &Row) -> Value {
     let mut v = serde_json::to_value(fact).unwrap_or_else(|_| Value::Null);
     if let Some(obj) = v.as_object_mut() {
         obj.remove("vector");
-        obj.remove("indexed");
         // A row that names no other row says nothing of links.
         if obj.get("links").and_then(Value::as_array).is_some_and(Vec::is_empty) {
             obj.remove("links");
@@ -164,10 +159,6 @@ pub struct AddRequest {
     /// directory's index under that line (`memory::index`).
     #[serde(default)]
     pub summary: Option<String>,
-    /// An older caller's way to say the same: true alone takes the row's
-    /// opening as its line, false takes it out.
-    #[serde(default)]
-    pub indexed: Option<bool>,
     /// The row is about the person, not the project: store it with no
     /// `scope`, whatever a host stamped. Wins over `cwd` — the stamp hooks
     /// fill `cwd` mechanically, and this is the model saying the stamp is
@@ -328,9 +319,9 @@ pub struct FilterDTO {
     /// whole store.
     #[serde(default)]
     pub contexts_any: Vec<String>,
-    /// Only the rows in their directory's index, or only the rest: what the
-    /// tools call `has_summary`, and every caller before them `indexed`.
-    #[serde(default, rename = "indexed", alias = "has_summary")]
+    /// Only the rows in their directory's index (a row with a summary), or
+    /// only the rest.
+    #[serde(default, rename = "has_summary")]
     pub in_index: Option<bool>,
     /// Whose rows. Absent = the store owner's; an account id = that
     /// person's; `all_accounts: true` = everyone's (maintenance only).
@@ -546,14 +537,11 @@ pub struct UpdateRequest {
     pub log_line: Option<String>,
     /// New one-line summary, which puts the row in its directory's index;
     /// `clear_summary` takes it out, and so does an empty one that is the
-    /// whole change (`memory::index::in_older_words`).
+    /// whole change (`memory::index::read_empty_summary`).
     #[serde(default)]
     pub summary: Option<String>,
     #[serde(default)]
     pub clear_summary: bool,
-    /// See [`AddRequest::indexed`].
-    #[serde(default)]
-    pub indexed: Option<bool>,
     #[serde(default, deserialize_with = "deserialize_optional_lenient")]
     pub r#type: Option<MemoryType>,
     #[serde(default, deserialize_with = "deserialize_optional_lenient")]
@@ -646,19 +634,6 @@ pub struct ForgetRequest {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// What callers of the last release still send is read past: the two
-    /// retired fields, the counts, `derived`.
-    #[test]
-    fn an_older_callers_fields_are_no_error() {
-        let add: AddRequest = serde_json::from_value(json!({
-            "content": "x", "from": "derived", "outcome": "positive", "review_at": "2026-12-30", "indexed": true
-        }))
-        .unwrap();
-        assert_eq!((add.from, add.indexed), (Some(Origin::Agent), Some(true)));
-        let edit = json!({"id": "x", "bump_recalled": 1, "bump_used": 1, "clear_outcome": true, "review_at": "soon"});
-        assert!(serde_json::from_value::<UpdateRequest>(edit).is_ok());
-    }
 
     #[test]
     fn update_takes_scope_and_its_old_name() {

@@ -1886,7 +1886,7 @@ impl MemoryStore {
                 continue;
             };
             for i in 0..ids.len() {
-                let line = super::index::stored(None, true, contents.value(i));
+                let line = super::index::opening(contents.value(i));
                 named.push((ids.value(i).to_string(), line));
             }
         }

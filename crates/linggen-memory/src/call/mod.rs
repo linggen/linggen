@@ -65,9 +65,14 @@ impl Memory {
     pub(crate) async fn run(self: &Arc<Self>, verb: &str, mut args: Value) -> Result<Reply, MemError> {
         self.mark_request();
         let verb = find(verb)?;
-        // Before it is run here or sent on: an older primary reads its index
-        // in its own words.
-        crate::memory::index::in_older_words(verb.name, &mut args);
+        // Before it is run here or sent on: an update whose whole change is
+        // an empty summary clears it (the MCP doors say it earlier too,
+        // `catalog::memory::said_empty`).
+        if verb.name == "update" {
+            if let Some(fields) = args.as_object_mut() {
+                crate::memory::index::read_empty_summary(fields);
+            }
+        }
         // Before forwarding or applying a write: one that comes before the
         // model is warm is kept and applied once it is (`kept`), whatever
         // its route. A search waits for the warm-up up to its bound (the

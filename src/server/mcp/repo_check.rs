@@ -434,12 +434,6 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             "memory_upkeep",
             serde_json::json!({"op": "recall", "query": "what does Alex drink", "limit": 3, "skip_if_warming": true, "tasks": false, "types": ["fact", "preference"], "scope_root": "/w"}),
         ),
-        // Not this plugin's: what the last release's Stop hook sends after
-        // every turn (2.7), taken and changing nothing.
-        (
-            "memory_update",
-            serde_json::json!({"id": "a", "bump_recalled": 1, "bump_used": 0}),
-        ),
         (
             "memory_search",
             serde_json::json!({"query": "a delegated brief", "limit": 3, "skip_if_warming": true}),
@@ -759,11 +753,17 @@ fn no_file_names_an_old_status_word() {
     )
     .unwrap();
     let allowed = ["crates/linggen-memory/src/ops/store_v3.rs", "src/server/mcp/repo_check.rs"];
-    // The test that the store refuses them.
-    let allowed_lines = [(
-        "crates/linggen-memory/src/ops/memory/write.rs",
-        r#"for bad in ["unknown", "solve", "solved", "new"] {"#,
-    )];
+    // The tests that the store and the door refuse them.
+    let allowed_lines = [
+        (
+            "crates/linggen-memory/src/ops/memory/write.rs",
+            r#"for bad in ["unknown", "solve", "solved", "new"] {"#,
+        ),
+        (
+            "crates/linggen-memory/tests/contract/mcp.rs",
+            r#"("memory_update", json!({"id": "a", "status": "solved"})),"#,
+        ),
+    ];
     let mut files = Vec::new();
     for dir in [
         "src", "crates", "tests", "plugins", "agents", "missions", "doc", "ui/src", "ui/tests",

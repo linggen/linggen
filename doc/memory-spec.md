@@ -52,8 +52,9 @@ Show this table whenever memory's fields are discussed.
 
 `tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
 migrated still has them. The v3 store (built 2026-12-11) dropped
-`outcome`, `used`, `review_at` and `indexed`; in a row's JSON `indexed`
-is still sent beside a summary, so an older export restores as it read.
+`outcome`, `used`, `review_at` and `indexed`; a row's JSON and the calls
+name none of them since 2026-12-11 (no real users yet: no shims, Hanli's
+rule), so a replica Mac moves to a new build with its primary.
 The store's step to v3 runs at its open: a copy under
 `backups/schema-v3-<ts>/`, the summaries settled by the old flag, the
 sidecar set to 3 (an older engine then refuses the store), the old status
@@ -406,10 +407,9 @@ the count line every turn is now wanted, with the ids it touches):
   empty and unread; `indexed` as a copy of "has a summary", also on the sync
   wire and in an export, so a person who goes back a version, and a replica one
   version older, keep their index.
-- An older caller is not refused: `indexed: true` with no summary gives the row
-  its opening as one, `indexed: false` clears it, `derived` reads as `agent`,
-  the other retired names are dropped. Only a `forget` by `outcome` is refused:
-  without its filter it would delete more.
+- An older caller's words are refused at the door since 2026-12-11 (no
+  shims); a stored `derived` still reads as `agent`. A `forget` naming
+  `outcome` over HTTP is refused: without its filter it would delete more.
 - The dream goes by `updated_at`, else `occurred_at`, else `created_at`: the
   clock the sweep already uses. A row the dream itself edits or moves down, and
   one the sweep renews, stays judged; any other edit of its text or status has

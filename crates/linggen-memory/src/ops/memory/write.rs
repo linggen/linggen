@@ -46,7 +46,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
         super::settle::raise(row, fact.status, tier, warrant)?;
     }
     fact.scope = scope;
-    fact.summary = Asked::of(req.summary.as_deref(), req.indexed, false).summary(None, tier, &fact.content);
+    fact.summary = Asked::of(req.summary.as_deref(), false).summary(None, tier);
     fact.occurred_at = req.occurred_at;
     fact.source_session = req.source_session;
     fact.host = req.host;
@@ -264,7 +264,7 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     fact.tier = tier;
     fact.status = r.status.unwrap_or_default();
     fact.scope = written_scope(r.scope.or(r.cwd), r.global || tier == Tier::Core);
-    fact.summary = Asked::of(r.summary.as_deref(), r.indexed, false).summary(None, tier, &fact.content);
+    fact.summary = Asked::of(r.summary.as_deref(), false).summary(None, tier);
     fact.occurred_at = r.occurred_at;
     fact.source_session = r.source_session;
     fact.host = r.host;
