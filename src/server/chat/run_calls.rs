@@ -321,22 +321,6 @@ fn same_run(run: &UnansweredRun, m: &ChatMsg) -> bool {
     }
 }
 
-/// Each side's open run: the text side's and the voice's, read apart.
-#[derive(Default)]
-struct OpenRuns {
-    text: Option<Open>,
-    voice: Option<Open>,
-}
-
-impl OpenRuns {
-    fn of(&mut self, side: Side) -> &mut Option<Open> {
-        match side {
-            Side::Text => &mut self.text,
-            Side::Voice => &mut self.voice,
-        }
-    }
-}
-
 /// A row that opens a turn of the text side: a person's (or the engine's
 /// prompt in their place), or the engine's notice to an agent (a task's end).
 fn opens_a_turn(m: &ChatMsg) -> bool {
@@ -347,8 +331,8 @@ fn opens_a_turn(m: &ChatMsg) -> bool {
 
 /// The run `open` held is over with no words after it: its row, unless a
 /// hidden kickoff opened it.
-fn close(open: &mut Option<Open>, out: &mut RunCalls) {
-    if let Some(o) = open.take() {
+fn close(open: Option<Open>, out: &mut RunCalls) {
+    if let Some(o) = open {
         if o.kickoff != Kickoff::Hidden {
             out.unanswered.push(o.run);
         }
@@ -359,25 +343,29 @@ fn close(open: &mut Option<Open>, out: &mut RunCalls) {
 /// flight, so its last run on each side is still live, not cut off.
 pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
     let mut out = RunCalls::default();
-    let mut open = OpenRuns::default();
+    // Each side's open run: the text side's and the voice's, read apart.
+    let mut open: HashMap<Side, Open> = HashMap::new();
     let mut kickoffs = Kickoffs::new();
 
     for (i, m) in history.iter().enumerate() {
         let side = m.side();
-        if side == Side::Voice {
+        let text = side == Side::Text;
+        if !text {
             kickoffs.voice();
         }
         if m.is_observation {
-            let open = open.of(side);
             match tool_row(m, &m.from_id) {
                 Some(ToolRow::Call { name, args }) => {
-                    if open.as_ref().is_some_and(|o| !same_run(&o.run, m)) {
-                        close(open, &mut out);
+                    if open.get(&side).is_some_and(|o| !same_run(&o.run, m)) {
+                        close(open.remove(&side), &mut out);
                     }
-                    let o = open.get_or_insert_with(|| {
-                        let kickoff = match side {
-                            Side::Text => kickoffs.take(),
-                            Side::Voice => Kickoff::Shown,
+                    // The voice's runs open with its talk: only the text
+                    // side's are told apart by what opened them.
+                    let o = open.entry(side).or_insert_with(|| {
+                        let kickoff = if text {
+                            kickoffs.take()
+                        } else {
+                            Kickoff::Shown
                         };
                         Open::new(i, m, kickoff)
                     });
@@ -389,7 +377,7 @@ pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
                     o.reach(i, m);
                 }
                 _ => {
-                    if let Some(o) = open.as_mut() {
+                    if let Some(o) = open.get_mut(&side) {
                         o.result(i, m);
                     }
                 }
@@ -399,39 +387,33 @@ pub(crate) fn run_calls(history: &[ChatMsg], running: bool) -> RunCalls {
         // A spoken row: its side's run's own words answer it (and carry its
         // calls); a new turn's opener on that side (the user, or another
         // agent addressing it) means it never did.
-        if side == Side::Text && opens_a_turn(m) {
+        if text && opens_a_turn(m) {
             let hidden = crate::server::resident::is_engine_prompt(&m.from_id, &m.content);
             kickoffs.opened(hidden);
         }
-        let open = open.of(side);
-        if let Some(agent) = open.as_ref().map(|o| o.run.agent.clone()) {
-            if m.from_id == agent {
-                let calls = open.take().map(|o| o.run.calls).unwrap_or_default();
-                out.answered.insert(i, calls);
-            } else if m.author().is_person() || m.to_id == agent {
-                // A message the run took in mid-turn: the same run has rows
-                // after it, so it went on rather than stopping here.
-                if let Some(o) = open.as_mut() {
-                    o.run.continued = o.run.run_id.as_ref().is_some_and(|run| {
-                        history[i + 1..]
-                            .iter()
-                            .any(|r| r.run_id.as_ref() == Some(run))
-                    });
-                }
-                close(open, &mut out);
+        let Some(agent) = open.get(&side).map(|o| o.run.agent.clone()) else {
+            continue;
+        };
+        if m.from_id == agent {
+            let calls = open.remove(&side).map(|o| o.run.calls).unwrap_or_default();
+            out.answered.insert(i, calls);
+        } else if m.author().is_person() || m.to_id == agent {
+            // A message the run took in mid-turn: the same run has rows
+            // after it, so it went on rather than stopping here.
+            if let Some(o) = open.get_mut(&side) {
+                o.run.continued = o.run.run_id.as_ref().is_some_and(|run| {
+                    history[i + 1..]
+                        .iter()
+                        .any(|r| r.run_id.as_ref() == Some(run))
+                });
             }
+            close(open.remove(&side), &mut out);
         }
     }
-    if running {
-        for o in [open.text.as_mut(), open.voice.as_mut()]
-            .into_iter()
-            .flatten()
-        {
-            o.run.live = true;
-        }
+    for (_, mut o) in open {
+        o.run.live = running;
+        close(Some(o), &mut out);
     }
-    close(&mut open.text, &mut out);
-    close(&mut open.voice, &mut out);
     // Each side closes its runs in its own order: the rows go by where each run ends.
     out.unanswered.sort_by_key(|run| run.after);
     out

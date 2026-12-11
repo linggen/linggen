@@ -421,6 +421,8 @@ fn a_side_is_matched_in_one_place() {
             "crates/linggen-engine/src/engine/agent/mod.rs",
             // A row names a side unless it is the default (`Side::on_row`).
             "crates/linggen-engine/src/state_fs/side.rs",
+            // The chat's history reads each side's runs apart (`run_calls`).
+            "src/server/chat/run_calls.rs",
             // The watch reads the voice's spoken lines (`watch::said`).
             "src/server/live_talk/watch.rs",
             // The running turns of one side: the text side's give way, the voice's is the talk.
