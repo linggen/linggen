@@ -120,17 +120,14 @@ index and the skills listing; it is not a fifth way beside them.
   the wrapper; a call with missing arguments is answered with its arguments.
 - A listed name called directly, without `use_tool`, is the same call: models
   do it, and the gate sees no difference.
-- A live voice has in hand: `find_tools`, `use_tool`, `WebSearch`,
-  `WebFetch`, `memory_search`, `memory_add`, `recent_activity`, and the tools
-  the app it stands in declares. Each of the seven has a
-  one-line card beside its full description, held by a test. A voice always
-  has a directory. Who has what
-  in hand is one function, `AgentEngine::in_hand` (`turn_place/toolset.rs`); the
-  shorter names a voice calls are mapped in `catalogue/cards.rs`. Measured: with
-  the long descriptions a voice model often did not look things up; with
-  nothing in hand it missed plain needs; with `RunApp` in hand it opened the
-  music app instead of playing. So opening an app is an entry in the app's
-  own folder.
+- A live voice holds `VOICE_HAND` only (**The voice's hand**, below): no
+  directory, `find_tools` or `use_tool`; the rest is her text side's. Who has
+  what in hand is one function, `AgentEngine::in_hand` (`turn_place/toolset.rs`);
+  the shorter names a voice calls are mapped in `catalogue/cards.rs`. Measured
+  when a voice still held tools of its own: with the long descriptions a voice
+  model often did not look things up; with nothing in hand it missed plain
+  needs; with `RunApp` in hand it opened the music app instead of playing. So
+  opening an app is an entry in the app's own folder.
 - A voice's prompt says in a few lines what Linggen is and where its guide is
   (`linggen.dev/guide.md`, read with `WebFetch`); without them she said she did
   not know.
