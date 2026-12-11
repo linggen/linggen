@@ -68,9 +68,12 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
 - Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
   `bump_used`, `from: derived`) are not listed, but an older plugin's call still
   works: `catalog/memory.rs` `older_words` (memory-spec.md § Decided).
-- **`memory_upkeep`** — `op` is required: `session_start`, `harvest_day`,
-  `days`, `remember_day`, `role`, `sweep`, `chains`, `dream_status`,
-  `dream_run`.
+- **`memory_upkeep`** — `op` is required: `session_start`, `recall`,
+  `harvest_day`, `days`, `remember_day`, `role`, `sweep`, `chains`,
+  `dream_status`, `dream_run`. `session_start` and `recall` are the hosts'
+  calls (the hooks and the engine's chat): `recall` is a turn's recall,
+  rendered — `{rows, block, capture}`, every word memory's
+  (`ops/reminders.rs`).
   `dream_lease` is retired (2026-11-30): not listed, but an older runbook's
   call is answered ok and does nothing (`Views::RETIRED`), as are the
   `holder` and `promoted` it still sends to `remember_day`.
@@ -215,8 +218,8 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
 - **Claude Code plugin `linggen`**:
   - `.mcp.json` → one server, `linggen`, at the engine endpoint
     (`http://127.0.0.1:9527/mcp`).
-  - Hooks: the same per-turn recall hook (`recall.sh`, CLI-based — no MCP
-    round-trip in a shell hook) + session-start core load.
+  - Hooks: the per-turn recall hook (`recall.sh`: one `memory_upkeep
+    op=recall` call over `/mcp`, its answer printed) + session-start core load.
   - Autostart: start the daemon on `:9527` when the `ling` binary exists; when
     it doesn't, install the engine in the **background** (detached — session
     start never blocks; lock dir prevents races; `LINGGEN_NO_ENGINE_INSTALL=1`

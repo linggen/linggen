@@ -214,8 +214,8 @@ PY
     else
       fail "$host recall: lines carry from=, capture nudge" "$(printf '%s' "$out" | head -c 200 | tr '\n' ' ')"
     fi
-    expect "$host recall: scope_root sent (not cwd_scope)" "$(sent memory_search)" \
-      '.scope_root == "'"$PROJ"'" and (has("cwd_scope") | not)' "search args"
+    expect "$host recall: op=recall, scope_root sent (not cwd_scope)" "$(sent recall)" \
+      '.op == "recall" and .scope_root == "'"$PROJ"'" and (has("cwd_scope") | not)' "recall args"
     if printf '%s' "$out" | grep -q 'Sanji'; then fail "$host recall: no cross-project rows" "a sanji row surfaced"
     else pass "$host recall: no cross-project rows"; fi
   }

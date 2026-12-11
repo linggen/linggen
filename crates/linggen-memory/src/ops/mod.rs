@@ -42,6 +42,7 @@ pub mod migration;
 pub mod network;
 pub mod primary;
 pub mod recalls;
+pub mod reminders;
 pub mod session;
 pub mod stats;
 pub(crate) mod store_v3;

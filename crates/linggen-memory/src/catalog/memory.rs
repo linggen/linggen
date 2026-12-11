@@ -51,7 +51,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_upkeep",
-        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
+        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start, recall its call before each turn. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
         implicit_op: None,
     },
     ToolDoc {
@@ -291,6 +291,41 @@ pub const BRANCHES: &[Branch<&str>] = &[
         dispatch: "tasks",
     },
     Branch {
+        tool: "memory_upkeep",
+        op: "recall",
+        note: "",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "query":    {"type": "string", "description": "The person's prompt this turn."},
+                    "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root."},
+                    "limit":    {"type": "integer", "description": "Rows to recall. Default 10."}
+                },
+                "required": ["query"]
+            })
+        },
+        extra: None,
+        // As on the semantic search (its fields), and `tasks`: an app's own
+        // recall says no count line.
+        hidden: &[
+            "min_score",
+            "type",
+            "types",
+            "skip_if_warming",
+            "uncounted",
+            "whole_memory",
+            "push",
+            "tasks",
+        ],
+        stamps: &[Stamp::always("scope_root")],
+        fixed: &[],
+        check: None,
+        timeout_ms: CALL_TIMEOUT_MS,
+        views: Views::ALL,
+        dispatch: "recall",
+    },
+    Branch {
         tool: "memory_search",
         op: "get",
         note: "",
@@ -322,7 +357,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "status": {"type": "string", "enum": Status::NAMES, "description": STATUS_WORDS},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "from":     {"type": "string", "enum": ["user", "agent"], "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."},
-                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"))},
+                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", crate::tier_rule!())},
                     "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."},
                     "summary":  {"type": "string", "description": "For a standing rule the user states (\"always…\", \"from now on…\"), and for nothing else: one line, ≤ 80 chars, saying what the rule is. It puts the row in its scope's index: the line loads at every session start in that directory or below. Leave it out on an ordinary row."},
                     "host":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the committing runtime."},

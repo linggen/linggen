@@ -90,6 +90,13 @@ pub(in crate::ops) async fn get(state: &Memory, req: GetRequest) -> Result<Value
 }
 
 pub(in crate::ops) async fn search(state: &Memory, req: SearchRequest) -> Result<Value, MemError> {
+    Ok(Value::Array(scored_facts_public(&search_hits(state, req).await?)))
+}
+
+/// [`search`]'s rows, scored, before they are put into words — what a
+/// turn's recall renders (`ops::reminders`). Counted as handed to a model
+/// unless `uncounted`.
+pub(in crate::ops) async fn search_hits(state: &Memory, req: SearchRequest) -> Result<Vec<Hit>, MemError> {
     if req.query.trim().is_empty() {
         return Err(MemError::bad_request("query must not be empty"));
     }
@@ -135,7 +142,7 @@ pub(in crate::ops) async fn search(state: &Memory, req: SearchRequest) -> Result
     if !req.uncounted {
         crate::ops::recalls::note(state, &results);
     }
-    Ok(Value::Array(scored_facts_public(&results)))
+    Ok(results)
 }
 
 async fn scored(

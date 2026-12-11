@@ -398,7 +398,7 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
     // The literal shapes, tied to the line in each hook that builds them.
     let written = [
         ("autostart.sh", "{op: \"session_start\", cwd: $c, upkeep: $u}"),
-        ("recall.sh", "{query:$q, limit:$l, skip_if_warming:true}"),
+        ("recall.sh", "{op:\"recall\", query:$q, limit:$l, skip_if_warming:true}"),
         (
             "recall-on-delegate.sh",
             "{query:$q, limit:$l, skip_if_warming:true} + (if ($c | length) > 0 then {scope_root:$c} else {} end)",
@@ -426,8 +426,13 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             serde_json::json!({"op": "session_start", "cwd": "/w/p", "upkeep": "remote"}),
         ),
         (
-            "memory_search",
-            serde_json::json!({"query": "what does Alex drink", "limit": 5, "skip_if_warming": true, "push": true, "scope_root": "/w"}),
+            "memory_upkeep",
+            serde_json::json!({"op": "recall", "query": "what does Alex drink", "limit": 3, "skip_if_warming": true, "scope_root": "/w", "min_score": 0.5}),
+        ),
+        // The engine's own turn recall (chat/runtime.rs), an app's included.
+        (
+            "memory_upkeep",
+            serde_json::json!({"op": "recall", "query": "what does Alex drink", "limit": 3, "skip_if_warming": true, "tasks": false, "types": ["fact", "preference"], "scope_root": "/w"}),
         ),
         // Not this plugin's: what the last release's Stop hook sends after
         // every turn (2.7), taken and changing nothing.
@@ -648,32 +653,19 @@ fn the_host_filled_text_is_the_stamps_table() {
     }
 }
 
-/// The tier rule is ONE file, `plugins/linggen/hooks/memory-rule.txt`. Every
-/// surface that says it reads that file (the server texts of both views,
-/// the engine's capture reminder, memory's own server text and the
-/// plugin's hook); no live file keeps a second copy of the sentences it
-/// replaced. A convention nobody enforces is forgotten by the next session.
+/// The tier rule is one constant (`ling_mem::reminders::TIER_RULE`). Every
+/// surface that says it takes it from there (the server texts of both
+/// views, the capture reminder, memory's own server text, `memory_add`'s
+/// `tier`); no live file keeps a second copy of the sentences it replaced.
 #[test]
-fn the_tier_rule_is_one_file() {
-    let rule_path = root().join("plugins/linggen/hooks/memory-rule.txt");
-    let rule = std::fs::read_to_string(&rule_path).unwrap();
-    assert!(rule.len() > 100 && !rule.ends_with('\n'), "the rule file is one paragraph, no trailing newline");
-
+fn the_tier_rule_is_one_constant() {
+    let rule = ling_mem::reminders::TIER_RULE;
     for view in [View::Local, View::Remote] {
-        assert!(super::instructions(view).contains(&rule), "{view:?} server text lacks the rule");
+        assert!(super::instructions(view).contains(rule), "{view:?} server text lacks the rule");
     }
     assert!(
-        crate::engine::prompt::core_block::CAPTURE_REMINDER.contains(&rule),
+        ling_mem::reminders::CAPTURE_REMINDER.contains(rule),
         "the capture reminder lacks the rule"
-    );
-    let hook = std::fs::read_to_string(root().join("plugins/linggen/hooks/recall.sh")).unwrap();
-    assert!(hook.contains("memory-rule.txt"), "recall.sh does not read the rule file");
-    // The hook's per-turn line is the engine's reminder with the rule as `%s`.
-    let reminder = crate::engine::prompt::core_block::CAPTURE_REMINDER;
-    let template = reminder.replace(&rule, "%s");
-    assert!(
-        hook.contains(&format!("printf '\\n{template}\\n'")),
-        "recall.sh's capture line differs from CAPTURE_REMINDER: {template}"
     );
     for tool in ["memory_add"] {
         let defs = catalog().tools_list(View::Local);
@@ -714,46 +706,38 @@ fn the_tier_rule_is_one_file() {
     assert!(found.is_empty(), "old tier wording in live files:\n{}", found.join("\n"));
 }
 
-/// What a turn's recall says after the rows is two plugin files, each read by
-/// the plugin's hook, the engine and the Antigravity staging: the wrong-memory
-/// footer (`recall-note.txt`) and the not-settled line (`solve-note.txt`, its
-/// `<ids>` filled by the caller). No second copy of either in the engine or
-/// the hook.
+/// What memory says to an agent outside a tool's text is memory's
+/// (`ling_mem::reminders`): the plugin's hooks print what an answer carries,
+/// and keep no words of their own beside them — no text file, no line
+/// format, no note. The engine's turn recall takes the same answer.
 #[test]
-fn the_recall_notes_are_the_plugins_files() {
-    use crate::engine::prompt::core_block::{RECONCILE_FOOTER, SOLVE_NOTE};
+fn the_reminders_are_memorys_words() {
     let hooks = root().join("plugins/linggen/hooks");
-    let read = |name: &str| std::fs::read_to_string(hooks.join(name)).unwrap();
-    let (footer, solve) = (read("recall-note.txt"), read("solve-note.txt"));
-    assert!(
-        !footer.ends_with('\n') && !solve.ends_with('\n'),
-        "no trailing newline"
-    );
-    assert!(
-        RECONCILE_FOOTER.ends_with(&footer),
-        "RECONCILE_FOOTER is not recall-note.txt"
-    );
-    assert_eq!(SOLVE_NOTE, solve, "SOLVE_NOTE is not solve-note.txt");
-    assert!(
-        solve.contains("<ids>") && solve.starts_with("Not settled: <ids>."),
-        "{solve}"
-    );
-    let hook = read("recall.sh");
-    for file in ["recall-note.txt", "solve-note.txt"] {
-        assert!(hook.contains(file), "recall.sh does not read {file}");
+    let mut texts = Vec::new();
+    for entry in std::fs::read_dir(&hooks).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_some_and(|e| e == "txt") {
+            texts.push(path.file_name().unwrap().to_string_lossy().to_string());
+        }
     }
-    let stage =
-        std::fs::read_to_string(root().join("plugins/linggen/scripts/antigravity.sh")).unwrap();
-    for file in [
-        "hooks/recall-note.txt",
-        "hooks/solve-note.txt",
-        "hooks/memory-rule.txt",
-    ] {
-        assert!(
-            stage.contains(&format!("\"{file} {file}\"")),
-            "antigravity.sh does not stage {file}"
-        );
+    assert!(texts.is_empty(), "words in files beside the hooks: {texts:?}");
+    let hook = std::fs::read_to_string(hooks.join("recall.sh")).unwrap();
+    let runtime = std::fs::read_to_string(root().join("src/server/chat/runtime.rs")).unwrap();
+    let words = [
+        "From memory (",
+        "Memory capture:",
+        "a recalled row is wrong",
+        "Open tasks:",
+        "not settled",
+        "Not settled",
+    ];
+    for (file, text) in [("recall.sh", &hook), ("runtime.rs", &runtime)] {
+        for w in words {
+            assert!(!text.contains(w), "{file} writes memory's words itself: {w:?}");
+        }
     }
+    assert!(hook.contains("op:\"recall\""), "recall.sh does not ask memory for the recall");
+    assert!(runtime.contains("\"op\": \"recall\""), "runtime.rs does not ask memory for the recall");
     // The upkeep line is the session start's, never a prompt's: no hook of a
     // prompt asks for the days.
     assert!(
@@ -807,25 +791,17 @@ fn no_file_names_an_old_status_word() {
     assert!(found.is_empty(), "old status words (now todo / close):\n{}", found.join("\n"));
 }
 
-/// The hooks, the engine's recall and the memory page each name the status
-/// values in their own language; `ling_mem::memory::Status` decides them and
-/// `settle` decides which are open. Each copy is built here from those two:
-/// a value added or an open set changed fails until every copy follows.
+/// The memory page names the status values in its own language;
+/// `ling_mem::memory::Status` decides them. The copy is built here from it:
+/// a value added fails until the page follows. (The hooks and the engine's
+/// recall name none: memory renders what they print.)
 #[test]
 fn the_status_words_outside_the_store_follow_it() {
     use ling_mem::memory::Status;
-    let open: Vec<&str> = Status::NAMES
-        .iter()
-        .copied()
-        .filter(|n| n.parse::<Status>().unwrap().is_open())
-        .collect();
     let quoted = |q: &str, sep: &str, words: &[&str]| {
         words.iter().map(|w| format!("{q}{w}{q}")).collect::<Vec<_>>().join(sep)
     };
-    let jq = open.iter().map(|w| format!(".status == \"{w}\"")).collect::<Vec<_>>().join(" or ");
     let copies = [
-        ("src/server/chat/runtime.rs", format!("Some({})", quoted("\"", " | ", &open)), 1),
-        ("plugins/linggen/hooks/recall.sh", jq, 2),
         (
             "ui/src/components/memory/memoryApi.mts",
             format!("status?: {} | null;", quoted("'", " | ", &Status::NAMES)),

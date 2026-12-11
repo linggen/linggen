@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# What recall.sh asks for and prints: one line per row, in the shape the
-# hosts and the engine share, and as many rows as it asked for (memory counts
-# what it answers with). It makes one call and writes nothing. The tier rule
-# (memory-rule.txt) and the wrong-memory footer (recall-note.txt) follow.
+# What recall.sh asks for and prints: one recall call (memory_upkeep
+# op=recall) asking for as many rows as the person set (memory counts what it
+# answers with), then memory's own words as they come — the block, then the
+# capture nudge. It writes nothing and has no words of its own (the words and
+# the line format are memory's: ops/reminders.rs and its tests).
 # A fake MCP door (python) records calls.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -21,9 +22,8 @@ class H(http.server.BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         p = body["params"]
-        if p["name"] == "memory_search" and "query" in p["arguments"]:
-            text = json.dumps([{"id": "AAA1", "content": "bees row", "type": "fact", "from": "user", "host": "codex", "created_at": "2026-11-01T09:00:00Z", "score": 0.9},
-                               {"id": "BBB2", "content": "goats row", "type": "fact", "score": 0.8}])
+        if p["name"] == "memory_upkeep" and p["arguments"].get("op") == "recall":
+            text = json.dumps({"rows": [{"id": "AAA1"}], "block": "ROW AAA1\n\nNOTE\n\nCOUNT", "capture": "CAPTURE"})
         else:
             text = "{}"
         log.write(json.dumps(p) + "\n"); log.flush()
@@ -38,23 +38,28 @@ for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$tmp/port" ] && break; sleep 0.3; done
 export LINGGEN_HOST=127.0.0.1 LINGGEN_PORT="$(cat "$tmp/port")"
 
 out="$(jq -nc '{prompt:"tell me about the bees please", cwd:"/nonexistent", session_id:"s-1"}' | bash "$here/../recall.sh")"
-want='From memory (fact, from=user, codex, 2026-11-01, score=0.9, id=AAA1): bees row
-From memory (fact, from=agent, unknown, , score=0.8, id=BBB2): goats row'
-[ "$(printf '%s\n' "$out" | head -2)" = "$want" ] || fail "the lines changed: $out"
-note="$(cat "$here/../recall-note.txt")"
-case "$out" in *"$note"*) ;; *) fail "recall.sh did not print recall-note.txt" ;; esac
-[ "${#note}" -le 450 ] || fail "the footer is over 450 chars"
-rule="$(cat "$here/../memory-rule.txt")"
-case "$out" in *"$rule"*) ;; *) fail "recall.sh did not print memory-rule.txt" ;; esac
+want='ROW AAA1
+
+NOTE
+
+COUNT
+
+CAPTURE'
+[ "$out" = "$want" ] || fail "printed: $out"
 [ "$(wc -l <"$tmp/calls" | tr -d ' ')" = 1 ] || fail "more than one call: $(cat "$tmp/calls")"
-[ "$(jq -c '[.name, .arguments.limit]' "$tmp/calls")" = '["memory_search",3]' ] || fail "asked for: $(cat "$tmp/calls")"
+[ "$(jq -c '[.name, .arguments.op, .arguments.limit, .arguments.skip_if_warming, (.arguments | has("min_score"))]' "$tmp/calls")" = '["memory_upkeep","recall",3,true,false]' ] || fail "asked for: $(cat "$tmp/calls")"
 [ -z "$(find "$tmp" -name 'linggen-pushed*')" ] || fail "recall.sh left a file"
 
-# As many as the person set, asked for and printed.
+# As many as the person set, at the floor they set, asked for.
 : >"$tmp/calls"
-out="$(jq -nc '{prompt:"tell me about the bees please"}' | LINGGEN_RECALL_TOPK=1 bash "$here/../recall.sh")"
-[ "$(printf '%s\n' "$out" | grep -c '^From memory')" = 1 ] || fail "TOPK=1 printed: $out"
-[ "$(jq -c .arguments.limit "$tmp/calls")" = 1 ] || fail "TOPK=1 asked for: $(cat "$tmp/calls")"
+jq -nc '{prompt:"tell me about the bees please"}' | LINGGEN_RECALL_TOPK=1 LINGGEN_RECALL_MIN_SCORE=0.5 bash "$here/../recall.sh" >/dev/null
+[ "$(jq -c '[.arguments.limit, .arguments.min_score]' "$tmp/calls")" = '[1,0.5]' ] || fail "TOPK=1 asked for: $(cat "$tmp/calls")"
+
+# A short prompt is asked too: memory says the count line, and cuts the search.
+: >"$tmp/calls"
+out="$(jq -nc '{prompt:"ok"}' | bash "$here/../recall.sh")"
+[ "$(jq -r .arguments.query "$tmp/calls")" = ok ] || fail "short prompt: $(cat "$tmp/calls")"
+case "$out" in *COUNT*) ;; *) fail "short prompt printed: $out" ;; esac
 
 # No door: silent, exit 0.
 jq -nc '{prompt:"tell me about the bees please"}' | LINGGEN_PORT=1 bash "$here/../recall.sh" || fail "must exit 0 on failure"

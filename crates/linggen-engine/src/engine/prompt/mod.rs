@@ -2,8 +2,7 @@
 //!
 //! - `profile` — `PromptProfile` (owner/consumer prompt-set selector).
 //! - `core_block` — renders the `tier=core` rows from `ling-mem` into
-//!   the system prompt's always-on core block + owns the shared
-//!   `RECONCILE_FOOTER` instruction string.
+//!   the system prompt's always-on core block.
 //!
 //! This submodule is purely organizational — prompt assembly is an
 //! internal engine concern, not an extension-type contract like

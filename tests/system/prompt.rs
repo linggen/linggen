@@ -302,7 +302,7 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
         !prompt.contains("## Index — "),
         "a $HOME session got an index"
     );
-    assert!(prompt.contains("## Not settled yet"), "home is not told what is open:\n{prompt}");
+    assert!(prompt.contains("## Open tasks"), "home is not told what is open:\n{prompt}");
     assert!(prompt.contains("Vet visit"), "the person's open row is missing");
     assert!(!prompt.contains("Dock plan"), "a project's open row leaked to $HOME");
 

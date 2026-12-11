@@ -438,7 +438,7 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
     }
     let block = start["open_block"].as_str().unwrap();
     assert!(
-        block.starts_with("## Not settled yet\nWhen one of these moves on:"),
+        block.starts_with("## Open tasks\nThese are your open tasks (active first)"),
         "{block}"
     );
     assert!(

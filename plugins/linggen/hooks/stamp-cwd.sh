@@ -12,6 +12,7 @@
 #                                  `day` (a day's worklist must see every row
 #                                  of the day, wherever it is filed)
 #   memory_upkeep op=session_start cwd, root
+#   memory_upkeep op=recall        scope_root = root (as recall.sh sends it)
 #   task_get                       scope_root = root (the tasks filed under
 #                                  it, at its parents, and about the person)
 #
@@ -72,6 +73,7 @@ case "$tool:$op" in
   *__memory_search:semantic|memory_search:semantic) verb="search" ;;
   *__memory_search:list|memory_search:list)   verb="list" ;;
   *__memory_upkeep:session_start|memory_upkeep:session_start) verb="session_start" ;;
+  *__memory_upkeep:recall|memory_upkeep:recall) verb="recall" ;;
   *__task_get:|task_get:)                     verb="task_get" ;;
   *) exit 0 ;;
 esac
@@ -119,6 +121,9 @@ case "$verb" in
   session_start)
     add_field cwd "$cwd"
     add_field root "$root"
+    ;;
+  recall)
+    add_field scope_root "$root"
     ;;
   task_get)
     # Outside a project every task is the person's to see (`ops::tasks`).

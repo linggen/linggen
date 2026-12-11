@@ -332,6 +332,7 @@ async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
         "list" | "count" | "session_start" | "stats" => Some(json!({})),
         "get" | "delete" => Some(json!({"id": id})),
         "tasks" => Some(json!({"task_id": id})),
+        "recall" => Some(json!({"query": "home keeps bees"})),
         "update" => Some(json!({"id": id, "content": "b keeps bees", "tier": "core"})),
         "add" => Some(json!({"content": "b keeps wasps", "type": "learned", "replace_ids": [id]})),
         "add_batch" => Some(json!({"facts": [{"content": "b keeps ants", "type": "learned"}]})),

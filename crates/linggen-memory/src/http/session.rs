@@ -14,6 +14,7 @@
 
 use super::state::SharedState;
 use super::verb;
+use crate::ops::reminders::RecallRequest;
 use crate::ops::session::SessionStartRequest;
 use crate::ops::tasks::TasksRequest;
 use axum::extract::{Request, State};
@@ -25,10 +26,16 @@ pub fn router() -> Router<SharedState> {
     Router::new()
         .route("/api/memory/session_start", post(session_start))
         .route("/api/memory/tasks", post(tasks))
+        .route("/api/memory/recall", post(recall))
 }
 
 async fn session_start(State(state): State<SharedState>, req: Request) -> Response {
     verb::serve::<SessionStartRequest>(state, "session_start", req).await
+}
+
+/// A turn's recall, rendered (`ops::reminders`).
+async fn recall(State(state): State<SharedState>, req: Request) -> Response {
+    verb::serve::<RecallRequest>(state, "recall", req).await
 }
 
 /// `task_get` (`ops::tasks`).

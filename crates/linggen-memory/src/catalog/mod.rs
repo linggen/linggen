@@ -491,6 +491,7 @@ mod tests {
             upkeep,
             [
                 "session_start",
+                "recall",
                 "harvest_day",
                 "days",
                 "remember_day",

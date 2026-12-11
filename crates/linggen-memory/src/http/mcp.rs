@@ -51,7 +51,7 @@ const INSTRUCTIONS: &str = concat!(
 - core (their profile) — always loaded: name, role/job, location, timezone, languages, family/pets.
 - semantic — long-term: preferences (type=preference, from=user; never core), measured results, gotchas; one conclusion + a file path, max 600 chars.
 "#,
-    include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"),
+    crate::tier_rule!(),
     r#"
 
 # Saving
@@ -504,10 +504,11 @@ mod tests {
             "role",
             "chains",
             "tasks",
+            "recall",
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 15, "{reached:?}");
+        assert_eq!(reached.len(), 16, "{reached:?}");
     }
 
     /// The audit says what it cannot settle on the row itself: the line is
@@ -547,12 +548,12 @@ mod tests {
         );
     }
 
-    /// The tier rule is one file in the plugin (`memory-rule.txt`), read by
+    /// The tier rule is one constant (`ops::reminders::TIER_RULE`), said by
     /// this server's text and by the `tier` field a model fills; the repo
-    /// check in the engine holds the rest of the surfaces to the same file.
+    /// check in the engine holds the rest of the surfaces to the same words.
     #[test]
-    fn the_tier_rule_is_the_plugins_one_file() {
-        let rule = include_str!("../../../../plugins/linggen/hooks/memory-rule.txt");
+    fn the_tier_rule_is_one_constant() {
+        let rule = crate::ops::reminders::TIER_RULE;
         assert!(INSTRUCTIONS.contains(rule));
         let add = tool_defs().into_iter().find(|t| t["name"] == json!("memory_add")).unwrap();
         let tier = add["inputSchema"]["properties"]["tier"]["description"].as_str().unwrap().to_string();
@@ -637,7 +638,7 @@ mod tests {
             ("memory_add", "89f2826ae9106372"),
             ("memory_update", "019c0daa6e220dc1"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "ee82695e619bba06"),
+            ("memory_upkeep", "941805870fe59e00"),
             ("task_get", "5f7101b5652f67b0"),
         ];
         let shown: Vec<String> = actual
@@ -655,7 +656,7 @@ mod tests {
 
     /// `/mcp` publishes memory's six tools and nothing of the engine: no
     /// dream branch (a dream run from inside a run would delegate itself),
-    /// no agent and no browser tool; `memory_upkeep` names the ten ops
+    /// no agent and no browser tool; `memory_upkeep` names the eight ops
     /// this server runs and no other.
     #[test]
     fn the_surface_is_memory_alone() {
@@ -667,7 +668,7 @@ mod tests {
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(ops.len(), 7, "{ops:?}");
+        assert_eq!(ops.len(), 8, "{ops:?}");
         let text = defs[4]["description"].as_str().unwrap();
         assert!(text.contains(&format!("Ops here: {}.", ops.join(", "))), "{text}");
         let all = serde_json::to_string(&defs).unwrap();

@@ -68,8 +68,9 @@ written by the dream only (not built).
 
 The tier stored as `core` is called the profile, and “About you” in the UI.
 
-The rule for every host is one file, `plugins/linggen/hooks/memory-rule.txt`,
-read by the server texts, the capture reminder and the plugin's hook:
+The rule for every host is one constant, `ling_mem::reminders::TIER_RULE`
+(`crates/linggen-memory/src/ops/reminders.rs`), said by the server texts,
+`memory_add`'s `tier` and the capture reminder every turn:
 
 > Save with no tier (episodic): the nightly dream promotes only what is about
 > the person or how they work everywhere and will hold for months. Plans,
@@ -382,12 +383,14 @@ below, one line per talk: `[2026-12-02] moved to Wednesday, "a few days later"`.
 **No new tool.** `memory_add` and `memory_update` carry `status`; listing can
 filter on it.
 
-**When the agent is told** (never as a count on every turn: such a line is
-always there and is not read):
-- Session start, also after a compaction: the short-term ones of this
-  directory, first line + date + id, with the format above and one example.
-- Recall pushes a `solve` row: the line says it is not settled and to update
-  this row.
+**When the agent is told** (changed 2026-12-11, § Decided 2026-12-11 below:
+the count line every turn is now wanted, with the ids it touches):
+- Session start, also after a compaction: the open tasks seen from this
+  root, active first, first line + date + id, with the format above and one
+  example.
+- Every turn's recall: a recalled open row says it is not settled; the
+  recall ends with `Open tasks: N (task_get lists them). This turn touches:
+  <ids>.`
 - Asked what is left: the agent lists them afresh, the long-term ones as one
   count. `/linggen:solve` goes through those.
 
@@ -437,7 +440,7 @@ the answers). With the two texts above and no end-of-turn check:
 Still proposed: the 600-character cap counts the top only; the log may be
 tidied away once the row is `solved`.
 
-## Decided 2026-12-11: tasks, and a task wall (status and the links column built in store v3; the rest not built)
+## Decided 2026-12-11: tasks, and a task wall (built: status, links, `task_get`, the reminders; the rest not built)
 
 **Why.** Agents kept progress as ordinary rows and left `solve` rows open
 for days: a follow-up list nobody is pushed to read is not kept. The list
@@ -459,9 +462,14 @@ must be easy to write, hard to miss, and visible to the person.
   line naming the others.
 - **Reminders** (their wording lives in the engine, the hooks print what the
   answer carries): session start injects the open tasks; the recall notes
-  say how many are open and which ones this turn touches.
-- **`task_get`** (read-only): open tasks by default, `active` first;
-  `task_id`, `task_status`, `count`. Its description: these are your open
+  say how many are open and which ones this turn touches. Built: every
+  sentence is in `ops/reminders.rs`; a turn's recall is one call,
+  `memory_upkeep op=recall` → `{rows, block, capture}`, which `recall.sh`
+  prints and the engine's chat injects. Touched = a recalled open task, or
+  one whose `links` name a recalled row. An app's own recall says no count.
+- **`task_get`** (read-only, built: `ops/tasks.rs`, the one query the
+  session start and the count line read too): open tasks by default,
+  `active` first; `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
 - **Instruction files**: installing the plugin writes one marked block into

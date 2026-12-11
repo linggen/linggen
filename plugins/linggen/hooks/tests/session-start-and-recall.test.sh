@@ -4,9 +4,9 @@
 #   compaction (source `compact`), for Claude Code and for Codex; it asks for
 #   the upkeep line once, saying whether Linggen is on this machine; an
 #   engine older than that field is asked again without it.
-# - UserPromptSubmit (recall.sh) says "not settled" on a recalled open (`todo`) row
-#   and ends with solve-note.txt naming it; with no such row it says nothing
-#   of the kind; it never counts undreamed days or review items.
+# - UserPromptSubmit (recall.sh) asks memory for the turn's recall from the
+#   session's root and prints memory's words as they come (the rows, the open
+#   task count line); it never counts undreamed days or review items.
 # A fake MCP door (python) stands in for the engine on a free port.
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -24,7 +24,7 @@ fail() { printf 'FAIL %s\n' "$1" >&2; exit 1; }
 
 # The door: /api/health; memory_upkeep session_start answers the block in
 # start.txt (refusing a call with `upkeep` while refuse-upkeep exists, as an
-# older engine's schema does); memory_search answers search.json.
+# older engine's schema does); memory_upkeep recall answers recall.json.
 cat >"$tmp/door.py" <<'PY'
 import http.server, json, os, sys
 tmp, log = sys.argv[1], open(sys.argv[2], "a")
@@ -42,8 +42,8 @@ class H(http.server.BaseHTTPRequestHandler):
             if "upkeep" in a and os.path.exists(tmp + "/refuse-upkeep"):
                 return self._send({"jsonrpc": "2.0", "id": 1, "result": {"isError": True, "content": [{"type": "text", "text": "unknown field `upkeep`"}]}})
             text = json.dumps({"block": open(tmp + "/start.txt").read()})
-        elif p["name"] == "memory_search" and "query" in a:
-            text = open(tmp + "/search.json").read()
+        elif p["name"] == "memory_upkeep" and a.get("op") == "recall":
+            text = open(tmp + "/recall.json").read()
         else:
             text = "{}"
         self._send({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}})
@@ -115,32 +115,29 @@ out="$(start "$HOME/.claude/plugins/linggen" "$(jq -nc --arg c "$proj" '{cwd:$c}
 [ -z "$out" ] || fail "an empty block printed something: $out"
 [ "$(grep -c '"session_start"' "$tmp/calls")" = 1 ] || fail "an empty block was asked for twice"
 
-# ── Recall: a row not settled, and none ─────────────────────────────────────
+# ── Recall: memory's words, printed as they come ────────────────────────────
 recall() { # <client or ''> <session id>
   jq -nc --arg c "$proj" --arg s "$2" '{prompt:"what about the vet visit and the bees?", cwd:$c, session_id:$s}' \
     | env ${1:+LINGGEN_CLIENT=$1} bash "$plugin/hooks/recall.sh" 2>/dev/null
 }
-solve_note="$(cat "$plugin/hooks/solve-note.txt")"
-rows_solve='[{"id":"o1","type":"decision","from":"agent","host":"claude-code","created_at":"2026-12-02T10:00:00Z","score":0.9,"content":"move the vet visit","status":"todo"},{"id":"n2","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-01T10:00:00Z","score":0.8,"content":"Alex keeps bees"},{"id":"o3","type":"decision","from":"agent","host":"claude-code","created_at":"2026-12-03T10:00:00Z","score":0.7,"content":"pick the router","status":"active"}]'
-rows_plain='[{"id":"n2","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-01T10:00:00Z","score":0.8,"content":"Alex keeps bees"},{"id":"s4","type":"fact","from":"user","host":"claude-code","created_at":"2026-11-02T10:00:00Z","score":0.7,"content":"closed row","status":"close"}]'
+said=$'From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.90, id=o1): move the vet visit\n\nOpen tasks: 2 (task_get lists them). This turn touches: o1.'
+jq -nc --arg b "$said" '{rows:[{id:"o1"}], block:$b, capture:"Memory capture: keep it."}' >"$tmp/recall.json"
+root="$(. "$plugin/hooks/scope.sh" && session_root "$proj")"
+[ -n "$root" ] || fail "no session root for $proj"
 for client in "" codex; do
   who="${client:-claude}"
-  printf '%s' "$rows_solve" >"$tmp/search.json"; : >"$tmp/calls"
+  : >"$tmp/calls"
   out="$(recall "$client" "s-$who-1")"
-  case "$out" in *"From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.9, id=o1): move the vet visit"*) ;; *) fail "$who: the open row does not say it is not settled: $out" ;; esac
-  case "$out" in *"From memory (fact, from=user, claude-code, 2026-11-01, score=0.8, id=n2): Alex keeps bees"*) ;; *) fail "$who: an ordinary row changed: $out" ;; esac
-  want="${solve_note//<ids>/o1, o3}"
-  [ "$(printf '%s\n' "$out" | tail -n 1)" = "$want" ] || fail "$who: the recall does not end with the solve note: $out"
-  [ "$(printf '%s\n' "$out" | grep -c '^Not settled:')" = 1 ] || fail "$who: the solve note was said more than once"
-  case "$out" in *"memory upkeep"*|*"undreamed"*|*"awaiting review"*) fail "$who: upkeep printed on a prompt: $out" ;; esac
+  [ "$out" = "$said"$'\n\nMemory capture: keep it.' ] || fail "$who: recall printed: $out"
+  call="$(last_call)"
+  [ "$(printf '%s' "$call" | jq -r '[.name, .args.op, .args.scope_root] | join(" ")')" = "memory_upkeep recall $root" ] || fail "$who: asked for: $call"
   grep -q '"op": *"days"' "$tmp/calls" && fail "$who: a prompt asked for the days"
-
-  printf '%s' "$rows_plain" >"$tmp/search.json"
-  out="$(recall "$client" "s-$who-2")"
-  case "$out" in *"not settled"*|*"Not settled"*) fail "$who: nothing is open, yet: $out" ;; esac
-  case "$out" in *"id=s4"*) ;; *) fail "$who: a closed row was not recalled as an ordinary row: $out" ;; esac
-  case "$out" in *"memory upkeep"*) fail "$who: upkeep printed on a prompt: $out" ;; esac
 done
+
+# Nothing open and nothing recalled: only the capture nudge.
+jq -nc '{rows:[], block:"", capture:"Memory capture: keep it."}' >"$tmp/recall.json"
+out="$(recall "" s-quiet)"
+[ "$out" = $'\nMemory capture: keep it.' ] || fail "a quiet recall printed: $out"
 
 # No hook of a prompt reads the days or the old rows to check any more.
 grep -n "undreamed\|op\":\"days\|op\": \"days\|awaiting review" "$plugin/hooks/recall.sh" && fail "recall.sh still speaks of upkeep"

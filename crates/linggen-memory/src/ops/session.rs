@@ -5,10 +5,10 @@
 //! - **core** — who the user is (`tier = core`). Every session.
 //! - **candidates** — given a `cwd`, the scopes a row written here may take
 //!   (see `memory::scope`), as one line the model reads once.
-//! - **open** — given a `cwd`, the short-term open rows (`todo`, `active`) this
-//!   session's recall could see, one line each, within [`OPEN_BUDGET_CHARS`].
-//!   The agent updates THAT row when one moves on (`doc/memory-spec.md`
-//!   "When the agent is told": said here once, never as a count per turn).
+//! - **open** — given a `cwd`, the open tasks seen from its root
+//!   (`ops::tasks`, active first), one line each, within
+//!   [`OPEN_BUDGET_CHARS`], under the words of `ops::reminders`. Each turn's
+//!   recall then says how many are open and which it touched.
 //! - **index** — given a `cwd`, the summaries of the rows filed at that
 //!   directory or a parent, nearest first, within [`INDEX_BUDGET_CHARS`].
 //!   One line each; the agent reads a row in full by its id (`memory_search` op=get).
@@ -25,7 +25,6 @@ use crate::memory::scope;
 use crate::memory::{Filters, Memory as Row, RecallScope, SortOrder, Tier};
 use crate::ops::days::{self, DaysRequest};
 use crate::ops::memory::dto::AccountScopeDTO;
-use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -329,13 +328,6 @@ fn render(core: &[Row]) -> String {
     format!("## Profile — who the user is\n\n{}", rows.join("\n"))
 }
 
-/// The words that open the block of rows not settled. Said once at session
-/// start (and again after a compaction), with one example line.
-const OPEN_HEADER: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=close.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"";
-
-fn open_more_note(more: usize) -> String {
-    format!("\n({more} more: memory_search op=list status=todo)")
-}
 
 /// One open line: the task's title, the day it was last written, its id.
 fn open_line(row: &Row) -> String {
@@ -353,7 +345,7 @@ fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
     }
     let lines: Vec<String> = rows.iter().map(open_line).collect();
     let size = |n: usize| {
-        OPEN_HEADER.chars().count()
+        crate::ops::reminders::OPEN_HEADER.chars().count()
             + lines[..n]
                 .iter()
                 .map(|l| 1 + l.chars().count())
@@ -361,7 +353,7 @@ fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
     };
     let mut shown = rows.len();
     if size(shown) > OPEN_BUDGET_CHARS {
-        let note = open_more_note(rows.len()).chars().count();
+        let note = crate::ops::reminders::open_more(rows.len()).chars().count();
         shown = (0..=rows.len())
             .rev()
             .find(|n| size(*n) + note <= OPEN_BUDGET_CHARS)
@@ -369,13 +361,13 @@ fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
     }
     let skipped = rows.len() - shown;
     rows.truncate(shown);
-    let mut block = OPEN_HEADER.to_string();
+    let mut block = crate::ops::reminders::OPEN_HEADER.to_string();
     for l in &lines[..shown] {
         block.push('\n');
         block.push_str(l);
     }
     if skipped > 0 {
-        block.push_str(&open_more_note(skipped));
+        block.push_str(&crate::ops::reminders::open_more(skipped));
     }
     (rows, block, skipped)
 }
@@ -472,6 +464,7 @@ fn skipped_note(skipped: usize) -> String {
 mod tests {
     use super::*;
     use crate::memory::{MemoryType, Origin};
+    use chrono::Local;
 
     #[test]
     fn the_block_is_core_rows_with_ids() {
@@ -572,7 +565,9 @@ mod tests {
         m
     }
 
-    const OPEN_WORDS: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=close.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"\n- ";
+    fn open_words() -> String {
+        format!("{}\n- ", crate::ops::reminders::OPEN_HEADER)
+    }
 
     #[test]
     fn the_open_block_has_its_words_and_one_line_per_row_in_the_order_given() {
@@ -584,7 +579,8 @@ mod tests {
         let (shown, block, skipped) = render_open(vec![new.clone(), old.clone()]);
         assert_eq!((shown.len(), skipped), (2, 0));
         let want = format!(
-            "{OPEN_WORDS}pick the flight ({}, id={})\n- move the dentist ({}, id={})",
+            "{}pick the flight ({}, id={})\n- move the dentist ({}, id={})",
+            open_words(),
             crate::ops::tasks::touched_day(&new),
             new.id,
             crate::ops::tasks::touched_day(&old),
@@ -642,7 +638,7 @@ mod tests {
         );
         assert!(
             block.ends_with(&format!(
-                "({skipped} more: memory_search op=list status=todo)"
+                "({skipped} more: task_get lists them)"
             )),
             "{block}"
         );
@@ -685,7 +681,7 @@ mod tests {
         let order = [
             at("## Profile"),
             at("Memory scopes"),
-            at("## Not settled yet"),
+            at("## Open tasks"),
             at("## Index"),
             at("memory upkeep:"),
         ];
@@ -700,11 +696,11 @@ mod tests {
         assert_eq!(json["open_block"], json!(s.open_block));
         assert_eq!(json["upkeep"], json!(upkeep));
         // An app's read-only start reads core_block and index_block alone.
-        assert!(!json["core_block"].as_str().unwrap().contains("Not settled"));
+        assert!(!json["core_block"].as_str().unwrap().contains("Open tasks"));
         assert!(!json["index_block"]
             .as_str()
             .unwrap()
-            .contains("Not settled"));
+            .contains("Open tasks"));
     }
 
     #[test]

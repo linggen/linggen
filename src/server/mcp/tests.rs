@@ -211,7 +211,7 @@ async fn the_server_text_fits_and_carries_what_a_caller_acts_on() {
             "show its text and date and ask, then user_directed:true",
             "Cite recalled facts",
             "memory_upkeep (op=dream_status)",
-            include_str!("../../../plugins/linggen/hooks/memory-rule.txt"),
+            ling_mem::reminders::TIER_RULE,
         ] {
             assert!(text.contains(fact), "{view:?} misses {fact}");
         }
@@ -280,7 +280,7 @@ async fn tools_list_is_the_views_catalogue() {
         ]
     );
     // memory_upkeep's text names exactly the ops its view can call.
-    for (view, count) in [(View::Local, 9), (View::Remote, 8)] {
+    for (view, count) in [(View::Local, 10), (View::Remote, 9)] {
         let upkeep = &catalog().tools_list(view)[4];
         let ops: Vec<&str> = upkeep["inputSchema"]["properties"]["op"]["enum"]
             .as_array()
@@ -393,7 +393,7 @@ async fn the_published_surface_is_locked() {
         ("memory_add", "89f2826ae9106372"),
         ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "024fd92d4dce0373"),
+        ("memory_upkeep", "c8d1704931913400"),
         ("task_get", "5f7101b5652f67b0"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
@@ -411,7 +411,7 @@ async fn the_published_surface_is_locked() {
         ("memory_add", "89f2826ae9106372"),
         ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "2cb671405657e306"),
+        ("memory_upkeep", "dbfb0e009132373a"),
         ("task_get", "5f7101b5652f67b0"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));

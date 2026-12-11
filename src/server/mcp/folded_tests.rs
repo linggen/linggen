@@ -78,7 +78,7 @@ fn each_caller_sees_its_view() {
     assert!(local.as_array().unwrap().contains(&json!("dream_run")));
     assert!(!remote.as_array().unwrap().contains(&json!("dream_run")));
     assert!(remote.as_array().unwrap().contains(&json!("dream_status")));
-    assert_eq!(remote.as_array().unwrap().len(), 8);
+    assert_eq!(remote.as_array().unwrap().len(), 9);
 
     let row = |kind| crate::state_fs::devices::PairedDevice {
         kind: Some(kind),

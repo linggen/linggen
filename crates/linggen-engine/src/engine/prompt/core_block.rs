@@ -59,34 +59,12 @@ struct CoreRow {
     created_at: Option<String>,
 }
 
-/// Footer instruction appended after the rows when there are ≥2 of them:
-/// what to do with a recalled row that is wrong. The text is one file,
-/// `plugins/linggen/hooks/recall-note.txt`, which the plugin's `recall.sh`
-/// prints too — Claude Code, Codex and Linggen speak one protocol, decided
-/// in one place.
-pub const RECONCILE_FOOTER: &str = concat!(
-    "\n\n",
-    include_str!("../../../../../plugins/linggen/hooks/recall-note.txt")
-);
-
-/// The line a turn's recall ends with when it pushed a row that is not
-/// settled (`status` todo or active): `<ids>` is filled by the caller. The text is
-/// one file, `plugins/linggen/hooks/solve-note.txt`, which the plugin's
-/// `recall.sh` prints too; a repo check holds the two together.
-pub const SOLVE_NOTE: &str = include_str!("../../../../../plugins/linggen/hooks/solve-note.txt");
-
-/// Per-turn capture nudge, injected model-only every owner turn (NOT
-/// rendered in the recall widget — it's an instruction to the agent, not a
-/// recalled memory). Word-for-word aligned with CC/Codex `recall.sh` so the
-/// per-turn reminder reads identically across every host. Definitions /
-/// routing live in `[memory_protocol]` (session start); this only nudges.
-/// The tier rule in it is one file, `plugins/linggen/hooks/memory-rule.txt`,
-/// the same the server text and the plugin's `recall.sh` read.
-pub const CAPTURE_REMINDER: &str = concat!(
-    "Memory capture: before finishing this turn, recognize anything worth remembering. ",
-    include_str!("../../../../../plugins/linggen/hooks/memory-rule.txt"),
-    " Anchor relative time to absolute dates (\"last month\" → \"2026-06\"). Nothing worth keeping? Skip silently.",
-);
+/// Said under the core rows when there are ≥2 of them: what to do with a
+/// row that is wrong. Memory's words (`ling_mem::reminders`), the same a
+/// turn's recall says under its rows on every host.
+fn reconcile_footer() -> String {
+    format!("\n\n{}", ling_mem::reminders::RECONCILE_NOTE)
+}
 
 /// What a session loads at start, from the store this engine hosts: the
 /// core rows, what is not settled there and, in a project, its scope
@@ -218,7 +196,7 @@ fn session_block(value: &serde_json::Value) -> Option<CoreContent> {
         .and_then(|v| v.as_array())
         .map_or(0, Vec::len);
     let facts = if rows > 1 {
-        format!("{block}{RECONCILE_FOOTER}")
+        format!("{block}{}", reconcile_footer())
     } else {
         block.to_string()
     };
@@ -234,7 +212,7 @@ fn load_core_rows_only() -> Option<CoreContent> {
 
     let bullets = rows.iter().map(render_row).collect::<Vec<_>>().join("\n");
     let facts = if rows.len() > 1 {
-        format!("{bullets}{RECONCILE_FOOTER}")
+        format!("{bullets}{}", reconcile_footer())
     } else {
         bullets
     };
@@ -407,7 +385,7 @@ mod tests {
         let c = session_block(&value).unwrap();
         assert!(c.facts.starts_with("## Profile"));
         assert!(c.facts.contains("- Lives in Toronto (id=b)"));
-        assert!(c.facts.ends_with(RECONCILE_FOOTER));
+        assert!(c.facts.ends_with(&reconcile_footer()));
 
         // One row: nothing to reconcile against.
         let one = serde_json::json!({"core": [{"id": "a"}], "block": "- Alex (id=a)"});
