@@ -112,7 +112,22 @@ run install && fail "replaced a plugin folder that is not Linggen's"
 run remove; [ -f "$plug/note.txt" ] || fail "remove deleted a folder that is not Linggen's"
 rm -rf "$HOME/.gemini"
 
-# 9. remove takes Linggen away and leaves the rest.
+# 9. The task rules block a session start wrote into the staged rules file is
+#    the plugin's own: a second install keeps it and restages nothing.
+run install || fail "install before the rules block"
+B='<!-- BEGIN linggen task rules: the Linggen plugin keeps this block; an edit here is replaced -->'
+E='<!-- END linggen task rules -->'
+printf '%s\nthe rules\n%s\n' "$B" "$E" | bash "$(dirname "$install")/rules-block.sh" ensure "$plug/rules/AGENTS.md" \
+  || fail "the staged rules-block.sh did not write"
+cp "$plug/rules/AGENTS.md" "$tmp/rules"; pbefore="$(stamp "$plug/hooks.json")"
+[ -x "$plug/scripts/rules-block.sh" ] || fail "rules-block.sh not staged"
+sleep 1
+run install || fail "install with the rules block: $(cat "$tmp/out")"
+cmp -s "$tmp/rules" "$plug/rules/AGENTS.md" || fail "a reinstall dropped the rules block"
+[ "$pbefore" = "$(stamp "$plug/hooks.json")" ] || fail "the rules block made a reinstall restage"
+[ ! -e "$HOME/.gemini/GEMINI.md" ] || fail "the person's GEMINI.md was written"
+
+# 10. remove takes Linggen away and leaves the rest.
 run install || fail "install before remove"
 jq '.mcpServers.notes = {command: "notes-mcp"}' "$cfg" > "$tmp/c" && cat "$tmp/c" > "$cfg"
 run remove || fail "remove: $(cat "$tmp/out")"
@@ -120,7 +135,7 @@ jq -e '(.mcpServers | keys) == ["notes"]' "$cfg" >/dev/null || fail "remove: wro
 [ ! -e "$plug" ] || fail "remove left the plugin folder"
 run remove; grep -q 'nothing of Linggen' "$tmp/out" || fail "a second remove did not say so"
 
-# 10. detect: no Antigravity config here, no Antigravity.
+# 11. detect: no Antigravity config here, no Antigravity.
 rm -rf "$HOME/.gemini"
 PATH=/usr/bin:/bin bash "$install" detect && [ ! -d /Applications/Antigravity.app ] && fail "detect said yes with nothing here"
 mkdir -p "$HOME/.gemini/config"

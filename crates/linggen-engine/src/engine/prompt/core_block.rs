@@ -96,7 +96,9 @@ fn owner_start_args(cwd: &std::path::Path) -> serde_json::Value {
 
 /// An owner session's memory section, for a session standing in `cwd`:
 /// core (or the empty-store bootstrap when there is none), then the shared
-/// tail.
+/// tail, then the task rules — the same text the plugin keeps in the other
+/// agents' rules files (`ling_mem::reminders::RULES_TEXT`; Linggen's reader of
+/// those files leaves that block out, `instruction_files`).
 pub fn owner_block(
     store: &crate::prompts::PromptStore,
     cwd: &std::path::Path,
@@ -106,7 +108,11 @@ pub fn owner_block(
         Some(c) => store.render_or_fallback(keys::CORE_MEMORY_BLOCK, &[("core_facts", &c.facts)]),
         None => store.render_or_fallback(keys::CORE_MEMORY_BLOCK_EMPTY, &[]),
     };
-    head + &store.render_or_fallback(keys::CORE_MEMORY_SHARED, &[])
+    format!(
+        "{head}{}\n\n{}",
+        store.render_or_fallback(keys::CORE_MEMORY_SHARED, &[]),
+        ling_mem::reminders::RULES_TEXT
+    )
 }
 
 /// What the session-start block of an owner session standing in `cwd` holds,

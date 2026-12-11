@@ -797,6 +797,34 @@ fn the_reminders_are_memorys_words() {
     );
 }
 
+/// The task rules are one text, in the engine (`ling_mem::reminders::
+/// RULES_BLOCK`): the plugin writes what the `session_start` answer carries
+/// and keeps no copy, and its one writer finds the block by the engine's own
+/// marker lines.
+#[test]
+fn the_task_rules_are_the_engines_text() {
+    let script = std::fs::read_to_string(root().join("plugins/linggen/scripts/rules-block.sh")).unwrap();
+    for (name, marker) in [("BEGIN", ling_mem::reminders::RULES_BEGIN), ("END", ling_mem::reminders::RULES_END)] {
+        assert!(
+            script.contains(&format!("\n{name}='{marker}'\n")),
+            "rules-block.sh's {name} line is not the engine's: {marker}"
+        );
+    }
+    let mut files = Vec::new();
+    walk(&root().join("plugins/linggen"), &mut files);
+    files.push(root().join("plugins/linggen/.antigravity-plugin/rules/AGENTS.md"));
+    let lines: Vec<&str> = ling_mem::reminders::RULES_TEXT.lines().filter(|l| l.len() > 40).collect();
+    assert!(lines.len() > 5, "{lines:?}");
+    for file in files {
+        let Ok(text) = std::fs::read_to_string(&file) else { continue };
+        for line in &lines {
+            assert!(!text.contains(line), "{} keeps a copy of the task rules: {line}", file.display());
+        }
+    }
+    let hook = std::fs::read_to_string(root().join("plugins/linggen/hooks/autostart.sh")).unwrap();
+    assert!(hook.contains(".rules_block"), "autostart.sh does not write the answer's rules block");
+}
+
 /// A row's status is empty, `todo`, `active` or `close` (doc/memory-spec.md
 /// § Fields; `ling_mem::memory::Status` decides it). The words before v3
 /// are gone from every file a model, a host or a person reads: a runbook

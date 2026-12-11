@@ -350,6 +350,7 @@ async fn session_start_answers_core_memory_as_a_block() {
             "block": "", "candidates": [], "candidates_line": "", "chars": 0,
             "core": [], "core_block": "", "index": [], "index_block": "", "index_skipped": 0,
             "open": [], "open_block": "", "open_skipped": 0, "upkeep": "",
+            "rules_block": ling_mem::reminders::RULES_BLOCK,
         })
     );
     let core = m
@@ -369,6 +370,7 @@ async fn session_start_answers_core_memory_as_a_block() {
             "block": block, "candidates": [], "candidates_line": "", "chars": block.chars().count(),
             "core": [core], "core_block": block, "index": [], "index_block": "", "index_skipped": 0,
             "open": [], "open_block": "", "open_skipped": 0, "upkeep": "",
+            "rules_block": ling_mem::reminders::RULES_BLOCK,
         })
     );
     let guests = m

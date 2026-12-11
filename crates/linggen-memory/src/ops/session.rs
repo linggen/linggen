@@ -316,6 +316,9 @@ impl SessionStart {
             "upkeep": self.upkeep,
             "block": self.block,
             "chars": self.block.chars().count(),
+            // The task rules a host's hook keeps in its own rules file
+            // (`plugins/linggen/scripts/rules-block.sh`); never part of `block`.
+            "rules_block": crate::ops::reminders::RULES_BLOCK,
         })
     }
 }
@@ -482,6 +485,10 @@ mod tests {
         assert_eq!(json["chars"], json!(s.block.chars().count()));
         assert!(json.get("rules").is_none());
         assert!(json["core"][0].get("vector").is_none());
+        // The task rules ride beside the block for the hook to keep in its
+        // host's rules file, never inside it.
+        assert_eq!(json["rules_block"], crate::ops::reminders::RULES_BLOCK);
+        assert!(!s.block.contains(crate::ops::reminders::RULES_BEGIN));
     }
 
     #[test]

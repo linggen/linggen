@@ -43,3 +43,7 @@ Usage:
   uses that one's directly (no local copy, no offline); nothing is installed
   or started here
 - `/linggen:config --local` — back to the Linggen on this machine
+- `/linggen:config --remove-rules` — take Linggen's task rules block out of
+  `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` and keep it out (run it
+  before uninstalling the plugin); `--add-rules` lets the next session start
+  write it again

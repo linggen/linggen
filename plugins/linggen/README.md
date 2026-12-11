@@ -106,7 +106,12 @@ session-start hook then tells you to update Linggen.
 ## Uninstall
 
 ```text
+/linggen:config --remove-rules
 claude plugin uninstall linggen@linggen
 ```
+
+The first line takes Linggen's task rules block out of `~/.claude/CLAUDE.md`
+and `~/.codex/AGENTS.md` (each session start keeps it there while the plugin
+is installed; the block tells an agent without Linggen's tools to ignore it).
 
 The memory store under `~/.linggen/memory/` is yours and stays.

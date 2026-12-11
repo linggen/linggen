@@ -30,6 +30,8 @@
 #    MCP, so it works the same whether memory is on this machine or another.
 #    CC honors the field natively; Codex ignores unknown JSON and keeps the
 #    side effect (Linggen started). Either way the session never breaks.
+#    The same answer carries the task rules, which this host's own rules file
+#    keeps in a marked block (below).
 # 4. When that call comes back empty, one short tools/list tells an engine
 #    older than this plugin (no `memory_upkeep` on /mcp) from one that is
 #    just not answering; the old one gets a one-line "update Linggen" note.
@@ -204,6 +206,29 @@ if [ -n "$start_out" ]; then
     core_block="$(printf '%s' "$start_out" | jq -r '.block // empty' 2>/dev/null || true)"
   else
     printf 'linggen autostart: memory_upkeep op=session_start returned non-JSON; skipping memory injection\n' >&2
+  fi
+fi
+
+# ── The task rules block in this host's own rules file ──────────────────────
+#
+# The answer carries the task rules (`rules_block`, one text in the engine).
+# This host's global rules file keeps them between two marker lines, written
+# or refreshed here whenever the text changed (`scripts/rules-block.sh`, the
+# one writer; no change = no write). Claude Code: CLAUDE.md, Codex: AGENTS.md,
+# Antigravity: the plugin's own rules file, never the person's GEMINI.md. No
+# text in the answer (an older engine, no answer) changes nothing, and
+# `/linggen:config --remove-rules` (client.json `"rules": false`) keeps it out.
+if [ -n "$start_out" ] && ! jq -e '.rules == false' "$_ling_client_file" >/dev/null 2>&1; then
+  rules_block="$(printf '%s' "$start_out" | jq -r '.rules_block // empty' 2>/dev/null || true)"
+  rules_file=""
+  case "$PLUGIN_AGENT" in
+    cc)          rules_file="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" ;;
+    codex)       rules_file="${CODEX_HOME:-$HOME/.codex}/AGENTS.md" ;;
+    antigravity) rules_file="$PLUGIN_ROOT/rules/AGENTS.md" ;;
+  esac
+  if [ -n "$rules_block" ] && [ -n "$rules_file" ]; then
+    printf '%s\n' "$rules_block" \
+      | bash "$PLUGIN_ROOT/scripts/rules-block.sh" ensure "$rules_file" >/dev/null 2>&1 || true
   fi
 fi
 

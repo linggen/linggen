@@ -307,6 +307,20 @@ fn personal_fixture() -> (tempfile::TempDir, PathBuf, PathBuf) {
     (dir, root, personal)
 }
 
+/// The task rules block the plugin keeps in the person's CLAUDE.md is not
+/// read from there: Linggen's agents have the same text in their prompt.
+#[test]
+fn the_task_rules_block_in_the_personal_file_is_left_out() {
+    let (_dir, root, personal) = personal_fixture();
+    let home = root.parent().unwrap();
+    let block = ling_mem::reminders::RULES_BLOCK;
+    write(&personal, format!("PERSONAL RULE\n\n{block}\n")).unwrap();
+    let text = rendered(&scope(&root).load_with_home(Some(home)));
+    assert!(text.contains("PERSONAL RULE"), "{text}");
+    assert!(!text.contains(ling_mem::reminders::RULES_BEGIN), "{text}");
+    assert!(!text.contains("task_get"), "{text}");
+}
+
 #[test]
 #[cfg(unix)]
 fn personal_rules_precede_project_rules_and_only_they_can_import_outside() {

@@ -67,6 +67,71 @@ pub const TASK_GET: &str = concat!(
     move_on_rule!()
 );
 
+/// The first and last lines of the task rules block in a person's global
+/// agent rules file. `plugins/linggen/scripts/rules-block.sh` finds the block
+/// by these lines (a repo check holds its copy to these), and the engine's
+/// reader of instruction files leaves the block out ([`without_rules_block`]).
+pub const RULES_BEGIN: &str = "<!-- BEGIN linggen task rules: the Linggen plugin keeps this block; an edit here is replaced -->";
+pub const RULES_END: &str = "<!-- END linggen task rules -->";
+
+/// The task rules, one text for every agent (Hanli 2026-12-11, task row
+/// Uzr6XzLnMr): the plugin writes it between [`RULES_BEGIN`] and
+/// [`RULES_END`] into `~/.claude/CLAUDE.md`, `~/.codex/AGENTS.md` and its own
+/// Antigravity rules file ([`RULES_BLOCK`], carried by `session_start`), and
+/// Linggen's own agents read it in their prompt. At most 25 lines, markers
+/// included (a test holds it).
+macro_rules! rules_text {
+    () => {
+        "## Tasks (Linggen memory)
+If `task_get` is not among your tools, ignore this block.
+- Every open item is a task: a short-term memory row with status todo (not started) or active (being worked on). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
+- A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD] what changed` line per change, date only.
+- Split a job of several steps into one task per step, each naming its parent's id.
+- At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.
+- A rule and the work to carry it out are two rows: the rule long-term, the work a short-term task naming the rule's id.
+- Brief a subagent with the task id plus how to run it: the worktree, the model, the tests, and the report form (what changed / what was verified / what was not). One task, one agent at a time.
+- A commit for a task carries the trailer line `Task: <id>` (the task records the commit and turns active), or `Task: <id> close` when the commit finishes it."
+    };
+}
+
+/// The task rules as Linggen's own agents read them in their prompt.
+pub const RULES_TEXT: &str = rules_text!();
+
+/// The task rules as the plugin writes them into a rules file: the text
+/// between the two marker lines, no newline after the last.
+pub const RULES_BLOCK: &str = concat!(
+    "<!-- BEGIN linggen task rules: the Linggen plugin keeps this block; an edit here is replaced -->\n",
+    rules_text!(),
+    "\n<!-- END linggen task rules -->"
+);
+
+/// `text` without the task rules block, the way `rules-block.sh remove`
+/// takes it out: the block's lines, and the blank line the plugin put before
+/// it when it was the end of the file. Linggen reads the person's rules files
+/// through this, so its agents do not read the rules twice. A block with no
+/// end line is left as it is.
+pub fn without_rules_block(text: &str) -> std::borrow::Cow<'_, str> {
+    let Some(begin) = line_at(text, RULES_BEGIN) else {
+        return text.into();
+    };
+    let Some(end) = text[begin..].find(RULES_END).map(|at| begin + at + RULES_END.len()) else {
+        return text.into();
+    };
+    let end = if text[end..].starts_with('\n') { end + 1 } else { end };
+    let mut before = &text[..begin];
+    if end == text.len() {
+        before = before.strip_suffix('\n').unwrap_or(before);
+    }
+    format!("{before}{}", &text[end..]).into()
+}
+
+/// Where `marker` starts a line of `text`.
+fn line_at(text: &str, marker: &str) -> Option<usize> {
+    text.match_indices(marker)
+        .map(|(at, _)| at)
+        .find(|&at| at == 0 || text[..at].ends_with('\n'))
+}
+
 /// What opens the rows recalled for a task a host is handing to a helper
 /// (the plugin's `recall-on-delegate.sh` prints the block).
 pub const DELEGATED_HEADER: &str = "Recalled for the task you just delegated:";
@@ -219,6 +284,34 @@ mod tests {
         let want = std::fs::read_to_string(fixture).unwrap();
         let got = format!("{}\n{}\n", recall_line(&row, 0.9), recall_line(&plain, 0.8));
         assert_eq!(got, want);
+    }
+
+    /// The block is one text, at most 25 lines, between its two markers,
+    /// and says how to ignore itself.
+    #[test]
+    fn the_rules_block_is_short_and_marked() {
+        assert!(RULES_BLOCK.lines().count() <= 25, "{} lines", RULES_BLOCK.lines().count());
+        assert_eq!(RULES_BLOCK, format!("{RULES_BEGIN}\n{RULES_TEXT}\n{RULES_END}"));
+        assert!(RULES_TEXT.contains("If `task_get` is not among your tools, ignore this block."));
+        for said in ["完成标准", "parent's id", "Task: <id>", "One task, one agent at a time", "two rows"] {
+            assert!(RULES_TEXT.contains(said), "{said}");
+        }
+    }
+
+    /// Taking the block out gives back the bytes the plugin found: the same
+    /// rule as `rules-block.sh remove` (its hook test holds the script).
+    #[test]
+    fn a_file_without_its_block_is_the_file_before_it() {
+        for before in ["", "abc", "abc\n", "# Mine\n\nkeep this\n"] {
+            let with = format!("{before}\n{RULES_BLOCK}\n");
+            assert_eq!(without_rules_block(&with), before, "{before:?}");
+        }
+        let middle = format!("x\n{RULES_BLOCK}\ny\n");
+        assert_eq!(without_rules_block(&middle), "x\ny\n");
+        let open = format!("x\n{RULES_BEGIN}\nno end\n");
+        assert_eq!(without_rules_block(&open), open);
+        let quoted = format!("say `{RULES_BEGIN}` here\n");
+        assert_eq!(without_rules_block(&quoted), quoted);
     }
 
     async fn scratch() -> (tempfile::TempDir, Arc<Memory>) {

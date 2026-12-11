@@ -497,7 +497,24 @@ must be easy to write, hard to miss, and visible to the person.
   the person's global agent rules — `~/.claude/CLAUDE.md`,
   `~/.codex/AGENTS.md`, Antigravity's — and uninstalling removes it.
   Linggen's own agent has the same text in its prompt. The text is one, in
-  the engine.
+  the engine. Built: the text is `reminders::RULES_BLOCK` (≤ 25 lines, the
+  rules agreed in task row Uzr6XzLnMr: every open item a task, one task per
+  step naming its parent, a 「完成标准」 line, a subagent briefed by task id,
+  a dated line per change and close when the work lands, a rule and its work
+  as two rows, the commit trailer), carried by the `session_start` answer as
+  `rules_block`. Claude Code and Codex run nothing at install or uninstall,
+  so each session start writes or refreshes the block in its own host's
+  file when the text changed (`plugins/linggen/scripts/rules-block.sh`, the
+  one writer: marker lines, an atomic rename, one `.linggen-bak` beside the
+  file, removal gives back the same bytes). Antigravity's is the plugin's
+  own `rules/AGENTS.md` (never `~/.gemini/GEMINI.md`). The block says to
+  ignore itself where `task_get` is absent, so a leftover does no harm.
+  Removal: `/linggen:config --remove-rules` (also keeps it out: client.json
+  `"rules": false`; `--add-rules` undoes that) and `antigravity.sh remove`.
+  Linggen's prompt carries `RULES_TEXT` (`core_block::owner_block`) and its
+  reader of rules files leaves the block out (`instruction_files`). Not
+  built: a `ling uninstall` (there is none yet; it would call
+  `rules-block.sh remove` on the three files).
 - **Commits**: a message carrying `Task: <id>` advances or closes that task
   (the plugin's hook).
 - **Board**: a tab of the memory page; columns `todo` / `active` / `close`;

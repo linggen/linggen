@@ -716,6 +716,9 @@ impl Loader<'_> {
             .map_err(|_| "unreadable")?;
         self.check_size(bytes.len() as u64)?;
         let text = String::from_utf8(bytes).map_err(|_| "not UTF-8 text")?;
+        // The task rules block the plugin keeps in a person's rules file:
+        // Linggen's agents have the same text in their prompt (`owner_block`).
+        let text = ling_mem::reminders::without_rules_block(&text).into_owned();
         if text
             .chars()
             .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n'))

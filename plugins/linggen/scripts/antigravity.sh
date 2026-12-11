@@ -23,7 +23,12 @@
 #   plugins/linggen/           the native plugin: session-start and per-turn
 #                              recall hooks (hooks.json → hooks/antigravity.sh)
 #                              and a short rules/AGENTS.md. Staged as a copy of
-#                              the files listed in STAGE below.
+#                              the files listed in STAGE below. Each session
+#                              start adds the task rules to rules/AGENTS.md as a
+#                              marked block (scripts/rules-block.sh, text from
+#                              Linggen); a restage keeps it, and `remove` takes
+#                              it away with the folder. The person's own
+#                              ~/.gemini/GEMINI.md is never touched.
 #
 # Sources: https://antigravity.google/docs/mcp, /docs/plugins, /docs/hooks, and
 # the customization guides Antigravity ships (agy-customizations, plugin).
@@ -51,6 +56,7 @@ STAGE=(
   "hooks/recall.sh hooks/recall.sh"
   "hooks/mcp.sh hooks/mcp.sh"
   "hooks/scope.sh hooks/scope.sh"
+  "scripts/rules-block.sh scripts/rules-block.sh"
   "skills/linggen/scripts/install.sh skills/linggen/scripts/install.sh"
 )
 
@@ -129,7 +135,15 @@ stage_plugin() {
     [ -f "$PLUGIN_SRC/$src" ] || { rm -rf "$tmp"; die "$PLUGIN_SRC/$src is missing"; }
     mkdir -p "$tmp/$(dirname "$dst")" && cp -p "$PLUGIN_SRC/$src" "$tmp/$dst" || { rm -rf "$tmp"; die "could not stage $src"; }
   done
-  if [ -d "$PLUGIN_DIR" ] && diff -r "$tmp" "$PLUGIN_DIR" >/dev/null 2>&1; then
+  # The task rules block a session start wrote is the staged plugin's, not
+  # drift: carry it into the new copy before comparing.
+  local kept
+  kept="$(bash "$PLUGIN_SRC/scripts/rules-block.sh" show "$PLUGIN_DIR/rules/AGENTS.md" 2>/dev/null || true)"
+  if [ -n "$kept" ]; then
+    printf '%s\n' "$kept" | bash "$PLUGIN_SRC/scripts/rules-block.sh" ensure "$tmp/rules/AGENTS.md" >/dev/null 2>&1
+    rm -f "$tmp/rules/AGENTS.md.linggen-bak"
+  fi
+  if [ -d "$PLUGIN_DIR" ] && diff -r -x '*.linggen-bak' "$tmp" "$PLUGIN_DIR" >/dev/null 2>&1; then
     rm -rf "$tmp"; return 1
   fi
   rm -rf "$PLUGIN_DIR"

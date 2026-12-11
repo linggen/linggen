@@ -21,6 +21,9 @@
 #   config.sh --primary local               # this machine's memory is the primary
 #   config.sh --mirror                      # re-mirror client.json into the hosts (hooks)
 #   config.sh --drop-retired                # Codex: drop the retired memory server (hooks)
+#   config.sh --remove-rules                # take the task rules block out of ~/.claude/CLAUDE.md
+#                                           # and ~/.codex/AGENTS.md, and keep it out
+#   config.sh --add-rules                   # let the next session start write it again
 #
 # Writes ~/.linggen/client.json (merged: keys it does not own are kept), which
 # the hooks read. Also mirrors the address into each host's own MCP wiring,
@@ -53,7 +56,7 @@ command -v curl >/dev/null 2>&1 || die "config: curl is required"
 
 # ── Arguments ───────────────────────────────────────────────────────────────
 
-addr="" token="" reset=0 show_only=1 mirror_only=0 primary="" drop_retired=0
+addr="" token="" reset=0 show_only=1 mirror_only=0 primary="" drop_retired=0 rules=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
@@ -63,7 +66,9 @@ while [ $# -gt 0 ]; do
         --primary)  primary="${2:-}"; shift 2 ;;
         --mirror)   mirror_only=1;    shift;   show_only=0 ;;
         --drop-retired) drop_retired=1; shift ;;
-        -h|--help)  sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        --remove-rules) rules=off;    shift ;;
+        --add-rules)    rules=on;     shift ;;
+        -h|--help)  sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
         *)          die "config: unknown argument $1" ;;
     esac
 done
@@ -148,6 +153,45 @@ drop_retired_codex() {
 if [ "$drop_retired" = 1 ]; then
     drop_retired_codex
     exit $?
+fi
+
+# ── The task rules block ────────────────────────────────────────────────────
+#
+# The session-start hook keeps the task rules in this host's rules file
+# (hooks/autostart.sh, scripts/rules-block.sh). `--remove-rules` takes the
+# block out of Claude Code's and Codex's files and records `"rules": false` in
+# client.json, which the hook reads, so it stays out; `--add-rules` drops that,
+# and the next session start writes it again. Antigravity's copy lives in the
+# plugin's own folder and goes with `antigravity.sh remove`.
+
+set_rules_flag() { # $1 = off | on
+    mkdir -p "$DATA_DIR" 2>/dev/null || die "config: cannot create $DATA_DIR"
+    local tmp="$CLIENT_FILE.tmp.$$" cur='{}'
+    [ -r "$CLIENT_FILE" ] && cur="$(jq -c 'if type == "object" then . else {} end' "$CLIENT_FILE" 2>/dev/null || printf '{}')"
+    printf '%s' "$cur" | jq --arg r "$1" 'if $r == "off" then . + {rules: false} else del(.rules) end' > "$tmp" \
+        || die "config: could not write $tmp"
+    chmod 600 "$tmp" 2>/dev/null || true
+    mv "$tmp" "$CLIENT_FILE" || die "config: could not replace $CLIENT_FILE"
+}
+
+if [ -n "$rules" ]; then
+    set_rules_flag "$rules"
+    if [ "$rules" = on ]; then
+        printf 'Task rules: the next session start writes them into this host'"'"'s rules file.\n'
+        exit 0
+    fi
+    rules_sh="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/rules-block.sh"
+    for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md" "${CODEX_HOME:-$HOME/.codex}/AGENTS.md"; do
+        [ -f "$f" ] || continue
+        bash "$rules_sh" remove "$f"
+        case $? in
+            0)  printf 'Task rules: removed from %s.\n' "$f" ;;
+            10) ;;
+            *)  printf 'Task rules: %s left as it is (see above).\n' "$f" ;;
+        esac
+    done
+    printf 'Task rules: kept out from now on (/linggen:config --add-rules brings them back).\n'
+    exit 0
 fi
 
 # ── Read, merge, write ──────────────────────────────────────────────────────
