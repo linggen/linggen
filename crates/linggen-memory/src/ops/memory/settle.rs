@@ -155,7 +155,9 @@ pub(super) fn line_text(text: &str) -> Result<&str, MemError> {
     let text = text.trim();
     let breaks = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     if text.is_empty() || text.contains(breaks) {
-        return Err(MemError::bad_request("log_line is one line of text, no line breaks"));
+        return Err(MemError::bad_request(
+            "log_line is one line of text, no line breaks",
+        ));
     }
     let chars = text.chars().count();
     if chars > LINE_MAX_CHARS {
@@ -176,44 +178,397 @@ pub(crate) fn with_line(content: &str, day: &str, text: &str) -> String {
     format!("{content}\n{line}")
 }
 
-/// What an edit of `row` says itself: `content` without the log lines an
-/// open row already holds. They are the store's to keep ([`preserve`]), so
-/// the length cap does not count them against the edit.
+/// The date of a log line, `YYYY-MM-DD`.
+fn line_date(line: &str) -> Option<&str> {
+    log_line(line).then(|| &line[1..11])
+}
+
+/// The person's words a text quotes, each `「…」` with its brackets.
+fn quotes(text: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let mut rest = text;
+    while let Some(open) = rest.find('「') {
+        let Some(len) = rest[open..].find('」') else {
+            break;
+        };
+        let end = open + len + '」'.len_utf8();
+        out.push(&rest[open..end]);
+        rest = &rest[end..];
+    }
+    out
+}
+
+/// The put-back rule (`doc/memory-spec.md`, "kept like minutes"): an old
+/// log line is gone from `content` when no log line there carries its date,
+/// or one of its `「…」` quotes appears nowhere in it. A line reworded or
+/// merged keeps both, and is the edit, not a loss.
+fn gone(old: &str, content: &str) -> bool {
+    let Some(date) = line_date(old) else {
+        return false;
+    };
+    let dated = content.lines().any(|line| line_date(line) == Some(date));
+    !dated || quotes(old).iter().any(|q| !content.contains(q))
+}
+
+/// What an edit of `row` says itself: `content` without the log lines that
+/// stand for the ones an open row already holds — by the rule of [`gone`],
+/// lines of a date the old log has, up to as many characters as the old
+/// lines of that date hold (a reworded or merged line, not a new long one).
+/// They are the store's to keep ([`preserve`]), so the length cap does not
+/// count them against the edit.
 pub(super) fn said(row: &Row, content: &str) -> String {
     if !unsettled(row) {
         return content.to_owned();
     }
-    let held: Vec<&str> = row.content.lines().filter(|l| log_line(l)).collect();
-    let own: Vec<&str> = content.lines().filter(|l| !held.contains(l)).collect();
+    let mut room: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for line in row.content.lines() {
+        if let Some(date) = line_date(line) {
+            *room.entry(date).or_default() += line.chars().count();
+        }
+    }
+    let own: Vec<&str> = content
+        .lines()
+        .filter(|line| {
+            let Some(left) = line_date(line).and_then(|date| room.get_mut(date)) else {
+                return true;
+            };
+            let len = line.chars().count();
+            if len > *left {
+                return true;
+            }
+            *left -= len;
+            false
+        })
+        .collect();
     own.join("\n")
 }
 
-/// `content` with the log lines of an open row it dropped put back, in their
-/// order, before its own.
+/// `lines` with `restored` added to its log, the log in date order inside
+/// the places it holds (a line of the same date keeps its place among them)
+/// and said once; what is not a log line stays where it is. Lines beyond
+/// the places go after the last one, or at the end.
+fn ordered<'a>(lines: &[&'a str], restored: &[&'a str]) -> Vec<&'a str> {
+    let mut log: Vec<&str> = lines.iter().copied().filter(|l| log_line(l)).collect();
+    log.extend(restored);
+    let mut seen = std::collections::HashSet::new();
+    log.retain(|line| seen.insert(*line));
+    log.sort_by_key(|line| line_date(line));
+    let last = lines.iter().rposition(|l| log_line(l));
+    let mut log = log.into_iter();
+    let mut out = Vec::with_capacity(lines.len() + restored.len());
+    for (i, line) in lines.iter().enumerate() {
+        if log_line(line) {
+            out.extend(log.next());
+        } else {
+            out.push(*line);
+        }
+        if Some(i) == last {
+            out.extend(log.by_ref());
+        }
+    }
+    out.extend(log);
+    out
+}
+
+/// `content` with the log lines of an open row it dropped put back by the
+/// rule of [`gone`], the log in date order and no line said twice.
 pub(super) fn preserve(row: &Row, content: &str) -> String {
     if !unsettled(row) {
         return content.to_owned();
     }
-    let new_lines: Vec<&str> = content.lines().collect();
-    let missing: Vec<&str> = row
+    let restored: Vec<&str> = row
         .content
         .lines()
-        .filter(|line| log_line(line) && !new_lines.contains(line))
+        .filter(|line| gone(line, content))
         .collect();
-    if missing.is_empty() {
+    let lines: Vec<&str> = content.lines().collect();
+    let out = ordered(&lines, &restored);
+    if out == lines {
         return content.to_owned();
     }
-    let mut lines: Vec<&str> = content.lines().collect();
-    let at = lines
+    out.join("\n")
+}
+
+/// What [`check_log`] saw an edit of an open row come to.
+#[derive(Debug, PartialEq)]
+pub(super) struct LogCheck {
+    /// Old log lines the store put back.
+    pub restored: Vec<String>,
+    /// The log was put in date order, or a line said twice was said once.
+    pub reordered: bool,
+    /// The lines above and around the log changed: what holds now was said.
+    pub top_changed: bool,
+}
+
+impl LogCheck {
+    /// The note on the write's answer.
+    pub(super) fn to_json(&self) -> serde_json::Value {
+        let mut out = serde_json::json!({
+            "restored": self.restored,
+            "reordered": self.reordered,
+            "top_changed": self.top_changed,
+        });
+        if !self.top_changed {
+            out["note"] =
+                serde_json::json!("the top is as it was; correct it if what holds now changed");
+        }
+        out
+    }
+}
+
+/// The one check after every edit of an open row: `before` is the row's
+/// text, `sent` what the edit asked, `after` what the store will write.
+/// After it, no old log line is gone by the rule of [`gone`], none is said
+/// twice, the dates are in order, and every `「…」` quote of the old log
+/// is still in the text; else the write is refused. It says what was put
+/// back or reordered, and whether the top changed.
+pub(super) fn check_log(before: &str, sent: &str, after: &str) -> Result<LogCheck, MemError> {
+    let refuse = |why: String| {
+        Err(MemError::internal(anyhow::anyhow!(
+            "the log check refused this edit: {why}"
+        )))
+    };
+    let log: Vec<&str> = after.lines().filter(|l| log_line(l)).collect();
+    if let Some(old) = before.lines().find(|line| gone(line, after)) {
+        return refuse(format!("the line {old:?} would be lost"));
+    }
+    if let Some(pair) = log.windows(2).find(|w| line_date(w[0]) > line_date(w[1])) {
+        return refuse(format!("{:?} comes before {:?}", pair[0], pair[1]));
+    }
+    let mut seen = std::collections::HashSet::new();
+    if let Some(twice) = log.iter().find(|line| !seen.insert(**line)) {
+        return refuse(format!("{twice:?} is said twice"));
+    }
+    let old_log = before.lines().filter(|l| log_line(l));
+    if let Some(quote) = old_log.flat_map(quotes).find(|q| !after.contains(q)) {
+        return refuse(format!("the quote {quote} would be lost"));
+    }
+    let sent_log: Vec<&str> = sent.lines().filter(|l| log_line(l)).collect();
+    let restored: Vec<String> = log
         .iter()
-        .position(|line| log_line(line))
-        .unwrap_or(lines.len());
-    lines.splice(at..at, missing);
-    lines.join("\n")
+        .filter(|line| !sent_log.contains(line))
+        .map(|line| line.to_string())
+        .collect();
+    let kept: Vec<&str> = log
+        .iter()
+        .copied()
+        .filter(|line| sent_log.contains(line))
+        .collect();
+    let top = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|l| !log_line(l))
+            .map(str::to_owned)
+            .collect()
+    };
+    Ok(LogCheck {
+        restored,
+        reordered: kept != sent_log,
+        top_changed: top(before) != top(after),
+    })
 }
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+    use crate::memory::{MemoryType, Origin};
+
+    fn open(content: &str) -> Row {
+        let mut row = Row::new(content, MemoryType::Fact, Origin::Agent);
+        row.tier = Tier::Episodic;
+        row.status = Status::Solve;
+        row
+    }
+
+    /// The edit as the store writes it, held to the check.
+    fn edit(before: &str, sent: &str) -> (String, LogCheck) {
+        let after = preserve(&open(before), sent);
+        let check = check_log(before, sent, &after).unwrap();
+        (after, check)
+    }
+
+    const OLD: &str = "Alex moves the shop. Now: plan written.\n\
+        [2026-12-09] Alex asked for it: 「搬到周三」.\n\
+        [2026-12-10] the sign goes up first: 「先挂招牌」.\n\
+        [2026-12-10] lease signed: abc1234.";
+
+    #[test]
+    fn a_reworded_line_is_not_doubled() {
+        let sent = "Alex moves the shop. Now: building.\n\
+            [2026-12-09] Alex asked for it on Monday: 「搬到周三」.\n\
+            [2026-12-10] the sign goes up first: 「先挂招牌」.\n\
+            [2026-12-10] lease signed: abc1234.";
+        let (after, check) = edit(OLD, sent);
+        assert_eq!(after, sent);
+        assert!(check.restored.is_empty() && !check.reordered && check.top_changed);
+    }
+
+    #[test]
+    fn a_merged_line_is_not_doubled() {
+        let sent = "Alex moves the shop. Now: building.\n\
+            [2026-12-09] Alex asked for it: 「搬到周三」.\n\
+            [2026-12-10] the sign goes up first: 「先挂招牌」. Lease signed: abc1234.";
+        let (after, check) = edit(OLD, sent);
+        assert_eq!(after, sent);
+        assert!(check.restored.is_empty());
+    }
+
+    #[test]
+    fn a_line_whose_date_is_gone_comes_back_at_its_date() {
+        let sent = "Alex moves the shop. Now: building.\n\
+            [2026-12-10] the sign goes up first: 「先挂招牌」. Lease signed: abc1234.\n\
+            [2026-12-11] started.";
+        let (after, check) = edit(OLD, sent);
+        assert_eq!(
+            after,
+            "Alex moves the shop. Now: building.\n\
+            [2026-12-09] Alex asked for it: 「搬到周三」.\n\
+            [2026-12-10] the sign goes up first: 「先挂招牌」. Lease signed: abc1234.\n\
+            [2026-12-11] started."
+        );
+        assert_eq!(
+            check.restored,
+            ["[2026-12-09] Alex asked for it: 「搬到周三」."]
+        );
+    }
+
+    #[test]
+    fn a_line_whose_quote_is_gone_comes_back() {
+        let sent = "Alex moves the shop. Now: building.\n\
+            [2026-12-09] Alex asked for it: 「搬到周三」.\n\
+            [2026-12-10] the sign goes up first; lease signed: abc1234.";
+        let (after, check) = edit(OLD, sent);
+        assert_eq!(
+            check.restored,
+            ["[2026-12-10] the sign goes up first: 「先挂招牌」."]
+        );
+        assert!(after.contains("「先挂招牌」"));
+    }
+
+    /// The clean rewrite that the old put-back set above the whole log.
+    #[test]
+    fn put_back_lines_sit_in_date_order() {
+        let sent = "Alex moves the shop. Now: building.\n\
+            Left: the sign.\n\
+            [2026-12-11] started.";
+        let (after, check) = edit(OLD, sent);
+        assert_eq!(
+            after,
+            "Alex moves the shop. Now: building.\n\
+            Left: the sign.\n\
+            [2026-12-09] Alex asked for it: 「搬到周三」.\n\
+            [2026-12-10] the sign goes up first: 「先挂招牌」.\n\
+            [2026-12-10] lease signed: abc1234.\n\
+            [2026-12-11] started."
+        );
+        assert_eq!(check.restored.len(), 3);
+        // A log already out of order, or said twice, comes out in order and once.
+        let messy = "top\n[2026-12-10] b\n[2026-12-09] a\n[2026-12-10] b";
+        let (after, check) = edit(messy, messy);
+        assert_eq!(after, "top\n[2026-12-09] a\n[2026-12-10] b");
+        assert!(check.reordered && !check.top_changed);
+        // A row that is not open is written as sent.
+        let mut closed = open(OLD);
+        closed.status = Status::Solved;
+        assert_eq!(preserve(&closed, "x"), "x");
+    }
+
+    #[test]
+    fn said_follows_the_same_rule() {
+        let row = open(OLD);
+        // A reworded line of a date the log holds is the store's, not the edit's.
+        let sent =
+            "new top\n[2026-12-10] reworded, 「先挂招牌」, abc1234.\n[2026-12-11] today's talk";
+        assert_eq!(said(&row, sent), "new top\n[2026-12-11] today's talk");
+        // A long new line under an old date is the edit's own words.
+        let long = format!("new top\n[2026-12-10] {}", "x".repeat(200));
+        assert_eq!(said(&row, &long), long);
+        let mut closed = row.clone();
+        closed.status = Status::Solved;
+        assert_eq!(said(&closed, sent), sent);
+    }
+
+    /// The four properties, on every edit of a set of logs: nothing gone
+    /// by the rule, nothing said twice, dates in order, every quote kept.
+    #[test]
+    fn every_edit_of_an_open_row_passes_the_check() {
+        let lines = [
+            "[2026-12-01] a 「一」",
+            "[2026-12-02] b",
+            "[2026-12-02] c 「二」",
+            "[2026-12-03] d",
+            "[2026-12-04] e 「三」 「四」",
+        ];
+        let rewrites = [
+            "[2026-12-02] b and c",
+            "[2026-12-04] e 「三」",
+            "[2026-12-05] new",
+            "Left: x",
+        ];
+        for mask in 0u32..(1 << lines.len()) {
+            for extra in 0..=rewrites.len() {
+                let mut sent = vec!["top now"];
+                sent.extend(
+                    lines
+                        .iter()
+                        .enumerate()
+                        .filter(|(i, _)| mask & (1 << i) != 0)
+                        .map(|(_, l)| *l),
+                );
+                sent.extend(rewrites.iter().take(extra));
+                let sent = sent.join("\n");
+                let before = format!("top then\n{}", lines.join("\n"));
+                let after = preserve(&open(&before), &sent);
+                check_log(&before, &sent, &after)
+                    .unwrap_or_else(|e| panic!("{sent:?} → {after:?}: {}", e.message));
+            }
+        }
+        // And it refuses what breaks them.
+        let before = "top\n[2026-12-01] a 「一」\n[2026-12-02] b";
+        for after in [
+            "top\n[2026-12-02] b",
+            "top\n[2026-12-02] b\n[2026-12-01] a 「一」",
+            "top\n[2026-12-01] a\n[2026-12-02] b",
+            "top\n[2026-12-01] a 「一」\n[2026-12-01] a 「一」\n[2026-12-02] b",
+        ] {
+            assert!(check_log(before, after, after).is_err(), "{after:?}");
+        }
+    }
+
+    /// The put-back and its check run from one call site, the update of a
+    /// row by id, and are written nowhere else.
+    #[test]
+    fn the_put_back_and_its_check_have_one_call_site() {
+        let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut sites = Vec::new();
+        let mut stack = vec![src];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                    continue;
+                }
+                if path.extension().and_then(|s| s.to_str()) != Some("rs")
+                    || path.ends_with("settle.rs")
+                {
+                    continue;
+                }
+                let text = std::fs::read_to_string(&path).unwrap();
+                let production = text.split("#[cfg(test)]").next().unwrap();
+                for call in ["preserve(", "check_log(", "fn gone(", "fn quotes("] {
+                    if production.contains(call) {
+                        sites.push(format!(
+                            "{}: {call}",
+                            path.file_name().unwrap().to_string_lossy()
+                        ));
+                    }
+                }
+            }
+        }
+        sites.sort();
+        assert_eq!(sites, ["update.rs: check_log(", "update.rs: preserve("]);
+    }
+
     #[test]
     fn status_decisions_live_here() {
         fn scan(dir: &std::path::Path) {
@@ -234,8 +589,7 @@ mod tests {
                 for line in production.lines() {
                     assert!(
                         !(line.contains(".status")
-                            && (line.contains("Status::")
-                                || line.contains(".is_new()"))),
+                            && (line.contains("Status::") || line.contains(".is_new()"))),
                         "{}: {line}",
                         path.display()
                     );

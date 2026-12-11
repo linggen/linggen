@@ -98,8 +98,13 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
     }
     patch.status = super::settle::changed_status(&existing, patch.status, patch.content.as_deref());
+    let mut log_check = None;
     if let Some(content) = patch.content.as_mut() {
-        *content = super::settle::preserve(&existing, content);
+        let sent = std::mem::take(content);
+        *content = super::settle::preserve(&existing, &sent);
+        if super::settle::unsettled(&existing) {
+            log_check = Some(super::settle::check_log(&existing.content, &sent, content)?);
+        }
     }
     super::settle::raise(&existing, patch.status.unwrap_or(existing.status), patch.tier.unwrap_or(existing.tier), warrant)?;
     // A content rewrite of an existing row is the same violation class
@@ -180,6 +185,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         if let Some(line) = placement {
             result["placed"] = serde_json::json!(line);
         }
+        if let Some(check) = &log_check {
+            result["log"] = check.to_json();
+        }
         return Ok(result);
     }
 
@@ -204,6 +212,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     let mut result = fact_public(&moved);
     if let Some(line) = placement {
         result["placed"] = serde_json::json!(line);
+    }
+    if let Some(check) = &log_check {
+        result["log"] = check.to_json();
     }
     Ok(result)
 }
@@ -432,6 +443,9 @@ mod tests {
             let id = added["fact"]["id"].as_str().unwrap();
             let result = call(&state, "update", serde_json::json!({"id":id,"content":input})).await.unwrap();
             assert_eq!(result["content"], "现在\n[2026-12-01] 第一次\n[2026-12-02] 第二次");
+            // The answer says what the store put back, the same turn.
+            assert_eq!(result["log"]["restored"].as_array().unwrap().len(), 2 - n, "{result}");
+            assert_eq!(result["log"]["top_changed"], true);
         }
     }
 

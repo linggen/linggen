@@ -364,7 +364,12 @@ not settled; update it, then say it is solved.
 below, one line per talk: `[2026-12-02] moved to Wednesday, "a few days later"`.
 - A new talk corrects the top and adds a line. Never a second row, never a
   linked one. The dream adds its doubt as such a line.
-- While a row is `solve`, the store puts back log lines an edit dropped.
+- While a row is `solve`, the store puts back a log line an edit dropped when
+  its date is gone from the new text, or one of the person's 「…」 quotes in
+  it is gone. A line reworded or merged that keeps both is the edit, not a
+  loss. Lines put back go at their date; the log is kept in date order, no
+  line twice. One check (`settle::check_log`) holds this after every edit of
+  an open row, and the answer says what was put back (`log`).
 - A short-term `solve` row is updated without asking the person; their
   quoted words stay in the log. A long-term row in their words is still asked.
   Turning an ordinary short-term row in their words into `solve` asks like a
