@@ -837,3 +837,25 @@ fn the_status_words_outside_the_store_follow_it() {
         assert_eq!(text.matches(&want).count(), times, "{file} should say {want} {times}x");
     }
 }
+
+/// A hook test that runs the session-start hook names the engine it may start
+/// (`LINGGEN_BIN`): left out, the hook starts the `ling` on PATH — the
+/// machine's installed engine — and leaves it running after the test, where
+/// later tests expect nothing to listen.
+#[test]
+fn no_hook_test_starts_the_installed_engine() {
+    let dir = root().join("plugins/linggen/hooks/tests");
+    let mut bad = Vec::new();
+    for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+        let path = entry.path();
+        if path.extension().is_none_or(|e| e != "sh") {
+            continue;
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let starts = text.contains("autostart.sh") || text.contains("hooks/antigravity.sh");
+        if starts && !text.contains("LINGGEN_BIN=") {
+            bad.push(path.file_name().unwrap().to_string_lossy().to_string());
+        }
+    }
+    assert!(bad.is_empty(), "hook tests that may start the installed engine: {bad:?}");
+}
