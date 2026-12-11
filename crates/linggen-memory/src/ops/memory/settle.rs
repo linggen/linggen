@@ -1,14 +1,18 @@
 //! What a row's `status` means, decided here and nowhere else (the test
-//! below holds it): `solve` = not settled yet. Such a row is the person's
-//! unfinished business: the sweep and the dream leave it, it does not go up
-//! to long-term, and its text is kept like minutes, with one
-//! `[YYYY-MM-DD] …` line per talk that an edit may not drop
-//! (`doc/memory-spec.md`). Who may change it is `voice`'s.
+//! below holds it; `memory::Status` only names the values). Empty is an
+//! ordinary row; `todo` and `active` are open; `close` is done or given up.
 //!
-//! A long-term row that is `solve` is an old row to check: the dream (or a
+//! A short-term open row is a task, the person's unfinished business: the
+//! sweep and the dream leave it, it does not go up to long-term, and its
+//! text is kept like minutes, with one `[YYYY-MM-DD] …` line per change
+//! that an edit may not drop (`doc/memory-spec.md`). Who may change it is
+//! `voice`'s.
+//!
+//! A long-term row that is `todo` is an old row to check: the dream (or a
 //! write that lost a conflict) put its doubt on it as such a line, and
-//! `/linggen:solve` goes through them. Which rows a scan reads is decided
-//! here too ([`scanned`], [`plain`], [`to_check`]).
+//! `/linggen:solve` goes through them; a long-term `close` means checked,
+//! never a closed task. Which rows a scan reads is decided here too
+//! ([`scanned`], [`plain`], [`to_check`]).
 
 use chrono::SubsecRound;
 
@@ -16,22 +20,30 @@ use super::place::Warrant;
 use crate::error::MemError;
 use crate::memory::{AccountScope, Filters, Memory as Row, MemoryPatch, Status, Tier};
 
-/// Not settled yet.
+/// The open values, the ones a task is worked on under.
+const OPEN: [Status; 2] = [Status::Todo, Status::Active];
+
+/// Is this status open?
+pub(crate) fn open(status: Status) -> bool {
+    OPEN.contains(&status)
+}
+
+/// Not settled yet: an open task, or an old row to check.
 pub(crate) fn unsettled(row: &Row) -> bool {
-    row.status == Status::Solve
+    open(row.status)
 }
 
 /// Nobody doubted it or ruled on it.
 pub(crate) fn plain(row: &Row) -> bool {
-    row.status.is_new()
+    row.status == Status::None
 }
 
-/// A machine's doubt put on a row: the line added, the row `solve`. (An
+/// A machine's doubt put on a row: the line added, the row `todo`. (An
 /// agent's goes through `update`.)
 pub(crate) fn doubt(row: &Row, day: &str, text: &str) -> MemoryPatch {
     MemoryPatch {
         content: Some(with_line(&row.content, day, text)),
-        status: Some(Status::Solve),
+        status: Some(Status::Todo),
         ..Default::default()
     }
 }
@@ -51,7 +63,7 @@ pub(super) fn short_unsettled(row: &Row) -> bool {
 /// merge scan: a newer note may well be about it.
 pub(crate) fn scanned(whose: AccountScope) -> Filters {
     Filters {
-        not_solve: true,
+        status_not: OPEN.to_vec(),
         ..Filters::of(whose)
     }
 }
@@ -60,14 +72,48 @@ pub(crate) fn scanned(whose: AccountScope) -> Filters {
 /// `/linggen:solve` goes through and the upkeep line counts.
 pub(crate) fn to_check(whose: AccountScope) -> Filters {
     Filters {
-        status: Some(Status::Solve),
+        status: vec![Status::Todo],
+        ..Filters::of(whose)
+    }
+}
+
+/// The open rows: asked of the short-term table, the open tasks.
+pub(crate) fn open_rows(whose: AccountScope) -> Filters {
+    Filters {
+        status: OPEN.to_vec(),
         ..Filters::of(whose)
     }
 }
 
 /// Would this status open a short-term row that is not open?
 pub(super) fn reopening(row: &Row, status: Option<Status>) -> bool {
-    row.tier == Tier::Episodic && !unsettled(row) && status == Some(Status::Solve)
+    row.tier == Tier::Episodic && !unsettled(row) && status.is_some_and(open)
+}
+
+/// A row set to `todo` that was not says why in a new dated line, or the
+/// write is refused: an open row with no reason is a doubt nobody can
+/// settle. `was` is the row before the write (none for an add); `content`
+/// its text after it.
+pub(super) fn why_todo(
+    was: Option<&Row>,
+    status: Option<Status>,
+    content: &str,
+) -> Result<(), MemError> {
+    if status != Some(Status::Todo) || was.is_some_and(|row| row.status == Status::Todo) {
+        return Ok(());
+    }
+    let old: Vec<&str> = was
+        .map(|row| row.content.lines().collect())
+        .unwrap_or_default();
+    if content
+        .lines()
+        .any(|line| log_line(line) && !old.contains(&line))
+    {
+        return Ok(());
+    }
+    Err(MemError::bad_request(
+        "status=todo needs a new line \"[YYYY-MM-DD] why it is open\" in the text (or log_line) of the same write",
+    ))
 }
 
 /// A row does not leave short-term while it is open (`status`: as it will
@@ -80,11 +126,11 @@ pub(super) fn raise(
 ) -> Result<(), MemError> {
     if row.tier == Tier::Episodic
         && target != Tier::Episodic
-        && status == Status::Solve
+        && open(status)
         && warrant != Warrant::Person
     {
         return Err(MemError::bad_request(
-            "not moved up — this row is not settled; set status=solved first",
+            "not moved up — this row is open; set status=close first",
         ));
     }
     Ok(())
@@ -93,7 +139,7 @@ pub(super) fn raise(
 /// The status of a row an equal text was written onto: the one the write
 /// names, else its own.
 pub(super) fn candidate_status(existing: Status, candidate: Status) -> Status {
-    if candidate == Status::New {
+    if candidate == Status::None {
         existing
     } else {
         candidate
@@ -110,24 +156,29 @@ pub(crate) fn merge_status(merged: &mut Row, candidate: &Row) {
     }
 }
 
-/// The status of a row that replaces `rows` and names none.
+/// The status of a row that replaces `rows` and names none: the most
+/// advanced open one among them, else empty.
 pub(super) fn inherited(rows: &[Row]) -> Status {
-    if rows.iter().any(unsettled) {
-        Status::Solve
-    } else {
-        Status::New
-    }
+    [Status::Active, Status::Todo]
+        .into_iter()
+        .find(|status| rows.iter().any(|row| row.status == *status))
+        .unwrap_or(Status::None)
 }
 
-/// New words on a settled row that name no status: it is to be looked at again.
+/// New words on a checked long-term row that name no status: it is to be
+/// looked at again. A closed task keeps its status: a commit line or a
+/// typo fix does not take it off the board.
 pub(super) fn changed_status(
     row: &Row,
     status: Option<Status>,
     content: Option<&str>,
 ) -> Option<Status> {
-    if status.is_none() && row.status == Status::Solved && content.is_some_and(|c| c != row.content)
+    if status.is_none()
+        && row.tier != Tier::Episodic
+        && row.status == Status::Close
+        && content.is_some_and(|c| c != row.content)
     {
-        Some(Status::New)
+        Some(Status::None)
     } else {
         status
     }
@@ -375,7 +426,7 @@ mod tests {
     fn open(content: &str) -> Row {
         let mut row = Row::new(content, MemoryType::Fact, Origin::Agent);
         row.tier = Tier::Episodic;
-        row.status = Status::Solve;
+        row.status = Status::Todo;
         row
     }
 
@@ -468,7 +519,7 @@ mod tests {
         assert!(check.reordered && !check.top_changed);
         // A row that is not open is written as sent.
         let mut closed = open(OLD);
-        closed.status = Status::Solved;
+        closed.status = Status::Close;
         assert_eq!(preserve(&closed, "x"), "x");
     }
 
@@ -483,7 +534,7 @@ mod tests {
         let long = format!("new top\n[2026-12-10] {}", "x".repeat(200));
         assert_eq!(said(&row, &long), long);
         let mut closed = row.clone();
-        closed.status = Status::Solved;
+        closed.status = Status::Close;
         assert_eq!(said(&closed, sent), sent);
     }
 
@@ -569,33 +620,62 @@ mod tests {
         assert_eq!(sites, ["update.rs: check_log(", "update.rs: preserve("]);
     }
 
+    /// Every value of `Status` is named in production code here and in
+    /// `memory/types.rs` (which spells them) only: anywhere else a row's
+    /// status is asked through this module. Over the memory crate, the
+    /// engine crate and the binary.
     #[test]
     fn status_decisions_live_here() {
-        fn scan(dir: &std::path::Path) {
+        fn names_a_value(line: &str) -> Option<&'static str> {
+            [
+                "Status::None",
+                "Status::Todo",
+                "Status::Active",
+                "Status::Close",
+            ]
+            .into_iter()
+            .find(|name| {
+                line.match_indices(name).any(|(at, _)| {
+                    !line[..at]
+                        .chars()
+                        .next_back()
+                        .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+                })
+            })
+        }
+        fn scan(dir: &std::path::Path, found: &mut Vec<String>) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    scan(&path);
+                    scan(&path, found);
                     continue;
                 }
+                let name = path.file_name().and_then(|s| s.to_str()).unwrap_or("");
                 if path.extension().and_then(|s| s.to_str()) != Some("rs")
-                    || path.file_name().and_then(|s| s.to_str()) == Some("settle.rs")
-                    || path.file_name().and_then(|s| s.to_str()) == Some("read.rs")
+                    || name == "settle.rs"
+                    || (name == "types.rs" && path.ends_with("memory/types.rs"))
+                    || name.ends_with("_tests.rs")
                 {
                     continue;
                 }
                 let text = std::fs::read_to_string(&path).unwrap();
                 let production = text.split("#[cfg(test)]").next().unwrap();
                 for line in production.lines() {
-                    assert!(
-                        !(line.contains(".status")
-                            && (line.contains("Status::") || line.contains(".is_new()"))),
-                        "{}: {line}",
-                        path.display()
-                    );
+                    if let Some(value) = names_a_value(line) {
+                        found.push(format!("{}: {value}: {line}", path.display()));
+                    }
                 }
             }
         }
-        scan(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ops"));
+        let crate_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut found = Vec::new();
+        for dir in ["src", "../linggen-engine/src", "../../src"] {
+            scan(&crate_dir.join(dir), &mut found);
+        }
+        assert!(
+            found.is_empty(),
+            "a status value named outside settle:\n{}",
+            found.join("\n")
+        );
     }
 }

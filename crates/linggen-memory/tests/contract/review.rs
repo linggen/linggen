@@ -69,7 +69,7 @@ async fn a_ruled_row_leaves_the_front_of_the_review_list() {
     // Ruled on once already.
     let still = row_touched(&m, "the plan for May", 500, |row| {
         let ago = |days| Some(chrono::Utc::now() - chrono::Duration::days(days));
-        row.status = ling_mem::memory::Status::Solved;
+        row.status = ling_mem::memory::Status::Close;
         row.updated_at = ago(400);
     })
     .await;

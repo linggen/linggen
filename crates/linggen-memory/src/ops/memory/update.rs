@@ -106,6 +106,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             log_check = Some(super::settle::check_log(&existing.content, &sent, content)?);
         }
     }
+    super::settle::why_todo(Some(&existing), patch.status, patch.content.as_deref().unwrap_or(&existing.content))?;
     super::settle::raise(&existing, patch.status.unwrap_or(existing.status), patch.tier.unwrap_or(existing.tier), warrant)?;
     // A content rewrite of an existing row is the same violation class
     // as an add-with-replace_ids; metadata-only patches stay unguarded.
@@ -310,7 +311,7 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
             .unwrap();
-        let added = call(&state, "add", serde_json::json!({"content": "未完成", "status": "solve"}))
+        let added = call(&state, "add", serde_json::json!({"content": "未完成\n[2026-12-01] 待定", "status": "todo"}))
             .await
             .unwrap();
         let id = added["fact"]["id"].as_str().unwrap();
@@ -324,15 +325,18 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let added = call(&state, "add", serde_json::json!({"content":"原文", "from":"user"})).await.unwrap();
         let id = added["fact"]["id"].as_str().unwrap();
-        assert!(call(&state, "update", serde_json::json!({"id":id,"status":"solve","content":"篡改"})).await.is_err());
-        assert!(call(&state, "add", serde_json::json!({"content":"原文","status":"solve"})).await.is_err());
-        call(&state, "update", serde_json::json!({"id":id,"status":"solve","user_directed":true})).await.unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"status":"todo","content":"篡改\n[2026-11-30] 开始"})).await.is_err());
+        assert!(call(&state, "add", serde_json::json!({"content":"原文","status":"active"})).await.is_err());
+        // Opened without a reason: refused; with one, by the person.
+        assert!(call(&state, "update", serde_json::json!({"id":id,"status":"todo","user_directed":true})).await.is_err());
+        call(&state, "update", serde_json::json!({"id":id,"status":"todo","content":"原文\n[2026-11-30] 开始","user_directed":true})).await.unwrap();
         call(&state, "update", serde_json::json!({"id":id,"content":"现状\n[2026-12-01] 第一次\n[2026-12-02] 第二次"})).await.unwrap();
         assert!(call(&state, "update", serde_json::json!({"id":id,"content":"梦改", "dream":true})).await.is_err());
-        let result = call(&state, "update", serde_json::json!({"id":id,"content":"新现状\n[2026-12-03] 第三次", "status":"solved"})).await.unwrap();
-        assert_eq!(result["content"], "新现状\n[2026-12-01] 第一次\n[2026-12-02] 第二次\n[2026-12-03] 第三次");
+        let result = call(&state, "update", serde_json::json!({"id":id,"content":"新现状\n[2026-12-03] 第三次", "status":"close"})).await.unwrap();
+        assert_eq!(result["content"], "新现状\n[2026-11-30] 开始\n[2026-12-01] 第一次\n[2026-12-02] 第二次\n[2026-12-03] 第三次");
+        // A closed task edited stays closed: it does not drop off the board.
         let result = call(&state, "update", serde_json::json!({"id":id,"content":"修订", "user_directed":true})).await.unwrap();
-        assert!(result.get("status").is_none());
+        assert_eq!(result["status"], "close");
     }
 
     /// The dream's door (`log_line`): the store adds one dated line to a
@@ -354,7 +358,7 @@ mod tests {
             rows.push(row);
         }
         let line = format!("[{}] the tag list says 3.0 is out; closed?", crate::ops::days::today_local());
-        let ask = serde_json::json!({"status": "solve", "log_line": " the tag list says 3.0 is out; closed? "});
+        let ask = serde_json::json!({"status": "todo", "log_line": " the tag list says 3.0 is out; closed? "});
         let with = |id: &str, more: serde_json::Value| {
             let mut args = ask.clone();
             args["id"] = serde_json::json!(id);
@@ -406,7 +410,7 @@ mod tests {
         let mut row = Row::new("b".repeat(590), MemoryType::Fact, Origin::Agent);
         row.tier = Tier::Semantic;
         state.store.insert(std::slice::from_ref(&row)).await.unwrap();
-        let doubt = serde_json::json!({"id": row.id, "status": "solve", "log_line": "l".repeat(200), "dream": true});
+        let doubt = serde_json::json!({"id": row.id, "status": "todo", "log_line": "l".repeat(200), "dream": true});
         let doubted = call(&state, "update", doubt).await.unwrap()["content"].as_str().unwrap().to_string();
         let log = doubted.lines().last().unwrap();
         let long = format!("{}\n{log}", "c".repeat(601));
@@ -415,7 +419,7 @@ mod tests {
             let fixed = call(&state, "update", serde_json::json!({"id": row.id, "content": text})).await.unwrap();
             assert!(fixed["content"].as_str().unwrap().ends_with(log));
         }
-        call(&state, "update", serde_json::json!({"id": row.id, "status": "solved"})).await.unwrap();
+        call(&state, "update", serde_json::json!({"id": row.id, "status": "close"})).await.unwrap();
     }
 
     /// Whose words a row holds is changed by the person alone.
@@ -439,7 +443,7 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         for (n, input) in ["现在", "现在\n[2026-12-02] 第二次", "现在\n[2026-12-01] 第一次\n[2026-12-02] 第二次"].iter().enumerate() {
             let old = format!("初始 {n}\n[2026-12-01] 第一次\n[2026-12-02] 第二次");
-            let added = call(&state, "add", serde_json::json!({"content":old,"status":"solve"})).await.unwrap();
+            let added = call(&state, "add", serde_json::json!({"content":old,"status":"todo"})).await.unwrap();
             let id = added["fact"]["id"].as_str().unwrap();
             let result = call(&state, "update", serde_json::json!({"id":id,"content":input})).await.unwrap();
             assert_eq!(result["content"], "现在\n[2026-12-01] 第一次\n[2026-12-02] 第二次");

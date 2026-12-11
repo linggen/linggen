@@ -64,8 +64,8 @@ impl FilterDTO {
             life_before: None,
             written_since: None,
             tier: self.tier,
-            status: self.status,
-            not_solve: false,
+            status: self.status.into_iter().collect(),
+            status_not: Vec::new(),
             source_session: self.source_session,
             scope_root: self.scope_root,
             whole_memory: self.whole_memory,
@@ -190,7 +190,9 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     let unjudged = unjudged_day(state, &req).await?;
     let mut filters = req.filters.into_filters()?;
     filters.written_since = unjudged.as_ref().and_then(|(rec, _)| rec.remembered_at);
-    filters.not_solve = unjudged.is_some();
+    if unjudged.is_some() {
+        filters.status_not = super::settle::scanned(filters.account.clone()).status_not;
+    }
     filters.life_before = life_before;
     let sort = req.sort.into();
     let mut combined = Vec::new();

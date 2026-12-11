@@ -41,6 +41,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     let mut fact = Row::new(req.content, ty, from);
     fact.tier = tier;
     fact.status = req.status.unwrap_or_else(|| super::settle::inherited(&losers));
+    super::settle::why_todo(None, req.status, &fact.content)?;
     for row in &losers {
         super::settle::raise(row, fact.status, tier, warrant)?;
     }
@@ -656,10 +657,10 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let id = |v: &Value| v["fact"]["id"].as_str().unwrap().to_string();
         let his = id(&call_add(&state, "add", json!({"content": "他定了周三", "from": "user"})).await.unwrap());
-        let open = id(&call_add(&state, "add", json!({"content": "还没定", "status": "solve"})).await.unwrap());
+        let open = id(&call_add(&state, "add", json!({"content": "还没定\n[2026-12-01] 待定", "status": "todo"})).await.unwrap());
         let call = json!({"content": "他定了周三", "replace_ids": [open]});
         assert!(call_add(&state, "add", call).await.is_err());
-        assert!(state.episodic.get(&his).await.unwrap().unwrap().status.is_new());
+        assert!(state.episodic.get(&his).await.unwrap().unwrap().status.is_none());
         assert!(state.episodic.get(&open).await.unwrap().is_some());
     }
 
@@ -669,24 +670,24 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let mut facts = Vec::new();
-        for status in ["new", "solve", "solved"] {
+        for status in ["", "todo", "active", "close"] {
             let mut row = Row::new(format!("row {status}"), MemoryType::Fact, Default::default());
-            row.status = status.parse().unwrap();
+            row.status = status.parse().unwrap_or_default();
             row.tier = Tier::Episodic;
             facts.push(serde_json::to_value(&row).unwrap());
         }
         let out = call_add(&state, "add_batch", json!({"facts": facts})).await.unwrap();
-        let got: Vec<&str> = out["facts"].as_array().unwrap().iter().map(|f| f["status"].as_str().unwrap_or("new")).collect();
-        assert_eq!(got, ["new", "solve", "solved"]);
+        let got: Vec<&str> = out["facts"].as_array().unwrap().iter().map(|f| f["status"].as_str().unwrap_or("")).collect();
+        assert_eq!(got, ["", "todo", "active", "close"]);
     }
 
     #[tokio::test]
     async fn unsettled_replacements_and_duplicate_promotions_are_refused() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
-        let a = call_add(&state, "add", json!({"content":"未完成", "status":"solve"})).await.unwrap();
+        let a = call_add(&state, "add", json!({"content":"未完成\n[2026-12-01] 待定", "status":"todo"})).await.unwrap();
         let id = a["fact"]["id"].as_str().unwrap();
-        for args in [json!({"content":"后续", "replace_ids":[id], "tier":"semantic", "dream":true}), json!({"content":"未完成", "tier":"semantic", "dream":true})] {
+        for args in [json!({"content":"后续", "replace_ids":[id], "tier":"semantic", "dream":true}), json!({"content":"未完成\n[2026-12-01] 待定", "tier":"semantic", "dream":true})] {
             assert!(call_add(&state, "add", args).await.is_err());
             assert!(state.episodic.get(id).await.unwrap().is_some());
         }
@@ -698,13 +699,13 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
             .unwrap();
-        for status in ["new", "solve", "solved"] {
-            let added = call_add(&state, "add", json!({"content": format!("status {status}"), "status": status, "skip_dedup": true})).await.unwrap();
+        for status in ["none", "todo", "active", "close"] {
+            let added = call_add(&state, "add", json!({"content": format!("status {status}\n[2026-12-01] why"), "status": status, "skip_dedup": true})).await.unwrap();
             let id = added["fact"]["id"].as_str().unwrap();
             let got = call_add(&state, "get", json!({"id": id})).await.unwrap();
             assert_eq!(
                 got.get("status").and_then(Value::as_str),
-                if status == "new" { None } else { Some(status) }
+                if status == "none" { None } else { Some(status) }
             );
             let listed = call_add(&state, "list", json!({"status": status}))
                 .await
@@ -719,17 +720,17 @@ mod tests {
             .unwrap();
             assert_eq!(
                 moved.get("status").and_then(Value::as_str),
-                if status == "new" { None } else { Some(status) }
+                if status == "none" { None } else { Some(status) }
             );
-            let changed = call_add(&state, "update", json!({"id": id, "status": "solved"}))
+            let changed = call_add(&state, "update", json!({"id": id, "status": "close"}))
                 .await
                 .unwrap();
-            assert_eq!(changed["status"], "solved");
+            assert_eq!(changed["status"], "close");
         }
         let a = call_add(
             &state,
             "add",
-            json!({"content": "unfinished merge", "status": "solve"}),
+            json!({"content": "unfinished merge\n[2026-12-01] why", "status": "todo"}),
         )
         .await
         .unwrap();
@@ -741,14 +742,12 @@ mod tests {
         )
         .await
         .unwrap();
-        assert_eq!(b["fact"]["status"], "solve");
-        assert!(call_add(
-            &state,
-            "add",
-            json!({"content": "bad status", "status": "unknown"})
-        )
-        .await
-        .is_err());
+        assert_eq!(b["fact"]["status"], "todo");
+        for bad in ["unknown", "solve", "solved", "new"] {
+            assert!(call_add(&state, "add", json!({"content": "bad status", "status": bad})).await.is_err(), "{bad}");
+        }
+        // A todo says why it is open, in a dated line of the same write.
+        assert!(call_add(&state, "add", json!({"content": "no reason", "status": "todo"})).await.is_err());
     }
 
     #[tokio::test]

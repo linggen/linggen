@@ -143,9 +143,11 @@ pub struct Filters {
     pub exclude_types: Vec<MemoryType>,
     pub origin: Option<Origin>,
     pub tier: Option<Tier>,
-    pub status: Option<Status>,
-    /// Leave out rows that are not settled yet (`ops::memory::settle`).
-    pub not_solve: bool,
+    /// Only rows whose status is one of these; empty = any. Which sets
+    /// mean what is `ops::memory::settle`'s.
+    pub status: Vec<Status>,
+    /// Leave out rows whose status is one of these.
+    pub status_not: Vec<Status>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
     /// Only rows whose episodic life clock (`memory::expiry::life_clock`:
@@ -209,8 +211,8 @@ impl Filters {
             exclude_types: Vec::new(),
             origin: None,
             tier: None,
-            status: None,
-            not_solve: false,
+            status: Vec::new(),
+            status_not: Vec::new(),
             since: None,
             until: None,
             life_before: None,
@@ -239,8 +241,8 @@ impl Filters {
             && self.types.is_empty()
             && self.origin.is_none()
             && self.tier.is_none()
-            && self.status.is_none()
-            && !self.not_solve
+            && self.status.is_empty()
+            && self.status_not.is_empty()
             && self.since.is_none()
             && self.until.is_none()
             && self.life_before.is_none()
@@ -338,16 +340,11 @@ impl Filters {
         if let Some(t) = self.tier {
             clauses.push(format!("tier = '{}'", t.as_str()));
         }
-        if let Some(status) = self.status {
-            if status.is_new() {
-                clauses.push("(status IS NULL OR status NOT IN ('solve', 'solved'))".to_string());
-            } else {
-                clauses.push(format!("status = '{}'", status.as_str()));
-            }
+        if !self.status.is_empty() {
+            clauses.push(status_sql(&self.status, true));
         }
-
-        if self.not_solve {
-            clauses.push("(status IS NULL OR status <> 'solve')".to_string());
+        if !self.status_not.is_empty() {
+            clauses.push(status_sql(&self.status_not, false));
         }
 
         // The SQL twin of the dates in `memory::expiry::life_clock`
@@ -739,6 +736,26 @@ async fn any_table_legacy(conn: &Connection, names: &[String], skip: &str) -> Re
         }
     }
     Ok(false)
+}
+
+/// Rows whose status is (`is`) or is not one of `set`, spelled by
+/// [`Status::stored`]: an ordinary row's column is empty.
+fn status_sql(set: &[Status], is: bool) -> String {
+    let named: Vec<String> = set
+        .iter()
+        .filter_map(|s| s.stored())
+        .map(|s| format!("'{s}'"))
+        .collect();
+    let none = set.iter().any(Status::is_none);
+    let list = named.join(", ");
+    match (is, none, named.is_empty()) {
+        (true, true, true) => "status IS NULL".to_string(),
+        (true, true, false) => format!("(status IS NULL OR status IN ({list}))"),
+        (true, false, _) => format!("status IN ({list})"),
+        (false, true, true) => "status IS NOT NULL".to_string(),
+        (false, true, false) => format!("(status IS NOT NULL AND status NOT IN ({list}))"),
+        (false, false, _) => format!("(status IS NULL OR status NOT IN ({list}))"),
+    }
 }
 
 fn escape_sql(s: &str) -> String {
@@ -2278,8 +2295,8 @@ mod tests {
             exclude_types: Vec::new(),
             origin: Some(Origin::User),
             tier: Some(Tier::Core),
-            status: None,
-            not_solve: false,
+            status: Vec::new(),
+            status_not: Vec::new(),
             since: None,
             until: None,
             life_before: None,
@@ -3360,7 +3377,7 @@ mod tests {
             .update_quiet(
                 &tagged.id,
                 &MemoryPatch {
-                    status: Some(Status::Solved),
+                    status: Some(Status::Close),
                     ..Default::default()
                 },
             )

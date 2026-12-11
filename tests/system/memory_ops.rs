@@ -879,7 +879,7 @@ async fn a_solve_run_asks_once_refuses_a_second_start_and_settles_the_row() {
     );
     row.id = id.into();
     row.tier = ling_mem::memory::Tier::Semantic;
-    row.status = ling_mem::memory::Status::Solve;
+    row.status = ling_mem::memory::Status::Todo;
     store.insert(&[row]).await.unwrap();
     let left = w.memory.call("chains", json!({"kind": "solve"})).await;
     assert_eq!(left["rows"][0]["id"], id, "{left}");

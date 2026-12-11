@@ -143,14 +143,6 @@ pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     let _warmup = start_embedding_warmup(&state);
     crate::ops::upkeep::spawn(Arc::clone(&state));
     crate::replica::spawn(Arc::clone(&state));
-    // Beside the answers, not before them: a long queue takes minutes.
-    tokio::spawn({
-        let state = Arc::clone(&state);
-        async move {
-            crate::ops::summary_move::run(&state).await;
-            crate::ops::queue_move::run(&state).await
-        }
-    });
     Ok(state)
 }
 

@@ -296,9 +296,7 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             retired("used"),
             retired("review_at"),
             Arc::new(StringArray::from_iter(
-                facts
-                    .iter()
-                    .map(|f| (!f.status.is_new()).then(|| f.status.as_str())),
+                facts.iter().map(|f| f.status.stored()),
             )),
         ],
     )
@@ -687,7 +685,7 @@ mod tests {
     }
 
     #[test]
-    fn status_missing_and_unknown_read_as_new() {
+    fn status_missing_and_unknown_read_as_none() {
         let facts = sample_facts();
         let batch = memories_to_record_batch(&facts).unwrap();
         let index = batch.schema().index_of("status").unwrap();
@@ -695,14 +693,14 @@ mod tests {
         assert!(record_batch_to_memories(&batch.project(&keep).unwrap())
             .unwrap()
             .iter()
-            .all(|f| f.status == Status::New));
+            .all(|f| f.status == Status::None));
         let mut cols = batch.columns().to_vec();
-        cols[index] = Arc::new(StringArray::from(vec![Some("future"), Some("solve"), None]));
+        cols[index] = Arc::new(StringArray::from(vec![Some("future"), Some("todo"), None]));
         let changed = RecordBatch::try_new(batch.schema(), cols).unwrap();
         let rows = record_batch_to_memories(&changed).unwrap();
-        assert_eq!(rows[0].status, Status::New);
-        assert_eq!(rows[1].status, Status::Solve);
-        assert_eq!(rows[2].status, Status::New);
+        assert_eq!(rows[0].status, Status::None);
+        assert_eq!(rows[1].status, Status::Todo);
+        assert_eq!(rows[2].status, Status::None);
     }
 
     #[test]

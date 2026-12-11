@@ -57,8 +57,8 @@ pub struct Memory {
     #[serde(default)]
     pub tier: Tier,
 
-    /// Whether this memory needs settling. Ordinary rows omit this field.
-    #[serde(default, skip_serializing_if = "Status::is_new")]
+    /// The task state (`settle`). Ordinary rows omit this field.
+    #[serde(default, skip_serializing_if = "Status::is_none")]
     pub status: Status,
 
     /// Who authored the fact — distinguishes user utterances from agent
@@ -242,27 +242,45 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// The settlement state of a memory row.
+/// A row's status: the task state (`doc/memory-spec.md` § Fields). Empty
+/// is an ordinary row. What each value means is decided in
+/// `ops::memory::settle` alone; this type only names and spells them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
+    /// An ordinary row; stored as empty, never sent.
     #[default]
-    New,
-    Solve,
-    Solved,
+    None,
+    Todo,
+    Active,
+    /// Done or given up (a long-term one: checked).
+    Close,
 }
 
 impl Status {
-    pub fn is_new(&self) -> bool {
-        *self == Self::New
+    /// The values a caller names, in board order: what the tool schemas and
+    /// the CLI offer.
+    pub const NAMED: [Status; 3] = [Status::Todo, Status::Active, Status::Close];
+
+    /// [`Self::NAMED`] spelled, for a schema's `enum` or a CLI parser.
+    pub const NAMES: [&'static str; 3] = ["todo", "active", "close"];
+
+    pub fn is_none(&self) -> bool {
+        *self == Self::None
     }
 
     pub fn as_str(&self) -> &'static str {
         match self {
-            Self::New => "new",
-            Self::Solve => "solve",
-            Self::Solved => "solved",
+            Self::None => "none",
+            Self::Todo => "todo",
+            Self::Active => "active",
+            Self::Close => "close",
         }
+    }
+
+    /// The value in the table's column: empty for an ordinary row.
+    pub fn stored(&self) -> Option<&'static str> {
+        (!self.is_none()).then(|| self.as_str())
     }
 }
 
@@ -270,13 +288,13 @@ impl FromStr for Status {
     type Err = ParseEnumError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        [Self::New, Self::Solve, Self::Solved]
+        Self::NAMED
             .into_iter()
             .find(|status| status.as_str().eq_ignore_ascii_case(s))
             .ok_or_else(|| ParseEnumError {
                 field: "status",
                 value: s.to_string(),
-                allowed: vec!["new", "solve", "solved"],
+                allowed: Self::NAMES.to_vec(),
             })
     }
 }

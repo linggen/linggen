@@ -364,10 +364,10 @@ async fn an_update_without_words_runs_at_once_while_warming() {
         .start_warmup(|_| anyhow::bail!("the model could not be fetched"))
         .unwrap();
     warmup.await.unwrap();
-    let args = json!({"id": row.id, "status": "solve"});
+    let args = json!({"id": row.id, "status": "close"});
     let reply = at_once(&state, &Who::Owner, "update", args).await.unwrap();
     assert!(matches!(reply, Reply::Done(_)), "{reply:?}");
     assert_eq!(len(dir.path()), 0);
     let now = state.store.get(&row.id).await.unwrap().unwrap();
-    assert_eq!(now.status, crate::memory::Status::Solve);
+    assert_eq!(now.status, crate::memory::Status::Close);
 }

@@ -22,7 +22,7 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::scope;
-use crate::memory::{Filters, Memory as Row, RecallScope, SortOrder, Status, Tier};
+use crate::memory::{Filters, Memory as Row, RecallScope, SortOrder, Tier};
 use crate::ops::days::{self, DaysRequest};
 use crate::ops::memory::dto::AccountScopeDTO;
 use chrono::{DateTime, Local, Utc};
@@ -155,9 +155,8 @@ pub(in crate::ops) async fn session_start(
         // Short-term rows only, under the same scope rule as recall: the
         // store reads `scope_root` as a session root.
         let filters = Filters {
-            status: Some(Status::Solve),
             scope_root: Some(root.to_string_lossy().to_string()),
-            ..Filters::of(account)
+            ..crate::ops::memory::settle::open_rows(account)
         };
         open = state
             .episodic
@@ -588,7 +587,7 @@ mod tests {
 
     fn open_row(content: &str, at: &str) -> Row {
         let mut m = Row::new(content, MemoryType::Decision, Origin::Agent);
-        m.status = Status::Solve;
+        m.status = crate::memory::Status::Todo;
         m.updated_at = Some(at.parse().unwrap());
         m
     }
@@ -633,7 +632,7 @@ mod tests {
     #[test]
     fn an_unwritten_row_is_dated_by_its_creation() {
         let mut r = Row::new("never edited", MemoryType::Fact, Origin::Agent);
-        r.status = Status::Solve;
+        r.status = crate::memory::Status::Todo;
         assert_eq!(
             written_day(&r),
             r.created_at

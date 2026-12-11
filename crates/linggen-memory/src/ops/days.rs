@@ -944,7 +944,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let mut row = staged_aged(&state, 90, 0).await;
-        row.status = crate::memory::Status::Solve;
+        row.status = crate::memory::Status::Todo;
         state.episodic.update_full_public(&row.id, &row).await.unwrap();
         let date = local_day(row.effective_timestamp());
         let open = page(&state, &date, PageStep::Open).await;
@@ -1181,12 +1181,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let state = store_of(&dir).await;
         let row = staged_aged(&state, 90, 0).await;
-        edit(&state, json!({"status": "solve"}), &row.id).await;
+        edit(&state, json!({"status": "todo", "log_line": "why it is open"}), &row.id).await;
         written_ago(&state, &row.id, 80).await;
         assert!(worklist(&state).await.is_empty(), "open: not the dream's");
         assert_eq!(swept(&state).await, 0);
 
-        edit(&state, json!({"status": "solved"}), &row.id).await;
+        edit(&state, json!({"status": "close"}), &row.id).await;
         let settled = written_ago(&state, &row.id, 10).await;
         assert_eq!(worklist(&state).await, [(day_of(&settled), 1)]);
         let opened = page(&state, &day_of(&settled), PageStep::Open).await;
@@ -1243,9 +1243,9 @@ mod tests {
         let row = staged_aged(&state, 60, 0).await;
         mark_kept(dir.path(), &[&row]).await.unwrap();
         let add = |status: &str| serde_json::from_value(json!({"content": row.content, "status": status})).unwrap();
-        crate::ops::memory::write::add(&state, add("solve")).await.unwrap();
+        crate::ops::memory::write::add(&state, add("active")).await.unwrap();
         let now = state.episodic.get(&row.id).await.unwrap().unwrap();
-        assert_eq!((now.status, day_of(&now)), (crate::memory::Status::Solve, today_local()));
+        assert_eq!((now.status, day_of(&now)), (crate::memory::Status::Active, today_local()));
         assert!(load(dir.path()).await.kept().is_empty());
     }
 
@@ -1288,7 +1288,7 @@ mod tests {
         let moved = staged_aged(&state, 9, 1).await;
         let moved = written_ago(&state, &moved.id, 5).await;
         let open = staged_aged(&state, 8, 2).await;
-        edit(&state, json!({"status": "solve"}), &open.id).await;
+        edit(&state, json!({"status": "todo", "log_line": "why it is open"}), &open.id).await;
         written_ago(&state, &open.id, 5).await;
         let mut long = Row::new("long-term", crate::memory::MemoryType::Fact, Default::default());
         long.created_at = Utc::now() - chrono::Duration::days(5);

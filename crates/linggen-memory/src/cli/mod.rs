@@ -697,7 +697,12 @@ impl FilterArgs {
             since,
             until,
             tier: self.tier.map(Into::into),
-            status: self.status.map(|s| s.parse()).transpose()?,
+            status: self
+                .status
+                .map(|s| s.parse())
+                .transpose()?
+                .into_iter()
+                .collect(),
             source_session: self.source_session,
             scope_root: self.scope_root,
             include_expired: self.include_expired,

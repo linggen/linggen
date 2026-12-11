@@ -215,12 +215,6 @@ const UNFILTERED: &[(&str, &str)] = &[
         "ops/memory/lost.rs",
         "if let Some(row) = store.get(&id).await? {",
     ),
-    // The old review queue's rows, at the store's open: no caller, and each
-    // row stays its own account's.
-    (
-        "ops/queue_move.rs",
-        "if let Some(row) = store.get(id).await? {",
-    ),
     // The user-voice guard reads only rows the write already admitted.
     (
         "ops/memory/voice.rs",
