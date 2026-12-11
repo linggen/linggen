@@ -815,9 +815,10 @@ fn the_status_words_outside_the_store_follow_it() {
 }
 
 /// A hook test that runs the session-start hook names the engine it may start
-/// (`LINGGEN_BIN`): left out, the hook starts the `ling` on PATH — the
-/// machine's installed engine — and leaves it running after the test, where
-/// later tests expect nothing to listen.
+/// (`LINGGEN_BIN`) and turns the engine install off
+/// (`LINGGEN_NO_ENGINE_INSTALL=1`): left out, the hook starts the `ling` on
+/// PATH — the machine's installed engine — and leaves it running after the
+/// test, or installs one.
 #[test]
 fn no_hook_test_starts_the_installed_engine() {
     let dir = root().join("plugins/linggen/hooks/tests");
@@ -829,7 +830,7 @@ fn no_hook_test_starts_the_installed_engine() {
         }
         let text = std::fs::read_to_string(&path).unwrap();
         let starts = text.contains("autostart.sh") || text.contains("hooks/antigravity.sh");
-        if starts && !text.contains("LINGGEN_BIN=") {
+        if starts && !(text.contains("LINGGEN_BIN=") && text.contains("LINGGEN_NO_ENGINE_INSTALL=1")) {
             bad.push(path.file_name().unwrap().to_string_lossy().to_string());
         }
     }

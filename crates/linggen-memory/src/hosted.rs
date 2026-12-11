@@ -497,6 +497,54 @@ mod tests {
         warmup.await.unwrap();
     }
 
+    /// A turn's recall while memory warms answers at once with no rows and
+    /// still says the open-task count line (`ops::reminders`): the count
+    /// needs no embedding.
+    #[tokio::test]
+    async fn a_turns_recall_during_warmup_still_says_the_open_tasks() {
+        use serde_json::{json, Value};
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut task = crate::memory::Memory::new(
+            "pick the router",
+            crate::memory::MemoryType::Fact,
+            crate::memory::Origin::Agent,
+        );
+        task.tier = crate::memory::Tier::Episodic;
+        task.status = crate::memory::Status::Active;
+        state.episodic.insert(std::slice::from_ref(&task)).await.unwrap();
+        let (warmup, release) = blocked_warmup(&state, crate::embed::WARM_WAIT).await;
+        let call = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "memory_upkeep", "arguments": {
+                "op": "recall", "query": "anything about the person", "skip_if_warming": true,
+            }},
+        });
+        let request = axum::http::Request::post("/mcp")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(call.to_string()))
+            .unwrap();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            router(state.clone()).oneshot(request),
+        )
+        .await
+        .expect("a recall must not wait for the warm-up")
+        .unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let answer: Value = serde_json::from_slice(&bytes).unwrap();
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        let said: Value = serde_json::from_str(text).unwrap_or_else(|_| panic!("{answer}"));
+        assert_eq!(said["rows"], json!([]), "{said}");
+        assert_eq!(said["block"], "Open tasks: 1 (task_get lists them).", "{said}");
+        release.send(()).unwrap();
+        warmup.await.unwrap();
+    }
+
     /// Past the bound a search is refused with how long memory has been
     /// warming; a write is kept, not refused, and lands once it is warm.
     #[tokio::test]
