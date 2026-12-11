@@ -14,42 +14,48 @@
       "items": 4,
       "chars": 160,
       "weight": "never",
-      "weight_answering": "never"
+      "weight_answering": "never",
+      "weight_for_them": "never"
     },
     {
       "section": "did",
       "items": 8,
       "chars": 200,
       "weight": "quiet",
-      "weight_answering": "tell"
+      "weight_answering": "tell",
+      "weight_for_them": "tell"
     },
     {
       "section": "found",
       "items": 6,
       "chars": 600,
       "weight": "quiet",
-      "weight_answering": "tell"
+      "weight_answering": "tell",
+      "weight_for_them": "tell"
     },
     {
       "section": "correction",
       "items": 3,
       "chars": 300,
       "weight": "tell",
-      "weight_answering": "tell"
+      "weight_answering": "tell",
+      "weight_for_them": "tell"
     },
     {
       "section": "question",
       "items": null,
       "chars": 700,
       "weight": "tell",
-      "weight_answering": "tell"
+      "weight_answering": "tell",
+      "weight_for_them": "tell"
     },
     {
       "section": "asked",
       "items": null,
       "chars": 200,
       "weight": "never",
-      "weight_answering": "never"
+      "weight_answering": "never",
+      "weight_for_them": "never"
     }
   ],
   "ops": [
@@ -621,6 +627,98 @@
             "ba0",
             "ea2",
             "ea4"
+          ]
+        }
+      }
+    },
+    {
+      "name": "what they asked for aloud is told, naming it; what is found or done unasked stays quiet; a Did names what it did, with no place on the phone",
+      "rows": [
+        {
+          "side": "voice",
+          "person": "Play me 听海."
+        },
+        {
+          "side": "text",
+          "tool": "dj_play",
+          "args": {
+            "songs": [
+              "张惠妹 - 听海.mp3"
+            ],
+            "shuffle": false
+          },
+          "result": "playing"
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Playing 听海 by 张惠妹 now.",
+            "for": "them"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "They liked 张惠妹 last spring.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        }
+      ],
+      "live": {
+        "app_writes": [
+          [
+            "",
+            "dj_play"
+          ]
+        ]
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "f5",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: They liked 张惠妹 last spring.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f3",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] what they asked for: Playing 听海 by 张惠妹 now.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "d1",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "f5",
+          "f3",
+          "d1"
+        ],
+        "render": "[your text side]\n- found f5: found: They liked 张惠妹 last spring.\n- found f3: what they asked for: Playing 听海 by 张惠妹 now.\n- did d1: did dj_play: 张惠妹 - 听海.mp3",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- found f5: found: They liked 张惠妹 last spring.\n- found f3: what they asked for: Playing 听海 by 张惠妹 now.\n- did d1: did dj_play: 张惠妹 - 听海.mp3",
+          "ids": [
+            "f5",
+            "f3",
+            "d1"
           ]
         }
       }

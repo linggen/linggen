@@ -13,7 +13,10 @@
 //!
 //! What is in it: which kept line starts a look; what a look's reply keeps
 //! and whether the look failed; how a notice quotes a spoken line; when the
-//! rate limit's floor holds. Not in it: the order of looks (one at a time,
+//! rate limit's floor holds; how what a look tells or does reaches the
+//! voice (`told`: what was asked for is said aloud, what is found or done
+//! unasked stays quiet, built through the view, `talk_view::Section::weight`;
+//! the whole view is held by `talk_view_cases.json`). Not in it: the order of looks (one at a time,
 //! what comes meanwhile), and where an ask goes — the phone differs there on
 //! purpose (`talk_watch.dart`'s header).
 
@@ -21,6 +24,7 @@ use super::super::rows::Who;
 use super::*;
 use crate::cannot_run::CannotRun;
 use crate::provider::error::ProviderErrorKind;
+use crate::server::talk_view::{FOR_THEM, TELL_VOICE, TEXT_SIDE};
 use serde_json::{json, Value};
 
 const FILE: &str = "src/server/live_talk/watch_cases.json";
@@ -156,16 +160,85 @@ fn floor() -> Vec<Value> {
     ]
 }
 
+/// How what a look tells or does reaches the voice (Hanli 2026-12-11: what
+/// the person asked for is said aloud; what the text side finds or does
+/// unasked stays quiet). Each case: what was said and asked, then one thing
+/// of the look's (`look`: a `tell_voice`'s args, or an app's write action
+/// with the run that made it), and the item it becomes, built through the
+/// view (`talk_view::cases::outcome`). `served`: the voice's ask `a1` is
+/// served by run `r1`.
+fn told() -> Vec<Value> {
+    let tell = |name: &str, kind: &str, of: Option<&str>| {
+        let args = json!({"kind": kind, "text": "Playing 听海 now.", "for": of});
+        json!({"name": name, "look": {"tool": TELL_VOICE, "args": args}, "served": false})
+    };
+    let did = |name: &str, served: bool| {
+        let args = json!({"songs": ["张惠妹 - 听海.mp3"]});
+        json!({"name": name, "look": {"tool": "dj_play", "args": args, "run": "r1"}, "served": served})
+    };
+    vec![
+        tell(
+            "a find for what they asked aloud is told",
+            "found",
+            Some(FOR_THEM),
+        ),
+        tell("a find for her ask is told", "found", Some("a1")),
+        tell("a find nobody asked for stays quiet", "found", None),
+        tell("a find for no ask open stays quiet", "found", Some("a9")),
+        tell("a correction is told", "correct", None),
+        tell("a question for them is told", "ask_them", None),
+        did("a thing done for her ask is told, naming it", true),
+        did("a thing done unasked stays quiet, naming it", false),
+    ]
+    .into_iter()
+    .map(|mut case| {
+        case["gets"] = told_item(&case);
+        case
+    })
+    .collect()
+}
+
+/// The item one `told` case's look becomes.
+fn told_item(case: &Value) -> Value {
+    let look = &case["look"];
+    let mut call =
+        json!({"side": "text", "tool": look["tool"], "args": look["args"], "result": "ok"});
+    if let Some(run) = look["run"].as_str() {
+        call["run"] = json!(run);
+    }
+    let rows = json!([
+        {"side": "voice", "person": "Play me 听海."},
+        {"side": "voice", "tool": TEXT_SIDE, "args": {"op": "ask", "what": "play 听海", "asked": "a1"}, "result": "taken a1"},
+        call,
+    ]);
+    let served = match case["served"].as_bool() {
+        Some(true) => json!({"asks": {"a1": ["r1", null]}}),
+        _ => json!({}),
+    };
+    let view = crate::server::talk_view::cases::outcome(
+        &json!({"rows": rows, "live": {"app_writes": [["", "dj_play"]], "served": served}}),
+    );
+    let item = view["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["section"] != "asked")
+        .cloned()
+        .unwrap();
+    json!({"section": item["section"], "weight": item["weight"], "text": item["text"]})
+}
+
 /// The file as the engine says it now.
 fn exported() -> Value {
     json!({
-        "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back.",
+        "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet.",
         "floor_secs": WATCH_FLOOR.as_secs(),
         "said_chars": SAID_CHARS,
         "lines": lines(),
         "looks": looks(),
         "quotes": quotes(),
         "floor": floor(),
+        "told": told(),
     })
 }
 

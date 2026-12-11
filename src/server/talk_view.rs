@@ -32,6 +32,9 @@ use std::collections::{HashMap, HashSet};
 pub(crate) const TEXT_SIDE: &str = crate::engine::tools::TEXT_SIDE;
 /// The text side's tool for telling the voice (`engine::tools::builtin::tell_voice`).
 pub(crate) const TELL_VOICE: &str = crate::engine::tools::TELL_VOICE;
+/// `tell_voice`'s `for` when what is told is what the person asked for
+/// aloud, with no ask of the voice's behind it.
+pub(crate) const FOR_THEM: &str = "them";
 /// What every item told to the voice begins with: her voice prompt says
 /// what it means.
 pub(crate) const MARKER: &str = "[your text side]";
@@ -105,10 +108,17 @@ impl Section {
     /// How `item` of this section reaches the voice: the one place that
     /// decides it. A page turns a weight into its provider's frames; it never
     /// decides one.
+    ///
+    /// What was asked for is said aloud; what the text side finds or does
+    /// unasked stays quiet (Hanli 2026-12-11). Whether a thing answers what
+    /// was asked is the text side's judgment, told in `tell_voice`'s `for`
+    /// (her ask's id, or [`FOR_THEM`]), or a Did of the run that serves her
+    /// ask; the engine only delivers it.
     pub(crate) fn weight(self, item: &Item) -> Weight {
+        let asked = item.answers.is_some() || item.for_them;
         match self {
             Section::Doing => Weight::Never,
-            Section::Did | Section::Found if item.answers.is_some() => Weight::Tell,
+            Section::Did | Section::Found if asked => Weight::Tell,
             Section::Did | Section::Found => Weight::Quiet,
             Section::Correction | Section::Question => Weight::Tell,
             // An ask is told back by what answers it (a Found or a Did that
@@ -142,6 +152,9 @@ pub(crate) struct Item {
     pub(crate) open: bool,
     /// The Asked it answers, when it names one.
     pub(crate) answers: Option<String>,
+    /// It is what the person asked for aloud: the text side said so
+    /// (`tell_voice {for: them}`, [`FOR_THEM`]).
+    pub(crate) for_them: bool,
     /// Newer is larger: its row's index; live facts are the newest.
     order: usize,
 }
@@ -155,6 +168,7 @@ impl Item {
             text,
             open: false,
             answers: None,
+            for_them: false,
             order,
         }
     }
@@ -663,10 +677,8 @@ fn of_a_text_call(call: &Call, live: &Live, asks: &HashMap<String, Ask>) -> Opti
             live.app_writes
                 .contains(&(place.clone(), name.to_string()))
                 .then_some(())?;
-            (
-                format!("did {name} in {place}"),
-                format!("could not do {name} in {place}"),
-            )
+            let what = app_call(name, &place, &call.args);
+            (format!("did {what}"), format!("could not do {what}"))
         }
     };
     let text = if *failed { undone } else { done };
@@ -678,8 +690,39 @@ fn of_a_text_call(call: &Call, live: &Live, asks: &HashMap<String, Ask>) -> Opti
     ))
 }
 
+/// How much of an app call's arguments a Did quotes.
+const ARGS_CHARS: usize = 100;
+
+/// An app's call as a Did names it: the tool, its place (none on the
+/// phone), and what it was called with, so the voice can say what was done
+/// (the song that plays, not only that something did).
+fn app_call(name: &str, place: &str, args: &Value) -> String {
+    let mut out = name.to_string();
+    if !place.is_empty() {
+        out.push_str(&format!(" in {place}"));
+    }
+    let mut words = Vec::new();
+    args_said(args, &mut words);
+    if !words.is_empty() {
+        out.push_str(&format!(": {}", cut(&words.join(", "), ARGS_CHARS)));
+    }
+    out
+}
+
+/// The words and numbers in `args`, in order.
+fn args_said(args: &Value, out: &mut Vec<String>) {
+    match args {
+        Value::String(text) if !text.trim().is_empty() => out.push(text.trim().to_string()),
+        Value::Number(n) => out.push(n.to_string()),
+        Value::Array(items) => items.iter().for_each(|item| args_said(item, out)),
+        Value::Object(fields) => fields.values().for_each(|value| args_said(value, out)),
+        _ => {}
+    }
+}
+
 /// A `tell_voice` the engine answered: its kind's section, naming the ask it
-/// answers. One that failed (no talk was open) tells nothing.
+/// answers, or that it is what the person asked for aloud. One that failed
+/// (no talk was open) tells nothing.
 fn told_by_the_text_side(call: &Call, failed: bool, asks: &HashMap<String, Ask>) -> Option<Item> {
     if failed {
         return None;
@@ -708,16 +751,22 @@ fn told_by_the_text_side(call: &Call, failed: bool, asks: &HashMap<String, Ask>)
         _ => return None,
     };
     let answers = asks.get(&arg("for")).map(|ask| ask.id.clone());
+    let for_them = answers.is_none() && arg("for") == FOR_THEM;
     let said = match answers.as_ref().and_then(|id| asks.get(id)) {
         Some(ask) => format!(
             "for your ask {} (\"{}\"): {text}",
             ask.id,
             cut(&ask.what, 60)
         ),
+        None if for_them => format!("what they asked for: {text}"),
         None => said,
     };
     let item = Item::new(format!("{letter}{}", call.at), section, said, call.at);
-    Some(Item { answers, ..item })
+    Some(Item {
+        answers,
+        for_them,
+        ..item
+    })
 }
 
 /// Every open ask, and the newest few that were answered or dropped.
@@ -846,4 +895,4 @@ mod tests;
 /// The view's cases, exported for the phone's text side (C1): built here
 /// through [`build`], kept in `live_talk/talk_view_cases.json`.
 #[cfg(test)]
-mod cases;
+pub(crate) mod cases;

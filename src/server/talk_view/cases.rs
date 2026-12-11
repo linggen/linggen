@@ -127,7 +127,8 @@ fn live_of(live: &Value) -> Live {
 
 /// What the view of a case says: its items as a page is told them (open
 /// first, then newest), its render, and what a voice is told as it opens.
-fn outcome(case: &Value) -> Value {
+/// The watch's case file reads it too (`live_talk::watch::cases`).
+pub(crate) fn outcome(case: &Value) -> Value {
     let view = build(
         &rows_of(&case["rows"]),
         case["from_row"].as_u64().unwrap_or(0) as usize,
@@ -229,6 +230,12 @@ fn inputs() -> Vec<Value> {
             {"side": "voice", "tool": TEXT_SIDE, "args": {"op": "ask", "what": "find a flight", "asked": "a4"}, "result": "taken a4", "when": 100},
         ], "live": {"served": {"asks": {"a0": ["r1", false], "a2": ["r2", true], "a4": ["r3", false]}},
                     "tasks": [{"id": "t1", "title": "cargo test", "run": "r1", "started_at": 101_000}]}}),
+        json!({"name": "what they asked for aloud is told, naming it; what is found or done unasked stays quiet; a Did names what it did, with no place on the phone", "rows": [
+            {"side": "voice", "person": "Play me 听海."},
+            {"side": "text", "tool": "dj_play", "args": {"songs": ["张惠妹 - 听海.mp3"], "shuffle": false}, "result": "playing"},
+            tell("found", "Playing 听海 by 张惠妹 now.", Some(FOR_THEM)),
+            tell("found", "They liked 张惠妹 last spring.", None),
+        ], "live": {"app_writes": [["", "dj_play"]]}}),
         json!({"name": "a Did of the one run serving an ask answers it", "rows": [
             ask("ask", "save my notes", "a0"),
             {"side": "text", "tool": "Write", "args": {"path": "notes.md"}, "result": "ok", "run": "r1"},
@@ -276,15 +283,17 @@ fn exported() -> Value {
                 json!(n)
             }
         };
-        let weight = |answers: bool| {
+        let weight = |answers: bool, for_them: bool| {
             let item = Item {
                 answers: answers.then(|| "a0".to_string()),
+                for_them,
                 ..Item::new("x".into(), section, String::new(), 0)
             };
             section.weight(&item)
         };
         json!({"section": section, "items": cap(caps.items), "chars": cap(caps.chars),
-                   "weight": weight(false), "weight_answering": weight(true)})
+                   "weight": weight(false, false), "weight_answering": weight(true, false),
+                   "weight_for_them": weight(false, true)})
     })
     .collect();
     let ops: Vec<Value> = OPS

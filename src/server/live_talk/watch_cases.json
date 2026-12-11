@@ -1,5 +1,5 @@
 {
-  "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back.",
+  "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet.",
   "floor_secs": 30,
   "said_chars": 600,
   "lines": [
@@ -158,6 +158,146 @@
       "hung_up": true,
       "gets": {
         "holds": false
+      }
+    }
+  ],
+  "told": [
+    {
+      "name": "a find for what they asked aloud is told",
+      "look": {
+        "tool": "tell_voice",
+        "args": {
+          "kind": "found",
+          "text": "Playing 听海 now.",
+          "for": "them"
+        }
+      },
+      "served": false,
+      "gets": {
+        "section": "found",
+        "weight": "tell",
+        "text": "[your text side] what they asked for: Playing 听海 now."
+      }
+    },
+    {
+      "name": "a find for her ask is told",
+      "look": {
+        "tool": "tell_voice",
+        "args": {
+          "kind": "found",
+          "text": "Playing 听海 now.",
+          "for": "a1"
+        }
+      },
+      "served": false,
+      "gets": {
+        "section": "found",
+        "weight": "tell",
+        "text": "[your text side] for your ask a1 (\"play 听海\"): Playing 听海 now."
+      }
+    },
+    {
+      "name": "a find nobody asked for stays quiet",
+      "look": {
+        "tool": "tell_voice",
+        "args": {
+          "kind": "found",
+          "text": "Playing 听海 now.",
+          "for": null
+        }
+      },
+      "served": false,
+      "gets": {
+        "section": "found",
+        "weight": "quiet",
+        "text": "[your text side] found: Playing 听海 now."
+      }
+    },
+    {
+      "name": "a find for no ask open stays quiet",
+      "look": {
+        "tool": "tell_voice",
+        "args": {
+          "kind": "found",
+          "text": "Playing 听海 now.",
+          "for": "a9"
+        }
+      },
+      "served": false,
+      "gets": {
+        "section": "found",
+        "weight": "quiet",
+        "text": "[your text side] found: Playing 听海 now."
+      }
+    },
+    {
+      "name": "a correction is told",
+      "look": {
+        "tool": "tell_voice",
+        "args": {
+          "kind": "correct",
+          "text": "Playing 听海 now.",
+          "for": null
+        }
+      },
+      "served": false,
+      "gets": {
+        "section": "correction",
+        "weight": "tell",
+        "text": "[your text side] Playing 听海 now. Correct it in your own words."
+      }
+    },
+    {
+      "name": "a question for them is told",
+      "look": {
+        "tool": "tell_voice",
+        "args": {
+          "kind": "ask_them",
+          "text": "Playing 听海 now.",
+          "for": null
+        }
+      },
+      "served": false,
+      "gets": {
+        "section": "question",
+        "weight": "tell",
+        "text": "[your text side] asks you to ask them: Playing 听海 now."
+      }
+    },
+    {
+      "name": "a thing done for her ask is told, naming it",
+      "look": {
+        "tool": "dj_play",
+        "args": {
+          "songs": [
+            "张惠妹 - 听海.mp3"
+          ]
+        },
+        "run": "r1"
+      },
+      "served": true,
+      "gets": {
+        "section": "did",
+        "weight": "tell",
+        "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3"
+      }
+    },
+    {
+      "name": "a thing done unasked stays quiet, naming it",
+      "look": {
+        "tool": "dj_play",
+        "args": {
+          "songs": [
+            "张惠妹 - 听海.mp3"
+          ]
+        },
+        "run": "r1"
+      },
+      "served": false,
+      "gets": {
+        "section": "did",
+        "weight": "quiet",
+        "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3"
       }
     }
   ]
