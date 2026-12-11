@@ -56,10 +56,11 @@ Show this table whenever memory's fields are discussed.
 `tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
 migrated still has them.
 
-**Decided 2026-12-11, not built** (Hanli): `status` becomes the task state:
-empty = an ordinary row, `todo`, `active`, `close` (done or given up) —
-`solve` reads as `todo`, `solved` as `close`. The retired columns are removed
-from the code and the table.
+**Decided 2026-12-11, not built** (Hanli; § Tasks): `status` becomes the
+task state — empty = an ordinary row, `todo`, `active`, `close` (done or
+given up); `solve` reads as `todo`, `solved` as `close`. A `links` column,
+written by the store. `summary` written by the dream only. The retired
+columns are removed from the code and the table.
 
 ## Tiers
 
@@ -426,6 +427,46 @@ the answers). With the two texts above and no end-of-turn check:
 
 Still proposed: the 600-character cap counts the top only; the log may be
 tidied away once the row is `solved`.
+
+## Decided 2026-12-11: tasks, and a task wall (not built)
+
+**Why.** Agents kept progress as ordinary rows and left `solve` rows open
+for days: a follow-up list nobody is pushed to read is not kept. The list
+must be easy to write, hard to miss, and visible to the person.
+
+- **A task is a memory row.** Written, searched, injected and recalled
+  through the memory tools; no store beside it, no new type. Its id is the
+  row's id — on the board and in commits.
+- **`status`**: empty (an ordinary row) · `todo` · `active` · `close` (done
+  or given up). The tier tells two kinds of `todo` apart: short-term = a
+  task; long-term = an old row to check (the dream's doubt), shown on the
+  board as one count that opens `/linggen:solve`.
+- **Text**: first line = the title; then what holds now and what is left;
+  then one `[date]` line per change, date only — the dream's lines too.
+- **Links**: the agent names other rows' ids in the text; the store keeps
+  the ids that exist in a `links` column, which the board reads. No
+  parent/child. A conflict or doubt goes on the newest row: `todo` plus one
+  line naming the others.
+- **Reminders** (their wording lives in the engine, the hooks print what the
+  answer carries): session start injects the open tasks; the recall notes
+  say how many are open and which ones this turn touches.
+- **`task_get`** (read-only): open tasks by default, `active` first;
+  `task_id`, `task_status`, `count`. Its description: these are your open
+  tasks — check them before work, continue the related ones, `close` when
+  done.
+- **Instruction files**: installing the plugin writes one marked block into
+  the person's global agent rules — `~/.claude/CLAUDE.md`,
+  `~/.codex/AGENTS.md`, Antigravity's — and uninstalling removes it.
+  Linggen's own agent has the same text in its prompt. The text is one, in
+  the engine.
+- **Commits**: a message carrying `Task: <id>` advances or closes that task
+  (the plugin's hook).
+- **Board**: a tab of the memory page; columns `todo` / `active` / `close`;
+  a card shows id, title, the next step, scope, links; untouched two days is
+  marked.
+- **`summary`** is the dream's alone: nightly it writes the index line for a
+  standing rule and checks the lines there; the agent's tools lose the field.
+  A rule said today is in the index the next night; recall finds it before.
 
 ## Open / next
 
