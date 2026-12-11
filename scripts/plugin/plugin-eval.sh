@@ -118,13 +118,24 @@ INIT='{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":
 curl -sf -H 'content-type: application/json' -d "$INIT" "http://127.0.0.1:$PORT/mcp" \
   | jq -r '.result.instructions // empty' >"$WORK/instructions.txt"
 [ -s "$WORK/instructions.txt" ] || { echo "plugin-eval: no MCP instructions from the scratch engine" >&2; exit 1; }
-python3 - "$WORK/instructions.txt" "$PLUGIN/$SUITE" <<'PY'
+# The task rules block: a person's ~/.claude/CLAUDE.md carries it (autostart.sh
+# keeps it there), but an eval run loads no CLAUDE.md, so a case tagged `tasks`
+# gets the engine's own text (`rules_block` of memory_upkeep op=session_start)
+# in its system prompt, after the server instructions.
+SESSION_START='{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"memory_upkeep","arguments":{"op":"session_start"}}}'
+curl -sf --max-time 10 -H 'content-type: application/json' -d "$SESSION_START" "http://127.0.0.1:$PORT/mcp" \
+  | jq -r '.result.structuredContent.rules_block // (.result.content[0].text | fromjson | .rules_block) // empty' >"$WORK/rules-block.txt" 2>/dev/null
+[ -s "$WORK/rules-block.txt" ] || { echo "plugin-eval: no task rules block from the scratch engine" >&2; exit 1; }
+python3 - "$WORK/instructions.txt" "$PLUGIN/$SUITE" "$WORK/rules-block.txt" <<'PY'
 import pathlib, re, sys
 text = open(sys.argv[1]).read().rstrip("\n")
-body = "# MCP Server Instructions\n\n## plugin:linggen:linggen\n" + text
-block = "append_system_prompt: |\n" + "\n".join(("  " + l) if l else "" for l in body.split("\n")) + "\n"
+rules = open(sys.argv[3]).read().rstrip("\n")
+server = "# MCP Server Instructions\n\n## plugin:linggen:linggen\n" + text
 for p in sorted(pathlib.Path(sys.argv[2]).glob("*/prompt.md")):
     s = p.read_text()
+    tasks = re.search(r"^tags:.*\btasks\b", s, re.M) is not None
+    body = server + ("\n\n# Global rules file (the task rules block, as ~/.claude/CLAUDE.md carries it)\n" + rules if tasks else "")
+    block = "append_system_prompt: |\n" + "\n".join(("  " + l) if l else "" for l in body.split("\n")) + "\n"
     new = re.sub(r"append_system_prompt: \|\n(?:(?:  .*)?\n)*?(?=---\n)", lambda m: block, s, count=1)
     if new != s:
         p.write_text(new)

@@ -169,6 +169,13 @@ Built (2026-10-05) differently from the plan in three ways:
   keeps the snapshot and the server text equal to the door's own. The suite
   lives in `plugins/linggen/evals-isolated/`, so a bare
   `claude plugin eval .` finds nothing.
+- **Task-wall cases** (`task-*`, tagged `tasks`, 2026-12-11): one per behaviour
+  (open, update, close, split, continue, commit trailer). An eval run loads no
+  CLAUDE.md, so `plugin-eval.sh` puts the engine's own `RULES_BLOCK` in the
+  system prompt of every case tagged `tasks`; each case's `mocks/linggen/
+  task_get.md` is the task wall that case starts with. Bash is refused, so the
+  commit case grades the message the agent prints, not the hook that acts on
+  its `Task:` line (the engine's system tests hold the hook).
 - **No Bash in runs.** The eval sandbox refuses Bash on this Mac (a symlink in
   `~/.docker`), so cases use only Skill and the mocked tools.
 - **Stamps are graded through the mock.** The `memory_add` mock echoes what
