@@ -301,3 +301,250 @@ mod tests {
         assert!(!report.ran && report.backup.is_none());
     }
 }
+
+/// The rehearsal on a copy of a real store (`doc/memory-spec.md` § Fields):
+/// `LINGGEN_V3_REHEARSAL=<data dir holding memory/>` names the copy, never
+/// a live store. It counts by the raw columns, moves the copy, and checks
+/// that every row kept its words, its clock and its place in the index.
+/// Prints ids and counts only. A second copy (`…_CUT`) is cut short after
+/// the rewrite and finished by its next open.
+#[cfg(test)]
+mod rehearsal {
+    use super::*;
+    use crate::memory::{Filters, Memory as Row};
+    use std::collections::{BTreeSet, HashMap};
+
+    async fn rows(
+        dir: &Path,
+    ) -> HashMap<String, (u64, Option<chrono::DateTime<chrono::Utc>>, String)> {
+        use std::hash::{Hash, Hasher};
+        let semantic = MemoryStore::open_semantic(dir).await.unwrap();
+        let episodic = MemoryStore::open_episodic(dir).await.unwrap();
+        let all = Filters {
+            include_expired: true,
+            ..Filters::of(AccountScope::Any)
+        };
+        let mut out = HashMap::new();
+        for store in [&semantic, &episodic] {
+            let got: Vec<Row> = store
+                .list(&all, SortOrder::Newest, 1_000_000, 0)
+                .await
+                .unwrap();
+            for row in got {
+                let mut h = std::collections::hash_map::DefaultHasher::new();
+                row.content.hash(&mut h);
+                out.insert(
+                    row.id.clone(),
+                    (h.finish(), row.updated_at, store.table_name().to_string()),
+                );
+            }
+        }
+        out
+    }
+
+    async fn flagged(dir: &Path) -> (BTreeSet<String>, usize) {
+        let semantic = MemoryStore::open_semantic(dir).await.unwrap();
+        let episodic = MemoryStore::open_episodic(dir).await.unwrap();
+        let mut ids = BTreeSet::new();
+        let mut with_summary = 0;
+        for store in [&semantic, &episodic] {
+            ids.extend(store.ids_where(Some("indexed = true")).await.unwrap());
+            with_summary += store.count_raw("summary IS NOT NULL").await.unwrap();
+        }
+        (ids, with_summary)
+    }
+
+    async fn summarized(dir: &Path) -> BTreeSet<String> {
+        let semantic = MemoryStore::open_semantic(dir).await.unwrap();
+        let episodic = MemoryStore::open_episodic(dir).await.unwrap();
+        let mut ids = BTreeSet::new();
+        for store in [&semantic, &episodic] {
+            ids.extend(store.ids_where(Some("summary IS NOT NULL")).await.unwrap());
+        }
+        ids
+    }
+
+    async fn raw_counts(dir: &Path) -> Counts {
+        let semantic = MemoryStore::open_semantic(dir).await.unwrap();
+        let episodic = MemoryStore::open_episodic(dir).await.unwrap();
+        counts([&semantic, &episodic]).await.unwrap()
+    }
+
+    fn total(c: &Counts, table: &str, status: &str) -> usize {
+        c.iter()
+            .filter(|((t, _, s), _)| t == table && s == status)
+            .map(|(_, n)| n)
+            .sum()
+    }
+
+    #[tokio::test]
+    #[ignore = "runs only on a named copy of a real store"]
+    async fn rehearse_the_step_on_a_copy() {
+        let Ok(dir) = std::env::var("LINGGEN_V3_REHEARSAL") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        assert!(
+            !dir.starts_with(dirs_home().join(".linggen")),
+            "a copy, never the live store"
+        );
+        assert_eq!(schema_version::read_version(&dir), Some(2), "a v2 copy");
+
+        let before_rows = rows(&dir).await;
+        let before = raw_counts(&dir).await;
+        let (flag_ids, summaries_before) = flagged(&dir).await;
+        println!(
+            "REHEARSAL before: rows {} · by (table, tier, status) {before:?}",
+            before_rows.len()
+        );
+        println!("REHEARSAL before: rows in the index by the flag {} · rows with a summary {summaries_before}", flag_ids.len());
+
+        let started = std::time::Instant::now();
+        let state = crate::hosted::open_quiet_fake(&dir, String::new())
+            .await
+            .unwrap();
+        let took = started.elapsed();
+        let report = run(&dir, [&state.store, &state.episodic]).await.unwrap();
+        assert!(!report.ran, "a second run finds nothing to do");
+        let live_index = state
+            .store
+            .count_raw("summary IS NOT NULL AND expired_at IS NULL")
+            .await
+            .unwrap()
+            + state
+                .episodic
+                .count_raw("summary IS NOT NULL AND expired_at IS NULL")
+                .await
+                .unwrap();
+        let untidy_ids = untidy([&state.store, &state.episodic]).await.unwrap();
+        println!(
+            "REHEARSAL live rows in the index {live_index}; open rows with an untidy log: {}",
+            untidy_ids.len()
+        );
+        let tasks = state
+            .episodic
+            .list(
+                &crate::ops::memory::settle::open_rows(AccountScope::Any),
+                SortOrder::Newest,
+                100_000,
+                0,
+            )
+            .await
+            .unwrap()
+            .len();
+        let schema_ok = {
+            let mut want: Vec<_> = crate::memory::schema::build_schema()
+                .fields()
+                .iter()
+                .map(|f| (f.name().clone(), f.data_type().clone()))
+                .collect();
+            want.sort_by(|a, b| a.0.cmp(&b.0));
+            state.store.column_types().await == want && state.episodic.column_types().await == want
+        };
+        drop(state);
+
+        let after_rows = rows(&dir).await;
+        let after = raw_counts(&dir).await;
+        let summed = summarized(&dir).await;
+        println!(
+            "REHEARSAL step took {took:?}; sidecar {:?}; schema equals build_schema: {schema_ok}",
+            schema_version::read_version(&dir)
+        );
+        println!(
+            "REHEARSAL after: rows {} · by (table, tier, status) {after:?}",
+            after_rows.len()
+        );
+        println!(
+            "REHEARSAL after: rows with a summary {} (= the flag's set: {})",
+            summed.len(),
+            summed == flag_ids
+        );
+        println!("REHEARSAL open short-term tasks (todo|active) {tasks}");
+
+        assert_eq!(schema_version::read_version(&dir), Some(3));
+        assert!(schema_ok);
+        assert_eq!(before_rows.len(), after_rows.len(), "row count");
+        let mut changed = Vec::new();
+        for (id, was) in &before_rows {
+            if after_rows.get(id) != Some(was) {
+                changed.push(id.clone());
+            }
+        }
+        assert!(
+            changed.is_empty(),
+            "rows whose words, clock or table changed: {changed:?}"
+        );
+        assert_eq!(summed, flag_ids, "the index is the flag's");
+        for table in ["semantic", "episodic"] {
+            assert_eq!(
+                total(&after, table, "todo"),
+                total(&before, table, "solve"),
+                "{table} todo"
+            );
+            assert_eq!(
+                total(&after, table, "close"),
+                total(&before, table, "solved"),
+                "{table} close"
+            );
+            for old in ["solve", "solved", "new"] {
+                assert_eq!(total(&after, table, old), 0, "{table} {old}");
+            }
+            assert_eq!(
+                total(&after, table, "-"),
+                total(&before, table, "-") + total(&before, table, "new"),
+                "{table} empty"
+            );
+        }
+        assert_eq!(tasks, total(&before, "episodic", "solve"));
+    }
+
+    #[tokio::test]
+    #[ignore = "runs only on a named copy of a real store"]
+    async fn rehearse_a_step_cut_short_on_a_copy() {
+        let Ok(dir) = std::env::var("LINGGEN_V3_REHEARSAL_CUT") else {
+            return;
+        };
+        let dir = PathBuf::from(dir);
+        assert!(
+            !dir.starts_with(dirs_home().join(".linggen")),
+            "a copy, never the live store"
+        );
+        let before = raw_counts(&dir).await;
+        {
+            let semantic = MemoryStore::open_semantic(&dir).await.unwrap();
+            let episodic = MemoryStore::open_episodic(&dir).await.unwrap();
+            for store in [&semantic, &episodic] {
+                store.settle_summaries_by_flag().await.unwrap();
+            }
+            schema_version::write_version(&dir, schema_version::STORE_SCHEMA_VERSION).unwrap();
+            for store in [&semantic, &episodic] {
+                for (old, now) in REWRITE {
+                    store.rewrite_status(old, now).await.unwrap();
+                }
+            }
+        }
+        let state = crate::hosted::open_quiet_fake(&dir, String::new())
+            .await
+            .unwrap();
+        for store in [&state.store, &state.episodic] {
+            assert!(!store.has_v2_columns().await.unwrap());
+        }
+        drop(state);
+        let after = raw_counts(&dir).await;
+        println!(
+            "REHEARSAL cut short, then opened: sidecar {:?}; after {after:?}",
+            schema_version::read_version(&dir)
+        );
+        for table in ["semantic", "episodic"] {
+            assert_eq!(total(&after, table, "todo"), total(&before, table, "solve"));
+            assert_eq!(
+                total(&after, table, "close"),
+                total(&before, table, "solved")
+            );
+        }
+    }
+
+    fn dirs_home() -> PathBuf {
+        PathBuf::from(std::env::var("LINGGEN_REAL_HOME").unwrap_or_else(|_| "/nonexistent".into()))
+    }
+}
