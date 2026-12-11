@@ -475,8 +475,10 @@ must be easy to write, hard to miss, and visible to the person.
   prints and the engine's chat injects. Touched = a recalled open task, or
   one whose `links` name a recalled row. An app's own recall says no count.
 - **`task_get`** (read-only, built: `ops/tasks.rs`, the one query the
-  session start and the count line read too): open tasks by default,
-  `active` first; `task_id`, `task_status`, `count`. Its description: these are your open
+  session start and the count line read too): open tasks by default.
+  Tasks are the person's, not a project's (Hanli 2026-12-11): every session
+  lists all of them, those filed under its root first, then `active` first;
+  an app's own session sees only its own; `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
 - **Instruction files**: installing the plugin writes one marked block into

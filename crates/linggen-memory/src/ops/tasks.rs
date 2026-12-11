@@ -11,12 +11,13 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
-use crate::memory::{AccountScope, Filters, SortOrder, Status};
+use crate::memory::{scope, AccountScope, Filters, SortOrder, Status};
 use crate::ops::memory::dto::{fact_public, AccountScopeDTO};
 use crate::ops::memory::settle;
 use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::path::Path;
 
 
 /// How many `task_get` lists when the caller names no count, and the most.
@@ -43,37 +44,52 @@ pub struct TasksRequest {
     /// How many to list; [`DEFAULT_COUNT`] when absent, at most [`MAX_COUNT`].
     #[serde(default)]
     pub count: Option<usize>,
-    /// The session's root (host-filled): tasks filed under it, at its
-    /// parents, and about the person — the rule a list reads by.
+    /// The session's root (host-filled): the tasks filed under it come
+    /// first ([`tasks_of`]).
     #[serde(default)]
     pub scope_root: Option<String>,
 }
 
-/// The tasks of `whose` with one of `statuses`, seen from `scope_root` by
-/// the store's rule for a session root (as recall reads it: in a project,
-/// its tasks, its parents' and the person's; at `$HOME`, the person's
-/// only); none = every task of the person. `active` first, then `todo`,
-/// then `close`; each newest touched first.
+/// The tasks of `whose` with one of `statuses`. Tasks are the person's, not
+/// a project's (Hanli 2026-12-11): every session lists all of them, the ones
+/// filed under `scope_root` first. Only an app's own session still sees its
+/// own rows alone, and apps' rows stay out of every other list — the rule a
+/// search runs by ([`Filters::for_search`]). Within each group `active`
+/// first, then `todo`, then `close`; each newest touched first.
 pub(crate) async fn tasks_of(
     state: &Memory,
     whose: AccountScope,
     scope_root: Option<&str>,
     statuses: &[Status],
 ) -> Result<Vec<Row>, MemError> {
-    let filters = Filters {
+    let (filters, _) = Filters {
         status: statuses.to_vec(),
         scope_root: scope_root.map(str::to_string),
         ..Filters::of(whose)
-    };
+    }
+    .for_search();
     // Every one: the count said is the count there is. The store reads every
     // matching row before it cuts a page anyway (`MemoryStore::list`).
     let mut rows = state.episodic.list(&filters, SortOrder::Newest, usize::MAX, 0).await?;
+    let home = scope::home();
+    let root = scope_root.and_then(|r| scope::expand(r, &home));
+    let elsewhere = |row: &Row| !filed_under(row, root.as_deref(), &home);
     rows.sort_by(|a, b| {
-        settle::work_order(a.status)
-            .cmp(&settle::work_order(b.status))
+        elsewhere(a)
+            .cmp(&elsewhere(b))
+            .then(settle::work_order(a.status).cmp(&settle::work_order(b.status)))
             .then(b.activity_timestamp().cmp(&a.activity_timestamp()))
     });
     Ok(rows)
+}
+
+/// The row is filed at `root` or under it. No root: none is.
+fn filed_under(row: &Row, root: Option<&Path>, home: &Path) -> bool {
+    let Some(root) = root else { return false };
+    row.scope
+        .as_deref()
+        .and_then(|s| scope::expand(s, home))
+        .is_some_and(|dir| dir.starts_with(root))
 }
 
 /// The open tasks: [`tasks_of`] with the open statuses.
@@ -252,11 +268,23 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn every_project_s_tasks_are_listed_at_home() {
+        let (_dir, state) = scratch().await;
+        let mine = task("about the person", Status::Todo, 0);
+        let mut filed = task("in a project", Status::Todo, 1);
+        filed.scope = Some("/w/proj".into());
+        state.episodic.insert(&[mine, filed]).await.unwrap();
+        let home = scope::home().to_string_lossy().to_string();
+        assert_eq!(get(&state, json!({ "scope_root": home })).await["total"], 2);
+    }
+
+    #[tokio::test]
     async fn task_get_and_the_session_starts_open_block_are_one_list() {
         let (_dir, state) = scratch().await;
         let here = task("here", Status::Todo, 1);
         let mut elsewhere = task("elsewhere", Status::Active, 0);
         elsewhere.scope = Some("/w/other".into());
+        let elsewhere_id = elsewhere.id.clone();
         let mut there = task("there", Status::Active, 2);
         there.scope = Some("/w/proj/sub".into());
         state.episodic.insert(&[here.clone(), elsewhere, there.clone()]).await.unwrap();
@@ -273,7 +301,8 @@ mod tests {
             .iter()
             .map(|r| r["id"].as_str().unwrap().to_string())
             .collect();
-        assert_eq!(ids(&listed), [there.id.clone(), here.id.clone()]);
+        // The project's own task first; then the rest, active first.
+        assert_eq!(ids(&listed), [there.id.clone(), elsewhere_id.clone(), here.id.clone()]);
         assert_eq!(shown, ids(&listed));
     }
 }

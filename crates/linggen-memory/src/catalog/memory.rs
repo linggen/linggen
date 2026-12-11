@@ -274,7 +274,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "task_id": {"type": "string", "description": "One task (or any row) by id, in full."},
                     "task_status": {"type": "string", "enum": Status::NAMES, "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."},
                     "count": {"type": "integer", "description": "How many to list. Default 20, at most 100."},
-                    "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root: tasks filed under it, at its parents, and about the person."}
+                    "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root: every task is listed, those filed under it first."}
                 }
             })
         },

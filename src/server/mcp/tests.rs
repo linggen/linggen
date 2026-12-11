@@ -394,7 +394,7 @@ async fn the_published_surface_is_locked() {
         ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "c8d1704931913400"),
-        ("task_get", "7860bd7c40fa5a19"),
+        ("task_get", "4c47bad2eae43f1c"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -412,7 +412,7 @@ async fn the_published_surface_is_locked() {
         ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "dbfb0e009132373a"),
-        ("task_get", "7860bd7c40fa5a19"),
+        ("task_get", "4c47bad2eae43f1c"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (
