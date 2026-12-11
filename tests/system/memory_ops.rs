@@ -959,7 +959,7 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
     let rpc = |method: &str, params: Value| json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     let door = w.api.post("/mcp", rpc("tools/list", json!({}))).await;
     let door = names(&door);
-    assert_eq!(door.len(), 13, "{door:?}");
+    assert_eq!(door.len(), 14, "{door:?}");
     assert!(door.contains(&"memory_upkeep".to_string()) && door.contains(&"agent_run".to_string()));
     let call = rpc("tools/call", json!({"name": "memory_upkeep", "arguments": {"op": "days"}}));
     let days = w.api.post("/mcp", call).await;
@@ -975,10 +975,10 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
     let own = w.api.post("/mem/mcp", rpc("tools/list", json!({}))).await;
     assert_eq!(
         names(&own),
-        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
     let ops = &own["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];
-    assert_eq!(ops.as_array().map(Vec::len), Some(7), "{ops}");
+    assert_eq!(ops.as_array().map(Vec::len), Some(8), "{ops}");
     // The retired dream lease is listed nowhere, yet an older runbook's
     // call at either door is answered ok.
     assert!(!own.to_string().contains("dream_lease"), "{own}");

@@ -2,7 +2,7 @@
 source: tests/system/support/mod.rs
 expression: text
 ---
-tools: ["AskUser", "Look", "PageUpdate", "Roll", "Voice", "find_tools", "mcp__memory__memory_add", "mcp__memory__memory_delete", "mcp__memory__memory_search", "mcp__memory__memory_update", "mcp__memory__memory_upkeep", "note_done", "note_write", "tell_voice", "use_tool"]
+tools: ["AskUser", "Look", "PageUpdate", "Roll", "Voice", "find_tools", "mcp__memory__memory_add", "mcp__memory__memory_delete", "mcp__memory__memory_search", "mcp__memory__memory_update", "mcp__memory__memory_upkeep", "mcp__memory__task_get", "note_done", "note_write", "tell_voice", "use_tool"]
 
 ## Identity
 

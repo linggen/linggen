@@ -11,9 +11,7 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
-use crate::memory::scope;
 use crate::memory::{AccountScope, Filters, SortOrder, Status};
-use std::path::Path;
 use crate::ops::memory::dto::{fact_public, AccountScopeDTO};
 use crate::ops::memory::settle;
 use chrono::{DateTime, Local, Utc};
@@ -53,21 +51,20 @@ pub struct TasksRequest {
     pub scope_root: Option<String>,
 }
 
-/// The tasks of `whose` with one of `statuses`, seen from `scope_root`:
-/// `active` first, then `todo`, then `close`; each newest touched first. A
-/// root no row can be about (`$HOME`, `~/.linggen`, a temp dir) sees every
-/// task of the person — where the day's talk and a home session stand.
+/// The tasks of `whose` with one of `statuses`, seen from `scope_root` by
+/// the store's rule for a session root (as recall reads it: in a project,
+/// its tasks, its parents' and the person's; at `$HOME`, the person's
+/// only); none = every task of the person. `active` first, then `todo`,
+/// then `close`; each newest touched first.
 pub(crate) async fn tasks_of(
     state: &Memory,
     whose: AccountScope,
     scope_root: Option<&str>,
     statuses: &[Status],
 ) -> Result<Vec<Row>, MemError> {
-    let home = scope::home();
-    let root = scope_root.filter(|r| scope::is_scope_dir(Path::new(r), &home));
     let filters = Filters {
         status: statuses.to_vec(),
-        scope_root: root.map(str::to_string),
+        scope_root: scope_root.map(str::to_string),
         ..Filters::of(whose)
     };
     let mut rows = state.episodic.list(&filters, SortOrder::Newest, FETCH, 0).await?;

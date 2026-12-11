@@ -13,8 +13,8 @@
 #                                  of the day, wherever it is filed)
 #   memory_upkeep op=session_start cwd, root
 #   memory_upkeep op=recall        scope_root = root (as recall.sh sends it)
-#   task_get                       scope_root = root (the tasks filed under
-#                                  it, at its parents, and about the person)
+#   task_get                       scope_root = root, always (as recall.sh's
+#                                  count line sees them), never with task_id
 #
 # The catalogue decides this table: each op's HOST-FILLED fields (its schema
 # says so), and the engine stamps its own agents' calls by the same reading.
@@ -126,8 +126,9 @@ case "$verb" in
     add_field scope_root "$root"
     ;;
   task_get)
-    # Outside a project every task is the person's to see (`ops::tasks`).
-    if ! has task_id && is_project_dir "$root"; then add_field scope_root "$root"; fi
+    # The same root as the turn's count line (recall.sh), at $HOME too: the
+    # list a model gets is the list it was told the count of (`ops::tasks`).
+    if ! has task_id && [ -n "$root" ]; then add_field scope_root "$root"; fi
     ;;
 esac
 

@@ -85,5 +85,7 @@ untouched "${ns}agent_run" '{"prompt":"p"}'
 # outside a project, a search is a whole-store lookup: no scope_root
 out="$(jq -nc --arg c "$HOME" '{tool_name:"mcp__plugin_linggen_linggen__memory_search", tool_input:{query:"q"}, cwd:$c, session_id:"s1"}' | bash "$stamp")"
 [ -z "$out" ] || fail "search at HOME must not be scoped: got $out"
+out="$(jq -nc --arg c "$HOME" '{tool_name:"mcp__plugin_linggen_linggen__task_get", tool_input:{}, cwd:$c, session_id:"s1"}' | bash "$stamp")"
+[ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.scope_root')" = "$HOME" ] || fail "task_get at HOME must see what the count line sees: got $out"
 
 printf 'ok: stamp-cwd stamps each op only with the fields it takes\n'
