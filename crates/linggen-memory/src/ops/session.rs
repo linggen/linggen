@@ -46,12 +46,6 @@ const INDEX_FETCH: usize = 500;
 /// "more" line included.
 pub const OPEN_BUDGET_CHARS: usize = 2000;
 
-/// The most characters of a row's first line an open line carries.
-const OPEN_LINE_CHARS: usize = 160;
-
-/// Open rows fetched per session start before the budget cut.
-const OPEN_FETCH: usize = 500;
-
 /// Where the host says its Linggen is, when it asks for the upkeep line:
 /// only a Linggen on the host's own machine can be offered `dream_run`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -152,16 +146,10 @@ pub(in crate::ops) async fn session_start(
     }
     let mut open = Vec::new();
     if let Some((_, _, root)) = paths(req.cwd.as_deref(), req.root.as_deref()) {
-        // Short-term rows only, under the same scope rule as recall: the
-        // store reads `scope_root` as a session root.
-        let filters = Filters {
-            scope_root: Some(root.to_string_lossy().to_string()),
-            ..crate::ops::memory::settle::open_rows(account)
-        };
-        open = state
-            .episodic
-            .list(&filters, SortOrder::Newest, OPEN_FETCH, 0)
-            .await?;
+        // The open tasks seen from the session's root: the list `task_get`
+        // shows there (`ops::tasks`).
+        let root = root.to_string_lossy().to_string();
+        open = crate::ops::tasks::open_tasks(state, account, Some(&root)).await?;
     }
     let upkeep = match req.upkeep {
         Some(offer) => upkeep_line(state, upkeep_scope, offer).await,
@@ -349,28 +337,20 @@ fn open_more_note(more: usize) -> String {
     format!("\n({more} more: memory_search op=list status=todo)")
 }
 
-/// The local day a row was last written (`updated_at`, else `created_at`).
-fn written_day(row: &Row) -> String {
-    let at: DateTime<Utc> = row.activity_timestamp();
-    at.with_timezone(&Local).format("%Y-%m-%d").to_string()
-}
-
-/// One open line: the row's first line cut at [`OPEN_LINE_CHARS`], the day it
-/// was last written, its id.
+/// One open line: the task's title, the day it was last written, its id.
 fn open_line(row: &Row) -> String {
-    let first = row.content.trim().lines().next().unwrap_or("").trim();
-    let text: String = first.chars().take(OPEN_LINE_CHARS).collect();
-    format!("- {text} ({}, id={})", written_day(row), row.id)
+    let (title, day) = (crate::ops::tasks::title(row), crate::ops::tasks::touched_day(row));
+    format!("- {title} ({day}, id={})", row.id)
 }
 
-/// The rows not settled, latest written first, within
-/// [`OPEN_BUDGET_CHARS`] (words and "more" line included). Returns the rows
-/// shown, the block and how many the budget left out; no rows, no block.
+/// The open tasks in the order [`crate::ops::tasks`] gives them (active
+/// first), within [`OPEN_BUDGET_CHARS`] (words and "more" line included).
+/// Returns the rows shown, the block and how many the budget left out; no
+/// rows, no block.
 fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
     if rows.is_empty() {
         return (rows, String::new(), 0);
     }
-    rows.sort_by(|a, b| b.activity_timestamp().cmp(&a.activity_timestamp()));
     let lines: Vec<String> = rows.iter().map(open_line).collect();
     let size = |n: usize| {
         OPEN_HEADER.chars().count()
@@ -595,19 +575,19 @@ mod tests {
     const OPEN_WORDS: &str = "## Not settled yet\nWhen one of these moves on: read it by id, then memory_update THAT row: correct the top to what holds now, and add one line `[date] what changed`. Finished or given up: status=close.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"\n- ";
 
     #[test]
-    fn the_open_block_has_its_words_and_one_line_per_row_latest_first() {
+    fn the_open_block_has_its_words_and_one_line_per_row_in_the_order_given() {
         let old = open_row(
             "move the dentist\nsecond line stays out",
             "2026-12-01T12:00:00Z",
         );
         let new = open_row("pick the flight", "2026-12-03T12:00:00Z");
-        let (shown, block, skipped) = render_open(vec![old.clone(), new.clone()]);
+        let (shown, block, skipped) = render_open(vec![new.clone(), old.clone()]);
         assert_eq!((shown.len(), skipped), (2, 0));
         let want = format!(
             "{OPEN_WORDS}pick the flight ({}, id={})\n- move the dentist ({}, id={})",
-            written_day(&new),
+            crate::ops::tasks::touched_day(&new),
             new.id,
-            written_day(&old),
+            crate::ops::tasks::touched_day(&old),
             old.id
         );
         assert_eq!(block, want);
@@ -634,7 +614,7 @@ mod tests {
         let mut r = Row::new("never edited", MemoryType::Fact, Origin::Agent);
         r.status = crate::memory::Status::Todo;
         assert_eq!(
-            written_day(&r),
+            crate::ops::tasks::touched_day(&r),
             r.created_at
                 .with_timezone(&Local)
                 .format("%Y-%m-%d")
@@ -652,6 +632,7 @@ mod tests {
                 )
             })
             .collect();
+        let given: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
         let (shown, block, skipped) = render_open(rows);
         assert!(skipped > 0 && shown.len() + skipped == 60);
         assert!(
@@ -665,10 +646,9 @@ mod tests {
             )),
             "{block}"
         );
-        // Latest written first: what is shown is a prefix of the order.
-        assert!(shown
-            .windows(2)
-            .all(|w| w[0].activity_timestamp() >= w[1].activity_timestamp()));
+        // What is shown is a prefix of the order given (`ops::tasks`).
+        let shown: Vec<String> = shown.iter().map(|r| r.id.clone()).collect();
+        assert_eq!(shown, given[..shown.len()]);
     }
 
     #[test]

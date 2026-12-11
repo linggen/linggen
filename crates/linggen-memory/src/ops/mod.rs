@@ -46,5 +46,6 @@ pub mod session;
 pub mod stats;
 pub(crate) mod store_v3;
 pub mod sync;
+pub mod tasks;
 pub mod upkeep;
 pub(crate) mod verbs;

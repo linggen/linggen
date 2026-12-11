@@ -15,15 +15,23 @@
 use super::state::SharedState;
 use super::verb;
 use crate::ops::session::SessionStartRequest;
+use crate::ops::tasks::TasksRequest;
 use axum::extract::{Request, State};
 use axum::response::Response;
 use axum::routing::post;
 use axum::Router;
 
 pub fn router() -> Router<SharedState> {
-    Router::new().route("/api/memory/session_start", post(session_start))
+    Router::new()
+        .route("/api/memory/session_start", post(session_start))
+        .route("/api/memory/tasks", post(tasks))
 }
 
 async fn session_start(State(state): State<SharedState>, req: Request) -> Response {
     verb::serve::<SessionStartRequest>(state, "session_start", req).await
+}
+
+/// `task_get` (`ops::tasks`).
+async fn tasks(State(state): State<SharedState>, req: Request) -> Response {
+    verb::serve::<TasksRequest>(state, "tasks", req).await
 }

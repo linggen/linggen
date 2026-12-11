@@ -40,7 +40,7 @@ async fn initialize_and_tools_list() {
         .collect();
     assert_eq!(
         names,
-        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
     for t in tools.as_array().unwrap() {
         assert!(
@@ -261,11 +261,11 @@ async fn folded(m: &Mem, tool: &str, args: Value) -> Result<Value, String> {
     Ok(serde_json::from_str(text).unwrap())
 }
 
-/// `/mcp`: the five tools, the server text, and the store's
+/// `/mcp`: the six tools, the server text, and the store's
 /// work through them; a retired name is unknown (no alias), and nothing of
 /// the engine — its dream branches, its agents — is reachable.
 #[tokio::test]
-async fn the_folded_surface_is_five_tools_and_memory_alone() {
+async fn the_folded_surface_is_six_tools_and_memory_alone() {
     let m = Mem::start().await;
     let init = m.mcp("initialize", json!({})).await["result"].clone();
     assert!(init["instructions"].as_str().unwrap().contains("memory_search"), "{init}");
@@ -273,7 +273,7 @@ async fn the_folded_surface_is_five_tools_and_memory_alone() {
     let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
 
     let added = folded(&m, "memory_add", json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))

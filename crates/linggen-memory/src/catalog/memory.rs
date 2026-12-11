@@ -1,5 +1,5 @@
 //! Memory's branches: the verbs a host reaches over MCP, each one
-//! entry that is its `op` of one of the five memory tools (`memory_search`
+//! entry that is its `op` of one of the six memory tools (`memory_search`
 //! op `list`), the names those verbs had before the tools were folded, and
 //! the adapters every caller of a memory branch shares — the arguments
 //! repaired the way models get them wrong, the store's answer read back,
@@ -54,6 +54,11 @@ pub const TOOLS: &[ToolDoc] = &[
         description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
         implicit_op: None,
     },
+    ToolDoc {
+        name: "task_get",
+        description: TASK_GET,
+        implicit_op: None,
+    },
 ];
 
 /// The short card of the memory tool a live voice has in hand, by tool
@@ -68,6 +73,10 @@ pub const CARDS: &[(&str, Card)] = &[
         },
     ),
 ];
+
+/// `task_get`'s description: Hanli's words first (2026-12-11), then how a
+/// task is read and moved on.
+const TASK_GET: &str = "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo or active, active first; task_id reads one in full. Move one on with memory_update on that id: correct the top, add one \"[YYYY-MM-DD] what changed\" line, status=active while you work on it, close when done.";
 
 /// What a write's `status` says, on `memory_add` and `memory_update`.
 const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row.";
@@ -256,6 +265,30 @@ pub const BRANCHES: &[Branch<&str>] = &[
         timeout_ms: CALL_TIMEOUT_MS,
         views: Views::ALL,
         dispatch: "session_start",
+    },
+    Branch {
+        tool: "task_get",
+        op: "tasks",
+        note: "",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "task_id": {"type": "string", "description": "One task (or any row) by id, in full."},
+                    "task_status": {"type": "string", "enum": Status::NAMES, "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."},
+                    "count": {"type": "integer", "description": "How many to list. Default 20, at most 100."},
+                    "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root: tasks filed under it, at its parents, and about the person."}
+                }
+            })
+        },
+        extra: None,
+        hidden: &[],
+        stamps: &[Stamp::always("scope_root")],
+        fixed: &[],
+        check: Some(count_rule),
+        timeout_ms: CALL_TIMEOUT_MS,
+        views: Views::ALL,
+        dispatch: "tasks",
     },
     Branch {
         tool: "memory_search",
@@ -562,6 +595,10 @@ fn list_rule(obj: &Map<String, Value>) -> Result<(), String> {
 
 fn counts_rule(obj: &Map<String, Value>) -> Result<(), String> {
     non_negative(obj, &["judged", "page_no"])
+}
+
+fn count_rule(obj: &Map<String, Value>) -> Result<(), String> {
+    non_negative(obj, &["count"])
 }
 
 fn page_rule(obj: &Map<String, Value>) -> Result<(), String> {

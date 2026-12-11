@@ -1,11 +1,11 @@
 //! Linggen's one MCP door: `POST /mcp`, a minimal streamable-HTTP MCP
 //! server (stateless JSON-RPC 2.0: `initialize`, `ping`, `tools/list`,
 //! `tools/call`) for third-party hosts — Claude Code, Codex, Cursor, … —
-//! publishing thirteen tools from one catalogue (`catalog`): memory 5,
+//! publishing fourteen tools from one catalogue (`catalog`): memory 6,
 //! agents 4, browser 3, apps 1.
 //!
-//! The caller decides the view (`view_of`): this machine sees all thirteen,
-//! an approved computer the five memory tools (no `dream_run`), anyone else
+//! The caller decides the view (`view_of`): this machine sees all fourteen,
+//! an approved computer the six memory tools (no `dream_run`), anyone else
 //! nothing. `tools/list`, `tools/call` and the server text all read that
 //! one view, so what a caller cannot see it cannot call. A tool name
 //! published before the tools were folded runs nothing: the caller is told

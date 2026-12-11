@@ -460,11 +460,11 @@ mod tests {
         assert!(why.contains("retired `o` is named twice"), "{why}");
     }
 
-    /// Memory's own catalogue: the five tools, eight upkeep ops the store
+    /// Memory's own catalogue: the six tools, eight upkeep ops the store
     /// runs, and the thirteen names its tools were published under before
     /// they were folded.
     #[test]
-    fn memory_publishes_five_tools_and_retires_thirteen_names() {
+    fn memory_publishes_six_tools_and_retires_thirteen_names() {
         let cat = memory::catalog();
         let folded: Vec<String> = cat
             .tools_list(View::Local)
@@ -478,7 +478,8 @@ mod tests {
                 "memory_add",
                 "memory_update",
                 "memory_delete",
-                "memory_upkeep"
+                "memory_upkeep",
+                "task_get"
             ]
         );
         let upkeep: Vec<&str> = cat

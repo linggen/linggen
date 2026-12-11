@@ -191,7 +191,7 @@ impl Mem {
         self.ok_given("add", body).await["fact"].clone()
     }
 
-    /// One MCP JSON-RPC call to `/mcp`, memory's five tools (what the
+    /// One MCP JSON-RPC call to `/mcp`, memory's six tools (what the
     /// engine's own agents reach at `/mem/mcp`): the response's `result` or
     /// `error`.
     pub async fn mcp(&self, method: &str, params: Value) -> Value {

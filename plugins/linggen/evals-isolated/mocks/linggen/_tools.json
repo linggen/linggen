@@ -382,6 +382,37 @@
       }
     },
     {
+      "name": "task_get",
+      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo or active, active first; task_id reads one in full. Move one on with memory_update on that id: correct the top, add one \"[YYYY-MM-DD] what changed\" line, status=active while you work on it, close when done.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "One task (or any row) by id, in full."
+          },
+          "task_status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "active",
+              "close"
+            ],
+            "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many to list. Default 20, at most 100."
+          },
+          "scope_root": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the session root: tasks filed under it, at its parents, and about the person."
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "agent_run",
       "description": "Delegate to a local Linggen agent; only its final reply returns, its steps show in the web UI. For code changes create a git worktree and pass its absolute path as write_dir with your permission_mode (plan = read-only, default/acceptEdits = edit, auto/bypassPermissions = admin there; other paths stay read-only). grants adds read/write folders, screened per folder. Continue with session_id, omitting write_dir, permission_mode, model and effort. model_fallback defaults false: a failing model ends the run naming the model and reason. Watch the returned ws://…/api/agent/wait URL: permission_request (answer with agent_permit) and finished (reply, followup, error, model, and cannot_run when the run could not go on: reason, model, resets_at, line, work_kept).",
       "inputSchema": {

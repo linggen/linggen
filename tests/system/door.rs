@@ -252,7 +252,7 @@ async fn stop_releases_a_waiting_run_and_close_keeps_what_it_should() {
 }
 
 /// An approved computer — a `machine` row's token, over the LAN — reaches
-/// the same `/mcp` and sees the five memory tools only: `memory_upkeep`
+/// the same `/mcp` and sees the six memory tools only: `memory_upkeep`
 /// without `dream_run`, no agent and no browser tool, and a hidden tool is
 /// unknown to it. A phone's token is refused at the door.
 #[tokio::test]
@@ -311,7 +311,8 @@ async fn an_approved_computer_sees_memory_only() {
             "memory_add",
             "memory_update",
             "memory_delete",
-            "memory_upkeep"
+            "memory_upkeep",
+            "task_get"
         ]
     );
     let ops = &list["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];

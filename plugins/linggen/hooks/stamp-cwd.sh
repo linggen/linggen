@@ -12,6 +12,8 @@
 #                                  `day` (a day's worklist must see every row
 #                                  of the day, wherever it is filed)
 #   memory_upkeep op=session_start cwd, root
+#   task_get                       scope_root = root (the tasks filed under
+#                                  it, at its parents, and about the person)
 #
 # The catalogue decides this table: each op's HOST-FILLED fields (its schema
 # says so), and the engine stamps its own agents' calls by the same reading.
@@ -70,6 +72,7 @@ case "$tool:$op" in
   *__memory_search:semantic|memory_search:semantic) verb="search" ;;
   *__memory_search:list|memory_search:list)   verb="list" ;;
   *__memory_upkeep:session_start|memory_upkeep:session_start) verb="session_start" ;;
+  *__task_get:|task_get:)                     verb="task_get" ;;
   *) exit 0 ;;
 esac
 
@@ -116,6 +119,10 @@ case "$verb" in
   session_start)
     add_field cwd "$cwd"
     add_field root "$root"
+    ;;
+  task_get)
+    # Outside a project every task is the person's to see (`ops::tasks`).
+    if ! has task_id && is_project_dir "$root"; then add_field scope_root "$root"; fi
     ;;
 esac
 

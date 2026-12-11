@@ -2,7 +2,10 @@
 
 Linggen is this person's durable memory, shared with their other coding tools.
 Its tools are the `linggen` MCP server: `memory_search`, `memory_add`,
-`memory_update`, `memory_delete`, `memory_upkeep`.
+`memory_update`, `memory_delete`, `memory_upkeep`, `task_get`.
+
+- Your open tasks: `task_get` lists them. Check them before work, continue the
+  related ones, set status close when done.
 
 - What is remembered about the person arrives as "From memory" lines at session
   start and before turns. Cite one when you use it. If one is wrong or stale,

@@ -195,8 +195,9 @@ The story of using it day to day, with what the second agent got wrong:
 The same server carries the browser tools (`browser_open`, `browser_read`,
 `browser_act`: drive one visible tab in your own Chrome, with per-site
 permission prompts) and Linggen's durable memory (`memory_search`,
-`memory_add`, `memory_update`, `memory_delete`, `memory_upkeep`). Another
-computer you have approved sees the five memory tools only.
+`memory_add`, `memory_update`, `memory_delete`, `memory_upkeep`, and
+`task_get`, the person's open tasks). Another computer you have approved sees
+the six memory tools only.
 
 `agent_status` with `op: models` says which model can be used now and, for one
 that cannot, why. A run that stops on a usage limit says so with its reset

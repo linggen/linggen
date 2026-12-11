@@ -72,6 +72,11 @@ for op in days harvest_day remember_day dream_lease role sweep chains dream_stat
 done
 untouched "${ns}memory_upkeep" '{}'
 
+# task_get: scope_root on a list, never on one task by id
+stamped "${ns}task_get" '{}' '. == {scope_root:$r}'
+stamped "${ns}task_get" '{"task_status":"close"}' '. == {task_status:"close", scope_root:$r}'
+untouched "${ns}task_get" '{"task_id":"abc"}'
+
 # every other tool: nothing
 untouched "${ns}memory_update" '{"id":"abc","content":"y"}'
 untouched "${ns}memory_delete" '{"id":"abc"}'

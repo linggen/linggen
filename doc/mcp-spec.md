@@ -20,7 +20,7 @@ The tools, in list order (the catalogue is the one list; a test checks that this
 
 | Group | Tools | Fronts |
 |:------|:------|:-------|
-| Memory (5) | `memory_search`, `memory_add`, `memory_update`, `memory_delete`, `memory_upkeep` | the store the engine hosts |
+| Memory (6) | `memory_search`, `memory_add`, `memory_update`, `memory_delete`, `memory_upkeep`, `task_get` | the store the engine hosts |
 | Agents (4) | `agent_run`, `agent_status`, `agent_permit`, `agent_end` | Linggen's agents (delegate a task) |
 | Browser (3) | `browser_open`, `browser_read`, `browser_act` | the linggen-browser extension (control module) |
 | Apps (1) | `app` | what the person's apps do on this Mac |
@@ -39,7 +39,7 @@ share one door.
 | Caller | Sees |
 |:-------|:-----|
 | this machine (loopback) | every tool; `app` answers the owner at this Mac itself, not a tunnelled device |
-| an approved computer (token in `x-linggen-device`) | the five memory tools only; `memory_upkeep` without `dream_run`. Delegation and browser control are this machine's alone |
+| an approved computer (token in `x-linggen-device`) | the six memory tools only; `memory_upkeep` without `dream_run`. Delegation and browser control are this machine's alone |
 | a phone, or a caller with no token off this machine | refused (403 / 401 `PAIRING_REQUIRED`). Phones use `/api/memory/<verb>`, not MCP |
 
 A tool or op outside the caller's view cannot be called (`unknown tool`, or
@@ -47,7 +47,7 @@ A tool or op outside the caller's view cannot be called (`unknown tool`, or
 recorded as that machine's presence (Settings → devices shows it seen).
 
 The engine's own agents reach memory at `/mem/mcp` (internal, this machine
-only: the five memory tools, eleven upkeep ops). It is not for hosts.
+only: the six memory tools, eleven upkeep ops). It is not for hosts.
 
 ## Memory tools
 
@@ -86,6 +86,13 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
   (`/linggen:dream`) and use `dream_run` only to offload to the engine's
   executor. The calling agent is the solver: `chains` with `kind=solve` lists
   the old rows to check, and `memory_update` with `status=close` settles one.
+- **`task_get`** (read-only, built 2026-12-11) — the person's tasks: short-term
+  rows with status `todo` or `active` (memory-spec.md § Tasks). No arguments:
+  the open ones, `active` first, then newest touched; `task_status` (`todo`,
+  `active`, `close`), `count` (default 20, at most 100), `task_id` (one row in
+  full), `scope_root` (filled by the host: the rows a list there reads). The
+  session start's open block and the recall's count line read the same query
+  (`ops/tasks.rs`).
 
 The memory protocol (three tiers, voice law, `replace_ids` / `user_directed`
 guard, the status-replaces-status rule) lives in the server text and in the

@@ -1,8 +1,8 @@
 //! MCP (Model Context Protocol) Streamable-HTTP endpoint of the store.
 //!
-//! `POST /mcp` (JSON-RPC 2.0) publishes memory's five tools
+//! `POST /mcp` (JSON-RPC 2.0) publishes memory's six tools
 //! (`memory_search`, `memory_add`, `memory_update`, `memory_delete`,
-//! `memory_upkeep`) from the one catalogue. Its caller is the engine's own
+//! `memory_upkeep`, `task_get`) from the one catalogue. Its caller is the engine's own
 //! agents, at `/mem/mcp` on the engine's port; a host (Claude Code, Codex,
 //! …) reaches memory through the engine's one door, `/mcp`, which composes
 //! these same branches with its own. Methods:
@@ -503,10 +503,11 @@ mod tests {
             "dream_lease",
             "role",
             "chains",
+            "tasks",
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 14, "{reached:?}");
+        assert_eq!(reached.len(), 15, "{reached:?}");
     }
 
     /// The audit says what it cannot settle on the row itself: the line is
@@ -621,7 +622,7 @@ mod tests {
         h.hex()[..16].to_string()
     }
 
-    /// The five tools this server publishes to the engine's own agents,
+    /// The six tools this server publishes to the engine's own agents,
     /// each with its whole definition (name, description, input schema)
     /// fingerprinted, and the server text: a change here is a change every
     /// agent of the engine sees.
@@ -637,6 +638,7 @@ mod tests {
             ("memory_update", "019c0daa6e220dc1"),
             ("memory_delete", "bbc85f7c3b3268e1"),
             ("memory_upkeep", "ee82695e619bba06"),
+            ("task_get", "5f7101b5652f67b0"),
         ];
         let shown: Vec<String> = actual
             .iter()
@@ -651,7 +653,7 @@ mod tests {
         assert_eq!(text, "dc7c75a2d4af2b99", "instructions changed: {text}");
     }
 
-    /// `/mcp` publishes memory's five tools and nothing of the engine: no
+    /// `/mcp` publishes memory's six tools and nothing of the engine: no
     /// dream branch (a dream run from inside a run would delegate itself),
     /// no agent and no browser tool; `memory_upkeep` names the ten ops
     /// this server runs and no other.
@@ -661,7 +663,7 @@ mod tests {
         let names: Vec<&str> = defs.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+            ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();

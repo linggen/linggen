@@ -221,6 +221,11 @@ const UNFILTERED: &[(&str, &str)] = &[
         "ops/memory/lost.rs",
         "if let Some(row) = store.get(&id).await? {",
     ),
+    // task_get by id: shown only when the fitted scope admits it.
+    (
+        "ops/tasks.rs",
+        "if let Some(row) = store.get(id).await?.filter(|r| whose.admits(r)) {",
+    ),
     // The user-voice guard reads only rows the write already admitted.
     (
         "ops/memory/voice.rs",
@@ -326,6 +331,7 @@ async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
         "search" => Some(json!({"query": "home keeps bees"})),
         "list" | "count" | "session_start" | "stats" => Some(json!({})),
         "get" | "delete" => Some(json!({"id": id})),
+        "tasks" => Some(json!({"task_id": id})),
         "update" => Some(json!({"id": id, "content": "b keeps bees", "tier": "core"})),
         "add" => Some(json!({"content": "b keeps wasps", "type": "learned", "replace_ids": [id]})),
         "add_batch" => Some(json!({"facts": [{"content": "b keeps ants", "type": "learned"}]})),

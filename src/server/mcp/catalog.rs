@@ -5,9 +5,9 @@
 //! (`ling_mem::catalog`); the door's handlers read this table and keep no
 //! list of names of their own.
 //!
-//! `/mcp` publishes it as thirteen tools — memory 5, agents 4, browser 3,
-//! apps 1 — with a view per caller: this machine sees all thirteen, an approved
-//! computer the five memory tools without `dream_run`. The names published
+//! `/mcp` publishes it as fourteen tools — memory 6, agents 4, browser 3,
+//! apps 1 — with a view per caller: this machine sees all fourteen, an approved
+//! computer the six memory tools without `dream_run`. The names published
 //! before the tools were folded are [`RETIRED`] (memory's are memory's):
 //! a call by one is told to update the plugin.
 
@@ -545,9 +545,9 @@ mod tests {
             .collect()
     }
 
-    /// The door, from the one table: memory 5, agents 4, browser 3, apps 1.
+    /// The door, from the one table: memory 6, agents 4, browser 3, apps 1.
     #[test]
-    fn the_door_is_thirteen_tools() {
+    fn the_door_is_fourteen_tools() {
         assert_eq!(
             names(View::Local),
             [
@@ -556,6 +556,7 @@ mod tests {
                 "memory_update",
                 "memory_delete",
                 "memory_upkeep",
+                "task_get",
                 "agent_run",
                 "agent_status",
                 "agent_permit",

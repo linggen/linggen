@@ -263,14 +263,14 @@ async fn refusals_come_from_the_store_or_before_it() {
     assert_eq!(kept["content"], "Alex prefers tea");
 }
 
-/// Every memory branch is visible to an approved computer too: the five
-/// tools and all eleven upkeep ops the store runs.
+/// Every memory branch is visible to an approved computer too: the six
+/// tools and all the upkeep ops the store runs.
 #[tokio::test]
 async fn a_remote_computer_sees_every_memory_branch() {
     let local = catalog().tools_list(View::Local);
     let remote = catalog().tools_list(View::Remote);
     assert_eq!(local, remote);
-    assert_eq!(remote.len(), 5);
+    assert_eq!(remote.len(), 6);
 }
 
 /// The soft-empty search, through the tool with no op: the
