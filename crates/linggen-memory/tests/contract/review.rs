@@ -338,7 +338,7 @@ async fn the_person_may_change_his_words_and_outranks_the_dream() {
         .await;
     assert_eq!(moved["tier"], "episodic");
 
-    let rule = his(&m, "Always run the tests first", json!({"indexed": true})).await;
+    let rule = his(&m, "Always run the tests first", json!({"summary": "tests first"})).await;
     let rewritten = m
         .ok(
             "update",

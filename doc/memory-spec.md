@@ -48,27 +48,33 @@ Show this table whenever memory's fields are discussed.
 | `account_id` | text | yes | store | whose memory; empty = the store owner's |
 | `account_name` | text | yes | store | that account's display name |
 | `recalled` | count | yes | store | times handed to a model; empty = 0 |
-| `links` | list of ids | yes | store | the row ids the text names that exist; empty until the store derives them (not built yet) |
+| `links` | list of ids | yes | store | the ids of live rows of the same person that the text names (at most 20, first named first), derived on every write of the text; NULL until derived — the store's open derives those once |
 
 `tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
 migrated still has them. The v3 store (built 2026-12-11) dropped
-`outcome`, `used`, `review_at` and `indexed`; in a row's JSON `indexed`
-is still sent beside a summary, so an older export restores as it read.
+`outcome`, `used`, `review_at` and `indexed`; a row's JSON and the calls
+name none of them since 2026-12-11 (no real users yet: no shims, Hanli's
+rule), so a replica Mac moves to a new build with its primary — every
+replica first, then its primary: a replica one version older drops the
+summaries of rows the new primary sends, since their JSON no longer names
+`indexed`.
 The store's step to v3 runs at its open: a copy under
 `backups/schema-v3-<ts>/`, the summaries settled by the old flag, the
 sidecar set to 3 (an older engine then refuses the store), the old status
 words rewritten in place (`solve` → `todo`, `solved` → `close`, `new` →
 empty; `updated_at` kept), the columns dropped last.
 
-**Decided 2026-12-11, not built** (Hanli; § Tasks): the store derives
-`links`; `summary` is written by the dream only.
+**Decided 2026-12-11** (Hanli; § Tasks): the store derives `links`
+(built: `ops/memory/links.rs`; a caller never writes it); `summary` is
+written by the dream only (not built).
 
 ## Tiers
 
 The tier stored as `core` is called the profile, and “About you” in the UI.
 
-The rule for every host is one file, `plugins/linggen/hooks/memory-rule.txt`,
-read by the server texts, the capture reminder and the plugin's hook:
+The rule for every host is one constant, `ling_mem::reminders::TIER_RULE`
+(`crates/linggen-memory/src/ops/reminders.rs`), said by the server texts,
+`memory_add`'s `tier` and the capture reminder every turn:
 
 > Save with no tier (episodic): the nightly dream promotes only what is about
 > the person or how they work everywhere and will hold for months. Plans,
@@ -381,12 +387,14 @@ below, one line per talk: `[2026-12-02] moved to Wednesday, "a few days later"`.
 **No new tool.** `memory_add` and `memory_update` carry `status`; listing can
 filter on it.
 
-**When the agent is told** (never as a count on every turn: such a line is
-always there and is not read):
-- Session start, also after a compaction: the short-term ones of this
-  directory, first line + date + id, with the format above and one example.
-- Recall pushes a `solve` row: the line says it is not settled and to update
-  this row.
+**When the agent is told** (changed 2026-12-11, § Decided 2026-12-11 below:
+the count line every turn is now wanted, with the ids it touches):
+- Session start, also after a compaction: the open tasks seen from this
+  root, active first, first line + date + id, with the format above and one
+  example.
+- Every turn's recall: a recalled open row says it is not settled; the
+  recall ends with `Open tasks: N (task_get lists them). This turn touches:
+  <ids>.`
 - Asked what is left: the agent lists them afresh, the long-term ones as one
   count. `/linggen:solve` goes through those.
 
@@ -399,13 +407,16 @@ always there and is not read):
   30 days gets one more period), `outcome` and `review_at` (both go in the
   text: what came of it, "until 2026-12-19"). Retired columns stay in the
   table while older builds may open it: `used`, `outcome` and `review_at`
-  empty and unread; `indexed` as a copy of "has a summary", also on the sync
-  wire and in an export, so a person who goes back a version, and a replica one
-  version older, keep their index.
-- An older caller is not refused: `indexed: true` with no summary gives the row
-  its opening as one, `indexed: false` clears it, `derived` reads as `agent`,
-  the other retired names are dropped. Only a `forget` by `outcome` is refused:
-  without its filter it would delete more.
+  empty and unread; `indexed` as a copy of "has a summary" in the table, so
+  a person who goes back a version keeps their index. It is no longer on the
+  sync wire or in an export: a replica moves to the new build before its
+  primary.
+- An older caller's words are refused at every door since 2026-12-11 (no
+  shims); a stored `derived` still reads as `agent`. Over HTTP a body naming
+  `indexed`, `outcome`, `clear_outcome`, `review_at`, `bump_recalled` or
+  `bump_used` is refused (`call::RETIRED_FIELDS`): read past, an old
+  `ling forget --indexed false` would delete every row its other filters
+  match.
 - The dream goes by `updated_at`, else `occurred_at`, else `created_at`: the
   clock the sweep already uses. A row the dream itself edits or moves down, and
   one the sweep renews, stays judged; any other edit of its text or status has
@@ -436,7 +447,7 @@ the answers). With the two texts above and no end-of-turn check:
 Still proposed: the 600-character cap counts the top only; the log may be
 tidied away once the row is `solved`.
 
-## Decided 2026-12-11: tasks, and a task wall (status and the links column built in store v3; the rest not built)
+## Decided 2026-12-11: tasks, and a task wall (built: status, links, `task_get`, the reminders; the rest not built)
 
 **Why.** Agents kept progress as ordinary rows and left `solve` rows open
 for days: a follow-up list nobody is pushed to read is not kept. The list
@@ -458,9 +469,16 @@ must be easy to write, hard to miss, and visible to the person.
   line naming the others.
 - **Reminders** (their wording lives in the engine, the hooks print what the
   answer carries): session start injects the open tasks; the recall notes
-  say how many are open and which ones this turn touches.
-- **`task_get`** (read-only): open tasks by default, `active` first;
-  `task_id`, `task_status`, `count`. Its description: these are your open
+  say how many are open and which ones this turn touches. Built: every
+  sentence is in `ops/reminders.rs`; a turn's recall is one call,
+  `memory_upkeep op=recall` → `{rows, block, capture}`, which `recall.sh`
+  prints and the engine's chat injects. Touched = a recalled open task, or
+  one whose `links` name a recalled row. An app's own recall says no count.
+- **`task_get`** (read-only, built: `ops/tasks.rs`, the one query the
+  session start and the count line read too): open tasks by default.
+  Tasks are the person's, not a project's (Hanli 2026-12-11): every session
+  lists all of them, those filed under its root first, then `active` first;
+  an app's own session sees only its own; `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
 - **Instruction files**: installing the plugin writes one marked block into

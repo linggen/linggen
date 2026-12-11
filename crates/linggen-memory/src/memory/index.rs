@@ -7,9 +7,8 @@
 //! Until 2026-12 a flag beside the summary said so (`indexed`), and most
 //! rows that were not in the index had a summary too. The store's step to
 //! v3 (`ops::store_v3`) settled every summary by that flag
-//! ([`unsettled_sql`]) and dropped the column. In JSON the flag is still
-//! sent beside a summary, so a row of an older build's export or backup is
-//! read as that build showed it ([`stored`]).
+//! ([`unsettled_sql`]) and dropped the column; no call or row JSON names
+//! it any more.
 
 use super::types::{Memory, Tier};
 use serde_json::{json, Map, Value};
@@ -46,17 +45,6 @@ pub(super) fn unsettled_sql(column: &str) -> (String, String) {
 /// The rows of a v2 table its retired flag put in the index.
 pub(super) const FLAGGED_SQL: &str = "indexed = true";
 
-/// The summary of a row as JSON sent it: none where the flag does not
-/// stand, and where it stands alone the line the index showed for it.
-/// Every build sends the flag beside a summary (`types::Memory`'s JSON), so
-/// an export from before the summary was the index restores as it read.
-pub(super) fn stored(summary: Option<String>, flag: bool, content: &str) -> Option<String> {
-    if !flag {
-        return None;
-    }
-    summary.filter(|s| !s.trim().is_empty()).or_else(|| opening(content))
-}
-
 /// A summary as one line, trimmed, at most [`MAX_CHARS`] (cut with `…`
 /// beyond); `None` when it says nothing.
 fn line(raw: &str) -> Option<String> {
@@ -71,8 +59,9 @@ fn line(raw: &str) -> Option<String> {
     Some(format!("{}…", cut.trim_end()))
 }
 
-/// The line of a row that was put in the index without a summary.
-fn opening(content: &str) -> Option<String> {
+/// The line of a row that was put in the index without a summary (the v3
+/// step, for a row its flag put there).
+pub(super) fn opening(content: &str) -> Option<String> {
     line(content)
 }
 
@@ -83,35 +72,30 @@ pub(crate) enum Asked {
     Nothing,
     /// In, under this line.
     In(String),
-    /// In, under the line it has, else its opening: an older caller's
-    /// `indexed: true` alone.
-    InAsItIs,
     Out,
 }
 
 impl Asked {
-    /// Read off the three ways a caller may say it: a `summary`, and an
-    /// older one's `indexed` and `clear_summary`.
-    pub(crate) fn of(summary: Option<&str>, indexed: Option<bool>, clear: bool) -> Self {
-        match (indexed, summary.and_then(line)) {
-            (Some(false), _) => Self::Out,
-            (_, Some(line)) => Self::In(line),
-            (Some(true), None) => Self::InAsItIs,
-            (None, None) if clear => Self::Out,
-            (None, None) => Self::Nothing,
+    /// Read off the two ways a caller may say it: a `summary`, and
+    /// `clear_summary` (what an empty `summary` on its own becomes,
+    /// [`read_empty_summary`]).
+    pub(crate) fn of(summary: Option<&str>, clear: bool) -> Self {
+        match summary.and_then(line) {
+            Some(line) => Self::In(line),
+            None if clear => Self::Out,
+            None => Self::Nothing,
         }
     }
 
     /// The summary the row has after the write: `was` before it, with
-    /// `tier` and `content` as they are after it.
-    pub(crate) fn summary(self, was: Option<&str>, tier: Tier, content: &str) -> Option<String> {
+    /// `tier` as it is after it.
+    pub(crate) fn summary(self, was: Option<&str>, tier: Tier) -> Option<String> {
         if tier == Tier::Core {
             return None;
         }
         match self {
             Self::Nothing => was.map(str::to_string),
             Self::In(line) => Some(line),
-            Self::InAsItIs => was.map(str::to_string).or_else(|| opening(content)),
             Self::Out => None,
         }
     }
@@ -131,31 +115,11 @@ const NO_CHANGE: [&str; 7] = [
     "id", "episodic", "user_directed", "dream", "account", "home", "all_accounts",
 ];
 
-/// The arguments of an `add` or `update` as every build reads them: what
-/// they say about the index is said in the older words too, for a primary
-/// one release older. An `update` whose whole change is an empty `summary`
-/// clears it; beside other changes an empty one says nothing, since models
-/// fill in fields they mean to leave alone.
-pub(crate) fn in_older_words(verb: &str, args: &mut Value) {
-    match verb {
-        "add" => say_both(args),
-        "add_batch" => {
-            for row in args.get_mut("facts").and_then(Value::as_array_mut).into_iter().flatten() {
-                say_both(row);
-            }
-        }
-        "update" => {
-            if let Some(fields) = args.as_object_mut() {
-                read_empty_summary(fields);
-            }
-            say_both(args);
-        }
-        _ => {}
-    }
-}
-
 /// An `update` whose whole change is an empty `summary`, said as what it
-/// means.
+/// means (`clear_summary`); beside other changes an empty one says
+/// nothing, since models fill in fields they mean to leave alone. Asked on
+/// every call (`call::run`), and at the MCP doors before their check drops
+/// empty fields (`catalog::memory::said_empty`).
 pub(crate) fn read_empty_summary(fields: &mut Map<String, Value>) {
     if only_empties_the_summary(fields) {
         fields.remove("summary");
@@ -176,42 +140,22 @@ fn only_empties_the_summary(fields: &Map<String, Value>) -> bool {
             .all(|(name, v)| NO_CHANGE.contains(&name.as_str()) || empty(v))
 }
 
-fn say_both(args: &mut Value) {
-    let flag = |name: &str| args.get(name).and_then(Value::as_bool);
-    let said = Asked::of(
-        args.get("summary").and_then(Value::as_str),
-        flag("indexed"),
-        flag("clear_summary") == Some(true),
-    );
-    match said {
-        Asked::Nothing | Asked::InAsItIs => {}
-        Asked::In(_) => args["indexed"] = json!(true),
-        Asked::Out => {
-            args["indexed"] = json!(false);
-            args["clear_summary"] = json!(true);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::memory::{MemoryType, Origin};
 
-    /// Where the question may be asked: here. Where the flag may be named
-    /// at all: the column, the old fields callers still send, and the one
-    /// line that puts it on a row on its way to another machine.
+    /// Where the question may be asked: here. Where the retired flag may be
+    /// named at all: the column, in the table's code and the v3 step.
     #[test]
     fn only_this_file_asks_whether_a_row_is_in_the_index() {
         const ASKS: [&str; 7] = [
             "summary.is_some", "summary.is_none", "summary IS", "hook IS", "indexed = true", "indexed = false",
             "indexed IS",
         ];
-        const MAY_NAME_THE_FLAG: [&str; 9] = [
-            "memory/types.rs", "memory/schema.rs", "memory/store.rs",
-            "ops/memory/dto.rs", "ops/memory/write.rs", "ops/memory/update.rs",
-            "catalog/memory.rs", "cli/mod.rs", "cli/client.rs",
-        ];
+        // The table's column, and the door that refuses the retired name.
+        const MAY_NAME_THE_FLAG: [&str; 4] =
+            ["memory/schema.rs", "memory/store.rs", "ops/store_v3.rs", "call/mod.rs"];
         fn scan(dir: &std::path::Path, root: &std::path::Path) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
@@ -237,28 +181,17 @@ mod tests {
     }
 
     #[test]
-    fn a_stored_summary_counts_only_where_the_flag_stands() {
-        let some = |s: &str| Some(s.to_string());
-        assert_eq!(stored(some("tea"), true, "Alex drinks tea"), some("tea"));
-        assert_eq!(stored(some("tea"), false, "Alex drinks tea"), None);
-        assert_eq!(stored(None, true, "Alex drinks\n tea"), some("Alex drinks tea"));
-        assert_eq!(stored(some(" "), true, "Alex"), some("Alex"));
-        assert_eq!(stored(None, false, "Alex"), None);
-    }
-
-    #[test]
-    fn what_a_write_says_in_old_words_and_new() {
-        let row = |asked: Asked, was, tier| asked.summary(was, tier, "the text");
+    fn what_a_write_says_about_the_index() {
+        let row = |asked: Asked, was, tier| asked.summary(was, tier);
         let of = Asked::of;
         let some = |s: &str| Some(s.to_string());
-        assert_eq!(row(of(Some("tea"), None, false), None, Tier::Episodic), some("tea"));
-        assert_eq!(row(of(Some("tea"), Some(true), false), Some("was"), Tier::Semantic), some("tea"));
-        assert_eq!(row(of(None, Some(true), false), None, Tier::Semantic), some("the text"));
-        assert_eq!(row(of(None, Some(true), false), Some("was"), Tier::Semantic), some("was"));
-        assert_eq!(row(of(Some("tea"), Some(false), false), Some("was"), Tier::Semantic), None);
-        assert_eq!(row(of(None, None, true), Some("was"), Tier::Semantic), None);
-        assert_eq!(row(of(Some(""), None, false), Some("was"), Tier::Semantic), some("was"));
-        assert_eq!(row(of(Some("tea"), None, false), Some("was"), Tier::Core), None);
+        assert_eq!(row(of(Some("tea"), false), None, Tier::Episodic), some("tea"));
+        assert_eq!(row(of(Some("tea"), false), Some("was"), Tier::Semantic), some("tea"));
+        assert_eq!(row(of(None, true), Some("was"), Tier::Semantic), None);
+        assert_eq!(row(of(Some(""), false), Some("was"), Tier::Semantic), some("was"));
+        assert_eq!(row(of(None, false), Some("was"), Tier::Semantic), some("was"));
+        assert_eq!(row(of(Some("tea"), false), Some("was"), Tier::Core), None);
+        assert_eq!(opening("Alex drinks\n tea").as_deref(), Some("Alex drinks tea"));
     }
 
     #[test]
@@ -275,20 +208,18 @@ mod tests {
     #[test]
     fn an_empty_summary_clears_only_on_its_own() {
         let said = |mut args: Value| {
-            in_older_words("update", &mut args);
-            (args["clear_summary"].as_bool(), args["indexed"].as_bool())
+            read_empty_summary(args.as_object_mut().unwrap());
+            args["clear_summary"].as_bool()
         };
-        let cleared = (Some(true), Some(false));
-        assert_eq!(said(json!({"id": "a", "summary": ""})), cleared);
-        assert_eq!(said(json!({"id": "a", "summary": "", "content": "", "global": false, "dream": true, "home": true})), cleared);
-        assert_eq!(said(json!({"id": "a", "indexed": false})), cleared);
+        assert_eq!(said(json!({"id": "a", "summary": ""})), Some(true));
+        assert_eq!(said(json!({"id": "a", "summary": "", "content": "", "global": false, "dream": true, "home": true})), Some(true));
         for more in [json!({"content": "new words"}), json!({"status": "close"}), json!({"tier": "episodic"})] {
             let mut args = json!({"id": "a", "summary": ""});
             args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-            assert_eq!(said(args), (None, None));
+            assert_eq!(said(args), None);
         }
-        assert_eq!(said(json!({"id": "a", "summary": "tea"})), (None, Some(true)));
-        assert_eq!(said(json!({"id": "a", "summary": null})), (None, None));
+        assert_eq!(said(json!({"id": "a", "summary": "tea"})), None);
+        assert_eq!(said(json!({"id": "a", "summary": null})), None);
     }
 
     #[test]

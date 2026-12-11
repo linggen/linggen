@@ -72,6 +72,11 @@ for op in days harvest_day remember_day dream_lease role sweep chains dream_stat
 done
 untouched "${ns}memory_upkeep" '{}'
 
+# task_get: scope_root on a list, never on one task by id
+stamped "${ns}task_get" '{}' '. == {scope_root:$r}'
+stamped "${ns}task_get" '{"task_status":"close"}' '. == {task_status:"close", scope_root:$r}'
+untouched "${ns}task_get" '{"task_id":"abc"}'
+
 # every other tool: nothing
 untouched "${ns}memory_update" '{"id":"abc","content":"y"}'
 untouched "${ns}memory_delete" '{"id":"abc"}'
@@ -80,5 +85,7 @@ untouched "${ns}agent_run" '{"prompt":"p"}'
 # outside a project, a search is a whole-store lookup: no scope_root
 out="$(jq -nc --arg c "$HOME" '{tool_name:"mcp__plugin_linggen_linggen__memory_search", tool_input:{query:"q"}, cwd:$c, session_id:"s1"}' | bash "$stamp")"
 [ -z "$out" ] || fail "search at HOME must not be scoped: got $out"
+out="$(jq -nc --arg c "$HOME" '{tool_name:"mcp__plugin_linggen_linggen__task_get", tool_input:{}, cwd:$c, session_id:"s1"}' | bash "$stamp")"
+[ "$(printf '%s' "$out" | jq -r '.hookSpecificOutput.updatedInput.scope_root')" = "$HOME" ] || fail "task_get at HOME must see what the count line sees: got $out"
 
 printf 'ok: stamp-cwd stamps each op only with the fields it takes\n'

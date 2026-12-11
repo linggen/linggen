@@ -1,9 +1,8 @@
 ---
 source: tests/system/support/mod.rs
-assertion_line: 405
 expression: text
 ---
-tools: ["Express", "PageUpdate", "Peek", "Voice", "WebFetch", "WebSearch", "agent_chat", "answer_prompt", "find_tools", "mcp__memory__memory_add", "mcp__memory__memory_search", "note_done", "note_write", "recent_activity", "sense", "use_tool"]
+tools: ["Express", "PageUpdate", "Peek", "Voice", "WebFetch", "WebSearch", "agent_chat", "answer_prompt", "find_tools", "mcp__memory__memory_add", "mcp__memory__memory_search", "mcp__memory__task_get", "note_done", "note_write", "recent_activity", "sense", "use_tool"]
 
 ## Identity
 

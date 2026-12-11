@@ -217,9 +217,6 @@ pub(crate) async fn update(base: &str, args: UpdateArgs, format: OutputFormat) -
     if args.clear_summary {
         body["clear_summary"] = Value::Bool(true);
     }
-    if let Some(flag) = args.indexed {
-        body["indexed"] = Value::Bool(flag);
-    }
     if let Some(t) = args.r#type {
         body["type"] = Value::String(cli_memory_type_str(t).to_string());
     }
@@ -632,9 +629,6 @@ fn build_add_body(args: &AddArgs, content: String, host: Option<String>) -> Valu
     if let Some(h) = host {
         body["host"] = Value::String(h);
     }
-    if args.indexed {
-        body["indexed"] = Value::Bool(true);
-    }
     if args.global {
         body["global"] = Value::Bool(true);
     }
@@ -672,7 +666,7 @@ fn filter_body(filters: &FilterArgs) -> Value {
         body["types"] = json!(types);
     }
     if let Some(flag) = filters.has_summary {
-        body["indexed"] = Value::Bool(flag);
+        body["has_summary"] = Value::Bool(flag);
     }
     if let Some(sid) = &filters.source_session {
         body["source_session"] = Value::String(sid.clone());
@@ -685,9 +679,6 @@ fn filter_body(filters: &FilterArgs) -> Value {
     }
     if let Some(o) = filters.from {
         body["from"] = Value::String(cli_origin_str(o).to_string());
-    }
-    if let Some(o) = &filters.outcome {
-        body["outcome"] = Value::String(o.clone());
     }
     if let Some(t) = filters.since {
         body["since"] = Value::String(t.to_rfc3339());

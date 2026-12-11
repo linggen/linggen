@@ -73,7 +73,7 @@ async fn add_batch_writes_every_non_blank_row_as_given() {
                 {"content": "Alex keeps bees", "tier": "semantic", "user_directed": true, "scope": "/opt/alex/bees"},
                 {"content": "   "},
                 {"content": "Alex checked the hive today"},
-                {"content": "Alex is a beekeeper", "tier": "core", "user_directed": true, "scope": "/opt/alex/bees", "indexed": true},
+                {"content": "Alex is a beekeeper", "tier": "core", "user_directed": true, "scope": "/opt/alex/bees", "summary": "beekeeper"},
                 {"content": "Alex sells honey", "tier": "semantic", "user_directed": true, "cwd": "/opt/alex/shop", "global": true},
             ]}),
         )
@@ -93,27 +93,26 @@ async fn add_batch_writes_every_non_blank_row_as_given() {
     );
 }
 
-/// What the plugins of the last release send over the wire works, and no
-/// answer names a field that is gone.
+/// A summary puts a row in its directory's index, `has_summary` lists the
+/// rules, an empty summary on its own takes one out; no answer names the
+/// flag that said it until 2026-12.
 #[tokio::test]
-async fn an_older_callers_writes_are_taken() {
+async fn a_summary_is_a_rows_place_in_the_index() {
     let m = Mem::start().await;
     let rule = m
-        .add(json!({"content": "Alex signs commits,\nalways", "indexed": true, "from": "derived", "outcome": "positive", "review_at": "2026-12-30"}))
+        .add(json!({"content": "Alex signs commits,\nalways", "summary": "Alex signs commits, always"}))
         .await;
     assert_eq!(
         scrub(&rule),
         row("Alex signs commits,\nalways", "fact", "episodic", "agent", json!({"summary": "Alex signs commits, always"}))
     );
-    let same = m.ok("update", json!({"id": rule["id"], "bump_recalled": 1, "bump_used": 1})).await;
-    assert_eq!(same, rule, "a count from a hook changes nothing");
-    let listed = m.ok("list", json!({"episodic": true, "indexed": true, "from": "derived"})).await;
+    let listed = m.ok("list", json!({"episodic": true, "has_summary": true})).await;
     assert_eq!(listed[0]["id"], rule["id"]);
-    m.add(json!({"content": "Go uses tabs", "indexed": true, "scope": "/opt/alex/go", "cwd": "/opt/alex/go"})).await;
+    m.add(json!({"content": "Go uses tabs", "summary": "Go uses tabs", "scope": "/opt/alex/go", "cwd": "/opt/alex/go"})).await;
     let start = m.ok("session_start", json!({"cwd": "/opt/alex/go", "root": "/opt/alex/go"})).await;
     assert_eq!(start["index"][0]["summary"], "Go uses tabs");
     assert!(!start.to_string().contains("\"indexed\""), "{start}");
-    let out = m.ok("update", json!({"id": rule["id"], "indexed": false})).await;
+    let out = m.ok("update", json!({"id": rule["id"], "summary": ""})).await;
     assert!(out.get("summary").is_none(), "{out}");
     let rest = m.ok("list", json!({"episodic": true, "has_summary": false})).await;
     assert_eq!(rest.as_array().unwrap().len(), 1, "{rest}");

@@ -53,7 +53,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         (None, false) => None,
     };
 
-    let asked = Asked::of(req.summary.as_deref(), req.indexed, req.clear_summary);
+    let asked = Asked::of(req.summary.as_deref(), req.clear_summary);
     let mut patch = MemoryPatch {
         content: req.content,
         r#type: req.r#type,
@@ -80,7 +80,8 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     let Some((current_store, existing)) = located else {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
     };
-    if !req.scope.scope().admits(&existing) {
+    let whose = req.scope.scope();
+    if !whose.admits(&existing) {
         return Err(MemError::not_found(format!("no fact with id {}", req.id)));
     }
     // A write with nothing to change is no edit: the counts an older plugin
@@ -132,6 +133,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
             .await
             .map_err(MemError::internal)?;
         patch.vector = Some(Some(vector));
+        patch.links = Some(super::links::derive(state, &whose, content, &req.id).await?);
     }
 
     let mut target_tier = patch.tier.unwrap_or(existing.tier);
@@ -160,7 +162,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if target_tier == Tier::Core {
         patch.scope = Some(None);
     }
-    patch.summary = Some(asked.summary(existing.summary.as_deref(), target_tier, content));
+    patch.summary = Some(asked.summary(existing.summary.as_deref(), target_tier));
     if tier_rank(target_tier) < tier_rank(existing.tier) {
         // Down from long-term: for the user's own words the sweep would
         // delete them, so only the person may do it (`voice`).
@@ -567,8 +569,8 @@ mod tests {
         }
     }
 
-    /// What the last release's hook sends after a turn, and a retired field
-    /// on its own: the call works and the row is as it was, its age too.
+    /// An update that names nothing to change: the call works and the row is
+    /// as it was, its age too.
     #[tokio::test]
     async fn an_update_that_changes_nothing_is_no_edit() {
         let dir = tempfile::tempdir().unwrap();
@@ -577,19 +579,18 @@ mod tests {
         row.tier = Tier::Episodic;
         state.episodic.insert(std::slice::from_ref(&row)).await.unwrap();
         for more in [
-            serde_json::json!({"bump_recalled": 1, "bump_used": 1}),
-            serde_json::json!({"outcome": "positive"}),
-            serde_json::json!({"review_at": "2026-12-30"}),
+            serde_json::json!({}),
+            serde_json::json!({"user_directed": true}),
         ] {
             let mut args = serde_json::json!({"id": row.id});
             args.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
             assert_eq!(call(&state, "update", args).await.unwrap()["id"], row.id);
             assert_eq!(state.episodic.get(&row.id).await.unwrap().unwrap(), row);
         }
-        assert!(call(&state, "update", serde_json::json!({"id": "nope", "bump_used": 1})).await.is_err());
+        assert!(call(&state, "update", serde_json::json!({"id": "nope"})).await.is_err());
     }
 
-    /// In and out of the index, in this release's words and the last one's.
+    /// In and out of the index.
     #[tokio::test]
     async fn a_row_enters_the_index_by_its_summary_and_leaves_when_it_is_cleared() {
         let dir = tempfile::tempdir().unwrap();
@@ -599,9 +600,7 @@ mod tests {
         for (say, want) in [
             (serde_json::json!({"summary": "tests first"}), Some("tests first")),
             (serde_json::json!({"summary": ""}), None),
-            (serde_json::json!({"indexed": true}), Some("Run the tests first, always")),
-            (serde_json::json!({"indexed": false}), None),
-            (serde_json::json!({"indexed": true, "summary": "tests first"}), Some("tests first")),
+            (serde_json::json!({"summary": "tests first"}), Some("tests first")),
             // Filled in beside a change, an empty one says nothing.
             (serde_json::json!({"type": "preference", "summary": ""}), Some("tests first")),
             (serde_json::json!({"clear_summary": true}), None),

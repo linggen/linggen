@@ -19,7 +19,7 @@
 #    needs the address and that machine's token, nothing more.
 # 3. Emit what a session loads at start (one `memory_upkeep` op=session_start
 #    call with the session's cwd and root): core memory, the "Memory scopes here"
-#    candidates line, the short-term rows not settled yet (status todo or active), the
+#    candidates line, the open tasks (status todo or active), the
 #    index of standing rows filed for this directory and its parents, and last
 #    the upkeep line (undreamed days, old rows to check) — said here once, never on
 #    a prompt. The same block is printed again after a compaction: Claude Code

@@ -1,8 +1,8 @@
 //! MCP (Model Context Protocol) Streamable-HTTP endpoint of the store.
 //!
-//! `POST /mcp` (JSON-RPC 2.0) publishes memory's five tools
+//! `POST /mcp` (JSON-RPC 2.0) publishes memory's six tools
 //! (`memory_search`, `memory_add`, `memory_update`, `memory_delete`,
-//! `memory_upkeep`) from the one catalogue. Its caller is the engine's own
+//! `memory_upkeep`, `task_get`) from the one catalogue. Its caller is the engine's own
 //! agents, at `/mem/mcp` on the engine's port; a host (Claude Code, Codex,
 //! …) reaches memory through the engine's one door, `/mcp`, which composes
 //! these same branches with its own. Methods:
@@ -51,7 +51,7 @@ const INSTRUCTIONS: &str = concat!(
 - core (their profile) — always loaded: name, role/job, location, timezone, languages, family/pets.
 - semantic — long-term: preferences (type=preference, from=user; never core), measured results, gotchas; one conclusion + a file path, max 600 chars.
 "#,
-    include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"),
+    crate::tier_rule!(),
     r#"
 
 # Saving
@@ -332,12 +332,10 @@ mod tests {
                 "content": "x",
                 "scope": "~/workspace/linggen/linggen",
                 "summary": "s",
-                "indexed": "false",
                 "global": "TRUE",
                 "replace_ids": "abc123"
             }),
         );
-        assert_eq!(args["indexed"], json!(false));
         assert_eq!(args["global"], json!(true));
         assert_eq!(args["replace_ids"], json!(["abc123"]));
         assert_eq!(args["scope"], json!("~/workspace/linggen/linggen"));
@@ -348,7 +346,7 @@ mod tests {
 
         let search = ran("memory_search", json!({"query": "q", "limit": "5"}));
         assert_eq!(search["limit"], json!(5));
-        let list = ran("memory_search", json!({"op": "list", "indexed": "true", "offset": "10"}));
+        let list = ran("memory_search", json!({"op": "list", "has_summary": "true", "offset": "10"}));
         assert_eq!(list["has_summary"], json!(true));
         assert_eq!(list["offset"], json!(10));
 
@@ -386,13 +384,13 @@ mod tests {
     async fn a_plain_text_refusal_is_reported_as_said() {
         let refusal = (
             StatusCode::UNPROCESSABLE_ENTITY,
-            "Failed to deserialize the JSON body: indexed: invalid type",
+            "Failed to deserialize the JSON body: global: invalid type",
         )
             .into_response();
         let err = read_answer("add", refusal).await.unwrap_err();
         assert!(err.message.contains("HTTP 422"), "{}", err.message);
         assert!(
-            err.message.contains("indexed: invalid type"),
+            err.message.contains("global: invalid type"),
             "{}",
             err.message
         );
@@ -503,10 +501,12 @@ mod tests {
             "dream_lease",
             "role",
             "chains",
+            "tasks",
+            "recall",
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 14, "{reached:?}");
+        assert_eq!(reached.len(), 16, "{reached:?}");
     }
 
     /// The audit says what it cannot settle on the row itself: the line is
@@ -546,12 +546,12 @@ mod tests {
         );
     }
 
-    /// The tier rule is one file in the plugin (`memory-rule.txt`), read by
+    /// The tier rule is one constant (`ops::reminders::TIER_RULE`), said by
     /// this server's text and by the `tier` field a model fills; the repo
-    /// check in the engine holds the rest of the surfaces to the same file.
+    /// check in the engine holds the rest of the surfaces to the same words.
     #[test]
-    fn the_tier_rule_is_the_plugins_one_file() {
-        let rule = include_str!("../../../../plugins/linggen/hooks/memory-rule.txt");
+    fn the_tier_rule_is_one_constant() {
+        let rule = crate::ops::reminders::TIER_RULE;
         assert!(INSTRUCTIONS.contains(rule));
         let add = tool_defs().into_iter().find(|t| t["name"] == json!("memory_add")).unwrap();
         let tier = add["inputSchema"]["properties"]["tier"]["description"].as_str().unwrap().to_string();
@@ -580,7 +580,7 @@ mod tests {
             assert!(props.contains_key(f), "memory_add lacks {f}");
         }
         assert!(!props.contains_key("contexts"));
-        // Gone 2026-12 (an older caller's are read, `older_words`).
+        // Gone 2026-12; a call naming one is refused (strict schemas).
         let texts = format!("{INSTRUCTIONS}{}", serde_json::to_string(&tool_defs()).unwrap());
         for gone in ["indexed", "outcome", "review_at", "derived (", "from=derived", "bump_"] {
             assert!(!texts.contains(gone), "an agent still reads `{gone}`");
@@ -621,7 +621,7 @@ mod tests {
         h.hex()[..16].to_string()
     }
 
-    /// The five tools this server publishes to the engine's own agents,
+    /// The six tools this server publishes to the engine's own agents,
     /// each with its whole definition (name, description, input schema)
     /// fingerprinted, and the server text: a change here is a change every
     /// agent of the engine sees.
@@ -636,7 +636,8 @@ mod tests {
             ("memory_add", "89f2826ae9106372"),
             ("memory_update", "019c0daa6e220dc1"),
             ("memory_delete", "bbc85f7c3b3268e1"),
-            ("memory_upkeep", "ee82695e619bba06"),
+            ("memory_upkeep", "941805870fe59e00"),
+            ("task_get", "4c47bad2eae43f1c"),
         ];
         let shown: Vec<String> = actual
             .iter()
@@ -651,9 +652,9 @@ mod tests {
         assert_eq!(text, "dc7c75a2d4af2b99", "instructions changed: {text}");
     }
 
-    /// `/mcp` publishes memory's five tools and nothing of the engine: no
+    /// `/mcp` publishes memory's six tools and nothing of the engine: no
     /// dream branch (a dream run from inside a run would delegate itself),
-    /// no agent and no browser tool; `memory_upkeep` names the ten ops
+    /// no agent and no browser tool; `memory_upkeep` names the eight ops
     /// this server runs and no other.
     #[test]
     fn the_surface_is_memory_alone() {
@@ -661,11 +662,11 @@ mod tests {
         let names: Vec<&str> = defs.iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+            ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(ops.len(), 7, "{ops:?}");
+        assert_eq!(ops.len(), 8, "{ops:?}");
         let text = defs[4]["description"].as_str().unwrap();
         assert!(text.contains(&format!("Ops here: {}.", ops.join(", "))), "{text}");
         let all = serde_json::to_string(&defs).unwrap();

@@ -192,71 +192,14 @@ pub(super) async fn persist_and_emit_last_assistant_text(
     }
 }
 
-/// One row surfaced by per-turn auto-recall. Carries the id so the
-/// agent can act on duplicates / conflicts directly via `memory_add`,
-/// and the UI can deep-link a row to the memory dashboard. Score is the
-/// raw cosine similarity from the embedding store so the UI can render
-/// match strength and the engine can gate on quality.
-#[derive(Debug, Clone)]
-pub(super) struct RecallRow {
-    pub id: String,
-    pub r#type: String,
-    /// Whose words: `user` or `agent` — a recalled preference in the user's
-    /// own voice is not the agent's guess.
-    pub from: String,
-    pub host: String,
-    pub date: String,
-    pub content: String,
-    pub score: f32,
-    /// The row is open (`status` todo or active): not settled. Its line
-    /// says so, and the turn's recall ends with the solve note.
-    pub not_settled: bool,
-}
-
-impl RecallRow {
-    /// One-line rendering for injection into the model's context. Matches
-    /// CC's `recall.sh` shape so a row reads the same in linggen and CC,
-    /// with an added `score=0.NN` field — the UI parses it for a badge
-    /// and the model can use it to gauge confidence.
-    fn to_line(&self) -> String {
-        let unsettled = if self.not_settled {
-            ", not settled"
-        } else {
-            ""
-        };
-        format!(
-            "From memory ({}, from={}, {}, {}{unsettled}, score={:.2}, id={}): {}",
-            self.r#type, self.from, self.host, self.date, self.score, self.id, self.content
-        )
-    }
-}
-
-/// Format a recall hit list into the block the model sees. Includes the
-/// same reconcile footer the always-on block uses (`prompt/core_block.rs`),
-/// gated on `rows.len() > 1` — single-hit blocks have nothing to dedup
-/// or compare against.
-fn format_recall_for_model(rows: &[RecallRow]) -> String {
-    let mut out = rows
-        .iter()
-        .map(|r| r.to_line())
-        .collect::<Vec<_>>()
-        .join("\n");
-    if rows.len() > 1 {
-        out.push_str(crate::engine::prompt::core_block::RECONCILE_FOOTER);
-    }
-    let unsettled: Vec<&str> = rows
-        .iter()
-        .filter(|r| r.not_settled)
-        .map(|r| r.id.as_str())
-        .collect();
-    if !unsettled.is_empty() {
-        // The plugin's recall.sh ends its output the same way (solve-note.txt).
-        out.push_str("\n\n");
-        out.push_str(
-            &crate::engine::prompt::core_block::SOLVE_NOTE.replace("<ids>", &unsettled.join(", ")),
-        );
-    }
-    out
+/// A turn's recall as memory renders it (`ling_mem::reminders`, the
+/// `memory_upkeep op=recall` call): the block the model is shown — the rows'
+/// lines, the reconcile note, the open-task count line — and how many rows
+/// it holds (the chat's recall chip is written only for rows).
+#[derive(Debug)]
+struct Recalled {
+    block: String,
+    rows: usize,
 }
 
 /// Say once, at WARN, that recall is running without memory — then drop to
@@ -304,12 +247,12 @@ fn recall_scope_root(
     )
 }
 
-/// Per-turn semantic recall against the active memory provider.
+/// A turn's recall: memory searches and renders (`memory_upkeep op=recall`,
+/// the same call the plugin's recall.sh makes), so every host shows the
+/// model the same words. An app's own recall says no open-task count line.
 ///
-/// Bails silently on any path that could block the user: short prompts,
-/// no memory provider installed, daemon unreachable within the budget,
-/// dispatch errors, malformed responses. Project-scoped rows from a
-/// different project are filtered out.
+/// Bails silently on any path that could block the user: no memory
+/// reachable within the budget, dispatch errors, malformed responses.
 async fn auto_recall_memory(
     state: &Arc<ServerState>,
     prompt: &str,
@@ -317,15 +260,17 @@ async fn auto_recall_memory(
     min_score: Option<f32>,
     top_k: usize,
     app_dir: Option<std::path::PathBuf>,
-) -> Option<Vec<RecallRow>> {
+) -> Option<Recalled> {
     use std::time::Duration;
     const RECALL_BUDGET: Duration = Duration::from_secs(3);
-    const MIN_PROMPT_CHARS: usize = 8;
 
-    let trimmed = prompt.trim();
-    if trimmed.chars().count() < MIN_PROMPT_CHARS || top_k == 0 {
+    let app = app_dir.is_some();
+    if app && top_k == 0 {
         return None;
     }
+    // Recall Count 0 searches nothing; the count line is still said. Memory
+    // cuts a prompt too short to search ("ok") the same way.
+    let query = if top_k == 0 { "" } else { prompt.trim() };
 
     // Memory is a configured MCP server now; no `active_provider("memory")`
     // gate. If it isn't reachable, the call errors and recall bails below —
@@ -369,21 +314,24 @@ async fn auto_recall_memory(
     // General → Recall Count): memory counts each row it answers with as
     // recalled. The floor and the scope are applied there, before the cut.
     let mut args = serde_json::json!({
-        "query": trimmed,
-        "limit": top_k,
+        "op": "recall",
+        "query": query,
+        "limit": top_k.max(1),
         "skip_if_warming": true,
+        "tasks": !app,
     });
     if let Some(s) = min_score {
-        // Not in `memory_search`'s advertised schema, on purpose — a model
-        // guessing a relevance threshold narrows recall to nothing. The REST
-        // handler behind the MCP loopback takes it, and this caller is a
+        // Not in the advertised schema, on purpose — a model guessing a
+        // relevance threshold narrows recall to nothing. This caller is a
         // program, not a model.
         args["min_score"] = serde_json::json!(s);
     }
     if let Some(scope) = &scope_root {
         args["scope_root"] = serde_json::json!(scope);
     }
-
+    if app {
+        args["types"] = serde_json::json!(APP_RECALL_TYPES);
+    }
     tracing::debug!(
         "auto-recall: min_score={:?} top_k={} app_dir={:?} scope_root={:?}",
         min_score,
@@ -391,76 +339,16 @@ async fn auto_recall_memory(
         app_dir,
         scope_root
     );
-    if app_dir.is_some() {
-        args["types"] = serde_json::json!(APP_RECALL_TYPES);
-    }
-    let rows = search_rows(args, RECALL_BUDGET).await?;
-    if rows.is_empty() {
+    let answer = recall_call(args, RECALL_BUDGET).await?;
+    let block = answer.get("block")?.as_str()?.trim().to_string();
+    if block.is_empty() {
         return None;
     }
-
-    let mut hits: Vec<RecallRow> = Vec::new();
-    for row in &rows {
-        let id = row
-            .get("id")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .to_string();
-        if id.is_empty() {
-            // Without an id the agent can't act on the row (delete/replace_ids
-            // need one) and the UI can't deep-link. Skip rather than surface
-            // a half-row.
-            continue;
-        }
-        let typ = row
-            .get("type")
-            .and_then(|v| v.as_str())
-            .unwrap_or("fact")
-            .to_string();
-        let from = row
-            .get("from")
-            .and_then(|v| v.as_str())
-            .unwrap_or("agent")
-            .to_string();
-        let host = row
-            .get("host")
-            .and_then(|v| v.as_str())
-            .unwrap_or("unknown")
-            .to_string();
-        let date = row
-            .get("created_at")
-            .and_then(|v| v.as_str())
-            .map(|s| s.get(..10).unwrap_or(s))
-            .unwrap_or("")
-            .to_string();
-        let content = row
-            .get("content")
-            .and_then(|v| v.as_str())
-            .unwrap_or("")
-            .trim()
-            .to_string();
-        if content.is_empty() {
-            continue;
-        }
-        let score = row_score(row);
-        let not_settled = matches!(row.get("status").and_then(|v| v.as_str()), Some("todo" | "active"));
-        hits.push(RecallRow {
-            id,
-            r#type: typ,
-            from,
-            host,
-            date,
-            content,
-            score,
-            not_settled,
-        });
-    }
-
-    if hits.is_empty() {
-        None
-    } else {
-        Some(hits)
-    }
+    let rows = answer
+        .get("rows")
+        .and_then(|v| v.as_array())
+        .map_or(0, Vec::len);
+    Some(Recalled { block, rows })
 }
 
 /// What an app's own recall may bring back: what is true of the person and
@@ -469,26 +357,20 @@ async fn auto_recall_memory(
 /// — the same line the phone draws (`MacMemory.pulledTypes`).
 const APP_RECALL_TYPES: [&str; 2] = ["fact", "preference"];
 
-/// One `memory_search` over the engine's own MCP client, the same way an
-/// agent's tool call reaches it. A model is needed to CHOOSE a tool, not to
-/// CALL one — so running before the model is no obstacle, and local and
-/// remote become the same code with a different URL. `None` when memory
+/// The recall call over the engine's own MCP client, the same way an
+/// agent's tool call reaches memory. A model is needed to CHOOSE a tool, not
+/// to CALL one — so running before the model is no obstacle, and local and
+/// remote memory are the same code with a different URL. `None` when memory
 /// can't answer within the budget.
-async fn search_rows(
+async fn recall_call(
     args: serde_json::Value,
     budget: std::time::Duration,
-) -> Option<Vec<serde_json::Value>> {
-    let qualified = crate::mcp_client::qualify(crate::mcp_client::BUILTIN_MEMORY, "memory_search");
+) -> Option<serde_json::Value> {
+    let qualified = crate::mcp_client::qualify(crate::mcp_client::BUILTIN_MEMORY, "memory_upkeep");
     let dispatch = crate::mcp_client::registry().call(&qualified, args);
     let raw = match tokio::time::timeout(budget, dispatch).await {
         Ok(Ok(v)) => v,
         Ok(Err(e)) => {
-            let warming = i64::from(ling_mem::ErrorCode::WarmingUp.mcp_status());
-            if e.downcast_ref::<crate::mcp_client::RpcError>()
-                .is_some_and(|e| e.code == warming)
-            {
-                return None;
-            }
             warn_recall_unreachable(&e.to_string());
             return None;
         }
@@ -497,24 +379,11 @@ async fn search_rows(
             return None;
         }
     };
-    let Ok(result) = serde_json::from_str::<serde_json::Value>(&raw) else {
-        tracing::debug!("auto-recall: memory_search returned non-JSON");
+    let Ok(answer) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        tracing::debug!("auto-recall: the recall call returned non-JSON");
         return None;
     };
-    result.as_array().cloned()
-}
-
-/// Surface the HYBRID score (cosine + keyword boost) — it's the number
-/// `min_score` actually gates and the daemon ranks by. Showing the raw cosine
-/// (`score`) made a 0.7 floor look broken whenever a keyword boost admitted a
-/// low-cosine row. Fallback for older daemons that don't return
-/// `hybrid_score`.
-fn row_score(row: &serde_json::Value) -> f32 {
-    row.get("hybrid_score")
-        .or_else(|| row.get("score"))
-        .and_then(|v| v.as_f64())
-        .map(|v| v as f32)
-        .unwrap_or(0.0)
+    Some(answer)
 }
 
 /// Push the user message onto the engine's chat history with auto-recall
@@ -561,39 +430,38 @@ pub(crate) async fn recall_into_thread(
     } else {
         None
     };
-    if let Some(rows) = recalled {
-        // What the model sees: structured "From memory (...): ..." lines
-        // followed by the reconcile footer (when ≥2 rows). Same shape as
-        // CC's recall.sh and the engine's always-on block — one protocol
-        // across all surfaces.
-        let model_text = format_recall_for_model(&rows);
+    if let Some(recalled) = recalled {
+        // What the model sees is memory's words, as every host shows them.
+        // The chat's recall chip is written only when rows were recalled: a
+        // count line alone is no memory shown.
         super::thread::add(
             engine,
-            crate::message::ChatMessage::new("system", model_text.clone()),
+            crate::message::ChatMessage::new("system", recalled.block.clone()),
         );
-
-        save_recall(
-            &state.manager.global_sessions,
-            &state.events_tx,
-            agent_id,
-            &model_text,
-            session_id,
-        )
-        .await;
+        if recalled.rows > 0 {
+            save_recall(
+                &state.manager.global_sessions,
+                &state.events_tx,
+                agent_id,
+                &recalled.block,
+                session_id,
+            )
+            .await;
+        }
     }
 
     // Always-on per-turn capture nudge — model-only, fires every owner turn
     // (including zero-recall turns, which often produce the new memory).
     // For every turn that keeps memory as the owner's chat does, so a mission
     // and a turn held to its app stay out. Not persisted to the recall
-    // widget: it's an instruction to the agent, not a recalled row. Mirrors
-    // CC/Codex recall.sh so the per-turn reminder is identical across hosts.
+    // widget: it's an instruction to the agent, not a recalled row. Memory's
+    // words (`ling_mem::reminders`), which recall.sh prints too.
     if engine.carries_owner_memory() {
         super::thread::add(
             engine,
             crate::message::ChatMessage::new(
                 "system",
-                crate::engine::prompt::core_block::CAPTURE_REMINDER.to_string(),
+                ling_mem::reminders::CAPTURE_REMINDER.to_string(),
             ),
         );
     }
@@ -814,8 +682,6 @@ pub(crate) async fn close_voice_turn(
 
 #[cfg(test)]
 mod tests {
-    use super::{format_recall_for_model, RecallRow};
-
     /// The day's session recalls from `$HOME` (every scope, by relevance),
     /// wherever its cwd is; a project session keeps its own root; an app its dir.
     #[test]
@@ -843,56 +709,6 @@ mod tests {
         assert_eq!(
             recall_scope_root(Some(app), Some(day), None),
             Some("/a/skill".to_string())
-        );
-    }
-
-    /// The injected line shape is a contract with `MemoryRecallMessage.tsx`
-    /// (regex on the UI side parses these tokens). Keep them in lockstep.
-    #[test]
-    fn recall_row_to_line_includes_score_in_expected_shape() {
-        let row = RecallRow {
-            id: "abc12345-aaaa-bbbb-cccc-deadbeef0000".into(),
-            r#type: "fact".into(),
-            from: "user".into(),
-            host: "linggen".into(),
-            date: "2026-05-20".into(),
-            content: "User prefers ~150-word replies.".into(),
-            score: 0.7150189,
-            not_settled: false,
-        };
-        assert_eq!(
-            row.to_line(),
-            "From memory (fact, from=user, linggen, 2026-05-20, score=0.72, id=abc12345-aaaa-bbbb-cccc-deadbeef0000): User prefers ~150-word replies."
-        );
-    }
-
-    /// A row not settled says so inside the brackets (the UI reads the line
-    /// with a regex: `MemoryRecallMessage.tsx`), and the turn's recall ends
-    /// with the solve note naming such rows, once.
-    #[test]
-    fn a_recalled_row_not_settled_is_said_so_and_ends_the_recall_with_the_note() {
-        let row = |id: &str, not_settled: bool| RecallRow {
-            id: id.into(),
-            r#type: "decision".into(),
-            from: "agent".into(),
-            host: "linggen".into(),
-            date: "2026-12-02".into(),
-            content: "move the vet visit".into(),
-            score: 0.8,
-            not_settled,
-        };
-        assert_eq!(
-            row("r1", true).to_line(),
-            "From memory (decision, from=agent, linggen, 2026-12-02, not settled, score=0.80, id=r1): move the vet visit"
-        );
-        let text = format_recall_for_model(&[row("r1", true), row("r2", false), row("r3", true)]);
-        let note = "Not settled: r1, r3. If this turn moves one on, memory_update that row (correct the top, add one \"[date] what changed\" line); finished or given up: status=close.";
-        assert!(text.ends_with(note), "{text}");
-        assert_eq!(text.matches("Not settled:").count(), 1);
-        let plain = format_recall_for_model(&[row("r2", false)]);
-        assert!(
-            !plain.contains("Not settled") && !plain.contains("not settled"),
-            "{plain}"
         );
     }
 }

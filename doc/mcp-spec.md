@@ -20,7 +20,7 @@ The tools, in list order (the catalogue is the one list; a test checks that this
 
 | Group | Tools | Fronts |
 |:------|:------|:-------|
-| Memory (5) | `memory_search`, `memory_add`, `memory_update`, `memory_delete`, `memory_upkeep` | the store the engine hosts |
+| Memory (6) | `memory_search`, `memory_add`, `memory_update`, `memory_delete`, `memory_upkeep`, `task_get` | the store the engine hosts |
 | Agents (4) | `agent_run`, `agent_status`, `agent_permit`, `agent_end` | Linggen's agents (delegate a task) |
 | Browser (3) | `browser_open`, `browser_read`, `browser_act` | the linggen-browser extension (control module) |
 | Apps (1) | `app` | what the person's apps do on this Mac |
@@ -39,7 +39,7 @@ share one door.
 | Caller | Sees |
 |:-------|:-----|
 | this machine (loopback) | every tool; `app` answers the owner at this Mac itself, not a tunnelled device |
-| an approved computer (token in `x-linggen-device`) | the five memory tools only; `memory_upkeep` without `dream_run`. Delegation and browser control are this machine's alone |
+| an approved computer (token in `x-linggen-device`) | the six memory tools only; `memory_upkeep` without `dream_run`. Delegation and browser control are this machine's alone |
 | a phone, or a caller with no token off this machine | refused (403 / 401 `PAIRING_REQUIRED`). Phones use `/api/memory/<verb>`, not MCP |
 
 A tool or op outside the caller's view cannot be called (`unknown tool`, or
@@ -47,7 +47,7 @@ A tool or op outside the caller's view cannot be called (`unknown tool`, or
 recorded as that machine's presence (Settings → devices shows it seen).
 
 The engine's own agents reach memory at `/mem/mcp` (internal, this machine
-only: the five memory tools, eleven upkeep ops). It is not for hosts.
+only: the six memory tools, eleven upkeep ops). It is not for hosts.
 
 ## Memory tools
 
@@ -66,11 +66,16 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
   `root` or `source_session`; a stamped one is refused.
 - **`memory_delete`** — `id`.
 - Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
-  `bump_used`, `from: derived`) are not listed, but an older plugin's call still
-  works: `catalog/memory.rs` `older_words` (memory-spec.md § Decided).
-- **`memory_upkeep`** — `op` is required: `session_start`, `harvest_day`,
-  `days`, `remember_day`, `role`, `sweep`, `chains`, `dream_status`,
-  `dream_run`.
+  `bump_used`, `from: derived`) are refused like any unknown field since
+  2026-12-11 (no shims). An `update` whose whole change is an empty `summary`
+  clears it: `catalog/memory.rs` `said_empty`, before the check drops empty
+  fields.
+- **`memory_upkeep`** — `op` is required: `session_start`, `recall`,
+  `harvest_day`, `days`, `remember_day`, `role`, `sweep`, `chains`,
+  `dream_status`, `dream_run`. `session_start` and `recall` are the hosts'
+  calls (the hooks and the engine's chat): `recall` is a turn's recall,
+  rendered — `{rows, block, capture}`, every word memory's
+  (`ops/reminders.rs`).
   `dream_lease` is retired (2026-11-30): not listed, but an older runbook's
   call is answered ok and does nothing (`Views::RETIRED`), as are the
   `holder` and `promoted` it still sends to `remember_day`.
@@ -86,6 +91,13 @@ only: the five memory tools, eleven upkeep ops). It is not for hosts.
   (`/linggen:dream`) and use `dream_run` only to offload to the engine's
   executor. The calling agent is the solver: `chains` with `kind=solve` lists
   the old rows to check, and `memory_update` with `status=close` settles one.
+- **`task_get`** (read-only, built 2026-12-11) — the person's tasks: short-term
+  rows with status `todo` or `active` (memory-spec.md § Tasks). No arguments:
+  the open ones, `active` first, then newest touched; `task_status` (`todo`,
+  `active`, `close`), `count` (default 20, at most 100), `task_id` (one row in
+  full), `scope_root` (filled by the host: the rows a list there reads). The
+  session start's open block and the recall's count line read the same query
+  (`ops/tasks.rs`).
 
 The memory protocol (three tiers, voice law, `replace_ids` / `user_directed`
 guard, the status-replaces-status rule) lives in the server text and in the
@@ -208,8 +220,8 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
 - **Claude Code plugin `linggen`**:
   - `.mcp.json` → one server, `linggen`, at the engine endpoint
     (`http://127.0.0.1:9527/mcp`).
-  - Hooks: the same per-turn recall hook (`recall.sh`, CLI-based — no MCP
-    round-trip in a shell hook) + session-start core load.
+  - Hooks: the per-turn recall hook (`recall.sh`: one `memory_upkeep
+    op=recall` call over `/mcp`, its answer printed) + session-start core load.
   - Autostart: start the daemon on `:9527` when the `ling` binary exists; when
     it doesn't, install the engine in the **background** (detached — session
     start never blocks; lock dir prevents races; `LINGGEN_NO_ENGINE_INSTALL=1`

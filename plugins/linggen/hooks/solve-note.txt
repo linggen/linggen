@@ -1,1 +1,0 @@
-Not settled: <ids>. If this turn moves one on, memory_update that row (correct the top, add one "[date] what changed" line); finished or given up: status=close.

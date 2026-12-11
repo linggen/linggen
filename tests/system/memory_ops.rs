@@ -959,7 +959,7 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
     let rpc = |method: &str, params: Value| json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
     let door = w.api.post("/mcp", rpc("tools/list", json!({}))).await;
     let door = names(&door);
-    assert_eq!(door.len(), 13, "{door:?}");
+    assert_eq!(door.len(), 14, "{door:?}");
     assert!(door.contains(&"memory_upkeep".to_string()) && door.contains(&"agent_run".to_string()));
     let call = rpc("tools/call", json!({"name": "memory_upkeep", "arguments": {"op": "days"}}));
     let days = w.api.post("/mcp", call).await;
@@ -975,10 +975,10 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
     let own = w.api.post("/mem/mcp", rpc("tools/list", json!({}))).await;
     assert_eq!(
         names(&own),
-        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
     let ops = &own["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];
-    assert_eq!(ops.as_array().map(Vec::len), Some(7), "{ops}");
+    assert_eq!(ops.as_array().map(Vec::len), Some(8), "{ops}");
     // The retired dream lease is listed nowhere, yet an older runbook's
     // call at either door is answered ok.
     assert!(!own.to_string().contains("dream_lease"), "{own}");
@@ -1041,4 +1041,71 @@ async fn an_old_plugins_call_is_remembered_for_the_person() {
     assert_eq!(seen["codex"]["called"], "memory_list");
     let today = seen["claude-code"]["day"].clone();
     assert!(today.as_str().is_some_and(|d| d.len() == 10), "{seen}");
+}
+
+/// A Ling turn's recall is memory's words, by the engine's own call
+/// (`chat/runtime.rs` → `memory_upkeep op=recall`): the recalled row's line
+/// and the open-task count line, naming the task whose links hold that row,
+/// reach the model.
+#[tokio::test]
+async fn a_turn_recalls_in_memorys_words_and_counts_the_open_tasks() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "a_turn_recalls_in_memorys_words_and_counts_the_open_tasks",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
+    let setup = Setup {
+        embedder: true,
+        ..Setup::default().script(Agent::Ling, vec![text("Noted.")])
+    };
+    let w = World::start(setup).await;
+    let bees = w
+        .memory
+        .call("add", json!({"content": "Alex keeps bees on the roof of the shop", "from": "user", "global": true}))
+        .await;
+    let bees = bees["fact"]["id"].as_str().unwrap().to_string();
+    let hives = format!("Move the hives before winter\nWaits on {bees}\n[2026-12-11] asked the landlord");
+    let task = w
+        .memory
+        .call("add", json!({"content": hives, "status": "active", "global": true}))
+        .await;
+    let task = task["fact"]["id"].as_str().unwrap().to_string();
+    let home = w.home.home().display().to_string();
+    let sid = w.api.create_session(json!({"title": "bees", "project_root": home})).await;
+    w.turn(&sid, &home, "Where does Alex keep the bees on the shop roof?", Agent::Ling).await;
+    let said = w.model.calls_of(Agent::Ling)[0].text();
+    assert!(said.contains("from=user, ") && said.contains(&format!("id={bees}): Alex keeps bees")), "{said}");
+    let count = format!("Open tasks: 1 (task_get lists them). This turn touches: {task}.");
+    assert!(said.contains(&count), "{said}");
+}
+
+/// An older `ling forget --type fact --indexed false --yes`, at the
+/// engine's own memory routes: refused, and nothing is deleted (a retired
+/// filter read past would have matched every fact).
+#[tokio::test]
+async fn an_older_clis_forget_with_a_retired_filter_deletes_nothing() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "an_older_clis_forget_with_a_retired_filter_deletes_nothing",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
+    let w = World::start(Setup { embedder: true, ..Setup::default() }).await;
+    w.memory.call("add", json!({"content": "Alex keeps bees", "type": "fact", "global": true})).await;
+    let resp: Value = reqwest::Client::new()
+        .post(format!("{}/api/memory/forget", w.memory.url))
+        .json(&json!({"type": "fact", "indexed": false}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(resp["ok"], json!(false), "{resp}");
+    assert!(resp["error"].as_str().unwrap_or("").contains("`indexed` was retired"), "{resp}");
+    let left = w.memory.call("list", json!({"type": "fact", "limit": 10})).await.to_string();
+    assert!(left.contains("Alex keeps bees"), "{left}");
 }

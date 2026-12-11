@@ -75,12 +75,6 @@ pub(in crate::ops) async fn accounts(state: &Memory) -> Result<Value, MemError> 
 }
 
 pub(in crate::ops) async fn forget(state: &Memory, req: ForgetRequest) -> Result<Value, MemError> {
-    // Read past everywhere else, it would widen a delete here.
-    if req.outcome.is_some_and(|o| o.as_str() != Some("")) {
-        return Err(MemError::bad_request(
-            "forget cannot go by outcome any more: rows have none. Narrow it another way",
-        ));
-    }
     let filters = req.filters.into_filters()?;
     // Refuse empty filters — bulk delete must be intentional. Matches the
     // CLI's refusal when no filter flags are passed.

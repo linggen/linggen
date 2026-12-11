@@ -123,6 +123,14 @@ _ling_auth=()
 # `${_ling_auth[@]+…}` because bash 3.2 (stock macOS) treats an empty array
 # as unbound under `set -u`.
 mcp_call() {
+    mcp_rpc "$@" \
+        | jq -r 'select(.result.isError != true) | .result.content[0].text // empty' 2>/dev/null || true
+}
+
+# The whole JSON-RPC answer to a `tools/call` (same arguments as
+# `mcp_call`): for a caller that must tell a refusal (`.error`, or
+# `.result.isError`) from no answer at all (nothing printed).
+mcp_rpc() {
     local name="$1" args="$2" to="${3:-3}" body
     command -v curl >/dev/null 2>&1 || return 0
     command -v jq   >/dev/null 2>&1 || return 0
@@ -133,8 +141,7 @@ mcp_call() {
         -H 'Content-Type: application/json' \
         ${_ling_auth[@]+"${_ling_auth[@]}"} \
         ${_ling_turn[@]+"${_ling_turn[@]}"} \
-        -d "$body" "$LINGGEN_MCP_URL" 2>/dev/null \
-        | jq -r 'select(.result.isError != true) | .result.content[0].text // empty' 2>/dev/null || true
+        -d "$body" "$LINGGEN_MCP_URL" 2>/dev/null || true
 }
 
 # Does the engine at this address publish the one door? A short tools/list:

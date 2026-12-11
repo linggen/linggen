@@ -237,21 +237,12 @@ pub struct AddArgs {
     #[arg(long)]
     pub summary: Option<String>,
 
-    /// Accepted from older scripts: in the index, under the row's opening
-    /// when no `--summary` is given.
-    #[arg(long, hide = true)]
-    pub indexed: bool,
-
     /// Store the row with no scope: it is about the person.
     #[arg(long)]
     pub global: bool,
 
     #[arg(long, value_enum, default_value_t = CliOrigin::Agent)]
     pub from: CliOrigin,
-
-    /// Accepted from older scripts and ignored: a row has no outcome.
-    #[arg(long = "outcome", hide = true)]
-    pub _outcome: Option<String>,
 
     #[arg(long)]
     pub cwd: Option<String>,
@@ -385,7 +376,7 @@ pub struct FilterArgs {
 
     /// Only rows with a summary, the standing rules in their directory's
     /// index (`--has-summary true`), or only the rest (`false`).
-    #[arg(long, alias = "indexed", value_name = "BOOL")]
+    #[arg(long, value_name = "BOOL")]
     pub has_summary: Option<bool>,
 
     /// Only rows written by this session.
@@ -403,11 +394,6 @@ pub struct FilterArgs {
 
     #[arg(long, value_enum)]
     pub from: Option<CliOrigin>,
-
-    /// Accepted from older scripts: a row has no outcome. Ignored by a
-    /// read; `forget` refuses it, as it would delete more than was asked.
-    #[arg(long, hide = true)]
-    pub outcome: Option<String>,
 
     /// RFC-3339 lower bound on `COALESCE(occurred_at, created_at)`.
     #[arg(long)]
@@ -534,11 +520,6 @@ pub struct UpdateArgs {
     #[arg(long)]
     pub clear_summary: bool,
 
-    /// Accepted from older scripts: `true` is a summary (the row's opening
-    /// when none is given), `false` is `--clear-summary`.
-    #[arg(long, value_name = "BOOL", hide = true)]
-    pub indexed: Option<bool>,
-
     #[arg(long, value_enum)]
     pub r#type: Option<CliMemoryType>,
 
@@ -554,12 +535,6 @@ pub struct UpdateArgs {
 
     #[arg(long, value_enum)]
     pub from: Option<CliOrigin>,
-
-    /// Both accepted from older scripts and ignored: a row has no outcome.
-    #[arg(long = "outcome", hide = true)]
-    pub _outcome: Option<String>,
-    #[arg(long = "clear-outcome", hide = true)]
-    pub _clear_outcome: bool,
 
     /// The stored scope: the absolute directory the row is about.
     /// `--cwd` is its pre-v2 name, accepted for one release.
@@ -619,8 +594,6 @@ impl From<CliMemoryType> for MemoryType {
 #[derive(Debug, Clone, Copy, ValueEnum)]
 pub enum CliOrigin {
     User,
-    /// `derived` is what older scripts call it.
-    #[value(alias = "derived")]
     Agent,
 }
 
@@ -994,8 +967,7 @@ async fn cmd_add(
     } else {
         args.scope.clone().or(args.cwd)
     };
-    fact.summary = Asked::of(args.summary.as_deref(), args.indexed.then_some(true), false)
-        .summary(None, fact.tier, &fact.content);
+    fact.summary = Asked::of(args.summary.as_deref(), false).summary(None, fact.tier);
     fact.occurred_at = args.occurred_at;
     fact.source_session = args.source_session;
     fact.host = args.host.or_else(detect_host);
@@ -1209,11 +1181,7 @@ async fn cmd_update(
     };
 
     let tier = args.tier.map_or(row.tier, Into::into);
-    let summary = Asked::of(args.summary.as_deref(), args.indexed, args.clear_summary).summary(
-        row.summary.as_deref(),
-        tier,
-        args.content.as_deref().unwrap_or(&row.content),
-    );
+    let summary = Asked::of(args.summary.as_deref(), args.clear_summary).summary(row.summary.as_deref(), tier);
     let patch = MemoryPatch {
         content: args.content,
         summary: Some(summary),
@@ -1266,9 +1234,6 @@ async fn cmd_forget(
         return Err(anyhow!(
             "refusing to forget without --yes (bulk delete requires explicit confirmation)"
         ));
-    }
-    if args.filters.outcome.is_some() {
-        return Err(anyhow!("forget cannot go by outcome any more: rows have none"));
     }
     let filters = args.filters.into_filters(&own.rows)?;
     let removed = store.forget(&filters).await?;
@@ -1517,27 +1482,6 @@ mod tests {
         ));
     }
 
-    /// What the plugins of the last release say to this command still parses
-    /// and means what it did; the help names none of it.
-    #[test]
-    fn an_older_scripts_flags_are_accepted() {
-        let parse = |args: &[&str]| Cli::parse_from(["ling mem"].iter().chain(args)).cmd;
-        let add = parse(&["add", "a rule", "--indexed", "--from", "derived", "--outcome", "positive"]);
-        assert!(matches!(add, Command::Add(AddArgs { indexed: true, from: CliOrigin::Agent, .. })));
-        let list = parse(&["list", "--indexed", "true", "--from", "derived", "--outcome", "positive"]);
-        assert!(matches!(list, Command::List(ListArgs { filters: FilterArgs { has_summary: Some(true), .. }, .. })));
-        let edit = parse(&["update", "x", "--indexed", "false", "--clear-outcome", "--outcome", "neutral"]);
-        assert!(matches!(edit, Command::Edit(UpdateArgs { indexed: Some(false), .. })));
-        parse(&["chains", "--derived-only"]);
-        use clap::CommandFactory;
-        for verb in ["add", "list", "search", "edit", "forget", "chains"] {
-            let help = Cli::command().find_subcommand_mut(verb).unwrap().render_long_help().to_string();
-            for gone in ["--indexed", "outcome", "from=derived", "review_at"] {
-                assert!(!help.contains(gone), "{verb} --help says {gone}");
-            }
-        }
-    }
-
     /// With the engine down an add lands where the engine would put it.
     #[test]
     fn a_direct_add_is_staged_as_the_engine_would_stage_it() {
@@ -1549,7 +1493,7 @@ mod tests {
         assert!(staged(&["add", "a note", "--tier", "episodic"]));
         assert!(!staged(&["add", "a rule", "--tier", "semantic"]));
         assert!(!staged(&["add", "who they are", "--tier", "core"]));
-        assert!(staged(&["add", "a standing rule", "--indexed"]));
+        assert!(staged(&["add", "a standing rule", "--summary", "a rule"]));
         assert!(!staged(&["add", "a merge", "--replace", "abc"]));
         assert!(!staged(&["add", "--stdin"]));
         assert!(!staged(&["list"]));
@@ -1571,7 +1515,6 @@ mod tests {
             tier: Some(CliTier::Core),
             status: None,
             from: Some(CliOrigin::User),
-            outcome: None,
             since: None,
             until: None,
             older_than: None,

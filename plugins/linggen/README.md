@@ -71,9 +71,10 @@ run Linggen on this machine too and use `/linggen:config --primary 192.168.1.5`.
 
 ## What you get
 
-- **Memory** (5 tools) — `memory_search` (search, or `op` get / list),
-  `memory_add`, `memory_update`, `memory_delete`, and `memory_upkeep` (one
-  `op` per step of the scan, dream and solve runbooks) over the one store
+- **Memory** (6 tools) — `memory_search` (search, or `op` get / list),
+  `memory_add`, `memory_update`, `memory_delete`, `memory_upkeep` (one
+  `op` per step of the scan, dream and solve runbooks), and `task_get` (the
+  open tasks, active first) over the one store
   (shared by Claude Code, Codex, Antigravity, Linggen). No account and no model needed. Auto-recall on every prompt via a `UserPromptSubmit` hook; core
   identity injected at session start.
   Linggen recalls for `agent_run` in the delegated session itself. For Claude Code's

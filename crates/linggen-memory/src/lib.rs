@@ -21,3 +21,6 @@ pub use call::{Home, Machine, Person, Reply, Who};
 pub use error::{ErrorCode, MemError};
 pub use handle::Memory;
 pub use memory::{MemoryType, Origin};
+/// Every sentence memory says to an agent outside a tool's text
+/// (`ops::reminders`): the engine's prompt takes them from here.
+pub use ops::reminders;

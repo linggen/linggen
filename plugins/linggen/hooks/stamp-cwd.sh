@@ -12,6 +12,9 @@
 #                                  `day` (a day's worklist must see every row
 #                                  of the day, wherever it is filed)
 #   memory_upkeep op=session_start cwd, root
+#   memory_upkeep op=recall        scope_root = root (as recall.sh sends it)
+#   task_get                       scope_root = root, always (as recall.sh's
+#                                  count line sees them), never with task_id
 #
 # The catalogue decides this table: each op's HOST-FILLED fields (its schema
 # says so), and the engine stamps its own agents' calls by the same reading.
@@ -70,6 +73,8 @@ case "$tool:$op" in
   *__memory_search:semantic|memory_search:semantic) verb="search" ;;
   *__memory_search:list|memory_search:list)   verb="list" ;;
   *__memory_upkeep:session_start|memory_upkeep:session_start) verb="session_start" ;;
+  *__memory_upkeep:recall|memory_upkeep:recall) verb="recall" ;;
+  *__task_get:|task_get:)                     verb="task_get" ;;
   *) exit 0 ;;
 esac
 
@@ -116,6 +121,14 @@ case "$verb" in
   session_start)
     add_field cwd "$cwd"
     add_field root "$root"
+    ;;
+  recall)
+    add_field scope_root "$root"
+    ;;
+  task_get)
+    # The same root as the turn's count line (recall.sh), at $HOME too: the
+    # list a model gets is the list it was told the count of (`ops::tasks`).
+    if ! has task_id && [ -n "$root" ]; then add_field scope_root "$root"; fi
     ;;
 esac
 

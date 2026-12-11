@@ -35,11 +35,7 @@ pub fn short_id() -> String {
 /// A single memory — one row in a LanceDB memory table.
 ///
 /// Fields mapping to nullable columns are `Option<T>`.
-///
-/// Its JSON form is [`Sent`]: these fields, and the flag that says its
-/// summary is an index line (`index::stored`).
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(remote = "Self")]
 pub struct Memory {
     pub id: String,
     pub content: String,
@@ -148,40 +144,12 @@ pub struct Memory {
     /// row's second period is given for ([`super::expiry`]), nothing else.
     #[serde(skip_serializing_if = "is_zero", default)]
     pub recalled: u32,
-}
 
-/// A row as JSON, wherever one goes: its fields, and the flag an older build
-/// reads its index by (`index` says why it is still sent).
-impl Serialize for Memory {
-    fn serialize<S: serde::Serializer>(&self, to: S) -> Result<S::Ok, S::Error> {
-        #[derive(Serialize)]
-        struct Sent<'a> {
-            #[serde(flatten, with = "Memory")]
-            row: &'a Memory,
-            #[serde(skip_serializing_if = "is_false")]
-            indexed: bool,
-        }
-        let sent = Sent {
-            row: self,
-            indexed: super::index::in_index(self),
-        };
-        Serialize::serialize(&sent, to)
-    }
-}
-
-impl<'de> Deserialize<'de> for Memory {
-    fn deserialize<D: serde::Deserializer<'de>>(from: D) -> Result<Self, D::Error> {
-        #[derive(Deserialize)]
-        struct Sent {
-            #[serde(flatten, with = "Memory")]
-            row: Memory,
-            #[serde(default)]
-            indexed: bool,
-        }
-        let Sent { mut row, indexed } = <Sent as Deserialize>::deserialize(from)?;
-        row.summary = super::index::stored(row.summary.take(), indexed, &row.content);
-        Ok(row)
-    }
+    /// The row ids `content` names that exist, written by the store alone
+    /// (`ops::memory::links`), never taken from a caller. `None` = not
+    /// derived yet: the store's open derives it (`links::backfill`).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub links: Option<Vec<String>>,
 }
 
 impl Memory {
@@ -212,6 +180,7 @@ impl Memory {
             account_id: None,
             account_name: None,
             recalled: 0,
+            links: None,
         }
     }
 
@@ -236,10 +205,6 @@ impl Memory {
 
 fn is_zero(n: &u32) -> bool {
     *n == 0
-}
-
-fn is_false(b: &bool) -> bool {
-    !*b
 }
 
 /// A row's status: the task state (`doc/memory-spec.md` § Fields). Empty
@@ -585,7 +550,7 @@ mod tests {
         let json = serde_json::to_string(&f).unwrap();
         assert!(json.contains("\"from\":\"user\""));
         assert!(!json.contains("\"origin\""));
-        assert!(json.contains("\"indexed\":true"), "an older build's index: {json}");
+        assert!(!json.contains("indexed"), "{json}");
 
         let parsed: Memory = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed, f);
@@ -598,22 +563,6 @@ mod tests {
         let mut names: Vec<&String> = json.as_object().unwrap().keys().collect();
         names.sort();
         assert_eq!(names, ["content", "created_at", "from", "id", "tier", "type"]);
-    }
-
-    /// A row as an older build sent or exported it: a summary there is a
-    /// line for the index only where its flag says so, and the retired
-    /// fields are read past.
-    #[test]
-    fn an_older_builds_row_is_in_the_index_only_where_its_flag_says_so() {
-        let row = |more: serde_json::Value| {
-            let mut json = serde_json::to_value(Memory::new("Alex drinks tea", MemoryType::Fact, Origin::User)).unwrap();
-            json.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
-            serde_json::from_value::<Memory>(json).unwrap().summary
-        };
-        let retired = serde_json::json!({"summary": "tea", "outcome": "positive", "used": 3, "review_at": "2026-12-30T00:00:00Z"});
-        assert_eq!(row(retired), None);
-        assert_eq!(row(serde_json::json!({"summary": "tea", "indexed": true})), Some("tea".into()));
-        assert_eq!(row(serde_json::json!({"indexed": true})), Some("Alex drinks tea".into()));
     }
 
     /// A replica or the CLI on another build reads a row with a key it does

@@ -1,5 +1,5 @@
 //! Memory's branches: the verbs a host reaches over MCP, each one
-//! entry that is its `op` of one of the five memory tools (`memory_search`
+//! entry that is its `op` of one of the six memory tools (`memory_search`
 //! op `list`), the names those verbs had before the tools were folded, and
 //! the adapters every caller of a memory branch shares — the arguments
 //! repaired the way models get them wrong, the store's answer read back,
@@ -51,7 +51,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_upkeep",
-        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
+        description: "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: {ops}. session_start is the host's call at session start, recall its call before each turn. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close.",
+        implicit_op: None,
+    },
+    ToolDoc {
+        name: "task_get",
+        description: crate::ops::reminders::TASK_GET,
         implicit_op: None,
     },
 ];
@@ -68,6 +73,7 @@ pub const CARDS: &[(&str, Card)] = &[
         },
     ),
 ];
+
 
 /// What a write's `status` says, on `memory_add` and `memory_update`.
 const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row.";
@@ -258,6 +264,66 @@ pub const BRANCHES: &[Branch<&str>] = &[
         dispatch: "session_start",
     },
     Branch {
+        tool: "task_get",
+        op: "tasks",
+        note: "",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "task_id": {"type": "string", "description": "One task (or any row) by id, in full."},
+                    "task_status": {"type": "string", "enum": Status::NAMES, "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."},
+                    "count": {"type": "integer", "description": "How many to list. Default 20, at most 100."},
+                    "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root: every task is listed, those filed under it first."}
+                }
+            })
+        },
+        extra: None,
+        hidden: &[],
+        stamps: &[Stamp::always("scope_root")],
+        fixed: &[],
+        check: Some(count_rule),
+        timeout_ms: CALL_TIMEOUT_MS,
+        views: Views::ALL,
+        dispatch: "tasks",
+    },
+    Branch {
+        tool: "memory_upkeep",
+        op: "recall",
+        note: "",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "query":    {"type": "string", "description": "The person's prompt this turn."},
+                    "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root."},
+                    "limit":    {"type": "integer", "description": "Rows to recall. Default 10."}
+                },
+                "required": ["query"]
+            })
+        },
+        extra: None,
+        // As on the semantic search (its fields), and `tasks`: an app's own
+        // recall says no count line.
+        hidden: &[
+            "min_score",
+            "type",
+            "types",
+            "skip_if_warming",
+            "uncounted",
+            "whole_memory",
+            "push",
+            "tasks",
+            "delegated",
+        ],
+        stamps: &[Stamp::always("scope_root")],
+        fixed: &[],
+        check: None,
+        timeout_ms: CALL_TIMEOUT_MS,
+        views: Views::ALL,
+        dispatch: "recall",
+    },
+    Branch {
         tool: "memory_search",
         op: "get",
         note: "",
@@ -289,7 +355,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "status": {"type": "string", "enum": Status::NAMES, "description": STATUS_WORDS},
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "from":     {"type": "string", "enum": ["user", "agent"], "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."},
-                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", include_str!("../../../../plugins/linggen/hooks/memory-rule.txt"))},
+                    "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", crate::tier_rule!())},
                     "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."},
                     "summary":  {"type": "string", "description": "For a standing rule the user states (\"always…\", \"from now on…\"), and for nothing else: one line, ≤ 80 chars, saying what the rule is. It puts the row in its scope's index: the line loads at every session start in that directory or below. Leave it out on an ordinary row."},
                     "host":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the committing runtime."},
@@ -305,9 +371,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: Some(add_extra),
         // `dream` is the engine's stamp for its `memory` agent — accepted,
-        // never shown to a model (`place::Warrant`). `indexed` is an older
-        // caller's (`memory::index`).
-        hidden: &["skip_dedup", "force", "dream", "indexed"],
+        // never shown to a model (`place::Warrant`).
+        hidden: &["skip_dedup", "force", "dream"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -363,9 +428,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: None,
         // `log_line` is the dream's: its runbook (`agents/memory.md`) names
-        // it, the everyday tool text does not. `indexed` is an older
-        // caller's, `clear_summary` what an empty `summary` becomes.
-        hidden: &["dream", "log_line", "indexed", "clear_summary"],
+        // it, the everyday tool text does not. `clear_summary` is what an
+        // empty `summary` becomes.
+        hidden: &["dream", "log_line", "clear_summary"],
         stamps: &[],
         fixed: &[],
         check: None,
@@ -564,6 +629,10 @@ fn counts_rule(obj: &Map<String, Value>) -> Result<(), String> {
     non_negative(obj, &["judged", "page_no"])
 }
 
+fn count_rule(obj: &Map<String, Value>) -> Result<(), String> {
+    non_negative(obj, &["count"])
+}
+
 fn page_rule(obj: &Map<String, Value>) -> Result<(), String> {
     non_negative(obj, &["limit", "offset"])
 }
@@ -574,37 +643,19 @@ pub fn catalog() -> &'static Catalog<&'static str> {
     static CATALOG: LazyLock<Catalog<&'static str>> = LazyLock::new(|| {
         Catalog::new(TOOLS.to_vec(), BRANCHES.to_vec(), RETIRED.to_vec())
             .and_then(|c| c.with_retired_ops(RETIRED_OPS.to_vec()))
-            .map(|c| c.with_older_words(older_words))
+            .map(|c| c.with_said_empty(said_empty))
             .expect("memory's catalogue is consistent")
     });
     &CATALOG
 }
 
-/// The fields rows had until 2026-12 and nothing reads any more, with the
-/// counts the last release's hook sends after a turn.
-const DROPPED: [&str; 5] = ["outcome", "clear_outcome", "review_at", "bump_recalled", "bump_used"];
-
-/// What the plugins of the last release say, in today's fields; so their
-/// calls are not refused for a field or a value the tools no longer show.
-/// `indexed` on a write stays as it is: the store reads it
-/// (`memory::index::Asked`).
-pub fn older_words(tool: &str, args: &mut Map<String, Value>) {
-    if !matches!(tool, "memory_search" | "memory_add" | "memory_update") {
-        return;
-    }
-    args.retain(|field, _| !DROPPED.contains(&field.as_str()));
-    if args.get("from").and_then(Value::as_str) == Some("derived") {
-        args.insert("from".into(), json!("agent"));
-    }
-    match tool {
-        "memory_search" => {
-            if let Some(flag) = args.remove("indexed") {
-                args.entry("has_summary").or_insert(flag);
-            }
-        }
-        // Said before the empty fields a model fills in are dropped.
-        "memory_update" => crate::memory::index::read_empty_summary(args),
-        _ => {}
+/// What an empty field means in a memory call, said before the door's check
+/// drops it: an `update` whose whole change is an empty `summary` clears it
+/// (`memory::index::read_empty_summary`, which `call::run` asks too, for
+/// the calls that do not come through a door).
+pub fn said_empty(tool: &str, args: &mut Map<String, Value>) {
+    if tool == "memory_update" {
+        crate::memory::index::read_empty_summary(args);
     }
 }
 

@@ -40,7 +40,7 @@ async fn initialize_and_tools_list() {
         .collect();
     assert_eq!(
         names,
-        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
     for t in tools.as_array().unwrap() {
         assert!(
@@ -52,31 +52,24 @@ async fn initialize_and_tools_list() {
     }
 }
 
-/// What the plugins of the last release say works at the door that refuses
-/// what it does not know: their fields are read in today's words or past.
+/// The words of the releases before 2026-12 are no call's any more: the
+/// door refuses each (no real users yet: no shims).
 #[tokio::test]
-async fn the_last_releases_calls_are_taken_at_the_door() {
+async fn the_old_words_are_refused_at_the_door() {
     let m = Mem::start().await;
-    let rule = call(
-        &m,
-        "memory_add",
-        json!({"content": "Alex signs commits", "indexed": "true", "from": "derived", "outcome": "positive", "review_at": "2026-12-30"}),
-    )
-    .await["fact"]
-        .clone();
-    assert_eq!((&rule["summary"], &rule["from"]), (&json!("Alex signs commits"), &json!("agent")));
-    let id = &rule["id"];
-    for gone in [json!({"bump_recalled": 1, "bump_used": 1}), json!({"review_at": "2027-01-01"})] {
-        let mut args = gone;
-        args["id"] = id.clone();
-        assert_eq!(call(&m, "memory_update", args).await, rule, "changes nothing");
+    for (tool, args) in [
+        ("memory_add", json!({"content": "x", "indexed": true})),
+        ("memory_add", json!({"content": "x", "from": "derived"})),
+        ("memory_add", json!({"content": "x", "outcome": "positive"})),
+        ("memory_update", json!({"id": "a", "bump_recalled": 1})),
+        ("memory_update", json!({"id": "a", "review_at": "2027-01-01"})),
+        ("memory_update", json!({"id": "a", "status": "solved"})),
+        ("memory_search", json!({"op": "list", "indexed": true})),
+    ] {
+        let env = m.mcp("tools/call", json!({"name": tool, "arguments": args})).await;
+        let refused = env["result"]["isError"] == json!(true) || env.get("error").is_some();
+        assert!(refused, "{tool} {args}: {env}");
     }
-    let rules = |flag: &'static str| json!({"op": "list", flag: true, "from": "derived", "outcome": "positive"});
-    for flag in ["indexed", "has_summary"] {
-        assert_eq!(call(&m, "memory_search", rules(flag)).await.as_array().unwrap().len(), 1);
-    }
-    let out = call(&m, "memory_update", json!({"id": id, "indexed": false})).await;
-    assert!(out.get("summary").is_none(), "{out}");
 }
 
 /// Out of the index the way the tool's own text says it, and not by an
@@ -99,7 +92,7 @@ async fn add_search_list_and_delete_through_tools_call() {
     let added = call(
         &m,
         "memory_add",
-        json!({"content": "Alex prefers green tea", "tier": "semantic", "user_directed": true, "indexed": "false"}),
+        json!({"content": "Alex prefers green tea", "tier": "semantic", "user_directed": true}),
     )
     .await;
     assert_eq!(
@@ -261,11 +254,11 @@ async fn folded(m: &Mem, tool: &str, args: Value) -> Result<Value, String> {
     Ok(serde_json::from_str(text).unwrap())
 }
 
-/// `/mcp`: the five tools, the server text, and the store's
+/// `/mcp`: the six tools, the server text, and the store's
 /// work through them; a retired name is unknown (no alias), and nothing of
 /// the engine — its dream branches, its agents — is reachable.
 #[tokio::test]
-async fn the_folded_surface_is_five_tools_and_memory_alone() {
+async fn the_folded_surface_is_six_tools_and_memory_alone() {
     let m = Mem::start().await;
     let init = m.mcp("initialize", json!({})).await["result"].clone();
     assert!(init["instructions"].as_str().unwrap().contains("memory_search"), "{init}");
@@ -273,7 +266,7 @@ async fn the_folded_surface_is_five_tools_and_memory_alone() {
     let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
     assert_eq!(
         names,
-        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep"]
+        ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
 
     let added = folded(&m, "memory_add", json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true}))

@@ -25,19 +25,17 @@ input="$(cat)"
 prompt="$(printf '%s' "$input" | jq -r '.prompt // empty' 2>/dev/null || true)"
 cwd="$(printf '%s' "$input"   | jq -r '.cwd    // empty' 2>/dev/null || true)"
 
-[ "${#prompt}" -lt 8 ] && exit 0
-
 # Asked for = printed: memory counts every row it answers with as recalled
-# (its `ops::recalls`), and ranks before it cuts.
+# (its `ops::recalls`), and ranks before it cuts. A prompt too short to search
+# ("ok") recalls no rows; memory decides that too.
 topk="${LINGGEN_RECALL_TOPK:-3}"
 to="${LINGGEN_RECALL_TIMEOUT:-3}"
 # No hardcoded floor: with no `min_score` memory applies its store-wide
 # `recall_min_score` (one selectivity shared by all hosts). Set
-# LINGGEN_RECALL_MIN_SCORE to tighten it per host — applied client-side,
-# because `min_score` is deliberately absent from the MCP schema (a *model*
-# guessing a threshold narrows recall to zero). The rows carry their scores,
-# so filtering here costs nothing and needs no schema change.
-min_score="${LINGGEN_RECALL_MIN_SCORE:-0}"
+# LINGGEN_RECALL_MIN_SCORE to tighten it per host; `min_score` is
+# deliberately absent from the advertised schema (a *model* guessing a
+# threshold narrows recall to zero), and this hook is a program.
+min_score="${LINGGEN_RECALL_MIN_SCORE:-}"
 
 # Address + `mcp_call`, shared with autostart.sh. Located from this script's
 # own path rather than a plugin-root env var — Codex's hook runner doesn't set
@@ -46,72 +44,53 @@ hooks_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=./mcp.sh
 . "$hooks_dir/mcp.sh" 2>/dev/null || exit 0
 
-# Scope the search to where this session stands, as its root (git root, or
-# where the session started): rows under it, rows at its parents, and rows
-# about the person. A skill's own dir sees only its rows; $HOME, ~/.linggen
-# and temp dirs see rows about the person plus at most two strong
-# non-preference matches filed under a directory. Memory applies it BEFORE
-# ranking — a filter applied afterwards can only shrink a list that was
-# already the wrong N — and owns the rules (linggen-memory doc/scope-index-spec.md).
-# `skip_if_warming`: while memory warms its embedder this search is refused
-# at once (empty output) instead of waiting — a recall never holds a prompt.
+# Scope the recall to where this session stands, as its root (git root, or
+# where the session started): memory applies it BEFORE ranking and owns the
+# rules (linggen-memory doc/scope-index-spec.md); the open tasks counted are
+# the ones seen from the same root.
+# `skip_if_warming`: while memory warms its embedder no rows are recalled
+# (the count line is still said) — a recall never holds a prompt.
 # shellcheck source=./scope.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/scope.sh" 2>/dev/null || true
+. "$hooks_dir/scope.sh" 2>/dev/null || true
 scope=""
 if [ -n "$cwd" ] && command -v session_root >/dev/null 2>&1; then
   scope="$(session_root "$cwd")"
 fi
-search_args="$(jq -nc --arg q "$prompt" --argjson l "$topk" --arg c "$scope" '
-  {query:$q, limit:$l, skip_if_warming:true}
+recall_args="$(jq -nc --arg q "$prompt" --argjson l "$topk" --arg c "$scope" --arg m "$min_score" '
+  {op:"recall", query:$q, limit:$l, skip_if_warming:true}
   + (if ($c | length) > 0 then {scope_root: $c} else {} end)
-')"
+  + (if ($m | length) > 0 then {min_score: ($m | tonumber)} else {} end)
+')" || exit 0
 # This call is the person's turn: the header tells Linggen they are busy in
 # this tool (time and host only — the prompt is the search, never presence).
 _ling_turn=(-H "x-linggen-turn: ${LINGGEN_CLIENT:-claude-code}")
-out="$(mcp_call memory_search "$search_args" "$to")"
+reply="$(mcp_rpc memory_upkeep "$recall_args" "$to")"
+[ -z "$reply" ] && exit 0
+refused="$(printf '%s' "$reply" | jq -r 'if .error or .result.isError == true then "yes" else empty end' 2>/dev/null || true)"
+if [ -n "$refused" ]; then
+  # A Linggen older than op=recall (this plugin pointed at another machine's,
+  # /linggen:config): its own search's rows, as it gives them. No words are
+  # added here — they are memory's, and that Linggen has none to give.
+  search_args="$(printf '%s' "$recall_args" | jq -c 'del(.op, .min_score)')" || exit 0
+  rows="$(mcp_call memory_search "$search_args" "$to")"
+  _ling_turn=()
+  printf '%s' "$rows" | jq -c --argjson k "$topk" '
+    (if type == "array" then . else [] end) | .[:$k][]
+    | {id, type, from, created: ((.created_at // "")[0:10]), status, content}
+    | with_entries(select(.value != null and .value != ""))' 2>/dev/null || true
+  exit 0
+fi
 _ling_turn=()
-
+out="$(printf '%s' "$reply" | jq -r '.result.content[0].text // empty' 2>/dev/null || true)"
 [ -z "$out" ] && exit 0
 
-hits="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score" '
-  (if type == "array" then . else [] end)
-  | map(select((.hybrid_score // .score // 0) >= $min))
-  | .[:$k]
-  | .[]
-  | "From memory (\(.type), from=\(.from // "agent"), \(.host // "unknown"), \((.created_at // "")[0:10])\(if .status == "todo" or .status == "active" then ", not settled" else "" end), score=\((.hybrid_score // .score // 0) * 100 | floor / 100), id=\(.id)): \(.content)"
-' 2>/dev/null || true)"
-
-# The rows this turn pushed that are not settled (status todo or active), by id: the
-# turn's recall ends with solve-note.txt naming them.
-solve_ids="$(printf '%s' "$out" | jq -r --argjson k "$topk" --argjson min "$min_score" '
-  (if type == "array" then . else [] end)
-  | map(select((.hybrid_score // .score // 0) >= $min)) | .[:$k]
-  | map(select((.status == "todo" or .status == "active") and .id) | .id) | join(", ")
-' 2>/dev/null || true)"
-
-hit_count="$(printf '%s\n' "$hits" | grep -c .)"
-[ -n "$hits" ] && printf '%s\n' "$hits"
-
-# Always-on capture nudge — fires EVERY turn, including zero-hit turns
-# (often the very turns that produce new memory). Tier definitions / routing
-# live in the session-start MCP instructions; this is only the per-turn reminder.
-# THE tier rule is memory-rule.txt, beside this script; the engine's
-# CAPTURE_REMINDER (core_block.rs) include_str!s the same file and the repo
-# check (`the_tier_rule_is_one_file`) holds the two reminders equal.
-printf '\nMemory capture: before finishing this turn, recognize anything worth remembering. %s Anchor relative time to absolute dates ("last month" → "2026-06"). Nothing worth keeping? Skip silently.\n' "$(cat "$hooks_dir/memory-rule.txt" 2>/dev/null)"
+# Every word is memory's (`ops::reminders`): the recalled rows, the note on
+# a wrong row, the open-task count line, then the capture nudge said every
+# turn. This hook only prints them.
+block="$(printf '%s' "$out" | jq -r '.block // empty' 2>/dev/null || true)"
+capture="$(printf '%s' "$out" | jq -r '.capture // empty' 2>/dev/null || true)"
+[ -n "$block" ] && printf '%s\n' "$block"
+[ -n "$capture" ] && printf '\n%s\n' "$capture"
 # No source_session line: stamp-cwd.sh fills it on every add (host-filled,
-# never asked of the model). Codex has no stamping seam yet, so its adds go
-# unstamped until it ships PreToolUse input rewrite.
-
-if [ "$hit_count" -ge 1 ]; then
-  # THE wrong-memory footer is recall-note.txt, beside this script; the
-  # engine's RECONCILE_FOOTER (core_block.rs) include_str!s the same file.
-  # Fires on ANY hit: a single recalled row can be wrong too.
-  printf '\n%s\n' "$(cat "$hooks_dir/recall-note.txt" 2>/dev/null)"
-fi
-if [ -n "$solve_ids" ]; then
-  # THE not-settled line is solve-note.txt, beside this script, `<ids>` filled
-  # here; the engine's SOLVE_NOTE (core_block.rs) include_str!s the same file.
-  note="$(cat "$hooks_dir/solve-note.txt" 2>/dev/null)"
-  [ -n "$note" ] && printf '\n%s\n' "${note//<ids>/$solve_ids}"
-fi
+# never asked of the model).
+exit 0

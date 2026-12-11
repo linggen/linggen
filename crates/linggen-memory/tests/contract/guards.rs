@@ -193,14 +193,14 @@ async fn cross_tier_dedup_promotes_or_merges() {
 async fn a_core_row_has_no_scope_and_no_index() {
     let m = Mem::start().await;
     let core = m
-        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "cwd": "/opt/alex/notes", "scope": "/opt/alex", "indexed": true, "summary": "Lisbon"}))
+        .add(json!({"content": "Alex lives in Lisbon", "tier": "core", "user_directed": true, "cwd": "/opt/alex/notes", "scope": "/opt/alex", "summary": "Lisbon"}))
         .await;
     assert_eq!(
         scrub(&core),
         row("Alex lives in Lisbon", "fact", "core", "agent", json!({}))
     );
     let scoped = m
-        .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "indexed": true, "tier": "semantic", "user_directed": true}))
+        .add(json!({"content": "Alex uses tabs in Go", "cwd": "/opt/alex/go", "summary": "Alex uses tabs in Go", "tier": "semantic", "user_directed": true}))
         .await;
     assert_eq!(scoped["scope"], "/opt/alex/go");
     assert_eq!(scoped["summary"], "Alex uses tabs in Go");
@@ -208,7 +208,7 @@ async fn a_core_row_has_no_scope_and_no_index() {
     let raised = m
         .ok(
             "update",
-            json!({"id": id(&scoped), "tier": "core", "scope": "/opt/alex/go", "indexed": true, "user_directed": true}),
+            json!({"id": id(&scoped), "tier": "core", "scope": "/opt/alex/go", "summary": "tabs", "user_directed": true}),
         )
         .await;
     assert!(raised.get("scope").is_none(), "{raised}");
@@ -225,14 +225,21 @@ async fn forget_refuses_an_empty_filter() {
         json!({}),
         json!({"scope_root": "/opt/alex"}),
         json!({"type": ""}),
-        json!({"indexed": true}),
+        json!({"has_summary": true}),
     ] {
         assert_refused(&m.call("forget", body).await, 400, "BAD_REQUEST", why);
     }
-    // A filter that is gone narrows nothing: refused, not read past.
-    let gone = m.call("forget", json!({"type": "fact", "outcome": "negative"})).await;
-    assert_refused(&gone, 400, "BAD_REQUEST", "forget cannot go by outcome any more: rows have none. Narrow it another way");
-    assert_eq!(m.ok("count", json!({})).await["count"], 1);
+    // A filter that is gone narrows nothing: refused, not read past — an
+    // older `ling forget --type fact --indexed false` deletes nothing.
+    for (field, value) in [("indexed", json!(false)), ("outcome", json!("negative"))] {
+        let gone = m.call("forget", json!({"type": "fact", field: value, "yes": true})).await;
+        let why = format!("`{field}` was retired in 2026-12; this caller is older than its Linggen. Update it (ling, the plugin)");
+        assert_refused(&gone, 400, "BAD_REQUEST", &why);
+        assert_eq!(m.ok("count", json!({})).await["count"], 1);
+    }
+    // And a list that names one is refused, not answered with every row.
+    let list = m.call("list", json!({"indexed": true})).await;
+    assert_eq!(list.0, 400, "{list:?}");
 }
 
 /// An unknown verb is axum's bare 404: no envelope, no body.
@@ -256,10 +263,10 @@ async fn a_malformed_body_is_axums_plain_text_refusal() {
         )
     );
     assert_eq!(
-        m.call("add", json!({"content": "x", "indexed": "yes"})).await,
+        m.call("add", json!({"content": "x", "global": "yes"})).await,
         (
             422,
-            json!("Failed to deserialize the JSON body into the target type: indexed: invalid type: string \"yes\", expected a boolean at line 1 column 30")
+            json!("Failed to deserialize the JSON body into the target type: global: invalid type: string \"yes\", expected a boolean at line 1 column 29")
         )
     );
     assert_eq!(

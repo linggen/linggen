@@ -35,11 +35,12 @@ model = "o4-mini" # inline comment
 TOML
 
 # The session-start hook, as Codex runs it (no Linggen answering, nothing
-# installed).
+# installed). LINGGEN_BIN names no binary: without it the hook starts the
+# `ling` on PATH, the machine's installed engine, and leaves it running.
 run_hook() {
   printf '{"session_id":"s1","cwd":"%s"}' "$tmp" \
     | env CLAUDE_PLUGIN_ROOT="$HOME/.codex/plugins/linggen" LINGGEN_PORT=1 \
-      LINGGEN_NO_ENGINE_INSTALL=1 bash "$plugin/hooks/autostart.sh" >/dev/null 2>&1
+      LINGGEN_BIN=/nonexistent LINGGEN_NO_ENGINE_INSTALL=1 bash "$plugin/hooks/autostart.sh" >/dev/null 2>&1
 }
 
 run_hook

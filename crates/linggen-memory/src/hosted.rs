@@ -140,10 +140,36 @@ async fn attach_change_log(
 /// store reports as its own. The caller holds the [`StoreLock`].
 pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     let state = open_quiet(data_dir, self_base).await?;
-    let _warmup = start_embedding_warmup(&state);
-    crate::ops::upkeep::spawn(Arc::clone(&state));
-    crate::replica::spawn(Arc::clone(&state));
+    start(&state);
     Ok(state)
+}
+
+/// The background work of an opened store: the embedder's warm-up, upkeep,
+/// the replica's sync, and the links backfill — whose task is returned
+/// (none on a replica), for a test to wait on.
+fn start(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
+    let _warmup = start_embedding_warmup(state);
+    crate::ops::upkeep::spawn(Arc::clone(state));
+    crate::replica::spawn(Arc::clone(state));
+    spawn_links_backfill(state)
+}
+
+/// The links of rows that have none yet, once, in the background
+/// (`ops::memory::links::backfill`). A replica takes its primary's: the
+/// rows it pulls carry them, and a write of its own here would be undone by
+/// the next pull.
+fn spawn_links_backfill(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
+    if state.replica.upstream().is_some() {
+        return None;
+    }
+    let state = Arc::clone(state);
+    Some(tokio::spawn(async move {
+        match crate::ops::memory::links::backfill(&state).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!("memory: links derived for {n} rows"),
+            Err(e) => tracing::warn!("memory: links not derived: {e:?}"),
+        }
+    }))
 }
 
 fn start_embedding_warmup(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
@@ -376,6 +402,38 @@ pub async fn export(store: &MemoryStore, path: &Path) -> Result<()> {
 mod tests {
     use super::*;
 
+    /// An opened store derives the links its rows lack, once, in the
+    /// background (`start`, what `open` runs); a replica leaves them to its
+    /// primary.
+    #[tokio::test]
+    async fn an_opened_store_derives_links_and_a_replica_does_not() {
+        use crate::memory::{Memory as Row, MemoryType, Origin};
+        for replica in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            if replica {
+                let file = crate::replica::state::ReplicaFile {
+                    primary: Some("127.0.0.1:1".into()),
+                    token: Some("t".into()),
+                    ..Default::default()
+                };
+                file.save(dir.path()).unwrap();
+            }
+            let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
+            let target = Row::new("the target", MemoryType::Fact, Origin::Agent);
+            let naming = Row::new(&format!("waits on {}", target.id), MemoryType::Fact, Origin::Agent);
+            state.episodic.insert(&[target.clone(), naming.clone()]).await.unwrap();
+            assert_eq!(state.episodic.get(&naming.id).await.unwrap().unwrap().links, None);
+            let backfill = start(&state);
+            assert_eq!(backfill.is_none(), replica, "replica={replica}");
+            if let Some(task) = backfill {
+                task.await.unwrap();
+            }
+            let links = state.episodic.get(&naming.id).await.unwrap().unwrap().links;
+            let want = if replica { None } else { Some(vec![target.id.clone()]) };
+            assert_eq!(links, want, "replica={replica}");
+        }
+    }
+
     #[tokio::test]
     async fn background_warmup_runs_once_and_stores_no_rows() {
         use crate::Who;
@@ -476,6 +534,54 @@ mod tests {
         assert_eq!(answer["error"]["code"], warming, "{answer}");
         let message = answer["error"]["message"].as_str().unwrap();
         assert!(message.starts_with("Memory is warming up ("), "{message}");
+        release.send(()).unwrap();
+        warmup.await.unwrap();
+    }
+
+    /// A turn's recall while memory warms answers at once with no rows and
+    /// still says the open-task count line (`ops::reminders`): the count
+    /// needs no embedding.
+    #[tokio::test]
+    async fn a_turns_recall_during_warmup_still_says_the_open_tasks() {
+        use serde_json::{json, Value};
+        use tower::ServiceExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let mut task = crate::memory::Memory::new(
+            "pick the router",
+            crate::memory::MemoryType::Fact,
+            crate::memory::Origin::Agent,
+        );
+        task.tier = crate::memory::Tier::Episodic;
+        task.status = crate::memory::Status::Active;
+        state.episodic.insert(std::slice::from_ref(&task)).await.unwrap();
+        let (warmup, release) = blocked_warmup(&state, crate::embed::WARM_WAIT).await;
+        let call = json!({
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+            "params": {"name": "memory_upkeep", "arguments": {
+                "op": "recall", "query": "anything about the person", "skip_if_warming": true,
+            }},
+        });
+        let request = axum::http::Request::post("/mcp")
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(call.to_string()))
+            .unwrap();
+        let response = tokio::time::timeout(
+            std::time::Duration::from_secs(1),
+            router(state.clone()).oneshot(request),
+        )
+        .await
+        .expect("a recall must not wait for the warm-up")
+        .unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), 1 << 20)
+            .await
+            .unwrap();
+        let answer: Value = serde_json::from_slice(&bytes).unwrap();
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
+        let said: Value = serde_json::from_str(text).unwrap_or_else(|_| panic!("{answer}"));
+        assert_eq!(said["rows"], json!([]), "{said}");
+        assert_eq!(said["block"], "Open tasks: 1 (task_get lists them).", "{said}");
         release.send(()).unwrap();
         warmup.await.unwrap();
     }

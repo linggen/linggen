@@ -276,7 +276,7 @@
     },
     {
       "name": "memory_upkeep",
-      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, harvest_day, days, remember_day, role, sweep, chains, dream_status, dream_run. session_start is the host's call at session start. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close. dream_status: undreamed days, first_unscanned, open_issues (the old rows to check), in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
+      "description": "Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin's skill references). Ops here: session_start, recall, harvest_day, days, remember_day, role, sweep, chains, dream_status, dream_run. session_start is the host's call at session start, recall its call before each turn. Each op keeps its own checks: past local days only, the primary. chains kind=solve lists the old rows to check: settle each from evidence, then memory_update it with status=close. dream_status: undreamed days, first_unscanned, open_issues (the old rows to check), in_flight, the last run and its failures; show last_run_error, and last_run_cannot_run says why a run could not go on (reason, model, resets_at, line). Offer the dream with your own model (the dream runbook) when days await it. dream_run runs the dream on this machine's Linggen model and returns at once; read dream_status afterwards.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -284,6 +284,7 @@
             "type": "string",
             "enum": [
               "session_start",
+              "recall",
               "harvest_day",
               "days",
               "remember_day",
@@ -293,7 +294,7 @@
               "dream_status",
               "dream_run"
             ],
-            "description": "session_start: cwd?, root?, upkeep? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
+            "description": "session_start: cwd?, root?, upkeep? · recall: query, scope_root?, limit? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
           },
           "cwd": {
             "type": "string",
@@ -310,6 +311,18 @@
               "remote"
             ],
             "description": "A host that loads the block once at session start asks for the upkeep line: local = its Linggen runs on its own machine, remote = another machine's. Leave it out otherwise."
+          },
+          "query": {
+            "type": "string",
+            "description": "The person's prompt this turn."
+          },
+          "scope_root": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the session root."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "op=recall: Rows to recall. Default 10. · op=chains: Clusters (kind=solve: rows) per page (default 10)."
           },
           "date": {
             "type": "string",
@@ -358,10 +371,6 @@
             ],
             "description": "cited (default) = id-citation chains; marker = provisional-state candidates; subject = same-subject clusters for digests; due = long-term rows to look at again (those that read as true for a period, then the longest untouched; at most 10 a call); solve = the long-term rows with status=todo, whatever directory they are about."
           },
-          "limit": {
-            "type": "integer",
-            "description": "Clusters (kind=solve: rows) per page (default 10)."
-          },
           "offset": {
             "type": "integer",
             "description": "Pagination offset over the cluster list."
@@ -379,6 +388,37 @@
         "required": [
           "op"
         ]
+      }
+    },
+    {
+      "name": "task_get",
+      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo or active, active first; task_id reads one in full. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "One task (or any row) by id, in full."
+          },
+          "task_status": {
+            "type": "string",
+            "enum": [
+              "todo",
+              "active",
+              "close"
+            ],
+            "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."
+          },
+          "count": {
+            "type": "integer",
+            "description": "How many to list. Default 20, at most 100."
+          },
+          "scope_root": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the session root: every task is listed, those filed under it first."
+          }
+        },
+        "additionalProperties": false
       }
     },
     {

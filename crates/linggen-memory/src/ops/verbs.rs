@@ -19,8 +19,10 @@ use crate::ops::memory::dto::{
 use crate::ops::memory::lost::LostWriteRequest;
 use crate::ops::migration::ApplySchemaRequest;
 use crate::ops::recalls::RecalledRequest;
+use crate::ops::reminders::RecallRequest;
 use crate::ops::session::SessionStartRequest;
 use crate::ops::stats::StatsRequest;
+use crate::ops::tasks::TasksRequest;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -296,6 +298,22 @@ pub(crate) const VERBS: &[Verb] = &[
         SessionStartRequest
     ),
     verb!("role", "/api/memory/role", Read, Owner, primary::role),
+    verb!(
+        "recall",
+        "/api/memory/recall",
+        Read,
+        Person,
+        reminders::recall,
+        RecallRequest
+    ),
+    verb!(
+        "tasks",
+        "/api/memory/tasks",
+        Read,
+        Person,
+        tasks::tasks,
+        TasksRequest
+    ),
 ];
 
 pub(crate) fn find(name: &str) -> Option<&'static Verb> {

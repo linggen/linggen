@@ -1,4 +1,4 @@
-//! The door's published surface and RPC: the thirteen tools and their
+//! The door's published surface and RPC: the fourteen tools and their
 //! definitions, the server text per view, the answers to an old plugin,
 //! and the door's own posture (origin, keep-alive, who comes in).
 
@@ -211,7 +211,7 @@ async fn the_server_text_fits_and_carries_what_a_caller_acts_on() {
             "show its text and date and ask, then user_directed:true",
             "Cite recalled facts",
             "memory_upkeep (op=dream_status)",
-            include_str!("../../../plugins/linggen/hooks/memory-rule.txt"),
+            ling_mem::reminders::TIER_RULE,
         ] {
             assert!(text.contains(fact), "{view:?} misses {fact}");
         }
@@ -254,16 +254,17 @@ async fn tools_list_is_the_views_catalogue() {
     };
     let list = json!({ "jsonrpc": "2.0", "id": 2, "method": "tools/list" });
     let local = names(rpc(View::Local, list.clone()).await);
-    assert_eq!(local.len(), 13);
+    assert_eq!(local.len(), 14);
     assert_eq!(local.last().map(String::as_str), Some("app"));
     assert_eq!(
-        &local[..5],
+        &local[..6],
         [
             "memory_search",
             "memory_add",
             "memory_update",
             "memory_delete",
-            "memory_upkeep"
+            "memory_upkeep",
+            "task_get"
         ]
     );
     let remote = names(rpc(View::Remote, list).await);
@@ -274,11 +275,12 @@ async fn tools_list_is_the_views_catalogue() {
             "memory_add",
             "memory_update",
             "memory_delete",
-            "memory_upkeep"
+            "memory_upkeep",
+            "task_get"
         ]
     );
     // memory_upkeep's text names exactly the ops its view can call.
-    for (view, count) in [(View::Local, 9), (View::Remote, 8)] {
+    for (view, count) in [(View::Local, 10), (View::Remote, 9)] {
         let upkeep = &catalog().tools_list(view)[4];
         let ops: Vec<&str> = upkeep["inputSchema"]["properties"]["op"]["enum"]
             .as_array()
@@ -359,7 +361,7 @@ fn fingerprint(v: &Value) -> String {
     digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
-/// The thirteen tools this door publishes to this machine and the five to an
+/// The fourteen tools this door publishes to this machine and the six to an
 /// approved computer, each with its whole definition (name, description,
 /// input schema) fingerprinted, and both server texts: a change here is a
 /// change every connected host sees.
@@ -391,7 +393,8 @@ async fn the_published_surface_is_locked() {
         ("memory_add", "89f2826ae9106372"),
         ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "024fd92d4dce0373"),
+        ("memory_upkeep", "c8d1704931913400"),
+        ("task_get", "4c47bad2eae43f1c"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -408,7 +411,8 @@ async fn the_published_surface_is_locked() {
         ("memory_add", "89f2826ae9106372"),
         ("memory_update", "019c0daa6e220dc1"),
         ("memory_delete", "bbc85f7c3b3268e1"),
-        ("memory_upkeep", "2cb671405657e306"),
+        ("memory_upkeep", "dbfb0e009132373a"),
+        ("task_get", "4c47bad2eae43f1c"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (

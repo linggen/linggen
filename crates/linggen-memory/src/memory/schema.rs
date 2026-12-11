@@ -287,7 +287,7 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(StringArray::from_iter(
                 facts.iter().map(|f| f.status.stored()),
             )),
-            arrow_array::new_null_array(&links_type(), facts.len()),
+            Arc::new(build_links_column(facts)),
         ],
     )
     .context("building facts RecordBatch")
@@ -331,6 +331,7 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
         .unwrap_or_else(|| vec![None; n]);
     let recalled = col_u32_missing_ok(batch, "recalled");
     let statuses = col_utf8_opt_missing_ok(batch, "status");
+    let links = col_links(batch);
 
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -371,6 +372,7 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
             account_id: account_ids.get(i).cloned().flatten(),
             account_name: account_names.get(i).cloned().flatten(),
             recalled: recalled[i],
+            links: links[i].clone(),
         });
     }
     Ok(out)
@@ -407,7 +409,46 @@ fn build_vector_column(facts: &[Memory]) -> Result<FixedSizeListArray> {
     Ok(builder.finish())
 }
 
+/// The `links` column: a row's list, NULL where it is not derived yet.
+fn build_links_column(facts: &[Memory]) -> arrow_array::ListArray {
+    let mut builder = arrow_array::builder::ListBuilder::new(arrow_array::builder::StringBuilder::new());
+    for fact in facts {
+        match &fact.links {
+            Some(ids) => {
+                for id in ids {
+                    builder.values().append_value(id);
+                }
+                builder.append(true);
+            }
+            None => builder.append(false),
+        }
+    }
+    builder.finish()
+}
+
 // ── column extractors ───────────────────────────────────────────────────────
+
+/// The `links` column read back: `None` where NULL (or for a table without
+/// the column).
+fn col_links(batch: &RecordBatch) -> Vec<Option<Vec<String>>> {
+    let n = batch.num_rows();
+    let Some(list) = batch
+        .column_by_name("links")
+        .and_then(|c| c.as_any().downcast_ref::<arrow_array::ListArray>())
+    else {
+        return vec![None; n];
+    };
+    (0..n)
+        .map(|i| {
+            if list.is_null(i) {
+                return None;
+            }
+            let values = list.value(i);
+            let ids = values.as_any().downcast_ref::<StringArray>()?;
+            Some(ids.iter().flatten().map(str::to_string).collect())
+        })
+        .collect()
+}
 
 fn col_utf8<'a>(batch: &'a RecordBatch, name: &str) -> Result<&'a StringArray> {
     batch

@@ -16,8 +16,8 @@ unset LINGGEN_HOST LINGGEN_PORT LINGGEN_TOKEN CLAUDE_PLUGIN_ROOT PLUGIN_ROOT LIN
 mkdir -p "$HOME"
 fail() { printf 'FAIL %s\n' "$1" >&2; exit 1; }
 
-# The stand-in: /api/health, and /mcp answering memory_upkeep with a core
-# block and memory_search with one row. It records the x-linggen-turn header.
+# The stand-in: /api/health, and /mcp answering memory_upkeep's start with a
+# core block and its recall with one row. It records the x-linggen-turn header.
 cat > "$tmp/engine.py" <<'PY'
 import json, sys
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -32,9 +32,10 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         name = req.get("params", {}).get("name")
-        with open(log, "a") as f: f.write("%s turn=%s\n" % (name, self.headers.get("x-linggen-turn")))
-        if name == "memory_upkeep": text = json.dumps({"block": "CORE: Alex bakes sourdough"})
-        elif name == "memory_search": text = json.dumps([{"id": "r1", "type": "preference", "from": "user", "host": "codex", "created_at": "2026-11-01", "score": 0.9, "content": "Alex likes short answers"}])
+        op = req.get("params", {}).get("arguments", {}).get("op")
+        with open(log, "a") as f: f.write("%s/%s turn=%s\n" % (name, op, self.headers.get("x-linggen-turn")))
+        if name == "memory_upkeep" and op == "recall": text = json.dumps({"rows": [{"id": "r1"}], "block": "From memory (preference, from=user, codex, 2026-11-01, score=0.90, id=r1): Alex likes short answers", "capture": "Memory capture: keep it."})
+        elif name == "memory_upkeep": text = json.dumps({"block": "CORE: Alex bakes sourdough"})
         else: text = "[]"
         self._send({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}})
 s = HTTPServer(("127.0.0.1", 0), H)
@@ -64,7 +65,7 @@ printf '%s' "$out" | text_of | grep -q 'CORE: Alex bakes sourdough' || fail "no 
 msg='{"hookEventName":"PreInvocation","conversationId":"c1","cwd":"/work/proj","lastUserInput":"how should you answer me today?","invocationNum":0}'
 out="$(hook "$msg")"
 printf '%s' "$out" | text_of | grep -q 'From memory (preference.*Alex likes short answers' || fail "no recall: $out"
-grep -q 'memory_search turn=antigravity' "$tmp/calls.log" || fail "the turn was not told to Linggen as antigravity"
+grep -q 'memory_upkeep/recall turn=antigravity' "$tmp/calls.log" || fail "the turn was not told to Linggen as antigravity"
 
 # The same message again in that conversation (the next model call of the turn): nothing.
 [ "$(hook "$msg")" = '{}' ] || fail "recalled twice for one user message"

@@ -1,11 +1,11 @@
 //! Linggen's one MCP door: `POST /mcp`, a minimal streamable-HTTP MCP
 //! server (stateless JSON-RPC 2.0: `initialize`, `ping`, `tools/list`,
 //! `tools/call`) for third-party hosts — Claude Code, Codex, Cursor, … —
-//! publishing thirteen tools from one catalogue (`catalog`): memory 5,
+//! publishing fourteen tools from one catalogue (`catalog`): memory 6,
 //! agents 4, browser 3, apps 1.
 //!
-//! The caller decides the view (`view_of`): this machine sees all thirteen,
-//! an approved computer the five memory tools (no `dream_run`), anyone else
+//! The caller decides the view (`view_of`): this machine sees all fourteen,
+//! an approved computer the six memory tools (no `dream_run`), anyone else
 //! nothing. `tools/list`, `tools/call` and the server text all read that
 //! one view, so what a caller cannot see it cannot call. A tool name
 //! published before the tools were folded runs nothing: the caller is told
@@ -39,16 +39,15 @@ const PROTOCOL_VERSION: &str = "2025-06-18";
 // What an old plugin is told, wherever it knocks: one sentence it can act on.
 use crate::memory_host::UPGRADE_PLUGIN as UPGRADE;
 
-/// What both views say about memory. The tier rule is one file,
-/// `plugins/linggen/hooks/memory-rule.txt`, which memory's own server text,
-/// the capture reminder and the plugin's hook say too — decided in one place
-/// (`repo_check::the_tier_rule_is_one_file`). A macro, not a const, because
-/// `concat!` takes literals.
+/// What both views say about memory. The tier rule is memory's
+/// (`ling_mem::reminders`), which its own server text, the capture reminder
+/// and the plugin's hook say too. A macro, not a const, because `concat!`
+/// takes literals.
 macro_rules! memory_text {
     () => {
         concat!(
             "Save facts about the person, never secrets.\n",
-            include_str!("../../../plugins/linggen/hooks/memory-rule.txt"),
+            ling_mem::tier_rule!(),
             " Core: stable identity only (name, role, location, languages, family). replace_ids keeps the losers' tier; pass tier=episodic to move down.\n",
             "Before core or semantic, search the subject. Mark the user's words from=user. Merge your own rows atomically with memory_add + replace_ids, never add then delete. To replace or rewrite a user row, show its text and date and ask, then user_directed:true. Supersede old status in the same write. Cite recalled facts.\n",
         )

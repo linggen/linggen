@@ -28,6 +28,17 @@ pub(crate) fn open(status: Status) -> bool {
     OPEN.contains(&status)
 }
 
+/// The order tasks are read in (`ops::tasks`): what is worked on, what
+/// waits, what is done.
+pub(crate) fn work_order(status: Status) -> u8 {
+    match status {
+        Status::Active => 0,
+        Status::Todo => 1,
+        Status::Close => 2,
+        Status::None => 3,
+    }
+}
+
 /// Not settled yet: an open task, or an old row to check.
 pub(crate) fn unsettled(row: &Row) -> bool {
     open(row.status)

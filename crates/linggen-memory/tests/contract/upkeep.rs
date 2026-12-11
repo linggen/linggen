@@ -381,9 +381,10 @@ async fn session_start_answers_core_memory_as_a_block() {
     );
 }
 
-/// The rows not settled that a session sees: short-term open rows under
-/// its root, at its parents and about the person; none of another project,
-/// another account, a closed row, an ordinary row or a long-term one.
+/// The rows not settled that a session sees: every short-term open row of
+/// the person, those filed under its root first (tasks are the person's,
+/// Hanli 2026-12-11); none of another account, a closed row, an ordinary row
+/// or a long-term one.
 #[tokio::test]
 async fn session_start_lists_the_open_rows_this_session_could_recall() {
     let m = Mem::start().await;
@@ -401,8 +402,7 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
     let person = m
         .add(json!({"content": "learn to bake sourdough\n[2026-12-01] asked", "global": true, "status": "todo"}))
         .await;
-    m.add(solve("sell the old bicycle", "/opt/other/shed"))
-        .await;
+    let other_project = m.add(solve("sell the old bicycle", "/opt/other/shed")).await;
     m.add(
         json!({"content": "water the ferns on Sunday\n[2026-12-01] asked", "cwd": "/opt/alex/proj", "status": "todo"}),
     )
@@ -427,18 +427,20 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
             json!({"cwd": "/opt/alex/proj/sub", "root": "/opt/alex/proj"}),
         )
         .await;
-    let mut shown: Vec<String> = start["open"].as_array().unwrap().iter().map(id).collect();
-    shown.sort();
-    let mut want = vec![id(&here), id(&below), id(&above), id(&person)];
-    want.sort();
-    // The ferns row is the fifth: same directory as the vet row, also open.
-    assert_eq!(shown.len(), 5, "{start}");
-    for w in &want {
-        assert!(shown.contains(w), "{w} missing from {start}");
+    let shown: Vec<String> = start["open"].as_array().unwrap().iter().map(id).collect();
+    // The ferns row is the sixth: same directory as the vet row, also open.
+    assert_eq!(shown.len(), 6, "{start}");
+    for w in [&here, &below, &above, &person, &other_project] {
+        assert!(shown.contains(&id(w)), "{} missing from {start}", id(w));
+    }
+    // The three filed under the root come first.
+    let first: Vec<&String> = shown.iter().take(3).collect();
+    for w in [&here, &below] {
+        assert!(first.contains(&&id(w)), "{} not first in {start}", id(w));
     }
     let block = start["open_block"].as_str().unwrap();
     assert!(
-        block.starts_with("## Not settled yet\nWhen one of these moves on:"),
+        block.starts_with("## Open tasks\nThese are your open tasks (active first)"),
         "{block}"
     );
     assert!(
@@ -449,8 +451,8 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         )),
         "{block}"
     );
+    assert!(block.contains("sell the old bicycle"), "{block}");
     for gone in [
-        "sell the old bicycle",
         "book the dentist",
         "Alex keeps goats",
         "long hike",
@@ -459,7 +461,7 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         assert!(!block.contains(gone), "{gone} in {block}");
     }
     assert!(start["block"].as_str().unwrap().contains(block));
-    // The scope rule is recall's: no cwd, no open rows; another root sees its own.
+    // No cwd, no open rows; another root sees its own first.
     assert_eq!(m.ok("session_start", json!({})).await["open"], json!([]));
     let other = m
         .ok(
@@ -471,7 +473,9 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         .as_str()
         .unwrap()
         .contains("sell the old bicycle"));
-    assert!(!other["open_block"].as_str().unwrap().contains("vet visit"));
+    let other_block = other["open_block"].as_str().unwrap();
+    let (bicycle, vet) = (other_block.find("sell the old bicycle"), other_block.find("vet visit"));
+    assert!(bicycle.is_some() && vet.is_some() && bicycle < vet, "{other_block}");
     // The guest sees the guest's row only.
     let guest = m
         .ok_given(

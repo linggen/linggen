@@ -1,0 +1,2 @@
+From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.90, id=o1VetVisit): move the vet visit
+From memory (fact, from=user, unknown, 2026-11-01, score=0.80, id=n2AlexBees): Alex keeps bees
