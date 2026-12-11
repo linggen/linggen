@@ -304,7 +304,8 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
     );
     assert!(prompt.contains("## Open tasks"), "home is not told what is open:\n{prompt}");
     assert!(prompt.contains("Vet visit"), "the person's open row is missing");
-    assert!(!prompt.contains("Dock plan"), "a project's open row leaked to $HOME");
+    // Tasks are the person's: every session lists all of them (4a35bfdf).
+    assert!(prompt.contains("Dock plan"), "a project's open task is missing at $HOME");
 
     let project = w
         .api
