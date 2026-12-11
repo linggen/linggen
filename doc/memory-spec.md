@@ -54,7 +54,10 @@ Show this table whenever memory's fields are discussed.
 migrated still has them. The v3 store (built 2026-12-11) dropped
 `outcome`, `used`, `review_at` and `indexed`; a row's JSON and the calls
 name none of them since 2026-12-11 (no real users yet: no shims, Hanli's
-rule), so a replica Mac moves to a new build with its primary.
+rule), so a replica Mac moves to a new build with its primary — every
+replica first, then its primary: a replica one version older drops the
+summaries of rows the new primary sends, since their JSON no longer names
+`indexed`.
 The store's step to v3 runs at its open: a copy under
 `backups/schema-v3-<ts>/`, the summaries settled by the old flag, the
 sidecar set to 3 (an older engine then refuses the store), the old status
@@ -404,12 +407,16 @@ the count line every turn is now wanted, with the ids it touches):
   30 days gets one more period), `outcome` and `review_at` (both go in the
   text: what came of it, "until 2026-12-19"). Retired columns stay in the
   table while older builds may open it: `used`, `outcome` and `review_at`
-  empty and unread; `indexed` as a copy of "has a summary", also on the sync
-  wire and in an export, so a person who goes back a version, and a replica one
-  version older, keep their index.
-- An older caller's words are refused at the door since 2026-12-11 (no
-  shims); a stored `derived` still reads as `agent`. A `forget` naming
-  `outcome` over HTTP is refused: without its filter it would delete more.
+  empty and unread; `indexed` as a copy of "has a summary" in the table, so
+  a person who goes back a version keeps their index. It is no longer on the
+  sync wire or in an export: a replica moves to the new build before its
+  primary.
+- An older caller's words are refused at every door since 2026-12-11 (no
+  shims); a stored `derived` still reads as `agent`. Over HTTP a body naming
+  `indexed`, `outcome`, `clear_outcome`, `review_at`, `bump_recalled` or
+  `bump_used` is refused (`call::RETIRED_FIELDS`): read past, an old
+  `ling forget --indexed false` would delete every row its other filters
+  match.
 - The dream goes by `updated_at`, else `occurred_at`, else `created_at`: the
   clock the sweep already uses. A row the dream itself edits or moves down, and
   one the sweep renews, stays judged; any other edit of its text or status has

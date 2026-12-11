@@ -392,7 +392,7 @@
     },
     {
       "name": "task_get",
-      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo or active, active first; task_id reads one in full. Move one on with memory_update on that id: correct the top, add one \"[YYYY-MM-DD] what changed\" line, status=active while you work on it, close when done.",
+      "description": "These are your open tasks (active first) — check them before work, continue the related ones. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up. A task is a short-term memory row with status todo or active; task_id reads one in full.",
       "inputSchema": {
         "type": "object",
         "properties": {

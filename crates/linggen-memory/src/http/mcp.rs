@@ -637,7 +637,7 @@ mod tests {
             ("memory_update", "019c0daa6e220dc1"),
             ("memory_delete", "bbc85f7c3b3268e1"),
             ("memory_upkeep", "941805870fe59e00"),
-            ("task_get", "5f7101b5652f67b0"),
+            ("task_get", "3229de6adc24d67a"),
         ];
         let shown: Vec<String> = actual
             .iter()

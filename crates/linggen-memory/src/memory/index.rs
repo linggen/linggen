@@ -153,7 +153,9 @@ mod tests {
             "summary.is_some", "summary.is_none", "summary IS", "hook IS", "indexed = true", "indexed = false",
             "indexed IS",
         ];
-        const MAY_NAME_THE_FLAG: [&str; 3] = ["memory/schema.rs", "memory/store.rs", "ops/store_v3.rs"];
+        // The table's column, and the door that refuses the retired name.
+        const MAY_NAME_THE_FLAG: [&str; 4] =
+            ["memory/schema.rs", "memory/store.rs", "ops/store_v3.rs", "call/mod.rs"];
         fn scan(dir: &std::path::Path, root: &std::path::Path) {
             for entry in std::fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();

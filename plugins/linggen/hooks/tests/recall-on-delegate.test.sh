@@ -12,9 +12,10 @@ cat > "$tmp/search" <<'FAKE'
 #!/usr/bin/env bash
 case "${FAKE_MODE:-hits}" in
   fail) exit 1 ;;
-  empty) echo '[]' ;;
   invalid) echo 'not json' ;;
-  *) printf '%s\n' '[{"type":"fact","created_at":"2026-11-10T12:00:00Z","id":"abc123","content":"A useful memory."}]' ;;
+  empty) echo '{"rows":[],"block":""}' ;;
+  *) [ "$1" = memory_upkeep ] && [ "$(printf '%s' "$2" | jq -c '[.op, .delegated]')" = '["recall",true]' ] || exit 1
+     printf '%s\n' '{"rows":[{"id":"abc123"}],"block":"HEADER\nROW id=abc123"}' ;;
 esac
 FAKE
 chmod +x "$tmp/search"

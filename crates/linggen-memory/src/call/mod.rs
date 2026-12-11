@@ -65,6 +65,7 @@ impl Memory {
     pub(crate) async fn run(self: &Arc<Self>, verb: &str, mut args: Value) -> Result<Reply, MemError> {
         self.mark_request();
         let verb = find(verb)?;
+        refuse_retired(&args)?;
         // Before it is run here or sent on: an update whose whole change is
         // an empty summary clears it (the MCP doors say it earlier too,
         // `catalog::memory::said_empty`).
@@ -102,6 +103,28 @@ impl Memory {
             Route::Refuse => Err(forward::primary_only(self)),
             Route::Forward => forward_or_queue(self, verb, args).await,
         }
+    }
+}
+
+/// The fields memory stopped reading in 2026-12. A body is read leniently,
+/// so a retired name would be read past: as a filter it would narrow
+/// nothing, and an older `ling forget --indexed false` would delete every
+/// row its other filters match. Every door's call passes `run`, so a body
+/// that names one is refused here, before it is kept, run or sent on. The
+/// MCP doors refuse them earlier, as fields their tools do not take.
+const RETIRED_FIELDS: [&str; 6] =
+    ["indexed", "outcome", "clear_outcome", "review_at", "bump_recalled", "bump_used"];
+
+fn refuse_retired(args: &Value) -> Result<(), MemError> {
+    let Some(fields) = args.as_object() else {
+        return Ok(());
+    };
+    let named = RETIRED_FIELDS.iter().find(|f| fields.get(**f).is_some_and(|v| !v.is_null()));
+    match named {
+        Some(field) => Err(MemError::bad_request(format!(
+            "`{field}` was retired in 2026-12; this caller is older than its Linggen. Update it (ling, the plugin)"
+        ))),
+        None => Ok(()),
     }
 }
 

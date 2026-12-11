@@ -56,7 +56,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "task_get",
-        description: TASK_GET,
+        description: crate::ops::reminders::TASK_GET,
         implicit_op: None,
     },
 ];
@@ -74,9 +74,6 @@ pub const CARDS: &[(&str, Card)] = &[
     ),
 ];
 
-/// `task_get`'s description: Hanli's words first (2026-12-11), then how a
-/// task is read and moved on.
-const TASK_GET: &str = "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo or active, active first; task_id reads one in full. Move one on with memory_update on that id: correct the top, add one \"[YYYY-MM-DD] what changed\" line, status=active while you work on it, close when done.";
 
 /// What a write's `status` says, on `memory_add` and `memory_update`.
 const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row.";
@@ -317,6 +314,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             "whole_memory",
             "push",
             "tasks",
+            "delegated",
         ],
         stamps: &[Stamp::always("scope_root")],
         fixed: &[],

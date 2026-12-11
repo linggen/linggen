@@ -43,9 +43,33 @@ pub const CAPTURE_REMINDER: &str = concat!(
 /// recalled rows (one or more).
 pub const RECONCILE_NOTE: &str = "Note: a recalled row is wrong if it disagrees with the user's turn, with what you see now (files, git, a tool result), or with another row. Handle it this turn; never silently. Own rows (from=agent): memory_add with replace_ids = current truth, no ask. User rows (from=user): ask one line \"memory says X, I now see Y\", then replace_ids + user_directed:true. Exact duplicates: memory_delete. If the user is steering memory, follow them.";
 
+/// What to do with the open tasks (Hanli 2026-12-11: "These are your open
+/// tasks — check them before work, continue the related ones, set status
+/// close when done"), said where they are listed: a session's start
+/// ([`OPEN_HEADER`]) and `task_get` ([`TASK_GET`]).
+macro_rules! open_tasks_rule {
+    () => {
+        "These are your open tasks (active first) — check them before work, continue the related ones. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up."
+    };
+}
+
 /// The words that open a session's open tasks, said once at its start (and
 /// again after a compaction), with one example line.
-pub const OPEN_HEADER: &str = "## Open tasks\nThese are your open tasks (active first) — check them before work, continue the related ones. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up.\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\"";
+pub const OPEN_HEADER: &str = concat!(
+    "## Open tasks\n",
+    open_tasks_rule!(),
+    "\nExample line: [2026-12-02] moved to Wednesday, \"a few days later\""
+);
+
+/// `task_get`'s description: the same rule, then how a task is read.
+pub const TASK_GET: &str = concat!(
+    open_tasks_rule!(),
+    " A task is a short-term memory row with status todo or active; task_id reads one in full."
+);
+
+/// What opens the rows recalled for a task a host is handing to a helper
+/// (the plugin's `recall-on-delegate.sh` prints the block).
+pub const DELEGATED_HEADER: &str = "Recalled for the task you just delegated:";
 
 /// The line under the open tasks when the start's budget left some out.
 pub fn open_more(more: usize) -> String {
@@ -96,6 +120,10 @@ pub struct RecallRequest {
     /// held to the app's own rows, and the person's tasks are not the app's.
     #[serde(default = "yes")]
     pub tasks: bool,
+    /// The rows are for a task the host is about to hand to a helper: the
+    /// block is [`DELEGATED_HEADER`] and the rows' lines alone.
+    #[serde(default)]
+    pub delegated: bool,
 }
 
 fn yes() -> bool {
@@ -125,6 +153,15 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
         .iter()
         .map(|h| recall_line(&h.memory, h.shown()))
         .collect();
+    if req.delegated {
+        if !lines.is_empty() {
+            lines.insert(0, DELEGATED_HEADER.to_string());
+        }
+        return Ok(json!({
+            "rows": crate::ops::memory::dto::scored_facts_public(&hits),
+            "block": lines.join("\n"),
+        }));
+    }
     if !lines.is_empty() {
         lines.push(String::new());
         lines.push(RECONCILE_NOTE.to_string());

@@ -401,8 +401,10 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
         ("recall.sh", "{op:\"recall\", query:$q, limit:$l, skip_if_warming:true}"),
         (
             "recall-on-delegate.sh",
-            "{query:$q, limit:$l, skip_if_warming:true} + (if ($c | length) > 0 then {scope_root:$c} else {} end)",
+            "{op:\"recall\", delegated:true, query:$q, limit:$l, skip_if_warming:true}",
         ),
+        // An older Linggen's fallback: the recall's own args less its op.
+        ("recall.sh", "del(.op, .min_score)"),
     ];
     for (file, shape) in written {
         assert!(
@@ -435,8 +437,12 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             serde_json::json!({"op": "recall", "query": "what does Alex drink", "limit": 3, "skip_if_warming": true, "tasks": false, "types": ["fact", "preference"], "scope_root": "/w"}),
         ),
         (
+            "memory_upkeep",
+            serde_json::json!({"op": "recall", "delegated": true, "query": "a delegated brief", "limit": 3, "skip_if_warming": true, "scope_root": "/w"}),
+        ),
+        (
             "memory_search",
-            serde_json::json!({"query": "a delegated brief", "limit": 3, "skip_if_warming": true}),
+            serde_json::json!({"query": "what does Alex drink", "limit": 3, "skip_if_warming": true, "scope_root": "/w"}),
         ),
         // The status command's dream read, this machine's view only below.
         ("memory_upkeep", serde_json::json!({"op": "dream_status"})),
@@ -735,8 +741,9 @@ fn the_tier_rule_is_one_constant() {
 
 /// What memory says to an agent outside a tool's text is memory's
 /// (`ling_mem::reminders`): the plugin's hooks print what an answer carries,
-/// and keep no words of their own beside them — no text file, no line
-/// format, no note. The engine's turn recall takes the same answer.
+/// and no hook or rules file keeps words of its own beside them — no text
+/// file, no line format, no note, no tier rule. The engine's turn recall
+/// takes the same answer.
 #[test]
 fn the_reminders_are_memorys_words() {
     let hooks = root().join("plugins/linggen/hooks");
@@ -748,8 +755,16 @@ fn the_reminders_are_memorys_words() {
         }
     }
     assert!(texts.is_empty(), "words in files beside the hooks: {texts:?}");
-    let hook = std::fs::read_to_string(hooks.join("recall.sh")).unwrap();
-    let runtime = std::fs::read_to_string(root().join("src/server/chat/runtime.rs")).unwrap();
+    // Every hook, every host's rules file, and the engine's turn recall.
+    let mut files: Vec<std::path::PathBuf> = std::fs::read_dir(&hooks)
+        .unwrap()
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "sh"))
+        .collect();
+    files.push(root().join("plugins/linggen/.antigravity-plugin/rules/AGENTS.md"));
+    files.push(root().join("src/server/chat/runtime.rs"));
+    assert!(files.len() > 4, "{files:?}");
     let words = [
         "From memory (",
         "Memory capture:",
@@ -757,13 +772,22 @@ fn the_reminders_are_memorys_words() {
         "Open tasks:",
         "not settled",
         "Not settled",
+        "check them before work",
+        "Recalled for the task",
+        "nightly dream promotes",
+        "user_directed:true",
     ];
-    for (file, text) in [("recall.sh", &hook), ("runtime.rs", &runtime)] {
+    for file in &files {
+        let text = std::fs::read_to_string(file).unwrap();
         for w in words {
-            assert!(!text.contains(w), "{file} writes memory's words itself: {w:?}");
+            assert!(!text.contains(w), "{} writes memory's words itself: {w:?}", file.display());
         }
     }
+    let hook = std::fs::read_to_string(hooks.join("recall.sh")).unwrap();
+    let runtime = std::fs::read_to_string(root().join("src/server/chat/runtime.rs")).unwrap();
+    let delegate = std::fs::read_to_string(hooks.join("recall-on-delegate.sh")).unwrap();
     assert!(hook.contains("op:\"recall\""), "recall.sh does not ask memory for the recall");
+    assert!(delegate.contains("op:\"recall\", delegated:true"), "recall-on-delegate.sh does not ask memory for the recall");
     assert!(runtime.contains("\"op\": \"recall\""), "runtime.rs does not ask memory for the recall");
     // The upkeep line is the session start's, never a prompt's: no hook of a
     // prompt asks for the days.

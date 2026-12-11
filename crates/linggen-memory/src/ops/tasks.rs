@@ -18,8 +18,6 @@ use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-/// Tasks read per call before the cut.
-const FETCH: usize = 500;
 
 /// How many `task_get` lists when the caller names no count, and the most.
 const DEFAULT_COUNT: usize = 20;
@@ -67,7 +65,9 @@ pub(crate) async fn tasks_of(
         scope_root: scope_root.map(str::to_string),
         ..Filters::of(whose)
     };
-    let mut rows = state.episodic.list(&filters, SortOrder::Newest, FETCH, 0).await?;
+    // Every one: the count said is the count there is. The store reads every
+    // matching row before it cuts a page anyway (`MemoryStore::list`).
+    let mut rows = state.episodic.list(&filters, SortOrder::Newest, usize::MAX, 0).await?;
     rows.sort_by(|a, b| {
         settle::work_order(a.status)
             .cmp(&settle::work_order(b.status))

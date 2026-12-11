@@ -229,10 +229,17 @@ async fn forget_refuses_an_empty_filter() {
     ] {
         assert_refused(&m.call("forget", body).await, 400, "BAD_REQUEST", why);
     }
-    // A filter that is gone narrows nothing: refused, not read past.
-    let gone = m.call("forget", json!({"type": "fact", "outcome": "negative"})).await;
-    assert_refused(&gone, 400, "BAD_REQUEST", "forget cannot go by outcome any more: rows have none. Narrow it another way");
-    assert_eq!(m.ok("count", json!({})).await["count"], 1);
+    // A filter that is gone narrows nothing: refused, not read past — an
+    // older `ling forget --type fact --indexed false` deletes nothing.
+    for (field, value) in [("indexed", json!(false)), ("outcome", json!("negative"))] {
+        let gone = m.call("forget", json!({"type": "fact", field: value, "yes": true})).await;
+        let why = format!("`{field}` was retired in 2026-12; this caller is older than its Linggen. Update it (ling, the plugin)");
+        assert_refused(&gone, 400, "BAD_REQUEST", &why);
+        assert_eq!(m.ok("count", json!({})).await["count"], 1);
+    }
+    // And a list that names one is refused, not answered with every row.
+    let list = m.call("list", json!({"indexed": true})).await;
+    assert_eq!(list.0, 400, "{list:?}");
 }
 
 /// An unknown verb is axum's bare 404: no envelope, no body.

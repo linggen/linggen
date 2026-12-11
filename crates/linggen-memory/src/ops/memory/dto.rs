@@ -623,9 +623,6 @@ pub struct RestampRequest {
 pub struct ForgetRequest {
     #[serde(flatten)]
     pub filters: FilterDTO,
-    /// A filter until 2026-12; a delete that names it is refused.
-    #[serde(default)]
-    pub outcome: Option<Value>,
     /// Target the episodic table instead of the default semantic table.
     #[serde(default)]
     pub episodic: bool,

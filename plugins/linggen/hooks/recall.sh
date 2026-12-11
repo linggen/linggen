@@ -64,9 +64,24 @@ recall_args="$(jq -nc --arg q "$prompt" --argjson l "$topk" --arg c "$scope" --a
 # This call is the person's turn: the header tells Linggen they are busy in
 # this tool (time and host only — the prompt is the search, never presence).
 _ling_turn=(-H "x-linggen-turn: ${LINGGEN_CLIENT:-claude-code}")
-out="$(mcp_call memory_upkeep "$recall_args" "$to")"
+reply="$(mcp_rpc memory_upkeep "$recall_args" "$to")"
+[ -z "$reply" ] && exit 0
+refused="$(printf '%s' "$reply" | jq -r 'if .error or .result.isError == true then "yes" else empty end' 2>/dev/null || true)"
+if [ -n "$refused" ]; then
+  # A Linggen older than op=recall (this plugin pointed at another machine's,
+  # /linggen:config): its own search's rows, as it gives them. No words are
+  # added here — they are memory's, and that Linggen has none to give.
+  search_args="$(printf '%s' "$recall_args" | jq -c 'del(.op, .min_score)')" || exit 0
+  rows="$(mcp_call memory_search "$search_args" "$to")"
+  _ling_turn=()
+  printf '%s' "$rows" | jq -c --argjson k "$topk" '
+    (if type == "array" then . else [] end) | .[:$k][]
+    | {id, type, from, created: ((.created_at // "")[0:10]), status, content}
+    | with_entries(select(.value != null and .value != ""))' 2>/dev/null || true
+  exit 0
+fi
 _ling_turn=()
-
+out="$(printf '%s' "$reply" | jq -r '.result.content[0].text // empty' 2>/dev/null || true)"
 [ -z "$out" ] && exit 0
 
 # Every word is memory's (`ops::reminders`): the recalled rows, the note on

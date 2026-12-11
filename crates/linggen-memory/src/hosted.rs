@@ -140,27 +140,36 @@ async fn attach_change_log(
 /// store reports as its own. The caller holds the [`StoreLock`].
 pub async fn open(data_dir: &Path, self_base: String) -> Result<SharedState> {
     let state = open_quiet(data_dir, self_base).await?;
-    let _warmup = start_embedding_warmup(&state);
-    crate::ops::upkeep::spawn(Arc::clone(&state));
-    crate::replica::spawn(Arc::clone(&state));
-    spawn_links_backfill(&state);
+    start(&state);
     Ok(state)
 }
 
+/// The background work of an opened store: the embedder's warm-up, upkeep,
+/// the replica's sync, and the links backfill — whose task is returned
+/// (none on a replica), for a test to wait on.
+fn start(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
+    let _warmup = start_embedding_warmup(state);
+    crate::ops::upkeep::spawn(Arc::clone(state));
+    crate::replica::spawn(Arc::clone(state));
+    spawn_links_backfill(state)
+}
+
 /// The links of rows that have none yet, once, in the background
-/// (`ops::memory::links::backfill`). A replica takes its primary's.
-fn spawn_links_backfill(state: &SharedState) {
+/// (`ops::memory::links::backfill`). A replica takes its primary's: the
+/// rows it pulls carry them, and a write of its own here would be undone by
+/// the next pull.
+fn spawn_links_backfill(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
     if state.replica.upstream().is_some() {
-        return;
+        return None;
     }
     let state = Arc::clone(state);
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         match crate::ops::memory::links::backfill(&state).await {
             Ok(0) => {}
             Ok(n) => tracing::info!("memory: links derived for {n} rows"),
             Err(e) => tracing::warn!("memory: links not derived: {e:?}"),
         }
-    });
+    }))
 }
 
 fn start_embedding_warmup(state: &SharedState) -> Option<tokio::task::JoinHandle<()>> {
@@ -392,6 +401,38 @@ pub async fn export(store: &MemoryStore, path: &Path) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An opened store derives the links its rows lack, once, in the
+    /// background (`start`, what `open` runs); a replica leaves them to its
+    /// primary.
+    #[tokio::test]
+    async fn an_opened_store_derives_links_and_a_replica_does_not() {
+        use crate::memory::{Memory as Row, MemoryType, Origin};
+        for replica in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            if replica {
+                let file = crate::replica::state::ReplicaFile {
+                    primary: Some("127.0.0.1:1".into()),
+                    token: Some("t".into()),
+                    ..Default::default()
+                };
+                file.save(dir.path()).unwrap();
+            }
+            let state = open_quiet_fake(dir.path(), String::new()).await.unwrap();
+            let target = Row::new("the target", MemoryType::Fact, Origin::Agent);
+            let naming = Row::new(&format!("waits on {}", target.id), MemoryType::Fact, Origin::Agent);
+            state.episodic.insert(&[target.clone(), naming.clone()]).await.unwrap();
+            assert_eq!(state.episodic.get(&naming.id).await.unwrap().unwrap().links, None);
+            let backfill = start(&state);
+            assert_eq!(backfill.is_none(), replica, "replica={replica}");
+            if let Some(task) = backfill {
+                task.await.unwrap();
+            }
+            let links = state.episodic.get(&naming.id).await.unwrap().unwrap().links;
+            let want = if replica { None } else { Some(vec![target.id.clone()]) };
+            assert_eq!(links, want, "replica={replica}");
+        }
+    }
 
     #[tokio::test]
     async fn background_warmup_runs_once_and_stores_no_rows() {

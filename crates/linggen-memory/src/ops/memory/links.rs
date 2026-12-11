@@ -4,6 +4,12 @@
 //! one place that decides which ids are links: every write that sets a row's
 //! words calls [`derive`] (the lock below lists the writes), and the store's
 //! open derives the rest once ([`backfill`]).
+//!
+//! A link is checked when it is written, not after: an id stays in `links`
+//! when its row is later archived or deleted (re-derived only when the
+//! row's own words change). What acts on links matches them against live
+//! rows — a turn's "touches" against the rows it recalled
+//! (`reminders::touched`); a row read in full shows them as stored.
 
 use crate::error::MemError;
 use crate::handle::Memory;
