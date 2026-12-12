@@ -65,7 +65,7 @@ tk_tiers_kept() { # base [written-by, default "old daemon"]
     n=$((n + 1))
     want="$tier"; [ "$tier" = staged ] && want=episodic
     got="$(mem_post "$1" /api/memory/get "$(jq -nc --arg i "$id" '{id: $i}')" | jq -r '.data.tier // empty' 2>/dev/null)"
-    [ "$got" = "$want" ] || bad="$bad $id:$want→${got:-gone}"
+    [ "$got" = "$want" ] || bad="$bad $id:${want}→${got:-gone}"
   done <"$TK_IDS"
   [ "$n" -gt 0 ] || bad=" no seeded rows to read back"
   TK_TIER_DETAIL="$bad"

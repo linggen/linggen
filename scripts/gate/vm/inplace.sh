@@ -73,6 +73,8 @@ inplace_seed() {
   local i ok=0 v
   v="$(ip_engine_version)"
   pass "in place: before — ling v$v hosts memory ($EP/mem), no daemon on $LP" "memory v$(ip_mem_version); $(ling_mem_procs | wc -w | tr -d ' ') ling-mem processes"
+  mem_wait_warm "$ENGINE_MEM"
+  check "in place: before — memory warm before seeding" $? "still WARMING_UP: $(tail -c 160 "$OUT/mem-warm.log" | tr '\n' ' ')"
   tk_ids "$ENGINE_MEM" >"$TK_ALL"
   for i in 1 2 3; do
     tk_add "$ENGINE_MEM" "$IP_BY" semantic "Gate in-place long-term row $i ($TK_STAMP): Alex keeps the harbor ledger in a green notebook." && ok=$((ok + 1))

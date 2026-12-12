@@ -134,6 +134,22 @@ mem_post() { # base path json → memory's envelope
   curl -sS -m 120 -X POST -H 'content-type: application/json' -d "$3" "$1$2" 2>&1
 }
 
+# Seed only once memory is warm. From 2.4 its embedder warms up in the
+# background after every start (on a clean VM that includes the model's first
+# download, ~1.2 GB); a call waits at most 20 s for it. Past that a search is
+# refused WARMING_UP, and from 3.0.3 a write is KEPT with no id and applied
+# once warm — so a seed written then cannot be followed by id. Every seeding
+# step (prev-setup.sh, inplace.sh) waits here. The last answer is in
+# $OUT/mem-warm.log.
+mem_wait_warm() { # base [tries, default 60 — each waits up to 20 s]
+  local i
+  for ((i = 0; i < ${2:-60}; i++)); do
+    mem_post "$1" /api/memory/search '{"query":"warm-up probe","limit":1}' >"$OUT/mem-warm.log"
+    grep -q 'WARMING_UP' "$OUT/mem-warm.log" || return 0
+  done
+  return 1
+}
+
 # initialize + tools/list on an MCP URL, listing TOOL (default memory_search);
 # MCP_DETAIL says what answered, MCP_COUNT and MCP_NAMES what it listed.
 mcp_answers() { # url [tool]
