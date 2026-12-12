@@ -156,6 +156,18 @@ pub(crate) fn conditions_told(w: &World) -> String {
     std::fs::read_to_string(w.home.linggen_home().join("activity/conditions.json")).unwrap_or_default()
 }
 
+/// Wait until `topic` is marked told. Its line goes out first and the mark is
+/// written right after (`resident::triggers::deliver`: published, then
+/// `conditions::spoken` — told only once the line is out), so a read straight
+/// after the line's event can come before the write.
+pub(crate) async fn told_after_its_line(w: &World, topic: &str) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !conditions_told(w).contains(topic) {
+        assert!(std::time::Instant::now() < deadline, "{topic} was never marked told: {}", conditions_told(w));
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// A condition waits for a page: with none in front there is no model call
 /// and nothing told; when one comes to the front she is woken once, her line
 /// is shown and the condition is told — then never again at that level.
@@ -187,7 +199,7 @@ async fn a_condition_waits_for_a_page_is_told_once_and_not_again() {
     w.wait_agent(Agent::Yinyue, mark).await;
     let line = "Your Codex plugin is old. Update it.";
     w.events_when(|e| e.iter().any(|x| x["kind"] == "pet_speak" && x["text"] == line)).await;
-    assert!(conditions_told(&w).contains("old-plugin"), "{}", conditions_told(&w));
+    told_after_its_line(&w, "old-plugin").await;
     let spoke = spoken(&w).iter().filter(|s| *s == line).count();
     assert_eq!(spoke, 1, "{:?}", spoken(&w));
 
@@ -264,7 +276,7 @@ async fn a_condition_is_told_only_where_her_line_is_drawn() {
     let events = w.events_when(|e| e.iter().any(|x| x["kind"] == "pet_speak" && x["text"] == line)).await;
     let cue = events.iter().find(|x| x["kind"] == "pet_speak" && x["text"] == line).unwrap();
     assert_eq!(cue["data"]["voice"], false, "a seen line was spoken aloud: {cue}");
-    assert!(conditions_told(&w).contains("old-plugin"), "{}", conditions_told(&w));
+    told_after_its_line(&w, "old-plugin").await;
 }
 
 /// A condition is not attempted while it cannot be published: with a turn
@@ -310,5 +322,5 @@ async fn a_condition_is_not_attempted_while_her_thread_is_busy() {
         }
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
-    assert!(conditions_told(&w).contains("old-plugin"), "{}", conditions_told(&w));
+    told_after_its_line(&w, "old-plugin").await;
 }

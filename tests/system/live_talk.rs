@@ -2287,10 +2287,20 @@ async fn what_the_text_side_keeps_reaches_the_voice_once_as_it_happened() {
 /// taken under an id, open in her next read until she drops it; a call sent
 /// again is the same call; each is kept as her rows. Nothing is written for
 /// the view, and the next typed turn is sent each kept call with its result.
+/// The ask starts a look (doc/session.md § the text side looks); the drop,
+/// made while that look runs, reaches it at its next step (`watch::dropped`).
 #[tokio::test]
 async fn text_side_is_answered_at_the_door_and_kept_as_her_rows() {
-    let w = World::start(Setup::default().script(Agent::Ling, vec![text("Hello."), text("Fine.")]))
-        .await;
+    // The look's first step is slow, so the drop lands while it runs; its
+    // next step reads the drop.
+    let looks = vec![
+        slow(text("Reading the ask, slowly, line by line.\n\nSILENT")),
+        text("SILENT"),
+    ];
+    let setup = Setup::default()
+        .script(Agent::Ling, vec![text("Hello."), text("Fine.")])
+        .looks(looks);
+    let w = World::start(setup).await;
     let sid = w
         .api
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
@@ -2310,6 +2320,7 @@ async fn text_side_is_answered_at_the_door_and_kept_as_her_rows() {
 
     let page = Page::open(&w, &sid, None, json!({})).await;
     let ask = json!({"op": "ask", "what": "a Spanish podcast"});
+    let mark = w.mark();
     let taken = page.call("t1", "text_side", ask.clone()).await;
     assert_eq!(taken["state"], "done", "{taken}");
     let asked = taken["result"]
@@ -2322,6 +2333,7 @@ async fn text_side_is_answered_at_the_door_and_kept_as_her_rows() {
     let read = page.call("t2", "text_side", json!({"op": "read"})).await;
     let line = format!("- asked {asked}: your ask: \"a Spanish podcast\"");
     assert!(read["result"].as_str().unwrap().contains(&line), "{read}");
+    until("the ask's look", async || w.model.looks().len() == 1).await;
     assert_eq!(
         page.call("t3", "text_side", json!({"op": "drop", "id": asked}))
             .await["result"],
@@ -2334,6 +2346,16 @@ async fn text_side_is_answered_at_the_door_and_kept_as_her_rows() {
     assert_eq!(
         page.call("t5", "text_side", json!({"op": "fly"})).await["state"],
         "refused"
+    );
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let looks = w.model.looks();
+    assert_eq!(looks.len(), 2, "the look's step after the drop");
+    assert!(
+        looks[1]
+            .last_user()
+            .contains(&format!("Never mind her ask {asked}")),
+        "{}",
+        looks[1].text()
     );
     page.end().await;
 

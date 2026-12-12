@@ -508,7 +508,7 @@ async fn messages_typed_during_a_stalled_held_turn_end_it_and_are_answered_in_or
 /// glance loop raises it again, and that line is shown and told.
 #[tokio::test]
 async fn a_condition_turn_ended_by_a_message_is_raised_again() {
-    use crate::event_speech::{an_old_plugin_calls, conditions_told};
+    use crate::event_speech::{an_old_plugin_calls, conditions_told, told_after_its_line};
     let setup = Setup {
         env: vec![("LINGGEN_AMBIENT_SECS", "3".to_string())],
         ..Setup::default()
@@ -546,7 +546,7 @@ async fn a_condition_turn_ended_by_a_message_is_raised_again() {
         beat_present(&w).await;
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
-    assert!(conditions_told(&w).contains("old-plugin"), "{}", conditions_told(&w));
+    told_after_its_line(&w, "old-plugin").await;
     assert!(!every_row(&w).contains("FIRST-LINE-NEVER-SHOWN"), "the ended turn's line reached a thread");
 }
 
