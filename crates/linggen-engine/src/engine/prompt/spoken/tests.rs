@@ -44,6 +44,7 @@ fn the_voice_keeps_every_word_of_who_she_is() {
 
 #[test]
 fn a_voice_is_told_how_she_speaks_and_carries_no_manual() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let mut e = ling(Driver::LiveVoice);
     let said = e.system_message("", true, None);
     for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too", "Your tools are instant", "Say \"noted\" only when it says it kept it", "When an answer says it waits for their yes"] {
@@ -61,6 +62,7 @@ fn a_voice_is_told_how_she_speaks_and_carries_no_manual() {
 /// The date is always there, and everything is in the one instruction.
 #[test]
 fn a_voice_has_one_instruction_and_nothing_beside_it() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let mut e = ling(Driver::LiveVoice);
     let (messages, _, _) = e.prepare_loop_messages("(export)", true, PromptPurpose::Preview);
     let system: Vec<_> = messages.iter().filter(|m| m.role == "system").collect();
@@ -83,6 +85,7 @@ fn the_voices_row_never_widens_the_askers() {
 /// none named, no line.
 #[test]
 fn a_voice_is_told_the_places_instant_tools() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let mut e = ling(Driver::LiveVoice);
     assert!(!e.system_message("", true, None).contains("instant tools are"));
     let text = "---\nname: zz-lesson\ndescription: A lesson.\nlive:\n  instant: [write_board, next_unit]\n---\nRULES.";

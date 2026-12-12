@@ -297,6 +297,7 @@ fn a_session_without_recent_activity_is_not_told_to_call_it() {
 /// The export shows the block the next turn would keep, and keeps nothing.
 #[test]
 fn a_preview_shows_the_next_block_and_keeps_none() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     declare_for_this_thread(Vec::new());
     let mut engine = ling(Some("user"));
     engine

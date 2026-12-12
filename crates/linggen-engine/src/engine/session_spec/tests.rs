@@ -108,6 +108,7 @@ fn work_code_model_family_prompt() {
 
 #[test]
 fn work_code_switch_model_prompt() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     use crate::engine::prompt::PromptPurpose;
     let mut e = typed_by_spec(&code_meta("sess-c", "user", None), "user");
     e.model_id = "test-openai".into();
@@ -123,6 +124,7 @@ fn work_code_switch_model_prompt() {
 /// family's lines, not the first model's; the same family changes nothing.
 #[test]
 fn work_code_a_fallback_to_another_family_gets_its_lines() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     use crate::engine::prompt::PromptPurpose;
     let mut e = typed_by_spec(&code_meta("sess-c", "user", None), "user");
     e.model_id = "test-openai".into();

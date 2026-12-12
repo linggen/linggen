@@ -240,6 +240,7 @@ fn catalogue_an_absent_agent_cannot_reach_app() {
 
 #[test]
 fn catalogue_offering_and_prompt_follow_the_same_allowed_set() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let mut e = engine();
     e.available_skills_metadata = vec![("music".into(), "songs".into(), true)];
     let names = |e: &AgentEngine, allowed: Option<&HashSet<String>>| -> HashSet<String> {
@@ -321,6 +322,7 @@ fn catalogue_of_a_limited_person_names_only_their_skills() {
 
 #[test]
 fn catalogue_prompt_directory_with_many_skills_is_bounded() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let mut e = engine();
     e.installed_skills = (0..300).map(|n| skill(&format!("skill{n}"), "")).collect();
     let prompt = e.system_message("", true, None);

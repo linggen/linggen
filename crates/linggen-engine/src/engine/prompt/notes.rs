@@ -83,6 +83,7 @@ mod tests {
 
     #[test]
     fn her_open_notes_ride_beside_the_turn_and_the_turn_ends_on_her_words() {
+        let _registry = crate::mcp_client::test_memory::global_registry_blocking();
         let agent = "test-notes-block-hers";
         clear(agent);
         let mut e = engine(agent, YINYUE);

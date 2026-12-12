@@ -1704,6 +1704,7 @@ mod member_tests {
 
     #[test]
     fn the_next_full_turn_reloads_parent_rules_without_a_git_repo() {
+        let _registry = crate::mcp_client::test_memory::global_registry_blocking();
         let parent = tempfile::tempdir().unwrap();
         let root = parent.path().join("project");
         std::fs::create_dir(&root).unwrap();
@@ -1729,6 +1730,7 @@ mod member_tests {
     /// with nothing changed it finds nothing changed.
     #[test]
     fn unchanged_project_files_are_not_stale() {
+        let _registry = crate::mcp_client::test_memory::global_registry_blocking();
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join(CLAUDE), "the rules").unwrap();
         let mut engine = engine_at(root.path());
@@ -1748,6 +1750,7 @@ mod member_tests {
     /// line and every other dynamic part stay, the new rules come in.
     #[tokio::test]
     async fn a_rebuilt_system_message_keeps_the_turns_dynamic_parts() {
+        let _registry = crate::mcp_client::test_memory::global_registry().await;
         let root = tempfile::tempdir().unwrap();
         std::fs::write(root.path().join(CLAUDE), "the old rules").unwrap();
         std::fs::write(root.path().join("a.txt"), "a").unwrap();
@@ -2017,6 +2020,7 @@ mod member_tests {
     /// A met rule stays in force when the next turn builds its prompt again.
     #[tokio::test]
     async fn a_met_place_rule_survives_a_prompt_rebuild() {
+        let _registry = crate::mcp_client::test_memory::global_registry().await;
         let root = place_project();
         let (mut engine, mut state) = coding_turn(root.path());
         reply(
@@ -2160,6 +2164,7 @@ mod member_tests {
 
     #[test]
     fn delegated_loop_inherits_plan_mission_skill_and_nested_ceiling() {
+        let _registry = crate::mcp_client::test_memory::global_registry_blocking();
         use crate::engine::prompt::PromptPurpose;
         use std::collections::HashSet;
         let set =
@@ -2540,6 +2545,7 @@ mod member_tests {
     /// numbered notes in their turns' place.
     #[test]
     fn only_the_current_turns_pictures_are_sent() {
+        let _registry = crate::mcp_client::test_memory::global_registry_blocking();
         let mut engine = yinyue_engine();
         engine.prompt_profile.task_bootstrap = false;
         let mut sent = Vec::new();
@@ -2607,6 +2613,7 @@ mod member_tests {
     /// messaged him and started his autonomous loop in the app's chat).
     #[test]
     fn a_withheld_tool_is_not_offered() {
+        let _registry = crate::mcp_client::test_memory::global_registry_blocking();
         let mut engine = yinyue_engine();
         let (_, offered, _) =
             engine.prepare_loop_messages("hi", true, crate::engine::prompt::PromptPurpose::Turn);

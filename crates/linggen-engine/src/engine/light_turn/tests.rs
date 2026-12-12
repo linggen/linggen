@@ -193,6 +193,7 @@ fn silence_and_nothing_are_no_line() {
 /// persona. `cargo test light_vs_full -- --nocapture` prints them.
 #[test]
 fn light_vs_full_prompt_size() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let dir = tempfile::tempdir().unwrap();
     let mut engine = engine_on("http://127.0.0.1:9", dir.path());
     let light = engine.light_system_prompt();
