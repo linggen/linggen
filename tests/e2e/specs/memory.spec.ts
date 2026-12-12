@@ -38,11 +38,13 @@ test('the Memory entry sits in the Data group of the Settings sidebar', async ({
   await expect(page.getByTestId('memory-subview-rows')).toBeVisible();
 });
 
-test('the Memory tab shows review and days', async ({ page, world, httpRequests }) => {
+test('the Memory tab shows the task wall and days', async ({ page, world, httpRequests }) => {
   await openSettings(page, world.url, httpRequests);
   await page.getByRole('button', { name: 'Memory' }).click();
-  await page.getByRole('button', { name: 'Review', exact: true }).click();
-  await expect(page.getByText('No old rows to check.')).toBeVisible();
+  // The task wall holds the long-term rows to check (the old Review tab, S8).
+  await page.getByTestId('memory-view-tasks').click();
+  await expect(page.getByTestId('board-lane-check')).toContainText('No old rows to check.');
+  await page.getByTestId('memory-view-memory').click();
   await page.getByRole('button', { name: 'Days', exact: true }).click();
   await expect(page.getByTestId('memory-day').first().or(page.getByText('No days yet.'))).toBeVisible();
 });
