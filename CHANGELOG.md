@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [3.0.4] - not published yet — the task wall, and voice in every chat on the Mac
+## [3.1.0] - not published yet — the task wall, and voice in every chat on the Mac
 
 - **The task wall.** Memory keeps your open work as tasks: to do, in
   progress, closed. The memory page's 任务墙 tab shows them in lanes — to do,
@@ -15,8 +15,8 @@
 - **The task rules reach your agent.** The plugin keeps one marked block at
   the end of `~/.claude/CLAUDE.md` (Claude Code) or `~/.codex/AGENTS.md`
   (Codex), refreshed when Linggen's text changes; the rest of the file is
-  left byte for byte, and one backup is kept. `/linggen:config
-  --remove-rules` takes it out and keeps it out.
+  left byte for byte, and one backup is kept, as private as the file
+  itself. `/linggen:config --remove-rules` takes it out and keeps it out.
 - **A commit moves its task.** A `Task: <id>` line in a commit message adds
   the commit to that task and starts it; `Task: <id> close` closes it.
 - **Talk in any chat on the Mac, in two modes.** 聊天模式 is the live voice,
@@ -41,7 +41,9 @@
 - **Stop really stops.** A file search still walking when its turn is
   stopped ends with it; an absolute glob skips what `.gitignore` ignores.
 - **Yinyue on the Mac:** a click on her opens a menu — mute, change form,
-  chat, hide. Quiet, she may rest as a white fox.
+  chat, hide. In the Mac download she rests as a white fox while quiet and
+  turns back into the girl to talk; her menu credits the model ("Fox" by
+  pxltiger, CC BY 4.0, recoloured). Other builds keep her the girl.
 - **Yinyue, when you ask her, holds Ling's tools**, with the same card before
   anything destructive, and never says done what no result shows.
 - **Missions:** a run whose only trouble was a refused step no longer wakes
