@@ -11,8 +11,6 @@ import { MoreHorizontal } from 'lucide-react';
 export interface ItemVerb {
   label: string;
   run: () => void;
-  /** Destructive: shown last, in red. */
-  danger?: boolean;
 }
 
 const HOLD_MS = 500;
@@ -59,7 +57,6 @@ export const ItemMenu: React.FC<{
     return () => { document.removeEventListener('pointerdown', away); document.removeEventListener('keydown', key); };
   }, [open, setOpen]);
   if (verbs.length === 0) return null;
-  const ordered = [...verbs.filter((v) => !v.danger), ...verbs.filter((v) => v.danger)];
   return (
     <div ref={box} className="relative shrink-0" onPointerDown={(e) => e.stopPropagation()}>
       <button type="button" aria-label="More actions" aria-haspopup="menu" aria-expanded={open}
@@ -69,9 +66,9 @@ export const ItemMenu: React.FC<{
       </button>
       {open && (
         <div role="menu" className="absolute top-full right-0 mt-1 z-30 min-w-[150px] py-1 rounded-md shadow-lg border border-slate-200 dark:border-white/10 bg-white dark:bg-slate-800">
-          {ordered.map((v) => (
+          {verbs.map((v) => (
             <button key={v.label} role="menuitem" type="button"
-              className={`w-full text-left px-3 py-1.5 text-xs ${v.danger ? 'text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10' : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5'}`}
+              className="w-full text-left px-3 py-1.5 text-xs text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-white/5"
               onClick={(e) => { e.stopPropagation(); setOpen(false); v.run(); }}>
               {v.label}
             </button>

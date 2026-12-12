@@ -538,8 +538,8 @@ must be easy to write, hard to miss, and visible to the person.
   `[date]` line), id, scope and links; untouched two days is marked red. All
   of that is the store's `task_get` item (`ops/tasks.rs` `item`, which carries
   `last`); the page only places it (`ui/…/memory/boardLanes.mts`). A card
-  to check offers 关掉 (close, as checked) and 改写 (rewrite, then close);
-  delete is in its menu. One ⋯ menu and long-press per card, no drag: a move
+  to check offers 关掉 (close, as checked) and 改写 (rewrite, then close).
+  One ⋯ menu and long-press per card, no drag: a move
   is `update {status}`, and back to `todo` asks for the reason line the
   store requires. A folder filter keeps one directory. The phone has no
   board.

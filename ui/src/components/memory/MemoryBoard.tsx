@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { confirmDialog, promptDialog } from '../../lib/confirmDialog';
+import { promptDialog } from '../../lib/confirmDialog';
 import { ItemMenu, useLongPress, type ItemVerb } from '../ItemMenu';
 import { startSolve } from './dreamApi.mts';
 import { OpenRun } from './OpenRun';
@@ -66,12 +66,6 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
     if (why) await memory.update(card.id, { status: to, log_line: why });
   });
   const settle = (card: Card) => act('close the row', async () => { await memory.update(card.id, { status: 'close' }); onSettled(); });
-  const remove = (card: Card) => act('delete the row', async () => {
-    if (!(await confirmDialog('Delete this row? This cannot be undone.'))) return;
-    await memory.remove(card.id);
-    if (detail?.id === card.id) setDetail(null);
-    onSettled();
-  });
   const solve = async () => {
     setSolving(true); setNotice(''); setRun(null);
     try {
@@ -89,8 +83,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
     if (card.lane === 'check') {
       return [open,
         { label: 'Rewrite', run: () => setDetail({ id: card.id, rewrite: true }) },
-        { label: 'Close it', run: () => settle(card) },
-        { label: 'Delete', run: () => remove(card), danger: true }];
+        { label: 'Close it', run: () => settle(card) }];
     }
     return [open, ...movesFrom(card.lane).map((to) => ({ label: MOVE_WORD[to], run: () => move(card, to) }))];
   };
@@ -184,7 +177,7 @@ const Folded: React.FC<{ cards: Card[]; fold: boolean; render: (card: Card) => R
   return (
     <>
       {shown.map(render)}
-      {rest > 0 && <button type="button" className="block w-full text-center text-xs text-slate-500 py-1 hover:underline" onClick={() => setAll(true)}>{`${rest} more`}</button>}
+      {rest > 0 && <button type="button" className="block w-full text-center text-xs text-slate-500 py-1 hover:underline" onClick={() => setAll(true)}>{`${rest} more cards`}</button>}
     </>
   );
 };
