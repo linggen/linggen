@@ -10,6 +10,7 @@
 #   inplace_after              the release serves the same store: every row and tier, one backup for its version
 #   inplace_writes             a row written through the release
 #   inplace_rollback <version> `ling update --rollback` ran: ling.prev finds every row, the release's included
+#   inplace_rollback_refused <version> <schema>  the same across a store schema step: ling.prev refuses the store, plainly
 #   inplace_forward            `ling update --rollback` again: the release finds every row, no second backup
 
 IP_SEEDED=0 IP_INODE="" IP_PREV_SHA="" IP_BY="baseline engine"
@@ -159,6 +160,25 @@ inplace_rollback() { # prev-version
 }
 
 # `ling update --rollback` again: the release back on the same store.
+# The rollback across a store schema step (upgrade.sh reads the step from the
+# store): the older engine refuses the newer store and says so — memory
+# answers MEMORY_UNAVAILABLE naming the store's schema — and leaves it in
+# place. doc/memory-spec.md decides this (an older engine refuses a newer
+# store; no readers for old formats); inplace_forward then finds every row.
+inplace_rollback_refused() { # prev-version store-schema
+  local p="ling update --rollback" body="" i
+  ip_wait_engine_version "$1" 90
+  for ((i = 0; i < 60; i++)); do
+    body="$(curl -sS -m 3 "$ENGINE_MEM/api/health" 2>/dev/null)"
+    grep -q "schema v$2" <<<"$body" && break
+    sleep 1
+  done
+  jq -e '.ok != true and .code == "MEMORY_UNAVAILABLE"' <<<"$body" >/dev/null 2>&1 && grep -q "schema v$2" <<<"$body"
+  check "$p: v$1 refuses the schema v$2 store and says so" $? "health: $(head -c 200 <<<"$body")" "$(jq -r '.error // empty' <<<"$body" 2>/dev/null | head -c 160)"
+  ip_inode_check "$p"
+  ip_snapshot
+}
+
 inplace_forward() {
   local p="ling update --rollback again" v
   v="$(ver_of "$LING")"

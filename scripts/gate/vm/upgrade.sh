@@ -75,7 +75,9 @@ else
   MEM_KIND=none
   fail "upgrade: the baseline's memory answers" "nothing listens on $LP and $ENGINE_MEM/api/health is not ok"
 fi
-rows_before="$("$MEM" stats 2>/dev/null | jq -r '.total // empty')"
+"$MEM" stats >"$OUT/stats-before.json" 2>/dev/null
+rows_before="$(jq -r '.total // empty' "$OUT/stats-before.json" 2>/dev/null)"
+schema_before="$(jq -r '.schema_version // empty' "$OUT/stats-before.json" 2>/dev/null)"
 sessions_before="$(ls "$LG/sessions" 2>/dev/null | wc -l | tr -d ' ')"
 info "upgrade: old state" "$rows_before memory rows, $sessions_before sessions"
 
@@ -204,7 +206,15 @@ if [ -n "$schema" ] && [ "$schema" -lt 2 ] 2>/dev/null; then
   "$MEM" stats >"$OUT/stats2.json" 2>&1
   [ "$(jq -r .total "$OUT/stats2.json")" = "$rows_before" ] && [ "$(jq -r .schema_version "$OUT/stats2.json")" = 2 ]
   check "store: migrated to schema 2, rows kept" $? "$(head -c 160 "$OUT/stats2.json")"
+  schema="$(jq -r '.schema_version // empty' "$OUT/stats2.json")"
 fi
+# Did the release step the store's schema? Read from the store itself, before
+# and after, so the next step needs no edit here. Across a step an older
+# engine refuses the newer store (doc/memory-spec.md: the store's step at
+# open; no readers for old formats) — the rollback below expects that.
+store_stepped=false
+[ -n "$schema_before" ] && [ -n "$schema" ] && [ "$schema" -gt "$schema_before" ] 2>/dev/null && store_stepped=true
+info "store: schema" "v${schema_before:-?} → v${schema:-?}$($store_stepped && echo ' — a step: a rollback is refused by the older engine')"
 "$MEM" session-start --format json >"$OUT/session-start.json" 2>&1
 check "store: session_start answers" $? "$(head -c 160 "$OUT/session-start.json")"
 "$MEM" list --limit 50 >"$OUT/list.json" 2>&1 && grep -q 'Lisbon' "$OUT/list.json"
@@ -248,8 +258,12 @@ if real_prev "ling" "$LING" "$OUT/ling.old"; then
   # An engine from before 2.3.0 starts its memory as `ling-mem start`, and
   # ~/.local/bin/ling-mem is the stand-in, which starts nothing: the rollback
   # puts ling-mem.prev back before that engine starts.
-  if [ "$TK_SEEDED" = 1 ]; then
+  if [ "$TK_SEEDED" = 1 ] && $store_stepped; then
+    gap "ling update --rollback: memory on ling.prev" "the store stepped v$schema_before → v$schema: the old daemon's refusal across a step is not checked on the takeover path"
+  elif [ "$TK_SEEDED" = 1 ]; then
     takeover_engine_rollback "$pv" "$prev_hosts_memory"
+  elif [ "$IP_SEEDED" = 1 ] && $prev_hosts_memory && $store_stepped; then
+    inplace_rollback_refused "$pv" "$schema"
   elif [ "$IP_SEEDED" = 1 ] && $prev_hosts_memory; then
     inplace_rollback "$pv"
   elif [ "$IP_SEEDED" = 1 ]; then

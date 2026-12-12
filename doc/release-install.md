@@ -224,9 +224,15 @@ baseline that already ran this version is a GAP: no backup is due), every
 row by id with its tier, the core row in `ling mem session-start`, the
 stand-in at the release's version with `ling-mem.prev` as it was, MCP at
 `/mem/mcp` and `/mcp` (and 410 at `/mcp/memory`), and a row written through the release. `ling update --rollback`
-to `ling.prev`: every row there, the release's included, no new backup when
-that version's marker was there, and a write; rolling forward finds every
-row and takes no second backup.
+to `ling.prev` within one store schema: every row there, the release's
+included, no new backup when that version's marker was there, and a write.
+Across a store schema step — read from the store, `ling mem stats` before
+and after the upgrade, never from a list of versions — the older engine
+refuses the newer store and says so: memory answers `MEMORY_UNAVAILABLE`
+naming the store's schema, and the store stays in place
+(`doc/memory-spec.md`: an older engine refuses a newer store; no readers
+for old formats). Either way, rolling forward finds every row and takes no
+second backup.
 
 Plugins: `linggen-prev` (2.2.x) has `linggen@linggen-memory` in Claude Code,
 as the builder's own Macs do. After `install-plugin.sh`, first install and
