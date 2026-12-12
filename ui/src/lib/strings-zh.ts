@@ -348,6 +348,7 @@ export const ZH: Record<string, string> = {
   'Mute': '静音',
   'Unmute': '取消静音',
   'Transform': '变身',
+  'recoloured': '已改色',
   'Hide': '隐藏',
   'Spoken': '语音',
   'Listening…': '正在听…',

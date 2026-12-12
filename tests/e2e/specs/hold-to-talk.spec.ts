@@ -129,6 +129,35 @@ test.describe('asked aloud by a held press', () => {
   });
 });
 
+// Her fox form is a third-party model (CC BY 4.0, ui/src/components/yinyue/foxCredit.ts):
+// its credit rides in her menu wherever the fox loaded, and nowhere it did not
+// (a build without the file, as on Linux). The file is kept out of the public
+// repo, so the present case runs only where the build has it.
+test.describe("the fox's credit", () => {
+  test.use({ throttleFrames: true, scenario: { scripts: { yinyue: [{ text: "I'm here." }] } } });
+
+  test('no fox file: her menu carries no credit', async ({ page, world, httpRequests }) => {
+    await page.route('**/yinyue-fox.glb', (r) => r.fulfill({ status: 404, body: '' }));
+    await page.goto(world.url);
+    await expectWebRtc(page, httpRequests);
+    await her(page).click();
+    await expect(page.getByTestId('yinyue-menu').getByRole('menuitem', { name: 'Chat' })).toBeVisible();
+    await expect(page.getByTestId('yinyue-fox-credit')).toHaveCount(0);
+  });
+
+  test('the fox loaded: her menu credits its author and licence', async ({ page, world, httpRequests }) => {
+    const fox = await page.request.get(`${world.url}/yinyue-fox.glb`);
+    test.skip(!fox.ok(), 'this build has no fox file');
+    await page.goto(world.url);
+    await expectWebRtc(page, httpRequests);
+    await her(page).click();
+    const credit = page.getByTestId('yinyue-fox-credit');
+    await expect(credit).toContainText('Fox by pxltiger');
+    await expect(credit.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
+    await expect(credit).toContainText('recoloured');
+  });
+});
+
 test.describe('nothing heard', () => {
   test.use({ throttleFrames: true, scenario: { scripts: { yinyue: [{ text: "I'm here." }] } } });
 

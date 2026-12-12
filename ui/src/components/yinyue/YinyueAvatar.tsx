@@ -26,7 +26,8 @@
  * voice playing or her words in the bubble — she is the girl. Double-click
  * (or the menu's Transform) switches by hand; her next start or end of talking goes back to that rule.
  * This component is the one place that decides the form; PetStage plays it.
- * Without the fox file she stays the girl.
+ * Without the fox file she stays the girl. The fox is a third-party model
+ * (CC BY 4.0): once it loads, her menu carries its credit (`foxCredit.ts`).
  *
  * Loads `/yinyue.vrm` — Yinyue's original VRoid model (authored in-house).
  * Audio is independent of the model, so the voice still works if it fails.
@@ -35,6 +36,7 @@ import React, { useEffect, useRef, useState } from 'react';
 // Type-only: the renderer (three.js + three-vrm) is loaded on mount, in its own chunk.
 import type { PetStage, EmotionName, ActionName, SeqStep, Form } from './PetStage';
 import { loadIntents, pickClip, type PetIntent } from './petActions';
+import { FOX_CREDIT, FOX_URL } from './foxCredit';
 import { getMouthOpening } from '../../lib/eventHandlers/yinyue';
 import { useUiStore } from '../../stores/uiStore';
 import { postToParent } from '../../lib/parentFrame';
@@ -81,8 +83,10 @@ const readBodyHidden = (): boolean => {
 };
 
 /** The click menu's size (px), to keep it inside her box. */
-const MENU_W = 96;
+const MENU_W = 112;
 const MENU_H = 128;
+/** The fox's credit line under the menu (px), there only with the fox. */
+const CREDIT_H = 36;
 
 /** After she stops talking, the girl stays this long before the fox returns. */
 const FOX_RETURN_MS = 1500;
@@ -100,6 +104,8 @@ export const YinyueAvatar: React.FC = () => {
   const [composing, setComposing] = useState(false);
   /** The click menu, where it opened (px in her box); null when closed. */
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  /** The fox model loaded here: her fox form exists, and so does its credit. */
+  const [hasFox, setHasFox] = useState(false);
   const [draft, setDraft] = useState('');
   const { view: heardView, label: talkState } = useTalk();
   const muted = useUiStore((s) => s.petMuted);
@@ -149,7 +155,9 @@ export const YinyueAvatar: React.FC = () => {
           .load('/yinyue.vrm')
           .then(() => { if (stageRef.current === s) tellHost('ready'); })
           .catch((e) => console.warn('[yinyue] avatar model load failed', e));
-        s.loadFox('/yinyue-fox.glb').catch((e) => console.info('[yinyue] no fox form here — she stays the girl', e));
+        s.loadFox(FOX_URL)
+          .then(() => { if (stageRef.current === s) setHasFox(true); })
+          .catch((e) => console.info('[yinyue] no fox form here — she stays the girl', e));
         const tick = () => {
           raf = requestAnimationFrame(tick);
           s.setMouthTarget(getMouthOpening());
@@ -165,6 +173,7 @@ export const YinyueAvatar: React.FC = () => {
         mounted.dispose();
         stageRef.current = null;
         setStage(null);
+        setHasFox(false);
         tellHost('gone');
       }
     };
@@ -301,7 +310,7 @@ export const YinyueAvatar: React.FC = () => {
   function openMenu(e: React.MouseEvent<HTMLCanvasElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - box.left, 4), box.width - MENU_W - 4);
-    const y = Math.min(Math.max(e.clientY - box.top, 4), box.height - MENU_H - 4);
+    const y = Math.min(Math.max(e.clientY - box.top, 4), box.height - MENU_H - (hasFox ? CREDIT_H : 0) - 4);
     setComposing(false);
     setMenuAt((m) => (m ? null : { x, y }));
   }
@@ -409,6 +418,18 @@ export const YinyueAvatar: React.FC = () => {
                 {item.label}
               </button>
             ))}
+            {hasFox && (
+              <p data-testid="yinyue-fox-credit" className="mt-1 border-t border-white/10 px-3 pt-1 text-[10px] leading-tight text-zinc-400">
+                <a data-no-i18n href={FOX_CREDIT.source} target="_blank" rel="noopener noreferrer" className="hover:text-zinc-200">
+                  Fox by {FOX_CREDIT.author}
+                </a>
+                <br />
+                <a data-no-i18n href={FOX_CREDIT.licenceUrl} target="_blank" rel="noopener noreferrer" className="hover:text-zinc-200">
+                  {FOX_CREDIT.licence}
+                </a>
+                {', '}{FOX_CREDIT.change}
+              </p>
+            )}
           </div>
         </>
       )}
