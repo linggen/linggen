@@ -32,7 +32,7 @@
  * Loads `/yinyue.vrm` — Yinyue's original VRoid model (authored in-house).
  * Audio is independent of the model, so the voice still works if it fails.
  */
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 // Type-only: the renderer (three.js + three-vrm) is loaded on mount, in its own chunk.
 import type { PetStage, EmotionName, ActionName, SeqStep, Form } from './PetStage';
 import { loadIntents, pickClip, type PetIntent } from './petActions';
@@ -82,11 +82,8 @@ const readBodyHidden = (): boolean => {
   try { return window.localStorage.getItem(BODY_HIDDEN_KEY) === '1'; } catch { return false; }
 };
 
-/** The click menu's size (px), to keep it inside her box. */
+/** The click menu's width (px), to keep it inside her box; its height is measured. */
 const MENU_W = 112;
-const MENU_H = 128;
-/** The fox's credit line under the menu (px), there only with the fox. */
-const CREDIT_H = 36;
 
 /** After she stops talking, the girl stays this long before the fox returns. */
 const FOX_RETURN_MS = 1500;
@@ -104,6 +101,16 @@ export const YinyueAvatar: React.FC = () => {
   const [composing, setComposing] = useState(false);
   /** The click menu, where it opened (px in her box); null when closed. */
   const [menuAt, setMenuAt] = useState<{ x: number; y: number } | null>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
+  // Kept inside her box by its drawn height (the fox's credit makes it taller):
+  // opened too low, it moves up before it is painted.
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    const box = wrapRef.current;
+    if (!menuAt || !menu || !box) return;
+    const lowest = Math.max(4, box.clientHeight - menu.offsetHeight - 4);
+    if (menuAt.y > lowest) setMenuAt({ x: menuAt.x, y: lowest });
+  }, [menuAt]);
   /** The fox model loaded here: her fox form exists, and so does its credit. */
   const [hasFox, setHasFox] = useState(false);
   const [draft, setDraft] = useState('');
@@ -310,7 +317,7 @@ export const YinyueAvatar: React.FC = () => {
   function openMenu(e: React.MouseEvent<HTMLCanvasElement>) {
     const box = e.currentTarget.getBoundingClientRect();
     const x = Math.min(Math.max(e.clientX - box.left, 4), box.width - MENU_W - 4);
-    const y = Math.min(Math.max(e.clientY - box.top, 4), box.height - MENU_H - (hasFox ? CREDIT_H : 0) - 4);
+    const y = Math.max(e.clientY - box.top, 4); // moved up once drawn, if it would overflow
     setComposing(false);
     setMenuAt((m) => (m ? null : { x, y }));
   }
@@ -399,6 +406,7 @@ export const YinyueAvatar: React.FC = () => {
           {/* A press anywhere else closes it. */}
           <div className="absolute inset-0" data-no-drag onPointerDown={() => setMenuAt(null)} />
           <div
+            ref={menuRef}
             role="menu"
             data-no-drag
             data-testid="yinyue-menu"

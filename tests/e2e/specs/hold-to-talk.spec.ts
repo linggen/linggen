@@ -145,16 +145,23 @@ test.describe("the fox's credit", () => {
     await expect(page.getByTestId('yinyue-fox-credit')).toHaveCount(0);
   });
 
-  test('the fox loaded: her menu credits its author and licence', async ({ page, world, httpRequests }) => {
+  test('the fox loaded: her menu credits its author and licence, inside her box', async ({ page, world, httpRequests }) => {
     const fox = await page.request.get(`${world.url}/yinyue-fox.glb`);
     test.skip(!fox.ok(), 'this build has no fox file');
     await page.goto(world.url);
     await expectWebRtc(page, httpRequests);
-    await her(page).click();
     const credit = page.getByTestId('yinyue-fox-credit');
+    await expect(async () => { // the credit comes once the fox has loaded; a tap with the menu open closes it
+      const box = (await her(page).boundingBox())!;
+      await her(page).click({ position: { x: box.width / 2, y: box.height - 4 } }); // low: the menu must move up
+      await expect(credit).toBeVisible({ timeout: 1000 });
+    }).toPass();
     await expect(credit).toContainText('Fox by pxltiger');
     await expect(credit.getByRole('link', { name: 'CC BY 4.0' })).toHaveAttribute('href', 'https://creativecommons.org/licenses/by/4.0/');
     await expect(credit).toContainText('recoloured');
+    const box = (await her(page).boundingBox())!;
+    const menu = (await page.getByTestId('yinyue-menu').boundingBox())!;
+    expect(menu.y + menu.height).toBeLessThanOrEqual(box.y + box.height);
   });
 });
 
