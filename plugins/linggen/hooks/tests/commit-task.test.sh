@@ -10,7 +10,7 @@ plugin="$(cd "$here/../.." && pwd)"
 command -v python3 >/dev/null 2>&1 || { echo "skip: no python3"; exit 0; }
 command -v git >/dev/null 2>&1 || { echo "skip: no git"; exit 0; }
 tmp="$(mktemp -d "$here/.tmp.XXXXXX")" || exit 1
-trap 'kill "${srv:-0}" 2>/dev/null; rm -rf "$tmp"' EXIT
+trap '[ -z "${srv:-}" ] || kill "$srv" 2>/dev/null; rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp" GIT_CONFIG_NOSYSTEM=1
 mkdir -p "$HOME"
 export LINGGEN_DATA_DIR="$tmp/.linggen"

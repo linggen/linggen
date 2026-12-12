@@ -107,16 +107,25 @@ BEGIN="$BEGIN" END="$END" BLOCK="$block" exec perl -e '
   if (!-d $dir) {
     system("mkdir", "-p", $dir) == 0 or fail("cannot create $dir");
   }
+  # The backup and the new file carry the mode of the file from their first
+  # byte (a private 600 CLAUDE.md never has a 644 copy beside it).
   my $mode = -e $path ? (stat($path))[2] & 07777 : 0644;
+  use Fcntl qw(O_WRONLY O_CREAT O_EXCL);
+  sub write_new {
+    my ($to, $bytes, $mode) = @_;
+    unlink $to;
+    sysopen(my $fh, $to, O_WRONLY | O_CREAT | O_EXCL, $mode & 0600) or return 0;
+    binmode $fh;
+    print $fh $bytes or return 0;
+    close $fh or return 0;
+    chmod $mode, $to;
+    return 1;
+  }
   if (-e $path) {
-    open(my $bk, ">:raw", "$path.linggen-bak") or fail("cannot back up $path");
-    print $bk $text; close $bk or fail("cannot back up $path");
+    write_new("$path.linggen-bak", $text, $mode) or fail("cannot back up $path");
   }
   my $tmp = "$path.linggen-tmp.$$";
-  open(my $o, ">:raw", $tmp) or fail("cannot write $tmp");
-  print $o $out;
-  close $o or do { unlink $tmp; fail("cannot write $tmp") };
-  chmod $mode, $tmp;
+  write_new($tmp, $out, $mode) or do { unlink $tmp; fail("cannot write $tmp") };
   rename($tmp, $path) or do { unlink $tmp; fail("cannot replace $path") };
   exit 0;
 ' "$cmd" "$file"

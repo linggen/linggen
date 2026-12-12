@@ -8,7 +8,7 @@
 set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d "$here/.tmp.XXXXXX")" || exit 1
-trap '{ kill "${srv:-0}"; wait "${srv:-0}"; } 2>/dev/null; rm -rf "$tmp"' EXIT
+trap '[ -z "${srv:-}" ] || { kill "$srv"; wait "$srv"; } 2>/dev/null; rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp"; mkdir -p "$HOME"
 export LINGGEN_DATA_DIR="$tmp/.linggen" LINGGEN_RECALL_DISABLE=0
 fail() { printf 'FAIL %s\n' "$1" >&2; exit 1; }

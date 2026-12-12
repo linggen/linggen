@@ -3,7 +3,8 @@
 # the one writer; text from Linggen's session_start answer):
 # - ensure twice gives one block; ensure after a text change replaces it in
 #   place; remove gives back the file's bytes, whatever its end; a symlinked file
-#   is written through its link; a block with no end is left alone.
+#   is written through its link; the file and its backup keep its mode; a
+#   block with no end is left alone.
 # - SessionStart (autostart.sh) writes it into the host's own file — Claude
 #   Code's CLAUDE.md, Codex's AGENTS.md — only when the answer carries it, and not
 #   once /linggen:config --remove-rules kept it out; --add-rules lets it back.
@@ -13,7 +14,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 plugin="$(cd "$here/../.." && pwd)"
 rb="$plugin/scripts/rules-block.sh"
 tmp="$(mktemp -d "$here/.tmp.XXXXXX")" || exit 1
-trap 'kill "${srv:-0}" 2>/dev/null; rm -rf "$tmp"' EXIT
+trap '[ -z "${srv:-}" ] || kill "$srv" 2>/dev/null; rm -rf "$tmp"' EXIT
 export HOME="$tmp/home" TMPDIR="$tmp"
 mkdir -p "$HOME/.claude/plugins" "$HOME/.codex/plugins"
 ln -s "$plugin" "$HOME/.claude/plugins/linggen"
@@ -58,6 +59,20 @@ printf 'linked\n' >"$d/target"; ln -s target "$d/link"
 ensure "$one" "$d/link"
 [ -L "$d/link" ] || fail "the symlink was replaced"
 [ "$(count "$d/target")" = 1 ] || fail "the link's file did not get the block"
+
+# A private file stays private: the changed file and its backup keep its mode,
+# and an old backup made world-readable is put back to it.
+mode() { stat -c %a "$1" 2>/dev/null || stat -f %Lp "$1"; }
+printf 'private\n' >"$d/priv"; chmod 600 "$d/priv"
+ensure "$one" "$d/priv"
+[ "$(mode "$d/priv")" = 600 ] || fail "the file's mode became $(mode "$d/priv")"
+[ "$(mode "$d/priv.linggen-bak")" = 600 ] || fail "the backup's mode is $(mode "$d/priv.linggen-bak"), not the file's 600"
+chmod 644 "$d/priv.linggen-bak"
+ensure "$two" "$d/priv"
+[ "$(mode "$d/priv.linggen-bak")" = 600 ] || fail "an old 644 backup stayed $(mode "$d/priv.linggen-bak")"
+printf 'shared\n' >"$d/open644"; chmod 644 "$d/open644"
+ensure "$one" "$d/open644"
+[ "$(mode "$d/open644.linggen-bak")" = 644 ] || fail "a 644 file's backup is $(mode "$d/open644.linggen-bak")"
 
 # A block with no end, or two blocks: left alone.
 printf 'x\n%s\nno end here\n' "$B" >"$d/open"; cp "$d/open" "$d/open.orig"
