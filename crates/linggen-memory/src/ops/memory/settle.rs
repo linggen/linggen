@@ -218,7 +218,7 @@ pub(super) fn changed_status(
 }
 
 /// `[YYYY-MM-DD] …`
-fn log_line(line: &str) -> bool {
+pub(crate) fn log_line(line: &str) -> bool {
     let b = line.as_bytes();
     b.len() >= 12
         && b[0] == b'['

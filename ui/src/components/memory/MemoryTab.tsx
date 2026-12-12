@@ -4,7 +4,7 @@ import { AddRowDialog } from './AddRowDialog';
 import { ForgetDialog } from './ForgetDialog';
 import { MemoryDetail } from './MemoryDetail';
 import { MemoryDays } from './MemoryDays';
-import { MemoryReview } from './MemoryReview';
+import { MemoryBoard } from './MemoryBoard';
 import { MemorySettings } from './MemorySettings';
 import { MemoryList } from './MemoryList';
 import { MemoryStats } from './MemoryStats';
@@ -17,6 +17,11 @@ import { filterOf, useMemoryRows, type Query } from './useMemoryRows';
 const KEPT = 'Saved. It shows here once memory has loaded.';
 
 type Dialog = 'add' | 'forget' | null;
+
+const VIEWS = ['Memory', 'Task wall'] as const;
+type View = typeof VIEWS[number];
+const SUBVIEWS = ['Rows', 'Days', 'Settings'] as const;
+type Subview = typeof SUBVIEWS[number];
 
 /** Why a list is empty, in a few words. */
 function emptyWhy(q: Query): string {
@@ -31,8 +36,10 @@ function emptyWhy(q: Query): string {
 export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => {
   const rows = useMemoryRows();
   const { query, change } = rows;
-  const [reviewCount, setReviewCount] = useState(0);
-  const [subview, setSubview] = useState<'Rows' | 'Days' | 'Review' | 'Settings'>('Rows');
+  // Two tabs (Hanli's prototype v2): the memory itself, and the task wall,
+  // which also holds the long-term rows to check (the old Review tab).
+  const [view, setView] = useState<View>('Memory');
+  const [subview, setSubview] = useState<Subview>('Rows');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [dialog, setDialog] = useState<Dialog>(null);
@@ -43,8 +50,6 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
 
   const selected = rows.rows.find((r) => r.id === selectedId) ?? null;
   const changed = () => setStatsVersion((v) => v + 1);
-
-  useEffect(() => { void memory.toCheck().then((q) => setReviewCount(q.total)).catch(() => {}); }, []);
 
   // Ticks follow the rows that are still listed.
   useEffect(() => {
@@ -95,18 +100,28 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
 
   return (
     <div className="space-y-4">
+      <div className="flex gap-1" role="tablist">
+        {VIEWS.map((v) => (
+          <button key={v} role="tab" aria-selected={view === v} data-testid={`memory-view-${v === 'Memory' ? 'memory' : 'tasks'}`}
+            className={`px-3 py-1.5 min-h-11 md:min-h-0 rounded-lg text-sm font-bold ${view === v ? 'bg-slate-800 text-white dark:bg-white dark:text-slate-900' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'}`}
+            onClick={async () => { if (await mayLeave()) setView(v); }}>
+            {v}
+          </button>
+        ))}
+      </div>
+      {view === 'Task wall' && <MemoryBoard canOpenRun={canOpenRun} onSettled={() => { void rows.reload(); changed(); }} />}
+      {view === 'Memory' && <>
       <MemoryStats version={statsVersion} />
 
       <div className="flex gap-1">
-        {(['Rows', 'Days', 'Review', 'Settings'] as const).map((view) => (
-          <button key={view} className={`px-3 py-1.5 min-h-11 md:min-h-0 rounded-lg text-xs font-bold ${subview === view ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'}`} onClick={async () => { if (await mayLeave()) setSubview(view); }}>
-            {view}{view === 'Review' && reviewCount > 0 && ` (${reviewCount})`}
+        {SUBVIEWS.map((sv) => (
+          <button key={sv} className={`px-3 py-1.5 min-h-11 md:min-h-0 rounded-lg text-xs font-bold ${subview === sv ? 'bg-blue-600 text-white' : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-white/5'}`} onClick={async () => { if (await mayLeave()) setSubview(sv); }}>
+            {sv}
           </button>
         ))}
       </div>
       {/* SUBVIEW MOUNT */}
       {subview === 'Days' && <MemoryDays canOpenRun={canOpenRun} />}
-      {subview === 'Review' && <MemoryReview canOpenRun={canOpenRun} onCount={setReviewCount} onSettled={() => { void rows.reload(); }} />}
       {subview === 'Settings' && <MemorySettings />}
       {subview === 'Rows' && <div data-testid="memory-subview-rows" className="space-y-3">
         <MemoryToolbar
@@ -154,6 +169,7 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
           )}
         </div>
       </div>}
+      </>}
 
       {dialog === 'add' && (
         <AddRowDialog

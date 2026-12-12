@@ -154,6 +154,17 @@ fn next_line(row: &Row) -> Option<String> {
         .map(|l| l.chars().take(LINE_CHARS).collect())
 }
 
+/// Why it stands as it does: the last `[date]` line, the newest change —
+/// the board's reason line, so a card says what moved it last.
+fn last_line(row: &Row) -> Option<String> {
+    row.content
+        .lines()
+        .map(str::trim)
+        .filter(|l| settle::log_line(l))
+        .last()
+        .map(|l| l.chars().take(LINE_CHARS).collect())
+}
+
 /// The local day a row was last written (`updated_at`, else `created_at`).
 pub(crate) fn touched_day(row: &Row) -> String {
     let at: DateTime<Utc> = row.activity_timestamp();
@@ -169,6 +180,9 @@ fn item(row: &Row, now: DateTime<Utc>) -> Value {
     });
     if let Some(next) = next_line(row) {
         out["next"] = json!(next);
+    }
+    if let Some(last) = last_line(row) {
+        out["last"] = json!(last);
     }
     if let Some(scope) = &row.scope {
         out["scope"] = json!(scope);
@@ -352,7 +366,9 @@ mod tests {
         assert_eq!(first_todo["title"], "old todo");
         assert_eq!(first_todo["next"], "waits on the vet");
         assert_eq!(first_todo["untouched_days"], 3);
+        assert_eq!(first_todo["last"], "[2026-12-01] opened");
         assert!(open["tasks"][1].get("untouched_days").is_none());
+        assert!(open["tasks"][1].get("last").is_none());
 
         let closed = get(&state, json!({ "task_status": "close" })).await;
         assert_eq!(ids(&closed), [done.id.clone()]);

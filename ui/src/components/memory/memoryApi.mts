@@ -36,6 +36,31 @@ export interface MemoryRow {
 /** The old rows to check, the same list `/linggen:solve` works through. */
 export interface ToCheck { total: number; rows: MemoryRow[] }
 
+export type TaskStatus = 'todo' | 'active' | 'close';
+
+/** One task as the store lists it (`ops/tasks.rs` `item`): every field here
+ *  is decided there, the board only shows it. */
+export interface TaskItem {
+  id: string;
+  status: TaskStatus;
+  /** The first line. */
+  title: string;
+  /** The local day it was last written, `YYYY-MM-DD`. */
+  touched: string;
+  /** What holds now and what is left. */
+  next?: string;
+  /** The last `[date] …` line: what moved it last. */
+  last?: string;
+  scope?: string;
+  links?: string[];
+  /** An open task untouched this many days (two or more). */
+  untouched_days?: number;
+}
+export interface Tasks { total: number; tasks: TaskItem[]; more?: number }
+
+/** The most tasks one list asks for (the store's own cap). */
+export const TASKS_MAX = 100;
+
 export interface MemoryDay {
   date: string; state?: string; dreamed?: boolean; scanned?: boolean; rows: number; unjudged: number; past_ttl: number;
   harvested_at: string | null; remembered_at: string | null; judged: number; promoted: number | null; forgotten: number | null;
@@ -194,15 +219,18 @@ export interface Patch {
   from?: string;
   tier?: Tier;
   scope?: string | null;
-  /** The row is checked: corrected, or fine as it is. */
-  status?: 'close';
+  /** A task moved, or a row to check settled (`close`). */
+  status?: TaskStatus;
+  /** One line the store dates and adds under the text (`[today] …`): the
+   *  reason a move to `todo` must carry. Goes without `content`. */
+  log_line?: string;
 }
 
 export function updateBody(id: string, patch: Patch): Record<string, unknown> {
   // This page is the person's own hands: an edit here is directed by them,
   // which the store's guard on rewriting a user-voiced row asks to be told.
   const body: Record<string, unknown> = { id, user_directed: true };
-  for (const key of ['content', 'type', 'from', 'tier', 'status'] as const) {
+  for (const key of ['content', 'type', 'from', 'tier', 'status', 'log_line'] as const) {
     if (patch[key] !== undefined) body[key] = patch[key];
   }
   if (patch.scope === null) body.clear_scope = true;
@@ -216,6 +244,9 @@ export const memory = {
   stats: () => call<MemoryStats>('stats'),
   days: () => call<MemoryDays>('days', {}),
   toCheck: () => call<ToCheck>('chains', { kind: 'solve', limit: 1000 }),
+  /** The tasks: the open ones, or those with one status. */
+  tasks: (status?: TaskStatus) =>
+    call<Tasks>('tasks', status ? { task_status: status, count: TASKS_MAX } : { count: TASKS_MAX }),
   get: (id: string) => call<MemoryRow | null>('get', { id }),
 
   list: (tab: TabKey, f: Filter, sort: Sort, offset: number) =>

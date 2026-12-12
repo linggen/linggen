@@ -1,0 +1,148 @@
+/**
+ * The task wall's columns (`doc/memory-spec.md` § Decided 2026-12-11, Board).
+ * Pure, so node can test it. What a task says — title, next step, last line,
+ * links, "untouched" — is decided by the store (`ops/tasks.rs` `item`); here
+ * it is only placed and worded. The long-term rows to check are not tasks:
+ * they have their own lane, read from the same list `/linggen:solve` works.
+ */
+
+import type { MemoryRow, TaskItem, TaskStatus } from './memoryApi.mts';
+import { namedRows, textAndLog } from './memoryFormat.mts';
+
+export type Lane = 'todo' | 'active' | 'check' | 'close';
+export const LANES: readonly Lane[] = ['todo', 'active', 'check', 'close'];
+
+/** How far back the done column looks, in days (today counts as one). */
+export const DONE_DAYS = 7;
+
+/** One card, whichever lane it is in. */
+export interface Card {
+  id: string;
+  lane: Lane;
+  title: string;
+  next?: string;
+  /** The last dated line, as `MM-DD · what`. */
+  why?: string;
+  scope?: string;
+  links: string[];
+  /** Days untouched, set only when the store marks it (two or more). */
+  untouched?: number;
+  /** The person's own words (a row to check written by them). */
+  theirs?: boolean;
+  /** The local day it was last written, `YYYY-MM-DD`. */
+  touched?: string;
+}
+
+export interface Board {
+  lanes: Record<Lane, Card[]>;
+  /** Every directory the cards are filed under, for the filter. */
+  scopes: string[];
+}
+
+/** `[2026-12-11] reviewed; …` → `12-11 · reviewed; …`; any other text as it is. */
+export function reasonLine(line: string | undefined): string | undefined {
+  const text = line?.trim();
+  if (!text) return undefined;
+  const m = /^\[\d{4}-(\d{2}-\d{2})\]\s*(.*)$/.exec(text);
+  return m ? `${m[1]} · ${m[2]}` : text;
+}
+
+export function taskCard(t: TaskItem): Card {
+  return {
+    id: t.id,
+    lane: t.status,
+    title: t.title,
+    next: t.next,
+    why: reasonLine(t.last),
+    scope: t.scope,
+    links: t.links ?? [],
+    untouched: t.status !== 'close' && t.untouched_days ? t.untouched_days : undefined,
+    touched: t.touched,
+  };
+}
+
+/** A long-term row to check: its first line, its doubt (the last dated
+ *  line), the rows that doubt is about. */
+export function checkCard(row: MemoryRow): Card {
+  const { text, log } = textAndLog(row.content);
+  const stored = Array.isArray(row.links) ? (row.links as string[]) : [];
+  return {
+    id: row.id,
+    lane: 'check',
+    title: text.split('\n')[0]?.trim() || row.content.trim().split('\n')[0] || '',
+    why: reasonLine(log[log.length - 1]),
+    scope: row.scope ?? undefined,
+    links: [...new Set([...stored, ...namedRows(log, row.id)])],
+    theirs: row.from === 'user',
+  };
+}
+
+/** `YYYY-MM-DD` of a local day `back` days before `today`. */
+export function dayBefore(today: string, back: number): string {
+  const [y, m, d] = today.split('-').map(Number);
+  const at = new Date(y, m - 1, d - back);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}`;
+}
+
+/** The local day of `now`, `YYYY-MM-DD`. */
+export function localDay(now: Date = new Date()): string {
+  return dayBefore(`${now.getFullYear()}-${now.getMonth() + 1}-${now.getDate()}`, 0);
+}
+
+/** Is `dir` the filter's directory or under it? No filter: every card. */
+export function inScope(dir: string | undefined, filter: string | null): boolean {
+  if (!filter) return true;
+  return !!dir && (dir === filter || dir.startsWith(`${filter.replace(/\/+$/, '')}/`));
+}
+
+/** The wall: open tasks in their lanes, the rows to check, the tasks done in
+ *  the last {@link DONE_DAYS} days; `filter` keeps one directory's cards. */
+export function buildBoard(
+  open: TaskItem[],
+  closed: TaskItem[],
+  checks: MemoryRow[],
+  today: string,
+  filter: string | null = null,
+): Board {
+  const since = dayBefore(today, DONE_DAYS - 1);
+  const all = [
+    ...open.filter((t) => t.status !== 'close').map(taskCard),
+    ...closed.filter((t) => t.status === 'close' && t.touched >= since).map(taskCard),
+    ...checks.map(checkCard),
+  ];
+  const scopes = [...new Set(all.map((c) => c.scope).filter((s): s is string => !!s))].sort();
+  const lanes: Record<Lane, Card[]> = { todo: [], active: [], check: [], close: [] };
+  for (const card of all) if (inScope(card.scope, filter)) lanes[card.lane].push(card);
+  return { lanes, scopes };
+}
+
+/** Directory names as short as tells them apart: each relative to the folder
+ *  all of them share (`skills/lingjing`), one alone by its own name. */
+export function scopeNames(scopes: string[]): Record<string, string> {
+  const parts = scopes.map((s) => s.replace(/\/+$/, '').split('/'));
+  let shared = 0;
+  if (parts.length > 1) {
+    const shortest = Math.min(...parts.map((p) => p.length));
+    while (shared < shortest - 1 && parts.every((p) => p[shared] === parts[0][shared])) shared += 1;
+  } else if (parts.length === 1) {
+    shared = parts[0].length - 1;
+  }
+  const out: Record<string, string> = {};
+  scopes.forEach((s, i) => { out[s] = parts[i].slice(shared).join('/') || s; });
+  return out;
+}
+
+/** Where a task may be moved from its lane, in menu order. A move to `todo`
+ *  must say why (the store refuses it without a new dated line). */
+export function movesFrom(lane: Lane): TaskStatus[] {
+  switch (lane) {
+    case 'todo': return ['active', 'close'];
+    case 'active': return ['todo', 'close'];
+    case 'close': return ['todo'];
+    case 'check': return [];
+  }
+}
+
+/** A move that needs a reason line. */
+export const needsReason = (to: TaskStatus): boolean => to === 'todo';

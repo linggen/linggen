@@ -459,7 +459,7 @@ the answers). With the two texts above and no end-of-turn check:
 Still proposed: the 600-character cap counts the top only; the log may be
 tidied away once the row is `solved`.
 
-## Decided 2026-12-11: tasks, and a task wall (built: status, links, `task_get`, the reminders, `summary`, the instruction files, commits; the board not built)
+## Decided 2026-12-11: tasks, and a task wall (built: status, links, `task_get`, the reminders, `summary`, the instruction files, commits, the board)
 
 **Why.** Agents kept progress as ordinary rows and left `solve` rows open
 for days: a follow-up list nobody is pushed to read is not kept. The list
@@ -471,7 +471,8 @@ must be easy to write, hard to miss, and visible to the person.
 - **`status`**: empty (an ordinary row) · `todo` · `active` · `close` (done
   or given up). The tier tells two kinds of `todo` apart: short-term = a
   task; long-term = an old row to check (the dream's doubt), shown on the
-  board as one count that opens `/linggen:solve`. Built: the values, the
+  board in its own lane, 待审, with 「让 Ling 处理」 starting the solve run.
+  Built: the values, the
   rewrite of the old words, and `todo` refused without a new `[date]` line.
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
@@ -529,9 +530,19 @@ must be easy to write, hard to miss, and visible to the person.
   session's cwd. Not built: Codex (no
   PostToolUse hook wired) and Antigravity. A `git -C <dir> commit` from
   Claude Code reads the session cwd's HEAD instead, so nothing moves.
-- **Board**: a tab of the memory page; columns `todo` / `active` / `close`;
-  a card shows id, title, the next step, scope, links; untouched two days is
-  marked.
+- **Board** (built, from Hanli's prototype v2; 2026-12-12): the memory
+  page's second tab, 任务墙, beside 记忆 (which keeps Rows, Days and
+  Settings). Four lanes: 待办 `todo` / 在做 `active` / 待审 · 长期记忆 (the
+  long-term rows to check — the old Review tab, gone) / 完成 `close`, the
+  last seven days. A task card shows its title, next step, reason (its last
+  `[date]` line), id, scope and links; untouched two days is marked red. All
+  of that is the store's `task_get` item (`ops/tasks.rs` `item`, which carries
+  `last`); the page only places it (`ui/…/memory/boardLanes.mts`). A card
+  to check offers 关掉 (close, as checked) and 改写 (rewrite, then close);
+  delete is in its menu. One ⋯ menu and long-press per card, no drag: a move
+  is `update {status}`, and back to `todo` asks for the reason line the
+  store requires. A folder filter keeps one directory. The phone has no
+  board.
 - **`summary`** is the dream's alone: nightly it writes the index line for a
   standing rule and checks the lines there; the agent's tools lose the field.
   A rule said today is in the index the next night; recall finds it before.

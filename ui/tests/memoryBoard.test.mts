@@ -1,0 +1,123 @@
+// node --test ui/tests/*.test.mts
+// The task wall (Settings → Memory → Task wall): which card goes in which
+// lane, what a card carries, and that the old Review tab stays gone.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
+import { buildBoard, checkCard, dayBefore, inScope, LANES, movesFrom, needsReason, reasonLine, scopeNames, taskCard } from '../src/components/memory/boardLanes.mts';
+import { memory, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
+import { translateFrom } from '../src/lib/i18nMatch.mts';
+
+const W = '/Users/alex/work';
+const task = (id: string, status: TaskItem['status'], more: Partial<TaskItem> = {}): TaskItem =>
+  ({ id, status, title: `task ${id}`, touched: '2026-12-12', ...more });
+const doubt = (id: string, content: string, more: Partial<MemoryRow> = {}): MemoryRow =>
+  ({ id, content, type: 'fact', tier: 'semantic', from: 'agent', status: 'todo', ...more });
+
+test('the four lanes, in the prototype order', () => {
+  assert.deepEqual(LANES, ['todo', 'active', 'check', 'close']);
+});
+
+test('open tasks go to their lane, rows to check to theirs, done only from the last seven days', () => {
+  const b = buildBoard(
+    [task('T1', 'todo'), task('A1', 'active'), task('T2', 'todo')],
+    [task('C1', 'close', { touched: '2026-12-12' }), task('C2', 'close', { touched: '2026-12-06' }), task('C3', 'close', { touched: '2026-12-05' })],
+    [doubt('K1', 'Alex keeps three hives\n[2026-12-10] he said four on 12-09')],
+    '2026-12-12',
+  );
+  const ids = (lane: keyof typeof b.lanes) => b.lanes[lane].map((c) => c.id);
+  assert.deepEqual(ids('todo'), ['T1', 'T2']);
+  assert.deepEqual(ids('active'), ['A1']);
+  assert.deepEqual(ids('check'), ['K1']);
+  assert.deepEqual(ids('close'), ['C1', 'C2'], 'C3 is eight days old');
+  assert.equal(dayBefore('2026-03-01', 1), '2026-02-28');
+});
+
+test('a card is marked untouched only when the store says so, and never once done', () => {
+  assert.equal(taskCard(task('T1', 'todo', { untouched_days: 3 })).untouched, 3);
+  assert.equal(taskCard(task('T2', 'active')).untouched, undefined);
+  assert.equal(taskCard(task('C1', 'close', { untouched_days: 9 })).untouched, undefined);
+});
+
+test('a task card carries the store\'s title, next step, reason, scope and link chips', () => {
+  const c = taskCard(task('T1', 'active', {
+    title: 'Hive scale', next: 'wire the second sensor', last: '[2026-12-11] first sensor reads', scope: `${W}/hives`, links: ['Ab3dEf9hJk'],
+  }));
+  assert.deepEqual(
+    [c.lane, c.title, c.next, c.why, c.scope, c.links],
+    ['active', 'Hive scale', 'wire the second sensor', '12-11 · first sensor reads', `${W}/hives`, ['Ab3dEf9hJk']],
+  );
+  assert.deepEqual(taskCard(task('T2', 'todo')).links, []);
+  assert.equal(reasonLine('no date here'), 'no date here');
+  assert.equal(reasonLine('  '), undefined);
+});
+
+test('a row to check: its first line, its doubt, the rows the doubt names, whose words', () => {
+  const c = checkCard(doubt('K1Abc2Defg', 'Alex drinks tea\nevery morning\n[2026-12-01] opened\n[2026-12-10] Xy7pQr2sTu says coffee now', {
+    from: 'user', links: ['Mn4bVc8xZq'], scope: `${W}/home`,
+  }));
+  assert.equal(c.lane, 'check');
+  assert.equal(c.title, 'Alex drinks tea');
+  assert.equal(c.why, '12-10 · Xy7pQr2sTu says coffee now');
+  assert.deepEqual(c.links, ['Mn4bVc8xZq', 'Xy7pQr2sTu']);
+  assert.equal(c.theirs, true);
+  assert.equal(checkCard(doubt('K2', 'x')).theirs, false);
+});
+
+test('the folder filter keeps one directory and those under it, in every lane', () => {
+  const b = buildBoard([task('T1', 'todo', { scope: `${W}/hives` }), task('T2', 'todo', { scope: `${W}/hives-old` })], [],
+    [doubt('K1', 'a\n[2026-12-10] b', { scope: `${W}/hives/scale` })], '2026-12-12', `${W}/hives`);
+  assert.deepEqual(b.lanes.todo.map((c) => c.id), ['T1']);
+  assert.deepEqual(b.lanes.check.map((c) => c.id), ['K1']);
+  assert.deepEqual(b.scopes, [`${W}/hives`, `${W}/hives-old`, `${W}/hives/scale`]);
+  assert.equal(inScope(undefined, `${W}/hives`), false);
+  assert.equal(inScope(undefined, null), true);
+});
+
+test('folder names are as short as tells them apart', () => {
+  assert.deepEqual(scopeNames([`${W}/garden`, `${W}/skills/hives`]), { [`${W}/garden`]: 'garden', [`${W}/skills/hives`]: 'skills/hives' });
+  assert.deepEqual(scopeNames([`${W}/garden`]), { [`${W}/garden`]: 'garden' });
+  assert.deepEqual(scopeNames([]), {});
+});
+
+test('a move is a status; back to to-do must give a reason', () => {
+  assert.deepEqual(movesFrom('todo'), ['active', 'close']);
+  assert.deepEqual(movesFrom('active'), ['todo', 'close']);
+  assert.deepEqual(movesFrom('close'), ['todo']);
+  assert.deepEqual(movesFrom('check'), []);
+  assert.equal(needsReason('todo'), true);
+  assert.equal(needsReason('close'), false);
+});
+
+test('the wall reads the store\'s task lists, and a move sends the status with its reason line', async () => {
+  const sent: { path: string; body: unknown }[] = [];
+  (globalThis as { fetch?: unknown }).fetch = async (path: string, init: { body: string }) => {
+    sent.push({ path, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({ ok: true, data: { total: 0, tasks: [], id: 'T1' } }) };
+  };
+  await memory.tasks();
+  await memory.tasks('close');
+  await memory.update('T1', { status: 'todo', log_line: 'the vet moved the visit' });
+  assert.deepEqual(sent, [
+    { path: '/api/memory/tasks', body: { count: 100 } },
+    { path: '/api/memory/tasks', body: { task_status: 'close', count: 100 } },
+    { path: '/api/memory/update', body: { id: 'T1', user_directed: true, status: 'todo', log_line: 'the vet moved the visit' } },
+  ]);
+});
+
+test('the board\'s words read in Chinese', () => {
+  const ZH: Record<string, string> = new Function(
+    readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
+  )();
+  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理']]) {
+    assert.equal(translateFrom(ZH, en), zh);
+  }
+});
+
+test('the old Review tab stays gone: the wall is its only home', () => {
+  const dir = new URL('../src/components/memory/', import.meta.url);
+  assert.equal(existsSync(new URL('MemoryReview.tsx', dir)), false);
+  const tab = readFileSync(new URL('MemoryTab.tsx', dir), 'utf8');
+  assert.doesNotMatch(tab, /'Review'/);
+  assert.match(tab, /<MemoryBoard /);
+});
