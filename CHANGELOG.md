@@ -2,13 +2,28 @@
 
 ## [Unreleased]
 
-## [3.1.0] - not published yet — voice in every chat
+## [3.0.4] - not published yet — the task wall, and voice in every chat on the Mac
 
-- **Talk in any chat, in two modes.** 聊天模式 is the live voice, her text
-  side working beside her; 工作模式 writes down what you say, the chat's own
-  model answers, and the reply is read aloud. A coding chat starts in
-  工作模式; a switch on the talk bar sticks for that chat. (Engine side; the
-  pages come next.)
+- **The task wall.** Memory keeps your open work as tasks: to do, in
+  progress, closed. The memory page's 任务墙 tab shows them in lanes — to do,
+  in progress, to check, done this week; a card untouched for two days turns
+  red, and its ⋯ menu (or a long press) moves it. It replaces the Review tab.
+- **Every agent sees the same list.** Claude Code, Codex and Linggen's own
+  chats start each session with your open tasks, can ask for them with
+  `task_get`, and each turn's recall names the tasks it touches. A row that
+  names another row's id links to it.
+- **The task rules reach your agent.** The plugin keeps one marked block at
+  the end of `~/.claude/CLAUDE.md` (Claude Code) or `~/.codex/AGENTS.md`
+  (Codex), refreshed when Linggen's text changes; the rest of the file is
+  left byte for byte, and one backup is kept. `/linggen:config
+  --remove-rules` takes it out and keeps it out.
+- **A commit moves its task.** A `Task: <id>` line in a commit message adds
+  the commit to that task and starts it; `Task: <id> close` closes it.
+- **Talk in any chat on the Mac, in two modes.** 聊天模式 is the live voice,
+  her text side working beside her; 工作模式 writes down what you say, the
+  chat's own model answers, and the reply is read aloud. A coding chat starts
+  in 工作模式; a switch on the talk bar sticks for that chat. The phone comes
+  later.
 - **In 工作模式 she answers for the ear:** one plain sentence first, code and
   long output shown, not read; what you cut off by speaking over her is
   remembered.
@@ -16,6 +31,21 @@
   one before; another account's talk is never touched.
 - **Linggen Cloud pays for hearing and speaking** as it does for the live
   voice; what a page used is reported only for what Linggen Cloud paid.
+- **Live talk fixes.** What you asked her to find is said aloud, by name; a
+  connection that keeps dropping ends the talk instead of retrying.
+- **Chat history fixes.** A look Ling's text side took during a talk no
+  longer shows as cut off (已中断).
+- **Chat follows the reply, and lets go when you scroll up** by any means —
+  scrollbar, keys or trackpad. A new chat's first reply is followed too.
+  Every tool row opens to its whole arguments.
+- **Stop really stops.** A file search still walking when its turn is
+  stopped ends with it; an absolute glob skips what `.gitignore` ignores.
+- **Yinyue on the Mac:** a click on her opens a menu — mute, change form,
+  chat, hide. Quiet, she may rest as a white fox.
+- **Yinyue, when you ask her, holds Ling's tools**, with the same card before
+  anything destructive, and never says done what no result shows.
+- **Missions:** a run whose only trouble was a refused step no longer wakes
+  Yinyue, and a fault note says plainly whether the run got to the end.
 
 ## [3.0.3] - 2026-12-08 — fixes after 3.0, and Ling's voice with her text side beside it
 
