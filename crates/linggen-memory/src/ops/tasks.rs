@@ -151,14 +151,15 @@ pub(crate) fn title(row: &Row) -> String {
 }
 
 /// What holds now and what is left: the first line after the title that is
-/// not a `[date]` log line.
+/// not a `[date]` log line nor a bare heading (`NOW (2026-12-13):`, `Left:`),
+/// a list mark taken off.
 fn next_line(row: &Row) -> Option<String> {
     row.content
         .trim()
         .lines()
         .skip(1)
-        .map(str::trim)
-        .find(|l| !l.is_empty() && !l.starts_with('['))
+        .map(|l| l.trim().trim_start_matches("- ").trim())
+        .find(|l| !l.is_empty() && !l.starts_with('[') && !l.ends_with(':'))
         .map(|l| l.chars().take(LINE_CHARS).collect())
 }
 
@@ -350,6 +351,16 @@ mod tests {
         r.status = status;
         r.updated_at = Some(Utc::now() - chrono::Duration::hours(touched_hours_ago));
         r
+    }
+
+    /// A card's next step skips a bare heading and a list mark (2026-12-13:
+    /// cards read 「下一步 · NOW (2026-12-13):」).
+    #[test]
+    fn the_next_step_skips_a_heading() {
+        let row = task("Hive scale\nNOW (2026-12-13):\n- the second cell is wired\nLeft:\n[2026-12-01] opened", Status::Todo, 0);
+        assert_eq!(next_line(&row).as_deref(), Some("the second cell is wired"));
+        let plain = task("Hive scale\nNOW: waits on the vet", Status::Todo, 0);
+        assert_eq!(next_line(&plain).as_deref(), Some("NOW: waits on the vet"));
     }
 
     async fn get(state: &Arc<Memory>, args: Value) -> Value {
