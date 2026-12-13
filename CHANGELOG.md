@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-## [3.1.0] - not published yet — the task wall, and voice in every chat on the Mac
+## [3.1.0] - 2026-12-13 — the task wall, and voice in every chat on the Mac
 
 - **The task wall.** Memory keeps your open work as tasks: to do, in
   progress, closed. The memory page's 任务墙 tab shows them in lanes — to do,
