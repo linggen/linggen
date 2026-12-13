@@ -1451,6 +1451,27 @@ pub fn error_code(err: &anyhow::Error) -> &'static str {
 mod tests {
     use super::*;
 
+    /// The CLI's JSON row output must keep a stored index line.
+    #[tokio::test]
+    async fn get_and_list_rows_keep_their_summary_in_json() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = MemoryStore::open_semantic(dir.path()).await.unwrap();
+        let mut row = crate::memory::Memory::new("a rule", MemoryType::Fact, Origin::Agent);
+        row.summary = Some("the index line".into());
+        store.insert(&[row.clone()]).await.unwrap();
+        let got = store.get(&row.id).await.unwrap().unwrap();
+        let listed = store
+            .list(&Filters::of(AccountScope::Home(None)), SortOrder::Newest, 50, 0)
+            .await
+            .unwrap();
+        for fact in [&got, &listed[0]] {
+            let json = serde_json::to_value(fact).unwrap();
+            assert_eq!(json["summary"], "the index line");
+            let from_http: crate::memory::Memory = serde_json::from_value(json).unwrap();
+            assert_eq!(serde_json::to_value(from_http).unwrap()["summary"], "the index line");
+        }
+    }
+
     /// An older runbook's `remember-day --promoted K` still parses; the
     /// number is read by no one (the store counts promotions).
     #[test]
