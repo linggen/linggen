@@ -218,6 +218,7 @@ pub enum Status {
     None,
     Todo,
     Active,
+    Waiting,
     /// Done or given up (a long-term one: checked).
     Close,
 }
@@ -232,10 +233,10 @@ impl Status {
 
     /// The values a caller names, in board order: what the tool schemas and
     /// the CLI offer.
-    pub const NAMED: [Status; 3] = [Status::Todo, Status::Active, Status::Close];
+    pub const NAMED: [Status; 4] = [Status::Todo, Status::Active, Status::Waiting, Status::Close];
 
     /// [`Self::NAMED`] spelled, for a schema's `enum` or a CLI parser.
-    pub const NAMES: [&'static str; 3] = ["todo", "active", "close"];
+    pub const NAMES: [&'static str; 4] = ["todo", "active", "waiting", "close"];
 
     pub fn is_none(&self) -> bool {
         *self == Self::None
@@ -246,6 +247,7 @@ impl Status {
             Self::None => "none",
             Self::Todo => "todo",
             Self::Active => "active",
+            Self::Waiting => "waiting",
             Self::Close => "close",
         }
     }

@@ -21,7 +21,11 @@ use crate::error::MemError;
 use crate::memory::{AccountScope, Filters, Memory as Row, MemoryPatch, Status, Tier};
 
 /// The open values, the ones a task is worked on under.
-const OPEN: [Status; 2] = [Status::Todo, Status::Active];
+const OPEN: [Status; 3] = [Status::Todo, Status::Active, Status::Waiting];
+
+pub(crate) fn waiting(status: Status) -> bool {
+    status == Status::Waiting
+}
 
 /// Is this status open?
 pub(crate) fn open(status: Status) -> bool {
@@ -34,8 +38,9 @@ pub(crate) fn work_order(status: Status) -> u8 {
     match status {
         Status::Active => 0,
         Status::Todo => 1,
-        Status::Close => 2,
-        Status::None => 3,
+        Status::Waiting => 2,
+        Status::Close => 3,
+        Status::None => 4,
     }
 }
 
@@ -133,7 +138,7 @@ pub(super) fn why_todo(
     status: Option<Status>,
     content: &str,
 ) -> Result<(), MemError> {
-    if status != Some(Status::Todo) || was.is_some_and(|row| row.status == Status::Todo) {
+    if !matches!(status, Some(Status::Todo | Status::Waiting)) || was.is_some_and(|row| Some(row.status) == status) {
         return Ok(());
     }
     let old: Vec<&str> = was
@@ -146,7 +151,7 @@ pub(super) fn why_todo(
         return Ok(());
     }
     Err(MemError::bad_request(
-        "status=todo needs a new line \"[YYYY-MM-DD] why it is open\" in the text (or log_line) of the same write",
+        "status=todo or waiting needs a new line \"[YYYY-MM-DD] why it is open\" in the text (or log_line) of the same write",
     ))
 }
 
@@ -158,6 +163,9 @@ pub(super) fn raise(
     target: Tier,
     warrant: Warrant,
 ) -> Result<(), MemError> {
+    if waiting(status) && target != Tier::Episodic {
+        return Err(MemError::bad_request("status=waiting requires a short-term row"));
+    }
     if row.tier == Tier::Episodic
         && target != Tier::Episodic
         && open(status)
@@ -193,7 +201,7 @@ pub(crate) fn merge_status(merged: &mut Row, candidate: &Row) {
 /// The status of a row that replaces `rows` and names none: the most
 /// advanced open one among them, else empty.
 pub(super) fn inherited(rows: &[Row]) -> Status {
-    [Status::Active, Status::Todo]
+    [Status::Active, Status::Todo, Status::Waiting]
         .into_iter()
         .find(|status| rows.iter().any(|row| row.status == *status))
         .unwrap_or(Status::None)
@@ -672,6 +680,7 @@ mod tests {
                 "Status::None",
                 "Status::Todo",
                 "Status::Active",
+                "Status::Waiting",
                 "Status::Close",
             ]
             .into_iter()

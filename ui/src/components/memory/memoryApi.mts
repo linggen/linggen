@@ -24,7 +24,7 @@ export interface MemoryRow {
   /** A standing rule's one line: a row with one is in its scope's index. */
   summary?: string | null;
   /** `todo` / `active` = open, `close` = done or given up; absent = an ordinary row. */
-  status?: 'todo' | 'active' | 'close' | null;
+  status?: 'todo' | 'active' | 'waiting' | 'close' | null;
   created_at?: string;
   updated_at?: string | null;
   occurred_at?: string | null;

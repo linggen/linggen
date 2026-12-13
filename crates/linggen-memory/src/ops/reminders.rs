@@ -63,7 +63,7 @@ pub const OPEN_HEADER: &str = concat!(
 /// task is read, then the same rule.
 pub const TASK_GET: &str = concat!(
     "These are your open tasks — check them before work, continue the related ones, set status close when done. ",
-    "A task is a short-term memory row with status todo or active, active first; task_id reads one in full. ",
+    "A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. ",
     move_on_rule!()
 );
 
@@ -84,7 +84,8 @@ macro_rules! rules_text {
     () => {
         "## Tasks (Linggen memory)
 If `task_get` is not among your tools, ignore this block.
-- Every open item is a task: a short-term memory row with status todo (not started) or active (being worked on). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
+- Every open item is a task: a short-term memory row with status todo (not started), active (being worked on) or waiting (the person's turn). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
+- When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
 - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD] what changed` line per change, date only.
 - Split a job of several steps into one task per step, each naming its parent's id.
 - At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.
@@ -135,6 +136,11 @@ fn line_at(text: &str, marker: &str) -> Option<usize> {
 /// What opens the rows recalled for a task a host is handing to a helper
 /// (the plugin's `recall-on-delegate.sh` prints the block).
 pub const DELEGATED_HEADER: &str = "Recalled for the task you just delegated:";
+
+/// A waiting task in the session's open list.
+pub fn waiting_line(title: &str, day: &str, id: &str) -> String {
+    format!("- Waiting for the person: {title} ({day}, id={id})")
+}
 
 /// The line under the open tasks when the start's budget left some out.
 pub fn open_more(more: usize) -> String {

@@ -35,7 +35,7 @@ Show this table whenever memory's fields are discussed.
 | `type` | text | no | agent | `fact` · `preference` · `decision` · `tried` · `fixed` · `learned` · `built` |
 | `from` | text | no | agent | `user` (the person said or decided it) · `agent` (everything else; old `derived` reads as this) |
 | `tier` | text | no | store | `core` · `semantic` · `episodic`; the agent leaves it out (see Tiers) |
-| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` needs a new `[date]` line saying why. Decided 2026-12-13, not built: `waiting` (a short-term task waits for the person; see § tasks) |
+| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` needs a new `[date]` line saying why. `waiting` (a short-term task waits for the person; see § tasks; store built, board lane pending) |
 | `scope` | text | yes | store (the agent may name another) | the directory the row is about; empty = about the person, seen everywhere |
 | `summary` | text | yes | dream | one line ≤ 80 chars; a row with one is in its directory's index |
 | `created_at` | time (µs, UTC) | no | store | when the row was written |
@@ -474,7 +474,7 @@ must be easy to write, hard to miss, and visible to the person.
   board in its own lane, 待审, with 「让 Ling 处理」 starting the solve run.
   Built: the values, the
   rewrite of the old words, and `todo` refused without a new `[date]` line.
-- **`waiting`** (decided 2026-12-13, not built; Hanli proposed a status
+- **`waiting`** (decided 2026-12-13, store built; board lane pending; Hanli proposed a status
   over a separate field): a short-term task that waits for the person — a
   decision, a try, something only he can do. Setting it needs a new `[date]`
   line saying what is asked (the store refuses it otherwise, as for `todo`);

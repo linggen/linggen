@@ -153,7 +153,8 @@ Memory scopes here: dice (default: dice). On memory_add, pass `scope` when a row
 
 ## Tasks (Linggen memory)
 If `task_get` is not among your tools, ignore this block.
-- Every open item is a task: a short-term memory row with status todo (not started) or active (being worked on). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
+- Every open item is a task: a short-term memory row with status todo (not started), active (being worked on) or waiting (the person's turn). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
+- When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
 - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD] what changed` line per change, date only.
 - Split a job of several steps into one task per step, each naming its parent's id.
 - At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.

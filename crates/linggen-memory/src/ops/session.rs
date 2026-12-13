@@ -335,7 +335,11 @@ fn render(core: &[Row]) -> String {
 /// One open line: the task's title, the day it was last written, its id.
 fn open_line(row: &Row) -> String {
     let (title, day) = (crate::ops::tasks::title(row), crate::ops::tasks::touched_day(row));
-    format!("- {title} ({day}, id={})", row.id)
+    if crate::ops::memory::settle::waiting(row.status) {
+        crate::ops::reminders::waiting_line(&title, &day, &row.id)
+    } else {
+        format!("- {title} ({day}, id={})", row.id)
+    }
 }
 
 /// The open tasks in the order [`crate::ops::tasks`] gives them (active

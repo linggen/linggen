@@ -319,6 +319,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn waiting_requires_a_new_line_and_a_short_term_row() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let task = call(&state, "add", serde_json::json!({"content":"Ask the person\n[2026-12-01] opened", "status":"todo"})).await.unwrap();
+        let id = task["fact"]["id"].as_str().unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"status":"waiting"})).await.is_err());
+        call(&state, "update", serde_json::json!({"id":id,"status":"waiting","log_line":"asked for a decision"})).await.unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"tier":"semantic","user_directed":true})).await.is_err());
+        assert!(call(&state, "add", serde_json::json!({"content":"A rule\n[2026-12-01] asked", "status":"waiting", "tier":"semantic", "user_directed":true})).await.is_err());
+    }
+
+    #[tokio::test]
     async fn an_unsettled_row_cannot_be_raised_by_the_dream() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())

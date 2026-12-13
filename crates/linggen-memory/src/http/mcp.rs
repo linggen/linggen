@@ -640,12 +640,12 @@ mod tests {
             .map(|t| (t["name"].as_str().unwrap().to_string(), fingerprint(t)))
             .collect();
         let expected: &[(&str, &str)] = &[
-            ("memory_search", "9045b388544bbc9a"),
-            ("memory_add", "6efe052452aac8e4"),
-            ("memory_update", "966ca2eca611f371"),
+            ("memory_search", "882dd8bfc15a6f78"),
+            ("memory_add", "fb2e5822c5b2a9fd"),
+            ("memory_update", "5c63195fb157c379"),
             ("memory_delete", "bbc85f7c3b3268e1"),
             ("memory_upkeep", "8f4774302035fb29"),
-            ("task_get", "4c47bad2eae43f1c"),
+            ("task_get", "9c2913d6a3a0d2a9"),
         ];
         let shown: Vec<String> = actual
             .iter()

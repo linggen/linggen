@@ -57,9 +57,10 @@
             "enum": [
               "todo",
               "active",
+              "waiting",
               "close"
             ],
-            "description": "todo and active = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."
+            "description": "todo, active and waiting = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."
           },
           "has_summary": {
             "type": "boolean",
@@ -109,9 +110,10 @@
             "enum": [
               "todo",
               "active",
+              "waiting",
               "close"
             ],
-            "description": "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row."
+            "description": "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; waiting = a short-term task awaiting the person (needs a new dated line saying what); close = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -190,7 +192,7 @@
     },
     {
       "name": "memory_update",
-      "description": "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo or active): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
+      "description": "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -206,9 +208,10 @@
             "enum": [
               "todo",
               "active",
+              "waiting",
               "close"
             ],
-            "description": "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row."
+            "description": "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; waiting = a short-term task awaiting the person (needs a new dated line saying what); close = finished or given up. Leave it out on an ordinary row."
           },
           "type": {
             "type": "string",
@@ -393,7 +396,7 @@
     },
     {
       "name": "task_get",
-      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo or active, active first; task_id reads one in full. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up.",
+      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -406,9 +409,10 @@
             "enum": [
               "todo",
               "active",
+              "waiting",
               "close"
             ],
-            "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."
+            "description": "Only the tasks with this status. Leave it out for the open ones (todo, active and waiting)."
           },
           "count": {
             "type": "integer",

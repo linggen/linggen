@@ -41,7 +41,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo or active): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
+        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
         implicit_op: None,
     },
     ToolDoc {
@@ -76,7 +76,7 @@ pub const CARDS: &[(&str, Card)] = &[
 
 
 /// What a write's `status` says, on `memory_add` and `memory_update`.
-const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; close = finished or given up. Leave it out on an ordinary row.";
+const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; waiting = a short-term task awaiting the person (needs a new dated line saying what); close = finished or given up. Leave it out on an ordinary row.";
 
 // What does the review queue's work, since a doubt is on its row.
 const NOW_ISSUES: &str = "memory_upkeep op=chains kind=solve";
@@ -216,7 +216,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "properties": {
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"]},
                     "types":    {"type": "array", "items": {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]}, "description": "Only rows of these types."},
-                    "status": {"type": "string", "enum": Status::NAMES, "description": "todo and active = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."},
+                    "status": {"type": "string", "enum": Status::NAMES, "description": "todo, active and waiting = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."},
                     "scope_root": {"type": "string", "description": "A session root: rows whose stored scope is under it or at its parents, and rows about the person (no scope). A skill's dir sees only its own rows."},
                     "has_summary": {"type": "boolean", "description": "Only rows with a summary (true): the standing rules, each in its scope's index. Or only the rest (false)."},
                     "past_ttl": {"type": "boolean", "description": "Return only rows past the configured episodic TTL. Implies tier=episodic."},
@@ -272,7 +272,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                 "type": "object",
                 "properties": {
                     "task_id": {"type": "string", "description": "One task (or any row) by id, in full."},
-                    "task_status": {"type": "string", "enum": Status::NAMES, "description": "Only the tasks with this status. Leave it out for the open ones (todo and active)."},
+                    "task_status": {"type": "string", "enum": Status::NAMES, "description": "Only the tasks with this status. Leave it out for the open ones (todo, active and waiting)."},
                     "count": {"type": "integer", "description": "How many to list. Default 20, at most 100."},
                     "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root: every task is listed, those filed under it first."}
                 }

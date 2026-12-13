@@ -125,7 +125,7 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
     }
     let statuses = match req.task_status {
         Some(status) if status.is_none() => {
-            return Err(MemError::bad_request("task_status is todo, active or close"))
+            return Err(MemError::bad_request("task_status is todo, active, waiting or close"))
         }
         Some(status) => vec![status],
         None => open_statuses(),
@@ -199,7 +199,7 @@ fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
         out["links"] = json!(links.iter().map(|id| link_item(id, linked.get(id))).collect::<Vec<_>>());
     }
     let idle = (now - row.activity_timestamp()).num_days();
-    if row.status.is_open() && idle >= UNTOUCHED_DAYS {
+    if row.status.is_open() && !settle::waiting(row.status) && idle >= UNTOUCHED_DAYS {
         out["untouched_days"] = json!(idle);
     }
     out
@@ -498,6 +498,18 @@ mod tests {
         assert_eq!(state.episodic.get(&his.id).await.unwrap().unwrap().content, now.content);
         let bad = state.call(&crate::Who::Owner, "task_commit", json!({"message": message, "sha": "nothex!"})).await.and_then(|r| r.into_result());
         assert!(bad.is_err());
+    }
+
+    #[tokio::test]
+    async fn waiting_is_open_named_at_start_and_never_marked_untouched() {
+        let (_dir, state) = scratch().await;
+        let waiting = task("Try the new router\n[2026-12-01] asked", Status::Waiting, 100);
+        state.episodic.insert(std::slice::from_ref(&waiting)).await.unwrap();
+        let listed = get(&state, json!({})).await;
+        assert_eq!(ids(&listed), [waiting.id.clone()]);
+        assert!(listed["tasks"][0].get("untouched_days").is_none());
+        let start = state.call(&crate::Who::Owner, "session_start", json!({"cwd":"/w/proj", "root":"/w/proj"})).await.unwrap().into_result().unwrap();
+        assert!(start["open_block"].as_str().unwrap().contains("Waiting for the person: Try the new router"));
     }
 
     #[tokio::test]

@@ -42,6 +42,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     fact.tier = tier;
     fact.status = req.status.unwrap_or_else(|| super::settle::inherited(&losers));
     super::settle::why_todo(None, req.status, &fact.content)?;
+    super::settle::raise(&fact, fact.status, tier, warrant)?;
     for row in &losers {
         super::settle::raise(row, fact.status, tier, warrant)?;
     }
@@ -267,6 +268,10 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     let mut fact = Row::new(r.content, ty, from);
     fact.tier = tier;
     fact.status = r.status.unwrap_or_default();
+    if super::settle::waiting(fact.status) {
+        super::settle::why_todo(None, Some(fact.status), &fact.content)?;
+        super::settle::raise(&fact, fact.status, tier, warrant)?;
+    }
     fact.scope = written_scope(r.scope.or(r.cwd), r.global || tier == Tier::Core);
     // A batch row's own line is dropped like any write's; `ling mem import`
     // (the store directly) is the restore that keeps an export's lines.

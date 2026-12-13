@@ -389,12 +389,12 @@ async fn the_published_surface_is_locked() {
     };
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
-        ("memory_search", "9045b388544bbc9a"),
-        ("memory_add", "6efe052452aac8e4"),
-        ("memory_update", "966ca2eca611f371"),
+        ("memory_search", "882dd8bfc15a6f78"),
+        ("memory_add", "fb2e5822c5b2a9fd"),
+        ("memory_update", "5c63195fb157c379"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "46243bd1e0cae552"),
-        ("task_get", "4c47bad2eae43f1c"),
+        ("task_get", "9c2913d6a3a0d2a9"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -407,12 +407,12 @@ async fn the_published_surface_is_locked() {
     assert_eq!(local, want(expected_local), "local:\n{}", print(&local));
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
-        ("memory_search", "9045b388544bbc9a"),
-        ("memory_add", "6efe052452aac8e4"),
-        ("memory_update", "966ca2eca611f371"),
+        ("memory_search", "882dd8bfc15a6f78"),
+        ("memory_add", "fb2e5822c5b2a9fd"),
+        ("memory_update", "5c63195fb157c379"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "816e547d7c6aa2d0"),
-        ("task_get", "4c47bad2eae43f1c"),
+        ("task_get", "9c2913d6a3a0d2a9"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (
