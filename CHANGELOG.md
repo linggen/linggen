@@ -37,7 +37,9 @@
   longer shows as cut off (已中断).
 - **Chat follows the reply, and lets go when you scroll up** by any means —
   scrollbar, keys or trackpad. A new chat's first reply is followed too.
-  Every tool row opens to its whole arguments.
+  Every tool row opens to its whole arguments. A short chat no longer shows
+  your first line twice (the "You:" banner now appears only once you have
+  scrolled).
 - **Stop really stops.** A file search still walking when its turn is
   stopped ends with it; an absolute glob skips what `.gitignore` ignores.
 - **Yinyue on the Mac:** a click on her opens a menu — mute, change form,

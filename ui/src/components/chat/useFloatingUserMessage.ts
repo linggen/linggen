@@ -1,9 +1,10 @@
 // The sticky "You: …" banner: the nearest user message scrolled above the
-// top of the chat.
+// top of the chat. Which line that is: lib/floatingLine.mts. It is read
+// again whenever the messages change, not only on a scroll — a layout that
+// moves without a scroll event left it naming what it read before.
 import { useEffect, useRef, useState } from 'react';
 import type { ChatMessage } from '../../types';
-
-const BANNER_HEIGHT = 48;
+import { nearestLineAbove } from '../../lib/floatingLine.mts';
 
 export function useFloatingUserMessage(
   scrollRef: React.RefObject<HTMLDivElement | null>,
@@ -20,23 +21,20 @@ export function useFloatingUserMessage(
   }, [sessionId, userMsgRefs]);
 
   const messagesRef = useRef(messages);
-  useEffect(() => { messagesRef.current = messages; }, [messages]);
+  const updateRef = useRef<() => void>(() => {});
+  useEffect(() => {
+    messagesRef.current = messages;
+    updateRef.current();
+  }, [messages]);
 
   useEffect(() => {
     const container = scrollRef.current;
     if (!container) return;
     let rafId = 0;
     const update = () => {
-      const threshold = container.getBoundingClientRect().top + BANNER_HEIGHT;
-      let bestIdx = -1;
-      let bestTop = -Infinity;
-      for (const [idx, el] of userMsgRefs.current?.entries() ?? []) {
-        const top = el.getBoundingClientRect().top;
-        if (top < threshold && top > bestTop) {
-          bestTop = top;
-          bestIdx = idx;
-        }
-      }
+      const rows = [...(userMsgRefs.current?.entries() ?? [])]
+        .map(([index, el]) => ({ index, top: el.getBoundingClientRect().top }));
+      const bestIdx = nearestLineAbove(container.scrollTop, container.getBoundingClientRect().top, rows);
       const msg = bestIdx >= 0 ? messagesRef.current[bestIdx] : undefined;
       setFloating((prev) => {
         if (!msg) return prev === null ? prev : null;
@@ -49,10 +47,12 @@ export function useFloatingUserMessage(
       rafId = requestAnimationFrame(update);
     };
     container.addEventListener('scroll', onScroll, { passive: true });
+    updateRef.current = onScroll;
     update();
     return () => {
       container.removeEventListener('scroll', onScroll);
       cancelAnimationFrame(rafId);
+      updateRef.current = () => {};
     };
   }, [scrollRef, userMsgRefs]);
 

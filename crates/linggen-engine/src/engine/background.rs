@@ -894,7 +894,19 @@ mod tests {
         let mail = mail.expect("still waiting after its child ended");
         assert_eq!(mail.len(), 1, "{mail:?}");
         assert!(mail[0].contains("ended: completed") && mail[0].contains("the answer is 42"), "{mail:?}");
-        assert_eq!(manager.close_drain_or_wait(&parent), Some(vec![]), "nothing left: it closes");
+        // The child's notice is queued before its task reads as ended, so the
+        // run may still be told to wait once; it waits for the change, as
+        // `close_or_receive_run_messages` (engine/mod.rs) does, then closes.
+        let closed = loop {
+            let changed = manager.background.changed.notified();
+            tokio::pin!(changed);
+            changed.as_mut().enable();
+            if let Some(left) = manager.close_drain_or_wait(&parent) {
+                break left;
+            }
+            tokio::time::timeout(Duration::from_secs(2), changed).await.expect("never closed");
+        };
+        assert_eq!(closed, Vec::<String>::new(), "nothing left: it closes");
         assert!(!manager.queue_run_notice(&parent, "late".into()));
     }
 
