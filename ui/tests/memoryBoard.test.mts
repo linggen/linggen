@@ -123,11 +123,18 @@ test('the wall reads the store\'s task lists, and a move sends the status with i
   ]);
 });
 
+test('a long card folds: title 3 lines, next and reason 2, one toggle (Hanli 2026-12-13)', () => {
+  const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
+  assert.equal(board.match(/data-clamp /g)?.length, 3);
+  assert.match(board, /lines === 3 \? 'line-clamp-3' : 'line-clamp-2'/);
+  assert.equal(board.match(/data-testid="board-card-fold"/g)?.length, 1);
+});
+
 test('the board\'s words read in Chinese', () => {
   const ZH: Record<string, string> = new Function(
     readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
   )();
-  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定']]) {
+  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Show less', '收起']]) {
     assert.equal(translateFrom(ZH, en), zh);
   }
 });
