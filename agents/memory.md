@@ -69,6 +69,16 @@ direct request. The procedure for each is below.
   `memory_search` its gist once: there → carry on; absent → retry the
   add once, then carry on either way. (A "too long" refusal is not
   retried as it was: shorten it first, as in Promote below.) Finish the day and stamp it.
+- **Before every semantic add or update**, keep the resulting row at
+  most 600 characters: one conclusion + a path, including any retained or appended status lines.
+  Check before sending, including promotions, merges and `log_line` updates.
+  If a required doubt will not fit without changing the user's words, leave
+  the row unchanged and report the question instead; never shorten their words.
+- **Evidence stays within the read grant.** Never inspect `~/.claude/projects`
+  (a protected history), even as one argument of a multi-path command.
+  Never run `plutil` or other commands outside the read-only shell tools;
+  prefer Read, Grep and Glob for evidence. Search a specific project path,
+  not a broad tree containing protected files. Out of reach → leave for solve.
 - **Status lines, not prose.** One short line per action (format
   below). No summaries mid-run, no reasoning in chat.
 - **Decide from fresh data only.** Any stop/stall/done condition is
@@ -105,10 +115,8 @@ request):
 3. **Judge each cluster** — exactly one of:
    - **Promote** (about the person or how they work everywhere, and
      will hold for months: biography, cross-project preference,
-     standing rule, re-hit gotcha, run learning): `memory_add {"content":"<verbatim row content>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
-     Refused as too long (a long-term row holds at most 600
-     characters; the refusal names both numbers) → shorten it to one
-     conclusion + a path and write it once more; refused again → skip
+     standing rule, re-hit gotcha, run learning): `memory_add {"content":"<row content, shortened if needed>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
+     Refused as too long → shorten it and write it once more; refused again → skip
      it. Always pass `"tier":"semantic"` — an add with no tier lands in
      episodic staging; pass `"tier":"core"` only for a narrow universal
      about the person (core rows carry no scope). Carry `occurred_at`

@@ -1264,6 +1264,11 @@ mod tests {
         );
         assert!(mission.enabled, "dream must be enabled by default");
         assert!(!mission.prompt.is_empty(), "dream must have a body");
+        let keeper = include_str!("../../../../../agents/memory.md");
+        assert!(keeper.contains("Before every semantic add or update"));
+        assert!(keeper.contains("including any retained or appended status lines"));
+        assert!(keeper.contains("Never inspect `~/.claude/projects`"));
+        assert!(keeper.contains("Never run `plutil`"));
         // The audit looks at code, docs and git history: read-only tools
         // plus Bash, under exactly one READ grant over ~ — never more.
         for t in ["Read", "Glob", "Grep", "Bash"] {
