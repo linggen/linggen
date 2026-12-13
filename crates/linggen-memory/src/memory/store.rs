@@ -1748,20 +1748,19 @@ impl MemoryStore {
 
     // ── links (`ops::memory::links`), and nothing else ───────────────────
 
-    /// Of `ids`, the live rows this table holds, each with its account.
-    pub(crate) async fn live_accounts_of(&self, ids: &[String]) -> Result<Vec<(String, Option<String>)>> {
+    /// Of `ids`, the live rows this table holds: one query, for a link's
+    /// check when it is written and for what a task's links are now.
+    pub(crate) async fn live_of(&self, ids: &[String]) -> Result<Vec<Memory>> {
         if ids.is_empty() {
             return Ok(Vec::new());
         }
         let quoted: Vec<String> = ids.iter().map(|id| format!("'{}'", escape_sql(id))).collect();
-        let rows = self
-            .collect_query(
-                self.table
-                    .query()
-                    .only_if(format!("id IN ({}) AND expired_at IS NULL", quoted.join(", "))),
-            )
-            .await?;
-        Ok(rows.into_iter().map(|r| (r.id, r.account_id)).collect())
+        self.collect_query(
+            self.table
+                .query()
+                .only_if(format!("id IN ({}) AND expired_at IS NULL", quoted.join(", "))),
+        )
+        .await
     }
 
     /// Every row, live or archived, whose links are not derived yet.

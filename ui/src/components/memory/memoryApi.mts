@@ -38,6 +38,10 @@ export interface ToCheck { total: number; rows: MemoryRow[] }
 
 export type TaskStatus = 'todo' | 'active' | 'close';
 
+/** A row a task names (`ops/tasks.rs` `link_item`): a task carries its
+ *  status and a short title; any other row (a rule, a decision) its id alone. */
+export interface TaskLink { id: string; status?: TaskStatus; title?: string }
+
 /** One task as the store lists it (`ops/tasks.rs` `item`): every field here
  *  is decided there, the board only shows it. */
 export interface TaskItem {
@@ -52,7 +56,7 @@ export interface TaskItem {
   /** The last `[date] …` line: what moved it last. */
   last?: string;
   scope?: string;
-  links?: string[];
+  links?: TaskLink[];
   /** An open task untouched this many days (two or more). */
   untouched_days?: number;
 }

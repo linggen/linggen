@@ -13,6 +13,7 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::memory::Memory as Row;
 use crate::memory::{AccountScope, MemoryStore};
 use std::collections::{HashMap, HashSet};
 
@@ -57,16 +58,41 @@ async fn live_rows(
     state: &Memory,
     words: &[String],
 ) -> Result<HashMap<String, Option<String>>, MemError> {
-    let mut there = HashMap::new();
-    if words.is_empty() {
-        return Ok(there);
+    Ok(live(state, words).await?.into_iter().map(|r| (r.id, r.account_id)).collect())
+}
+
+/// The live rows, in either table, that `ids` name.
+async fn live(state: &Memory, ids: &[String]) -> Result<Vec<Row>, MemError> {
+    let mut rows = Vec::new();
+    if ids.is_empty() {
+        return Ok(rows);
     }
     for store in [&state.store, &state.episodic] {
-        for chunk in words.chunks(MAX_CANDIDATES) {
-            there.extend(store.live_accounts_of(chunk).await?);
+        for chunk in ids.chunks(MAX_CANDIDATES) {
+            rows.extend(store.live_of(chunk).await?);
         }
     }
-    Ok(there)
+    Ok(rows)
+}
+
+/// The rows stored links name, as they stand now, by id: the live ones of
+/// `whose`, read in one query per table however many rows' links are asked
+/// at once (`task_get` answers each link with its row's status). An id
+/// whose row is gone since is absent.
+pub(crate) async fn linked_now(
+    state: &Memory,
+    whose: &AccountScope,
+    ids: &[String],
+) -> Result<HashMap<String, Row>, MemError> {
+    let mut wanted = ids.to_vec();
+    wanted.sort();
+    wanted.dedup();
+    Ok(live(state, &wanted)
+        .await?
+        .into_iter()
+        .filter(|r| whose.admits(r))
+        .map(|r| (r.id.clone(), r))
+        .collect())
 }
 
 fn pick(words: &[String], there: &HashMap<String, Option<String>>, whose: &AccountScope) -> Vec<String> {

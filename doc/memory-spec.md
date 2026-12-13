@@ -487,8 +487,13 @@ must be easy to write, hard to miss, and visible to the person.
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps
   the ids that exist in a `links` column, which the board reads. No
-  parent/child. A conflict or doubt goes on the newest row: `todo` plus one
-  line naming the others.
+  parent/child mark: a linked row is a task when the row itself is one
+  (short-term, with a status — `settle::is_task`). `task_get` answers each
+  link as `{id, status, title}` when it names a task (the title cut to 60
+  characters) and `{id}` otherwise (a rule, a decision, a fact, or a row gone
+  since), the links of every task listed read in one query per table
+  (`ops/tasks.rs` `link_item`, `links::linked_now`). A conflict or doubt goes
+  on the newest row: `todo` plus one line naming the others.
 - **Reminders** (their wording lives in the engine, the hooks print what the
   answer carries): session start injects the open tasks; the recall notes
   say how many are open and which ones this turn touches. Built: every
@@ -544,7 +549,12 @@ must be easy to write, hard to miss, and visible to the person.
   Settings). Four lanes: 待办 `todo` / 在做 `active` / 待审 · 长期记忆 (the
   long-term rows to check — the old Review tab, gone) / 完成 `close`, the
   last seven days. A task card shows its title, next step, reason (its last
-  `[date]` line), id, scope and links; untouched two days is marked red. All
+  `[date]` line), id, scope and links; untouched two days is marked red.
+  Links (Hanli 2026-12-13, row dW9S5kvTso): the linked tasks first, one line
+  each, a dot in its lane's colour and its title; the other rows fold into
+  one line, 「另有 N 条规矩和决定」, that opens on a tap (`boardLanes.mts`
+  `linkGroups`). A card to check shows the rows its doubt names by id, as
+  before: its list (`chains`) carries no statuses, so none is called a rule. All
   of that is the store's `task_get` item (`ops/tasks.rs` `item`, which carries
   `last`); the page only places it (`ui/…/memory/boardLanes.mts`). A card
   to check offers 关掉 (close, as checked) and 改写 (rewrite, then close).

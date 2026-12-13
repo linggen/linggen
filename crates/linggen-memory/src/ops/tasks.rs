@@ -13,10 +13,11 @@ use crate::handle::Memory;
 use crate::memory::Memory as Row;
 use crate::memory::{scope, AccountScope, Filters, SortOrder, Status};
 use crate::ops::memory::dto::{fact_public, AccountScopeDTO};
-use crate::ops::memory::settle;
+use crate::ops::memory::{links, settle};
 use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::HashMap;
 use std::path::Path;
 
 
@@ -29,6 +30,10 @@ const UNTOUCHED_DAYS: i64 = 2;
 
 /// The most characters of a task's title or next line a list item carries.
 const LINE_CHARS: usize = 160;
+
+/// The most characters of a linked task's title an item carries: a label on
+/// a card, kept short since every agent's `task_get` reads it too.
+const LINK_TITLE_CHARS: usize = 60;
 
 #[derive(Debug, Deserialize)]
 pub struct TasksRequest {
@@ -125,10 +130,13 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
         Some(status) => vec![status],
         None => open_statuses(),
     };
-    let rows = tasks_of(state, whose, req.scope_root.as_deref(), &statuses).await?;
+    let rows = tasks_of(state, whose.clone(), req.scope_root.as_deref(), &statuses).await?;
     let count = req.count.unwrap_or(DEFAULT_COUNT).clamp(1, MAX_COUNT);
+    let shown = &rows[..count.min(rows.len())];
+    let named: Vec<String> = shown.iter().flat_map(|r| r.links.iter().flatten().cloned()).collect();
+    let linked = links::linked_now(state, &whose, &named).await?;
     let now = Utc::now();
-    let items: Vec<Value> = rows.iter().take(count).map(|r| item(r, now)).collect();
+    let items: Vec<Value> = shown.iter().map(|r| item(r, now, &linked)).collect();
     let mut out = json!({ "total": rows.len(), "tasks": items });
     if rows.len() > count {
         out["more"] = json!(rows.len() - count);
@@ -171,7 +179,7 @@ pub(crate) fn touched_day(row: &Row) -> String {
     at.with_timezone(&Local).format("%Y-%m-%d").to_string()
 }
 
-fn item(row: &Row, now: DateTime<Utc>) -> Value {
+fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
     let mut out = json!({
         "id": row.id,
         "status": row.status.as_str(),
@@ -188,13 +196,29 @@ fn item(row: &Row, now: DateTime<Utc>) -> Value {
         out["scope"] = json!(scope);
     }
     if let Some(links) = row.links.as_ref().filter(|l| !l.is_empty()) {
-        out["links"] = json!(links);
+        out["links"] = json!(links.iter().map(|id| link_item(id, linked.get(id))).collect::<Vec<_>>());
     }
     let idle = (now - row.activity_timestamp()).num_days();
     if row.status.is_open() && idle >= UNTOUCHED_DAYS {
         out["untouched_days"] = json!(idle);
     }
     out
+}
+
+/// One of a task's links as the card shows it (Hanli 2026-12-13, row
+/// dW9S5kvTso): a linked task with its status and a short title; any other
+/// row — a rule, a decision, a fact, or one gone since — by its id alone.
+/// Whether it is a task is the linked row's own status ([`settle::is_task`]),
+/// never a mark the linking text makes.
+fn link_item(id: &str, row: Option<&Row>) -> Value {
+    match row.filter(|r| settle::is_task(r)) {
+        Some(task) => json!({
+            "id": id,
+            "status": task.status.as_str(),
+            "title": title(task).chars().take(LINK_TITLE_CHARS).collect::<String>(),
+        }),
+        None => json!({ "id": id }),
+    }
 }
 
 // ── A commit that names a task ──────────────────────────────────────────────
@@ -284,7 +308,7 @@ async fn commit_on(
     let Some(row) = state.episodic.get(id).await?.filter(|r| whose.admits(r)) else {
         return Ok("not_found");
     };
-    if !settle::commit_names(&row) {
+    if !settle::is_task(&row) {
         return Ok("not_a_task");
     }
     if row.content.contains(&format!("commit {short}")) {
@@ -376,6 +400,44 @@ mod tests {
         assert_eq!((ids(&one).len(), one["more"].as_u64()), (1, Some(2)));
         let full = get(&state, json!({ "task_id": old_todo.id })).await;
         assert_eq!(full["task"]["content"], old_todo.content);
+    }
+
+    /// A task's links say which are tasks, from the linked rows' own status
+    /// (Hanli 2026-12-13, row dW9S5kvTso): a child task carries its status
+    /// and title, a rule or a long-term row to check its id alone.
+    #[tokio::test]
+    async fn a_link_to_a_task_carries_its_status_and_any_other_link_its_id_alone() {
+        let (_dir, state) = scratch().await;
+        let child = task("Weigh the second hive\n[2026-12-12] scale ordered", Status::Active, 1);
+        let done = task("Order the scale", Status::Close, 2);
+        let note = task("Alex's hives face south", Status::None, 3);
+        let mut rule = task("Never open a hive in the rain", Status::None, 5);
+        rule.tier = Tier::Semantic;
+        let mut doubt = task("Alex keeps three hives", Status::Todo, 5);
+        doubt.tier = Tier::Semantic;
+        let mut parent = task("Hive scale", Status::Todo, 0);
+        parent.links = Some(vec![
+            rule.id.clone(), child.id.clone(), note.id.clone(), done.id.clone(), doubt.id.clone(), "GoneGone01".into(),
+        ]);
+        state.episodic.insert(&[parent.clone(), child.clone(), done.clone(), note.clone()]).await.unwrap();
+        state.store.insert(&[rule.clone(), doubt.clone()]).await.unwrap();
+
+        let open = get(&state, json!({})).await;
+        let card = open["tasks"].as_array().unwrap().iter().find(|t| t["id"] == parent.id.as_str()).unwrap();
+        assert_eq!(
+            card["links"],
+            json!([
+                { "id": rule.id },
+                { "id": child.id, "status": "active", "title": "Weigh the second hive" },
+                { "id": note.id },
+                { "id": done.id, "status": "close", "title": "Order the scale" },
+                { "id": doubt.id },
+                { "id": "GoneGone01" },
+            ])
+        );
+        // A link's own row with no links of its own carries none.
+        let child_item = open["tasks"].as_array().unwrap().iter().find(|t| t["id"] == child.id.as_str()).unwrap();
+        assert!(child_item.get("links").is_none());
     }
 
     #[test]

@@ -4,7 +4,7 @@ import { ItemMenu, useLongPress, type ItemVerb } from '../ItemMenu';
 import { startSolve } from './dreamApi.mts';
 import { OpenRun } from './OpenRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
-import { buildBoard, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane } from './boardLanes.mts';
+import { buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
 import { ghostBtn, inputCls, primaryBtn } from './memoryStyle';
 
@@ -25,6 +25,12 @@ const EDGE: Record<Lane, string> = {
   active: 'border-l-emerald-700',
   check: 'border-l-amber-600',
   close: 'border-l-slate-300 dark:border-l-slate-600 opacity-60',
+};
+/** A linked task's dot, in its lane's colour. */
+const DOT: Record<TaskStatus, string> = {
+  todo: 'bg-blue-600',
+  active: 'bg-emerald-700 dark:bg-emerald-500',
+  close: 'bg-slate-400 dark:bg-slate-500',
 };
 const MOVE_WORD: Record<TaskStatus, string> = { todo: 'Back to to do', active: 'Start', close: 'Mark done' };
 
@@ -193,8 +199,10 @@ interface CardProps {
 
 const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose, onRewrite }) => {
   const [menu, setMenu] = useState(false);
+  const [rules, setRules] = useState(false);
   const press = useLongPress(() => setMenu(true));
   const done = card.lane === 'close';
+  const links = linkGroups(card.links);
   return (
     <article {...press} data-testid="board-card" data-lane={card.lane}
       className={`group relative mb-2 rounded-lg border border-stone-200 dark:border-white/10 border-l-[3px] bg-white dark:bg-slate-900 px-2.5 py-2 cursor-pointer select-none ${EDGE[card.lane]}`}
@@ -212,13 +220,31 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
           {onRewrite && <button type="button" className="px-1.5 rounded border border-amber-600/60 hover:bg-amber-50 dark:hover:bg-amber-500/10" onClick={(e) => { e.stopPropagation(); onRewrite(); }}>Rewrite</button>}
         </p>
       )}
+      {links.tasks.length > 0 && (
+        <ul className="mt-1.5 space-y-0.5">
+          {links.tasks.map((t) => (
+            <li key={t.id}>
+              <button type="button" data-no-i18n data-testid="board-link-task" data-status={t.status} title={`${t.title ?? ''} · ${t.id}`}
+                className="flex w-full min-w-0 items-center gap-1.5 text-left text-[11.5px] text-slate-600 dark:text-slate-300 hover:underline"
+                onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>
+                <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${DOT[t.status]}`} />
+                <span className={`truncate ${t.status === 'close' ? 'line-through opacity-60' : ''}`}>{t.title || t.id}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
         <span data-no-i18n className="font-mono px-1 rounded bg-stone-100 dark:bg-white/10 text-slate-700 dark:text-slate-200">{card.id}</span>
         {card.scope && <span data-no-i18n title={card.scope} className="px-1.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">{names[card.scope] ?? card.scope}</span>}
         {card.theirs && <span>Your words</span>}
         {done && card.touched && <span data-no-i18n>{card.touched.slice(5)}</span>}
-        {card.links.map((id) => (
-          <button key={id} type="button" data-no-i18n data-testid="board-link" className="text-blue-600 dark:text-blue-400 hover:underline"
+        {links.folded.length > 0 && (
+          <button type="button" data-testid="board-link-fold" aria-expanded={rules} className="text-blue-600 dark:text-blue-400 hover:underline"
+            onClick={(e) => { e.stopPropagation(); setRules(!rules); }}>{foldedLine(links.folded.length)}</button>
+        )}
+        {[...(rules ? links.folded.map((l) => l.id) : []), ...(card.about ?? [])].map((id) => (
+          <button key={id} type="button" data-no-i18n data-testid="board-link" className="font-mono text-blue-600 dark:text-blue-400 hover:underline"
             onClick={(e) => { e.stopPropagation(); onOpen(id); }}>↔ {id}</button>
         ))}
         {card.untouched && <span className="text-red-600 dark:text-red-400" data-testid="board-untouched">{`${card.untouched} days untouched`}</span>}

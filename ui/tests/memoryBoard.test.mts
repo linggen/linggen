@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { buildBoard, checkCard, dayBefore, inScope, LANES, movesFrom, needsReason, reasonLine, scopeNames, taskCard } from '../src/components/memory/boardLanes.mts';
+import { buildBoard, checkCard, dayBefore, foldedLine, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard } from '../src/components/memory/boardLanes.mts';
 import { memory, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
@@ -41,11 +41,11 @@ test('a card is marked untouched only when the store says so, and never once don
 
 test('a task card carries the store\'s title, next step, reason, scope and link chips', () => {
   const c = taskCard(task('T1', 'active', {
-    title: 'Hive scale', next: 'wire the second sensor', last: '[2026-12-11] first sensor reads', scope: `${W}/hives`, links: ['Ab3dEf9hJk'],
+    title: 'Hive scale', next: 'wire the second sensor', last: '[2026-12-11] first sensor reads', scope: `${W}/hives`, links: [{ id: 'Ab3dEf9hJk' }],
   }));
   assert.deepEqual(
     [c.lane, c.title, c.next, c.why, c.scope, c.links],
-    ['active', 'Hive scale', 'wire the second sensor', '12-11 · first sensor reads', `${W}/hives`, ['Ab3dEf9hJk']],
+    ['active', 'Hive scale', 'wire the second sensor', '12-11 · first sensor reads', `${W}/hives`, [{ id: 'Ab3dEf9hJk' }]],
   );
   assert.deepEqual(taskCard(task('T2', 'todo')).links, []);
   assert.equal(reasonLine('no date here'), 'no date here');
@@ -59,9 +59,27 @@ test('a row to check: its first line, its doubt, the rows the doubt names, whose
   assert.equal(c.lane, 'check');
   assert.equal(c.title, 'Alex drinks tea');
   assert.equal(c.why, '12-10 · Xy7pQr2sTu says coffee now');
-  assert.deepEqual(c.links, ['Mn4bVc8xZq', 'Xy7pQr2sTu']);
+  assert.deepEqual(c.about, ['Mn4bVc8xZq', 'Xy7pQr2sTu']);
+  assert.deepEqual(c.links, [], 'its list carries no statuses: nothing is folded as a rule');
   assert.equal(c.theirs, true);
   assert.equal(checkCard(doubt('K2', 'x')).theirs, false);
+});
+
+test('a card shows a linked task as one status chip and folds a linked rule into one line', () => {
+  const c = taskCard(task('P1', 'todo', { links: [{ id: 'Rule000001' }, { id: 'Kid0000001', status: 'active', title: 'Weigh the hive' }] }));
+  const { tasks, folded } = linkGroups(c.links);
+  assert.deepEqual(tasks, [{ id: 'Kid0000001', status: 'active', title: 'Weigh the hive' }]);
+  assert.deepEqual(folded, [{ id: 'Rule000001' }]);
+  assert.equal(foldedLine(folded.length), '1 more rule or decision');
+  assert.equal(foldedLine(3), '3 more rules and decisions');
+  // The card draws its links only through that split: one dot per linked
+  // task, one fold line for the rest, and the folded ids only once opened.
+  const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
+  assert.match(board, /const links = linkGroups\(card\.links\)/);
+  assert.doesNotMatch(board, /card\.links\.map/);
+  assert.equal(board.match(/data-testid="board-link-task"/g)?.length, 1);
+  assert.equal(board.match(/data-testid="board-link-fold"/g)?.length, 1);
+  assert.match(board, /\(rules \? links\.folded\.map/);
 });
 
 test('the folder filter keeps one directory and those under it, in every lane', () => {
@@ -109,7 +127,7 @@ test('the board\'s words read in Chinese', () => {
   const ZH: Record<string, string> = new Function(
     readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
   )();
-  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理']]) {
+  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定']]) {
     assert.equal(translateFrom(ZH, en), zh);
   }
 });

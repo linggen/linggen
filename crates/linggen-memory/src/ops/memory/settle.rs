@@ -59,9 +59,10 @@ pub(crate) fn doubt(row: &Row, day: &str, text: &str) -> MemoryPatch {
     }
 }
 
-/// A row a commit may name (`ops::tasks::task_commit`): a task, open or
-/// closed — short-term, with a status.
-pub(crate) fn commit_names(row: &Row) -> bool {
+/// A task, open or closed: short-term, with a status. The one test of it —
+/// a commit may name only such a row (`ops::tasks::task_commit`), and a task's
+/// link to one is answered with its status (`ops::tasks` `link_item`).
+pub(crate) fn is_task(row: &Row) -> bool {
     row.tier == Tier::Episodic && row.status != Status::None
 }
 

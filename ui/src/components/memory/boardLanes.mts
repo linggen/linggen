@@ -6,7 +6,7 @@
  * they have their own lane, read from the same list `/linggen:solve` works.
  */
 
-import type { MemoryRow, TaskItem, TaskStatus } from './memoryApi.mts';
+import type { MemoryRow, TaskItem, TaskLink, TaskStatus } from './memoryApi.mts';
 import { namedRows, textAndLog } from './memoryFormat.mts';
 
 export type Lane = 'todo' | 'active' | 'check' | 'close';
@@ -24,7 +24,11 @@ export interface Card {
   /** The last dated line, as `MM-DD · what`. */
   why?: string;
   scope?: string;
-  links: string[];
+  /** A task's links, as the store answers them (status on the linked tasks). */
+  links: TaskLink[];
+  /** A row to check: the rows its doubt names, by id alone — its list
+   *  (`chains`) says nothing of what they are, so they are not sorted. */
+  about?: string[];
   /** Days untouched, set only when the store marks it (two or more). */
   untouched?: number;
   /** The person's own words (a row to check written by them). */
@@ -72,9 +76,24 @@ export function checkCard(row: MemoryRow): Card {
     title: text.split('\n')[0]?.trim() || row.content.trim().split('\n')[0] || '',
     why: reasonLine(log[log.length - 1]),
     scope: row.scope ?? undefined,
-    links: [...new Set([...stored, ...namedRows(log, row.id)])],
+    links: [],
+    about: [...new Set([...stored, ...namedRows(log, row.id)])],
     theirs: row.from === 'user',
   };
+}
+
+/** A card's links as it shows them (Hanli 2026-12-13, row dW9S5kvTso):
+ *  the linked tasks first, each with its status; the other rows — rules,
+ *  decisions, facts — folded into one line. Which is which is the store's
+ *  answer (a link with a status is a task), never guessed here. */
+export function linkGroups(links: TaskLink[]): { tasks: (TaskLink & { status: TaskStatus })[]; folded: TaskLink[] } {
+  const tasks = links.filter((l): l is TaskLink & { status: TaskStatus } => !!l.status);
+  return { tasks, folded: links.filter((l) => !l.status) };
+}
+
+/** The folded line's words: `{n} more rules and decisions`. */
+export function foldedLine(n: number): string {
+  return n === 1 ? '1 more rule or decision' : `${n} more rules and decisions`;
 }
 
 /** `YYYY-MM-DD` of a local day `back` days before `today`. */
