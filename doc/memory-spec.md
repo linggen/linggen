@@ -35,7 +35,7 @@ Show this table whenever memory's fields are discussed.
 | `type` | text | no | agent | `fact` · `preference` · `decision` · `tried` · `fixed` · `learned` · `built` |
 | `from` | text | no | agent | `user` (the person said or decided it) · `agent` (everything else; old `derived` reads as this) |
 | `tier` | text | no | store | `core` · `semantic` · `episodic`; the agent leaves it out (see Tiers) |
-| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` needs a new `[date]` line saying why. `waiting` (a short-term task waits for the person; see § tasks; store built, board lane pending) |
+| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `waiting` (a short-term task waits for the person) · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` or `waiting` needs a new `[date]` line saying why |
 | `scope` | text | yes | store (the agent may name another) | the directory the row is about; empty = about the person, seen everywhere |
 | `summary` | text | yes | dream | one line ≤ 80 chars; a row with one is in its directory's index |
 | `created_at` | time (µs, UTC) | no | store | when the row was written |
@@ -474,15 +474,16 @@ must be easy to write, hard to miss, and visible to the person.
   board in its own lane, 待审, with 「让 Ling 处理」 starting the solve run.
   Built: the values, the
   rewrite of the old words, and `todo` refused without a new `[date]` line.
-- **`waiting`** (decided 2026-12-13, store built; board lane pending; Hanli proposed a status
+- **`waiting`** (decided and built 2026-12-13; Hanli proposed a status
   over a separate field): a short-term task that waits for the person — a
   decision, a try, something only he can do. Setting it needs a new `[date]`
   line saying what is asked (the store refuses it otherwise, as for `todo`);
   a long-term row is never `waiting`. When he answers, the agent moves it to
   `todo` or `active` with a line saying what he said. The "untouched two
-  days" mark and the stale reminder skip it; the session start names the
-  tasks waiting more than three days. On the board it is the first lane,
-  等你, before 待办. Task row HsuSUt9M3m.
+  days" mark skips it; the session start lists each one as "Waiting for
+  the person: …" (`reminders::waiting_line`). On the board it is the first
+  lane, 等你, before 待办; its ⋯ menu has 「交回 Ling」 (back to `todo`, the
+  person's answer as the line). Task row HsuSUt9M3m.
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps

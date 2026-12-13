@@ -9,8 +9,9 @@
 import type { MemoryRow, TaskItem, TaskLink, TaskStatus } from './memoryApi.mts';
 import { namedRows, textAndLog } from './memoryFormat.mts';
 
-export type Lane = 'todo' | 'active' | 'check' | 'close';
-export const LANES: readonly Lane[] = ['todo', 'active', 'check', 'close'];
+/** `waiting` (等你) comes first: what the person must answer, try or do. */
+export type Lane = 'waiting' | 'todo' | 'active' | 'check' | 'close';
+export const LANES: readonly Lane[] = ['waiting', 'todo', 'active', 'check', 'close'];
 
 /** How far back the done column looks, in days (today counts as one). */
 export const DONE_DAYS = 7;
@@ -60,7 +61,7 @@ export function taskCard(t: TaskItem): Card {
     why: reasonLine(t.last),
     scope: t.scope,
     links: t.links ?? [],
-    untouched: t.status !== 'close' && t.untouched_days ? t.untouched_days : undefined,
+    untouched: t.status !== 'close' && t.status !== 'waiting' && t.untouched_days ? t.untouched_days : undefined,
     touched: t.touched,
   };
 }
@@ -131,7 +132,7 @@ export function buildBoard(
     ...checks.map(checkCard),
   ];
   const scopes = [...new Set(all.map((c) => c.scope).filter((s): s is string => !!s))].sort();
-  const lanes: Record<Lane, Card[]> = { todo: [], active: [], check: [], close: [] };
+  const lanes: Record<Lane, Card[]> = { waiting: [], todo: [], active: [], check: [], close: [] };
   for (const card of all) if (inScope(card.scope, filter)) lanes[card.lane].push(card);
   return { lanes, scopes };
 }
@@ -156,6 +157,7 @@ export function scopeNames(scopes: string[]): Record<string, string> {
  *  must say why (the store refuses it without a new dated line). */
 export function movesFrom(lane: Lane): TaskStatus[] {
   switch (lane) {
+    case 'waiting': return ['todo', 'active', 'close'];
     case 'todo': return ['active', 'close'];
     case 'active': return ['todo', 'close'];
     case 'close': return ['todo'];
@@ -163,5 +165,6 @@ export function movesFrom(lane: Lane): TaskStatus[] {
   }
 }
 
-/** A move that needs a reason line. */
-export const needsReason = (to: TaskStatus): boolean => to === 'todo';
+/** A move that needs a reason line (the store refuses todo and waiting
+ *  without one). From 等你, the line is the person's answer. */
+export const needsReason = (to: TaskStatus): boolean => to === 'todo' || to === 'waiting';

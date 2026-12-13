@@ -14,8 +14,17 @@ const task = (id: string, status: TaskItem['status'], more: Partial<TaskItem> = 
 const doubt = (id: string, content: string, more: Partial<MemoryRow> = {}): MemoryRow =>
   ({ id, content, type: 'fact', tier: 'semantic', from: 'agent', status: 'todo', ...more });
 
-test('the four lanes, in the prototype order', () => {
-  assert.deepEqual(LANES, ['todo', 'active', 'check', 'close']);
+test('the five lanes: 等你 first (Hanli 2026-12-13), then the prototype order', () => {
+  assert.deepEqual(LANES, ['waiting', 'todo', 'active', 'check', 'close']);
+});
+
+test('a waiting task sits in 等你, is never marked untouched, and goes back to Ling with his answer', () => {
+  const b = buildBoard([task('W1', 'waiting', { untouched_days: 5 }), task('T1', 'todo')], [], [], '2026-12-13');
+  assert.deepEqual(b.lanes.waiting.map((c) => c.id), ['W1']);
+  assert.equal(b.lanes.waiting[0].untouched, undefined);
+  assert.deepEqual(movesFrom('waiting'), ['todo', 'active', 'close']);
+  assert.equal(needsReason('todo'), true);
+  assert.equal(needsReason('waiting'), true);
 });
 
 test('open tasks go to their lane, rows to check to theirs, done only from the last seven days', () => {
@@ -134,7 +143,7 @@ test('the board\'s words read in Chinese', () => {
   const ZH: Record<string, string> = new Function(
     readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
   )();
-  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Show less', '收起']]) {
+  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Show less', '收起'], ['Waiting for you', '等你'], ['Hand back to Ling', '交回 Ling']]) {
     assert.equal(translateFrom(ZH, en), zh);
   }
 });

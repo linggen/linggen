@@ -23,7 +23,7 @@ export interface MemoryRow {
   scope?: string | null;
   /** A standing rule's one line: a row with one is in its scope's index. */
   summary?: string | null;
-  /** `todo` / `active` = open, `close` = done or given up; absent = an ordinary row. */
+  /** `todo` / `active` / `waiting` = open, `close` = done or given up; absent = an ordinary row. */
   status?: 'todo' | 'active' | 'waiting' | 'close' | null;
   created_at?: string;
   updated_at?: string | null;
@@ -36,7 +36,7 @@ export interface MemoryRow {
 /** The old rows to check, the same list `/linggen:solve` works through. */
 export interface ToCheck { total: number; rows: MemoryRow[] }
 
-export type TaskStatus = 'todo' | 'active' | 'close';
+export type TaskStatus = 'todo' | 'active' | 'waiting' | 'close';
 
 /** A row a task names (`ops/tasks.rs` `link_item`): a task carries its
  *  status and a short title; any other row (a rule, a decision) its id alone. */

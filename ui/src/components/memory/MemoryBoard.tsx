@@ -4,7 +4,7 @@ import { ItemMenu, useLongPress, type ItemVerb } from '../ItemMenu';
 import { startSolve } from './dreamApi.mts';
 import { OpenRun } from './OpenRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
-import { buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane } from './boardLanes.mts';
+import { LANES, buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
 import { ghostBtn, inputCls, primaryBtn } from './memoryStyle';
 
@@ -15,12 +15,14 @@ interface Source { open: TaskItem[]; closed: TaskItem[]; checks: MemoryRow[] }
 const FOLDED = 5;
 
 const HEAD: Record<Lane, { label: string; word: string; cls: string }> = {
+  waiting: { label: 'Waiting for you', word: 'waiting', cls: 'text-amber-700 dark:text-amber-400' },
   todo: { label: 'To do', word: 'todo', cls: 'text-blue-700 dark:text-blue-400' },
   active: { label: 'In progress', word: 'active', cls: 'text-emerald-700 dark:text-emerald-400' },
   check: { label: 'To check · long-term', word: '', cls: 'text-amber-700 dark:text-amber-400' },
   close: { label: 'Done', word: 'close', cls: 'text-slate-500 dark:text-slate-400' },
 };
 const EDGE: Record<Lane, string> = {
+  waiting: 'border-l-amber-500',
   todo: 'border-l-blue-600',
   active: 'border-l-emerald-700',
   check: 'border-l-amber-600',
@@ -28,11 +30,14 @@ const EDGE: Record<Lane, string> = {
 };
 /** A linked task's dot, in its lane's colour. */
 const DOT: Record<TaskStatus, string> = {
+  waiting: 'bg-amber-500',
   todo: 'bg-blue-600',
   active: 'bg-emerald-700 dark:bg-emerald-500',
   close: 'bg-slate-400 dark:bg-slate-500',
 };
-const MOVE_WORD: Record<TaskStatus, string> = { todo: 'Back to to do', active: 'Start', close: 'Mark done' };
+const MOVE_WORD: Record<TaskStatus, string> = { todo: 'Back to to do', active: 'Start', waiting: 'Wait for me', close: 'Mark done' };
+/** From 等你, a move to todo hands the task back to Ling with the answer. */
+const moveWord = (lane: Lane, to: TaskStatus): string => (lane === 'waiting' && to === 'todo' ? 'Hand back to Ling' : MOVE_WORD[to]);
 
 /** Settings → Memory → Task wall: the person's open tasks, the long-term rows
  *  memory doubts, and what was done this week (`doc/memory-spec.md` § Board). */
@@ -68,7 +73,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
   };
   const move = (card: Card, to: TaskStatus) => act('move the task', async () => {
     if (!needsReason(to)) { await memory.update(card.id, { status: to }); return; }
-    const why = (await promptDialog('Why is it to do again?'))?.trim();
+    const why = (await promptDialog(card.lane === 'waiting' ? 'Your answer, for Ling' : 'Why is it to do again?'))?.trim();
     if (why) await memory.update(card.id, { status: to, log_line: why });
   });
   const settle = (card: Card) => act('close the row', async () => { await memory.update(card.id, { status: 'close' }); onSettled(); });
@@ -91,7 +96,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
         { label: 'Rewrite', run: () => setDetail({ id: card.id, rewrite: true }) },
         { label: 'Close it', run: () => settle(card) }];
     }
-    return [open, ...movesFrom(card.lane).map((to) => ({ label: MOVE_WORD[to], run: () => move(card, to) }))];
+    return [open, ...movesFrom(card.lane).map((to) => ({ label: moveWord(card.lane, to), run: () => move(card, to) }))];
   };
 
   if (error != null && !source) {
@@ -112,6 +117,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
     <div className="space-y-3 @container" data-testid="memory-subview-tasks">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <p className="text-xs text-slate-500 dark:text-slate-400 flex flex-wrap gap-x-2" data-testid="board-summary">
+          <span><span>Waiting for you</span> <b className="text-amber-700 dark:text-amber-400">{lanes.waiting.length}</b></span><span>·</span>
           <span><span>To do</span> <b className="text-slate-800 dark:text-slate-100">{lanes.todo.length}</b></span><span>·</span>
           <span><span>In progress</span> <b className="text-slate-800 dark:text-slate-100">{lanes.active.length}</b></span><span>·</span>
           <span><span>To check</span> <b className="text-slate-800 dark:text-slate-100">{lanes.check.length}</b></span><span>·</span>
@@ -126,8 +132,8 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
       </div>
       {notice && <div role="status" className="flex items-center gap-2 text-xs text-slate-500"><span>{notice}</span>{canOpenRun && run && <OpenRun sessionId={run} />}</div>}
 
-      <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-4 gap-3 items-start">
-        {(['todo', 'active', 'check', 'close'] as const).map((lane) => (
+      <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-5 gap-3 items-start">
+        {LANES.map((lane) => (
           <Column key={lane} lane={lane} count={lanes[lane].length}>
             {lane === 'check' && <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1 mb-2 mx-1">Long-term rows to check: conflicts, maybe out of date. Not tasks; close each once checked.</p>}
             {lane === 'check' && lanes.check.length > 0 && <div className="flex justify-center mb-2">{handOff}</div>}
@@ -148,6 +154,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
 };
 
 const EMPTY: Record<Lane, string> = {
+  waiting: 'Nothing for you now.',
   todo: 'Nothing waiting.',
   active: 'Nothing in progress.',
   check: 'No old rows to check.',
@@ -230,7 +237,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
       </div>
       {(onClose || onRewrite) && (
         <p className="mt-1 flex flex-wrap items-center gap-1 text-[11.5px] text-amber-700 dark:text-amber-400">
-          <span>Waiting on you</span> ·
+          <span>Your call</span> ·
           {onClose && <button type="button" className="px-1.5 rounded border border-amber-600/60 hover:bg-amber-50 dark:hover:bg-amber-500/10" onClick={(e) => { e.stopPropagation(); onClose(); }}>Close it</button>}
           {onRewrite && <button type="button" className="px-1.5 rounded border border-amber-600/60 hover:bg-amber-50 dark:hover:bg-amber-500/10" onClick={(e) => { e.stopPropagation(); onRewrite(); }}>Rewrite</button>}
         </p>
