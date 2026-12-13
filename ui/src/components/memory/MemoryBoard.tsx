@@ -99,6 +99,8 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
   if (!board) return <p className="text-xs text-slate-500" data-testid="memory-subview-tasks">Loading…</p>;
   const { lanes } = board;
   const cardProps = { names, verbsFor, onOpen: (id: string) => setDetail({ id, rewrite: false }) };
+  // One button, shown at the top and the foot of the check lane (Hanli 2026-12-13: a long lane hides the foot one).
+  const handOff = <button className="px-2 py-0.5 rounded-md border border-amber-600 text-amber-700 dark:text-amber-400 text-xs disabled:opacity-40" disabled={solving} onClick={solve}>Let Ling handle it</button>;
 
   return (
     <div className="space-y-3 @container" data-testid="memory-subview-tasks">
@@ -122,15 +124,12 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
         {(['todo', 'active', 'check', 'close'] as const).map((lane) => (
           <Column key={lane} lane={lane} count={lanes[lane].length}>
             {lane === 'check' && <p className="text-[11px] text-slate-500 dark:text-slate-400 -mt-1 mb-2 mx-1">Long-term rows to check: conflicts, maybe out of date. Not tasks; close each once checked.</p>}
+            {lane === 'check' && lanes.check.length > 0 && <div className="flex justify-center mb-2">{handOff}</div>}
             <Folded cards={lanes[lane]} fold={lane === 'check' || lane === 'close'}
               render={(card) => <BoardCard key={card.id} card={card} {...cardProps}
                 onClose={lane === 'check' ? () => settle(card) : undefined}
                 onRewrite={lane === 'check' ? () => setDetail({ id: card.id, rewrite: true }) : undefined} />} />
-            {lane === 'check' && lanes.check.length > 0 && (
-              <div className="flex items-center justify-center gap-2 pt-1">
-                <button className="px-2 py-0.5 rounded-md border border-amber-600 text-amber-700 dark:text-amber-400 text-xs disabled:opacity-40" disabled={solving} onClick={solve}>Let Ling handle it</button>
-              </div>
-            )}
+            {lane === 'check' && lanes.check.length > 0 && <div className="flex justify-center pt-1">{handOff}</div>}
             {lanes[lane].length === 0 && <p className="text-[11px] text-slate-400 text-center py-2">{EMPTY[lane]}</p>}
           </Column>
         ))}
