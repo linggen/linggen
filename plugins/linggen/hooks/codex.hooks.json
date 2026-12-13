@@ -11,6 +11,12 @@
         "matcher": "mcp__.*__(memory_(add|search|upkeep)|task_get)",
         "hooks": [{ "type": "command", "command": "LINGGEN_CLIENT=codex ${CLAUDE_PLUGIN_ROOT}/hooks/stamp-cwd.sh" }]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "^Bash$",
+        "hooks": [{ "type": "command", "command": "LINGGEN_CLIENT=codex ${CLAUDE_PLUGIN_ROOT}/hooks/commit-task.sh", "timeout": 10 }]
+      }
     ]
   }
 }

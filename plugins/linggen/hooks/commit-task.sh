@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# PostToolUse hook (Bash) installed by the linggen plugin: a commit whose
+# PostToolUse hook (Bash; Claude Code and Codex) installed by the linggen plugin: a commit whose
 # message names a task in a trailer line moves that task on.
 #
 #   Task: <id>         the task gets `[date] commit <sha7> <subject>` and turns
@@ -28,7 +28,9 @@ command -v git >/dev/null 2>&1 || exit 0
 command="$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 case "$command" in *"git "*commit*) ;; *) exit 0 ;; esac
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
-[ -n "$cwd" ] && [ -d "$cwd" ] || exit 0
+# Codex runs a hook in the session's cwd; its input may leave `cwd` out.
+[ -n "$cwd" ] || cwd="$PWD"
+[ -d "$cwd" ] || exit 0
 
 head="$(git -C "$cwd" log -1 --format='%H%n%B' 2>/dev/null || true)"
 sha="$(printf '%s\n' "$head" | head -n 1)"

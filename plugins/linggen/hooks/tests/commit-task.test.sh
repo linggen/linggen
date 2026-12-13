@@ -70,4 +70,14 @@ printf '%s' "$out" | jq -e --arg s "${sha:0:7}" '.hookSpecificOutput.hookEventNa
   and .hookSpecificOutput.additionalContext == "Linggen recorded commit \($s) on task: abcdefghij advanced."' >/dev/null \
   || fail "what moved was not said: $out"
 
+# Codex: its manifest sends Bash calls here too, and an input with no cwd
+# reads the commit from the hook's own working folder (the session's).
+jq -e '.hooks.PostToolUse[] | select(.matcher == "^Bash$") | .hooks[].command | test("commit-task.sh")' \
+  "$plugin/hooks/codex.hooks.json" >/dev/null || fail "Codex's hooks do not forward commits"
+echo c >"$repo/c"; g add c; g commit -q -m "hives: weigh them" -m "Task: abcdefghij close"
+sha="$(git -C "$repo" log -1 --format=%H)"
+(cd "$repo" && jq -nc '{tool_name:"Bash", tool_input:{command:"git commit -m x"}, hook_event_name:"PostToolUse"}' \
+  | LINGGEN_CLIENT=codex bash "$plugin/hooks/commit-task.sh") >/dev/null
+[ "$(tail -n 1 "$tmp/calls" | jq -r .args.sha)" = "$sha" ] || fail "a Codex input with no cwd did not forward its commit"
+
 echo "ok commit-task"

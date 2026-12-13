@@ -538,12 +538,12 @@ must be easy to write, hard to miss, and visible to the person.
   lines allowed). The store decides (`ops/tasks.rs` `task_commit`, the status
   move in `settle::committed`): only a short-term row with a status is a
   task, another person's id is unknown, the same commit hash is written once.
-  Forwarded as `memory_upkeep op=task_commit {message, sha}` by Claude Code's
-  PostToolUse hook on Bash (`hooks/commit-task.sh`) and by Linggen's own
-  Bash after a successful `git commit` (`engine/tools/commit_task.rs`, a
-  system test runs it end to end); both read the last commit in the
-  session's cwd. Not built: Codex (no
-  PostToolUse hook wired) and Antigravity. A `git -C <dir> commit` from
+  Forwarded as `memory_upkeep op=task_commit {message, sha}` by the
+  plugin's PostToolUse hook on Bash (`hooks/commit-task.sh`; Claude Code, and
+  Codex since 2026-12-13, wired in `codex.hooks.json` but not yet seen on a
+  live Codex) and by Linggen's own Bash after a successful `git commit`
+  (`engine/tools/commit_task.rs`, a system test runs it end to end); all read
+  the last commit in the session's cwd. Not built: Antigravity. A `git -C <dir> commit` from
   Claude Code reads the session cwd's HEAD instead, so nothing moves.
 - **Board** (built, from Hanli's prototype v2; 2026-12-12): the memory
   page's second tab, 任务墙, beside 记忆 (which keeps Rows, Days and
