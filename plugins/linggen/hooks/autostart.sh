@@ -227,8 +227,15 @@ if [ -n "$start_out" ] && ! jq -e '.rules == false' "$_ling_client_file" >/dev/n
     antigravity) rules_file="$PLUGIN_ROOT/rules/AGENTS.md" ;;
   esac
   if [ -n "$rules_block" ] && [ -n "$rules_file" ]; then
-    printf '%s\n' "$rules_block" \
-      | bash "$PLUGIN_ROOT/scripts/rules-block.sh" ensure "$rules_file" >/dev/null 2>&1 || true
+    # Exit 0 = the file changed now. The host read its rules file before this
+    # hook ran, so this session has the old text: it gets the block in its
+    # start context too (2026-12-13: Codex's AGENTS.md was still empty).
+    if printf '%s\n' "$rules_block" \
+      | bash "$PLUGIN_ROOT/scripts/rules-block.sh" ensure "$rules_file" >/dev/null 2>&1; then
+      core_block="${core_block}${core_block:+
+
+}${rules_block}"
+    fi
   fi
 fi
 

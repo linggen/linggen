@@ -108,8 +108,8 @@ for _ in $(seq 1 50); do [ -s "$tmp/port" ] && break; sleep 0.1; done
 port="$(cat "$tmp/port")"; [ -n "$port" ] || fail "the fake door did not start"
 export LINGGEN_HOST=127.0.0.1 LINGGEN_PORT="$port"
 
-start() { # <host dir name>
-  printf '{"cwd":"%s"}' "$tmp" | env CLAUDE_PLUGIN_ROOT="$HOME/.$1/plugins/linggen" bash "$plugin/hooks/autostart.sh" >/dev/null 2>&1
+start() { # <host dir name>; the hook's answer in $tmp/said
+  printf '{"cwd":"%s"}' "$tmp" | env CLAUDE_PLUGIN_ROOT="$HOME/.$1/plugins/linggen" bash "$plugin/hooks/autostart.sh" >"$tmp/said" 2>/dev/null
 }
 cc="$HOME/.claude/CLAUDE.md"; codex="$HOME/.codex/AGENTS.md"
 printf '# My rules\n\nalways tabs\n' >"$cc"; cp "$cc" "$tmp/cc.orig"
@@ -123,7 +123,10 @@ block "$one" >"$tmp/rules.txt"
 start claude; [ "$(count "$cc")" = 1 ] || fail "Claude Code's CLAUDE.md did not get the block"
 [ ! -e "$codex" ] || fail "Claude Code's session wrote Codex's file"
 start codex; [ "$(count "$codex")" = 1 ] || fail "Codex's AGENTS.md did not get the block"
+# The session that wrote the file read the old one: it is told the rules too.
+grep -q 'BEGIN linggen task rules' "$tmp/said" || fail "the start that wrote the block did not put it in its context"
 cp "$cc" "$tmp/cc.once"; start claude; cmp -s "$cc" "$tmp/cc.once" || fail "a second start rewrote the same block"
+grep -q 'BEGIN linggen task rules' "$tmp/said" && fail "a start with the block already in place repeated it in its context"
 block "$two" >"$tmp/rules.txt"
 start claude; grep -q 'second words' "$cc" && [ "$(count "$cc")" = 1 ] || fail "a new text did not replace the block"
 
