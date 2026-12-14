@@ -134,11 +134,24 @@ export function bubbleOfRun(msgs: readonly ChatMessage[], runId?: string): Parti
   return { runId, live: true, seenSaved };
 }
 
-/** `msgs` with bubble `idx` made run `runId`'s (a placeholder adopted). */
-export function claimForRun(msgs: ChatMessage[], idx: number, runId?: string): ChatMessage[] {
+/**
+ * `msgs` with bubble `idx` made run `runId`'s (a placeholder adopted). The
+ * placeholder opened before the run existed (the pre-run "Loading model…"
+ * carries no run id), and the rows the engine writes at a turn's start —
+ * `memory-start`, `memory-recall` — reach the page after it yet are stored
+ * before the run's own rows. The run's first event is where the page learns
+ * the run is under way, so the bubble takes that moment as the time it
+ * began: after those rows, as the saved history has them.
+ */
+export function claimForRun(msgs: ChatMessage[], idx: number, runId?: string, now = Date.now()): ChatMessage[] {
   if (!runId || idx < 0 || msgs[idx].runId) return msgs;
   const next = [...msgs];
-  next[idx] = { ...next[idx], ...bubbleOfRun(msgs, runId) };
+  next[idx] = {
+    ...next[idx],
+    ...bubbleOfRun(msgs, runId),
+    timestamp: new Date(now).toLocaleTimeString(),
+    timestampMs: now,
+  };
   return next;
 }
 
