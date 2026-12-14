@@ -937,6 +937,7 @@ export const ZH: Record<string, string> = {
   'Scan started.': '扫描已开始。',
   'A scan is already running.': '已有一次扫描在运行。',
   'Solve started.': '已开始处理。',
+  'Go through the memory rows to check, with you watching': '整理待审的记忆，你在旁边看、随时回答',
   'Solve is already running.': '已有一次处理在运行。',
   'Open the run': '打开这次运行',
   'This needs a newer Linggen.': '需要更新的 Linggen。',

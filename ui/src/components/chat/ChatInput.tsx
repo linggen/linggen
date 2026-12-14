@@ -32,6 +32,7 @@ import { useUiStore } from '../../stores/uiStore';
 import { replyAddressee } from '../../lib/replyTo.mts';
 import { isRestartCommand, restartSuggestion } from '../../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../../lib/newChatCommand.mts';
+import { isSolveCommand, solveSuggestion } from '../../lib/solveCommand.mts';
 import { effortSuggestion, parseEffortCommand } from '../../lib/effortCommand.mts';
 import { chatAgentOf } from '../../lib/sessionMembers.mts';
 import { pagePlace, placeName, queuedHere, stopLabel, waitingFrom } from '../../lib/dayFold.mts';
@@ -244,7 +245,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     if (!chatInput.trim() && pendingImages.length === 0) return;
     // An address in the words is taken out of them, as the chip's is.
     const named = inWords && 'agent' in inWords ? inWords : undefined;
-    const userMessage = named && !isRestartCommand(named.words) && !isNewChatCommand(named.words) ? named.words : chatInput.trim();
+    const userMessage = named && !isRestartCommand(named.words) && !isNewChatCommand(named.words) && !isSolveCommand(named.words) ? named.words : chatInput.trim();
     // An address with nothing said: keep it, send nothing.
     if (pendingImages.length === 0 && (!userMessage || isBareMention(userMessage, mainAgents))) return;
     const imagesToSend = pendingImages.length > 0 ? pendingImages.map((img) => img.data) : undefined;
@@ -274,7 +275,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
     // default responder answers there.
     const shownAgent = mentionAgent || selectedAgent;
     const targetAgent = mentionAgent || useServerStore.getState().selectedAgent || undefined;
-    if (!isRestartCommand(chatInput, imagesToSend) && !isNewChatCommand(chatInput, imagesToSend) && parseEffortCommand(chatInput, imagesToSend) === null && openQuestion && onAnswerQuestion && userMessage && !imagesToSend
+    if (!isRestartCommand(chatInput, imagesToSend) && !isNewChatCommand(chatInput, imagesToSend) && !isSolveCommand(chatInput, imagesToSend) && parseEffortCommand(chatInput, imagesToSend) === null && openQuestion && onAnswerQuestion && userMessage && !imagesToSend
         && (!mentionAgent || chip === normalizeAgentKey(openQuestion.agentId))
         && normalizeAgentKey(openQuestion.agentId) === normalizeAgentKey(shownAgent)) {
       onAnswerQuestion(openQuestion.questionId, openQuestion.questions.map((_, i) => ({
@@ -423,7 +424,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
       ['/image', 'Attach an image file'],
     ];
 
-    for (const suggestion of [restartSuggestion, newChatSuggestion, effortSuggestion]) {
+    for (const suggestion of [restartSuggestion, newChatSuggestion, solveSuggestion, effortSuggestion]) {
       if (!skillFilter || suggestion.label.slice(1).includes(skillFilter) || suggestion.description.toLowerCase().includes(skillFilter)) {
         suggestions.push(suggestion);
       }

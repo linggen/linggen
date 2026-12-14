@@ -19,6 +19,9 @@ import { sessionApi, usesApi, workspaceApi } from '../lib/endpoints';
 import { ApiError, apiErrorMessage, apiPost } from '../lib/api';
 import { isRestartCommand, requestRestart } from '../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../lib/newChatCommand.mts';
+import { isSolveCommand, solveSuggestion } from '../lib/solveCommand.mts';
+import { startSolve } from '../components/memory/dreamApi.mts';
+import { selectRun } from '../lib/selectRun';
 import { effortSuggestion, parseEffortCommand, resolveEffort } from '../lib/effortCommand.mts';
 import { translate } from '../lib/i18n';
 import { effortInForce, effortWord } from '../lib/effortChip.mts';
@@ -111,6 +114,18 @@ export function useChatActions(
     if (!userMessage.trim() && !(images && images.length > 0)) return;
     if (isNewChatCommand(userMessage, images)) {
       await startNewChat();
+      return;
+    }
+    if (isSolveCommand(userMessage, images)) {
+      const ui = useUiStore.getState();
+      try {
+        const run = await startSolve();
+        ui.addToast({ message: 'Solve started.', variant: 'info' });
+        // The run asks its questions there, so it opens where he watches.
+        if (run) selectRun(run);
+      } catch (e) {
+        ui.addToast({ message: e instanceof Error ? e.message : 'Could not start solve.', variant: 'error' });
+      }
       return;
     }
     if (isRestartCommand(userMessage, images)) {
@@ -243,6 +258,7 @@ export function useChatActions(
       ui.setOverlay([
         '**Commands:**', '- `/help` — Show available commands', '- `/clear` — Clear chat context',
         `- \`${newChatSuggestion.label}\` — ${newChatSuggestion.description}`,
+        `- \`${solveSuggestion.label}\` — ${solveSuggestion.description}`,
         `- \`${effortSuggestion.label}\` — ${effortSuggestion.description}`,
         '- `/restart` — Restart the engine and reconnect',
         '- `/compact [focus]` — Compact context (summarize old messages)',
