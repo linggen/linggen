@@ -412,7 +412,7 @@ window.addEventListener('message', (e) => {
   if (e.source !== window.parent || e.origin !== window.location.origin || e.data?.type !== 'linggen-page-cover') return;
   if (typeof e.data.covered === 'boolean') setCover('host', e.data.covered);
 });
-if (window.parent !== window) window.parent.postMessage({ type: 'linggen-page-cover-ready' }, window.location.origin);
+if (window.parent && window.parent !== window) window.parent.postMessage({ type: 'linggen-page-cover-ready' }, window.location.origin);
 
 window.LinggenUI = { mount, openModels, onCover, setCover, isCovered: () => covers.size > 0 };
 
