@@ -980,6 +980,10 @@ mod tests {
             for cmd in [
                 // The 2026-12-05 dream's evidence read, refused while `5` was read as a root.
                 format!("ls -ld {p}/health {p}/lingjing; rg -ni -m 5 'work signals|work signal|shelved' {p}/health; rg -n -m 5 '前情提要|story_due|银月记起|剧情回顾' {p}/lingjing"),
+                // The 2026-12-14 memory solve's evidence read, refused while grep's `8` was read as a root.
+                format!("grep -rn -m 8 -E 'converge_err_m|track_err_m' {p}/a/src {p}/b/src; git -C {p} log --oneline -5"),
+                format!("grep -rn -A 3 --include '*.rs' proposal {p}/doc"),
+                format!("grep -rn --max-count 2 proposal {p}"),
                 format!("grep -rn proposal {p}/doc"),
                 format!("rg -n proposal {p}"),
                 format!("cat {p}/README.md"),
@@ -1007,6 +1011,11 @@ mod tests {
                 format!("rg 'x' $(echo {p})"),
                 format!("rg 'x' `echo {p}`"),
                 "rg -n -m 5 'x' /etc".to_string(),
+                "grep -rn -m 8 'x' /etc".to_string(),
+                format!("grep -rn -m 8 'x' {p}; rm {p}/a"),
+                // `-e` takes `-m` as its pattern: the 8 is then a root, outside the grant.
+                format!("grep -rn -e -m 8 {p}"),
+                format!("grep -rn --exclude-from /etc/x 'x' {p}"),
                 format!("find {p} -exec echo {{}} \\;"),
                 format!("find {p} -delete"),
                 format!("git commit -am x {p}"),

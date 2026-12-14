@@ -172,19 +172,31 @@ fn pattern_flags(program: &str) -> Option<&'static PatternFlags> {
 /// grep / rg / sed / awk / jq / `git grep` command rather than a possible
 /// path.
 pub(super) fn text_words(tokens: &[Token]) -> Vec<bool> {
+    mark(tokens, |words| words.text)
+}
+
+/// For each token of `tokens`, whether it is the value of one of the same
+/// programs' options (`grep -m 8`, `rg --glob '*.rs'`): never a folder the
+/// search walks (`read_shell::segment_roots`). It may still name a file the
+/// program reads (`--exclude-from`), so the path gate does not use it.
+pub(super) fn option_values(tokens: &[Token]) -> Vec<bool> {
+    mark(tokens, |words| words.values)
+}
+
+fn mark(tokens: &[Token], pick: fn(Words) -> Vec<usize>) -> Vec<bool> {
     let mut mask = vec![false; tokens.len()];
     let mut segment = Vec::new();
     for (i, token) in tokens.iter().enumerate() {
         match token {
             Token::Word(w) => segment.push((i, w.as_str())),
-            Token::Op(_) => mark_segment(&std::mem::take(&mut segment), &mut mask),
+            Token::Op(_) => mark_segment(&std::mem::take(&mut segment), &mut mask, pick),
         }
     }
-    mark_segment(&segment, &mut mask);
+    mark_segment(&segment, &mut mask, pick);
     mask
 }
 
-fn mark_segment(segment: &[(usize, &str)], mask: &mut [bool]) {
+fn mark_segment(segment: &[(usize, &str)], mask: &mut [bool], pick: fn(Words) -> Vec<usize>) {
     let Some(((_, program), args)) = segment.split_first() else {
         return;
     };
@@ -198,7 +210,7 @@ fn mark_segment(segment: &[(usize, &str)], mask: &mut [bool]) {
         return;
     };
     let words: Vec<&str> = args.iter().map(|(_, w)| *w).collect();
-    for at in text_operands(&flags, &words).unwrap_or_default() {
+    for at in scan_words(flags, &words).map(pick).unwrap_or_default() {
         mask[args[at].0] = true;
     }
 }
@@ -221,9 +233,17 @@ fn git_grep_args<'a>(args: &'a [(usize, &'a str)]) -> Option<&'a [(usize, &'a st
     (!grouping).then_some(tail)
 }
 
-/// Which of `args` are pattern text; `None` when a flag form is not
-/// understood, so nothing is.
-fn text_operands(flags: &PatternFlags, args: &[&str]) -> Option<Vec<usize>> {
+/// What a pattern program's words are, by their index in its arguments.
+struct Words {
+    /// Pattern or program text.
+    text: Vec<usize>,
+    /// Values of its options.
+    values: Vec<usize>,
+}
+
+/// Which of `args` are pattern text and which are option values; `None`
+/// when a flag form is not understood, so neither is known.
+fn scan_words(flags: &PatternFlags, args: &[&str]) -> Option<Words> {
     let mut scan = Scan::default();
     let mut i = 0;
     while i < args.len() {
@@ -240,7 +260,11 @@ fn text_operands(flags: &PatternFlags, args: &[&str]) -> Option<Vec<usize>> {
         }
         i += scan.flag(flags, &w, (i < args.len()).then_some(i))?;
     }
-    Some(scan.text())
+    let values = std::mem::take(&mut scan.values);
+    Some(Words {
+        text: scan.text(),
+        values,
+    })
 }
 
 /// What a pattern program's words said so far.
@@ -255,6 +279,8 @@ struct Scan {
     options_done: bool,
     /// The index right after an unlisted long flag, which may be its value.
     after_unknown_long: Option<usize>,
+    /// Words a flag took as its value.
+    values: Vec<usize>,
 }
 
 impl Scan {
@@ -287,17 +313,20 @@ impl Scan {
         if is_unclear_flag(flags, w) {
             return None;
         }
-        if flags.value_long2.contains(&w) {
-            return Some(2);
-        }
-        if flags.value_long.contains(&w) {
-            return Some(1);
-        }
-        if w.starts_with("--") {
+        let takes = if flags.value_long2.contains(&w) {
+            2
+        } else if flags.value_long.contains(&w) {
+            1
+        } else if w.starts_with("--") {
             self.after_unknown_long = next.filter(|_| !w.contains('='));
-            return Some(0);
+            0
+        } else {
+            usize::from(short_takes_next(flags, w))
+        };
+        if let Some(next) = next {
+            self.values.extend(next..next + takes);
         }
-        Some(usize::from(short_takes_next(flags, w)))
+        Some(takes)
     }
 
     fn text(self) -> Vec<usize> {
