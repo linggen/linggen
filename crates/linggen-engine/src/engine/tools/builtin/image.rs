@@ -43,7 +43,7 @@ impl Tool for GenerateImageTool {
         json!({
             "type": "object",
             "properties": {
-                "prompt": {"type": "string", "description": "What to draw, subject first, then the style; at most 800 characters"},
+                "prompt": {"type": "string", "description": "What to draw, subject first, then the style; at most 2,000 characters"},
                 "shape": {"type": "string", "enum": ["square", "portrait", "landscape"], "description": "square (default), portrait or landscape"},
                 "name": {"type": "string", "description": "In a skill only: file name without extension for the skill's copy, e.g. fuzhu"}
             },

@@ -26,6 +26,10 @@ pub struct Uses {
     // Retired preference: accept any old value without retaining it.
     #[serde(rename = "apps", skip_serializing, deserialize_with = "ignore_preference")]
     _retired_apps: (),
+    // Retired 3.2 with the drawing choice (pictures are Linggen Cloud's only):
+    // a saved `draw` must not stop the engine from starting.
+    #[serde(rename = "draw", skip_serializing, deserialize_with = "ignore_preference")]
+    _retired_draw: (),
 }
 
 /// `cloud_started` as written now (a bool), or the `family_starts` list an
@@ -1083,6 +1087,15 @@ mod tests {
             assert_eq!(engine.permission_mode, expected);
             assert!(!toml::to_string(&cfg).unwrap().contains("tool_permission_mode"));
         }
+    }
+
+    /// A 3.1 config that chose a painter (`[uses] draw = "local"`) still
+    /// loads, and the retired choice is not written back.
+    #[test]
+    fn retired_draw_use_is_ignored() {
+        let uses: Uses = toml::from_str("speak = 'linggen-cloud'\ndraw = 'local'").unwrap();
+        assert_eq!(uses.speak.as_deref(), Some("linggen-cloud"));
+        assert!(!toml::to_string(&uses).unwrap().contains("draw"));
     }
 
     // Config::default() no longer carries a hardcoded model (built-ins cover

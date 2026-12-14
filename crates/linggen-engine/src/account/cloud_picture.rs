@@ -14,8 +14,9 @@ use std::time::Duration;
 /// The model the site draws with (written last on its side, `cloudPicture.ts`).
 pub const PICTURE_MODEL: &str = "qwen-image-3.0";
 
-/// The longest prompt the site takes, in characters.
-pub const MAX_PROMPT_CHARS: usize = 800;
+/// The longest prompt the site takes, in characters (the same number as
+/// `MAX_PROMPT_CHARS` in linggensite `cloudPicture.ts`, which decides).
+pub const MAX_PROMPT_CHARS: usize = 2000;
 
 /// The site waits up to 90 s on the service and 30 s on the picture's download.
 const DRAW_TIMEOUT: Duration = Duration::from_secs(150);
@@ -83,7 +84,7 @@ impl Refused {
             Refused::NotSubscribed => "Drawing pictures needs a Linggen subscription; the free trial does not include them.",
             Refused::DailyCap => "Today's pictures are used up. Try again tomorrow.",
             Refused::AllowanceUsed => "Linggen Cloud's allowance is used up for now.",
-            Refused::TooLong => "The prompt is too long to draw: keep it under 800 characters.",
+            Refused::TooLong => "The prompt is too long to draw: keep it under 2,000 characters.",
             Refused::ContentRefused => "Linggen Cloud declined to draw this prompt.",
             Refused::Down => "Linggen Cloud's drawing is down. Try again soon.",
             Refused::Unreachable => "Linggen Cloud could not be reached.",

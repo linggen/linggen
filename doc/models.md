@@ -64,7 +64,7 @@ takes, and offers exactly four uses, each one the engine has a wire for:
 4. **Pictures** — `GenerateImage` draws only here: `qwen-image-3.0` through linggen.dev
    (`POST /api/image {prompt, size}`, `account::cloud_picture`), for subscribers, $0.03 a picture
    from the one allowance (a trial is refused; linggensite `doc/entitlement-spec.md` item 5).
-   Square, portrait or landscape (`1024*1024`, `928*1664`, `1664*928`); a prompt of at most 800
+   Square, portrait or landscape (`1024*1024`, `928*1664`, `1664*928`); a prompt of at most 2,000
    characters. The tool is offered when this machine knows the account may spend on Linggen Cloud
    (as read-aloud is, no network; the relay learns the entitlement at each sign-in and boot); a run of
    another account than the one this Mac is signed in to is refused; a refusal reaches the model as one line. There is no local
