@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { promptDialog } from '../../lib/confirmDialog';
 import { ItemMenu, useLongPress, type ItemVerb } from '../ItemMenu';
 import { startSolve } from './dreamApi.mts';
+import { useNavigate } from 'react-router-dom';
 import { OpenRun } from './OpenRun';
+import { selectRun } from '../../lib/selectRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
 import { LANES, LANE_LABEL, buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
@@ -44,6 +46,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
   const [solving, setSolving] = useState(false);
   // The home card opens the wall on a card (its detail) or at a lane (scrolled to).
   const [detail, setDetail] = useState<{ id: string; rewrite: boolean } | null>(target?.card ? { id: target.card, rewrite: false } : null);
+  const navigate = useNavigate();
   const mounted = useRef(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const stop = useCallback(() => { if (timer.current) clearInterval(timer.current); timer.current = null; }, []);
@@ -85,6 +88,9 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
     try {
       const session = await startSolve();
       if (!mounted.current) return;
+      // The run asks its questions in its own chat: go there, as /memory:solve does
+      // (Hanli 2026-12-14: 「点了让ling处理按钮, 看不到有session处理中」).
+      if (canOpenRun && session) { selectRun(session); navigate('/'); return; }
       setRun(session); setNotice('Solve started.'); void load(); stop();
       const until = Date.now() + 180_000;
       timer.current = setInterval(() => { if (Date.now() >= until) { stop(); return; } void load(); }, 5000);

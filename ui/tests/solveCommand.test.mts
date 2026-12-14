@@ -22,3 +22,8 @@ test('the command starts the same run the wall button starts, and opens it throu
   const input = readFileSync(new URL('../src/components/chat/ChatInput.tsx', import.meta.url), 'utf8');
   assert.match(input, /\[restartSuggestion, newChatSuggestion, solveSuggestion, effortSuggestion\]/);
 });
+
+test('the wall button opens the run it started, as the command does (Hanli 2026-12-14: 「看不到有session处理中」)', () => {
+  const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
+  assert.match(board, /const session = await startSolve\(\);[\s\S]*?if \(canOpenRun && session\) \{ selectRun\(session\); navigate\('\/'\); return; \}/);
+});
