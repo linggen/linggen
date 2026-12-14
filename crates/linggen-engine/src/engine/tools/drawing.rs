@@ -6,7 +6,7 @@
 
 use super::builtin::GenerateImageArgs;
 use super::{ToolResult, Tools};
-use crate::account::data::{not_your_app, AppReach};
+use crate::account::data::{not_your_app, AppReach, DataAccount};
 use crate::pictures::{self, Ask};
 use anyhow::{anyhow, bail, Result};
 use base64::Engine as _;
@@ -17,6 +17,9 @@ const CAPTION_CHARS: usize = 120;
 
 impl Tools {
     pub(crate) async fn generate_image(&self, args: GenerateImageArgs) -> Result<ToolResult> {
+        if !pays_for_itself(self.data_account(), crate::account::data::this_mac()) {
+            bail!("{NOT_YOUR_ALLOWANCE}");
+        }
         let skill = self.active_skill().cloned();
         if skill.is_none() && self.session_id.is_none() {
             bail!("GenerateImage needs a conversation to keep the picture in.");
@@ -52,6 +55,17 @@ impl Tools {
         })
     }
 }
+
+/// A picture is paid from the allowance of the account this Mac is signed in
+/// to (its key), so only a run of this Mac's own use draws; another account's
+/// run (a household member's phone) is refused, as Linggen Cloud's read-aloud
+/// is the owner's alone (`server::api::tts` `Source::readiness`). Whether the
+/// Mac may spend at all is the offer's question (`pictures::offered`).
+fn pays_for_itself(run: Option<DataAccount>, mac: DataAccount) -> bool {
+    run.as_ref() == Some(&mac)
+}
+
+const NOT_YOUR_ALLOWANCE: &str = "Pictures are drawn on this Mac's own Linggen subscription, not available to another account.";
 
 /// The skill's copy: `pictures/<name>.png` in the account's data folder of
 /// it, as (url, path) — the page's `data/…` is served from that folder.
@@ -101,6 +115,16 @@ mod tests {
         let cut = caption(&long);
         assert!(cut.ends_with("word…"), "{cut}");
         assert!(cut.chars().count() <= CAPTION_CHARS + 1);
+    }
+
+    #[test]
+    fn only_the_macs_own_account_draws_on_its_allowance() {
+        let mac = DataAccount::Account("u-home".into());
+        assert!(pays_for_itself(Some(mac.clone()), mac.clone()));
+        assert!(!pays_for_itself(Some(DataAccount::Account("u-friend".into())), mac.clone()));
+        assert!(!pays_for_itself(None, mac));
+        assert!(!pays_for_itself(Some(DataAccount::Account("u-friend".into())), DataAccount::Local));
+        assert!(NOT_YOUR_ALLOWANCE.split_whitespace().count() <= 20);
     }
 
     #[tokio::test]

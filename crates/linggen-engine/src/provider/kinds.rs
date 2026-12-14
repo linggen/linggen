@@ -25,7 +25,6 @@ pub enum Kind {
     LiveVoice,
     Speak,
     Hear,
-    Draw,
 }
 
 impl Kind {
@@ -36,7 +35,6 @@ impl Kind {
             Kind::LiveVoice => "live_voice",
             Kind::Speak => "speak",
             Kind::Hear => "hear",
-            Kind::Draw => "draw",
         }
     }
 }

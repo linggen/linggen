@@ -294,3 +294,41 @@ async fn a_picture_drawn_in_an_app_is_kept_with_the_accounts_own_data() {
     );
     w.assert_all_scripted();
 }
+
+/// A Mac already signed in when the engine starts learns the account's
+/// entitlement by itself (the relay, at each sign-in and boot): GenerateImage
+/// is offered with no page having asked `/api/uses` or `/api/account`.
+#[tokio::test]
+async fn a_mac_signed_in_at_start_is_offered_drawing_without_a_page() {
+    let cloud = Cloud::start(Plan::Subscriber, Answer::Picture).await;
+    let w = World::start_with_home(cloud.setup(Setup::default()), |home| {
+        std::fs::create_dir_all(home.linggen_home()).expect("home");
+        let account = format!("api_token = \"{ACCOUNT_KEY}\"\nuser_id = \"u-home\"\n");
+        std::fs::write(home.linggen_home().join("account.toml"), account).expect("sign in");
+    })
+    .await;
+    let root = w.work();
+    let sid = w
+        .api
+        .create_session(json!({"title": "draw", "project_root": root}))
+        .await;
+    let started = std::time::Instant::now();
+    loop {
+        let e = w.api.export(&sid, "ling", &root).await;
+        let offered = e["tools"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .any(|t| t["name"] == "GenerateImage" || t["function"]["name"] == "GenerateImage");
+        if offered {
+            break;
+        }
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "not offered without a page: {}",
+            e["system_prompt"].as_str().unwrap_or("")
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    }
+    w.assert_all_scripted();
+}

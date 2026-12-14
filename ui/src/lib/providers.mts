@@ -8,7 +8,7 @@ import type { Word } from './modelsWords.mts';
 import { W } from './modelsWords.mts';
 
 export type Way = 'key' | 'local' | 'account' | 'subscription';
-export type Kind = 'chat' | 'live_voice' | 'speak' | 'hear' | 'draw';
+export type Kind = 'chat' | 'live_voice' | 'speak' | 'hear';
 export type ApiStyle = 'openai' | 'claude';
 
 export interface ProviderModel {
