@@ -30,7 +30,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = ({
 }) => (
   <>
     <TaskWallCard onOpen={onOpenWall} />
-    <CollapsibleCard title="SKILLS" icon={<Zap size={12} />} iconColor="text-amber-500" badge={skillsLoaded ? `${skills.length} loaded` : undefined} defaultOpen
+    <CollapsibleCard title="SKILLS" icon={<Zap size={12} />} iconColor="text-amber-500" badge={skillsLoaded ? `${skills.length} loaded` : undefined} defaultOpen shareColumn
       headerAction={
         <div className="flex items-center gap-0.5">
           <button onClick={onReloadSkills} disabled={reloadingSkills}

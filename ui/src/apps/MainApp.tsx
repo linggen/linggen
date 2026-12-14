@@ -383,7 +383,7 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
                     <X size={16} />
                   </button>
                 </div>
-                <div className="flex-1 overflow-y-auto p-3 space-y-3">
+                <div className="flex-1 min-h-0 overflow-y-auto p-3 flex flex-col gap-3">
                   <InfoPanel {...infoPanelProps} />
                 </div>
               </div>

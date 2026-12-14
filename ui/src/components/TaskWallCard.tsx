@@ -27,22 +27,22 @@ export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> =
     ? <span className="font-semibold text-amber-600 dark:text-amber-400" data-testid="wall-waiting"><span>{LANE_LABEL.waiting}</span> <b>{waiting}</b></span>
     : undefined;
   return (
-    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen keepHeight>
-      <div className="px-3 py-2.5 space-y-2.5 text-[13px]" data-testid="wall-card">
+    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen shareColumn>
+      <div className="flex min-h-0 flex-1 flex-col text-[13px]" data-testid="wall-card">
         {!glance && (failed
-          ? <p role="alert" className="text-slate-500">Could not read the tasks.</p>
-          : <SkeletonRows rows={2} rowClass="h-5 rounded" testId="wall-loading" />)}
+          ? <p role="alert" className="px-3 py-2.5 text-slate-500">Could not read the tasks.</p>
+          : <div className="px-3 py-2.5"><SkeletonRows rows={2} rowClass="h-5 rounded" testId="wall-loading" /></div>)}
         {glance && (
           <>
-            <p className="flex flex-wrap gap-x-2">
+            <p className="flex shrink-0 flex-wrap gap-x-2 px-3 pt-2.5 pb-1.5">
               <Count lane="active" n={glance.counts.active} onOpen={onOpen} />
               <span className="text-slate-400">·</span>
               <Count lane="todo" n={glance.counts.todo} onOpen={onOpen} />
             </p>
             {glance.rows.length === 0
-              ? <p className="text-slate-400">No open tasks.</p>
+              ? <p className="flex-1 px-3 text-slate-400">No open tasks.</p>
               : (
-                <ul className="space-y-1.5">
+                <ul className="min-h-0 flex-1 space-y-1.5 overflow-y-auto px-3 py-1" data-testid="wall-rows">
                   {glance.rows.map((row) => (
                     <li key={row.id}>
                       <button type="button" data-testid="wall-row" data-lane={row.lane} title={`${LANE_LABEL[row.lane]} · ${row.id}`}
@@ -55,7 +55,7 @@ export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> =
                   ))}
                 </ul>
               )}
-            <button type="button" data-testid="wall-all" className="text-blue-600 dark:text-blue-400 hover:underline" onClick={() => onOpen()}>
+            <button type="button" data-testid="wall-all" className="shrink-0 border-t border-slate-100 px-3 py-2 text-left text-blue-600 hover:underline dark:border-white/5 dark:text-blue-400" onClick={() => onOpen()}>
               <span>All</span> →
             </button>
           </>

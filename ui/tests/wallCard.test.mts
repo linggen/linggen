@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { GLANCE_ROWS, buildBoard, wallGlance } from '../src/components/memory/boardLanes.mts';
+import { buildBoard, wallGlance } from '../src/components/memory/boardLanes.mts';
 import type { TaskItem } from '../src/components/memory/memoryApi.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
@@ -25,8 +25,7 @@ test('the card\'s counts are the wall\'s lanes: one grouping, buildBoard', () =>
   assert.deepEqual(glance.counts, { waiting: 2, active: 2, todo: 2 }, 'a closed task is in no count');
 });
 
-test('up to six rows (Hanli 2026-12-14: 「有点小, 扩大一点」): waiting first, then active, then todo, each in the wall\'s own order', () => {
-  assert.equal(GLANCE_ROWS, 6);
+test('every open task, in a list that scrolls (Hanli 2026-12-14: 「任务墙也加上滚动条吧, 做成和skills等高」): waiting first, then active, then todo, each in the wall\'s own order', () => {
   assert.deepEqual(wallGlance(OPEN).rows.map((r) => [r.id, r.lane]), [['W1', 'waiting'], ['W2', 'waiting'], ['A1', 'active'], ['A2', 'active'], ['T1', 'todo'], ['T2', 'todo']]);
   assert.deepEqual(wallGlance([task('T1', 'todo'), task('A1', 'active')]).rows.map((r) => r.id), ['A1', 'T1']);
   assert.deepEqual(wallGlance([]), { counts: { waiting: 0, active: 0, todo: 0 }, rows: [] });
@@ -79,4 +78,12 @@ test('the card\'s words read in Chinese, none over twenty words', () => {
     assert.equal(translateFrom(ZH, en), zh);
     assert.ok(en.split(/\s+/).length <= 20);
   }
+});
+
+test('the wall card and the skills card share the right column equally; the list scrolls inside', () => {
+  const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
+  assert.match(read('components/TaskWallCard.tsx'), /defaultOpen shareColumn>/);
+  assert.match(read('components/InfoPanel.tsx'), /defaultOpen shareColumn\n/);
+  assert.match(read('components/CollapsibleCard.tsx'), /open \? 'flex-1 basis-0 min-h-48' : 'shrink-0'/);
+  assert.match(read('components/TaskWallCard.tsx'), /min-h-0 flex-1 space-y-1\.5 overflow-y-auto/);
 });

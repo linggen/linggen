@@ -152,8 +152,6 @@ export function buildBoard(
 /** The open lanes the home card counts, in the order it lists their rows. */
 export type OpenLane = 'waiting' | 'active' | 'todo';
 export const GLANCE_LANES: readonly OpenLane[] = ['waiting', 'active', 'todo'];
-/** The home card lists this many tasks. */
-export const GLANCE_ROWS = 6;
 
 export interface Glance {
   counts: Record<OpenLane, number>;
@@ -161,13 +159,12 @@ export interface Glance {
 }
 
 /** What the home card shows of the wall: the wall's own lanes, counted, and
- *  the first {@link GLANCE_ROWS} tasks (waiting first, then active, then todo).
+ *  every open task (waiting first, then active, then todo); the card scrolls them.
  *  The only place the card groups tasks; it asks {@link buildBoard}. */
 export function wallGlance(open: TaskItem[], today: string = localDay()): Glance {
   const { lanes } = buildBoard(open, [], [], today);
   const rows = GLANCE_LANES
-    .flatMap((lane) => lanes[lane].map((c) => ({ id: c.id, title: c.title, lane })))
-    .slice(0, GLANCE_ROWS);
+    .flatMap((lane) => lanes[lane].map((c) => ({ id: c.id, title: c.title, lane })));
   return {
     counts: { waiting: lanes.waiting.length, active: lanes.active.length, todo: lanes.todo.length },
     rows,

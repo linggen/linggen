@@ -21,7 +21,7 @@ export const BareInfoPanel: React.FC = () => {
   };
 
   return (
-    <div className="h-screen w-screen overflow-y-auto bg-white dark:bg-[#0f0f0f] p-3 md:p-4 space-y-3">
+    <div className="h-screen w-screen overflow-y-auto bg-white dark:bg-[#0f0f0f] p-3 md:p-4 flex flex-col gap-3">
       <InfoPanel
         skills={skills}
         skillsLoaded={skillsLoaded}
