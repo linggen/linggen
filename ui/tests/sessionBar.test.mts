@@ -19,7 +19,7 @@ const NARROW = 270;
 const facts = (over: Partial<BarFacts> = {}): BarFacts => ({
   width: WIDE,
   session: { id: 'sess-1790000002-c0ac7ed2', cwd: '/Users/a/work/skills-wt', creator: 'external', skill: null, takes_work: true, work: 'code' },
-  appName: null, consumer: false, models: [terra, flat], pickedModel: null, engineDefault: 'terra',
+  appName: null, consumer: false, models: [terra, flat], pickedModel: null, engineDefault: 'terra', routing: ['terra', 'local'],
   mode: 'admin', roomPermission: 'read', allMode: 'admin', windows: [], context: null, ...over,
 });
 
@@ -141,11 +141,18 @@ test('a session with several members: the model in use is the picked member\'s',
 test('no model chosen: the engine\'s default is named; while unknown the pill names none', () => {
   const v = barView(facts());
   assert.equal(v.model?.name, 'gpt-6.1-terra');
-  assert.deepEqual(v.model?.choices[0], { value: '', name: 'gpt-6.1-terra', source: null, isDefault: false, needsSignIn: false, picked: true });
+  assert.deepEqual(v.model?.choices[0], { value: '', name: 'gpt-6.1-terra', source: null, isDefault: false, canMakeDefault: false, needsSignIn: false, picked: true });
   assert.equal(v.model?.choices[1].isDefault, true);
   const unknown = barView(facts({ engineDefault: null }));
   assert.equal(unknown.model?.name, '');
   assert.equal(unknown.model?.thinking, null);
+});
+
+test('"Make default" is offered on every model but the routing default, and never to a room consumer', () => {
+  const offered = (over: Partial<BarFacts>) => barView(facts(over)).model?.choices.map((c) => [c.value, c.canMakeDefault]);
+  assert.deepEqual(offered({}), [['', false], ['terra', false], ['local', true]]);
+  assert.deepEqual(offered({ routing: ['local', 'terra'] }), [['', false], ['terra', true], ['local', false]]);
+  assert.deepEqual(offered({ consumer: true, engineDefault: null }), [['', false], ['terra', false], ['local', false]]);
 });
 
 test('a model that needs a sign-in says so', () => {
@@ -207,6 +214,7 @@ test('each control has one caller of its API call, and the bar draws no select o
     assert.deepEqual(callers(call), ['components/chat/sessionBarActions.ts'], call);
   }
   assert.deepEqual(callers('sessionApi.setEffort('), ['components/chat/sessionBarActions.ts', 'hooks/useChatActions.ts']);
+  assert.deepEqual(callers('.setDefaultModel('), ['components/chat/sessionBarActions.ts']);
   const bar = src('components/chat/SessionBar.tsx');
   assert.doesNotMatch(bar, /<select|<option/);
   assert.doesNotMatch(src('components/chat/ChatPanel.tsx'), /overflow-x-auto/);

@@ -2,7 +2,7 @@
  * Agents, models, skills, runs, and live activity state.
  */
 import { create } from 'zustand';
-import type { AgentInfo, AgentRunInfo, AgentTreeItem, ModelInfo, OllamaPsResponse, RuntimeModelInfo, SkillInfo } from '../types';
+import type { AgentInfo, AgentRunInfo, AgentTreeItem, ModelInfo, RuntimeModelInfo, SkillInfo } from '../types';
 import { apiGet } from '../lib/api';
 import { useSessionStore } from './sessionStore';
 import { TOKEN_RATE_WINDOW_MS } from '../lib/messageUtils';
@@ -38,7 +38,6 @@ interface ServerState {
   /** The last read of it failed (the list shown, if any, is the one before). */
   runtimeModelsFailed: boolean;
   refreshRuntimeModels: () => Promise<void>;
-  ollamaStatus: OllamaPsResponse | null;
   defaultModels: string[];
   skills: SkillInfo[];
   agentRuns: AgentRunInfo[];
@@ -104,8 +103,8 @@ interface ServerState {
   fetchAgents: (projectRoot?: string) => Promise<void>;
   fetchModels: () => Promise<void>;
   fetchDefaultModels: () => Promise<void>;
-  toggleDefaultModel: (modelId: string) => Promise<void>;
-  fetchOllamaStatus: () => Promise<void>;
+  /** Make `modelId` the first of the routing list: the one place the default is written from the chat. */
+  setDefaultModel: (modelId: string) => Promise<void>;
   fetchSkills: () => Promise<void>;
   reloadSkills: () => Promise<void>;
   reloadAgents: () => Promise<void>;
@@ -128,7 +127,6 @@ export const useServerStore = create<ServerState>((set, get) => ({
   setWelcome: (welcome) => set({ welcome }),
   models: [],
   modelsLoaded: false,
-  ollamaStatus: null,
   defaultModels: [],
   skills: [],
   skillsLoaded: false,
@@ -214,23 +212,9 @@ export const useServerStore = create<ServerState>((set, get) => ({
   // Data arrives via page_state push — no HTTP fetch needed
   fetchDefaultModels: async () => {},
 
-  toggleDefaultModel: async (modelId) => {
-    try {
-      const { chain } = await usesApi.put({ use: 'chat', choice: modelId });
-      set({ defaultModels: chain });
-    } catch { /* ignore */ }
-  },
-
-  fetchOllamaStatus: async () => {
-    // Only poll Ollama when at least one Ollama model is configured
-    const hasOllama = get().models.some((m) => m.provider === 'ollama');
-    if (!hasOllama) return;
-    try {
-      const resp = await dedupFetch('/api/utils/ollama-status');
-      if (resp.ok) set({ ollamaStatus: await resp.json() });
-    } catch (e) {
-      console.error('Failed to fetch Ollama status:', e);
-    }
+  setDefaultModel: async (modelId) => {
+    const { chain } = await usesApi.put({ use: 'chat', choice: modelId });
+    set({ defaultModels: chain });
   },
 
   // Data arrives via page_state push — no HTTP fetch needed

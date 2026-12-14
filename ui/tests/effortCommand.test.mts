@@ -22,8 +22,3 @@ test('effort accepts engine values and displayed English and Chinese words', () 
   assert.equal(resolveEffort('unknown', offered), null);
   assert.equal(resolveEffort('max', offered), null);
 });
-test('home card does not guess effort or maintain its own levels', () => {
-  const source = readFileSync(new URL('../src/components/ModelsCard.tsx', import.meta.url), 'utf8');
-  assert.doesNotMatch(source, /\[\s*['"]low['"]\s*,\s*['"]medium['"]\s*,\s*['"]high['"]/);
-  assert.doesNotMatch(source, /supportsReasoningEffort|gpt-\(\\d\+\)|deepseek-reasoner/i);
-});

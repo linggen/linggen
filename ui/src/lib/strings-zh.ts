@@ -476,9 +476,7 @@ export const ZH: Record<string, string> = {
   'Where the memory service runs. Change only for another port or host.': '记忆服务运行的位置。只在换端口或主机时修改。',
   // ── Models ──
   'Models': '模型',
-  'MODELS': '模型',
   'Models & Skills': '模型与技能',
-  'Manage Models': '管理模型',
   'Sign in with ChatGPT': '用 ChatGPT 登录',
   'Moved up from {from} on {date}.': '已于 {date} 从 {from} 升级。',
   'Staying on {from}; {to} is newer.': '留在 {from}；{to} 更新。',
@@ -900,6 +898,8 @@ export const ZH: Record<string, string> = {
   'Your call': '请你定',
   'Waiting for you': '等你',
   'Nothing for you now.': '现在没有要你做的。',
+  'No open tasks.': '没有未完成的任务。',
+  'Could not read the tasks.': '读不到任务。',
   'Hand back to Ling': '交回 Ling',
   'Wait for me': '等我',
   'Your answer, for Ling': '你的回复（交给 Ling）',

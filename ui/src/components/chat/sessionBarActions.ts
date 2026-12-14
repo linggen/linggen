@@ -39,6 +39,11 @@ export function pickSessionModel(value: string | null) {
   sessionApi.setModel(useSessionStore.getState().selectedProjectRoot || '', sessionId, value ?? '', agent).catch(() => {});
 }
 
+/** Make this model the default (Settings → Models → Default model shows the same one). */
+export function makeDefaultModel(modelId: string) {
+  useServerStore.getState().setDefaultModel(modelId).catch(toastFailure);
+}
+
 /** This conversation's thinking level only (the model's own default is Settings' to change). */
 export function pickSessionEffort(sessionId: string, value: string) {
   const previous = findSession(sessionId)?.effort ?? null;

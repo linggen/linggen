@@ -15,7 +15,6 @@ export function SettingsHome() {
     const server = useServerStore.getState();
     server.fetchModels();
     server.fetchDefaultModels();
-    server.fetchOllamaStatus();
     // The shell under this page stays mounted, so the desktop app's tab in front stays as it was.
     navigate('/');
   }, [navigate]);
@@ -26,7 +25,7 @@ export function SettingsHome() {
 
   return (
     <div ref={page} tabIndex={-1} className="h-screen outline-none">
-      <SettingsPanel initial={initial} requestKey={initial ?? ''} canOpenRun onBack={onBack} />
+      <SettingsPanel initial={initial} requestKey={initial ?? ''} canOpenRun wall={state?.wall} onBack={onBack} />
     </div>
   );
 }

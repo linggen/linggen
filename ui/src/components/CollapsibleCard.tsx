@@ -5,7 +5,7 @@ export const CollapsibleCard: React.FC<{
   title: string;
   icon: React.ReactNode;
   iconColor: string;
-  badge?: string;
+  badge?: React.ReactNode;
   defaultOpen?: boolean;
   headerAction?: React.ReactNode;
   children: React.ReactNode;

@@ -23,6 +23,7 @@ import { LingMemConnectModal } from '../components/LingMemConnectModal';
 import { YinyueBubble } from '../components/YinyueBubble';
 import { YinyueAvatar } from '../components/yinyue/YinyueAvatar';
 import { InfoPanel } from '../components/InfoPanel';
+import type { WallTarget } from '../components/memory/boardLanes.mts';
 import { RoomChatPanel } from '../components/RoomChatPanel';
 import { roomsShown } from '../lib/roomsShown.mts';
 import { recordSkillUsage } from '../lib/skillUsage';
@@ -76,16 +77,11 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
     isMissionSession: s.isMissionSession,
     isSkillSession: s.isSkillSession,
   })));
-  const { agents, models, skills, modelsLoaded, skillsLoaded, selectedAgent, agentStatusText, defaultModels, ollamaStatus, reloadingSkills, agentTreesByProject } = useServerStore(useShallow((s) => ({
+  const { agents, skills, skillsLoaded, selectedAgent, reloadingSkills, agentTreesByProject } = useServerStore(useShallow((s) => ({
     agents: s.agents,
-    models: s.models,
     skills: s.skills,
-    modelsLoaded: s.modelsLoaded,
     skillsLoaded: s.skillsLoaded,
     selectedAgent: s.selectedAgent,
-    agentStatusText: s.agentStatusText,
-    defaultModels: s.defaultModels,
-    ollamaStatus: s.ollamaStatus,
     reloadingSkills: s.reloadingSkills,
     agentTreesByProject: s.agentTreesByProject,
   })));
@@ -133,7 +129,7 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
   const isMobile = useIsMobile();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [mobileInfoOpen, setMobileInfoOpen] = useState(false);
-  // The right sidebar (models, skills, Yinyue) can fold away on desktop to
+  // The right sidebar (task wall, skills, Yinyue) can fold away on desktop to
   // give the chat the width; the choice is remembered.
   const [rightHidden, setRightHidden] = useState(() => window.localStorage.getItem('linggen:right-panel-hidden') === '1');
   const toggleRight = useCallback(() => setRightHidden((hidden) => {
@@ -141,19 +137,10 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
     return !hidden;
   }), []);
 
-  const mainAgents = agents;
-
   // Session-change tracking (for clear-on-switch)
   const prevSessionIdRef = useRef<string | null>(null);
 
   // --- Derived memos (sidebar only) ---
-  const activeModelId = useMemo(() => {
-    if (!activeSessionId) return undefined;
-    const text = agentStatusText[activeSessionId] || '';
-    if (!text || text === 'Idle') return undefined;
-    return text.match(/\(([^)]+)\)/)?.[1];
-  }, [agentStatusText, activeSessionId]);
-
   const mainAgentIds = useMemo(() => agents.map((a) => a.name.toLowerCase()), [agents]);
 
   const agentTree = useMemo(
@@ -174,7 +161,6 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
   // Most data is delivered via server-pushed page_state after WebRTC connects.
   // Only fetch data not covered by page_state, or needed before WebRTC is ready.
   useEffect(() => {
-    useServerStore.getState().fetchOllamaStatus();
     useServerStore.getState().fetchSessionTokens();
   }, []);
 
@@ -273,12 +259,11 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
   }, [sendChatMessage]);
 
   const infoPanelProps = {
-    models, skills, modelsLoaded, skillsLoaded, agents: mainAgents, activeModelId,
-    defaultModels, ollamaStatus, reloadingSkills,
+    skills, skillsLoaded, reloadingSkills,
     projectRoot: selectedProjectRoot,
-    onToggleDefault: agentStore.toggleDefaultModel,
     onReloadSkills: () => agentStore.reloadSkills(),
     onOpenSettings: openSettings,
+    onOpenWall: (wall?: WallTarget) => openSettings('memory', wall),
     onClickSkill: handleClickSkill,
   };
 
@@ -387,7 +372,7 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
             </aside>
           )}
 
-          {/* Mobile right drawer (models + skills) */}
+          {/* Mobile right drawer (task wall + skills) */}
           {isMobile && mobileInfoOpen && (
             <>
               <div className="fixed inset-0 bg-black/30 z-40" onClick={() => setMobileInfoOpen(false)} />

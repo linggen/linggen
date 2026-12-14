@@ -4,9 +4,9 @@ import { ItemMenu, useLongPress, type ItemVerb } from '../ItemMenu';
 import { startSolve } from './dreamApi.mts';
 import { OpenRun } from './OpenRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
-import { LANES, buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane } from './boardLanes.mts';
+import { LANES, LANE_LABEL, buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
-import { ghostBtn, inputCls, primaryBtn } from './memoryStyle';
+import { STATUS_DOT, ghostBtn, inputCls, primaryBtn } from './memoryStyle';
 
 /** What the wall is read from: the store's two task lists and the rows to check. */
 interface Source { open: TaskItem[]; closed: TaskItem[]; checks: MemoryRow[] }
@@ -15,11 +15,11 @@ interface Source { open: TaskItem[]; closed: TaskItem[]; checks: MemoryRow[] }
 const FOLDED = 5;
 
 const HEAD: Record<Lane, { label: string; word: string; cls: string }> = {
-  waiting: { label: 'Waiting for you', word: 'waiting', cls: 'text-amber-700 dark:text-amber-400' },
-  todo: { label: 'To do', word: 'todo', cls: 'text-blue-700 dark:text-blue-400' },
-  active: { label: 'In progress', word: 'active', cls: 'text-emerald-700 dark:text-emerald-400' },
-  check: { label: 'To check · long-term', word: '', cls: 'text-amber-700 dark:text-amber-400' },
-  close: { label: 'Done', word: 'close', cls: 'text-slate-500 dark:text-slate-400' },
+  waiting: { label: LANE_LABEL.waiting, word: 'waiting', cls: 'text-amber-700 dark:text-amber-400' },
+  todo: { label: LANE_LABEL.todo, word: 'todo', cls: 'text-blue-700 dark:text-blue-400' },
+  active: { label: LANE_LABEL.active, word: 'active', cls: 'text-emerald-700 dark:text-emerald-400' },
+  check: { label: LANE_LABEL.check, word: '', cls: 'text-amber-700 dark:text-amber-400' },
+  close: { label: LANE_LABEL.close, word: 'close', cls: 'text-slate-500 dark:text-slate-400' },
 };
 const EDGE: Record<Lane, string> = {
   waiting: 'border-l-amber-500',
@@ -28,27 +28,21 @@ const EDGE: Record<Lane, string> = {
   check: 'border-l-amber-600',
   close: 'border-l-slate-300 dark:border-l-slate-600 opacity-60',
 };
-/** A linked task's dot, in its lane's colour. */
-const DOT: Record<TaskStatus, string> = {
-  waiting: 'bg-amber-500',
-  todo: 'bg-blue-600',
-  active: 'bg-emerald-700 dark:bg-emerald-500',
-  close: 'bg-slate-400 dark:bg-slate-500',
-};
 const MOVE_WORD: Record<TaskStatus, string> = { todo: 'Back to to do', active: 'Start', waiting: 'Wait for me', close: 'Mark done' };
 /** From 等你, a move to todo hands the task back to Ling with the answer. */
 const moveWord = (lane: Lane, to: TaskStatus): string => (lane === 'waiting' && to === 'todo' ? 'Hand back to Ling' : MOVE_WORD[to]);
 
 /** Settings → Memory → Task wall: the person's open tasks, the long-term rows
  *  memory doubts, and what was done this week (`doc/memory-spec.md` § Board). */
-export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void }> = ({ canOpenRun, onSettled }) => {
+export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void; target?: WallTarget }> = ({ canOpenRun, onSettled, target }) => {
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [filter, setFilter] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [run, setRun] = useState<string | null>(null);
   const [solving, setSolving] = useState(false);
-  const [detail, setDetail] = useState<{ id: string; rewrite: boolean } | null>(null);
+  // The home card opens the wall on a card (its detail) or at a lane (scrolled to).
+  const [detail, setDetail] = useState<{ id: string; rewrite: boolean } | null>(target?.card ? { id: target.card, rewrite: false } : null);
   const mounted = useRef(false);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
   const stop = useCallback(() => { if (timer.current) clearInterval(timer.current); timer.current = null; }, []);
@@ -62,6 +56,14 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void 
     } catch (e) { if (mounted.current) setError(e); }
   }, []);
   useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; stop(); }; }, [load, stop]);
+
+  const arrived = useRef(false);
+  const loaded = source !== null;
+  useEffect(() => {
+    if (!loaded || arrived.current) return;
+    arrived.current = true;
+    if (target?.lane && !target.card) document.querySelector(`[data-testid="board-lane-${target.lane}"]`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+  }, [loaded, target]);
 
   const board = useMemo(() => source && buildBoard(source.open, source.closed, source.checks, localDay(), filter), [source, filter]);
   const names = useMemo(() => scopeNames(board?.scopes ?? []), [board]);
@@ -249,7 +251,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
               <button type="button" data-no-i18n data-testid="board-link-task" data-status={t.status} title={`${t.title ?? ''} · ${t.id}`}
                 className="flex w-full min-w-0 items-center gap-1.5 text-left text-[11.5px] text-slate-600 dark:text-slate-300 hover:underline"
                 onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>
-                <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${DOT[t.status]}`} />
+                <span aria-hidden className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[t.status]}`} />
                 <span className={`truncate ${t.status === 'close' ? 'line-through opacity-60' : ''}`}>{t.title || t.id}</span>
               </button>
             </li>

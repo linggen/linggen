@@ -3,6 +3,7 @@ import { ArrowLeft } from 'lucide-react';
 import { appSettingsEntries } from '../../components/settings/appSettings.mts';
 import { SettingsSectionBody } from '../../components/settings/sections';
 import { useSettingsRequirements } from '../../hooks/useSettingsRequirements';
+import type { WallTarget } from '../../components/memory/boardLanes.mts';
 import { skillsApi } from '../../lib/endpoints';
 import { translate } from '../../lib/i18n';
 import { SETTINGS_SECTIONS, resolveSettingsTab, sectionAvailable, type SettingsSection } from '../../lib/settingsSections.mts';
@@ -41,14 +42,17 @@ type Props = {
   requestKey: string;
   onBack: () => void;
   canOpenRun: boolean;
+  /** Where the task wall opens, when the home card sent the person there. */
+  wall?: WallTarget;
 };
 
-export function SettingsPanel({ initial, requestKey, onBack, canOpenRun }: Props) {
+export function SettingsPanel({ initial, requestKey, onBack, canOpenRun, wall }: Props) {
   const requirements = useSettingsRequirements();
-  const [selection, setSelection] = useState(() => ({ requestKey, picked: resolveSettingsTab(initial) }));
-  if (selection.requestKey !== requestKey) setSelection({ requestKey, picked: resolveSettingsTab(initial) });
+  // The wall target lasts only until the person picks a tab by hand.
+  const [selection, setSelection] = useState(() => ({ requestKey, picked: resolveSettingsTab(initial), wall }));
+  if (selection.requestKey !== requestKey) setSelection({ requestKey, picked: resolveSettingsTab(initial), wall });
   const { picked } = selection;
-  const setPicked = (id: string) => setSelection({ requestKey, picked: id });
+  const setPicked = (id: string) => setSelection({ requestKey, picked: id, wall: undefined });
   const save = useAutoSaveConfig();
   const apps = useAppSettings();
   const entries: Entry[] = SETTINGS_SECTIONS.filter((section) => sectionAvailable(section, requirements))
@@ -84,7 +88,7 @@ export function SettingsPanel({ initial, requestKey, onBack, canOpenRun }: Props
         <div className="flex-1 min-w-0 overflow-hidden">
           {waitingForApp && <p role="status" className="p-4 text-sm text-slate-500">Loading…</p>}
           {active && ('section' in active
-            ? <SettingsSectionBody id={active.section.id} save={save} requirements={requirements} canOpenRun={canOpenRun} />
+            ? <SettingsSectionBody id={active.section.id} save={save} requirements={requirements} canOpenRun={canOpenRun} wall={selection.wall} />
             : <iframe className="block h-full w-full border-0" src={active.src} title={active.label} />)}
         </div>
       </div>

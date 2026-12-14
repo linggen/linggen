@@ -13,6 +13,18 @@ import { namedRows, textAndLog } from './memoryFormat.mts';
 export type Lane = 'waiting' | 'todo' | 'active' | 'check' | 'close';
 export const LANES: readonly Lane[] = ['waiting', 'todo', 'active', 'check', 'close'];
 
+/** Each lane's name, as the wall's column heads and the home card word it. */
+export const LANE_LABEL: Record<Lane, string> = {
+  waiting: 'Waiting for you',
+  todo: 'To do',
+  active: 'In progress',
+  check: 'To check · long-term',
+  close: 'Done',
+};
+
+/** Where Settings → Memory opens the wall: at a lane, or on one card. */
+export interface WallTarget { lane?: Lane; card?: string }
+
 /** How far back the done column looks, in days (today counts as one). */
 export const DONE_DAYS = 7;
 
@@ -135,6 +147,31 @@ export function buildBoard(
   const lanes: Record<Lane, Card[]> = { waiting: [], todo: [], active: [], check: [], close: [] };
   for (const card of all) if (inScope(card.scope, filter)) lanes[card.lane].push(card);
   return { lanes, scopes };
+}
+
+/** The open lanes the home card counts, in the order it lists their rows. */
+export type OpenLane = 'waiting' | 'active' | 'todo';
+export const GLANCE_LANES: readonly OpenLane[] = ['waiting', 'active', 'todo'];
+/** The home card lists this many tasks. */
+export const GLANCE_ROWS = 3;
+
+export interface Glance {
+  counts: Record<OpenLane, number>;
+  rows: { id: string; title: string; lane: OpenLane }[];
+}
+
+/** What the home card shows of the wall: the wall's own lanes, counted, and
+ *  the first {@link GLANCE_ROWS} tasks (waiting first, then active, then todo).
+ *  The only place the card groups tasks; it asks {@link buildBoard}. */
+export function wallGlance(open: TaskItem[], today: string = localDay()): Glance {
+  const { lanes } = buildBoard(open, [], [], today);
+  const rows = GLANCE_LANES
+    .flatMap((lane) => lanes[lane].map((c) => ({ id: c.id, title: c.title, lane })))
+    .slice(0, GLANCE_ROWS);
+  return {
+    counts: { waiting: lanes.waiting.length, active: lanes.active.length, todo: lanes.todo.length },
+    rows,
+  };
 }
 
 /** Directory names as short as tells them apart: each relative to the folder

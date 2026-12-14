@@ -10,6 +10,7 @@ import { MemoryList } from './MemoryList';
 import { MemoryStats } from './MemoryStats';
 import { MemoryToolbar } from './MemoryToolbar';
 import { describeError, memory, type Reach, type Tier } from './memoryApi.mts';
+import type { WallTarget } from './boardLanes.mts';
 import { tierLabel } from './memoryFormat.mts';
 import { filterOf, useMemoryRows, type Query } from './useMemoryRows';
 
@@ -33,12 +34,12 @@ function emptyWhy(q: Query): string {
 
 /** Settings → Memory: the store's rows, browsed and edited through the
  *  engine's own door. */
-export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => {
+export const MemoryTab: React.FC<{ canOpenRun: boolean; wall?: WallTarget }> = ({ canOpenRun, wall }) => {
   const rows = useMemoryRows();
   const { query, change } = rows;
   // Two tabs (Hanli's prototype v2): the memory itself, and the task wall,
   // which also holds the long-term rows to check (the old Review tab).
-  const [view, setView] = useState<View>('Memory');
+  const [view, setView] = useState<View>(wall ? 'Task wall' : 'Memory');
   const [subview, setSubview] = useState<Subview>('Rows');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [checked, setChecked] = useState<Set<string>>(new Set());
@@ -109,7 +110,7 @@ export const MemoryTab: React.FC<{ canOpenRun: boolean }> = ({ canOpenRun }) => 
           </button>
         ))}
       </div>
-      {view === 'Task wall' && <MemoryBoard canOpenRun={canOpenRun} onSettled={() => { void rows.reload(); changed(); }} />}
+      {view === 'Task wall' && <MemoryBoard canOpenRun={canOpenRun} target={wall} onSettled={() => { void rows.reload(); changed(); }} />}
       {view === 'Memory' && <>
       <MemoryStats version={statsVersion} />
 

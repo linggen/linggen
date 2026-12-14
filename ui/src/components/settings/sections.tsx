@@ -14,6 +14,7 @@ import { PeopleTab } from '../PeopleTab';
 import { OpenLanCard } from '../OpenLanCard';
 import { PhoneTab } from '../PhoneTab';
 import { RoomTab } from '../RoomTab';
+import type { WallTarget } from '../memory/boardLanes.mts';
 import { MemoryTab } from '../memory/MemoryTab';
 import { StoragePage } from '../StoragePage';
 import { AccountSection } from './AccountSection';
@@ -25,6 +26,8 @@ type SectionProps = {
   projectRoot: string;
   requirements: SettingsRequirements;
   canOpenRun: boolean;
+  /** Set when the home card sent the person to the task wall. */
+  wall?: WallTarget;
 };
 
 function Scroll({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
@@ -54,7 +57,7 @@ const sections = {
   phone: configSection(({ save }, config) => <Scroll><PhoneTab config={config} onChange={save.setConfig} /></Scroll>),
   people: () => <Scroll><div className="space-y-6"><PeopleTab /><OpenLanCard /></div></Scroll>,
   room: () => <div className="h-full overflow-y-auto p-3 md:p-5"><RoomTab /></div>,
-  memory: ({ canOpenRun }) => <Scroll wide><MemoryTab canOpenRun={canOpenRun} /></Scroll>,
+  memory: ({ canOpenRun, wall }) => <Scroll wide><MemoryTab canOpenRun={canOpenRun} wall={wall} /></Scroll>,
   storage: () => <StoragePage />,
   account: () => <Scroll><AccountSection /></Scroll>,
   desktop: ({ requirements }) => <Scroll><DesktopSection companion={requirements.companion} /></Scroll>,

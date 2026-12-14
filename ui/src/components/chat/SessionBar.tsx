@@ -9,6 +9,7 @@ import { Check, ChevronDown, Copy, Folder } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { BAR, PERMISSION_MODES, barView, type BarView, type ModelChoice, type WhereTag } from '../../lib/sessionBar.mts';
 import { placeName } from '../../lib/dayFold.mts';
+import { ItemMenu, useLongPress } from '../ItemMenu';
 import { EffortSlider } from '../models/EffortSlider';
 import { useServerStore } from '../../stores/serverStore';
 import { useSessionStore } from '../../stores/sessionStore';
@@ -19,7 +20,7 @@ import { useCodexUsage } from '../../hooks/useCodexUsage';
 import { useOnChatGpt } from '../../hooks/useOnChatGpt';
 import { SessionContextUse } from './SessionStats';
 import { SessionSpend } from './SessionSpend';
-import { pickSessionEffort, pickSessionMode, pickSessionModel, setSessionCoding, setSessionFallback } from './sessionBarActions';
+import { makeDefaultModel, pickSessionEffort, pickSessionMode, pickSessionModel, setSessionCoding, setSessionFallback } from './sessionBarActions';
 import type { SessionInfo } from '../../types';
 
 type PanelId = 'where' | 'permission' | 'model';
@@ -87,7 +88,7 @@ function useBarView(sessionId: string, width: number): BarView {
   const { windows } = useCodexUsage(onChatGpt);
   return barView({
     width, session: session ?? null, appName: appSkill ? placeName(appSkill, skills) : null, consumer, models,
-    pickedModel, engineDefault, mode, roomPermission, allMode,
+    pickedModel, engineDefault, routing: defaultModels, mode, roomPermission, allMode,
     windows: onChatGpt ? windows.map((w) => ({ seconds: w.limit_window_seconds, usedPercent: w.used_percent })) : [],
     context: agentContext ? { tokens: agentContext.tokens, limit: agentContext.tokenLimit ?? 0 } : null,
   });
@@ -177,19 +178,39 @@ const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>
   </>
 );
 
-const ModelChoiceRow: React.FC<{ choice: ModelChoice }> = ({ choice }) => (
-  <button type="button" aria-pressed={choice.picked} onClick={() => pickSessionModel(choice.value || null)}
-    className={cn('flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-white/5', choice.picked && 'bg-blue-50 dark:bg-blue-500/10')}>
-    <span className="min-w-0">
-      {choice.value === '' ? <><span>{BAR.default}</span> <span className={DIM} data-no-i18n>{choice.name}</span></>
-        : <span data-no-i18n>{choice.name}</span>}
-      {choice.source && <span className={cn('ml-1 text-[10px]', DIM)} data-no-i18n>{choice.source}</span>}
-      {choice.isDefault && <span className={cn('ml-1 text-[10px]', DIM)}>{BAR.default}</span>}
-      {choice.needsSignIn && <span className="ml-1 text-[10px] text-amber-600">{BAR.signInRequired}</span>}
-    </span>
-    {choice.picked && <Check size={12} className="shrink-0 text-blue-600" />}
-  </button>
-);
+/** A finger has no hover: it gets the row's one menu instead. */
+const touchScreen = () => typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+
+const ModelChoiceRow: React.FC<{ choice: ModelChoice }> = ({ choice }) => {
+  const [menu, setMenu] = useState(false);
+  const press = useLongPress(() => setMenu(true));
+  const makeDefault = () => makeDefaultModel(choice.value);
+  const touch = touchScreen();
+  return (
+    <div {...(choice.canMakeDefault && touch ? press : {})} className={cn('group flex w-full items-center gap-1 rounded-lg hover:bg-slate-100 dark:hover:bg-white/5', choice.picked && 'bg-blue-50 dark:bg-blue-500/10')}>
+      <button type="button" aria-pressed={choice.picked} onClick={() => pickSessionModel(choice.value || null)}
+        className="flex min-w-0 flex-1 items-center justify-between gap-2 px-2 py-1 text-left">
+        <span className="min-w-0">
+          {choice.value === '' ? <><span>{BAR.default}</span> <span className={DIM} data-no-i18n>{choice.name}</span></>
+            : <span data-no-i18n>{choice.name}</span>}
+          {choice.source && <span className={cn('ml-1 text-[10px]', DIM)} data-no-i18n>{choice.source}</span>}
+          {choice.isDefault && <span className={cn('ml-1 text-[10px]', DIM)}>{BAR.default}</span>}
+          {choice.needsSignIn && <span className="ml-1 text-[10px] text-amber-600">{BAR.signInRequired}</span>}
+        </span>
+        {choice.picked && <Check size={12} className="shrink-0 text-blue-600" />}
+      </button>
+      {/* A mouse sees the action on hover; a finger gets the row's one menu (⋯ or long-press). */}
+      {choice.canMakeDefault && (touch
+        ? <ItemMenu verbs={[{ label: BAR.makeDefault, run: makeDefault }]} open={menu} setOpen={setMenu} />
+        : (
+          <button type="button" data-testid="model-make-default" onClick={makeDefault}
+            className="mr-1 shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold text-blue-600 opacity-0 hover:bg-white focus-visible:opacity-100 group-hover:opacity-100 dark:text-blue-400 dark:hover:bg-white/10">
+            {BAR.makeDefault}
+          </button>
+        ))}
+    </div>
+  );
+};
 
 const ModelPanel: React.FC<{ model: NonNullable<BarView['model']>; sessionId: string; level: string | null }> = ({ model, sessionId, level }) => (
   <>

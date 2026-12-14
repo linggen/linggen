@@ -271,21 +271,6 @@ export interface ModelMove {
   can_stay: boolean;
 }
 
-export interface OllamaPsModel {
-  name: string;
-  model: string;
-  size: number;
-  size_vram: number;
-  details: {
-    parameter_size: string;
-    quantization_level: string;
-  };
-}
-
-export interface OllamaPsResponse {
-  models: OllamaPsModel[];
-}
-
 export interface AppConfig {
   models: ModelConfigUI[];
   /** Engine default, separate from the saved choice in agent.daily_session. */

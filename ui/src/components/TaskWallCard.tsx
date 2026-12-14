@@ -1,0 +1,65 @@
+/**
+ * The home page's 任务墙 card: what waits for the person, what is going on, and
+ * a way into Settings → Memory → Task wall. The lanes and their words are
+ * boardLanes' (`wallGlance`); this only draws them.
+ */
+import React from 'react';
+import { ListChecks } from 'lucide-react';
+import { CollapsibleCard } from './CollapsibleCard';
+import { SkeletonRows } from './Skeleton';
+import { useWallGlance } from '../hooks/useWallGlance';
+import { LANE_LABEL, type OpenLane, type WallTarget } from './memory/boardLanes.mts';
+import { STATUS_DOT } from './memory/memoryStyle';
+
+const LINK = 'hover:underline text-slate-500 dark:text-slate-400';
+
+const Count: React.FC<{ lane: OpenLane; n: number; onOpen: (target: WallTarget) => void }> = ({ lane, n, onOpen }) => (
+  <button type="button" data-testid={`wall-count-${lane}`} className={LINK} onClick={() => onOpen({ lane })}>
+    <span>{LANE_LABEL[lane]}</span> <b className="text-slate-800 dark:text-slate-100">{n}</b>
+  </button>
+);
+
+export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> = ({ onOpen }) => {
+  const { glance, failed } = useWallGlance();
+  const waiting = glance?.counts.waiting ?? 0;
+  const badge = waiting > 0
+    ? <span className="font-semibold text-amber-600 dark:text-amber-400" data-testid="wall-waiting"><span>{LANE_LABEL.waiting}</span> <b>{waiting}</b></span>
+    : undefined;
+  return (
+    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen>
+      <div className="px-3 py-2 space-y-2 text-xs" data-testid="wall-card">
+        {!glance && (failed
+          ? <p role="alert" className="text-slate-500">Could not read the tasks.</p>
+          : <SkeletonRows rows={2} rowClass="h-5 rounded" testId="wall-loading" />)}
+        {glance && (
+          <>
+            <p className="flex flex-wrap gap-x-2">
+              <Count lane="active" n={glance.counts.active} onOpen={onOpen} />
+              <span className="text-slate-400">·</span>
+              <Count lane="todo" n={glance.counts.todo} onOpen={onOpen} />
+            </p>
+            {glance.rows.length === 0
+              ? <p className="text-slate-400">No open tasks.</p>
+              : (
+                <ul className="space-y-1">
+                  {glance.rows.map((row) => (
+                    <li key={row.id}>
+                      <button type="button" data-testid="wall-row" data-lane={row.lane} title={`${LANE_LABEL[row.lane]} · ${row.id}`}
+                        className="flex w-full min-w-0 items-center gap-1.5 text-left text-slate-700 dark:text-slate-200 hover:underline"
+                        onClick={() => onOpen({ card: row.id })}>
+                        <span role="img" aria-label={LANE_LABEL[row.lane]} className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[row.lane]}`} />
+                        <span data-no-i18n className="truncate">{row.title}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            <button type="button" data-testid="wall-all" className="text-blue-600 dark:text-blue-400 hover:underline" onClick={() => onOpen()}>
+              <span>All</span> →
+            </button>
+          </>
+        )}
+      </div>
+    </CollapsibleCard>
+  );
+};

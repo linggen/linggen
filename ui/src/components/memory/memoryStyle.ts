@@ -16,3 +16,11 @@ const TIER_CHIP: Record<string, string> = {
 };
 export const tierChipCls = (tier: string | undefined) =>
   `inline-block px-1.5 py-0.5 rounded text-[10px] font-semibold ${TIER_CHIP[tier ?? ''] ?? TIER_CHIP.semantic}`;
+
+/** A task's dot, in its lane's colour (the wall's linked tasks, the home card's rows). */
+export const STATUS_DOT: Record<'waiting' | 'todo' | 'active' | 'close', string> = {
+  waiting: 'bg-amber-500',
+  todo: 'bg-blue-600',
+  active: 'bg-emerald-700 dark:bg-emerald-500',
+  close: 'bg-slate-400 dark:bg-slate-500',
+};

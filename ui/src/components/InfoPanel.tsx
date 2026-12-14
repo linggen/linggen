@@ -1,50 +1,35 @@
 /**
- * Models + Skills info panel — shared between desktop right sidebar and mobile drawer.
+ * Task wall + Skills info panel — shared between desktop right sidebar and mobile drawer.
  */
 import React from 'react';
-import { RefreshCw, Settings, Sparkles, Zap } from 'lucide-react';
+import { RefreshCw, Settings, Zap } from 'lucide-react';
 import { CollapsibleCard } from './CollapsibleCard';
-import { ModelsCard } from './ModelsCard';
 import { SkillsCard } from './SkillsCard';
-import type { AgentInfo, ModelInfo, OllamaPsResponse, SkillInfo } from '../types';
+import { TaskWallCard } from './TaskWallCard';
+import type { SkillInfo } from '../types';
 import type { SettingsTab } from '../lib/settingsSections.mts';
+import type { WallTarget } from './memory/boardLanes.mts';
 
 export interface InfoPanelProps {
-  models: ModelInfo[];
   skills: SkillInfo[];
-  /** Each list has arrived — until then its card shimmers and shows no count. */
-  modelsLoaded: boolean;
+  /** The skill list has arrived — until then its card shimmers and shows no count. */
   skillsLoaded: boolean;
-  agents: AgentInfo[];
-  activeModelId?: string;
-  defaultModels: string[];
-  ollamaStatus: OllamaPsResponse | null;
   reloadingSkills: boolean;
   projectRoot: string;
-  onToggleDefault: (id: string) => void;
   onReloadSkills: () => void;
   onOpenSettings: (tab: SettingsTab) => void;
+  /** Open Settings → Memory → Task wall, at a lane or on a card. */
+  onOpenWall: (target?: WallTarget) => void;
   onClickSkill: (skill: SkillInfo) => void;
 }
 
 export const InfoPanel: React.FC<InfoPanelProps> = ({
-  models, skills, modelsLoaded, skillsLoaded, agents, activeModelId,
-  defaultModels, ollamaStatus, reloadingSkills,
-  projectRoot, onToggleDefault, onReloadSkills,
-  onOpenSettings, onClickSkill,
+  skills, skillsLoaded, reloadingSkills,
+  projectRoot, onReloadSkills,
+  onOpenSettings, onOpenWall, onClickSkill,
 }) => (
   <>
-    <CollapsibleCard title="MODELS" icon={<Sparkles size={12} />} iconColor="text-purple-500" badge={modelsLoaded ? `${models.length}` : undefined} defaultOpen
-      headerAction={
-        <button onClick={() => onOpenSettings('models')}
-          className="p-1 hover:bg-slate-100 dark:hover:bg-white/5 rounded transition-colors text-slate-400 hover:text-blue-500" title="Manage Models">
-          <Settings size={12} />
-        </button>
-      }>
-      <ModelsCard models={models} loaded={modelsLoaded} agents={agents} ollamaStatus={ollamaStatus}
-        activeModelId={activeModelId}
-        defaultModels={defaultModels} onToggleDefault={onToggleDefault} onOpenModels={() => onOpenSettings('models')} />
-    </CollapsibleCard>
+    <TaskWallCard onOpen={onOpenWall} />
     <CollapsibleCard title="SKILLS" icon={<Zap size={12} />} iconColor="text-amber-500" badge={skillsLoaded ? `${skills.length} loaded` : undefined} defaultOpen
       headerAction={
         <div className="flex items-center gap-0.5">
