@@ -237,7 +237,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
   useEffect(() => {
     const clamped = textRef.current?.querySelectorAll<HTMLElement>('[data-clamp]') ?? [];
     setLong([...clamped].some((el) => el.scrollHeight > el.clientHeight + 1));
-  }, [card.title, card.next, card.why]);
+  }, [card.title, card.waitingFor, card.next, card.why]);
   const clamp = (lines: 2 | 3) => (lines === 3 ? 'line-clamp-3' : 'line-clamp-2');
   return (
     <article {...press} data-testid="board-card" data-lane={card.lane}
@@ -248,6 +248,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
         <p data-no-i18n data-clamp className={`flex-1 min-w-0 text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100 break-words ${clamp(3)}`}>{card.title}</p>
         <ItemMenu verbs={verbsFor(card)} open={menu} setOpen={setMenu} />
       </div>
+      {card.waitingFor && <p data-testid="board-waiting-for" data-clamp className={`mt-1 text-xs text-amber-700 dark:text-amber-400 break-words ${clamp(2)}`}><span>Waiting for you</span> · <span data-no-i18n>{card.waitingFor}</span></p>}
       {card.next && !done && <p data-clamp className={`mt-1 text-xs text-slate-700 dark:text-slate-200 break-words ${clamp(2)}`}><span className="text-slate-400">Next</span> · <span data-no-i18n>{card.next}</span></p>}
       {card.why && !done && <p data-clamp className={`mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 break-words ${clamp(2)}`}><span>Reason</span> · <span data-no-i18n>{card.why}</span></p>}
       {long && (

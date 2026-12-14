@@ -53,6 +53,8 @@ export interface TaskItem {
   touched: string;
   /** What holds now and what is left. */
   next?: string;
+  /** What the person must do for a waiting task. */
+  waiting_for?: string;
   /** The last `[date] …` line: what moved it last. */
   last?: string;
   scope?: string;

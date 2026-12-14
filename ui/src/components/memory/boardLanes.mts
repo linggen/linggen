@@ -34,6 +34,7 @@ export interface Card {
   lane: Lane;
   title: string;
   next?: string;
+  waitingFor?: string;
   /** The last dated line, as `MM-DD · what`. */
   why?: string;
   scope?: string;
@@ -70,6 +71,7 @@ export function taskCard(t: TaskItem): Card {
     lane: t.status,
     title: t.title,
     next: t.next,
+    waitingFor: t.status === 'waiting' ? t.waiting_for : undefined,
     why: reasonLine(t.last),
     scope: t.scope,
     links: t.links ?? [],

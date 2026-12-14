@@ -19,9 +19,13 @@ test('the five lanes: 等你 first (Hanli 2026-12-13), then the prototype order'
 });
 
 test('a waiting task sits in 等你, is never marked untouched, and goes back to Ling with his answer', () => {
-  const b = buildBoard([task('W1', 'waiting', { untouched_days: 5 }), task('T1', 'todo')], [], [], '2026-12-13');
+  const b = buildBoard([task('W1', 'waiting', { untouched_days: 5, waiting_for: 'Try the router', next: 'Ready' }), task('T1', 'todo')], [], [], '2026-12-13');
   assert.deepEqual(b.lanes.waiting.map((c) => c.id), ['W1']);
   assert.equal(b.lanes.waiting[0].untouched, undefined);
+  assert.equal(b.lanes.waiting[0].waitingFor, 'Try the router');
+  const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
+  assert.ok(board.indexOf('data-testid="board-waiting-for"') < board.indexOf('{card.next && !done'));
+  assert.match(board, /data-testid="board-waiting-for"[^\n]*text-amber-700/);
   assert.deepEqual(movesFrom('waiting'), ['todo', 'active', 'close']);
   assert.equal(needsReason('todo'), true);
   assert.equal(needsReason('waiting'), true);
@@ -134,7 +138,7 @@ test('the wall reads the store\'s task lists, and a move sends the status with i
 
 test('a long card folds: title 3 lines, next and reason 2; 展开 opens the dialog, never a panel below the wall (Hanli 2026-12-13, 12-14)', () => {
   const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
-  assert.equal(board.match(/data-clamp /g)?.length, 3);
+  assert.equal(board.match(/data-clamp /g)?.length, 4);
   assert.match(board, /lines === 3 \? 'line-clamp-3' : 'line-clamp-2'/);
   assert.equal(board.match(/data-testid="board-card-fold"/g)?.length, 1);
   assert.match(board, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); onOpen\(card\.id\); \}\}>Show all<\/button>/);

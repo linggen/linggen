@@ -122,6 +122,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         }
     }
     super::settle::why_todo(Some(&existing), patch.status, patch.content.as_deref().unwrap_or(&existing.content))?;
+    super::settle::require_waiting_for(patch.status.unwrap_or(existing.status), patch.content.as_deref().unwrap_or(&existing.content))?;
     super::settle::raise(&existing, patch.status.unwrap_or(existing.status), patch.tier.unwrap_or(existing.tier), warrant)?;
     // A content rewrite of an existing row is the same violation class
     // as an add-with-replace_ids; metadata-only patches stay unguarded.
@@ -334,13 +335,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn waiting_requires_what_the_person_must_do() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        for content in ["Task\n[2026-12-01] asked", "Task\n等你:   \n[2026-12-01] asked"] {
+            assert!(call(&state, "add", serde_json::json!({"content":content,"status":"waiting"})).await.is_err());
+        }
+        call(&state, "add", serde_json::json!({"content":"Another task\n等你: Try it\n[2026-12-01] asked","status":"waiting"})).await.unwrap();
+        let task = call(&state, "add", serde_json::json!({"content":"Task\n[2026-12-01] opened","status":"todo"})).await.unwrap();
+        let id = task["fact"]["id"].as_str().unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"status":"waiting","log_line":"asked"})).await.is_err());
+        call(&state, "update", serde_json::json!({"id":id,"status":"waiting","content":"Task\n等你: Choose a date\n[2026-12-01] opened\n[2026-12-02] asked"})).await.unwrap();
+        assert!(call(&state, "update", serde_json::json!({"id":id,"content":"Task\n等你: \n[2026-12-01] opened\n[2026-12-02] asked"})).await.is_err());
+    }
+
+    #[tokio::test]
     async fn waiting_requires_a_new_line_and_a_short_term_row() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
         let task = call(&state, "add", serde_json::json!({"content":"Ask the person\n[2026-12-01] opened", "status":"todo"})).await.unwrap();
         let id = task["fact"]["id"].as_str().unwrap();
         assert!(call(&state, "update", serde_json::json!({"id":id,"status":"waiting"})).await.is_err());
-        call(&state, "update", serde_json::json!({"id":id,"status":"waiting","log_line":"asked for a decision"})).await.unwrap();
+        call(&state, "update", serde_json::json!({"id":id,"status":"waiting","content":"Ask the person\n等你: Choose\n[2026-12-01] opened\n[2026-12-02] asked for a decision"})).await.unwrap();
         assert!(call(&state, "update", serde_json::json!({"id":id,"tier":"semantic","user_directed":true})).await.is_err());
         assert!(call(&state, "add", serde_json::json!({"content":"A rule\n[2026-12-01] asked", "status":"waiting", "tier":"semantic", "user_directed":true})).await.is_err());
     }

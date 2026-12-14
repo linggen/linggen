@@ -150,6 +150,12 @@ pub(crate) fn title(row: &Row) -> String {
     first.chars().take(LINE_CHARS).collect()
 }
 
+/// The person's requested action, shared by validation, task lists and reminders.
+pub(crate) fn waiting_for(content: &str) -> Option<&str> {
+    content.lines().skip(1).filter_map(|line| line.trim().strip_prefix("等你:"))
+        .map(str::trim).find(|value| !value.is_empty())
+}
+
 /// What holds now and what is left: the first line after the title that is
 /// not a `[date]` log line nor a bare heading (`NOW (2026-12-13):`, `Left:`),
 /// a list mark taken off.
@@ -159,7 +165,7 @@ fn next_line(row: &Row) -> Option<String> {
         .lines()
         .skip(1)
         .map(|l| l.trim().trim_start_matches("- ").trim())
-        .find(|l| !l.is_empty() && !l.starts_with('[') && !l.ends_with(':'))
+        .find(|l| !l.is_empty() && !l.starts_with('[') && !l.starts_with("等你:") && !l.ends_with(':'))
         .map(|l| l.chars().take(LINE_CHARS).collect())
 }
 
@@ -187,6 +193,11 @@ fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
         "title": title(row),
         "touched": touched_day(row),
     });
+    if settle::waiting(row.status) {
+        if let Some(what) = waiting_for(&row.content) {
+            out["waiting_for"] = json!(what);
+        }
+    }
     if let Some(next) = next_line(row) {
         out["next"] = json!(next);
     }
@@ -514,13 +525,15 @@ mod tests {
     #[tokio::test]
     async fn waiting_is_open_named_at_start_and_never_marked_untouched() {
         let (_dir, state) = scratch().await;
-        let waiting = task("Try the new router\n[2026-12-01] asked", Status::Waiting, 100);
+        let waiting = task("Try the new router\n等你: Try it\nNOW: router ready\n[2026-12-01] asked", Status::Waiting, 100);
         state.episodic.insert(std::slice::from_ref(&waiting)).await.unwrap();
         let listed = get(&state, json!({})).await;
         assert_eq!(ids(&listed), [waiting.id.clone()]);
         assert!(listed["tasks"][0].get("untouched_days").is_none());
+        assert_eq!(listed["tasks"][0]["waiting_for"], "Try it");
+        assert_eq!(listed["tasks"][0]["next"], "NOW: router ready");
         let start = state.call(&crate::Who::Owner, "session_start", json!({"cwd":"/w/proj", "root":"/w/proj"})).await.unwrap().into_result().unwrap();
-        assert!(start["open_block"].as_str().unwrap().contains("Waiting for the person: Try the new router"));
+        assert!(start["open_block"].as_str().unwrap().contains("Waiting for the person: Try the new router — asks: Try it"));
     }
 
     #[tokio::test]

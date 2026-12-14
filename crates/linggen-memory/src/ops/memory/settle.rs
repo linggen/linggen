@@ -155,6 +155,14 @@ pub(super) fn why_todo(
     ))
 }
 
+/// Every resulting waiting task names the person's action (also used on the wall).
+pub(super) fn require_waiting_for(status: Status, content: &str) -> Result<(), MemError> {
+    if waiting(status) && crate::ops::tasks::waiting_for(content).is_none() {
+        return Err(MemError::bad_request("status=waiting needs a line \"等你: what the person must do\""));
+    }
+    Ok(())
+}
+
 /// A row does not leave short-term while it is open (`status`: as it will
 /// be after the write), but for the person.
 pub(super) fn raise(

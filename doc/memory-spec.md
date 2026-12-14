@@ -478,7 +478,10 @@ must be easy to write, hard to miss, and visible to the person.
   over a separate field): a short-term task that waits for the person — a
   decision, a try, something only he can do. Setting it needs a new `[date]`
   line saying what is asked (the store refuses it otherwise, as for `todo`);
-  a long-term row is never `waiting`. When he answers, the agent moves it to
+  it also carries `等你: <what the person must do>`, replaced when the request
+  changes. The store refuses a waiting add or update without a nonempty line;
+  `task_get` returns it as `waiting_for`, and the waiting card shows it first.
+  A long-term row is never `waiting`. When he answers, the agent moves it to
   `todo` or `active` with a line saying what he said. The "untouched two
   days" mark skips it; the session start lists each one as "Waiting for
   the person: …" (`reminders::waiting_line`). On the board it is the first

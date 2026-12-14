@@ -86,6 +86,7 @@ macro_rules! rules_text {
 If `task_get` is not among your tools, ignore this block.
 - Every open item is a task: a short-term memory row with status todo (not started), active (being worked on) or waiting (the person's turn). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
 - When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
+- A waiting task carries 「等你: …」 saying what the person must do; replace it when that changes.
 - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD] what changed` line per change, date only.
 - Split a job of several steps into one task per step, each naming its parent's id.
 - At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.
@@ -138,8 +139,9 @@ fn line_at(text: &str, marker: &str) -> Option<usize> {
 pub const DELEGATED_HEADER: &str = "Recalled for the task you just delegated:";
 
 /// A waiting task in the session's open list.
-pub fn waiting_line(title: &str, day: &str, id: &str) -> String {
-    format!("- Waiting for the person: {title} ({day}, id={id})")
+pub fn waiting_line(title: &str, what: Option<&str>, day: &str, id: &str) -> String {
+    let asks = what.map(|what| format!(" — asks: {what}")).unwrap_or_default();
+    format!("- Waiting for the person: {title}{asks} ({day}, id={id})")
 }
 
 /// The line under the open tasks when the start's budget left some out.
@@ -299,7 +301,7 @@ mod tests {
         assert!(RULES_BLOCK.lines().count() <= 25, "{} lines", RULES_BLOCK.lines().count());
         assert_eq!(RULES_BLOCK, format!("{RULES_BEGIN}\n{RULES_TEXT}\n{RULES_END}"));
         assert!(RULES_TEXT.contains("If `task_get` is not among your tools, ignore this block."));
-        for said in ["完成标准", "parent's id", "Task: <id>", "One task, one agent at a time", "two rows"] {
+        for said in ["完成标准", "等你: …", "parent's id", "Task: <id>", "One task, one agent at a time", "two rows"] {
             assert!(RULES_TEXT.contains(said), "{said}");
         }
     }

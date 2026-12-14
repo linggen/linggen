@@ -336,7 +336,7 @@ fn render(core: &[Row]) -> String {
 fn open_line(row: &Row) -> String {
     let (title, day) = (crate::ops::tasks::title(row), crate::ops::tasks::touched_day(row));
     if crate::ops::memory::settle::waiting(row.status) {
-        crate::ops::reminders::waiting_line(&title, &day, &row.id)
+        crate::ops::reminders::waiting_line(&title, crate::ops::tasks::waiting_for(&row.content), &day, &row.id)
     } else {
         format!("- {title} ({day}, id={})", row.id)
     }
