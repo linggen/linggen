@@ -39,14 +39,13 @@ are the solver**, with this session's model, tools, and user.
    (`git log --oneline --since=<row date>` in the named repo), the
    code, docs, files. The row was written before the world moved;
    your evidence decides what's true now. If this session lacks a
-   tool to check something, leave that row as it is with the reason and
-   include it in the end-of-run question. Asking the user is the
-   last resort, not a step. **Evidence you can't read** — a
-   permission prompt was declined, or the path is outside your
-   grants: don't ask again and don't try it with another tool. Leave
-   that row as it is, move on, and at the end ask the user ONE plain
-   question covering all of them (e.g. "The <project> notes — want me
-   to check them?"). On a yes, go read.
+   tool to check something, or **the evidence is where you can't read**
+   — a permission prompt was declined, or the path is outside your
+   grants: don't ask for that permission again and don't try it with
+   another tool. Ask the user that row's own question now, as in 3.,
+   apply the answer, then go to the next row —
+   one question, one answer, one change;
+   never a question gathering several rows at the end. Asking the user is otherwise the last resort, not a step.
 3. **Apply the confidence rule.** Evidence settles it AND every
    affected row is your own note (`from=agent`) → solve directly, no
    ask: correct the row where it stands,
@@ -78,5 +77,5 @@ are the solver**, with this session's model, tools, and user.
    when they stay.
 6. **Report once, at the end** — one line per row: `SOLVED <id> <what
    changed>` / `KEPT <id> <why>` / `SKIPPED <id> needs <dir>` — then
-   the counts (solved / kept / left open) and the one plain question
-   for the rows whose evidence you couldn't read.
+   the counts (solved / kept / left open). Every question was asked at
+   its own row.

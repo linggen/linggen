@@ -609,7 +609,11 @@ run.
    write). Asking the user is the last resort, not a step.
    **Evidence you cannot read** — a refused call, a folder outside your
    grant, a project not on this machine: do not retry it with another
-   tool. Leave the row as it is (`SKIPPED <id> needs <dir>`) and move on.
+   tool. With AskUser in your tools, ask about that row now, as in 3.,
+   apply the answer, then go to the next row —
+   one question, one answer, one change
+   (Hanli 2026-12-14: 「一次问一个，答一个改一个」). Without
+   it, leave the row as it is (`SKIPPED <id> needs <dir>`) and move on.
 3. **Confidence rule.** The evidence settles it AND every affected row
    is your own note (`from=agent`) → solve it: correct the row where it
    stands, `memory_update {"id":"<id>","content":"<what is true now>","status":"close"}`
@@ -647,8 +651,8 @@ run.
 6. **Report** once, at the end: one line per row — `SOLVED <id> "<what>"`,
    `KEPT <id> "<why>"`, `SKIPPED <id> needs <dir>`,
    `OPEN <id> "<the question>"` — then the counts in one sentence
-   (solved / kept / left open), and ONE plain question covering
-   the rows whose evidence you could not read.
+   (solved / kept / left open). No question gathers rows here: each was
+   asked at its own row, or stays `OPEN` with its own question.
 
 ## Status-line format
 

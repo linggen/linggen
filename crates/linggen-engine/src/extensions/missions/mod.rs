@@ -1243,6 +1243,19 @@ mod tests {
         assert_eq!(solve.kickoff.len(), 1);
         assert!(!solve.allowed_tools.iter().any(|t| t == "Write" || t == "Edit"));
         assert_eq!(grants(&solve), [("~".to_string(), "read".to_string())]);
+        // Hanli 2026-12-14 「一次问一个，答一个改一个」: each row is asked at
+        // its own row, the answer applied before the next; no question
+        // gathers rows at the end — here and in the plugin's solve.
+        let texts = [
+            include_str!("../../../../../agents/memory.md"),
+            include_str!("../../../../../plugins/linggen/skills/linggen/references/solve-flow.md"),
+            include_str!("../../../../../plugins/linggen/commands/solve.md"),
+        ];
+        for text in texts {
+            assert!(text.contains("one question, one answer, one change"));
+            assert!(!text.contains("question covering"));
+            assert!(!text.contains("end-of-run question"));
+        }
     }
 
     #[test]
