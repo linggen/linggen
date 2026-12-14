@@ -394,7 +394,27 @@ export async function mount(el, options) {
   };
 }
 
-window.LinggenUI = { mount, openModels };
+// All cover sources meet here: a set prevents one closing overlay from releasing another.
+const covers = new Set();
+const coverListeners = new Set();
+export function setCover(source, covered) {
+  const before = covers.size > 0;
+  if (covered) covers.add(source); else covers.delete(source);
+  const now = covers.size > 0;
+  if (now !== before) for (const fn of coverListeners) fn(now);
+}
+export function onCover(fn) {
+  coverListeners.add(fn);
+  fn(covers.size > 0);
+  return () => coverListeners.delete(fn);
+}
+window.addEventListener('message', (e) => {
+  if (e.source !== window.parent || e.origin !== window.location.origin || e.data?.type !== 'linggen-page-cover') return;
+  if (typeof e.data.covered === 'boolean') setCover('host', e.data.covered);
+});
+if (window.parent !== window) window.parent.postMessage({ type: 'linggen-page-cover-ready' }, window.location.origin);
+
+window.LinggenUI = { mount, openModels, onCover, setCover, isCovered: () => covers.size > 0 };
 
 // ── Presence beat ───────────────────────────────────────────────────────────
 // Somebody reading an app page is present. Same beat as the main UI's

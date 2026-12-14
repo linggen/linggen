@@ -136,6 +136,22 @@ export function useAppTabs({ enabled, covered }: { enabled: boolean; covered: bo
     return () => window.removeEventListener('message', onMsg);
   }, [enabled]);
 
+  // Send the host's cover to each retained frame, including hidden app tabs.
+  // The bridge combines this source with covers drawn by the page itself.
+  useEffect(() => {
+    if (!enabled) return;
+    const tell = (name: string, frame: HTMLIFrameElement) => frame.contentWindow?.postMessage(
+      { type: 'linggen-page-cover', covered: covered || active !== name }, window.location.origin,
+    );
+    for (const [name, frame] of frames.current) tell(name, frame);
+    const ready = (e: MessageEvent) => {
+      if (e.origin !== window.location.origin || e.data?.type !== 'linggen-page-cover-ready') return;
+      for (const [name, frame] of frames.current) if (frame.contentWindow === e.source) tell(name, frame);
+    };
+    window.addEventListener('message', ready);
+    return () => window.removeEventListener('message', ready);
+  }, [enabled, active, covered, opened, views]);
+
   const appInFront = enabled && !!active && !covered;
   return {
     enabled,
