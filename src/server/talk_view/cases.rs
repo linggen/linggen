@@ -98,6 +98,7 @@ fn live_of(live: &Value) -> Live {
         question: serde_json::from_value(c["question"].clone()).ok(),
         asks: c["asks"].as_str().unwrap().into(),
         voice: c["voice"].as_bool().unwrap_or(false),
+        call: None,
     };
     let list = |key: &str| live[key].as_array().cloned().unwrap_or_default();
     let served = &live["served"];

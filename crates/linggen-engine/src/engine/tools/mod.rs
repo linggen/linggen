@@ -326,6 +326,10 @@ pub struct PendingAskUser {
     /// The run that asked (a subagent's own run inside its turn's tree):
     /// what a notice of the wait is keyed by, through its root run.
     pub run_id: Option<String>,
+    /// The tool call that raised it, as its run's id and the call's id: one
+    /// call asks one card at a time, a new card for each folder it reaches.
+    /// `None` for a card no tool call raised, or a call with no id.
+    pub call: Option<String>,
     /// Set when the session's caller (not a person in the chat) answers this
     /// permission question — an MCP `agent_run` delegate's `agent_permit`.
     pub caller_request: Option<CallerPermissionRequest>,
@@ -865,6 +869,7 @@ impl Tools {
                 sender: tx,
                 session_id: bridge.session_id.clone(),
                 run_id: self.run_id.clone(),
+                call: None,
                 caller_request: None,
             },
         );

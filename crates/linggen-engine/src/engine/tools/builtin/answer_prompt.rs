@@ -198,6 +198,7 @@ mod tests {
                 sender,
                 session_id: None,
                 run_id: None,
+                call: None,
                 caller_request: None,
             };
             (entry, receiver)

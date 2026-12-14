@@ -111,7 +111,7 @@ pub async fn answer_card<E>(
 /// `None` on timeout, `Some(None)` when the question was dropped unanswered.
 pub async fn ask_on_bridge(
     bridge: &tools::AskUserBridge,
-    (agent_id, run_id): (String, Option<String>),
+    (agent_id, run_id, call): (String, Option<String>, Option<String>),
     question: tools::AskUserQuestion,
     caller_request: Option<tools::CallerPermissionRequest>,
     wait: std::time::Duration,
@@ -128,6 +128,7 @@ pub async fn ask_on_bridge(
             sender: tx,
             session_id: bridge.session_id.clone(),
             run_id,
+            call,
             caller_request,
         },
     );
@@ -191,6 +192,7 @@ impl AgentEngine {
         question: tools::AskUserQuestion,
         caller_request: Option<tools::CallerPermissionRequest>,
         wait: std::time::Duration,
+        call_id: &Option<String>,
     ) -> Option<permission::PermissionAction> {
         let bridge = Arc::clone(self.tools.ask_user_bridge()?);
         let agent_id = self.agent_id.clone().unwrap_or_default();
@@ -199,7 +201,9 @@ impl AgentEngine {
         // The offered grants are for this level only; parse against it.
         let target_mode = question.permission.as_ref().map(|meta| meta.mode);
         let offered: Vec<String> = question.options.iter().map(|opt| opt.label.clone()).collect();
-        let response = ask_on_bridge(&bridge, (agent_id, self.run_id.clone()), question, caller_request, wait).await;
+        // The card names its tool call (`PendingAskUser::call`).
+        let call = call_id.as_ref().map(|id| format!("{}/{id}", self.run_id.as_deref().unwrap_or_default()));
+        let response = ask_on_bridge(&bridge, (agent_id, self.run_id.clone(), call), question, caller_request, wait).await;
 
         match response {
             Some(Some(answers)) => {
@@ -947,7 +951,7 @@ impl AgentEngine {
                 (question, None, PERSON_ASK_WAIT)
             };
             let answer = self
-                .ask_permission_raw(t.canonical, question, caller_request, wait)
+                .ask_permission_raw(t.canonical, question, caller_request, wait, t.tool_call_id)
                 .await;
             match answer {
                 Some(permission::PermissionAction::AllowOnce) if scoped_read => {

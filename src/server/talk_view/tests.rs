@@ -350,6 +350,7 @@ fn doing_and_questions_are_what_runs_now() {
         question: Some(crate::engine::permission::build_outward_question(&format!("May I {id}?"), &crate::engine::permission::PermissionMode::Edit, "/p")),
         asks: format!("May I {id}?"),
         voice,
+        call: None,
     };
     let live = Live {
         text_turn_runs: true,

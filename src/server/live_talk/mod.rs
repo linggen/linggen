@@ -175,13 +175,17 @@ struct Inner {
 }
 
 /// A card the voice was shown.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct ShownCard {
     /// The session's row count after her line that asked it aloud, heard (the
     /// page marks that line: `rows::Line::asks`); the newest such line. Only
     /// a person's words after it may answer the card (`text_side`).
     asked_at: Option<usize>,
     closed: bool,
+    /// The tool call that raised it (`PendingAskUser::call`). A call that
+    /// reaches several folders raises one card after another, with the same
+    /// words: the person's yes to the first stands for the next (`saw_cards`).
+    call: Option<String>,
 }
 
 /// What a page opens its voice with.
@@ -512,7 +516,7 @@ impl Talk {
 
     /// The card `card` (`card-…`) as the voice was shown it; `None`: never.
     fn shown_card(&self, card: &str) -> Option<ShownCard> {
-        self.look(|t| t.cards.get(card).copied())
+        self.look(|t| t.cards.get(card).cloned())
     }
 
     /// Her line asking the card `card` aloud was heard and kept: the
@@ -594,9 +598,20 @@ impl Talk {
 
 impl Inner {
     /// The cards `view` shows, kept from the first view that showed each.
+    ///
+    /// A card raised by the same tool call as one shown before it (the next
+    /// folder the call reaches) takes its asked mark: the call's one yes, said
+    /// to the wording she asked, is not asked again for every card. Only
+    /// within one call; a card of another call starts unasked.
     fn saw_cards(&mut self, view: &crate::server::talk_view::TalkView) {
-        for card in view.cards() {
-            self.cards.entry(card.to_string()).or_default();
+        for (card, call) in view.shown_cards() {
+            if self.cards.contains_key(card) {
+                continue;
+            }
+            let same_call = |shown: &&ShownCard| call.is_some() && shown.call.as_deref() == call;
+            let asked_at = self.cards.values().filter(same_call).filter_map(|shown| shown.asked_at).max();
+            let call = call.map(str::to_string);
+            self.cards.insert(card.to_string(), ShownCard { asked_at, closed: false, call });
         }
     }
 

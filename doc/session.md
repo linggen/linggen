@@ -369,7 +369,11 @@ sides are Ling: the same soul, memory, place, gate and thread.
   asked it (not after it opened), when the choice is not one the card offers,
   or when the choice is a tap only (`permission::answer_is_a_tap`). Her call
   comes inside her reply, before the page keeps the person's line, so it waits
-  up to five seconds for that line.
+  up to five seconds for that line. One tool call that reaches several folders
+  raises a card for each, one after the other, with the same words: a card
+  takes the asked mark of an earlier card of the same call (`PendingAskUser::call`,
+  `Inner::saw_cards`), so the yes said to the first answers the next. Only
+  within one call; a card of another call starts unasked.
 - **Concurrency.** The voice holds the floor; the text side holds the turn
   lock. `RUNNING` and the place stamp are kept per side, so a typed turn at
   home beside a talk at an app stamps its rows right.
