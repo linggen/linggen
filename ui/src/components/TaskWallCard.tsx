@@ -27,8 +27,8 @@ export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> =
     ? <span className="font-semibold text-amber-600 dark:text-amber-400" data-testid="wall-waiting"><span>{LANE_LABEL.waiting}</span> <b>{waiting}</b></span>
     : undefined;
   return (
-    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen>
-      <div className="px-3 py-2 space-y-2 text-xs" data-testid="wall-card">
+    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen keepHeight>
+      <div className="px-3 py-2.5 space-y-2.5 text-[13px]" data-testid="wall-card">
         {!glance && (failed
           ? <p role="alert" className="text-slate-500">Could not read the tasks.</p>
           : <SkeletonRows rows={2} rowClass="h-5 rounded" testId="wall-loading" />)}
@@ -42,14 +42,14 @@ export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> =
             {glance.rows.length === 0
               ? <p className="text-slate-400">No open tasks.</p>
               : (
-                <ul className="space-y-1">
+                <ul className="space-y-1.5">
                   {glance.rows.map((row) => (
                     <li key={row.id}>
                       <button type="button" data-testid="wall-row" data-lane={row.lane} title={`${LANE_LABEL[row.lane]} · ${row.id}`}
-                        className="flex w-full min-w-0 items-center gap-1.5 text-left text-slate-700 dark:text-slate-200 hover:underline"
+                        className="flex w-full min-w-0 items-start gap-1.5 text-left leading-snug text-slate-700 dark:text-slate-200 hover:underline"
                         onClick={() => onOpen({ card: row.id })}>
-                        <span role="img" aria-label={LANE_LABEL[row.lane]} className={`size-1.5 shrink-0 rounded-full ${STATUS_DOT[row.lane]}`} />
-                        <span data-no-i18n className="truncate">{row.title}</span>
+                        <span role="img" aria-label={LANE_LABEL[row.lane]} className={`mt-1.5 size-1.5 shrink-0 rounded-full ${STATUS_DOT[row.lane]}`} />
+                        <span data-no-i18n className="line-clamp-2 break-words">{row.title}</span>
                       </button>
                     </li>
                   ))}

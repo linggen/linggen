@@ -153,7 +153,7 @@ export function buildBoard(
 export type OpenLane = 'waiting' | 'active' | 'todo';
 export const GLANCE_LANES: readonly OpenLane[] = ['waiting', 'active', 'todo'];
 /** The home card lists this many tasks. */
-export const GLANCE_ROWS = 3;
+export const GLANCE_ROWS = 6;
 
 export interface Glance {
   counts: Record<OpenLane, number>;

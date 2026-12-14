@@ -25,9 +25,9 @@ test('the card\'s counts are the wall\'s lanes: one grouping, buildBoard', () =>
   assert.deepEqual(glance.counts, { waiting: 2, active: 2, todo: 2 }, 'a closed task is in no count');
 });
 
-test('up to three rows: waiting first, then active, then todo, each in the wall\'s own order', () => {
-  assert.equal(GLANCE_ROWS, 3);
-  assert.deepEqual(wallGlance(OPEN).rows.map((r) => [r.id, r.lane]), [['W1', 'waiting'], ['W2', 'waiting'], ['A1', 'active']]);
+test('up to six rows (Hanli 2026-12-14: 「有点小, 扩大一点」): waiting first, then active, then todo, each in the wall\'s own order', () => {
+  assert.equal(GLANCE_ROWS, 6);
+  assert.deepEqual(wallGlance(OPEN).rows.map((r) => [r.id, r.lane]), [['W1', 'waiting'], ['W2', 'waiting'], ['A1', 'active'], ['A2', 'active'], ['T1', 'todo'], ['T2', 'todo']]);
   assert.deepEqual(wallGlance([task('T1', 'todo'), task('A1', 'active')]).rows.map((r) => r.id), ['A1', 'T1']);
   assert.deepEqual(wallGlance([]), { counts: { waiting: 0, active: 0, todo: 0 }, rows: [] });
 });

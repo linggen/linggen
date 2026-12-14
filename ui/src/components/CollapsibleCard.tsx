@@ -8,12 +8,14 @@ export const CollapsibleCard: React.FC<{
   badge?: React.ReactNode;
   defaultOpen?: boolean;
   headerAction?: React.ReactNode;
+  /** Keep its full height in a column that scrolls, rather than shrink to fit. */
+  keepHeight?: boolean;
   children: React.ReactNode;
-}> = ({ title, icon, iconColor, badge, defaultOpen = true, headerAction, children }) => {
+}> = ({ title, icon, iconColor, badge, defaultOpen = true, headerAction, keepHeight, children }) => {
   const [open, setOpen] = useState(defaultOpen);
 
   return (
-    <section className="bg-white dark:bg-[#141414] rounded-xl border border-slate-200 dark:border-white/5 shadow-sm flex flex-col overflow-hidden">
+    <section className={`bg-white dark:bg-[#141414] rounded-xl border border-slate-200 dark:border-white/5 shadow-sm flex flex-col overflow-hidden ${keepHeight ? 'shrink-0' : ''}`}>
       <div className="flex items-center border-b border-slate-200 dark:border-white/5 bg-slate-50 dark:bg-white/[0.02]">
         <button
           type="button"

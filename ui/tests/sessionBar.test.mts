@@ -242,3 +242,10 @@ test('the panel lists the allowance only when the pill left a window out', () =>
   assert.equal(barView(facts({ windows, width: NARROW })).model?.usageInPanel, true, 'narrow: neither is low, the pill shows none');
   assert.equal(barView(facts({ windows: [] })).model?.usageInPanel, false, 'no windows, nothing to list');
 });
+
+test('each model row carries the default star, filled on the default, the same for mouse and finger (Hanli 2026-12-14)', () => {
+  const bar = readFileSync(new URL('../src/components/chat/SessionBar.tsx', import.meta.url), 'utf8');
+  assert.match(bar, /\(choice\.isDefault \|\| choice\.canMakeDefault\) && \(/);
+  assert.match(bar, /<Star size=\{13\} className=\{choice\.isDefault \? 'fill-amber-400/);
+  assert.doesNotMatch(bar, /group-hover:opacity-100/, 'no hover-only control: a finger has no hover');
+});
