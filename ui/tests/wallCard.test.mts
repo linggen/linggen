@@ -55,7 +55,7 @@ test('a count opens the wall at its lane, a row on its card, "All" at the wall',
   const card = src('components/TaskWallCard.tsx');
   assert.match(card, /onOpen\(\{ lane \}\)/);
   assert.match(card, /onOpen\(\{ card: row\.id \}\)/);
-  assert.match(card, /onClick=\{\(\) => onOpen\(\)\}/);
+  assert.match(card, /onClick=\{\(\) => onOpen\(\{\}\)\}/, '「全部」 names the wall: no target would open the memory list');
   assert.match(src('apps/MainApp.tsx'), /openSettings\('memory', wall\)/);
   assert.match(src('hooks/useOpenSettings.ts'), /\{ tab, wall \}/);
 });
@@ -86,4 +86,12 @@ test('the wall card and the skills card share the right column equally; the list
   assert.match(read('components/InfoPanel.tsx'), /defaultOpen shareColumn\n/);
   assert.match(read('components/CollapsibleCard.tsx'), /open \? 'flex-1 basis-0 min-h-48' : 'shrink-0'/);
   assert.match(read('components/TaskWallCard.tsx'), /min-h-0 flex-1 space-y-1\.5 overflow-y-auto/);
+});
+
+test('全部 opens the task wall, not the memory list (Hanli 2026-12-14: 「全部按钮没有跳转到任务墙页面」)', () => {
+  const card = readFileSync(new URL('../src/components/TaskWallCard.tsx', import.meta.url), 'utf8');
+  const tab = readFileSync(new URL('../src/components/memory/MemoryTab.tsx', import.meta.url), 'utf8');
+  assert.match(tab, /useState<View>\(wall \? 'Task wall' : 'Memory'\)/, 'the tab opens the wall only when a target is given');
+  assert.match(card, /data-testid="wall-all"[^>]*onClick=\{\(\) => onOpen\(\{\}\)\}/);
+  assert.doesNotMatch(card, /onOpen\(\)/, 'no call without a target');
 });

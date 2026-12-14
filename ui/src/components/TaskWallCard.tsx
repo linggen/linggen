@@ -19,7 +19,8 @@ const Count: React.FC<{ lane: OpenLane; n: number; onOpen: (target: WallTarget) 
   </button>
 );
 
-export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> = ({ onOpen }) => {
+/** `onOpen` always names a target, `{}` for the wall itself: Settings → Memory opens its 任务墙 view only when one is given. */
+export const TaskWallCard: React.FC<{ onOpen: (target: WallTarget) => void }> = ({ onOpen }) => {
   const { glance, failed, denied } = useWallGlance();
   if (denied) return null;
   const waiting = glance?.counts.waiting ?? 0;
@@ -55,7 +56,7 @@ export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> =
                   ))}
                 </ul>
               )}
-            <button type="button" data-testid="wall-all" className="shrink-0 border-t border-slate-100 px-3 py-2 text-left text-blue-600 hover:underline dark:border-white/5 dark:text-blue-400" onClick={() => onOpen()}>
+            <button type="button" data-testid="wall-all" className="shrink-0 border-t border-slate-100 px-3 py-2 text-left text-blue-600 hover:underline dark:border-white/5 dark:text-blue-400" onClick={() => onOpen({})}>
               <span>All</span> →
             </button>
           </>
