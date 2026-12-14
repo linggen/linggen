@@ -1253,6 +1253,7 @@ mod tests {
         ];
         for text in texts {
             assert!(text.contains("one question, one answer, one change"));
+            assert!(text.contains("an answer that asks back gets a plain chat line"));
             assert!(!text.contains("question covering"));
             assert!(!text.contains("end-of-run question"));
         }

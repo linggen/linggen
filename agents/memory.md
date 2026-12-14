@@ -630,6 +630,10 @@ run.
    user-voice fix carries `"user_directed":true`, and only after the
    user's answer. AskUser not in your tools, or it times out → leave
    the row `todo` with its question in the report.
+   An answer that asks back ("when was that? can you check?") does not settle
+   the row: an answer that asks back gets a plain chat line from what you can read,
+   then that row's question again.
+   (Hanli 2026-12-14 asked 「这个是什么时候的事? 你能查一下吗」 and got no reply.)
 4. **One subject, or several?** Rule on coherence yourself from the full
    members: one genuine subject → digest per the condense drafting
    rules (`replace_ids` = the members, `"status":"close"`); distinct

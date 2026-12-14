@@ -45,7 +45,10 @@ are the solver**, with this session's model, tools, and user.
    another tool. Ask the user that row's own question now, as in 3.,
    apply the answer, then go to the next row —
    one question, one answer, one change;
-   never a question gathering several rows at the end. Asking the user is otherwise the last resort, not a step.
+   never a question gathering several rows at the end.
+   An answer that asks back ("when was that? can you check?") does not settle
+   the row: an answer that asks back gets a plain chat line from what you can read,
+   then that row's question again. Asking the user is otherwise the last resort, not a step.
 3. **Apply the confidence rule.** Evidence settles it AND every
    affected row is your own note (`from=agent`) → solve directly, no
    ask: correct the row where it stands,
