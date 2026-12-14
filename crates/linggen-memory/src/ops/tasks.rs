@@ -150,10 +150,16 @@ pub(crate) fn title(row: &Row) -> String {
     first.chars().take(LINE_CHARS).collect()
 }
 
-/// The person's requested action, shared by validation, task lists and reminders.
+/// The person's requested action — the line `等你: …` (either colon), shared by
+/// validation, task lists and reminders.
 pub(crate) fn waiting_for(content: &str) -> Option<&str> {
-    content.lines().skip(1).filter_map(|line| line.trim().strip_prefix("等你:"))
+    content.lines().skip(1).filter_map(waiting_mark)
         .map(str::trim).find(|value| !value.is_empty())
+}
+
+fn waiting_mark(line: &str) -> Option<&str> {
+    let line = line.trim().trim_start_matches("- ");
+    line.strip_prefix("等你:").or_else(|| line.strip_prefix("等你："))
 }
 
 /// What holds now and what is left: the first line after the title that is
@@ -165,7 +171,7 @@ fn next_line(row: &Row) -> Option<String> {
         .lines()
         .skip(1)
         .map(|l| l.trim().trim_start_matches("- ").trim())
-        .find(|l| !l.is_empty() && !l.starts_with('[') && !l.starts_with("等你:") && !l.ends_with(':'))
+        .find(|l| !l.is_empty() && !l.starts_with('[') && waiting_mark(l).is_none() && !l.ends_with(':'))
         .map(|l| l.chars().take(LINE_CHARS).collect())
 }
 
@@ -525,7 +531,7 @@ mod tests {
     #[tokio::test]
     async fn waiting_is_open_named_at_start_and_never_marked_untouched() {
         let (_dir, state) = scratch().await;
-        let waiting = task("Try the new router\n等你: Try it\nNOW: router ready\n[2026-12-01] asked", Status::Waiting, 100);
+        let waiting = task("Try the new router\n等你：Try it\nNOW: router ready\n[2026-12-01] asked", Status::Waiting, 100);
         state.episodic.insert(std::slice::from_ref(&waiting)).await.unwrap();
         let listed = get(&state, json!({})).await;
         assert_eq!(ids(&listed), [waiting.id.clone()]);
