@@ -2957,17 +2957,22 @@ async fn typed_words_are_never_taken_into_a_look() {
 
 /// Stand at `next` until the talk tells that `card` closed.
 async fn told_closed(page: &Page<'_>, card: &str) {
+    told_event(page, "card_closed", card).await;
+}
+
+/// Stand at `next` until the talk tells an event of `kind` about `card`.
+async fn told_event(page: &Page<'_>, kind: &str, card: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let all = page.post("next", json!({"after": 0})).await;
         let events = all["events"].as_array().cloned().unwrap_or_default();
         if events
             .iter()
-            .any(|e| e["kind"] == "card_closed" && e["id"] == card)
+            .any(|e| e["kind"] == kind && e["id"] == card)
         {
             return;
         }
-        assert!(Instant::now() < deadline, "never told {card} closed: {all}");
+        assert!(Instant::now() < deadline, "never told {kind} of {card}: {all}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -3093,6 +3098,8 @@ async fn a_card_never_asked_aloud_is_not_answered_aloud() {
         never["result"].as_str().unwrap().contains("not asked them"),
         "{never}"
     );
+    // The page is told to ask it again, so her next line is the marked ask.
+    told_event(&page, "card_unasked", &id).await;
     // Asked now: their words before it answer nothing.
     page.asks("y2", &id, "May I write the notes to that folder?")
         .await;
@@ -3105,6 +3112,96 @@ async fn a_card_never_asked_aloud_is_not_answered_aloud() {
     assert_eq!(taken["state"], "done", "{taken}");
     w.finish_run(&sid, Agent::Ling, mark).await;
     page.end().await;
+}
+
+/// One tool call that reaches two folders raises a card for each, one after
+/// the other, with the same words. The yes the person said to the first,
+/// asked aloud, stands for the next card of that call; a card of another
+/// call starts unasked.
+#[tokio::test]
+async fn a_calls_next_card_takes_the_yes_said_to_its_first() {
+    let script = vec![
+        tool("Bash", json!({"cmd": "ls ~/out-a; ls ~/out-b"})),
+        tool("Bash", json!({"cmd": "ls ~/out-c"})),
+        text("Looked."),
+    ];
+    let w = World::start_with_home(Setup::default().script(Agent::Ling, script), |home| {
+        for name in ["out-a", "out-b", "out-c"] {
+            std::fs::create_dir_all(home.home().join(name)).unwrap();
+        }
+    })
+    .await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Chat", "project_root": w.work()}))
+        .await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Look in those folders.").await;
+    let crate::support::engine::RunEnd::Asked(first) = w.wait_run(&sid, Agent::Ling, mark).await
+    else {
+        panic!("not asked")
+    };
+    let first_id = format!("card-{}", first["question_id"].as_str().unwrap());
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    page.asks("y0", &first_id, "May I look in the first folder?")
+        .await;
+    page.say(&[("y1", "person", "Yes, look.")]).await;
+    let choice = |card: &Value| {
+        card["questions"][0]["options"][0]["label"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    let taken = page
+        .call(
+            "v1",
+            "text_side",
+            json!({"op": "answer", "card": first_id, "choice": choice(&first)}),
+        )
+        .await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    // The same call reaches its second folder: a new card, shown to the voice.
+    let second = next_card(&w, &sid, &first).await;
+    let second_id = format!("card-{}", second["question_id"].as_str().unwrap());
+    state_items(&page, |items| items.iter().any(|i| i["id"] == second_id.as_str())).await;
+    let again = page
+        .call(
+            "v2",
+            "text_side",
+            json!({"op": "answer", "card": second_id, "choice": choice(&second)}),
+        )
+        .await;
+    assert_eq!(again["state"], "done", "no new ask, no new words: {again}");
+    // Another call's card starts unasked.
+    let third = next_card(&w, &sid, &second).await;
+    let third_id = format!("card-{}", third["question_id"].as_str().unwrap());
+    state_items(&page, |items| items.iter().any(|i| i["id"] == third_id.as_str())).await;
+    let other = page
+        .call(
+            "v3",
+            "text_side",
+            json!({"op": "answer", "card": third_id, "choice": choice(&third)}),
+        )
+        .await;
+    assert_eq!(other["state"], "refused", "{other}");
+    assert!(
+        other["result"].as_str().unwrap().contains("not asked them"),
+        "{other}"
+    );
+    w.api.answer(&third, &choice(&third)).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.end().await;
+}
+
+/// The card on the screen once `old` is gone.
+async fn next_card(w: &World, sid: &str, old: &Value) -> Value {
+    loop {
+        let card = card_in(w, sid).await;
+        if card["question_id"] != old["question_id"] {
+            return card;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// A page that opens again (a reconnect) never asks again a question that

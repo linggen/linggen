@@ -19,7 +19,8 @@
 //! - here: the talk itself, and what it tells its page beside the calls: the
 //!   view's new items (`state`, from `server::talk_view`), what the
 //!   person typed beside it (`typed`), and a card it was shown closing,
-//!   tapped or answered aloud (`card_closed`). A running one is held by its turn's record
+//!   tapped or answered aloud (`card_closed`), or answered aloud before it was
+//!   asked (`card_unasked`). A running one is held by its turn's record
 //!   (`resident::RunningOrigin`), the one list of what runs; an ended one is
 //!   kept a while ([`ENDED`]) so its page can still be told why.
 //!
@@ -174,13 +175,17 @@ struct Inner {
 }
 
 /// A card the voice was shown.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct ShownCard {
     /// The session's row count after her line that asked it aloud, heard (the
     /// page marks that line: `rows::Line::asks`); the newest such line. Only
     /// a person's words after it may answer the card (`text_side`).
     asked_at: Option<usize>,
     closed: bool,
+    /// The tool call that raised it (`PendingAskUser::call`). A call that
+    /// reaches several folders raises one card after another, with the same
+    /// words: the person's yes to the first stands for the next (`saw_cards`).
+    call: Option<String>,
 }
 
 /// What a page opens its voice with.
@@ -511,7 +516,7 @@ impl Talk {
 
     /// The card `card` (`card-…`) as the voice was shown it; `None`: never.
     fn shown_card(&self, card: &str) -> Option<ShownCard> {
-        self.look(|t| t.cards.get(card).copied())
+        self.look(|t| t.cards.get(card).cloned())
     }
 
     /// Her line asking the card `card` aloud was heard and kept: the
@@ -523,6 +528,13 @@ impl Talk {
                 shown.asked_at = Some(at);
             }
         });
+    }
+
+    /// The voice answered the card `card` aloud but never asked it aloud as
+    /// the page marks it (`text_side`): told once per refusal, as
+    /// `card_unasked`, so the page asks it again and her next line is marked.
+    pub(super) fn card_unasked(&self, card: &str) {
+        self.change(|t| t.card_unasked(card));
     }
 
     /// The marks of the cards the session's talk before this one heard her
@@ -586,9 +598,20 @@ impl Talk {
 
 impl Inner {
     /// The cards `view` shows, kept from the first view that showed each.
+    ///
+    /// A card raised by the same tool call as one shown before it (the next
+    /// folder the call reaches) takes its asked mark: the call's one yes, said
+    /// to the wording she asked, is not asked again for every card. Only
+    /// within one call; a card of another call starts unasked.
     fn saw_cards(&mut self, view: &crate::server::talk_view::TalkView) {
-        for card in view.cards() {
-            self.cards.entry(card.to_string()).or_default();
+        for (card, call) in view.shown_cards() {
+            if self.cards.contains_key(card) {
+                continue;
+            }
+            let same_call = |shown: &&ShownCard| call.is_some() && shown.call.as_deref() == call;
+            let asked_at = self.cards.values().filter(same_call).filter_map(|shown| shown.asked_at).max();
+            let call = call.map(str::to_string);
+            self.cards.insert(card.to_string(), ShownCard { asked_at, closed: false, call });
         }
     }
 
@@ -599,6 +622,15 @@ impl Inner {
         };
         shown.closed = true;
         self.tell(json!({"kind": "card_closed", "id": card}));
+    }
+
+    /// A card shown to the voice, open and never asked aloud, was answered
+    /// aloud: told as `card_unasked`. Any other card says nothing.
+    fn card_unasked(&mut self, card: &str) {
+        let unasked = self.cards.get(card).is_some_and(|shown| !shown.closed && shown.asked_at.is_none());
+        if unasked && self.ended.is_none() {
+            self.tell(json!({"kind": "card_unasked", "id": card}));
+        }
     }
 
     /// The cards shown to the voice that have not closed.

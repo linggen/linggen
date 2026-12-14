@@ -95,6 +95,23 @@
         { "engine": "closes_card", "id": "card-2" },
         { "page": "next", "after": 0, "gets": { "events": [{ "n": 1, "kind": "card_closed", "id": "card-1" }] } }
       ]
+    },
+    {
+      "name": "a card answered aloud that she never asked aloud is told as card_unasked, once per refusal; one closed or never shown is not",
+      "steps": [
+        { "engine": "shows_card", "id": "card-1" },
+        { "engine": "shows_card", "id": "card-2" },
+        { "engine": "answers_card_unasked", "id": "card-1" },
+        { "engine": "answers_card_unasked", "id": "card-1" },
+        { "engine": "answers_card_unasked", "id": "card-3" },
+        { "engine": "closes_card", "id": "card-2" },
+        { "engine": "answers_card_unasked", "id": "card-2" },
+        { "page": "next", "after": 0, "gets": { "events": [
+          { "n": 1, "kind": "card_unasked", "id": "card-1" },
+          { "n": 2, "kind": "card_unasked", "id": "card-1" },
+          { "n": 3, "kind": "card_closed", "id": "card-2" }
+        ] } }
+      ]
     }
   ]
 }

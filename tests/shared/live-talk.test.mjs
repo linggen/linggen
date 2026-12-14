@@ -410,6 +410,52 @@ test('realtime keeps the heard card marker and person line in order, then reconn
   assert.deepEqual(r.calls.findLast(c => c.name === 'end').body.usage, [{ role: 'talk', sequence: 0, usage: { text_in: 0, audio_in: 4, text_out: 3, audio_out: 0 } }]);
 });
 
+test('a card answered aloud before it was asked is asked again, and her next spoken line carries it', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const card = cases.asks_a_card.line.asks, words = 'May I write your notes?';
+  const asked = () => s.sent.filter(f => JSON.stringify(f).includes('Ask this aloud')).length;
+  const say = async text => {
+    begins(s);
+    s.ws.receive({ type: 'response.audio_transcript.delta', delta: text });
+    s.ws.receive({ type: 'response.audio.delta', delta: 'AAAAAA==' });
+    finishes(s);
+    r.player.cut(); await r.time(1000);
+  };
+  const keptLines = () => r.calls.filter(c => c.name === 'rows').flatMap(c => c.body.rows).filter(row => row.who === 'ling').map(({ id, ...row }) => row);
+  r.polls[0].take({ events: [{ n: 1, kind: 'state', items: [{ id: card, section: 'question', weight: 'tell', text: words }] }] });
+  await settle(); await r.time(600);
+  assert.equal(asked(), 1, 'the card is asked once, as its question');
+  // Her question note was answered in the engine's marked way once; then she talks of the card
+  // in her own words (a reply to something else): unmarked, and nothing asks it again by itself.
+  await say(words);
+  await say('The card is on the screen, tap it.');
+  assert.deepEqual(keptLines().map(row => row.asks), [card, undefined]);
+  assert.equal(asked(), 1);
+  // The engine refused her answer: it was never asked as marked. The page asks the card again.
+  r.polls[0].take({ events: [{ n: 2, kind: 'card_unasked', id: card }] });
+  await settle(); await r.time(600);
+  assert.equal(asked(), 2, 'the question is queued again');
+  await say(words);
+  assert.deepEqual(keptLines().map(row => row.asks), [card, undefined, card]);
+  await r.controller.end();
+});
+
+test('a card answered aloud that is closed, unknown or already being asked is not asked again', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const asked = () => s.sent.filter(f => JSON.stringify(f).includes('Ask this aloud')).length;
+  r.polls[0].take({ events: [
+    { n: 1, kind: 'state', items: [{ id: 'card-a', section: 'question', weight: 'tell', text: 'May I?' }] },
+    { n: 2, kind: 'card_closed', id: 'card-a' },
+    { n: 3, kind: 'card_unasked', id: 'card-a' },
+    { n: 4, kind: 'card_unasked', id: 'card-never' },
+  ] });
+  await settle(); await r.time(1500);
+  assert.equal(asked(), 0, 'closed before it was asked, unknown: nothing to ask');
+  await r.controller.end();
+});
+
 test('realtime cut resumes a listening sound but keeps only the heard part on interruption', async () => {
   const r = room({ mode: 'realtime' }); await r.controller.start();
   const s = r.latest();

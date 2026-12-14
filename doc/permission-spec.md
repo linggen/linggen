@@ -194,7 +194,7 @@ A call a live voice asks for passes the same gate as a typed turn's call, with t
 - the card is not one of this session's, or has more than one question;
 - the answer is a **tap only** (`permission::answer_is_a_tap`): an allow of an action that destroys, leaves this machine, or a rule of theirs asks before every time; an action at admin; a grant at admin. Her words then are "that one is a tap on the screen". A Deny is never a tap only, and nor is any card that is not a permission.
 
-A choice that reaches wider than this one action (a whole folder, the rest of the session) she says back first and calls only after the person's yes. See `session.md` § Two sides and the shared view.
+A tool call that reaches several folders raises one card after another; a card takes the asked mark of an earlier card of the same call, so the person's yes said to the first is not asked again for the next (a card of another call starts unasked). A choice that reaches wider than this one action (a whole folder, the rest of the session) she says back first and calls only after the person's yes. See `session.md` § Two sides and the shared view.
 
 ### Sessions that ask their caller
 

@@ -354,7 +354,12 @@ sides are Ling: the same soul, memory, place, gate and thread.
   exists only when the call's result row says it succeeded, so "noted" is true.
   A render for her is at most 1,500 characters, open items first.
 - **What the page is told** besides calls: `state` (new view items), `typed`
-  (the person typed beside the talk), `card_closed`.
+  (the person typed beside the talk), `card_closed`, `card_unasked`. The last
+  is told when her `answer` is refused for want of a line that asked the card
+  as the page marks it (`not_asked_aloud`): her own words about a card are
+  never marked, only her reply to the card's question note is. The page then
+  queues that question again, first, and her next spoken line is the ask
+  (`shared/live-talk.js` `askAgain`).
 - **A card answered aloud.** The card is the session's ordinary question, on
   the screen; a tap works as ever. Aloud, she calls `text_side` `answer` and
   the engine answers it through the one place a card is answered
@@ -364,7 +369,11 @@ sides are Ling: the same soul, memory, place, gate and thread.
   asked it (not after it opened), when the choice is not one the card offers,
   or when the choice is a tap only (`permission::answer_is_a_tap`). Her call
   comes inside her reply, before the page keeps the person's line, so it waits
-  up to five seconds for that line.
+  up to five seconds for that line. One tool call that reaches several folders
+  raises a card for each, one after the other, with the same words: a card
+  takes the asked mark of an earlier card of the same call (`PendingAskUser::call`,
+  `Inner::saw_cards`), so the yes said to the first answers the next. Only
+  within one call; a card of another call starts unasked.
 - **Concurrency.** The voice holds the floor; the text side holds the turn
   lock. `RUNNING` and the place stamp are kept per side, so a typed turn at
   home beside a talk at an app stamps its rows right.

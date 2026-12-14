@@ -155,6 +155,8 @@ pub(crate) struct Item {
     /// It is what the person asked for aloud: the text side said so
     /// (`tell_voice {for: them}`, [`FOR_THEM`]).
     pub(crate) for_them: bool,
+    /// A card's tool call (`PendingAskUser::call`).
+    pub(crate) call: Option<String>,
     /// Newer is larger: its row's index; live facts are the newest.
     order: usize,
 }
@@ -169,6 +171,7 @@ impl Item {
             open: false,
             answers: None,
             for_them: false,
+            call: None,
             order,
         }
     }
@@ -193,7 +196,13 @@ pub(crate) struct TalkView {
 impl TalkView {
     /// The ids of the open cards it shows (`card-…`).
     pub(crate) fn cards(&self) -> impl Iterator<Item = &str> {
-        self.items.iter().filter(|item| item.section == Section::Question && item.id.starts_with("card-")).map(|item| item.id.as_str())
+        self.shown_cards().map(|(card, _)| card)
+    }
+
+    /// The open cards it shows, each with the tool call that raised it.
+    pub(crate) fn shown_cards(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        let cards = self.items.iter().filter(|item| item.section == Section::Question && item.id.starts_with("card-"));
+        cards.map(|item| (item.id.as_str(), item.call.as_deref()))
     }
 
     /// The items, open first, then newest.
@@ -323,6 +332,8 @@ pub(crate) struct OpenCard {
     /// Its first question's words.
     asks: String,
     pub(crate) voice: bool,
+    /// The tool call that raised it (`PendingAskUser::call`).
+    call: Option<String>,
 }
 
 impl OpenCard {
@@ -348,7 +359,7 @@ impl OpenCard {
                 format!("needs their yes: \"{asks}\" ({id}). Choices: {}", choices.join("; "))
             }
         };
-        Item::new(id, Section::Question, text, usize::MAX).open()
+        Item { call: self.call.clone(), ..Item::new(id, Section::Question, text, usize::MAX).open() }
     }
 }
 
@@ -376,6 +387,7 @@ pub(crate) async fn open_cards(
                 question: (ask.questions.len() == 1).then(|| ask.questions[0].clone()),
                 asks: ask.questions.first().map(|q| q.question.clone()).unwrap_or_default(),
                 voice: voice_run.is_some() && root.as_deref() == voice_run,
+                call: ask.call.clone(),
             }
         })
         .collect()
