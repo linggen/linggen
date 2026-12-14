@@ -14,10 +14,16 @@
 //!
 //! What does not: a built-in tool's ordinary answer (a search with no
 //! matches, a `Bash` command's non-zero exit — the model's own probe, which
-//! `grep` exits 1 on every miss), a cached replay of an earlier result, and
-//! anything inside a delegated agent's run (its own engine's).
+//! `grep` exits 1 on every miss), a page `WebFetch` could not get (the site
+//! refused it, had no such page, or did not answer — the web's answer, which
+//! the model reads and goes elsewhere; Hanli 2026-12-13: 「抓取失败不算失败」),
+//! a cached replay of an earlier result, and anything inside a delegated
+//! agent's run (its own engine's).
 
 use serde::{Deserialize, Serialize};
+
+/// Tools whose error is the web's answer, not a failure of the run.
+const ANSWERED_BY_THE_WEB: &[&str] = &["WebFetch"];
 
 /// The most failures one run keeps by name; the rest are only counted.
 pub const MAX_KEPT: usize = 8;
@@ -125,8 +131,12 @@ impl RunFaults {
         });
     }
 
-    /// A tool call that errored, with the error's own text.
+    /// A tool call that errored, with the error's own text. A page
+    /// `WebFetch` could not get is not kept (see the module's list).
     pub fn note_error(&mut self, tool: &str, error: &str) {
+        if ANSWERED_BY_THE_WEB.contains(&tool) {
+            return;
+        }
         self.push(ToolFailure {
             tool: tool.to_string(),
             kind: FailureKind::Error,

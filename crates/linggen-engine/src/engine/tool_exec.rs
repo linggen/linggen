@@ -2697,6 +2697,17 @@ mod run_fault_tests {
         assert_eq!(engine.run_faults.failures[0].kind, FailureKind::Error);
         assert_eq!(engine.run_faults.count, 1);
     }
+
+    /// A page the site refused is the web's answer: the model goes elsewhere,
+    /// and the run is not marked (Hanli 2026-12-13 「抓取失败不算失败」).
+    #[test]
+    fn a_refused_fetch_is_not_a_failure() {
+        let mut engine = engine_with_declared("fetch");
+        for e in ["HTTP 403 Forbidden from https://example.org/a", "failed to fetch URL: error sending request"] {
+            engine.note_run_fault("WebFetch", &Err(anyhow::anyhow!(e)));
+        }
+        assert!(engine.run_faults.is_empty(), "{:?}", engine.run_faults);
+    }
 }
 
 /// A written file's text as the chat's diff shows it: the first 10,000 bytes,

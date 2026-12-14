@@ -345,7 +345,7 @@ Skipped triggers (busy, a `run-if` that said no, or a `prepare` with nothing to 
 ```
 
 - `failures` — the first 8 tool calls that ended in failure, each with `tool`, `kind` and, for `exit`, the exit status (absent: killed with none, a timeout or a signal), plus `tail`: the last two lines of its error output (stderr, or the error's own text), flattened and capped at 160 characters. Never its stdout.
-- `failure_count` — every failed call, the unnamed ones included.
+- `failure_count` — every failed call, the unnamed ones included. What counts is decided in one place, `engine/run_faults.rs`: a declared tool's non-zero exit, a tool error, a refused call. Not counted: a `Bash` non-zero exit, a search with no matches, and a page `WebFetch` could not get — the web's answer, which the model reads and goes elsewhere (Hanli 2026-12-13: 「抓取失败不算失败」).
 - `hit_limit` — the run stopped at its step limit (`max_iters`) rather than on a final reply.
 - `error` — a `failed` run's engine error, capped the same way.
 - `attended` — a person was watching (a manual run started as attended).
