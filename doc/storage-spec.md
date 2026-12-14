@@ -57,14 +57,13 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 │   └── bun                           # Pinned JS runtime for skill actions (src/js_runtime.rs); the engine fetches it when absent
 ├── runtime/                          # Managed Python runtime (see src/runtime.rs)
 │   ├── py/                           # Pinned relocatable CPython (python-build-standalone)
-│   ├── envs/{name}/                  # Named venvs: tools (yt-dlp), tts (mlx-audio), pictures (mflux)
-│   ├── mlx_voice.py, mlx_picture.py  # Sidecar/runner scripts (voice: speech out and in), rewritten from the binary at spawn
+│   ├── envs/{name}/                  # Named venvs: tools (yt-dlp), tts (mlx-audio)
+│   ├── mlx_voice.py                  # The voice sidecar's script (speech out and in), rewritten from the binary at spawn
 │   ├── tts-model.stamp               # Voice model warmed into models/hf-hub (the voice lane is ready)
 │   ├── stt-model.stamp               # Hearing model (Whisper) fetched into models/hf-hub on first use (not on a Mac: it hears with Apple's recognition)
-│   ├── bin/ling-hear-<hash>          # A Mac's hearing helper, carried inside `ling` and put here at start (stt_apple.rs)
-│   └── pictures-model.stamp          # Picture model warmed into models/hf-hub (the lane is ready)
+│   └── bin/ling-hear-<hash>          # A Mac's hearing helper, carried inside `ling` and put here at start (stt_apple.rs)
 ├── models/
-│   ├── hf-hub/hub/                   # The one Hugging Face cache: Qwen3-TTS, Whisper large-v3 turbo (hearing, first use), FLUX.2 klein
+│   ├── hf-hub/hub/                   # The one Hugging Face cache: Qwen3-TTS, Whisper large-v3 turbo (hearing, first use)
 │   └── kokoro-voices/                # no longer used (Kokoro was removed); safe to delete
 ├── workspace/                        # Where a new chat works until another folder is chosen for it (made on demand)
 ├── sessions/                         # All sessions (user, skill, mission — flat)
@@ -129,9 +128,9 @@ All sessions live in one flat directory. The `creator`, `project`, and `skill` f
 
 ### Large downloads
 
-Local voice and picture models download in the background when the person
-chooses the local option; hearing is fetched on first use. A picture request
-can also start the picture lane. Existing weights are kept.
+The local voice model downloads in the background when the person chooses
+it; hearing is fetched on first use. Existing weights are kept. Pictures are
+Linggen Cloud's (`models.md`): nothing is downloaded for them.
 
 - **When.** Python and the `tools` venv start at boot. A chosen local lane
   starts at once, subject to the lane gate and the download slot. Settings →
@@ -140,9 +139,8 @@ can also start the picture lane. Existing weights are kept.
   carried on the option by `/api/uses`).
 - **One at a time.** Every download holds the runtime's download slot.
 - **What.** Python + `tools`; the voice lane (`tts` venv + Qwen3-TTS, ~2.5 GB; its hearing model, Whisper, ~1.6 GB, is fetched on first use, not at boot);
-  the pictures lane (`pictures` venv + FLUX.2 klein 4B, ~4.6 GB). Requested lanes
-  run where the lane gate admits them, pet on or off.
-- **A model fetch is one function.** The voice, hearing and picture models
+  a requested lane runs where the lane gate admits it, pet on or off.
+- **A model fetch is one function.** The voice and hearing models
   are fetched from the Hub by `hf_fetch::fetch` (rows of `runtime::HUB_MODELS`,
   started only by `ensure_hub_model`). The library's own fetch is tried again
   after growing pauses (5, 15, 45, 120 s) when the trouble is transient (Hub
@@ -154,12 +152,11 @@ can also start the picture lane. Existing weights are kept.
   library's metadata step, seen failing 2026-11-22). What failed, and whether
   trying again helps, is told in one line (`hf_fetch::Note`).
 - **Loading stays with use.** A download never loads a model: the voice
-  sidecar loads only when the pet is on, a picture per render.
-  Until a model is on disk its user falls back (`say`; a picture
-  call answers "installing" and starts that lane at once).
-- **Failure.** A chosen lane's fetch (voice, pictures) is one attempt, as
-  hearing's is: it ends ok or failed, and the Models page's Retry (or a
-  picture request) starts the next; a second ask while one runs starts
+  sidecar loads only when the pet is on. Until a model is on disk its user
+  falls back (`say`).
+- **Failure.** A chosen lane's fetch (the voice) is one attempt, as
+  hearing's is: it ends ok or failed, and the Models page's Retry starts the
+  next; a second ask while one runs starts
   nothing. Boot's own stages stop on low disk until next boot and retry other
   failures three times with backoff. Hugging Face pulls
   resume; release assets resume from `.part` and are SHA-256 verified.

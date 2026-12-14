@@ -103,10 +103,9 @@ own world and throws it away:
   actually sent. A member is told apart by its system prompt, so a test says
   "Ling: call Look, then say X; Yinyue: say Y" and gets exactly that; the
   Responses API path runs on fake ChatGPT tokens. An Ollama stub is not built
-  yet. ChatGPT's picture generation (an `image_generation_call` llmposter
-  cannot send) is a loopback stand-in in the test (`tests/system/drawing.rs`);
-  `Setup::image_api` points the engine at it through
-  `LINGGEN_IMAGE_API_URL`.
+  yet. Linggen Cloud's pictures (`/api/image`) are a loopback linggen.dev in
+  the test (`tests/system/drawing.rs` `Cloud`), reached through
+  `LINGGEN_SITE_URL`.
   Live-voice tokens (`tests/system/live_token.rs`) are the same: a loopback
   stand-in for Google's `auth_tokens`, reached through
   `LINGGEN_LIVE_GOOGLE_BASE` — read only by a build with the `test-support`

@@ -84,7 +84,7 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 | `Write`, `Edit`, `Bash` | Change files and run shell commands |
 | `Task`, `SendMessage`, `TaskList`, `TaskOutput`, `TaskStop` | Delegate, contact a running child or parent, inspect and stop background work |
 | `Skill`, `RunApp`, `AppTool` | Take up instructions, launch an app, reach a declared action |
-| `WebSearch`, `WebFetch`, `ImageSearch`, `VideoSearch`, `GenerateImage` | Find sources, show real media or draw new pictures |
+| `WebSearch`, `WebFetch`, `ImageSearch`, `VideoSearch`, `GenerateImage` | Find sources, show real media or draw new pictures (`GenerateImage`: Linggen Cloud's `qwen-image-3.0`, subscribers only, $0.03 a picture — `models.md` § Linggen Cloud) |
 | `browser_open`, `browser_read`, `browser_act` | Navigate, inspect and act in the controlled browser; same catalogue as MCP |
 | `AskUser`, `EnterPlanMode`, `ExitPlanMode`, `UpdatePlan` | Ask a structured question and manage plan or progress state |
 | `sense`, `recent_activity`, `note_write`, `note_done` | Read the room and activity log; keep agent-owned notes |

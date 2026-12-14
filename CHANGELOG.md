@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+- **Pictures come from Linggen Cloud.** Ask Ling for a drawing and Linggen
+  Cloud draws it with qwen-image-3.0 — square, portrait or landscape — for
+  subscribers, $0.03 a picture from the same allowance. Without a
+  subscription she says so in one line. The local picture model (FLUX) and
+  drawing through a ChatGPT sign-in are gone, and so is the Models page's
+  drawing choice: a `[uses] draw` line in `linggen.runtime.toml` must be
+  removed by hand.
+
 ## [3.1.0] - 2026-12-13 — the task wall, and voice in every chat on the Mac
 
 - **The task wall.** Memory keeps your open work as tasks: to do, in

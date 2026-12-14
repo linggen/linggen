@@ -50,7 +50,7 @@ ling account login  # Opens browser → sign in to linggen.dev
 ```
 
 Linggen Cloud means who pays (Linggen's keys, the subscription), not the path the traffic
-takes, and offers exactly three uses, each one the engine has a wire for:
+takes, and offers exactly four uses, each one the engine has a wire for:
 
 1. **Chat** — the models the site lists, through linggen.dev.
 2. **Live voice** — Qwen audio realtime, for Lingyu lessons. Linggen Cloud only: a subscriber is given a short-lived key per lesson by linggen.dev and the device connects straight to the provider (`live::find_source`, `account::cloud_voice`). The person's own key never pays for it; no key provider row shows a live line, and each says under its model input that models added there are for chat. Gemini Live stays for development behind `LINGGEN_LIVE_DEV`.
@@ -61,8 +61,15 @@ takes, and offers exactly three uses, each one the engine has a wire for:
 3. **Read-aloud** — Yinyue's voice (Serena) through linggen.dev, the default for subscribers
    (`tts::Source::Cloud`, first in the order); the local voice stays the free and offline choice,
    and takes over when the Cloud voice is refused or unreachable.
+4. **Pictures** — `GenerateImage` draws only here: `qwen-image-3.0` through linggen.dev
+   (`POST /api/image {prompt, size}`, `account::cloud_picture`), for subscribers, $0.03 a picture
+   from the one allowance (a trial is refused; linggensite `doc/entitlement-spec.md` item 5).
+   Square, portrait or landscape (`1024*1024`, `928*1664`, `1664*928`); a prompt of at most 800
+   characters. The tool is offered when this machine knows the account may spend on Linggen Cloud
+   (as read-aloud is, no network); a refusal reaches the model as one line. There is no local
+   picture model and no ChatGPT drawing.
 
-Not in Linggen Cloud: pictures, and dictation (Apple's, on the device).
+Not in Linggen Cloud: dictation (Apple's, on the device).
 
 The ChatGPT built-ins — one per family, Sol, Terra and Luna (Luna is the default) — are also present in every install and
 need only a ChatGPT sign-in (Settings → Models → Sign in with ChatGPT).
@@ -75,10 +82,6 @@ paired phones follow the family; a session or mission pinned to an older id
 keeps it while the backend lists it. The Models tab says when a family moved
 and can stay on the previous model. Offline and signed out, the compiled
 models stand (`gpt-6.2-sol`, `gpt-6.1-terra`, `gpt-6-luna`).
-The same sign-in draws pictures: `GenerateImage` asks Luna with the
-Responses API's `image_generation` tool (about 30 s a picture, PNG). The
-plan's picture allowance is small and separate from chat; a refusal is
-reported to the model in one line (agent-spec.md § Built-in tools).
 
 The model is auto-configured. Tokens are stored in `~/.linggen/codex_auth.json` and auto-refresh. To sign out: `ling auth logout`.
 
@@ -121,7 +124,7 @@ The page draws what `GET /api/providers` answers and decides nothing; each butto
 
 ### Defaults by use
 
-Settings → Models owns the chat chain, effort, reading voice, and drawing. Dictation is Apple's on-device speech recognition on a Mac (no choice, nothing to download but a language's model, free); anywhere else, local Whisper. Apps follow the chat default unless an existing override applies, including a model declared in skill frontmatter. Lingyu offers only the Cloud-backed live provider (Qwen); Gemini and own-key lessons are reachable only under `LINGGEN_LIVE_DEV`.
+Settings → Models owns the chat chain, effort and reading voice; pictures have no choice (Linggen Cloud's). Dictation is Apple's on-device speech recognition on a Mac (no choice, nothing to download but a language's model, free); anywhere else, local Whisper. Apps follow the chat default unless an existing override applies, including a model declared in skill frontmatter. Lingyu offers only the Cloud-backed live provider (Qwen); Gemini and own-key lessons are reachable only under `LINGGEN_LIVE_DEV`.
 
 The `/api/uses` snapshot supplies each option's readable `name` and `source`, and the `effective` choice used for Automatic. Repository IDs are tooltip metadata, not option labels.
 
