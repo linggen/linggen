@@ -256,6 +256,9 @@ impl Talk {
             return refused(Refused::CardAnswered(card));
         }
         let Some(asked_at) = shown.asked_at else {
+            // Her own words never marked it: the page asks it once more, as
+            // the card's question, so her next spoken line is the marked ask.
+            self.card_unasked(&card);
             return refused(Refused::NotAskedAloud);
         };
         if !they_spoke_since(state, &self.session, asked_at) {

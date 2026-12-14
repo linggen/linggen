@@ -19,7 +19,8 @@
 //! - here: the talk itself, and what it tells its page beside the calls: the
 //!   view's new items (`state`, from `server::talk_view`), what the
 //!   person typed beside it (`typed`), and a card it was shown closing,
-//!   tapped or answered aloud (`card_closed`). A running one is held by its turn's record
+//!   tapped or answered aloud (`card_closed`), or answered aloud before it was
+//!   asked (`card_unasked`). A running one is held by its turn's record
 //!   (`resident::RunningOrigin`), the one list of what runs; an ended one is
 //!   kept a while ([`ENDED`]) so its page can still be told why.
 //!
@@ -525,6 +526,13 @@ impl Talk {
         });
     }
 
+    /// The voice answered the card `card` aloud but never asked it aloud as
+    /// the page marks it (`text_side`): told once per refusal, as
+    /// `card_unasked`, so the page asks it again and her next line is marked.
+    pub(super) fn card_unasked(&self, card: &str) {
+        self.change(|t| t.card_unasked(card));
+    }
+
     /// The marks of the cards the session's talk before this one heard her
     /// ask, for the cards this one was shown too: a page that opens again (a
     /// reconnect) never asks again a question that was heard. A mark is a
@@ -599,6 +607,15 @@ impl Inner {
         };
         shown.closed = true;
         self.tell(json!({"kind": "card_closed", "id": card}));
+    }
+
+    /// A card shown to the voice, open and never asked aloud, was answered
+    /// aloud: told as `card_unasked`. Any other card says nothing.
+    fn card_unasked(&mut self, card: &str) {
+        let unasked = self.cards.get(card).is_some_and(|shown| !shown.closed && shown.asked_at.is_none());
+        if unasked && self.ended.is_none() {
+            self.tell(json!({"kind": "card_unasked", "id": card}));
+        }
     }
 
     /// The cards shown to the voice that have not closed.

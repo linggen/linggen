@@ -284,6 +284,10 @@ async fn a_page_is_told_what_the_shared_cases_say() {
                     talk.change(|t| t.cards.insert(id.to_string(), ShownCard::default()));
                     continue;
                 }
+                (_, Some("answers_card_unasked")) => {
+                    talk.card_unasked(id);
+                    continue;
+                }
                 (_, Some("closes_card")) => {
                     talk.card_answered(id.trim_start_matches("card-"));
                     continue;

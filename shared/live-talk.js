@@ -854,6 +854,19 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     return goOn;
   }
 
+  // The note that makes her ask a card aloud: only her line said in reply to it
+  // is marked as asking the card (`finishLine`), so only that line lets their
+  // words answer it.
+  const questionNote = (id, text) => ({ id, text: text + '\nAsk this aloud, with the choices.' });
+  // The engine refused her spoken answer to an open card: her own words never
+  // asked it as marked. Queue its question again, first, unless it is already
+  // the one she is asking or waits to.
+  function askAgain(seat, id) {
+    const text = seat.knownItems.get(id);
+    if (!text || seat.closedCards.has(id) || seat.question?.id === id || seat.notes.some(note => note.id === id)) return;
+    seat.askedCards.delete(id);
+    seat.notes.unshift(questionNote(id, text));
+  }
   function closeCard(seat, id) {
     seat.closedCards.add(id);
     seat.knownItems.delete(id);
@@ -869,13 +882,14 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
         for (const value of item.items ?? []) {
           if (seat.knownItems.has(value.id) || seat.closedCards.has(value.id) || !value.text) continue;
           seat.knownItems.set(value.id, value.text);
-          if (value.section === 'question') seat.notes.push({ id: value.id, text: value.text + '\nAsk this aloud, with the choices.' });
+          if (value.section === 'question') seat.notes.push(questionNote(value.id, value.text));
           else if (value.weight === 'tell') seat.notes.push({ text: value.text });
           else if (value.weight === 'quiet') seat.asides.push(value.text);
         }
         break;
       case 'typed': seat.notes.push({ text: 'They typed in chat. Say briefly that your text side will answer there.' }); break;
       case 'card_closed': closeCard(seat, item.id); break;
+      case 'card_unasked': askAgain(seat, item.id); break;
       case 'card_open': {
         const entry = seat.calls.get(item.call_id);
         if (entry && (!entry.answer || entry.answer.state === 'working')) callAnswered(seat, entry, { state: 'waiting_for_yes' });

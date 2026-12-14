@@ -2957,17 +2957,22 @@ async fn typed_words_are_never_taken_into_a_look() {
 
 /// Stand at `next` until the talk tells that `card` closed.
 async fn told_closed(page: &Page<'_>, card: &str) {
+    told_event(page, "card_closed", card).await;
+}
+
+/// Stand at `next` until the talk tells an event of `kind` about `card`.
+async fn told_event(page: &Page<'_>, kind: &str, card: &str) {
     let deadline = Instant::now() + Duration::from_secs(20);
     loop {
         let all = page.post("next", json!({"after": 0})).await;
         let events = all["events"].as_array().cloned().unwrap_or_default();
         if events
             .iter()
-            .any(|e| e["kind"] == "card_closed" && e["id"] == card)
+            .any(|e| e["kind"] == kind && e["id"] == card)
         {
             return;
         }
-        assert!(Instant::now() < deadline, "never told {card} closed: {all}");
+        assert!(Instant::now() < deadline, "never told {kind} of {card}: {all}");
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -3093,6 +3098,8 @@ async fn a_card_never_asked_aloud_is_not_answered_aloud() {
         never["result"].as_str().unwrap().contains("not asked them"),
         "{never}"
     );
+    // The page is told to ask it again, so her next line is the marked ask.
+    told_event(&page, "card_unasked", &id).await;
     // Asked now: their words before it answer nothing.
     page.asks("y2", &id, "May I write the notes to that folder?")
         .await;

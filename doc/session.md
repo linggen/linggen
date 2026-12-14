@@ -354,7 +354,12 @@ sides are Ling: the same soul, memory, place, gate and thread.
   exists only when the call's result row says it succeeded, so "noted" is true.
   A render for her is at most 1,500 characters, open items first.
 - **What the page is told** besides calls: `state` (new view items), `typed`
-  (the person typed beside the talk), `card_closed`.
+  (the person typed beside the talk), `card_closed`, `card_unasked`. The last
+  is told when her `answer` is refused for want of a line that asked the card
+  as the page marks it (`not_asked_aloud`): her own words about a card are
+  never marked, only her reply to the card's question note is. The page then
+  queues that question again, first, and her next spoken line is the ask
+  (`shared/live-talk.js` `askAgain`).
 - **A card answered aloud.** The card is the session's ordinary question, on
   the screen; a tap works as ever. Aloud, she calls `text_side` `answer` and
   the engine answers it through the one place a card is answered
