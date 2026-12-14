@@ -74,6 +74,10 @@ async fn run_relay(link: Link, state: Arc<ServerState>) {
         Ok(_) => debug!("Instance registered"),
         Err(e) => warn!("Instance registration failed: {e}"),
     }
+    // Learn the account's entitlement once per sign-in and boot, so what reads
+    // it with no network (`account::cloud_verdict_known`: GenerateImage's offer,
+    // the Cloud voice) knows it before any page asks.
+    crate::account::learn_entitlement().await;
     tokio::select! {
         _ = heartbeat_loop(&link) => {}
         _ = offer_poll_loop(&link, state) => {}

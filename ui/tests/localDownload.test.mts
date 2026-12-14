@@ -93,7 +93,7 @@ test('(c) the bar comes from the fetch the engine reports', () => {
 
 test('the page reads the defaults again only while a fetch waits or runs', () => {
   const row = (option: UseOption): UseRow => speak(option, 'qwen');
-  const uses = (option: UseOption) => ({ speak: row(option), draw: { choice: null, effective: null, options: [] } }) as unknown as Uses;
+  const uses = (option: UseOption) => ({ speak: row(option) }) as unknown as Uses;
   assert.equal(fetchRunning(uses(fetching({ state: 'downloading' }))), true);
   assert.equal(fetchRunning(uses(fetching({ state: 'waiting' }))), true);
   assert.equal(fetchRunning(uses(fetching({ state: 'failed', reason: 'x' }))), false);

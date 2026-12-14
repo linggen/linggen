@@ -230,6 +230,9 @@ Reply in the language the person writes in. Content you write for pages or repor
 - Interface: Web UI
 - Bash tool: non-interactive subprocess (no TTY, no stdin). Interactive programs (curses, GUI) cannot run inside it. For such programs, write the code and instruct the user to run it in their terminal.
 - This machine: the person's own computer, and the one you run on. Its live state — memory, disks, processes, network, settings — is a shell command away.
+
+# Not available here
+- GenerateImage: draws pictures with Linggen Cloud; needs a Linggen subscription. Here: not signed in to Linggen
 # Always-on memory
 
 Memory the engine pulls from the `ling-mem` store and injects into every
@@ -304,7 +307,7 @@ abacus: abacus/open: A second fixture app for the desktop app's tabs (tests/e2e)
 browser: browser_act: Act in the controlled tab: click (ref or coordinate), type, key, scroll, wait (load, sele…, browser_open: Load a page in the one visible Chrome tab Linggen controls: op=navigate (an absolute URL,…, browser_read: Read the controlled tab: op=page (accessibility tree with refs like n42 for browser_act; …
 files: Edit: Apply an exact string replacement in a file., Glob: Find files by glob pattern., Grep: Search a file or folder by regex (default: session folder)., Read: Read a file's contents., Write: Write content to a file (creates or overwrites).
 fixture-options: fixture-options/open: Fixture app that declares a settings page.
-media: GenerateImage: Draw one picture from a prompt, when the person asks for a drawing, illustration or artwo…, ImageSearch: Find real pictures of something (a product, tool, part, place, or how it looks) on web pa…, VideoSearch: Find videos (YouTube) about something, each with its title, channel and length.
+media: ImageSearch: Find real pictures of something (a product, tool, part, place, or how it looks) on web pa…, VideoSearch: Find videos (YouTube) about something, each with its title, channel and length.
 memory: mcp__memory__memory_delete: Hard-delete one row by id: an explicit forget, an exact duplicate, a secret saved by mist…, mcp__memory__memory_update: Edit one row in place by id (content, type, tier, scope or global); a tier change keeps t…, mcp__memory__memory_upkeep: Memory upkeep, one op per step of the scan, dream and solve runbooks (the Linggen plugin'…
 model-lesson: model-lesson/open: A fixture chat app for model selection.
 people: SendMessage: Send a message to a running subagent you started (by its task id from Task or TaskList, o…

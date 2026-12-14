@@ -301,7 +301,6 @@ const MARKERS: &[&str] = &[
 const ALLOWED: &[(&str, usize, &str)] = &[
     // An app's data in its own folder.
     ("src/server/app_pages.rs", 1, "shared files in the skill folder"),
-    ("crates/linggen-engine/src/pictures/mod.rs", 1, "a reference picture the app ships (its data/ is the reach's)"),
     ("crates/linggen-engine/src/engine/agent/met.rs", 1, "an agent met on this Mac: the app's flag in its own folder"),
     (
         "crates/linggen-engine/src/extensions/skills/mod.rs",

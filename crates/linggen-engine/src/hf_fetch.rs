@@ -1,6 +1,6 @@
 //! How a model comes into the shared Hugging Face cache — the one place that
-//! decides it, for every model the engine fetches (the voice, the hearing and
-//! the picture model; `runtime::HUB_MODELS`).
+//! decides it, for every model the engine fetches (the voice and the hearing
+//! model; `runtime::HUB_MODELS`).
 //!
 //! The fetch itself is the `huggingface_hub` library's, run in the model's
 //! venv. This module is what stands around it:
@@ -31,7 +31,7 @@
 //! - **What the person is told.** [`Failure::tell`] and [`Note`]: whether
 //!   trying again can help and what was the matter, in a few plain words;
 //!   a fetch waiting to try again says so. Kept per model ([`note_for`]) for
-//!   the page, the picture tool and the voice status to read.
+//!   the page and the voice status to read.
 //! - **How far it is.** [`Landed`]: the bytes of the model in the cache while
 //!   a fetch runs, beside the Hub's total for it, per model ([`landed`]) for
 //!   the Models page's bar. Measured from the cache folder, since the
@@ -626,7 +626,7 @@ pub enum LibraryStep {
 /// The Python run in a model's venv for `step`. `offline`: the library may
 /// look in the cache only — the check that the engine's own GET left the
 /// model whole. The caller also sets `HF_HUB_OFFLINE=1` for it (the load of
-/// the voice model has no argument for it). For the hearing and picture models
+/// the voice model has no argument for it). For the hearing model
 /// it is `snapshot_download` with `local_files_only`, the call the hearing
 /// sidecar loads the model by (`mlx_voice.py`).
 pub fn library_code(step: LibraryStep, repo: &str, offline: bool) -> String {

@@ -1,17 +1,23 @@
-//! Drawing a picture in a plain chat (doc/agent-spec.md GenerateImage): on
-//! the fixture's ChatGPT sign-in the tool is offered, the picture comes
-//! from ChatGPT's image generation (a loopback stand-in here), is kept with
-//! the session under a number the answer shows, and dies with the session.
-//! A refusal is the tool's result in one line — nothing drawn elsewhere.
+//! Drawing a picture (doc/agent-spec.md GenerateImage): Linggen Cloud is the
+//! one source. For a signed-in account the site lets spend, the tool is
+//! offered; the picture comes from linggen.dev's `/api/image` (a loopback
+//! stand-in here, `LINGGEN_SITE_URL`: no request leaves this machine), is kept
+//! with the session under a number the answer shows, and dies with the
+//! session. A refusal is the tool's result in one line — nothing drawn.
 
 use crate::support::model::Agent;
 use crate::support::{text, tool, Setup, World};
 use axum::{
-    extract::State, http::header, http::HeaderMap, http::StatusCode, response::IntoResponse,
-    routing::post, Router,
+    extract::State,
+    http::{header, HeaderMap, StatusCode},
+    response::IntoResponse,
+    routing::{get, post},
+    Router,
 };
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
+
+pub(crate) const ACCOUNT_KEY: &str = "usr-test-picture-key-not-real";
 
 fn png() -> Vec<u8> {
     let img = image::RgbImage::from_pixel(64, 64, image::Rgb([120, 60, 30]));
@@ -22,62 +28,75 @@ fn png() -> Vec<u8> {
     out.into_inner()
 }
 
-/// What the stand-in answers.
-#[derive(Clone, Copy)]
-enum Answer {
-    Picture,
-    Limit,
+/// Whose account the stand-in site serves.
+#[derive(Clone, Copy, PartialEq)]
+pub(crate) enum Plan {
+    /// A subscription (today's entitlement, no `cloud`).
+    Subscriber,
+    /// A trial the site lets spend: Cloud is usable, but a picture is refused.
+    Trial,
 }
 
-/// ChatGPT's `/responses` with the `image_generation` tool, on loopback;
-/// it keeps each request's body and auth header.
-struct ImageApi {
-    url: String,
-    seen: Arc<Mutex<Vec<(String, Value)>>>,
+/// What the stand-in's `/api/image` answers.
+#[derive(Clone, Copy)]
+pub(crate) enum Answer {
+    Picture,
+    /// Status, fixed code and the `limit` it names.
+    Refuse(u16, &'static str, &'static str),
 }
 
 type Seen = Arc<Mutex<Vec<(String, Value)>>>;
 
-async fn respond(
-    State((answer, seen)): State<(Answer, Seen)>,
+/// linggen.dev on loopback: the entitlement read, and `/api/image`, which keeps
+/// each request's bearer and body.
+pub(crate) struct Cloud {
+    pub url: String,
+    seen: Seen,
+}
+
+async fn entitlement(State((plan, _, _)): State<(Plan, Answer, Seen)>) -> axum::response::Response {
+    let ent = match plan {
+        Plan::Subscriber => json!({"developer": false, "apps": {"suite": {"status": "active", "current_period_end": null}}, "trial": {}, "usage": {}}),
+        Plan::Trial => json!({"developer": false, "apps": {}, "trial": {}, "usage": {},
+            "cloud": {"purse": "trial", "may_spend": true, "percent": 20, "resets_at": null, "trial_lessons_left": 1}}),
+    };
+    axum::Json(ent).into_response()
+}
+
+async fn image(
+    State((_, answer, seen)): State<(Plan, Answer, Seen)>,
     headers: HeaderMap,
     body: String,
 ) -> axum::response::Response {
-    let auth = headers
+    let bearer = headers
         .get(header::AUTHORIZATION)
         .and_then(|v| v.to_str().ok())
         .unwrap_or("")
         .to_string();
     seen.lock()
         .unwrap()
-        .push((auth, serde_json::from_str(&body).unwrap_or(Value::Null)));
-    if let Answer::Limit = answer {
-        let body = json!({"error": {"type": "usage_limit_reached", "message": "The usage limit has been reached"}});
-        return (StatusCode::TOO_MANY_REQUESTS, body.to_string()).into_response();
+        .push((bearer, serde_json::from_str(&body).unwrap_or(Value::Null)));
+    match answer {
+        Answer::Picture => ([(header::CONTENT_TYPE, "image/png")], png()).into_response(),
+        Answer::Refuse(status, code, limit) => (
+            StatusCode::from_u16(status).unwrap(),
+            axum::Json(json!({"error": code, "limit": limit})),
+        )
+            .into_response(),
     }
-    use base64::Engine as _;
-    let item = json!({"type": "response.output_item.done", "item": {
-        "type": "image_generation_call", "status": "completed",
-        "result": base64::engine::general_purpose::STANDARD.encode(png())}});
-    let sse = format!(
-        "data: {}\n\ndata: {}\n\ndata: {}\n\n",
-        json!({"type": "response.created"}),
-        item,
-        json!({"type": "response.completed", "response": {}})
-    );
-    ([(header::CONTENT_TYPE, "text/event-stream")], sse).into_response()
 }
 
-impl ImageApi {
-    async fn start(answer: Answer) -> Self {
+impl Cloud {
+    pub(crate) async fn start(plan: Plan, answer: Answer) -> Self {
         let seen: Seen = Arc::default();
         let app = Router::new()
-            .route("/responses", post(respond))
-            .with_state((answer, seen.clone()));
+            .route("/api/entitlement", get(entitlement))
+            .route("/api/image", post(image))
+            .with_state((plan, answer, seen.clone()));
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
-            .expect("bind image api");
-        let url = format!("http://{}", listener.local_addr().expect("image api addr"));
+            .expect("bind cloud");
+        let url = format!("http://{}", listener.local_addr().expect("cloud addr"));
         tokio::spawn(async move { axum::serve(listener, app).await });
         Self { url, seen }
     }
@@ -85,32 +104,46 @@ impl ImageApi {
     fn requests(&self) -> Vec<(String, Value)> {
         self.seen.lock().unwrap().clone()
     }
+
+    /// `setup` talking to this site.
+    pub(crate) fn setup(&self, setup: Setup) -> Setup {
+        let mut setup = setup;
+        setup.env.push(("LINGGEN_SITE_URL", self.url.clone()));
+        setup
+    }
+}
+
+/// Sign `w` in as `user` with the account key, and have the engine learn the
+/// account's entitlement (as the relay does at sign-in; `/api/uses` here, at once).
+pub(crate) async fn sign_in(w: &World, user: &str) {
+    let account = format!("api_token = \"{ACCOUNT_KEY}\"\nuser_id = \"{user}\"\n");
+    std::fs::write(w.home.linggen_home().join("account.toml"), account).expect("sign in");
+    w.api.get("/api/uses").await;
 }
 
 const PROMPT: &str = "A coffee machine, flat illustration";
 
 async fn world(
+    plan: Plan,
     answer: Answer,
     replies: Vec<crate::support::model::Reply>,
-) -> (World, ImageApi, String) {
-    let api = ImageApi::start(answer).await;
-    let setup = Setup {
-        image_api: Some(api.url.clone()),
-        ..Setup::default()
-    };
-    let w = World::start(setup.script(Agent::Ling, replies)).await;
+) -> (World, Cloud, String) {
+    let cloud = Cloud::start(plan, answer).await;
+    let w = World::start(cloud.setup(Setup::default()).script(Agent::Ling, replies)).await;
+    sign_in(&w, "u-home").await;
     let root = w.work();
     let sid = w
         .api
         .create_session(json!({"title": "draw", "project_root": root}))
         .await;
     w.turn(&sid, &root, "画一个咖啡机", Agent::Ling).await;
-    (w, api, sid)
+    (w, cloud, sid)
 }
 
 #[tokio::test]
 async fn a_plain_chat_draws_and_shows_the_picture_by_number() {
-    let (w, api, sid) = world(
+    let (w, cloud, sid) = world(
+        Plan::Subscriber,
         Answer::Picture,
         vec![
             tool("GenerateImage", json!({"prompt": PROMPT})),
@@ -125,17 +158,16 @@ async fn a_plain_chat_draws_and_shows_the_picture_by_number() {
         "not offered"
     );
 
-    // One request to ChatGPT, on the sign-in, asking for one picture.
-    let requests = api.requests();
+    // One request to Linggen Cloud, with the account key, naming the prompt and a size only.
+    let requests = cloud.requests();
     assert_eq!(requests.len(), 1, "{requests:?}");
     let (auth, body) = &requests[0];
-    assert_eq!(auth, "Bearer test-access-not-a-token");
-    assert_eq!(body["tools"][0]["type"], "image_generation");
-    assert_eq!(body["model"], "gpt-6-luna");
+    assert_eq!(auth, &format!("Bearer {ACCOUNT_KEY}"));
+    assert_eq!(body, &json!({"prompt": PROMPT, "size": "1024*1024"}));
 
     // The model read a number and how to show it — no bytes, no address.
     let read = w.model.calls_of(Agent::Ling)[1].text();
-    assert!(read.contains("drawn by ChatGPT"), "{read}");
+    assert!(read.contains("drawn by Linggen Cloud"), "{read}");
     assert!(read.contains(&format!("[turn1image1] {PROMPT}")), "{read}");
     for wire in ["data:image", "/api/sessions/images", "iVBOR"] {
         assert!(!read.contains(wire), "the model read {wire}");
@@ -169,21 +201,24 @@ async fn a_plain_chat_draws_and_shows_the_picture_by_number() {
     w.assert_all_scripted();
 }
 
+/// A trial account may spend on Linggen Cloud, so the tool is offered; the site
+/// refuses its picture, and the model reads that in one line.
 #[tokio::test]
-async fn a_usage_limit_is_said_plainly_and_nothing_is_drawn_elsewhere() {
-    let (w, api, sid) = world(
-        Answer::Limit,
+async fn a_trial_is_told_pictures_need_a_subscription_and_nothing_is_drawn() {
+    let (w, cloud, sid) = world(
+        Plan::Trial,
+        Answer::Refuse(402, "not_subscribed", "trial"),
         vec![
             tool("GenerateImage", json!({"prompt": PROMPT})),
-            text("ChatGPT will not draw right now."),
+            text("Pictures need a subscription."),
         ],
     )
     .await;
 
-    assert_eq!(api.requests().len(), 1);
+    assert_eq!(cloud.requests().len(), 1);
     let read = w.model.calls_of(Agent::Ling)[1].text();
     assert!(
-        read.contains("ChatGPT's usage limit is reached (429): The usage limit has been reached"),
+        read.contains("Drawing pictures needs a Linggen subscription; the free trial does not include them."),
         "{read}"
     );
     let history = w.api.history(&sid, &w.work()).await;
@@ -204,27 +239,17 @@ async fn a_usage_limit_is_said_plainly_and_nothing_is_drawn_elsewhere() {
 /// its page reads, and nothing in the home account's.
 #[tokio::test]
 async fn a_picture_drawn_in_an_app_is_kept_with_the_accounts_own_data() {
-    let api = ImageApi::start(Answer::Picture).await;
-    let mut setup = Setup {
-        image_api: Some(api.url.clone()),
-        ..Setup::default()
-    }
-    .setting_off()
-    .script(
+    let cloud = Cloud::start(Plan::Subscriber, Answer::Picture).await;
+    let setup = cloud.setup(Setup::default().setting_off()).script(
         Agent::Ling,
         vec![
-            tool("GenerateImage", json!({"prompt": PROMPT, "name": "fox"})),
+            tool("GenerateImage", json!({"prompt": PROMPT, "name": "fox", "shape": "portrait"})),
             text("Here it is."),
         ],
     );
-    setup.env = vec![("LINGGEN_SITE_URL", "http://127.0.0.1:9".to_string())];
     let w = World::start(setup).await;
     let home = w.home.linggen_home();
-    let sign_in = |id: &str| {
-        let account = format!("api_token = \"test-token\"\nuser_id = \"{id}\"\n");
-        std::fs::write(home.join("account.toml"), account).expect("sign in");
-    };
-    sign_in("u-home");
+    sign_in(&w, "u-home").await;
     let front = "data: per-account\nallowed-tools: [GenerateImage]\napp:\n  launcher: web\n  entry: page.html\n";
     let look = crate::app_index::action("Look", "read", false, "echo look");
     crate::app_index::install_app_with(&w, "easel", "Paints.", front, &look).await;
@@ -235,12 +260,13 @@ async fn a_picture_drawn_in_an_app_is_kept_with_the_accounts_own_data() {
         "the home account is latched"
     );
 
-    sign_in("u-friend");
+    sign_in(&w, "u-friend").await;
     let sid = w
         .api
         .create_session(json!({"title": "easel", "skill": "easel"}))
         .await;
     w.turn(&sid, "", "Paint a fox.", Agent::Ling).await;
+    assert_eq!(cloud.requests()[0].1["size"], "928*1664", "portrait is the tall size");
     let own = home.join("accounts/u-friend/apps/easel/data/pictures/fox.png");
     assert_eq!(std::fs::read(&own).expect("the friend's picture"), png());
     assert!(
@@ -257,7 +283,7 @@ async fn a_picture_drawn_in_an_app_is_kept_with_the_accounts_own_data() {
         200,
         "its page reads it"
     );
-    sign_in("u-home");
+    sign_in(&w, "u-home").await;
     assert_eq!(
         w.api
             .call("GET", "/apps/easel/data/pictures/fox.png")

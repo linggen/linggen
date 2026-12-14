@@ -47,10 +47,9 @@ const PY_ASSETS: [(&str, &str, &str); 2] = [
 /// `curl-cffi` gives browser impersonation. Installed `--pre`: YouTube
 /// blocks rot faster than yt-dlp's stable cadence (2026-08-19: stable
 /// 2026.7.4 403'd on every video, the nightly on PyPI downloaded fine).
-const VENVS: [(&str, &[&str]); 3] = [
+const VENVS: [(&str, &[&str]); 2] = [
     ("tools", &["--pre", "yt-dlp[default,curl-cffi]"]),
     ("tts", &["mlx-audio==0.5.0"]),
-    ("pictures", &["mflux==0.18.0"]),
 ];
 
 /// The TTS voice model the `tts` venv serves; warmed into the shared HF
@@ -75,26 +74,17 @@ pub const TTS_MODEL: &str = "mlx-community/Qwen3-TTS-12Hz-0.6B-CustomVoice-bf16"
 /// here: its card states the size, the speed is the model family's.
 pub const STT_MODEL: &str = "mlx-community/whisper-large-v3-turbo-asr-fp16";
 
-/// The picture model the `pictures` venv runs: FLUX.2 klein 4B, 4-bit,
-/// in mflux's own weight layout (only that layout loads pre-quantized;
-/// other MLX conversions fail in the text encoder). Chosen 2026-09-15
-/// over Z-Image Turbo: half the time and memory at 512², and the look
-/// suits the game. The upstream 4B weights are Apache-2.0; this
-/// community quantization's card mislabels its license, so before a
-/// public release the quantization is redone from the original.
-pub const PICTURE_MODEL: &str = "ar9av/FLUX.2-klein-4B-mflux-4bit";
-
 // ---------------------------------------------------------------------------
 // Lanes — which local models this machine may carry
 // ---------------------------------------------------------------------------
 
 /// A local-model lane and the machine it needs. A lane is an engine
-/// capability (voice, pictures), never an app. Both run on MLX, so both
-/// are Apple-Silicon-only. The thresholds are measurements from 2026-09-15:
-/// the voice sidecar peaks at 2.5 GB resident (2.6 GB on the bf16 voice,
-/// 2026-10-22), a 512² picture at 6.9 GB;
-/// beside the engine and a browser an 8 GB Mac carries neither, a 16 GB
-/// Mac carries both. Disk is the download plus unpack headroom.
+/// capability (her voice, with hearing in it), never an app. It runs on MLX,
+/// so it is Apple-Silicon-only. The thresholds are measurements from
+/// 2026-09-15: the voice sidecar peaks at 2.5 GB resident (2.6 GB on the bf16
+/// voice, 2026-10-22); beside the engine and a browser an 8 GB Mac does not
+/// carry it, a 16 GB Mac does. Disk is the download plus unpack headroom.
+/// Pictures are Linggen Cloud's (`account::cloud_picture`), never a lane.
 #[derive(Clone, Copy, Debug, serde::Serialize)]
 pub struct Lane {
     pub name: &'static str,
@@ -110,13 +100,7 @@ pub const VOICE_LANE: Lane = Lane {
     disk_gb: 6,
     model: TTS_MODEL,
 };
-pub const PICTURES_LANE: Lane = Lane {
-    name: "pictures",
-    min_memory_gb: 16,
-    disk_gb: 8,
-    model: PICTURE_MODEL,
-};
-pub const LANES: [Lane; 2] = [VOICE_LANE, PICTURES_LANE];
+pub const LANES: [Lane; 1] = [VOICE_LANE];
 
 /// What the gate measures: this Mac's platform, memory and free disk.
 /// Measured by [`Machine::now`], the one way every lane check reads this Mac.
@@ -287,9 +271,9 @@ pub enum LaneFetch {
 /// What a failed lane fetch tells the person to do (the page's Retry button).
 const LANE_AGAIN: &str = "Press Retry to try again.";
 
-/// [`LaneView`] of the voice and the picture lanes, in [`LANES`] order, from
-/// one measure of this Mac ([`Machine::now`]). Cheap: it measures nothing.
-pub fn lane_views(m: &Machine) -> [LaneView; 2] {
+/// [`LaneView`] of each lane, in [`LANES`] order, from one measure of this
+/// Mac ([`Machine::now`]). Cheap: it measures nothing.
+pub fn lane_views(m: &Machine) -> [LaneView; 1] {
     LANES.map(|lane| lane_view(&lane, m, lane_run(&lane).state()))
 }
 
@@ -530,7 +514,7 @@ pub async fn prewarm(progress: Progress, quiet: Quiet) {
 }
 
 /// Boot carries no local model lanes; hearing is fetched on first use.
-const BOOT: Wanted = Wanted { voice: false, pictures: false, hearing: false };
+const BOOT: Wanted = Wanted { voice: false, hearing: false };
 
 /// Which lanes a prewarm is asked to carry. Hearing is part of the voice
 /// lane (same venv, same machine gate) and needs the voice stages under it,
@@ -538,7 +522,6 @@ const BOOT: Wanted = Wanted { voice: false, pictures: false, hearing: false };
 #[derive(Clone, Copy)]
 struct Wanted {
     voice: bool,
-    pictures: bool,
     hearing: bool,
 }
 
@@ -577,12 +560,6 @@ fn export_python_env() {
     }
 }
 
-/// Are the picture venv and model both on disk? Cheap; the tool asks on
-/// every call.
-pub fn pictures_ready() -> bool {
-    env_bin("pictures", "python3").exists() && stamp_matches(&picture_model_stamp(), PICTURE_MODEL)
-}
-
 /// Are the voice venv and model both on disk? The sidecar spawns only then.
 pub fn voice_ready() -> bool {
     env_bin("tts", "python3").exists() && stamp_matches(&tts_model_stamp(), TTS_MODEL)
@@ -607,10 +584,6 @@ fn stt_model_stamp() -> PathBuf {
     runtime_dir().join("stt-model.stamp")
 }
 
-fn picture_model_stamp() -> PathBuf {
-    runtime_dir().join("pictures-model.stamp")
-}
-
 fn tts_model_stamp() -> PathBuf {
     runtime_dir().join("tts-model.stamp")
 }
@@ -618,11 +591,6 @@ fn tts_model_stamp() -> PathBuf {
 /// Fetch the voice lane after the person chooses this Mac's voice.
 pub fn ensure_voice_in_background() {
     ensure_lane_in_background(&VOICE_LANE);
-}
-
-/// Fetch the picture lane when chosen or requested, off the caller's path.
-pub fn ensure_pictures_in_background() {
-    ensure_lane_in_background(&PICTURES_LANE);
 }
 
 /// Fetch a chosen lane, off the caller's path: one attempt that ends, ok or
@@ -648,7 +616,7 @@ async fn fetch_lane(lane: &'static Lane) -> Result<()> {
         }
         lane_gate(lane).map_err(|reason| anyhow::anyhow!("{} lane: {reason}", lane.name))?;
         export_python_env();
-        let wanted = Wanted { voice: lane.name == VOICE_LANE.name, pictures: lane.name == PICTURES_LANE.name, hearing: false };
+        let wanted = Wanted { voice: lane.name == VOICE_LANE.name, hearing: false };
         prewarm_stages(wanted, &progress_sink(), &always_quiet(), Some(&lane_run(lane).waiting)).await?;
         anyhow::ensure!(lane_ready(lane), "the {} lane is still not ready after the fetch", lane.name);
         Ok(())
@@ -665,7 +633,7 @@ async fn fetch_lane(lane: &'static Lane) -> Result<()> {
 fn lane_ready(lane: &Lane) -> bool {
     match lane.name {
         n if n == VOICE_LANE.name => voice_ready(),
-        _ => pictures_ready(),
+        other => unreachable!("an undeclared lane {other}"),
     }
 }
 
@@ -697,7 +665,7 @@ impl LaneRun {
 
 /// The one [`LaneRun`] of each lane, engine-wide.
 fn lane_run(lane: &Lane) -> &'static LaneRun {
-    static RUNS: std::sync::OnceLock<[LaneRun; 2]> = std::sync::OnceLock::new();
+    static RUNS: std::sync::OnceLock<[LaneRun; LANES.len()]> = std::sync::OnceLock::new();
     let runs = RUNS.get_or_init(Default::default);
     let i = LANES.iter().position(|l| l.name == lane.name).expect("a declared lane");
     &runs[i]
@@ -721,7 +689,7 @@ pub fn ensure_hearing_in_background(then: impl FnOnce() + Send + 'static) {
 /// What a hearing fetch does: the voice lane's venv and voice model if they
 /// are missing too, then the hearing model.
 async fn fetch_hearing() -> Result<()> {
-    const WANTED: Wanted = Wanted { voice: false, pictures: false, hearing: true };
+    const WANTED: Wanted = Wanted { voice: false, hearing: true };
     if !cfg!(target_os = "macos") {
         bail!("hearing needs macOS");
     }
@@ -747,11 +715,6 @@ fn hearing_repos() -> [&'static str; 2] {
 /// up). Asking starts nothing.
 pub fn hearing_note() -> Option<crate::hf_fetch::Note> {
     crate::hf_fetch::note_for(&hearing_repos())
-}
-
-/// What the picture model's fetch last said about itself. Asking starts nothing.
-pub fn pictures_note() -> Option<crate::hf_fetch::Note> {
-    crate::hf_fetch::note_for(&[PICTURE_MODEL])
 }
 
 /// What her voice model's fetch last said about itself. Asking starts nothing.
@@ -861,7 +824,6 @@ fn stage_ready(stage: &str) -> bool {
         "python" => python_ready(),
         "tts-model" => stamp_matches(&tts_model_stamp(), TTS_MODEL),
         "stt-model" => stamp_matches(&stt_model_stamp(), STT_MODEL),
-        "pictures-model" => stamp_matches(&picture_model_stamp(), PICTURE_MODEL),
         venv => VENVS
             .iter()
             .any(|(name, spec)| *name == venv && env_ready(name, spec)),
@@ -875,7 +837,6 @@ fn model_cached(stage: &str) -> bool {
     let repo = match stage {
         "tts-model" => TTS_MODEL,
         "stt-model" => STT_MODEL,
-        "pictures-model" => PICTURE_MODEL,
         _ => return false,
     };
     hub_snapshot_present(&hf_home().join("hub"), repo)
@@ -902,15 +863,12 @@ async fn prewarm_stages(
     // Settings can say why.
     let tts_on = lane_open(&VOICE_LANE, wanted.voice || wanted.hearing);
     let hearing_on = tts_on && wanted.hearing;
-    let pictures_on = lane_open(&PICTURES_LANE, wanted.pictures);
     let stages: &[(&str, bool)] = &[
         ("python", true),
         ("tools", true),
         ("tts", tts_on),
         ("tts-model", tts_on),
         ("stt-model", hearing_on),
-        ("pictures", pictures_on),
-        ("pictures-model", pictures_on),
     ];
     let total = stages.iter().filter(|(_, on)| *on).count();
     let mut done = 0;
@@ -953,7 +911,7 @@ async fn run_stage(stage: &str, waiting: Option<&std::sync::atomic::AtomicBool>)
             ensure_python().await?;
             export_python_env();
         }
-        "tools" | "tts" | "pictures" => {
+        "tools" | "tts" => {
             ensure_venv(stage).await?;
         }
         model if HUB_MODELS.iter().any(|m| m.stage == model) => ensure_hub_model(model).await?,
@@ -1128,7 +1086,7 @@ async fn pip(env: &str, args: &[&str]) -> Result<String> {
 }
 
 /// A model fetched from the Hugging Face Hub into the shared cache: the one
-/// shape the voice, hearing and picture models have. How such a model is
+/// shape the voice and hearing models have. How such a model is
 /// fetched is decided in [`crate::hf_fetch`] and started only by
 /// [`ensure_hub_model`]; a model is added by adding a row here (and its
 /// constant, stamp and stage name), never by writing another fetch.
@@ -1157,9 +1115,9 @@ pub struct HubModel {
     pub stamp: fn() -> PathBuf,
 }
 
-/// Every model the engine fetches from the Hub. Exactly these three
-/// (`hub_models_are_fetched_in_one_place` fails on a fourth fetch).
-pub const HUB_MODELS: [HubModel; 3] = [
+/// Every model the engine fetches from the Hub. Exactly these two
+/// (`hub_models_are_fetched_in_one_place` fails on a third fetch).
+pub const HUB_MODELS: [HubModel; 2] = [
     HubModel {
         stage: "tts-model",
         repo: TTS_MODEL,
@@ -1185,17 +1143,6 @@ pub const HUB_MODELS: [HubModel; 3] = [
         // local path (`local_files_only`), so hearing never reaches the hub.
         step: crate::hf_fetch::LibraryStep::Snapshot,
         stamp: stt_model_stamp,
-    },
-    HubModel {
-        stage: "pictures-model",
-        repo: PICTURE_MODEL,
-        name: "FLUX.2 klein 4B",
-        size_gb: 4.6,
-        venv: "pictures",
-        need_gb: PICTURES_LANE.disk_gb,
-        what: "the picture model (about 5 GB)",
-        step: crate::hf_fetch::LibraryStep::Snapshot,
-        stamp: picture_model_stamp,
     },
 ];
 
@@ -1243,8 +1190,8 @@ impl crate::hf_fetch::Steps for LibraryRun {
 /// Fetch one hub model into the shared HF cache and stamp it, so the model's
 /// `*_ready` is a file test and a later boot skips both the fetch and the
 /// quiet wait. A failure is a [`crate::hf_fetch::Failure`]: what was the
-/// matter, and whether trying again can help, which the page, the picture
-/// tool and the voice status tell the person. Every `ensure_*` of a model
+/// matter, and whether trying again can help, which the page and the voice
+/// status tell the person. Every `ensure_*` of a model
 /// goes through here.
 async fn ensure_hub_model(stage: &str) -> Result<()> {
     let model = hub_model(stage);
@@ -1380,7 +1327,7 @@ mod tests {
     #[test]
     fn lane_opens_on_a_capable_mac() {
         assert_eq!(gate(&VOICE_LANE, &mac(16, 50)), Ok(()));
-        assert_eq!(gate(&PICTURES_LANE, &mac(16, 8)), Ok(()));
+        assert_eq!(gate(&VOICE_LANE, &mac(16, 6)), Ok(()));
     }
 
     #[test]
@@ -1391,7 +1338,7 @@ mod tests {
             memory_gb: 64,
             disk_gb: 500,
         };
-        assert_eq!(gate(&PICTURES_LANE, &linux), Err("needs a Mac".into()));
+        assert_eq!(gate(&VOICE_LANE, &linux), Err("needs a Mac".into()));
         let intel = Machine {
             macos: true,
             apple_silicon: false,
@@ -1411,8 +1358,8 @@ mod tests {
             Err("needs 16 GB of memory, this Mac has 8 GB".into())
         );
         assert_eq!(
-            gate(&PICTURES_LANE, &mac(32, 7)),
-            Err("needs 8 GB free on disk, 7 GB free now".into())
+            gate(&VOICE_LANE, &mac(32, 5)),
+            Err("needs 6 GB free on disk, 5 GB free now".into())
         );
     }
 
@@ -1488,7 +1435,7 @@ mod tests {
 
     #[test]
     fn only_the_lane_stages_wait_for_quiet() {
-        for stage in ["tts", "tts-model", "stt-model", "pictures", "pictures-model"] {
+        for stage in ["tts", "tts-model", "stt-model"] {
             assert!(waits_for_quiet(stage), "{stage} should wait");
         }
         for stage in ["python", "tools"] {
@@ -1510,9 +1457,8 @@ mod tests {
     }
 
     #[test]
-    fn boot_does_not_want_local_voice_or_pictures() {
+    fn boot_does_not_want_local_voice() {
         assert!(!BOOT.voice, "boot must not download voice");
-        assert!(!BOOT.pictures, "boot must not download pictures");
     }
 
     #[test]
@@ -1653,9 +1599,7 @@ mod tests {
     #[test]
     fn each_lane_names_its_model_and_has_one_run() {
         assert_eq!(VOICE_LANE.model, TTS_MODEL);
-        assert_eq!(PICTURES_LANE.model, PICTURE_MODEL);
         assert!(std::ptr::eq(lane_run(&VOICE_LANE), lane_run(&VOICE_LANE)));
-        assert!(!std::ptr::eq(lane_run(&VOICE_LANE), lane_run(&PICTURES_LANE)));
     }
 
     #[test]
@@ -1667,6 +1611,6 @@ mod tests {
             .iter()
             .map(|l| l["name"].as_str().unwrap())
             .collect();
-        assert_eq!(names, vec!["voice", "pictures"]);
+        assert_eq!(names, vec!["voice"]);
     }
 }

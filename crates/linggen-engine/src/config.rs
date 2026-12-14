@@ -19,8 +19,6 @@ pub struct Uses {
     _retired_live: (),
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speak: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub draw: Option<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub model_effort: std::collections::BTreeMap<String, String>,
     #[serde(rename = "chat_effort", skip_serializing)]

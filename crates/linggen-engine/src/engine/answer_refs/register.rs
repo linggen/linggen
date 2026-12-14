@@ -346,9 +346,8 @@ mod tests {
         ToolResult::Picture {
             base64: base64::engine::general_purpose::STANDARD.encode(b"\x89PNG\r\n\x1a\ndrawn"),
             caption: "A coffee machine, flat style".into(),
-            source: "ChatGPT".into(),
+            source: "Linggen Cloud".into(),
             seconds: 31.6,
-            seed: None,
             saved,
             id: String::new(),
         }
@@ -372,7 +371,7 @@ mod tests {
         assert_eq!(id, "turn2image1");
         assert!(base64.is_empty(), "the bytes leave the result once kept");
         let text = render_tool_result(&picture);
-        assert!(text.contains("drawn by ChatGPT in 32 s"), "{text}");
+        assert!(text.contains("drawn by Linggen Cloud in 32 s"), "{text}");
         assert!(
             text.contains("[turn2image1] A coffee machine, flat style"),
             "{text}"

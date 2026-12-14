@@ -17,13 +17,14 @@ api_key = "test-not-a-key"
     assert!(before.get("live").is_none());
     assert_eq!(w.api.put_json("/api/uses", json!({"use":"live","choice":"google"})).await.0, 400);
     assert!(before["speak"]["choice"].is_null());
-    assert!(before["draw"]["choice"].is_null());
+    assert!(before.get("draw").is_none(), "drawing is Linggen Cloud's: no choice");
+    assert_eq!(w.api.put_json("/api/uses", json!({"use":"draw","choice":"local"})).await.0, 400);
     // A Mac hears with Apple's own recognition, one fact and no choice; anywhere else it is Whisper.
     let hearing = if cfg!(target_os = "macos") { "apple-speech" } else { "local-stt" };
     assert_eq!(before["hear"]["options"].as_array().unwrap().len(), 1);
     assert_eq!(before["hear"]["options"][0]["id"], hearing);
     assert_eq!(before["hear"]["effective"], hearing);
-    for kind in ["chat", "speak", "voice", "draw", "hear"] {
+    for kind in ["chat", "speak", "voice", "hear"] {
         let options = before[kind]["options"].as_array().unwrap();
         assert!(!options.is_empty(), "{kind}");
         for option in options {
@@ -36,11 +37,6 @@ api_key = "test-not-a-key"
         }
     }
     let option = |kind: &str, id: &str| before[kind]["options"].as_array().unwrap().iter().find(|o| o["id"] == id).unwrap();
-    let flux = option("draw", "local");
-    assert_eq!(flux["name"], "FLUX.2 klein 4B");
-    assert_eq!(flux["source"], json!({"way":"local","size_gb":4.6,"free":true}));
-    assert_eq!(flux["model_id"], "ar9av/FLUX.2-klein-4B-mflux-4bit");
-    assert_eq!(option("draw", "chatgpt")["name"], "ChatGPT drawing");
     assert_eq!(option("speak", "qwen")["name"], "Qwen3-TTS 0.6B");
     assert_eq!(option("speak", "system")["name"], "macOS system voices");
     match cfg!(target_os = "macos") {
@@ -60,7 +56,6 @@ api_key = "test-not-a-key"
         json!({"use":"effort","model":"reasoning","choice":"medium"}),
         json!({"use":"speak","choice":"system"}),
         json!({"use":"voice","choice":"serena"}),
-        json!({"use":"draw","choice":"chatgpt"}),
     ] {
         let (code, answer) = w.api.put_json("/api/uses", edit.clone()).await;
         assert_eq!(code, 200, "{edit}: {answer}");
@@ -76,7 +71,6 @@ api_key = "test-not-a-key"
         assert_eq!(option["source"]["way"], "key");
     }
     assert_eq!(after["speak"]["effective"], "system");
-    assert_eq!(after["draw"]["effective"], "chatgpt");
     assert_eq!(w.api.put_json("/api/uses", json!({"use":"effort","model":"reasoning","choice":"xhigh"})).await.0, 400);
     assert_eq!(w.api.put_json("/api/uses", json!({"use":"app","id":"model-lesson","choice":"live:google"})).await.0, 400);
     assert_eq!(w.api.get("/api/uses").await, after);

@@ -9,7 +9,6 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use linggen_engine::pictures;
 use serde::{Deserialize, Serialize};
 
 use super::{
@@ -143,7 +142,6 @@ struct Table {
     effort: std::collections::BTreeMap<String, Use>,
     speak: Use,
     voice: Use,
-    draw: Use,
     hear: Use,
 }
 
@@ -260,7 +258,7 @@ async fn table(state: &ServerState, config: &Config, mac: &runtime::Machine) -> 
     // which reads it with no network, is not stale on a freshly started engine.
     crate::account::learn_entitlement().await;
     let speech = tts::Source::readiness(true); // the route is the owner's (`owner_refusal`)
-    let [voice_lane, pictures_lane] = runtime::lane_views(mac);
+    let [voice_lane] = runtime::lane_views(mac);
     let speak = tts::Source::ALL
         .into_iter()
         .zip(speech)
@@ -275,26 +273,6 @@ async fn table(state: &ServerState, config: &Config, mac: &runtime::Machine) -> 
             ),
         })
         .collect();
-    let signed_in = crate::provider::codex_auth::chatgpt_signed_in();
-    let lane = runtime::lane_verdict(&runtime::PICTURES_LANE);
-    let drawing = vec![
-        // ChatGPT picks the image generator; the Responses model is only its host.
-        OptionRow::new(
-            "chatgpt",
-            "ChatGPT drawing",
-            Source::new(Way::Subscription, None),
-            if signed_in { "ready" } else { "signed_out" },
-        ),
-        OptionRow::lane(
-            "local",
-            runtime::PICTURE_MODEL,
-            lane.is_ok() && runtime::pictures_ready(),
-            pictures_lane,
-        ),
-    ];
-    let drawer = pictures::Source::select(config.uses.draw.as_deref(), signed_in, lane)
-        .ok()
-        .map(|source| source.id());
     Table {
         chat: Use::new(first, chat, first),
         chain,
@@ -313,7 +291,6 @@ async fn table(state: &ServerState, config: &Config, mac: &runtime::Machine) -> 
                 .collect(),
             None,
         ),
-        draw: Use::new(config.uses.draw.as_deref(), drawing, drawer),
         hear: hear_use(state),
     }
 }
@@ -327,7 +304,6 @@ enum Edit {
     Effort { model: String, choice: String },
     Speak { choice: Option<String> },
     Voice { choice: String },
-    Draw { choice: Option<String> },
 }
 
 fn set_chat_fallbacks(
@@ -350,11 +326,9 @@ fn set_chat_fallbacks(
 }
 
 impl Edit {
-    fn start_download(&self, voice: impl FnOnce(), pictures: impl FnOnce()) {
-        match self {
-            Self::Speak { choice: Some(id) } if id == tts::Source::Qwen.id() => voice(),
-            Self::Draw { choice: Some(id) } if id == pictures::Source::ThisMac.id() => pictures(),
-            _ => {}
+    fn start_download(&self, voice: impl FnOnce()) {
+        if matches!(self, Self::Speak { choice: Some(id) } if id == tts::Source::Qwen.id()) {
+            voice();
         }
     }
 
@@ -382,13 +356,6 @@ impl Edit {
             Self::Voice { choice } if view.voice.accepts(&choice, &["ready"]) => {
                 config.pet.voice = choice
             }
-            Self::Draw { choice }
-                if choice
-                    .as_ref()
-                    .is_none_or(|id| view.draw.accepts(id, &["ready", "download"])) =>
-            {
-                config.uses.draw = choice
-            }
             _ => return Err(BAD),
         }
         Ok(())
@@ -403,13 +370,12 @@ mod tests {
     #[test]
     fn local_choices_start_only_their_download() {
         let voice = Cell::new(0);
-        let pictures = Cell::new(0);
-        for body in [r#"{"use":"speak","choice":"qwen"}"#, r#"{"use":"speak","choice":"linggen-cloud"}"#, r#"{"use":"draw","choice":"local"}"#] {
+        for body in [r#"{"use":"speak","choice":"qwen"}"#, r#"{"use":"speak","choice":"linggen-cloud"}"#] {
             let edit: Edit = serde_json::from_str(body).unwrap();
-            edit.start_download(|| voice.set(voice.get() + 1), || pictures.set(pictures.get() + 1));
+            edit.start_download(|| voice.set(voice.get() + 1));
         }
         assert_eq!(voice.get(), 1);
-        assert_eq!(pictures.get(), 1);
+        assert!(serde_json::from_str::<Edit>(r#"{"use":"draw","choice":"local"}"#).is_err(), "drawing has no choice");
     }
 
     fn view(refused: Option<&str>) -> runtime::LaneView {
@@ -477,7 +443,7 @@ pub(crate) async fn put(
         let mut config = state.manager.get_config_snapshot().await;
         edit.clone().apply(&table(&state, &config, &mac).await, &mut config)?;
         save_config(&state, &config).await?;
-        edit.start_download(runtime::ensure_voice_in_background, runtime::ensure_pictures_in_background);
+        edit.start_download(runtime::ensure_voice_in_background);
         let config = state.manager.get_config_snapshot().await;
         Ok::<_, Failure>(Json(table(&state, &config, &mac).await))
     }

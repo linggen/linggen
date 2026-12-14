@@ -20,6 +20,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 pub mod cloud;
+pub mod cloud_picture;
 pub mod cloud_save;
 pub mod cloud_voice;
 pub mod data;
@@ -414,7 +415,7 @@ pub async fn entitlement_cached(token: &str) -> Option<(serde_json::Value, bool)
 
 /// Whether Linggen Cloud may be used now, and when it may not, which allowance
 /// is the reason. The one answer to that question on this machine: the cloud
-/// voice, the live lesson and hearing all ask it (`cloud_verdict_known`), none
+/// voice, the live lesson, hearing and pictures all ask it (`cloud_verdict_known`), none
 /// reads the entitlement itself (`account::tests::one_place_decides_may_use_cloud`
 /// holds that). Chat is not asked here: the site's proxy answers a chat turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -486,8 +487,9 @@ fn entitlement_known() -> Option<serde_json::Value> {
 
 /// [`cloud_verdict_of`] for the signed-in account, read from the cached entitlement
 /// with NO network call. Cloud voice asks it on paths that must start nothing
-/// (a status read, a readiness check); the entitlement is kept fresh by the
-/// account page, `/api/uses` and the live routes (`learn_entitlement`).
+/// (a status read, a readiness check, GenerateImage's offer); the entitlement is
+/// kept fresh by the account page, `/api/uses`, the live routes and the relay
+/// at each sign-in and boot (`learn_entitlement`).
 pub fn cloud_verdict_known() -> CloudVerdict {
     entitlement_known().map_or(CloudVerdict::NoPlan, |ent| {
         cloud_verdict_of(&ent, unix_secs())

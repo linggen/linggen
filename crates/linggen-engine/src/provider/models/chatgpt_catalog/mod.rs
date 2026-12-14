@@ -154,7 +154,7 @@ impl Snapshot {
             .collect()
     }
 
-    /// The primary built-in: the default routing target and picture model.
+    /// The primary built-in: the default routing target.
     pub fn primary_id(&self) -> String {
         self.family(seed::PRIMARY_FAMILY)
             .map(|f| self.effective(f).to_string())

@@ -52,11 +52,10 @@ pub fn render_tool_result(r: &ToolResult) -> String {
             caption,
             source,
             seconds,
-            seed,
             saved,
             id,
             ..
-        } => render_picture(caption, source, *seconds, *seed, saved.as_ref(), id),
+        } => render_picture(caption, source, *seconds, saved.as_ref(), id),
         ToolResult::PictureFile { .. } => render_picture_file(r, true),
         ToolResult::Success(msg) => format!("success: {}", msg),
         ToolResult::LockResult { acquired, denied } => {
@@ -149,14 +148,10 @@ fn render_picture(
     caption: &str,
     source: &str,
     seconds: f64,
-    seed: Option<u64>,
     saved: Option<&(String, String)>,
     id: &str,
 ) -> String {
     let mut out = format!("GenerateImage: drawn by {source} in {seconds:.0} s");
-    if let Some(seed) = seed {
-        out.push_str(&format!(", seed {seed}"));
-    }
     match id {
         "" => out.push_str(" — not kept in this conversation, so the chat cannot show it.\n"),
         id => out.push_str(&format!("\n{}", shown_by_number(id, caption))),

@@ -84,10 +84,9 @@ pub enum ToolResult {
     Picture {
         base64: String,
         caption: String,
-        /// Who drew it ("ChatGPT", "this Mac").
+        /// Who drew it ("Linggen Cloud").
         source: String,
         seconds: f64,
-        seed: Option<u64>,
         /// In a skill: the skill's own copy, as (url, path).
         saved: Option<(String, String)>,
         /// Its number in the session (`turn3image1`), once numbered.

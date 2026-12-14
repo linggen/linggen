@@ -70,9 +70,6 @@ pub struct Setup {
     /// runs on its own defaults, its port from `--port`. (`fixture` is
     /// ignored.)
     pub no_config: bool,
-    /// Where the engine sends a picture request (`LINGGEN_IMAGE_API_URL`):
-    /// a loopback stand-in for ChatGPT's image generation.
-    pub image_api: Option<String>,
     /// Not signed in to ChatGPT: the fixture's `codex_auth.json` is removed.
     pub signed_out: bool,
     /// The memory the lane gate reads (`LINGGEN_MACHINE_MEMORY_GB`), so a
@@ -191,11 +188,7 @@ impl World {
         if setup.signed_out {
             let _ = std::fs::remove_file(home.linggen_home().join("codex_auth.json"));
         }
-        let mut extra_env: Vec<(String, String)> = setup
-            .image_api
-            .iter()
-            .map(|url| ("LINGGEN_IMAGE_API_URL".to_string(), url.clone()))
-            .collect();
+        let mut extra_env: Vec<(String, String)> = Vec::new();
         if let Some(gb) = setup.machine_memory_gb {
             extra_env.push(("LINGGEN_MACHINE_MEMORY_GB".to_string(), gb.to_string()));
         }

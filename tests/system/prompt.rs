@@ -73,17 +73,15 @@ async fn export_per_member_at_a_skill_table() {
 
 const NOT_HERE: &str = "# Not available here";
 
-/// Not signed in to ChatGPT, on a machine the picture lane refuses:
-/// GenerateImage is not offered, and the prompt carries its one-line fact
-/// instead; a table held to the tools its app names, which never had it, lists
-/// nothing. The table is a session of its own, with the day's session off;
-/// at an ordinary app in the day, where she has her own:
+/// Not signed in to Linggen: GenerateImage (Linggen Cloud's) is not offered,
+/// and the prompt carries its one-line fact instead; a table held to the tools
+/// its app names, which never had it, lists nothing. The table is a session of
+/// its own, with the day's session off; at an ordinary app in the day, where
+/// she has her own:
 /// `day_session::at_an_app_in_the_day_a_tool_of_hers_that_cannot_run_is_listed`.
 #[tokio::test]
 async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
     let w = World::start(Setup {
-        signed_out: true,
-        machine_memory_gb: Some(8),
         daily_session: Some(false),
         ..Setup::default()
     })
@@ -107,18 +105,8 @@ async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
         prompt.contains(&format!("\n\n{NOT_HERE}\n- GenerateImage: ")),
         "{prompt}"
     );
-    for fact in [
-        "needs a ChatGPT sign-in",
-        "Apple Silicon Mac with 16 GB of memory and 8 GB free disk",
-        "not signed in to ChatGPT",
-    ] {
+    for fact in ["draws pictures with Linggen Cloud", "needs a Linggen subscription", "Here: not signed in to Linggen"] {
         assert!(line.contains(fact), "{fact:?} missing: {line}");
-    }
-    if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
-        assert!(
-            line.ends_with("needs 16 GB of memory, this Mac has 8 GB"),
-            "{line}"
-        );
     }
 
     crate::day_session::install_app(&w, "drawer", "AskUser").await;
@@ -133,14 +121,13 @@ async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
     w.assert_all_scripted();
 }
 
-/// Signed in to ChatGPT, the same machine draws: offered, nothing listed.
+/// A subscriber signed in to Linggen draws: offered, nothing listed.
 #[tokio::test]
-async fn a_signed_in_chat_lists_nothing_unavailable() {
-    let w = World::start(Setup {
-        machine_memory_gb: Some(8),
-        ..Setup::default()
-    })
-    .await;
+async fn a_subscribers_chat_lists_nothing_unavailable() {
+    use crate::drawing::{sign_in, Answer, Cloud, Plan};
+    let cloud = Cloud::start(Plan::Subscriber, Answer::Picture).await;
+    let w = World::start(cloud.setup(Setup::default())).await;
+    sign_in(&w, "u-home").await;
     let root = w.work();
     let sid = w
         .api

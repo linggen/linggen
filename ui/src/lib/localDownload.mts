@@ -92,5 +92,5 @@ export function progressOf(option: UseOption): Progress | null {
 /** Is a local fetch waiting or running? The Models page reads `/api/uses` again every 2 s while one is. */
 export function fetchRunning(uses: Uses | null): boolean {
   if (!uses) return false;
-  return [uses.speak, uses.draw].some((row) => row.options.some((o) => o.lane?.fetch && o.lane.fetch.state !== 'failed'));
+  return uses.speak.options.some((o) => o.lane?.fetch && o.lane.fetch.state !== 'failed');
 }

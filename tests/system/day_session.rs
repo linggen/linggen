@@ -1111,17 +1111,12 @@ async fn a_zero_tool_app_adds_none_to_hers_in_the_day() {
     w.assert_all_scripted();
 }
 
-/// Not signed in, on a machine the picture lane refuses: at an app Ling has
-/// her own tools, so GenerateImage is named as not available there too, once
+/// Not signed in to Linggen: at an app Ling has her own tools, so
+/// GenerateImage is named as not available there too, once
 /// (`prompt::a_tool_this_machine_cannot_run_is_named_with_what_it_needs`).
 #[tokio::test]
 async fn at_an_app_in_the_day_a_tool_of_hers_that_cannot_run_is_listed() {
-    let setup = Setup {
-        signed_out: true,
-        machine_memory_gb: Some(8),
-        ..Setup::default()
-    }
-    .script(Agent::Ling, vec![text("Rolled.")]);
+    let setup = Setup::default().script(Agent::Ling, vec![text("Rolled.")]);
     let (w, _) = day_world_at(12, setup).await;
     let day = w.api.create_session(json!({"title": "table", "skill": "dice"})).await;
     turn_at(&w, &day, Some("dice"), "Roll", Agent::Ling).await;

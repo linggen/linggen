@@ -15,8 +15,7 @@ pub(super) const FAMILIES: &[(&str, &str)] = &[
 ];
 
 /// The family whose current model is the primary built-in: the default
-/// routing target, the picture model, and where an old id with no family
-/// of its own goes.
+/// routing target, and where an old id with no family of its own goes.
 pub(super) const PRIMARY_FAMILY: &str = "luna";
 
 /// Ids earlier releases used, each with the family it belongs to now.

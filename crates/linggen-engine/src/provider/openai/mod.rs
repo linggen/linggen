@@ -4,12 +4,10 @@
 
 mod chat_completions;
 mod citations;
-mod image_gen;
 pub(super) mod responses_api;
 mod strict_schema;
 mod wire;
 
-pub use image_gen::PictureRequest;
 pub use wire::wire_tool_def;
 use wire::{extract_error_code, extract_error_message};
 

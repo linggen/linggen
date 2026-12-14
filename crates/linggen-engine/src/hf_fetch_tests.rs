@@ -547,7 +547,6 @@ fn what_the_person_is_told_is_short_and_says_whether_trying_again_helps() {
     let whats = [
         crate::runtime::what_is_fetched(crate::runtime::STT_MODEL),
         crate::runtime::what_is_fetched(crate::runtime::TTS_MODEL),
-        crate::runtime::what_is_fetched(crate::runtime::PICTURE_MODEL),
         "her voice and hearing (about 4 GB)",
     ];
     for what in whats {
@@ -632,15 +631,15 @@ fn the_models_are_fetched_through_one_place() {
     assert_eq!(runtime.matches("async fn ensure_hub_model(").count(), 1);
     assert_eq!(runtime.matches("ensure_hub_model(model)").count(), 1, "one caller of the one fetch");
     // No `ensure_*` that fetches a model but this one, and no spawn of a library beside `LibraryRun`.
-    assert!(!runtime.contains("fn ensure_tts_model") && !runtime.contains("fn ensure_stt_model") && !runtime.contains("fn ensure_picture_model"));
+    assert!(!runtime.contains("fn ensure_tts_model") && !runtime.contains("fn ensure_stt_model"));
     assert_eq!(runtime.matches(".env(\"HF_ENDPOINT\"").count(), 1, "the fetch's Python is spawned once, in `LibraryRun::library`");
-    // The three models are three rows; a model's repo is named in no other fetch.
-    assert_eq!(crate::runtime::HUB_MODELS.len(), 3);
+    // The two models are two rows; a model's repo is named in no other fetch.
+    assert_eq!(crate::runtime::HUB_MODELS.len(), 2);
     let repos: Vec<&str> = crate::runtime::HUB_MODELS.iter().map(|m| m.repo).collect();
-    assert_eq!(repos, [crate::runtime::TTS_MODEL, crate::runtime::STT_MODEL, crate::runtime::PICTURE_MODEL]);
+    assert_eq!(repos, [crate::runtime::TTS_MODEL, crate::runtime::STT_MODEL]);
     let stages: Vec<&str> = crate::runtime::HUB_MODELS.iter().map(|m| m.stage).collect();
-    assert_eq!(stages, ["tts-model", "stt-model", "pictures-model"]);
-    assert_eq!(runtime.matches("\n    HubModel {\n").count(), 3, "a fourth model is a fourth row, reviewed here");
+    assert_eq!(stages, ["tts-model", "stt-model"]);
+    assert_eq!(runtime.matches("\n    HubModel {\n").count(), 2, "a third model is a third row, reviewed here");
 }
 
 /// Each model's stage goes to the same function: `run_stage` has no arm of
@@ -650,7 +649,7 @@ fn a_stage_of_a_model_has_no_fetch_of_its_own() {
     let runtime = include_str!("runtime.rs");
     let run_stage = &runtime[runtime.find("async fn run_stage").unwrap()..];
     let run_stage = &run_stage[..run_stage.find("\n}\n").unwrap()];
-    for stage in ["tts-model", "stt-model", "pictures-model"] {
+    for stage in ["tts-model", "stt-model"] {
         assert!(!run_stage.contains(&format!("\"{stage}\"")), "`run_stage` names `{stage}`: a model's stage is `HUB_MODELS`'s");
     }
     assert!(run_stage.contains("ensure_hub_model"));
