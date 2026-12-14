@@ -983,6 +983,9 @@ mod tests {
                 // The 2026-12-14 memory solve's evidence read, refused while grep's `8` was read as a root.
                 format!("grep -rn -m 8 -E 'converge_err_m|track_err_m' {p}/a/src {p}/b/src; git -C {p} log --oneline -5"),
                 format!("grep -rn -A 3 --include '*.rs' proposal {p}/doc"),
+                // The 2026-12-14 dream's two, refused while `--glob`'s pattern was read as a root.
+                format!("git -C {p} log -1 --oneline; rg -n -m 3 'elastic.band|Elastic Band' {p} --glob '*.md'"),
+                format!("rg -n -m 3 'pet_speak|PetSpeak|RTC http_request' {p} --glob '*.rs'"),
                 format!("grep -rn --max-count 2 proposal {p}"),
                 format!("grep -rn proposal {p}/doc"),
                 format!("rg -n proposal {p}"),

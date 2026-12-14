@@ -94,6 +94,15 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         }
         return Ok(result);
     }
+    // What a content write adds to the row's own words, taken before the
+    // store settles it: one dated line after them (`[YYYY-MM-DD] …`), or
+    // nothing (the same words sent back with a status). Such a write has the
+    // line's cap, not the old row's length (the 2026-12-14 dream's question
+    // on a row written before the cap).
+    let only_a_line = patch.content.as_deref().and_then(|sent| match sent == existing.content {
+        true => Some(None),
+        false => super::settle::appended_line(&existing.content, sent).map(Some),
+    });
     if let Some(text) = &req.log_line {
         let text = super::settle::line_text(text)?;
         voice::check(std::slice::from_ref(&existing), VoiceAction::AddLine, warrant)?;
@@ -160,8 +169,14 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         }
     } else if (patch.content.is_some() && req.log_line.is_none()) || target_tier != existing.tier {
         // Metadata-only patches leave an old long row alone, and so does an
-        // added line, which has a cap of its own.
-        check_cap(target_tier, from, &super::settle::said(&existing, content))?;
+        // added line, which has a cap of its own (`log_line`, or one sent
+        // after the row's words, `only_a_line`).
+        match only_a_line.filter(|_| target_tier == existing.tier) {
+            Some(line) => {
+                line.as_deref().map(super::settle::line_text).transpose()?;
+            }
+            None => check_cap(target_tier, from, &super::settle::said(&existing, content))?,
+        }
     }
     // Core is who the person is: no scope, no index — ever.
     if target_tier == Tier::Core {
@@ -544,6 +559,39 @@ mod tests {
 
         release.send(()).unwrap();
         warmup.await.unwrap();
+    }
+
+    /// The 2026-12-14 dream: an old long-term row longer than the cap
+    /// (written before it) gets its question as a dated line after its own
+    /// words, sent as content. That write has the line's cap; the same words
+    /// sent back pass; new words over the cap are still refused.
+    #[tokio::test]
+    async fn an_old_long_row_takes_a_line_sent_as_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
+            .await
+            .unwrap();
+        let old = "y".repeat(679);
+        let mut row = Row::new(&old, MemoryType::Fact, Origin::Agent);
+        row.tier = Tier::Semantic;
+        state.store.insert(&[row.clone()]).await.unwrap();
+
+        let sent = format!("{old}\n[2026-12-14] still so? evidence could not be read");
+        let asked = serde_json::json!({"id": row.id, "status": "todo", "content": sent, "dream": true});
+        let r = patch(&state, asked).await;
+        assert!(r.is_ok(), "{r:?}");
+        let now = state.store.get(&row.id).await.unwrap().unwrap();
+        assert_eq!(now.content, sent);
+
+        let same = serde_json::json!({"id": row.id, "content": sent, "summary": "y", "dream": true});
+        let r = patch(&state, same).await;
+        assert!(r.is_ok(), "{r:?}");
+        let long_line = format!("{sent}\n[2026-12-14] {}", "l".repeat(301));
+        let e = patch(&state, serde_json::json!({"id": row.id, "content": long_line, "dream": true})).await.unwrap_err();
+        assert!(e.message.contains("the limit is 300"), "{e:?}");
+        let reworded = format!("{}\n[2026-12-14] ok", "z".repeat(679));
+        let e = patch(&state, serde_json::json!({"id": row.id, "content": reworded, "dream": true})).await.unwrap_err();
+        assert!(e.message.contains("too long for semantic"), "{e:?}");
     }
 
     #[tokio::test]

@@ -271,6 +271,16 @@ pub(crate) fn with_line(content: &str, day: &str, text: &str) -> String {
     format!("{content}\n{line}")
 }
 
+/// When `sent` is `row`'s own words and one log line after them
+/// (`[YYYY-MM-DD] text`), that line's text.
+pub(super) fn appended_line(row: &str, sent: &str) -> Option<String> {
+    let line = sent.strip_prefix(row)?.strip_prefix('\n')?.trim_end();
+    if line.contains('\n') || !log_line(line) {
+        return None;
+    }
+    Some(line[12..].trim().to_owned())
+}
+
 /// The date of a log line, `YYYY-MM-DD`.
 fn line_date(line: &str) -> Option<&str> {
     log_line(line).then(|| &line[1..11])
