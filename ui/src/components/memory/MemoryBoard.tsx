@@ -6,6 +6,7 @@ import { OpenRun } from './OpenRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
 import { LANES, LANE_LABEL, buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
+import { ModalShell } from './ModalShell';
 import { STATUS_DOT, ghostBtn, inputCls, primaryBtn } from './memoryStyle';
 
 /** What the wall is read from: the store's two task lists and the rows to check. */
@@ -111,6 +112,16 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
   }
   if (!board) return <p className="text-xs text-slate-500" data-testid="memory-subview-tasks">Loading…</p>;
   const { lanes } = board;
+  const cardOf = (id: string): Card | undefined => LANES.flatMap((l) => lanes[l]).find((c) => c.id === id);
+  /** The card's own moves, from its dialog: each one closes the dialog, but Rewrite, which turns it into the editor. */
+  const dialogActions = (card: Card | undefined): ItemVerb[] => {
+    if (!card) return [];
+    const then = (work: () => unknown) => () => { setDetail(null); void work(); };
+    if (card.lane === 'check') {
+      return [{ label: 'Rewrite', run: () => setDetail({ id: card.id, rewrite: true }) }, { label: 'Close it', run: then(() => settle(card)) }];
+    }
+    return movesFrom(card.lane).map((to) => ({ label: moveWord(card.lane, to), run: then(() => move(card, to)) }));
+  };
   const cardProps = { names, verbsFor, onOpen: (id: string) => setDetail({ id, rewrite: false }) };
   // One button, shown at the top and the foot of the check lane (Hanli 2026-12-13: a long lane hides the foot one).
   const handOff = <button className="px-2 py-0.5 rounded-md border border-amber-600 text-amber-700 dark:text-amber-400 text-xs disabled:opacity-40" disabled={solving} onClick={solve}>Let Ling handle it</button>;
@@ -149,6 +160,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
         ))}
       </div>
       {detail && <Detail key={`${detail.id}-${detail.rewrite}`} id={detail.id} rewrite={detail.rewrite}
+        card={cardOf(detail.id)} names={names} actions={dialogActions(cardOf(detail.id))}
         onClose={() => setDetail(null)}
         onSaved={() => { setDetail(null); onSettled(); void load(); }} />}
     </div>
@@ -212,15 +224,15 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
   const press = useLongPress(() => setMenu(true));
   const done = card.lane === 'close';
   const links = linkGroups(card.links);
-  // A long card folds: title 3 lines, next and reason 2 each; 「展开」 shows it all (Hanli 2026-12-13).
-  const [full, setFull] = useState(false);
+  // A long card folds: title 3 lines, next and reason 2 each (Hanli 2026-12-13); 「展开」 opens the whole
+  // row in a dialog where he is, never below the wall (Hanli 2026-12-14).
   const [long, setLong] = useState(false);
   const textRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const clamped = textRef.current?.querySelectorAll<HTMLElement>('[data-clamp]') ?? [];
-    setLong(full || [...clamped].some((el) => el.scrollHeight > el.clientHeight + 1));
-  }, [full, card.title, card.next, card.why]);
-  const clamp = (lines: 2 | 3) => (full ? '' : lines === 3 ? 'line-clamp-3' : 'line-clamp-2');
+    setLong([...clamped].some((el) => el.scrollHeight > el.clientHeight + 1));
+  }, [card.title, card.next, card.why]);
+  const clamp = (lines: 2 | 3) => (lines === 3 ? 'line-clamp-3' : 'line-clamp-2');
   return (
     <article {...press} data-testid="board-card" data-lane={card.lane}
       className={`group relative mb-2 rounded-lg border border-stone-200 dark:border-white/10 border-l-[3px] bg-white dark:bg-slate-900 px-2.5 py-2 cursor-pointer select-none ${EDGE[card.lane]}`}
@@ -233,8 +245,8 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
       {card.next && !done && <p data-clamp className={`mt-1 text-xs text-slate-700 dark:text-slate-200 break-words ${clamp(2)}`}><span className="text-slate-400">Next</span> · <span data-no-i18n>{card.next}</span></p>}
       {card.why && !done && <p data-clamp className={`mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 break-words ${clamp(2)}`}><span>Reason</span> · <span data-no-i18n>{card.why}</span></p>}
       {long && (
-        <button type="button" data-testid="board-card-fold" aria-expanded={full} className="mt-0.5 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
-          onClick={(e) => { e.stopPropagation(); setFull(!full); }}>{full ? 'Show less' : 'Show all'}</button>
+        <button type="button" data-testid="board-card-fold" className="mt-0.5 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
+          onClick={(e) => { e.stopPropagation(); onOpen(card.id); }}>Show all</button>
       )}
       </div>
       {(onClose || onRewrite) && (
@@ -259,7 +271,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
         </ul>
       )}
       <div className="mt-1.5 flex flex-wrap gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
-        <span data-no-i18n className="font-mono px-1 rounded bg-stone-100 dark:bg-white/10 text-slate-700 dark:text-slate-200">{card.id}</span>
+        <CopyId id={card.id} />
         {card.scope && <span data-no-i18n title={card.scope} className="px-1.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">{names[card.scope] ?? card.scope}</span>}
         {card.theirs && <span>Your words</span>}
         {done && card.touched && <span data-no-i18n>{card.touched.slice(5)}</span>}
@@ -277,14 +289,32 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
   );
 };
 
-/** One row in full, read from the store; a row to check can be rewritten
- *  here, which also settles it. */
-const Detail: React.FC<{ id: string; rewrite: boolean; onClose: () => void; onSaved: () => void }> = ({ id, rewrite, onClose, onSaved }) => {
+/** A row's id: one click copies it (Hanli 2026-12-14), and says so for a moment. */
+const CopyId: React.FC<{ id: string }> = ({ id }) => {
+  const [copied, setCopied] = useState(false);
+  const copy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void navigator.clipboard?.writeText(id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+  };
+  return (
+    <button type="button" data-testid="board-copy-id" title="Copy" onClick={copy}
+      className="font-mono px-1 rounded bg-stone-100 dark:bg-white/10 text-slate-700 dark:text-slate-200 hover:bg-stone-200 dark:hover:bg-white/20">
+      {copied ? <span>Copied</span> : <span data-no-i18n>{id}</span>}
+    </button>
+  );
+};
+
+/** One row in full, read from the store, in a dialog over the wall: its first
+ *  line as the title, the rest once below, and the card's own moves. A row to
+ *  check can be rewritten here, which also settles it. */
+const Detail: React.FC<{
+  id: string; rewrite: boolean; card?: Card; names: Record<string, string>; actions: ItemVerb[];
+  onClose: () => void; onSaved: () => void;
+}> = ({ id, rewrite, card, names, actions, onClose, onSaved }) => {
   const [row, setRow] = useState<MemoryRow | null | undefined>(undefined);
   const [draft, setDraft] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
   const [busy, setBusy] = useState(false);
-  const box = useRef<HTMLElement>(null);
   useEffect(() => {
     let live = true;
     memory.get(id).then((r) => {
@@ -294,7 +324,6 @@ const Detail: React.FC<{ id: string; rewrite: boolean; onClose: () => void; onSa
     }).catch((e) => { if (live) { setRow(null); setFailure(describeError(e, 'read that row')); } });
     return () => { live = false; };
   }, [id, rewrite]);
-  useEffect(() => { box.current?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' }); }, [row]);
   const words = draft?.trim() ?? '';
   const save = async () => {
     if (!row) return;
@@ -306,26 +335,35 @@ const Detail: React.FC<{ id: string; rewrite: boolean; onClose: () => void; onSa
     } catch (e) { setFailure(describeError(e, 'save')); }
     finally { setBusy(false); }
   };
+  const [head, ...rest] = (row?.content ?? '').trim().split('\n');
+  const body = rest.join('\n').trim();
   return (
-    <section ref={box} className="rounded-xl border border-stone-200 dark:border-white/10 bg-white dark:bg-slate-900 p-4 space-y-2" data-testid="board-detail">
-      <div className="flex items-center gap-2">
-        <h3 data-no-i18n className="flex-1 min-w-0 text-sm font-semibold text-slate-800 dark:text-slate-100 break-words">{row ? row.content.trim().split('\n')[0] : id}</h3>
-        <span data-no-i18n className="font-mono text-[11px] text-slate-500">{id}</span>
-        <button className={ghostBtn} onClick={onClose}>Close</button>
+    <ModalShell wide title={card ? HEAD[card.lane].label : 'Task'} onClose={onClose}>
+      <div className="space-y-3" data-testid="board-detail">
+        <h3 data-no-i18n className="text-sm font-semibold leading-snug text-slate-800 dark:text-slate-100 break-words">{row ? head : id}</h3>
+        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          <CopyId id={id} />
+          {card?.scope && <span data-no-i18n title={card.scope} className="px-1.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">{names[card.scope] ?? card.scope}</span>}
+          {card?.untouched ? <span className="text-red-600 dark:text-red-400">{`${card.untouched} days untouched`}</span> : null}
+        </div>
+        {row === undefined && <p className="text-xs text-slate-500">Loading…</p>}
+        {row === null && !failure && <p className="text-xs text-slate-500">That row is gone.</p>}
+        {row && draft === null && body && <p data-no-i18n className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">{body}</p>}
+        {row && draft !== null && (
+          <>
+            <textarea data-no-i18n aria-label="Content" className={`${inputCls} min-h-40 resize-y leading-relaxed`} value={draft} onChange={(e) => setDraft(e.target.value)} />
+            <div className="flex flex-wrap gap-2">
+              <button className={primaryBtn} disabled={busy || !words} onClick={save}>Save</button>
+              <button className={ghostBtn} disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
+            </div>
+          </>
+        )}
+        {failure && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{failure}</p>}
+        <div className="flex flex-wrap justify-end gap-2 pt-1">
+          {draft === null && actions.map((a) => <button key={a.label} className={ghostBtn} onClick={a.run}>{a.label}</button>)}
+          <button className={ghostBtn} onClick={onClose}>Close</button>
+        </div>
       </div>
-      {row === undefined && <p className="text-xs text-slate-500">Loading…</p>}
-      {row === null && !failure && <p className="text-xs text-slate-500">That row is gone.</p>}
-      {row && draft === null && <pre data-no-i18n className="whitespace-pre-wrap break-words text-xs leading-relaxed font-mono bg-stone-50 dark:bg-black/20 rounded-md p-2.5">{row.content}</pre>}
-      {row && draft !== null && (
-        <>
-          <textarea data-no-i18n aria-label="Content" className={`${inputCls} min-h-28 resize-y leading-relaxed`} value={draft} onChange={(e) => setDraft(e.target.value)} />
-          <div className="flex flex-wrap gap-2">
-            <button className={primaryBtn} disabled={busy || !words} onClick={save}>Save</button>
-            <button className={ghostBtn} disabled={busy} onClick={() => setDraft(null)}>Cancel</button>
-          </div>
-        </>
-      )}
-      {failure && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{failure}</p>}
-    </section>
+    </ModalShell>
   );
 };
