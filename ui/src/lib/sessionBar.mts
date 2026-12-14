@@ -104,7 +104,8 @@ export interface BarFacts {
   pickedModel: string | null;
   /** The engine's answer for "which model runs when nothing is picked" (null while unknown). */
   engineDefault: string | null;
-  /** The routing list (Settings → Models → Default model). Only "Make default" reads it; what the bar calls "Default" is the engine's answer above. */
+  /** The routing list (Settings → Models → Default model). Only a model row's "Default" mark and its "Make default" read it
+   *  (`choicesOf`); the pill and the "Default (name)" option are the engine's answer above. */
   routing: readonly string[];
   /** The session's mode (null = chat) and a consumer's room permission. */
   mode: string | null;
@@ -123,8 +124,9 @@ export interface ModelChoice {
   value: string;
   name: string;
   source: string | null;
+  /** The routing list's first model: the one Settings shows as the default. */
   isDefault: boolean;
-  /** "Make default" is offered: a model that is not the routing default, to someone who may set it. */
+  /** "Make default" is offered: any other model, to someone who may set it. */
   canMakeDefault: boolean;
   needsSignIn: boolean;
   picked: boolean;
@@ -259,7 +261,7 @@ function choicesOf(f: BarFacts, defaultId: string | null): ModelChoice[] {
   const nameOf = (id: string) => f.models.find((m) => m.id === id)?.name ?? id;
   const picked = standingPick(f);
   const own: ModelChoice[] = f.models.map((m) => ({
-    value: m.id, name: m.name ?? m.id, source: m.provided_by ?? null, isDefault: f.engineDefault === m.id,
+    value: m.id, name: m.name ?? m.id, source: m.provided_by ?? null, isDefault: !f.consumer && f.routing[0] === m.id,
     canMakeDefault: !f.consumer && f.routing[0] !== m.id, needsSignIn: m.auth_ok === false, picked: picked === m.id,
   }));
   const follow: ModelChoice = {

@@ -155,6 +155,14 @@ test('"Make default" is offered on every model but the routing default, and neve
   assert.deepEqual(offered({ consumer: true, engineDefault: null }), [['', false], ['terra', false], ['local', false]]);
 });
 
+test('the mark and "Make default" follow the stored default; the pill follows the engine\'s answer', () => {
+  // A session pinned to another model by its skill: the engine runs 'terra', Settings shows 'local'.
+  const v = barView(facts({ engineDefault: 'terra', routing: ['local', 'terra'] }));
+  assert.equal(v.model?.name, 'gpt-6.1-terra');
+  assert.deepEqual(v.model?.choices.map((c) => [c.value, c.isDefault, c.canMakeDefault]), [['', false, false], ['terra', false, true], ['local', true, false]]);
+  assert.deepEqual(barView(facts({ consumer: true, engineDefault: null })).model?.choices.map((c) => c.isDefault), [false, false, false]);
+});
+
 test('a model that needs a sign-in says so', () => {
   const v = barView(facts({ models: [{ ...terra, auth_ok: false }] }));
   assert.equal(v.model?.choices[1].needsSignIn, true);

@@ -44,6 +44,14 @@ test('the card and its hook never group tasks themselves', () => {
   assert.match(src('hooks/useWallGlance.ts'), /memory\.tasks\(\)/);
 });
 
+test('the card is read again on return from Settings, and a forbidden device is not asked twice', () => {
+  const hook = src('hooks/useWallGlance.ts');
+  assert.match(hook, /useLocation\(\)\.pathname\.startsWith\('\/settings'\)/);
+  assert.match(hook, /\[denied, inSettings\]/, 'the effect starts again when the path or the permission changes');
+  assert.match(hook, /e\.forbidden\) setDenied\(true\)/);
+  assert.match(src('components/TaskWallCard.tsx'), /if \(denied\) return null;/);
+});
+
 test('a count opens the wall at its lane, a row on its card, "All" at the wall', () => {
   const card = src('components/TaskWallCard.tsx');
   assert.match(card, /onOpen\(\{ lane \}\)/);

@@ -20,7 +20,8 @@ const Count: React.FC<{ lane: OpenLane; n: number; onOpen: (target: WallTarget) 
 );
 
 export const TaskWallCard: React.FC<{ onOpen: (target?: WallTarget) => void }> = ({ onOpen }) => {
-  const { glance, failed } = useWallGlance();
+  const { glance, failed, denied } = useWallGlance();
+  if (denied) return null;
   const waiting = glance?.counts.waiting ?? 0;
   const badge = waiting > 0
     ? <span className="font-semibold text-amber-600 dark:text-amber-400" data-testid="wall-waiting"><span>{LANE_LABEL.waiting}</span> <b>{waiting}</b></span>

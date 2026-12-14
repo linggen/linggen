@@ -28,3 +28,12 @@ test('the bar never reads the routing list for what "Default" is', () => {
   const text = readFileSync(new URL('../src/components/chat/SessionBar.tsx', import.meta.url), 'utf8');
   assert.ok(!/defaultModels\[0\]/.test(text), 'the routing list\'s first entry is not the session\'s default');
 });
+
+test('the routing list feeds only a model row\'s mark and "Make default", never the "Default" option', () => {
+  const text = readFileSync(new URL('../src/lib/sessionBar.mts', import.meta.url), 'utf8');
+  const reads = [...text.matchAll(/f\.routing/g)].map((m) => m.index ?? 0);
+  const from = text.indexOf('function choicesOf');
+  const to = text.indexOf('const follow: ModelChoice');
+  assert.equal(reads.length, 2, 'two reads: the mark and the offer');
+  assert.ok(reads.every((at) => at > from && at < to), 'both inside the model rows of choicesOf');
+});
