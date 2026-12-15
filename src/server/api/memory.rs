@@ -230,8 +230,11 @@ pub(crate) enum OwnName {
     /// The owner (this machine, an approved machine, the owner's own phone):
     /// core memory states it.
     Core,
-    /// A phone that is another person: the name its pairing record holds. A
-    /// signed-out phone is nobody yet and has none.
+    /// A phone that is another person: the name its account holds. A
+    /// signed-out phone is nobody yet and has none; an account with no name
+    /// has none either — its email labels it inside (`person_for`), but an
+    /// address is not what a person is called (Sign in with Apple gives
+    /// `…@privaterelay.appleid.com`, which sat on every bubble).
     Held(Option<String>),
     /// A caller memory does not know.
     NoOne,
@@ -243,7 +246,13 @@ pub(crate) fn own_name_of(caller: &Caller) -> OwnName {
         Caller::Unknown => OwnName::NoOne,
         Caller::Phone(device) => match person_of(device) {
             None => OwnName::Core,
-            Some(person) => OwnName::Held(device.account.as_ref().and(person.name)),
+            Some(_) => OwnName::Held(
+                device
+                    .account
+                    .as_ref()
+                    .and_then(|a| a.name.clone())
+                    .filter(|s| !s.trim().is_empty()),
+            ),
         },
     }
 }
@@ -495,6 +504,9 @@ mod tests {
         );
         let signed_out = device(None);
         assert_eq!(own_name_of(&Caller::Phone(signed_out)), OwnName::Held(None));
+        // An account with no name: its email is never shown as its name.
+        let no_name = device(Some(("u-4", None)));
+        assert_eq!(own_name_of(&Caller::Phone(no_name)), OwnName::Held(None));
         assert_eq!(own_name_of(&Caller::Unknown), OwnName::NoOne);
         assert_eq!(own_name_of(&Caller::Owner), OwnName::Core);
         let mac = PairedDevice {
