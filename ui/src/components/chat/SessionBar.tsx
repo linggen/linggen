@@ -124,12 +124,23 @@ const Row: React.FC<{ label: React.ReactNode; children: React.ReactNode; classNa
   </div>
 );
 
-const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
+/** The session's id, copied whole on a click (Hanli 2026-12-15: 「top bar给我一个id, 点击copy」): in the bar its tail
+    (`short`), in the where panel all of it. */
+const CopyId: React.FC<{ id: string; short?: boolean; className?: string }> = ({ id, short, className }) => {
   const [copied, setCopied] = useState(false);
   const copy = () => {
-    if (!where.sessionId) return;
-    void navigator.clipboard.writeText(where.sessionId).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
+    void navigator.clipboard.writeText(id).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {});
   };
+  return (
+    <button type="button" onClick={copy} title={`${BAR.copy} ${id}`} data-testid={short ? 'session-id' : undefined}
+      className={cn('inline-flex items-start gap-1 font-mono text-[11px] hover:text-blue-600', className)}>
+      <span className={short ? 'whitespace-nowrap' : 'break-all'} data-no-i18n>{short ? id.slice(-8) : id}</span>
+      {copied ? <><Check size={11} /><span className="font-sans">{BAR.copied}</span></> : <Copy size={11} aria-label={BAR.copy} />}
+    </button>
+  );
+};
+
+const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
   return (
     <>
       {where.path && <Row label={BAR.folder}><span className="break-all font-mono text-[11px]" data-no-i18n>{where.path}</span></Row>}
@@ -139,10 +150,7 @@ const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
       </Row>
       {where.sessionId && (
         <Row label={BAR.session}>
-          <button type="button" onClick={copy} title={where.sessionId} className="inline-flex items-start gap-1 text-right font-mono text-[11px] hover:text-blue-600">
-            <span className="break-all" data-no-i18n>{where.sessionId}</span>
-            {copied ? <><Check size={11} /><span className="font-sans">{BAR.copied}</span></> : <Copy size={11} aria-label={BAR.copy} />}
-          </button>
+          <CopyId id={where.sessionId} className="text-right" />
         </Row>
       )}
       {where.parentId && <Row label=""><a href={`/?session=${where.parentId}`} className="text-blue-500">{BAR.parentChat}</a></Row>}
@@ -272,6 +280,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
         {where.tags.map((tag) => <span key={tag.kind} className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium', TAG[tag.kind])}>{tag.text}</span>)}
       </button>
       {open === 'where' && <Panel id="bar-panel-where" anchor={pills.where} row={row}><WherePanel where={where} /></Panel>}
+      {where.sessionId && <CopyId id={where.sessionId} short className={cn('h-6 shrink-0 items-center rounded-md px-1.5 hover:bg-slate-100 dark:hover:bg-white/5', DIM)} />}
       <span className="flex-1" />
 
       {permission && (permission.readOnly
