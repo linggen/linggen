@@ -487,6 +487,15 @@ must be easy to write, hard to miss, and visible to the person.
   the person: …" (`reminders::waiting_line`). On the board it is the first
   lane, 等你, before 待办; its ⋯ menu has 「交回 Ling」 (back to `todo`, the
   person's answer as the line). Task row HsuSUt9M3m.
+- **Claim** (decided 2026-12-15, Hanli: 「如果开始了, 就要完成, 不认领active的就好了.」):
+  an agent takes only a `todo` task and sets it `active` when it starts;
+  a task another session has `active` is not its own, however old; what it
+  starts it finishes — `close`, or back to `todo` / `waiting` with a dated
+  line why. The person moves a dead session's `active` row back from the
+  board. Said in the rules block and the `task_get` / `memory_update`
+  descriptions (built). Not built: the store's last-writer field and its
+  refusal of another session's write to an `active` row (task xcyzxR6sap),
+  the board's who/age (NZkHndklMd), a session-end reminder (Le4obiBnqW).
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps

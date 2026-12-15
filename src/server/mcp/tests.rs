@@ -391,10 +391,10 @@ async fn the_published_surface_is_locked() {
     let expected_local: &[(&str, &str)] = &[
         ("memory_search", "882dd8bfc15a6f78"),
         ("memory_add", "fb2e5822c5b2a9fd"),
-        ("memory_update", "5c63195fb157c379"),
+        ("memory_update", "776076f8c45117d0"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "46243bd1e0cae552"),
-        ("task_get", "9c2913d6a3a0d2a9"),
+        ("task_get", "8b1e4f83c9aafd11"),
         ("agent_run", "b4cbfd4c8250e006"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
@@ -409,10 +409,10 @@ async fn the_published_surface_is_locked() {
     let expected_remote: &[(&str, &str)] = &[
         ("memory_search", "882dd8bfc15a6f78"),
         ("memory_add", "fb2e5822c5b2a9fd"),
-        ("memory_update", "5c63195fb157c379"),
+        ("memory_update", "776076f8c45117d0"),
         ("memory_delete", "bbc85f7c3b3268e1"),
         ("memory_upkeep", "816e547d7c6aa2d0"),
-        ("task_get", "9c2913d6a3a0d2a9"),
+        ("task_get", "8b1e4f83c9aafd11"),
     ];
     assert_eq!(remote, want(expected_remote), "remote:\n{}", print(&remote));
     let texts = (

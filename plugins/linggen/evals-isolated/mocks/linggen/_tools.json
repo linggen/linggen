@@ -192,7 +192,7 @@
     },
     {
       "name": "memory_update",
-      "description": "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close.",
+      "description": "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. Never edit a task another session has active.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -396,7 +396,7 @@
     },
     {
       "name": "task_get",
-      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up.",
+      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. Take only a todo task (set it active when you start); one another session has active is not yours, however old. A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[date] what changed`; status=active while you work on it, close when done or given up.",
       "inputSchema": {
         "type": "object",
         "properties": {
