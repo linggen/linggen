@@ -22,7 +22,7 @@ use crate::ops::recalls::RecalledRequest;
 use crate::ops::reminders::RecallRequest;
 use crate::ops::session::SessionStartRequest;
 use crate::ops::stats::StatsRequest;
-use crate::ops::tasks::{TaskCommitRequest, TasksRequest};
+use crate::ops::tasks::{TaskBriefRequest, TaskCommitRequest, TasksRequest};
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -322,6 +322,15 @@ pub(crate) const VERBS: &[Verb] = &[
         Person,
         tasks::task_commit,
         TaskCommitRequest
+    ),
+    // The manager brief the task wall page saves (read with `tasks` brief).
+    verb!(
+        "task_brief",
+        "/api/memory/task_brief",
+        Write,
+        Person,
+        tasks::task_brief,
+        TaskBriefRequest
     ),
 ];
 

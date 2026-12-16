@@ -59,6 +59,9 @@ pub struct TasksRequest {
     /// reminder to settle them ([`held_by`]).
     #[serde(default)]
     pub held_by: Option<String>,
+    /// Put the manager brief first in the answer ([`brief_text`]).
+    #[serde(default)]
+    pub brief: bool,
 }
 
 /// The tasks of `whose` with one of `statuses`. Tasks are the person's, not
@@ -198,11 +201,112 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
     let linked = links::linked_now(state, &whose, &named).await?;
     let now = Utc::now();
     let items: Vec<Value> = shown.iter().map(|r| item(r, now, &linked)).collect();
-    let mut out = json!({ "total": rows.len(), "tasks": items });
+    let mut out = json!({});
+    if req.brief {
+        let brief = brief_of(state, &whose).await?;
+        out["brief"] = json!(brief.text);
+        out["brief_is_default"] = json!(brief.is_default);
+    }
+    out["total"] = json!(rows.len());
+    out["tasks"] = json!(items);
     if rows.len() > count {
         out["more"] = json!(rows.len() - count);
     }
     Ok(out)
+}
+
+/// The manager brief (Hanli 2026-12-16): the words `/linggen:taskwall` hands
+/// the session that runs the task wall. The default is his, written here and
+/// nowhere else (a test fails when a second file holds it); the text a person
+/// saves on the wall page replaces it for their account. Fixed his
+/// "subagnet" to "subagent".
+pub const DEFAULT_BRIEF: &str = "请你作为项目经理，统一协调安排当前任务的开发、测试和发布。把确定的小任务交给 Linggen 的 gpt terra，或者你自己的 subagent sonnet，尽量省 token。需要人确认的，发给人来确认。推进项目进行。";
+
+/// The most characters a saved brief holds.
+const BRIEF_CHARS: usize = 2000;
+
+/// The brief an account reads: what it saved, else [`DEFAULT_BRIEF`].
+pub(crate) struct Brief {
+    pub text: String,
+    /// Nothing saved: the text is [`DEFAULT_BRIEF`], and the page shows it as
+    /// a placeholder, never as text to edit.
+    pub is_default: bool,
+}
+
+/// `<data_dir>/memory/.taskwall.json`: `{"briefs": {<account key>: text}}`.
+/// Read and written here only; a replica's pull copies the primary's file
+/// whole (`replica::pull`, as for the days).
+pub(crate) fn brief_path(data_dir: &Path) -> std::path::PathBuf {
+    data_dir.join("memory").join(".taskwall.json")
+}
+
+/// One lock around every change to the file, and around a replica's copy of it.
+static BRIEF_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+pub(crate) async fn brief_lock() -> tokio::sync::MutexGuard<'static, ()> {
+    BRIEF_LOCK.lock().await
+}
+
+/// The slot an account's brief sits in ([`AccountScope::slot`]); the store's
+/// own bookkeeping scope has none: a brief is a person's.
+fn brief_slot(whose: &AccountScope) -> Result<String, MemError> {
+    whose.slot().ok_or_else(|| MemError::bad_request("the brief is one account's: name it"))
+}
+
+async fn briefs(data_dir: &Path) -> serde_json::Map<String, Value> {
+    let Ok(bytes) = tokio::fs::read(brief_path(data_dir)).await else {
+        return Default::default();
+    };
+    let file: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+    file.get("briefs").and_then(Value::as_object).cloned().unwrap_or_default()
+}
+
+pub(crate) async fn brief_of(state: &Memory, whose: &AccountScope) -> Result<Brief, MemError> {
+    let slot = brief_slot(whose)?;
+    let saved = briefs(&state.data_dir).await.get(&slot).and_then(Value::as_str).map(str::to_string);
+    Ok(match saved.filter(|t| !t.trim().is_empty()) {
+        Some(text) => Brief { text, is_default: false },
+        None => Brief { text: DEFAULT_BRIEF.into(), is_default: true },
+    })
+}
+
+#[derive(Debug, Deserialize)]
+pub struct TaskBriefRequest {
+    /// Whose brief: the call's fitted account.
+    #[serde(flatten)]
+    pub scope: AccountScopeDTO,
+    /// The words to save; blank gives the default back.
+    pub text: String,
+}
+
+/// `task_brief`: save the account's brief (the wall page's one write);
+/// answers what [`brief_of`] reads now.
+pub(in crate::ops) async fn task_brief(state: &Memory, req: TaskBriefRequest) -> Result<Value, MemError> {
+    let whose = req.scope.scope();
+    let slot = brief_slot(&whose)?;
+    let text = req.text.trim();
+    if text.chars().count() > BRIEF_CHARS {
+        return Err(MemError::bad_request(format!("the brief is at most {BRIEF_CHARS} characters")));
+    }
+    {
+        let _guard = brief_lock().await;
+        let mut all = briefs(&state.data_dir).await;
+        if text.is_empty() {
+            all.remove(&slot);
+        } else {
+            all.insert(slot, json!(text));
+        }
+        let path = brief_path(&state.data_dir);
+        if let Some(dir) = path.parent() {
+            tokio::fs::create_dir_all(dir).await.map_err(|e| MemError::internal(anyhow::anyhow!(e)))?;
+        }
+        let tmp = path.with_extension("json.tmp");
+        let bytes = serde_json::to_vec_pretty(&json!({ "briefs": all })).expect("a brief file serializes");
+        tokio::fs::write(&tmp, bytes).await.map_err(|e| MemError::internal(anyhow::anyhow!(e)))?;
+        tokio::fs::rename(tmp, path).await.map_err(|e| MemError::internal(anyhow::anyhow!(e)))?;
+    }
+    let brief = brief_of(state, &whose).await?;
+    Ok(json!({ "brief": brief.text, "brief_is_default": brief.is_default }))
 }
 
 /// The tasks `session` still holds: `active`, and it the last writer
@@ -838,5 +942,138 @@ mod tests {
         let listed = get(&state, json!({})).await;
         assert_eq!(listed["tasks"][0]["status"], "todo", "{listed}");
         assert_eq!(stored(&state, &theirs.id).await.status, Status::Todo, "another account's task lapses too");
+    }
+
+    async fn brief_call(state: &Arc<Memory>, who: &crate::Who, args: Value) -> Value {
+        state.call(who, "task_brief", args).await.unwrap().into_result().unwrap()
+    }
+
+    /// A machine signed in to `u-home`, and `u-b`'s phone beside it.
+    fn two_accounts(state: &Arc<Memory>) -> crate::Who {
+        use crate::call::{Home, Machine, Person};
+        state.set_machine(Arc::new(|| Machine {
+            signed_in: Some(Person { id: "u-home".into(), name: None }),
+            home: Home::Account("u-home".into()),
+        }));
+        crate::Who::Person(Person { id: "u-b".into(), name: None })
+    }
+
+    #[tokio::test]
+    async fn the_brief_is_the_default_until_an_account_saves_its_own() {
+        let (_dir, state) = scratch().await;
+        let owner = crate::Who::Owner;
+        let first = get(&state, json!({ "brief": true })).await;
+        assert_eq!(first["brief"], DEFAULT_BRIEF, "{first}");
+        assert_eq!(first["brief_is_default"], true);
+        assert_eq!(first.as_object().unwrap().keys().next().unwrap(), "brief", "the brief comes first: {first}");
+
+        let saved = brief_call(&state, &owner, json!({ "text": "  Run the wall.  " })).await;
+        assert_eq!((saved["brief"].as_str(), saved["brief_is_default"].as_bool()), (Some("Run the wall."), Some(false)));
+        let read = get(&state, json!({ "brief": true })).await;
+        assert_eq!(read["brief"], "Run the wall.");
+
+        let cleared = brief_call(&state, &owner, json!({ "text": "   " })).await;
+        assert_eq!((cleared["brief"].as_str(), cleared["brief_is_default"].as_bool()), (Some(DEFAULT_BRIEF), Some(true)));
+        let long = "x".repeat(BRIEF_CHARS + 1);
+        let refused = state.call(&owner, "task_brief", json!({ "text": long })).await.unwrap_err();
+        assert!(refused.message.contains("at most"), "{}", refused.message);
+    }
+
+    /// Without `brief` the answer is what it was: no brief key at all.
+    #[tokio::test]
+    async fn task_get_without_brief_is_unchanged() {
+        let (_dir, state) = scratch().await;
+        state.episodic.insert(&[task("one", Status::Todo, 1)]).await.unwrap();
+        brief_call(&state, &crate::Who::Owner, json!({ "text": "mine" })).await;
+        let plain = get(&state, json!({})).await;
+        let keys: Vec<&str> = plain.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys, ["total", "tasks"], "{plain}");
+    }
+
+    /// All data follows the account: one account's brief is never read or
+    /// written by another, and the home account keeps one slot signed in or out.
+    #[tokio::test]
+    async fn an_accounts_brief_is_its_own() {
+        let (_dir, state) = scratch().await;
+        let b = two_accounts(&state);
+        let home = crate::Who::Owner;
+        brief_call(&state, &home, json!({ "text": "home's words" })).await;
+        let theirs = state.call(&b, "tasks", json!({ "brief": true })).await.unwrap().into_result().unwrap();
+        assert_eq!((theirs["brief"].as_str(), theirs["brief_is_default"].as_bool()), (Some(DEFAULT_BRIEF), Some(true)), "{theirs}");
+        brief_call(&state, &b, json!({ "text": "b's words" })).await;
+        let again = state.call(&home, "tasks", json!({ "brief": true })).await.unwrap().into_result().unwrap();
+        assert_eq!(again["brief"], "home's words");
+        let theirs = state.call(&b, "tasks", json!({ "brief": true })).await.unwrap().into_result().unwrap();
+        assert_eq!(theirs["brief"], "b's words");
+        // The home account signed out (its machine still knows whose it is): the same slot.
+        state.set_machine(Arc::new(|| crate::call::Machine {
+            signed_in: None,
+            home: crate::call::Home::Account("u-home".into()),
+        }));
+        let signed_out = state.call(&home, "tasks", json!({ "brief": true })).await.unwrap().into_result().unwrap();
+        assert_eq!(signed_out["brief"], "home's words");
+    }
+
+    // ---- the locks: the words are held once, and a command never copies them ----
+
+    fn repo_root() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+    }
+
+    /// Every text file under `dir`, skipping build output and dependencies.
+    fn files_under(dir: &Path, out: &mut Vec<(std::path::PathBuf, String)>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let name = entry.file_name();
+            if path.is_dir() {
+                if !["target", "node_modules", "dist", ".git"].contains(&name.to_string_lossy().as_ref()) {
+                    files_under(&path, out);
+                }
+            } else if let Ok(text) = std::fs::read_to_string(&path) {
+                out.push((path, text));
+            }
+        }
+    }
+
+    /// A piece of the default taken from the constant itself, so this test
+    /// is not a second copy of the words.
+    fn fragment() -> String {
+        DEFAULT_BRIEF.chars().skip(8).take(12).collect()
+    }
+
+    /// The default brief is written in one source file. A page, a command
+    /// or a second constant that holds it would drift from the one a person
+    /// edits on the wall.
+    #[test]
+    fn the_default_brief_is_written_in_one_file() {
+        let mut found = Vec::new();
+        for dir in ["crates", "src", "ui/src", "plugins", "doc", "skills"] {
+            let mut files = Vec::new();
+            files_under(&repo_root().join(dir), &mut files);
+            let want = fragment();
+            found.extend(files.into_iter().filter(|(_, text)| text.contains(&want)).map(|(p, _)| p));
+        }
+        let names: Vec<String> = found.iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["tasks.rs"], "the default brief is held in more than one file: {found:?}");
+    }
+
+    /// A command that mentions the task wall only says: ask `task_get` with
+    /// `brief` and act on it. It carries none of the words.
+    #[test]
+    fn a_taskwall_command_asks_task_get_for_the_brief() {
+        let mut files = Vec::new();
+        files_under(&repo_root().join("plugins"), &mut files);
+        let commands: Vec<_> = files
+            .into_iter()
+            .filter(|(p, text)| {
+                p.components().any(|c| c.as_os_str() == "commands") && text.to_lowercase().contains("taskwall")
+            })
+            .collect();
+        assert!(!commands.is_empty(), "no plugin command names taskwall");
+        for (path, text) in commands {
+            assert!(text.contains("task_get") && text.contains("brief"), "{path:?} does not ask task_get for the brief");
+            assert!(!text.contains(&fragment()), "{path:?} carries a copy of the brief");
+        }
     }
 }

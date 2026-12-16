@@ -579,6 +579,26 @@ must be easy to write, hard to miss, and visible to the person.
   an app's own session sees only its own; `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
+- **Manager brief** (decided and built 2026-12-16, task udxwp6qXGH; Hanli:
+  「就叫taskwall」 · 「先简单点, 认为只有一个session是经理」): `/linggen:taskwall`
+  turns a session into the wall's manager. Its words are the **brief**, kept
+  once per account beside the tasks (`ops/tasks.rs` `DEFAULT_BRIEF`, the one
+  file that holds the default; a test fails when a second does) in the sidecar
+  `<data>/memory/.taskwall.json` — `{"briefs": {<slot>: text}}`, the slot from
+  `AccountScope::slot` (the home account is one slot signed in or out; another
+  account has its own; a replica's pull copies the file whole). Empty = the
+  default. Read: `task_get` with `brief: true` puts `brief` and
+  `brief_is_default` first, then the usual answer — no new tool, and the answer
+  without `brief` is unchanged. Written: the verb `task_brief {text}`
+  (`Write`, `Person`; at most 2000 characters; blank clears) that the wall page
+  calls over its usual `/api/memory/<verb>` door — a memory verb, no new
+  engine route. The page shows an editable box at the top of the wall and the
+  default only as its placeholder. The command file
+  (`plugins/linggen/commands/taskwall.md`) says only "call `task_get` with
+  `brief: true` and act on it"; a test fails when a plugin command naming
+  taskwall lacks that or copies the words. Claude Code only so far: Codex,
+  Antigravity and Linggen's own chat are not wired. One manager session is
+  assumed; nothing stops two.
 - **Instruction files**: installing the plugin writes one marked block into
   the person's global agent rules — `~/.claude/CLAUDE.md`,
   `~/.codex/AGENTS.md`, Antigravity's — and uninstalling removes it.

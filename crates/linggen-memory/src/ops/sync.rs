@@ -56,6 +56,7 @@ pub async fn changes(state: &Memory, q: ChangesQuery) -> Result<Value, MemError>
         "rows": rows,
         "tombstones": tombstones,
         "days": read_sidecar(&crate::ops::days::days_path(&state.data_dir)),
+        "taskwall": read_sidecar(&crate::ops::tasks::brief_path(&state.data_dir)),
         // The review queue is gone (a doubt comes with its row); a replica
         // one release older still asks, and empties its copy.
         "issues": { "issues": [] },

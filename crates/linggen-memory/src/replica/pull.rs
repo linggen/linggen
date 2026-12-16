@@ -29,6 +29,9 @@ struct Page {
     tombstones: Vec<String>,
     #[serde(default)]
     days: Value,
+    /// The primary's task wall briefs (`ops::tasks::brief_path`); null from an older primary.
+    #[serde(default)]
+    taskwall: Value,
     /// The primary's home account; absent from a primary that names none.
     #[serde(default)]
     home: Option<String>,
@@ -129,6 +132,9 @@ async fn apply(state: &SharedState, page: &Page) -> Result<(), UpstreamError> {
     apply_rows(state, &page.rows, &page.tombstones).await?;
     let _days = crate::ops::days::lock().await;
     mirror(&crate::ops::days::days_path(&state.data_dir), &page.days)?;
+    drop(_days);
+    let _briefs = crate::ops::tasks::brief_lock().await;
+    mirror(&crate::ops::tasks::brief_path(&state.data_dir), &page.taskwall)?;
     Ok(())
 }
 

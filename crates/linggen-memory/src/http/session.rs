@@ -16,7 +16,7 @@ use super::state::SharedState;
 use super::verb;
 use crate::ops::reminders::RecallRequest;
 use crate::ops::session::SessionStartRequest;
-use crate::ops::tasks::{TaskCommitRequest, TasksRequest};
+use crate::ops::tasks::{TaskBriefRequest, TaskCommitRequest, TasksRequest};
 use axum::extract::{Request, State};
 use axum::response::Response;
 use axum::routing::post;
@@ -28,6 +28,7 @@ pub fn router() -> Router<SharedState> {
         .route("/api/memory/tasks", post(tasks))
         .route("/api/memory/recall", post(recall))
         .route("/api/memory/task_commit", post(task_commit))
+        .route("/api/memory/task_brief", post(task_brief))
 }
 
 async fn session_start(State(state): State<SharedState>, req: Request) -> Response {
@@ -47,4 +48,9 @@ async fn tasks(State(state): State<SharedState>, req: Request) -> Response {
 /// A commit naming tasks (`ops::tasks::task_commit`).
 async fn task_commit(State(state): State<SharedState>, req: Request) -> Response {
     verb::serve::<TaskCommitRequest>(state, "task_commit", req).await
+}
+
+/// The manager brief saved from the task wall (`ops::tasks::task_brief`).
+async fn task_brief(State(state): State<SharedState>, req: Request) -> Response {
+    verb::serve::<TaskBriefRequest>(state, "task_brief", req).await
 }

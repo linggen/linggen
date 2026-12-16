@@ -274,6 +274,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "task_id": {"type": "string", "description": "One task (or any row) by id, in full."},
                     "task_status": {"type": "string", "enum": Status::NAMES, "description": "Only the tasks with this status. Leave it out for the open ones (todo, active and waiting)."},
                     "count": {"type": "integer", "description": "How many to list. Default 20, at most 100."},
+                    "brief": {"type": "boolean", "description": "true = put the task wall's manager brief first, then the tasks: act on it as the manager."},
                     "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root: every task is listed, those filed under it first."}
                 }
             })

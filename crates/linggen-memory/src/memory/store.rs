@@ -73,6 +73,17 @@ impl AccountScope {
         }
     }
 
+    /// The key a per-account sidecar keeps this scope's data under: the home
+    /// account is one key whether or not the machine is signed in, any other
+    /// account has its own. `None` for [`Self::Any`], which is no person's.
+    pub fn slot(&self) -> Option<String> {
+        match self {
+            Self::Home(_) => Some("home".into()),
+            Self::Id(id) => Some(format!("account:{id}")),
+            Self::Any => None,
+        }
+    }
+
     /// Does a row fall inside this scope? The post-fetch twin of the SQL
     /// clause, for the by-id verbs (`get` / `update` / `delete`) that
     /// fetch first and must not touch another person's row.

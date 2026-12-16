@@ -66,7 +66,14 @@ export interface TaskItem {
    *  when — `at` is an ISO time, `age` the store's own English words for it. */
   writer?: { host?: string | null; session: string; age: string; at: string };
 }
-export interface Tasks { total: number; tasks: TaskItem[]; more?: number }
+export interface Tasks {
+  total: number; tasks: TaskItem[]; more?: number;
+  /** Asked with `brief`: the manager brief (`ops/tasks.rs` `brief_of`) — the account's saved
+   *  words, else the store's default, which the page shows as a placeholder, never holds. */
+  brief?: string; brief_is_default?: boolean;
+}
+/** The manager brief as the wall shows it. */
+export interface Brief { text: string; isDefault: boolean }
 
 /** The most tasks one list asks for (the store's own cap). */
 export const TASKS_MAX = 100;
@@ -254,9 +261,16 @@ export const memory = {
   stats: () => call<MemoryStats>('stats'),
   days: () => call<MemoryDays>('days', {}),
   toCheck: () => call<ToCheck>('chains', { kind: 'solve', limit: 1000 }),
-  /** The tasks: the open ones, or those with one status. */
-  tasks: (status?: TaskStatus) =>
-    call<Tasks>('tasks', status ? { task_status: status, count: TASKS_MAX } : { count: TASKS_MAX }),
+  /** The tasks: the open ones, or those with one status; `brief` adds the manager brief. */
+  tasks: (status?: TaskStatus, brief = false) =>
+    call<Tasks>('tasks', {
+      ...(status ? { task_status: status } : {}), count: TASKS_MAX, ...(brief ? { brief: true } : {}),
+    }),
+  /** Save the manager brief; blank gives the default back. Answers what the store holds now. */
+  saveBrief: async (text: string): Promise<Brief> => {
+    const out = await call<{ brief: string; brief_is_default: boolean }>('task_brief', { text });
+    return { text: out.brief, isDefault: out.brief_is_default };
+  },
   get: (id: string) => call<MemoryRow | null>('get', { id }),
 
   list: (tab: TabKey, f: Filter, sort: Sort, offset: number) =>

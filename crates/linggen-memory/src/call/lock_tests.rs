@@ -351,6 +351,7 @@ async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
         "tasks" => Some(json!({"task_id": id})),
         "task_commit" => Some(json!({"message": format!("x\n\nTask: {id} close"), "sha": "0123456789abcdef"})),
         "recall" => Some(json!({"query": "home keeps bees"})),
+        "task_brief" => Some(json!({"text": "b's own brief"})),
         "update" => Some(json!({"id": id, "content": "b keeps bees", "tier": "core"})),
         "add" => Some(json!({"content": "b keeps wasps", "type": "learned", "replace_ids": [id]})),
         "add_batch" => Some(json!({"facts": [{"content": "b keeps ants", "type": "learned"}]})),

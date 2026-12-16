@@ -5,7 +5,7 @@ import { startSolve } from './dreamApi.mts';
 import { useNavigate } from 'react-router-dom';
 import { OpenRun } from './OpenRun';
 import { selectRun } from '../../lib/selectRun';
-import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
+import { describeError, memory, MemoryError, type Brief, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
 import { LANES, LANE_LABEL, buildBoard, detailLane, foldedLine, looksLikeId, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
 import { HolderLine } from './HolderLine';
@@ -13,7 +13,7 @@ import { ModalShell } from './ModalShell';
 import { STATUS_DOT, ghostBtn, inputCls, primaryBtn } from './memoryStyle';
 
 /** What the wall is read from: the store's two task lists and the rows to check. */
-interface Source { open: TaskItem[]; closed: TaskItem[]; checks: MemoryRow[] }
+interface Source { open: TaskItem[]; closed: TaskItem[]; checks: MemoryRow[]; brief: Brief | null }
 
 /** A lane shows this many cards before a "more" line. Open tasks show all. */
 const FOLDED = 5;
@@ -63,9 +63,9 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
 
   const load = useCallback(async () => {
     try {
-      const [open, closed, checks] = await Promise.all([memory.tasks(), memory.tasks('close'), memory.toCheck()]);
+      const [open, closed, checks] = await Promise.all([memory.tasks(undefined, true), memory.tasks('close'), memory.toCheck()]);
       if (!mounted.current) return;
-      setSource({ open: open.tasks, closed: closed.tasks, checks: checks.rows });
+      setSource({ open: open.tasks, closed: closed.tasks, checks: checks.rows, brief: open.brief === undefined ? null : { text: open.brief, isDefault: open.brief_is_default === true } });
       setError(null);
     } catch (e) { if (mounted.current) setError(e); }
   }, []);
@@ -176,6 +176,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
           </div>
         )}
       </div>
+      {source?.brief && <BriefBox brief={source.brief} onSaved={() => void load()} />}
       {notice && <div role="status" className="flex items-center gap-2 text-xs text-slate-500"><span>{notice}</span>{canOpenRun && run && <OpenRun sessionId={run} />}</div>}
 
       <div className="grid grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-5 gap-3 items-start">
@@ -196,6 +197,32 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
         card={cardOf(detail.id)} names={names} actionsFor={(lane) => dialogActions(detail.id, lane)}
         onClose={() => setDetail(null)}
         onSaved={() => { setDetail(null); onSettled(); void load(); }} />}
+    </div>
+  );
+};
+
+/** The manager brief: the words `/linggen:taskwall` hands the session that runs the wall. Saved
+ *  per account in the store; empty gives the default back, which shows as the placeholder. */
+const BriefBox: React.FC<{ brief: Brief; onSaved: () => void }> = ({ brief, onSaved }) => {
+  const stored = brief.isDefault ? '' : brief.text;
+  const [draft, setDraft] = useState(stored);
+  const synced = useRef(stored);
+  const [note, setNote] = useState('');
+  // The wall reads again every 30 s: take what the store holds unless the person is mid-edit.
+  useEffect(() => { if (draft === synced.current) setDraft(stored); synced.current = stored; }, [stored]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    setNote('');
+    try { await memory.saveBrief(draft); setNote('Saved.'); onSaved(); } catch (e) { setNote(describeError(e, 'save the brief')); }
+  };
+  return (
+    <div className="space-y-1" data-testid="board-brief">
+      <label className="block text-xs font-bold text-slate-600 dark:text-slate-300" htmlFor="board-brief-text"><span>Manager brief</span> <span data-no-i18n className="font-normal text-slate-400">/linggen:taskwall</span></label>
+      <textarea id="board-brief-text" rows={2} className={`${inputCls} w-full`} value={draft} maxLength={2000}
+        placeholder={brief.isDefault ? brief.text : 'Empty uses the default brief.'} onChange={(e) => setDraft(e.target.value)} />
+      <div className="flex items-center gap-2 text-xs text-slate-500">
+        <button type="button" className={primaryBtn} disabled={draft === stored} onClick={save}>Save</button>
+        {note && <span role="status">{note}</span>}
+      </div>
     </div>
   );
 };
