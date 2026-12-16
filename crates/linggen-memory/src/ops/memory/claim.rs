@@ -18,6 +18,10 @@
 //!   nightly dream (`dream`), which does not become the last writer; and a
 //!   row that is not `active` — so setting a `todo` or `waiting` task
 //!   `active` is the claim, and the claimer is its last writer.
+//! - **Lapses**: an `active` task nobody has written to for two hours goes
+//!   back to `todo` by itself (`ops::tasks::expire_untouched`, which names
+//!   no writer, so the last writer stays and can take it back); the claim
+//!   protects a living session's task, not a dead one's.
 //! - **Not atomic**: the check reads the row, then the write follows; two
 //!   sessions writing the same row within one request can both pass.
 
@@ -127,8 +131,9 @@ pub(crate) fn age(then: DateTime<Utc>, now: DateTime<Utc>) -> String {
 fn refusal(row: &Row, host: Option<&str>, session: &str, now: DateTime<Utc>) -> String {
     let title = row.content.lines().next().unwrap_or("").chars().take(60).collect::<String>();
     format!(
-        "NOT YOURS: task {id} \"{title}\" is active in {holder}, last written {age}. A task another session has active is not yours, however old: leave it, and take a todo task instead. If that session is dead, the person moves the task back to todo from the board.",
+        "NOT YOURS: task {id} \"{title}\" is active in {holder}, last written {age}. A task another session has active is not yours: leave it, and take a todo task instead. An active task nobody has written to for {hours} h goes back to todo by itself (or the person moves it from the board).",
         id = row.id,
+        hours = super::settle::ACTIVE_FOR_HOURS,
         holder = short(host, session),
         age = age(row.activity_timestamp(), now),
     )

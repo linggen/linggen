@@ -7,7 +7,7 @@
  */
 
 import type { MemoryRow, TaskItem, TaskLink, TaskStatus } from './memoryApi.mts';
-import { namedRows, relAge, textAndLog } from './memoryFormat.mts';
+import { datedLine, namedRows, relAge, textAndLog } from './memoryFormat.mts';
 
 /** `waiting` (等你) comes first: what the person must answer, try or do. */
 export type Lane = 'waiting' | 'todo' | 'active' | 'check' | 'close';
@@ -84,12 +84,13 @@ export interface Board {
   scopes: string[];
 }
 
-/** `[2026-12-11] reviewed; …` → `12-11 · reviewed; …`; any other text as it is. */
+/** `[2026-12-11 13:25] reviewed; …` → `12-11 13:25 · reviewed; …`; a day-only
+ *  line → `12-11 · reviewed; …`; any other text as it is. */
 export function reasonLine(line: string | undefined): string | undefined {
   const text = line?.trim();
   if (!text) return undefined;
-  const m = /^\[\d{4}-(\d{2}-\d{2})\]\s*(.*)$/.exec(text);
-  return m ? `${m[1]} · ${m[2]}` : text;
+  const dated = datedLine(text);
+  return dated ? `${dated.date.slice(5)}${dated.time ? ` ${dated.time}` : ''} · ${dated.text}` : text;
 }
 
 export function taskCard(t: TaskItem): Card {

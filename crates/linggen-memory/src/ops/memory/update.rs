@@ -100,7 +100,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     claim::check_now(std::slice::from_ref(&existing), &writer)?;
     claim::stamp(&mut patch, &writer);
     // What a content write adds to the row's own words, taken before the
-    // store settles it: one dated line after them (`[YYYY-MM-DD] …`), or
+    // store settles it: one dated line after them (`[YYYY-MM-DD HH:MM] …`), or
     // nothing (the same words sent back with a status). Such a write has the
     // line's cap, not the old row's length (the 2026-12-14 dream's question
     // on a row written before the cap).
@@ -111,7 +111,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if let Some(text) = &req.log_line {
         let text = super::settle::line_text(text)?;
         voice::check(std::slice::from_ref(&existing), VoiceAction::AddLine, warrant)?;
-        let day = crate::ops::days::today_local();
+        let day = super::settle::line_stamp();
         patch.content = Some(super::settle::with_line(&existing.content, &day, text));
     }
     if super::settle::reopening(&existing, patch.status) {
@@ -418,7 +418,7 @@ mod tests {
             state.store.insert(std::slice::from_ref(&row)).await.unwrap();
             rows.push(row);
         }
-        let line = format!("[{}] the tag list says 3.0 is out; closed?", crate::ops::days::today_local());
+        let said = "the tag list says 3.0 is out; closed?";
         let ask = serde_json::json!({"status": "todo", "log_line": " the tag list says 3.0 is out; closed? "});
         let with = |id: &str, more: serde_json::Value| {
             let mut args = ask.clone();
@@ -447,7 +447,12 @@ mod tests {
                 call(&state, "update", with(&row.id, serde_json::json!({"dream": true}))).await.unwrap();
             }
             let now = state.store.get(&row.id).await.unwrap().unwrap();
-            assert_eq!(now.content, format!("{words}\n{line}"));
+            // One line, stamped with the minute (read back, not guessed: the
+            // minute may turn between the write and this check).
+            let (kept, added) = now.content.rsplit_once('\n').unwrap();
+            assert_eq!(kept, words);
+            assert!(crate::ops::memory::settle::log_line(added) && added.len() == 18 + 1 + said.len(), "{added}");
+            assert!(added.ends_with(&format!("] {said}")), "{added}");
             assert!(crate::ops::memory::settle::unsettled(&now));
             assert_eq!((now.origin, now.tier, &now.summary), (row.origin, row.tier, &row.summary));
             let want = state.embedder().await.unwrap().embed_passage(now.content.clone()).await.unwrap();

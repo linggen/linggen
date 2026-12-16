@@ -9,7 +9,7 @@ user-voice row that would change, rows the user must pick between, a row
 whose evidence the dream could not read (refused, or a project not on that
 machine — the dream looks at code, docs and git history read-only), or a
 change made on another machine that lost to a later one. Each is a
-long-term row with `status: todo`; its last `[date] …` lines say the
+long-term row with `status: todo`; its last `[YYYY-MM-DD HH:MM] …` lines say the
 doubt and name the other rows it is about. Scope and index fixes are not
 left here — the dream applies them itself. Memory only bookkeeps; **you
 are the solver**, with this session's model, tools, and user.
@@ -54,7 +54,7 @@ are the solver**, with this session's model, tools, and user.
    ask: correct the row where it stands,
    `memory_update {"id":"<id>","content":"<what is true now>","status":"close"}`
    (CLI: `ling mem edit <id> --content "…" --status close`; memory keeps
-   its `[date] …` lines under your text, do not repeat them), or, when
+   its `[YYYY-MM-DD HH:MM] …` lines under your text, do not repeat them), or, when
    several rows become one, one `memory_add` with `replace_ids` and
    `"status":"close"` (CLI: `add --replace <id> --status close`)
    writing current truth — without the status the new row would be

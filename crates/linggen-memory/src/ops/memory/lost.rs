@@ -14,7 +14,6 @@ use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
 use crate::memory::{AccountScope, MemoryStore};
-use crate::ops::days::today_local;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::sync::Arc;
@@ -122,7 +121,7 @@ async fn on_the_winner(
     whose: &AccountScope,
     note: &str,
 ) -> Result<Value, MemError> {
-    let mut patch = settle::doubt(won, &today_local(), note);
+    let mut patch = settle::doubt(won, &settle::line_stamp(), note);
     if let Some(content) = patch.content.clone().filter(|c| *c != won.content) {
         patch.vector = Some(Some(embed(state, &content).await?));
         patch.links = Some(links::derive(state, whose, &content, &won.id).await?);
@@ -139,7 +138,7 @@ async fn on_its_own(state: &Memory, words: Value, note: &str) -> Result<Value, M
     let Some((mut row, whose)) = write::lost_row(req)? else {
         return Err(MemError::bad_request("row has no content"));
     };
-    settle::doubt(&row, &today_local(), note).apply(&mut row);
+    settle::doubt(&row, &settle::line_stamp(), note).apply(&mut row);
     let there = state
         .episodic
         .find_exact_content_public(&row.content, row.r#type, &[], &whose)

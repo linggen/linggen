@@ -36,12 +36,12 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD] why it is open\"; if such a row exists, memory_update it instead of adding another.",
+        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD HH:MM] why it is open\"; if such a row exists, memory_update it instead of adding another.",
         implicit_op: None,
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[date] what changed\" (a dropped [date] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. Never edit a task another session has active.",
+        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[YYYY-MM-DD HH:MM] what changed\" (a dropped [YYYY-MM-DD HH:MM] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. Never edit a task another session has active.",
         implicit_op: None,
     },
     ToolDoc {
@@ -76,12 +76,12 @@ pub const CARDS: &[(&str, Card)] = &[
 
 
 /// What a write's `status` says, on `memory_add` and `memory_update`.
-const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD] why it is open\"); active = being worked on; waiting = a short-term task awaiting the person (needs a new dated line saying what); close = finished or given up. Leave it out on an ordinary row.";
+const STATUS_WORDS: &str = "todo = talked about and not settled, or settled and not started (needs a new line \"[YYYY-MM-DD HH:MM] why it is open\"); active = being worked on; waiting = a short-term task awaiting the person (needs a new dated line saying what); close = finished or given up. Leave it out on an ordinary row.";
 
 // What does the review queue's work, since a doubt is on its row.
 const NOW_ISSUES: &str = "memory_upkeep op=chains kind=solve";
 const NOW_ISSUE_ADD: &str =
-    "memory_update status=todo on the row, the doubt added to its text as one \"[date] …\" line";
+    "memory_update status=todo on the row, the doubt added to its text as one \"[YYYY-MM-DD HH:MM] …\" line";
 const NOW_ISSUE_RESOLVE: &str = "memory_update status=close on the row";
 
 /// The ops `memory_upkeep` had for the review queue.

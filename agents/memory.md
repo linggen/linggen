@@ -586,7 +586,7 @@ what needs the user, so the rows to check are the rare leftover: a
 user-voice row that would change, rows the user must pick between, a
 row whose evidence the dream could not read, or a change made on
 another machine that lost to a later one. Each is a long-term row with
-`status: todo`; its last `[date] …` lines say the doubt, and name the
+`status: todo`; its last `[YYYY-MM-DD HH:MM] …` lines say the doubt, and name the
 other rows it is about. You are the solver, and the user started this
 run.
 
@@ -617,7 +617,7 @@ run.
 3. **Confidence rule.** The evidence settles it AND every affected row
    is your own note (`from=agent`) → solve it: correct the row where it
    stands, `memory_update {"id":"<id>","content":"<what is true now>","status":"close"}`
-   (the store keeps its `[date] …` lines under your text: do not repeat
+   (the store keeps its `[YYYY-MM-DD HH:MM] …` lines under your text: do not repeat
    them), or, when several rows become one, ONE
    `memory_add {..., "status":"close","replace_ids":[...]}` writing current
    truth per the condense drafting rules (without `status` the new row

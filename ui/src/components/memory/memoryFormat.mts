@@ -62,11 +62,19 @@ export function fmtTime(iso: string | null | undefined): string {
   return t && !Number.isNaN(t.getTime()) ? t.toLocaleString(uiLocale()) : '';
 }
 
+/** A dated line of a row's log: `[2026-12-16 13:25] text`, or the day-only
+ *  `[2026-12-04] text` an older row keeps. The one reader of that form (the
+ *  store's own is `settle::log_line` in ling_mem; it writes the hour). */
+export function datedLine(line: string): { date: string; time?: string; text: string } | undefined {
+  const m = /^\[(\d{4}-\d{2}-\d{2})(?: (\d{2}:\d{2}))?\]\s*(.*)$/.exec(line);
+  return m ? { date: m[1], time: m[2], text: m[3] } : undefined;
+}
+
 /** A row to check in two parts: what it says, and the dated lines the store
- *  wrote under it (`[2026-12-04] …`) — its doubt is the last of them. */
+ *  wrote under it (`[2026-12-04 10:30] …`) — its doubt is the last of them. */
 export function textAndLog(content: string): { text: string; log: string[] } {
   const lines = content.split('\n');
-  const dated = (line: string) => /^\[\d{4}-\d{2}-\d{2}\]/.test(line);
+  const dated = (line: string) => datedLine(line) !== undefined;
   return { text: lines.filter((l) => !dated(l)).join('\n').trim(), log: lines.filter(dated) };
 }
 

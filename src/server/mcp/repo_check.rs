@@ -811,6 +811,46 @@ fn the_reminders_are_memorys_words() {
     );
 }
 
+/// A task's change line is written `[YYYY-MM-DD HH:MM] …` (local time, 24 h;
+/// `ling_mem` `settle::line_stamp` decides it, `settle::log_line` reads both
+/// that and the day-only form old rows keep). No text that teaches an agent
+/// the line to write may still say the day-only form.
+#[test]
+fn the_task_line_is_taught_with_the_hour() {
+    let root = root();
+    let mut files = vec![
+        root.join("plugins/linggen/skills/linggen/SKILL.md"),
+        root.join("plugins/linggen/skills/linggen/references/solve-flow.md"),
+        root.join("plugins/linggen/hooks/stop-tasks.sh"),
+        root.join("plugins/linggen/hooks/commit-task.sh"),
+        root.join("doc/memory-spec.md"),
+        root.join("doc/cli.md"),
+    ];
+    let mut evals = Vec::new();
+    walk(&root.join("plugins/linggen/evals-isolated"), &mut evals);
+    files.extend(evals.into_iter().filter(|f| {
+        let task_case = f.to_string_lossy().contains("/task-");
+        task_case && f.extension().is_some_and(|e| e == "md") && !f.to_string_lossy().contains("/mocks/")
+    }));
+    // A dated line with no hour (`[2026-12-16]`, `[YYYY-MM-DD]`, `[date]`), or
+    // the grader pattern for one (`\[\d{4}-\d{2}-\d{2}\]`).
+    let day_only = regex::Regex::new(r"\[(\d{4}-\d{2}-\d{2}|YYYY-MM-DD|date)\]|-\\d\{2\}\\\]|date only").unwrap();
+    assert!(files.len() > 15, "{files:?}");
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            assert!(!day_only.is_match(line), "{}:{} teaches the day-only line: {line}", file.display(), n + 1);
+        }
+    }
+    for (name, text) in [
+        ("RULES_BLOCK", ling_mem::reminders::RULES_BLOCK.to_string()),
+        ("the catalogue", serde_json::to_string(&catalog().tools_list(View::Local)).unwrap()),
+    ] {
+        assert!(!day_only.is_match(&text), "{name} teaches the day-only line: {:?}", day_only.find(&text).map(|m| &text[m.start().saturating_sub(60)..m.end() + 20]));
+    }
+    assert!(ling_mem::reminders::RULES_BLOCK.contains("[YYYY-MM-DD HH:MM]"));
+}
+
 /// The task rules are one text, in the engine (`ling_mem::reminders::
 /// RULES_BLOCK`): the plugin writes what the `session_start` answer carries
 /// and keeps no copy, and its one writer finds the block by the engine's own

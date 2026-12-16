@@ -4,6 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
+import { datedLine, textAndLog } from '../src/components/memory/memoryFormat.mts';
 import { buildBoard, checkCard, dayBefore, detailLane, looksLikeId, matchesSearch, foldedLine, holderAge, holderOf, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard, wallGlance } from '../src/components/memory/boardLanes.mts';
 import { memory, updateBody, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
@@ -61,6 +62,7 @@ test('a task card carries the store\'s title, next step, reason, scope and link 
     ['active', 'Hive scale', 'wire the second sensor', '12-11 · first sensor reads', `${W}/hives`, [{ id: 'Ab3dEf9hJk' }]],
   );
   assert.deepEqual(taskCard(task('T2', 'todo')).links, []);
+  assert.equal(reasonLine('[2026-12-16 13:25] asked Hanli'), '12-16 13:25 · asked Hanli');
   assert.equal(reasonLine('no date here'), 'no date here');
   assert.equal(reasonLine('  '), undefined);
 });
@@ -241,6 +243,13 @@ test('a whole id opens its row on Enter, even when the wall has no card for it',
   assert.equal(looksLikeId('release'), false);
   const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
   assert.match(board, /data-testid="board-search"[\s\S]*?looksLikeId\(search\)\) setDetail\(\{ id: search\.trim\(\)/);
+});
+
+test('a dated line is read in both forms, day-only and with the hour', () => {
+  assert.deepEqual(datedLine('[2026-12-04] old'), { date: '2026-12-04', time: undefined, text: 'old' });
+  assert.deepEqual(datedLine('[2026-12-16 13:25] new'), { date: '2026-12-16', time: '13:25', text: 'new' });
+  assert.equal(datedLine('[2026-12-16 1:25] no'), undefined);
+  assert.deepEqual(textAndLog('title\n[2026-12-04] a\n[2026-12-16 13:25] b').log, ['[2026-12-04] a', '[2026-12-16 13:25] b']);
 });
 
 // 2026-12-16: a reopened task still showed as 完成 in its dialog, read off a wall that had not reloaded.
