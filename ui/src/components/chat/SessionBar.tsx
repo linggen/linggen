@@ -174,6 +174,7 @@ const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>
         <span><span className={DIM}>{BAR.scope}</span> <span>{permission.allMode ? BAR.allFolders : BAR.thisFolderOnly}</span></span>
         <Switch on={Boolean(permission.allMode)} label={BAR.allFolders} onToggle={() => { void setSessionAllFolders(!permission.allMode); }} />
       </div>
+      {permission.allMode && <p className={cn('max-w-[18rem] text-[11px]', DIM)}>{BAR.allFoldersHint}</p>}
       {permission.coding && (
         // The switch sits beside the title, the hint on its own line under them: the panel has no fixed width, so a hint
         // beside the switch set the panel's width by itself and pushed the switch out of sight (2026-12-16).
