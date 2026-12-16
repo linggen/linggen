@@ -205,11 +205,8 @@ async fn a_queued_edit_of_a_row_the_primary_changed_is_a_conflict() {
     let device = b.state.replica.snapshot().device_id.unwrap();
     let won = a.ok("get", json!({"id": id})).await;
     assert_eq!(
-        won["content"],
-        json!(format!(
-            "Alex keeps four hives\n[{}] changed on the primary while this machine was offline; the primary's version stands (/api/memory/update from replica {device}) — it said: Alex keeps three hives",
-            days_ago(0)
-        ))
+        unstamped(&won["content"]),
+        format!("Alex keeps four hives\n[stamp] changed on the primary while this machine was offline; the primary's version stands (/api/memory/update from replica {device}) — it said: Alex keeps three hives")
     );
     assert_eq!(won["status"], "todo");
     let back = b.ok("get", json!({"id": id})).await;

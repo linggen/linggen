@@ -30,12 +30,12 @@ Show this table whenever memory's fields are discussed.
 | Column | Type | Empty? | Written by | What it holds |
 |---|---|---|---|---|
 | `id` | text | no | store | 10 base62 characters; the row's one name, also in links and commits |
-| `content` | text | no | agent | the memory; an open row keeps what holds now on top, then one `[date]` line per change |
+| `content` | text | no | agent | the memory; an open row keeps what holds now on top, then one `[YYYY-MM-DD HH:MM]` line per change |
 | `vector` | 1024 floats | yes | store | embedding of `content`; empty for a moment after a write |
 | `type` | text | no | agent | `fact` · `preference` · `decision` · `tried` · `fixed` · `learned` · `built` |
 | `from` | text | no | agent | `user` (the person said or decided it) · `agent` (everything else; old `derived` reads as this) |
 | `tier` | text | no | store | `core` · `semantic` · `episodic`; the agent leaves it out (see Tiers) |
-| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `waiting` (a short-term task waits for the person) · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` or `waiting` needs a new `[date]` line saying why |
+| `status` | text | yes | agent | empty = an ordinary row · `todo` · `active` · `waiting` (a short-term task waits for the person) · `close` (done or given up); a long-term `todo` is an old row to check, a long-term `close` checked. Setting `todo` or `waiting` needs a new `[YYYY-MM-DD HH:MM]` line saying why |
 | `scope` | text | yes | store (the agent may name another) | the directory the row is about; empty = about the person, seen everywhere |
 | `summary` | text | yes | dream | one line ≤ 80 chars; a row with one is in its directory's index |
 | `created_at` | time (µs, UTC) | no | store | when the row was written |
@@ -261,7 +261,7 @@ a live file carries the old sentences or a fixture drifts from the server text.
 
 - No list is kept beside the store. A doubt about an old row is on the row:
   `status: todo` and one dated line under its text
-  (`[2026-12-04] still two, or four?`). About several rows: one line on the
+  (`[2026-12-04 10:30] still two, or four?`). About several rows: one line on the
   newest, naming the others by id. `close` = checked, corrected or fine as it
   is. The rules of a status are in `ops/memory/settle.rs`.
 - The dream may add that line to any long-term row, the user's own included:
@@ -383,7 +383,7 @@ not settled; update it, then say it is solved.
   the winning row, set to `solve`.
 
 **The text is kept like minutes.** On top what holds now and what is left;
-below, one line per talk: `[2026-12-02] moved to Wednesday, "a few days later"`.
+below, one line per talk: `[2026-12-02 09:15] moved to Wednesday, "a few days later"`.
 - A new talk corrects the top and adds a line. Never a second row, never a
   linked one. The dream adds its doubt as such a line.
 - While a row is `solve`, the store puts back a log line an edit dropped when
@@ -475,10 +475,10 @@ must be easy to write, hard to miss, and visible to the person.
   task; long-term = an old row to check (the dream's doubt), shown on the
   board in its own lane, 待审, with 「让 Ling 处理」 starting the solve run.
   Built: the values, the
-  rewrite of the old words, and `todo` refused without a new `[date]` line.
+  rewrite of the old words, and `todo` refused without a new `[YYYY-MM-DD HH:MM]` line.
 - **`waiting`** (decided and built 2026-12-13; Hanli proposed a status
   over a separate field): a short-term task that waits for the person — a
-  decision, a try, something only he can do. Setting it needs a new `[date]`
+  decision, a try, something only he can do. Setting it needs a new `[YYYY-MM-DD HH:MM]`
   line saying what is asked (the store refuses it otherwise, as for `todo`);
   it also carries `等你: <what the person must do>`, replaced when the request
   changes. The store refuses a waiting add or update without a nonempty line;
@@ -542,7 +542,7 @@ must be easy to write, hard to miss, and visible to the person.
     turn (each id once per engine, never on an error); a subagent and a
     spoken turn are left out.
 - **Text**: first line = the title; then what holds now and what is left;
-  then one `[date]` line per change, date only — the dream's lines too.
+  then one `[YYYY-MM-DD HH:MM]` line per change (local time, 24 h; written by `settle::line_stamp`, the one place that decides it; recognised by `settle::log_line`, which also takes the older day-only form a row written before 2026-12-16 keeps) — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps
   the ids that exist in a `links` column, which the board reads. No
   parent/child mark: a linked row is a task when the row itself is one
@@ -590,7 +590,7 @@ must be easy to write, hard to miss, and visible to the person.
   `rules-block.sh remove` on the three files).
 - **Commits**: a message carrying `Task: <id>` advances or closes that task
   (the plugin's hook). Built: a trailer line `Task: <id>` adds
-  `[date] commit <sha7> <subject>` to the task and turns a `todo` `active`;
+  `[YYYY-MM-DD HH:MM] commit <sha7> <subject>` to the task and turns a `todo` `active`;
   `Task: <id> close` closes it (`Task:` and `close` in any case; several
   lines allowed). The store decides (`ops/tasks.rs` `task_commit`, the status
   move in `settle::committed`): only a short-term row with a status is a
@@ -607,7 +607,7 @@ must be easy to write, hard to miss, and visible to the person.
   Settings). Four lanes: 待办 `todo` / 在做 `active` / 待审 · 长期记忆 (the
   long-term rows to check — the old Review tab, gone) / 完成 `close`, the
   last seven days. A task card shows its title, next step, reason (its last
-  `[date]` line), id, scope and links; untouched two days is marked red.
+  `[YYYY-MM-DD HH:MM]` line), id, scope and links; untouched two days is marked red.
   Links (Hanli 2026-12-13, row dW9S5kvTso): the linked tasks first, one line
   each, a dot in its lane's colour and its title; the other rows fold into
   one line, 「另有 N 条规矩和决定」, that opens on a tap (`boardLanes.mts`

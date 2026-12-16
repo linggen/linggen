@@ -2,7 +2,7 @@
 # PostToolUse hook (Bash; Claude Code and Codex) installed by the linggen plugin: a commit whose
 # message names a task in a trailer line moves that task on.
 #
-#   Task: <id>         the task gets `[date] commit <sha7> <subject>` and turns
+#   Task: <id>         the task gets `[YYYY-MM-DD HH:MM] commit <sha7> <subject>` and turns
 #                      active
 #   Task: <id> close   the same line, and the task is closed
 #

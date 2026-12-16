@@ -308,10 +308,7 @@ async fn a_lost_write_is_kept_on_the_row_that_won_or_on_its_own() {
         assert_eq!(kept["fact"]["id"], now["id"], "{kept}");
     }
     let won = m.ok("get", json!({"id": now["id"]})).await;
-    assert_eq!(
-        won["content"],
-        json!(format!("Alex keeps four hives\n[{}] it said: three hives", days_ago(0)))
-    );
+    assert_eq!(unstamped(&won["content"]), "Alex keeps four hives\n[stamp] it said: three hives");
     assert_eq!((&won["status"], &won["updated_at"]), (&json!("todo"), &now["updated_at"]));
 
     // Deleted here: kept as the write said it, in its writer's words.
@@ -323,10 +320,7 @@ async fn a_lost_write_is_kept_on_the_row_that_won_or_on_its_own() {
     let open = m.ok("list", json!({"episodic": true, "status": "todo"})).await;
     assert_eq!(open.as_array().unwrap().len(), 1, "{open}");
     assert_eq!((&open[0]["from"], &open[0]["type"]), (&json!("user"), &json!("preference")));
-    assert_eq!(
-        open[0]["content"],
-        json!(format!("Alex keeps three hives\n[{}] not taken — it said: three hives", days_ago(0)))
-    );
+    assert_eq!(unstamped(&open[0]["content"]), "Alex keeps three hives\n[stamp] not taken — it said: three hives");
     // A change of fields alone has no words of its own.
     let none = m.ok("issue_add", json!({"row_ids": ["deleted"], "note": "delete this row", "row": {}})).await;
     assert_eq!(none["action"], "none");

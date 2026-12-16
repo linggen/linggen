@@ -192,7 +192,7 @@ fn waiting_mark(line: &str) -> Option<&str> {
 }
 
 /// What holds now and what is left: the first line after the title that is
-/// not a `[date]` log line nor a bare heading (`NOW (2026-12-13):`, `Left:`),
+/// not a `[YYYY-MM-DD HH:MM]` log line nor a bare heading (`NOW (2026-12-13):`, `Left:`),
 /// a list mark taken off.
 fn next_line(row: &Row) -> Option<String> {
     row.content
@@ -204,7 +204,7 @@ fn next_line(row: &Row) -> Option<String> {
         .map(|l| l.chars().take(LINE_CHARS).collect())
 }
 
-/// Why it stands as it does: the last `[date]` line, the newest change —
+/// Why it stands as it does: the last `[YYYY-MM-DD HH:MM]` line, the newest change —
 /// the board's reason line, so a card says what moved it last.
 fn last_line(row: &Row) -> Option<String> {
     row.content
@@ -389,7 +389,7 @@ async fn commit_on(
     if let Err(held) = claim::check_now(std::slice::from_ref(&row), writer) {
         return Ok(Committed::Held(held.message));
     }
-    let mut patch = settle::committed(&row, &crate::ops::days::today_local(), line, closes);
+    let mut patch = settle::committed(&row, &settle::line_stamp(), line, closes);
     claim::stamp(&mut patch, writer);
     if let Some(content) = patch.content.clone() {
         let vector = state.embedder().await?.embed_passage(content.clone()).await.map_err(MemError::internal)?;
@@ -614,9 +614,11 @@ mod tests {
         let said = commit(&state, &message, sha).await;
         let actions: Vec<&str> = said["tasks"].as_array().unwrap().iter().map(|t| t["action"].as_str().unwrap()).collect();
         assert_eq!(actions, ["advanced", "closed", "closed", "not_a_task", "not_found", "not_found"], "{said}");
-        let day = crate::ops::days::today_local();
-        let line = format!("[{day}] commit 0123456 hives: move them");
         let now = state.episodic.get(&his.id).await.unwrap().unwrap();
+        // The line is stamped with the minute; read it back rather than guess
+        // it (the minute may turn between the write and this check).
+        let line = now.content.lines().last().unwrap().to_owned();
+        assert!(settle::log_line(&line) && line.ends_with("] commit 0123456 hives: move them") && line.len() == 18 + 1 + 31, "{line}");
         assert_eq!((now.status, now.content.clone()), (Status::Active, format!("{}\n{line}", his.content)));
         assert!(now.updated_at > his.updated_at, "a commit is a touch");
         assert_eq!(state.episodic.get(&to_close.id).await.unwrap().unwrap().status, Status::Close);

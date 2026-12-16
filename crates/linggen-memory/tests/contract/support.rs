@@ -291,6 +291,25 @@ pub fn days_ago(n: i64) -> String {
         .to_string()
 }
 
+/// A row's text with each log line's stamp (`[YYYY-MM-DD HH:MM]`, the minute
+/// it was written) read as `[stamp]`: the minute is not a thing a test can
+/// know, but that the line carries one — and today's date — it can.
+pub fn unstamped(content: &serde_json::Value) -> String {
+    let today = today();
+    content
+        .as_str()
+        .unwrap()
+        .lines()
+        .map(|line| match line.strip_prefix(&format!("[{today} ")) {
+            Some(rest) if rest.len() > 6 && rest.as_bytes()[2] == b':' && rest.as_bytes()[5] == b']' => {
+                format!("[stamp]{}", &rest[6..])
+            }
+            _ => line.to_owned(),
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn today() -> String {
     chrono::Local::now().format("%Y-%m-%d").to_string()
 }

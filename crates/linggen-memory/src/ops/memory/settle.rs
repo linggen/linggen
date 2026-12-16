@@ -4,7 +4,7 @@
 //!
 //! A short-term open row is a task, the person's unfinished business: the
 //! sweep and the dream leave it, it does not go up to long-term, and its
-//! text is kept like minutes, with one `[YYYY-MM-DD] …` line per change
+//! text is kept like minutes, with one `[YYYY-MM-DD HH:MM] …` line per change
 //! that an edit may not drop (`doc/memory-spec.md`). Who may change it is
 //! `voice`'s.
 //!
@@ -151,7 +151,7 @@ pub(super) fn why_todo(
         return Ok(());
     }
     Err(MemError::bad_request(
-        "status=todo or waiting needs a new line \"[YYYY-MM-DD] why it is open\" in the text (or log_line) of the same write",
+        "status=todo or waiting needs a new line \"[YYYY-MM-DD HH:MM] why it is open\" in the text (or log_line) of the same write",
     ))
 }
 
@@ -234,17 +234,37 @@ pub(super) fn changed_status(
     }
 }
 
-/// `[YYYY-MM-DD] …`
-pub(crate) fn log_line(line: &str) -> bool {
+/// The stamp a newly written log line carries: local time, `YYYY-MM-DD HH:MM`
+/// (24 h). The one writer of it; every log line the engine writes asks here.
+/// (`today_local` stays for day bookkeeping, which wants a day and no hour.)
+pub(crate) fn line_stamp() -> String {
+    chrono::Local::now().format("%Y-%m-%d %H:%M").to_string()
+}
+
+/// How many bytes the `[stamp]` opening `line` takes: 12 for `[YYYY-MM-DD]`
+/// (rows written before the hour was added keep it), 18 for
+/// `[YYYY-MM-DD HH:MM]`; `None` when the line is not a log line. The one
+/// recogniser of a dated line; [`log_line`] and [`line_text`] ask it.
+fn stamp_len(line: &str) -> Option<usize> {
     let b = line.as_bytes();
-    b.len() >= 12
-        && b[0] == b'['
-        && b[5] == b'-'
-        && b[8] == b'-'
-        && b[11] == b']'
-        && [1, 2, 3, 4, 6, 7, 9, 10]
-            .iter()
-            .all(|&i| b[i].is_ascii_digit())
+    let digits = |at: &[usize]| at.iter().all(|&i| b.get(i).is_some_and(u8::is_ascii_digit));
+    let day = b.first() == Some(&b'[')
+        && digits(&[1, 2, 3, 4, 6, 7, 9, 10])
+        && b.get(5) == Some(&b'-')
+        && b.get(8) == Some(&b'-');
+    if !day {
+        return None;
+    }
+    match b.get(11) {
+        Some(b']') => Some(12),
+        Some(b' ') if digits(&[12, 13, 15, 16]) && b.get(14) == Some(&b':') && b.get(17) == Some(&b']') => Some(18),
+        _ => None,
+    }
+}
+
+/// `[YYYY-MM-DD] …` or `[YYYY-MM-DD HH:MM] …`.
+pub(crate) fn log_line(line: &str) -> bool {
+    stamp_len(line).is_some()
 }
 
 /// The longest text of one added line, in characters.
@@ -280,13 +300,13 @@ pub(crate) fn with_line(content: &str, day: &str, text: &str) -> String {
 }
 
 /// When `sent` is `row`'s own words and one log line after them
-/// (`[YYYY-MM-DD] text`), that line's text.
+/// (`[YYYY-MM-DD HH:MM] text`), that line's text.
 pub(super) fn appended_line(row: &str, sent: &str) -> Option<String> {
     let line = sent.strip_prefix(row)?.strip_prefix('\n')?.trim_end();
     if line.contains('\n') || !log_line(line) {
         return None;
     }
-    Some(line[12..].trim().to_owned())
+    Some(line[stamp_len(line)?..].trim().to_owned())
 }
 
 /// The date of a log line, `YYYY-MM-DD`.
@@ -508,6 +528,18 @@ mod tests {
         [2026-12-09] Alex asked for it: 「搬到周三」.\n\
         [2026-12-10] the sign goes up first: 「先挂招牌」.\n\
         [2026-12-10] lease signed: abc1234.";
+
+    #[test]
+    fn dated_lines_accept_the_old_day_and_the_new_minute_stamp() {
+        assert!(log_line("[2026-12-16] old"));
+        assert!(log_line("[2026-12-16 13:25] new"));
+        assert!(!log_line("[2026-12-16 1:25] short") && !log_line("[2026-12-16 13:25 x") && !log_line("[2026-12-16 13-25] dash"));
+        // What the writer writes, the recogniser reads: 18 bytes of stamp.
+        let written = with_line("top", &line_stamp(), "moved");
+        assert!(log_line(written.lines().last().unwrap()), "{written}");
+        assert_eq!(stamp_len(written.lines().last().unwrap()), Some(18));
+        assert_eq!(appended_line("top", "top\n[2026-12-16 13:25] new").as_deref(), Some("new"));
+    }
 
     #[test]
     fn a_reworded_line_is_not_doubled() {
