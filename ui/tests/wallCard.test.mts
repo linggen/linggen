@@ -82,7 +82,7 @@ test('the card\'s words read in Chinese, none over twenty words', () => {
 
 test('the wall card and the skills card share the right column equally; the list scrolls inside', () => {
   const read = (f: string) => readFileSync(new URL(`../src/${f}`, import.meta.url), 'utf8');
-  assert.match(read('components/TaskWallCard.tsx'), /defaultOpen shareColumn>/);
+  assert.match(read('components/TaskWallCard.tsx'), /defaultOpen shareColumn\b/);
   assert.match(read('components/InfoPanel.tsx'), /defaultOpen shareColumn\n/);
   assert.match(read('components/CollapsibleCard.tsx'), /open \? 'flex-1 basis-0 min-h-48' : 'shrink-0'/);
   assert.match(read('components/TaskWallCard.tsx'), /min-h-0 flex-1 space-y-1\.5 overflow-y-auto/);
@@ -94,4 +94,7 @@ test('全部 opens the task wall, not the memory list (Hanli 2026-12-14: 「全�
   assert.match(tab, /useState<View>\(wall \? 'Task wall' : 'Memory'\)/, 'the tab opens the wall only when a target is given');
   assert.match(card, /data-testid="wall-all"[^>]*onClick=\{\(\) => onOpen\(\{\}\)\}/);
   assert.doesNotMatch(card, /onOpen\(\)/, 'no call without a target');
+  // Hanli 2026-12-16: 「全部去掉」, 「和技能card一致」 — the way in is the header icon, as on the skills card; no footer link.
+  assert.match(card, /headerAction=\{[\s\S]*data-testid="wall-all"/);
+  assert.doesNotMatch(card, /<span>All<\/span> →/);
 });

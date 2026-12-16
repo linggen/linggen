@@ -4,7 +4,7 @@
  * boardLanes' (`wallGlance`); this only draws them.
  */
 import React from 'react';
-import { ListChecks } from 'lucide-react';
+import { ListChecks, Maximize2 } from 'lucide-react';
 import { CollapsibleCard } from './CollapsibleCard';
 import { SkeletonRows } from './Skeleton';
 import { useWallGlance } from '../hooks/useWallGlance';
@@ -29,7 +29,14 @@ export const TaskWallCard: React.FC<{ onOpen: (target: WallTarget) => void }> = 
     ? <span className="font-semibold text-amber-600 dark:text-amber-400" data-testid="wall-waiting"><span>{LANE_LABEL.waiting}</span> <b>{waiting}</b></span>
     : undefined;
   return (
-    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen shareColumn>
+    <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen shareColumn
+      headerAction={
+        // The same header icon as the skills card (InfoPanel): opens the whole wall.
+        <button type="button" data-testid="wall-all" onClick={() => onOpen({})}
+          className="p-1 hover:bg-slate-100 dark:hover:bg-white/5 rounded transition-colors text-slate-400 hover:text-blue-500" title="View all tasks">
+          <Maximize2 size={12} />
+        </button>
+      }>
       <div className="flex min-h-0 flex-1 flex-col text-[13px]" data-testid="wall-card">
         {!glance && (failed
           ? <p role="alert" className="px-3 py-2.5 text-slate-500">Could not read the tasks.</p>
@@ -58,9 +65,6 @@ export const TaskWallCard: React.FC<{ onOpen: (target: WallTarget) => void }> = 
                   ))}
                 </ul>
               )}
-            <button type="button" data-testid="wall-all" className="shrink-0 border-t border-slate-100 px-3 py-2 text-left text-blue-600 hover:underline dark:border-white/5 dark:text-blue-400" onClick={() => onOpen({})}>
-              <span>All</span> →
-            </button>
           </>
         )}
       </div>
