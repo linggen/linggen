@@ -1,14 +1,18 @@
 # Changelog
 
-## [3.2.0] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
+## [3.1.1] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
 
 - **A task has one holder.** An agent takes only a task that is to do; a
   task another session has in progress is refused to every other session
   (Claude Code, Codex, Antigravity or Linggen's own chats), with who holds it
   and since when. Your own edits on the board are never refused.
 - **The wall shows who.** Each task in progress names its agent and session
-  and how long since it wrote; past a day it reads 「可能没人在做」, and you
-  move it back to to-do from its menu.
+  and how long since it wrote. A task nobody has written to for two hours
+  goes back to to-do by itself, so a stopped session never holds it; its
+  holder takes it back with its next line. Log lines carry the hour.
+- **Find a task.** The wall has a search box: a task's words or its id.
+- **The dialog shows the status it just read**, 等你 lines in the card's
+  amber, one × to close; the wall reads itself again every 30 seconds.
 - **Nothing is left half-taken.** A Claude Code, Codex or Antigravity session
   that stops while holding a task is reminded once to finish it or put it
   back; so is a Linggen run that ends. Codex asks you once to trust the
@@ -18,6 +22,10 @@
   takes the 模型 card's place.
 - **Copy a session's id.** The session's top bar shows its id; one click
   copies it.
+- **Voice switching fixed.** A failed switch to a talk no longer leaves the
+  page stuck on reconnecting.
+- **Back online after sleep.** The Mac reconnects to linggen.dev right after
+  waking, and retries passing errors instead of waiting five minutes.
 - **Answer a card aloud.** In a voice talk, a permission card can be
   answered by saying 「允许」.
 - **Pictures come from Linggen Cloud.** Ask Ling for a drawing and Linggen
