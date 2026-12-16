@@ -1,5 +1,6 @@
 use super::types::*;
 use crate::engine::actions;
+use crate::engine::model_choice::FallbackReason;
 use crate::engine::render::normalize_tool_path_arg;
 use crate::engine::spend::CallSpend;
 use crate::message::ChatMessage;
@@ -534,7 +535,7 @@ impl AgentEngine {
         let preferred = self.model_id.clone();
         let mut tried: Vec<String> = Vec::new();
         let mut model_id = preferred.clone();
-        let mut fallback_reason = String::new();
+        let mut fallback_reason: Option<FallbackReason> = None;
 
         // Two switches decide whether this call may move to another model: the
         // routing config's, and the session's own (`SessionMeta::model_fallback`,
@@ -571,14 +572,17 @@ impl AgentEngine {
         // this call's own, about a model that failed a moment ago — `resolve`
         // chooses a turn's model before it starts, not during the call.
         //
-        // A model that has already told us it is rate-limited is not worth a
+        // A model that has already told us it is refusing is not worth a
         // round trip: spend the turn on something that can answer. Only when
         // the chain has an alternative — otherwise try it anyway and let the
         // provider's own error be the one the user reads.
         if may_switch && crate::provider::models::in_cooldown(&model_id) {
             if let Some(next) = self.next_fallback_model(&[model_id.clone()]) {
-                warn!("model '{model_id}' is still rate-limited; starting on '{next}'");
-                fallback_reason = "still rate-limited".to_string();
+                // Why it is benched is what the board kept, not always a rate limit.
+                let reason = crate::provider::models::standing(&model_id)
+                    .map_or(FallbackReason::Unavailable, |s| FallbackReason::of_kind(s.kind));
+                warn!("model '{model_id}' is still benched ({reason:?}); starting on '{next}'");
+                fallback_reason = Some(reason);
                 tried.push(model_id.clone());
                 model_id = next;
             }
@@ -626,7 +630,7 @@ impl AgentEngine {
                         // the user's only view of which one is running, and a
                         // switch it doesn't show is a switch they can't undo.
                         self.pin_session_model(&model_id).await;
-                        self.emit_model_fallback_event(&preferred, &model_id, &fallback_reason)
+                        self.emit_model_fallback_event(&preferred, &model_id, fallback_reason.unwrap_or(FallbackReason::Unavailable))
                             .await;
                         self.emit_context_usage_event("fallback", messages, 0).await;
                     }
@@ -677,8 +681,8 @@ impl AgentEngine {
                         "failed with fallback-worthy error"
                     };
                     warn!("model '{model_id}' {why} ({e}); falling back to '{next}'");
-                    if fallback_reason.is_empty() {
-                        fallback_reason = e.to_string();
+                    if fallback_reason.is_none() {
+                        fallback_reason = Some(FallbackReason::of_error(&e));
                         switch_began_with = Some((model_id.clone(), e));
                     }
                     model_id = next;
@@ -738,7 +742,7 @@ impl AgentEngine {
         &self,
         preferred: &str,
         actual: &str,
-        reason: &str,
+        reason: FallbackReason,
     ) {
         let agent_id = self
             .agent_id
@@ -746,9 +750,12 @@ impl AgentEngine {
             .unwrap_or_else(|| "unknown".to_string());
         self.emit(crate::engine::agent::AgentEvent::ModelFallback {
             agent_id,
+            // The names are the model picker's (`ModelManager::display_name`).
+            preferred_name: self.model_manager.name_of(preferred),
+            actual_name: self.model_manager.name_of(actual),
             preferred_model: preferred.to_string(),
             actual_model: actual.to_string(),
-            reason: reason.to_string(),
+            reason,
             run_id: self.run_id.clone(),
             subagent: self.parent_run_id.is_some(),
         })
@@ -1127,7 +1134,7 @@ mod fallback_window_tests {
                 engine.context_window_model.as_deref(),
                 Some(backup.as_str())
             );
-            assert!(events.iter().any(|e| matches!(e, AgentEvent::ModelFallback { preferred_model, actual_model, reason, .. } if preferred_model == &primary && actual_model == &backup && !reason.is_empty())));
+            assert!(events.iter().any(|e| matches!(e, AgentEvent::ModelFallback { preferred_model, actual_model, reason, .. } if preferred_model == &primary && actual_model == &backup && *reason != FallbackReason::NotConfigured)));
             assert!(events.iter().any(|e| matches!(e, AgentEvent::ContextUsage { stage, token_limit, actual_prompt_tokens: None, actual_completion_tokens: None, compressed: false, message_count: 1, .. } if stage == "fallback" && *token_limit == window)));
         }
         server.abort();
@@ -1148,6 +1155,58 @@ mod fallback_window_tests {
     #[tokio::test]
     async fn failed_backup_keeps_primary_window_and_emits_no_switch() {
         run_case(Some(32_000), true, false).await;
+    }
+
+    /// A model benched for a stall is skipped on the next turn, and the notice
+    /// says it stopped answering — not that it is rate-limited.
+    #[tokio::test]
+    async fn a_benched_models_skip_tells_why_it_was_benched() {
+        use crate::provider::error::{ProviderError, ProviderErrorKind};
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let fake = Fake { requests: requests.clone(), backup_fails: false, window_fails: false };
+        let app = Router::new()
+            .route("/api/chat", post(chat))
+            .route("/api/ps", get(|| async { Json(serde_json::json!({"models": []})) }))
+            .route("/api/show", post(show))
+            .with_state(fake);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let root = tempfile::tempdir().unwrap();
+        let config = crate::config::Config::default();
+        let cfg = EngineConfig::from_app_config(&config, root.path().into(), InterfaceMode::Web);
+        let tag = url.rsplit(':').next().unwrap();
+        let (primary, backup) = (format!("bench-skip-primary-{tag}"), format!("bench-skip-backup-{tag}"));
+        let mut a = model("primary", &url, Some(128_000));
+        a.id = primary.clone();
+        let mut b = model("backup", &url, Some(32_000));
+        b.id = backup.clone();
+        let models = Arc::new(ModelManager::new_with_credentials(vec![a, b], &crate::credentials::Credentials::default()));
+        let mut engine = AgentEngine::new(cfg, models, primary.clone(), AgentRole::Lead).unwrap();
+        engine.agent_id = Some("ling".into());
+        engine.default_models = vec![primary.clone(), backup.clone()];
+        let (manager, mut events) = AgentManager::new(
+            config,
+            None,
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            Arc::new(crate::engine::test_registries::Empty),
+            InterfaceMode::Web,
+        );
+        engine.set_manager_context(manager);
+        crate::provider::models::note_unavailable(
+            &primary,
+            &ProviderError::new(ProviderErrorKind::Stalled, "no first event".into()).into(),
+        );
+        let result = engine.stream_with_fallback(&[ChatMessage::new("user", "hi")], None).await;
+        crate::provider::models::note_healthy(&primary);
+        assert_eq!(result.unwrap().full_text, "ok");
+        let asked: Vec<_> = requests.lock().unwrap().iter().map(|r| r["model"].as_str().unwrap().to_string()).collect();
+        assert_eq!(asked, ["backup"], "the benched primary is not asked");
+        let events: Vec<_> = std::iter::from_fn(|| events.try_recv().ok()).map(|(e, _)| e).collect();
+        assert!(events.iter().any(|e| matches!(e, AgentEvent::ModelFallback { preferred_model, actual_model, reason, .. }
+            if preferred_model == &primary && actual_model == &backup && *reason == FallbackReason::Stalled)));
+        server.abort();
     }
 
     /// One failing primary and a healthy backup, in a session whose model

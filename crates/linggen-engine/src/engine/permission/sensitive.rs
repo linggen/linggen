@@ -24,6 +24,102 @@ const CONTROL_FILES: &[&str] = &["people.json", "accounts/home.json"];
 /// Linggen's settings folder under its home: an agent's write is asked once.
 const CONFIG_DIR: &str = "config";
 
+/// What a top-level entry of Linggen's home is, for a read (secrets,
+/// control files and `config/` are decided before it, above). The one list
+/// of the home's entries: an entry it does not name stays a protected place
+/// (lock: the system test `home_entries::a_fresh_home_has_no_unlisted_entry`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Part {
+    /// The engine's own files: the owner's own turns read them as any folder.
+    Engine,
+    /// One of an account's stores where the home account keeps them
+    /// (`account::data::Store`): read as the engine's own while this Mac
+    /// stands as the home account.
+    Account,
+    /// Another person's, the memory store's, or keys a secret is not named
+    /// for: a read needs a grant naming it, as before.
+    Asked,
+}
+
+/// Each top-level entry by name; `*` at either end of a name stands for any
+/// text there (`*.log`).
+const HOME_ENTRIES: &[(&str, Part)] = &[
+    ("workspace", Part::Engine),
+    ("skills", Part::Engine),
+    ("agents", Part::Engine),
+    ("missions", Part::Engine),
+    ("prompts", Part::Engine),
+    ("assets", Part::Engine),
+    ("models", Part::Engine),
+    ("runtime", Part::Engine),
+    ("runtimes", Part::Engine),
+    ("bin", Part::Engine),
+    ("tools", Part::Engine),
+    ("cache", Part::Engine),
+    ("logs", Part::Engine),
+    ("*.log", Part::Engine),
+    ("ling.pid", Part::Engine),
+    ("restart", Part::Engine),
+    ("prev", Part::Engine),
+    ("notes", Part::Engine),
+    ("met", Part::Engine),
+    ("senses", Part::Engine),
+    ("hook-state", Part::Engine),
+    ("telemetry", Part::Engine),
+    ("installation_id", Part::Engine),
+    ("instance_id", Part::Engine),
+    ("token_usage.json", Part::Engine),
+    ("spend.json", Part::Engine),
+    ("chatgpt_models.json", Part::Engine),
+    ("room_config.toml", Part::Engine),
+    ("activity", Part::Account),
+    ("quests", Part::Account),
+    ("facts", Part::Account),
+    ("topics", Part::Account),
+    ("welcome", Part::Account),
+    ("sync", Part::Account),
+    // Every session's record: whose one is, the server knows (`may_enter`).
+    ("sessions", Part::Asked),
+    // Holds several people's rows; the memory tools are its door. The
+    // memory-scan mission reads its own output there with a named grant.
+    ("memory", Part::Asked),
+    // Other accounts' own folders, and the home latch.
+    ("accounts", Part::Asked),
+    // A phone's push keys beside other push state.
+    ("push", Part::Asked),
+    // The local door's token.
+    ("client.json", Part::Asked),
+    // What an account has bought.
+    ("account-entitlement.json", Part::Asked),
+];
+
+/// The row of [`HOME_ENTRIES`] naming a top-level entry, if any.
+fn home_part(entry: &str) -> Option<Part> {
+    let entry = entry.to_ascii_lowercase();
+    HOME_ENTRIES.iter().find_map(|(name, part)| {
+        let named = match (name.strip_prefix('*'), name.strip_suffix('*')) {
+            (Some(end), _) => entry.ends_with(end) && entry.len() > end.len(),
+            (_, Some(start)) => entry.starts_with(start) && entry.len() > start.len(),
+            _ => entry == *name,
+        };
+        named.then_some(*part)
+    })
+}
+
+/// Whether a top-level entry of Linggen's home is classified: a secret, a
+/// control file, `config/`, or a row of [`HOME_ENTRIES`]. For the system
+/// test that lists a fresh home.
+#[cfg(any(test, feature = "test-support"))]
+pub(super) fn home_entry_is_listed(entry: &str) -> bool {
+    let home = crate::paths::linggen_home();
+    let first = Path::new(entry).components().next().map(|c| c.as_os_str().to_string_lossy().into_owned());
+    let Some(first) = first.filter(|first| first == entry) else {
+        return false;
+    };
+    home_part(&first).is_some()
+        || matches!(kind_of(&home.join(&first)), Some((Kind::Secret | Kind::Control | Kind::Config, _)))
+}
+
 /// A declared list of protected places of one kind: folders and files under
 /// the home folder, and names that protect a folder wherever it is.
 struct Places {
@@ -88,8 +184,9 @@ pub(super) enum Kind {
     Control,
     /// Inside Linggen's settings folder.
     Config,
-    /// The rest of Linggen's home.
-    LinggenHome,
+    /// The rest of Linggen's home, by its top-level entry ([`HOME_ENTRIES`];
+    /// one it does not name is [`Part::Asked`]).
+    LinggenHome(Part),
     /// In a [`CREDENTIAL`] place.
     Credential,
     /// In a [`PRIVATE`] place.
@@ -186,13 +283,42 @@ fn engine_kind(path: &Path, home: &Path) -> Kind {
     if within(path, &config) || within(path, &resolved(&config)) {
         return Kind::Config;
     }
-    Kind::LinggenHome
+    let entry = [home.to_path_buf(), resolved(home)]
+        .into_iter()
+        .find_map(|root| path.strip_prefix(&root).ok().and_then(|rel| rel.components().next()))
+        .map(|first| first.as_os_str().to_string_lossy().into_owned());
+    // The home folder itself lists the engine's own entries' names; each
+    // entry is judged by its own row.
+    match entry {
+        None if within(home, path) => Kind::LinggenHome(Part::Engine),
+        entry => Kind::LinggenHome(entry.as_deref().and_then(home_part).unwrap_or(Part::Asked)),
+    }
+}
+
+impl Kind {
+    /// How strict a read of this kind is, strictest first: of the path as
+    /// written and the path it reaches, the stricter kind stands
+    /// ([`kind_of`]), so a link from a free place into a closed one is closed.
+    fn strictness(self) -> u8 {
+        match self {
+            Kind::Secret => 0,
+            Kind::Control => 1,
+            Kind::Config => 2,
+            Kind::Credential => 3,
+            Kind::OtherHome => 4,
+            Kind::LinggenHome(Part::Asked) => 5,
+            Kind::Private => 6,
+            Kind::LinggenHome(Part::Account) => 7,
+            Kind::LinggenHome(Part::Engine) => 8,
+        }
+    }
 }
 
 /// What kind of protected place `path` is, and the place: a secret's own
 /// file, else the root a read grant must name (the folder of a protected
-/// name, a listed folder, Linggen's home, another user's home). The one
-/// place that decides it.
+/// name, a listed folder, Linggen's home, another user's home). The path as
+/// written and the path it reaches (`..` collapsed, links followed) are
+/// both judged; the stricter kind stands. The one place that decides it.
 pub(super) fn kind_of(path: &Path) -> Option<(Kind, PathBuf)> {
     let real = resolved(path);
     for home in engine_roots() {
@@ -206,33 +332,36 @@ pub(super) fn kind_of(path: &Path) -> Option<(Kind, PathBuf)> {
             }
         }
     }
-    for candidate in [path, real.as_path()] {
-        for ancestor in candidate.ancestors() {
-            let Some(name) = ancestor.file_name().and_then(|n| n.to_str()) else {
-                continue;
-            };
-            if let Some(places) = PLACE_LISTS.iter().find(|places| places.names(name)) {
-                return Some((places.kind, resolved(ancestor)));
-            }
+    [kind_at(path), kind_at(&real)].into_iter().flatten().min_by_key(|(kind, _)| kind.strictness())
+}
+
+/// [`kind_of`] for one form of the path.
+fn kind_at(candidate: &Path) -> Option<(Kind, PathBuf)> {
+    for ancestor in candidate.ancestors() {
+        let Some(name) = ancestor.file_name().and_then(|n| n.to_str()) else {
+            continue;
+        };
+        if let Some(places) = PLACE_LISTS.iter().find(|places| places.names(name)) {
+            return Some((places.kind, resolved(ancestor)));
         }
-        for root in engine_roots() {
+    }
+    for root in engine_roots() {
+        if within(candidate, &root) || within(candidate, &resolved(&root)) {
+            return Some((engine_kind(candidate, &root), resolved(&root)));
+        }
+    }
+    for places in PLACE_LISTS {
+        for root in places.roots() {
             if within(candidate, &root) || within(candidate, &resolved(&root)) {
-                return Some((engine_kind(candidate, &root), resolved(&root)));
+                return Some((places.kind, resolved(&root)));
             }
         }
-        for places in PLACE_LISTS {
-            for root in places.roots() {
-                if within(candidate, &root) || within(candidate, &resolved(&root)) {
-                    return Some((places.kind, resolved(&root)));
-                }
-            }
-        }
-        for parent in ["/Users", "/home", "/var/root", "/root"] {
-            let parent = Path::new(parent);
-            if let Some(root) = candidate.ancestors().find(|p| p.parent() == Some(parent)) {
-                if dirs::home_dir().is_none_or(|home| !within(&home, root)) {
-                    return Some((Kind::OtherHome, root.to_path_buf()));
-                }
+    }
+    for parent in ["/Users", "/home", "/var/root", "/root"] {
+        let parent = Path::new(parent);
+        if let Some(root) = candidate.ancestors().find(|p| p.parent() == Some(parent)) {
+            if dirs::home_dir().is_none_or(|home| !within(&home, root)) {
+                return Some((Kind::OtherHome, root.to_path_buf()));
             }
         }
     }
@@ -245,7 +374,7 @@ pub(super) fn protected(path: &Path) -> Option<Protected> {
     let (kind, place) = kind_of(path)?;
     Some(match kind {
         Kind::Secret => Protected::Secret(place),
-        Kind::Control | Kind::Config | Kind::LinggenHome | Kind::Credential | Kind::Private | Kind::OtherHome => {
+        Kind::Control | Kind::Config | Kind::LinggenHome(_) | Kind::Credential | Kind::Private | Kind::OtherHome => {
             Protected::Place(place)
         }
     })
@@ -269,7 +398,7 @@ fn write_rule(kind: Kind) -> Option<OnWrite> {
         )),
         Kind::Config => Some(OnWrite::AskOnce("It changes Linggen's config: this is always asked.")),
         Kind::Credential => Some(OnWrite::AskOnce("It changes keys or logins: this is always asked.")),
-        Kind::LinggenHome | Kind::Private | Kind::OtherHome => None,
+        Kind::LinggenHome(_) | Kind::Private | Kind::OtherHome => None,
     }
 }
 
@@ -310,7 +439,8 @@ mod tests {
         places.roots().chain(named).chain(suffixed).map(|root| (root.clone(), root.join("item"))).collect()
     }
 
-    /// Reads as before: `*` does not open a protected place, a grant naming it does.
+    /// Reads as before: `*` (at admin too) does not open a credential place,
+    /// a grant naming it does.
     fn reads_as_before(root: &Path, file: &Path) {
         assert!(matches!(check("Read", file, &whole_computer()), PermissionCheckResult::NeedsPrompt(_)), "{}", file.display());
         let named = granting(whole_computer(), root, PermissionMode::Read);
@@ -331,15 +461,20 @@ mod tests {
         }
     }
 
-    /// Each private place: a write is judged by the grants as before; a
-    /// read is as before.
+    /// Each private place: a write is judged by the grants as before; the
+    /// owner's read is covered by Whole computer at admin, asked under `*`
+    /// at read, and opened by a grant naming it.
     #[test]
     fn every_private_place_writes_by_the_grants() {
+        let everywhere_read = || granting(SessionPermissions::default(), Path::new("*"), PermissionMode::Read);
         for (root, file) in samples(&PRIVATE) {
             assert_eq!(kind_of(&file).map(|(kind, _)| kind), Some(Kind::Private), "{}", file.display());
             assert!(matches!(check("Write", &file, &whole_computer()), PermissionCheckResult::Allowed), "{}", file.display());
             assert!(matches!(check("Write", &file, &SessionPermissions::default()), PermissionCheckResult::NeedsPrompt(_)));
-            reads_as_before(&root, &file);
+            assert!(matches!(check("Read", &file, &whole_computer()), PermissionCheckResult::Allowed), "{}", file.display());
+            assert!(matches!(check("Read", &file, &everywhere_read()), PermissionCheckResult::NeedsPrompt(_)), "{}", file.display());
+            let named = granting(everywhere_read(), &root, PermissionMode::Read);
+            assert!(matches!(check("Read", &file, &named), PermissionCheckResult::Allowed), "{}", file.display());
         }
     }
 
@@ -428,6 +563,31 @@ mod tests {
         naming(dir.path(), &[".git-credentials"], &mut found);
         assert_eq!(found.len(), 1, "{found:?}");
         assert!(found[0].contains("gate.rs"));
+    }
+
+    /// The home's table: one row per name, each one top-level entry, none
+    /// a secret, a control file or `config/` (those are decided before it);
+    /// what it does not name stays asked.
+    #[test]
+    fn the_linggen_home_table_names_each_entry_once() {
+        let home = crate::paths::linggen_home();
+        let mut names: Vec<&str> = HOME_ENTRIES.iter().map(|(name, _)| *name).collect();
+        let count = names.len();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), count, "a name listed twice");
+        for (name, part) in HOME_ENTRIES {
+            assert!(!name.contains('/') && !name.is_empty(), "{name}");
+            let sample = home.join(name.replace('*', "x"));
+            assert_eq!(kind_of(&sample).map(|(kind, _)| kind), Some(Kind::LinggenHome(*part)), "{name}");
+            assert!(home_entry_is_listed(&name.replace('*', "x")), "{name}");
+        }
+        for entry in ["credentials.json", "credentials.json.bak-1", "people.json", "config", "accounts"] {
+            assert!(home_entry_is_listed(entry), "{entry}");
+        }
+        assert_eq!(kind_of(&home.join("something-new/x")).map(|(kind, _)| kind), Some(Kind::LinggenHome(Part::Asked)));
+        assert!(!home_entry_is_listed("something-new"));
+        assert!(!home_entry_is_listed("skills/x"), "one entry, not a path");
     }
 
     /// The lists split today's one list without losing or adding a place.

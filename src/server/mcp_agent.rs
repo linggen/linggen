@@ -2055,6 +2055,23 @@ mod tests {
             Some(PermissionMode::Admin)
         );
     }
+
+    /// A delegate never holds Whole computer above read, whatever its mode
+    /// and its caller's folders: its admin is in `write_dir` alone.
+    #[test]
+    fn a_delegate_holds_every_folder_at_read_at_most_permission() {
+        let reads = || vec![("/r".to_string(), PermissionMode::Read)];
+        let writes = || vec![("/w".to_string(), PermissionMode::Admin)];
+        for mode in [None].into_iter().chain(HostMode::ALL.map(|m| Some(m.word()))) {
+            let grant = permission_mapping(mode, true).unwrap();
+            for workspace_only in [false, true] {
+                let paths = delegate_paths("/repo", workspace_only, grant, reads(), writes());
+                let every: Vec<_> = paths.iter().filter(|(path, _)| path == "*").collect();
+                assert!(every.iter().all(|(_, m)| *m == PermissionMode::Read), "{mode:?}: {paths:?}");
+            }
+        }
+    }
+
     #[test]
     fn mcp_agent_worktree_safety() {
         assert!(worktree_decision(true, true, true).is_ok());

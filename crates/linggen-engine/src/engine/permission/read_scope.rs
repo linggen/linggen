@@ -1,7 +1,7 @@
 //! The shared decision for a read target, independent of the tool that names it.
 
 use super::model::{effective_mode_for_path, is_under_temp, reads_own_dir};
-use super::sensitive::{self, Protected};
+use super::sensitive::{self, Kind, Part, Protected};
 use super::{PermissionMode, SessionPermissions};
 use std::path::Path;
 
@@ -64,11 +64,13 @@ impl ReadStart {
 
 impl ReadOrigin {
     /// What a turn nobody typed stands as: the same freedom to look, never
-    /// the owner's say over a secret file.
+    /// the owner's say over a secret file. A host program's run stays its:
+    /// its children and later turns are not the owner's work.
     fn looks_as_free_but_untyped(self) -> Self {
         match self {
             Self::Other => Self::Other,
-            Self::LocalOwner | Self::LocalDelegate | Self::LocalTask => Self::LocalTask,
+            Self::LocalDelegate => Self::LocalDelegate,
+            Self::LocalOwner | Self::LocalTask => Self::LocalTask,
         }
     }
 
@@ -87,6 +89,71 @@ impl ReadOrigin {
             Self::Other => false,
             Self::LocalOwner | Self::LocalDelegate | Self::LocalTask => true,
         }
+    }
+
+    /// Whether this origin's turn is the owner's own (typed at this Mac,
+    /// or his work going on: his phone's words, a task's end, a `Task`
+    /// child): it reads Linggen's own files as any folder, and Whole
+    /// computer at admin covers his private places. A host program's run
+    /// (`agent_run`) is not: Linggen's own folder is never granted to it.
+    fn reads_as_owner(self) -> bool {
+        match self {
+            Self::LocalOwner | Self::LocalTask => true,
+            Self::LocalDelegate | Self::Other => false,
+        }
+    }
+}
+
+/// Who reads, as protected places see it: the turn's standing and the
+/// session's grants. [`Reader::protection`] is the one place that says
+/// which protected places a turn reads without a grant naming them.
+pub(super) struct Reader<'a> {
+    perms: &'a SessionPermissions,
+    owner: bool,
+    mac_is_home: std::cell::OnceCell<bool>,
+}
+
+impl<'a> Reader<'a> {
+    pub(super) fn new(perms: &'a SessionPermissions, origin: ReadOrigin, under_ceiling: bool) -> Self {
+        Self { perms, owner: origin.reads_as_owner() && !under_ceiling, mac_is_home: Default::default() }
+    }
+
+    /// What `path` is to this reader: `None` when it reads as any path.
+    pub(super) fn protection(&self, path: &Path) -> Option<Protected> {
+        let (kind, place) = sensitive::kind_of(path)?;
+        let open = match kind {
+            Kind::Secret => return Some(Protected::Secret(place)),
+            Kind::Private => self.owner && self.whole_computer_at_admin(path),
+            Kind::LinggenHome(Part::Engine) => self.owner && self.covered(path),
+            Kind::LinggenHome(Part::Account) => self.owner && self.covered(path) && self.mac_is_home(),
+            Kind::Control | Kind::Config | Kind::Credential | Kind::OtherHome | Kind::LinggenHome(Part::Asked) => false,
+        };
+        (!open).then_some(Protected::Place(place))
+    }
+
+    /// A grant covers `path` for a read (`*` at read or more included).
+    fn covered(&self, path: &Path) -> bool {
+        self.mode_at(path) >= Some(PermissionMode::Read)
+    }
+
+    /// The session holds Whole computer (`*`) at admin, and it is what
+    /// covers `path`: no more specific grant lowers it there.
+    fn whole_computer_at_admin(&self, path: &Path) -> bool {
+        self.perms.path_modes.iter().any(|g| g.path == "*" && g.mode == PermissionMode::Admin)
+            && self.mode_at(path) == Some(PermissionMode::Admin)
+    }
+
+    fn mode_at(&self, path: &Path) -> Option<PermissionMode> {
+        effective_mode_for_path(&self.perms.path_modes, &sensitive::resolved(path))
+    }
+
+    /// This Mac stands as its home account, whose stores are the top-level
+    /// ones (`account::data::store`). Asked once per reader.
+    fn mac_is_home(&self) -> bool {
+        *self.mac_is_home.get_or_init(|| {
+            use crate::account::data;
+            data::store(data::Store::Activity, &data::this_mac()).is_some_and(|place| place.is_home())
+        })
     }
 }
 
@@ -123,7 +190,7 @@ pub(super) fn decide(
 ) -> ReadDecision {
     let real = sensitive::resolved(target);
     let mode = effective_mode_for_path(&perms.path_modes, &real);
-    let protection = sensitive::protected(target);
+    let protection = Reader::new(perms, origin, under_ceiling).protection(target);
     if let Some(Protected::Secret(file)) = &protection {
         if under_ceiling || !origin.may_ask_for_secret() || !perms.interactive {
             return ReadDecision::Refuse;
@@ -156,6 +223,29 @@ pub(super) fn decide(
 }
 
 #[cfg(test)]
+mod reader_tests {
+    use super::*;
+
+    /// An account's store at the top of Linggen's home is the home
+    /// account's: read as the engine's own only while this Mac stands as
+    /// the home account; another account's turn asks for it.
+    #[test]
+    fn the_home_accounts_stores_read_free_only_as_the_home_account_permission() {
+        let mut perms = SessionPermissions::default();
+        perms.path_modes.push(super::super::PathMode { path: "*".into(), mode: PermissionMode::Read, declared: false });
+        let quests = crate::paths::linggen_home().join("quests/linggen.json");
+        for (home, want) in [(true, None), (false, Some(Protected::Place(sensitive::resolved(crate::paths::linggen_home()))))] {
+            let reader = Reader::new(&perms, ReadOrigin::LocalOwner, false);
+            reader.mac_is_home.set(home).unwrap();
+            assert_eq!(reader.protection(&quests), want, "home: {home}");
+        }
+        let stranger = Reader::new(&perms, ReadOrigin::Other, false);
+        stranger.mac_is_home.set(true).unwrap();
+        assert!(stranger.protection(&quests).is_some());
+    }
+}
+
+#[cfg(test)]
 mod unattended_tests {
     use super::{ReadOrigin, ReadStart};
 
@@ -164,7 +254,7 @@ mod unattended_tests {
     fn a_turn_nobody_typed_is_never_the_owners() {
         let untyped = |was| ReadStart::Unattended(was).standing();
         assert_eq!(untyped(ReadOrigin::LocalOwner), ReadOrigin::LocalTask);
-        assert_eq!(untyped(ReadOrigin::LocalDelegate), ReadOrigin::LocalTask);
+        assert_eq!(untyped(ReadOrigin::LocalDelegate), ReadOrigin::LocalDelegate);
         assert_eq!(untyped(ReadOrigin::LocalTask), ReadOrigin::LocalTask);
         assert_eq!(untyped(ReadOrigin::Other), ReadOrigin::Other);
     }

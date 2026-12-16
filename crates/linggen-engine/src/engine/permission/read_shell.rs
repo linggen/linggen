@@ -5,7 +5,7 @@ use super::classify::{classify_bash, dequote, literal_inspection_operands, unquo
 use super::model::{
     command_run, command_tokens, file_name, is_odd_space, resolve_bash_arg, BashClass, Token,
 };
-use super::sensitive;
+use super::read_scope::Reader;
 use std::path::{Path, PathBuf};
 
 pub(super) fn segment_roots(segment: &[Token], cwd: &Path) -> Vec<PathBuf> {
@@ -87,12 +87,12 @@ fn is_recursive_segment(segment: &[Token]) -> bool {
         }
 }
 
-pub(super) fn tree_is_unprotected(root: &Path) -> bool {
+pub(super) fn tree_is_unprotected(root: &Path, reader: &Reader) -> bool {
     let mut pending = vec![root.to_path_buf()];
     let mut budget = 16_384;
     while let Some(path) = pending.pop() {
         budget -= 1;
-        if budget == 0 || sensitive::protected(&path).is_some() {
+        if budget == 0 || reader.protection(&path).is_some() {
             return false;
         }
         let metadata = match path.symlink_metadata() {
@@ -119,7 +119,7 @@ pub(super) struct ReadTargets {
     pub has_pattern: bool,
 }
 
-pub(super) fn targets(cmd: &str, cwd: &Path, coding: bool) -> Option<ReadTargets> {
+pub(super) fn targets(cmd: &str, cwd: &Path, coding: bool, reader: &Reader) -> Option<ReadTargets> {
     let tokens = command_tokens(cmd);
     let mut out = ReadTargets { paths: Vec::new(), has_pattern: false };
     if cfg!(windows) { return None; }
@@ -137,7 +137,7 @@ pub(super) fn targets(cmd: &str, cwd: &Path, coding: bool) -> Option<ReadTargets
                 continue;
             }
             if word.contains(['*', '?', '[', ']']) && word == plain {
-                out.paths.extend(expand(word, cwd)?);
+                out.paths.extend(expand(word, cwd, reader)?);
                 out.has_pattern = true;
                 literals.push("input");
             } else {
@@ -197,7 +197,7 @@ fn operands<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
     }
 }
 
-fn expand(word: &str, cwd: &Path) -> Option<Vec<PathBuf>> {
+fn expand(word: &str, cwd: &Path, reader: &Reader) -> Option<Vec<PathBuf>> {
     if word.starts_with('-') || (word.starts_with('~') && !word.starts_with("~/")) {
         return None;
     }
@@ -214,7 +214,7 @@ fn expand(word: &str, cwd: &Path) -> Option<Vec<PathBuf>> {
         }
     }
     if prefix == cwd && !word.contains('/') { return None; }
-    if sensitive::protected(&prefix).is_some() || !prefix.canonicalize().ok()?.is_dir() {
+    if reader.protection(&prefix).is_some() || !prefix.canonicalize().ok()?.is_dir() {
         return None;
     }
     let mut matches = vec![prefix];

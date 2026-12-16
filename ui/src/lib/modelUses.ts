@@ -17,6 +17,8 @@ export type UseRow = { choice: string | null; effective: string | null; options:
 export type Uses = Record<'chat' | 'speak' | 'voice' | 'hear', UseRow> & {
   effort: Record<string, UseRow>;
   chain: string[];
+  /** The model the engine falls to after the chain (`model_choice::last_resort`); absent when switching is off. */
+  last_resort?: string;
   model_fallback: boolean;
 };
 export type UseEdit = { use: 'chat' | 'voice'; choice: string }

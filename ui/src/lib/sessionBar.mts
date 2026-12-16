@@ -32,7 +32,7 @@ export const BAR = {
   scope: 'Scope',
   allFolders: 'Whole computer',
   /** What `*` covers (engine permission/model.rs effective_mode_for_path) and what it does not (permission/sensitive.rs). */
-  allFoldersHint: 'Every path from /. Private places still ask: Linggen\'s data, browsers, mail, keys.',
+  allFoldersHint: 'Every path from /. At admin it runs without asking; keys, publishing and pushes still ask.',
   thisFolderOnly: 'This folder only',
   coding: 'Coding',
   codingHint: 'Adds how to work on code, and lets this chat run programs in its folder without asking.',

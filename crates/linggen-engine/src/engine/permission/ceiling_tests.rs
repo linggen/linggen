@@ -108,3 +108,30 @@ fn a_turn_under_a_ceiling_reaches_nothing_in_linggens_own_folder() {
     unattended.interactive = false;
     assert!(matches!(read(&unattended), PermissionCheckResult::Blocked(_)));
 }
+
+/// A card a turn under a ceiling shows offers no grant above it: "admin
+/// everywhere" (Whole computer at admin) is never written by an answer from
+/// another person's device. With no ceiling the card is as before.
+#[test]
+fn a_card_under_a_ceiling_offers_no_grant_above_it_permission() {
+    use PermissionMode::*;
+    let labels = |q: &crate::engine::tools::AskUserQuestion| q.options.iter().map(|o| o.label.clone()).collect::<Vec<_>>();
+    for ceiling in [Read, Edit] {
+        let mut question = build_exceeds_ceiling_question("Read /p/x", &Read, "/p/x", &["/p".into()]);
+        without_grants_above(&mut question, Some(ceiling));
+        let offered = labels(&question);
+        assert!(!offered.iter().any(|l| l == "grant:all:admin"), "{ceiling}: {offered:?}");
+        assert!(offered.iter().any(|l| l == "grant:all:read"), "{ceiling}: {offered:?}");
+        let answer = [crate::engine::tools::AskUserAnswer {
+            question_index: 0,
+            selected: vec!["grant:all:admin".into()],
+            custom_text: None,
+        }];
+        assert_eq!(parse_permission_answer(&answer, &question), PermissionAction::Deny);
+    }
+    let mut question = build_exceeds_ceiling_question("Read /p/x", &Read, "/p/x", &["/p".into()]);
+    let before = labels(&question);
+    without_grants_above(&mut question, None);
+    assert_eq!(labels(&question), before);
+    assert!(before.iter().any(|l| l == "grant:all:admin"));
+}

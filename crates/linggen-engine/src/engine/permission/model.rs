@@ -1140,8 +1140,9 @@ fn check_grants(
     // file it really reaches, not cwd.
     if tool == "Bash" {
         if let Some(cmd) = bash_command {
+            let reader = read_scope::Reader::new(session_perms, origin, ceiling.is_some());
             if action_tier_override.is_none() {
-                if let Some(targets) = super::read_shell::targets(cmd, session_cwd, coding) {
+                if let Some(targets) = super::read_shell::targets(cmd, session_cwd, coding, &reader) {
                     if action_tier == PermissionMode::Read || targets.has_pattern {
                         let mut ask = None;
                         for target in &targets.paths {
@@ -1170,7 +1171,7 @@ fn check_grants(
                     if !reads_own_dir(session_perms, action_tier, root)
                         && !read_scope::in_edit_folder(root, session_perms)
                         && !approved.contains(&super::sensitive::resolved(root))
-                        && !super::read_shell::tree_is_unprotected(root)
+                        && !super::read_shell::tree_is_unprotected(root, &reader)
                     {
                         ask.get_or_insert_with(|| {
                             let mut prompt = needs_prompt(root, session_cwd, action_tier, format!("Bash {cmd}"), None);
@@ -1359,7 +1360,7 @@ fn check_read_target(
         ReadDecision::Ask if approved.contains(&super::sensitive::resolved(target)) => PermissionCheckResult::Allowed,
         ReadDecision::Ask => {
             let mut request = needs_prompt(target, cwd, PermissionMode::Read, summary.into(), None);
-            if super::sensitive::protected(target).is_none() {
+            if read_scope::Reader::new(perms, origin, ceiling.is_some()).protection(target).is_none() {
                 return request;
             }
             if let PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { scoped_read, directories, path, .. }) = &mut request {

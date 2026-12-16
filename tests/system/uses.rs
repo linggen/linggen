@@ -106,6 +106,7 @@ model = "test"
     let saved = w.api.get("/api/uses").await;
     assert_eq!(saved["chain"], json!(["fake-ling","fake-sol"]));
     assert_eq!(saved["model_fallback"], false);
+    assert!(saved.get("last_resort").is_none(), "switching off: no last resort shown");
     for invalid in [json!(["fake-ling"]), json!(["fake-sol","fake-sol"]), json!(["needs-key"]), json!(["missing"])] {
         assert_eq!(w.api.put_json("/api/uses", json!({"use":"chat_fallbacks","choices":invalid})).await.0, 400);
         assert_eq!(w.api.get("/api/uses").await, saved);
@@ -132,4 +133,26 @@ fn old_use_settings_migrate_effort_and_drop_app_and_live_choices() {
     assert!(!saved.contains("chat_effort"));
     assert!(!saved.contains("live ="));
     assert_eq!(linggen_engine::config::Config::from_toml(&saved).unwrap().uses, config.uses);
+}
+
+#[tokio::test]
+async fn the_chain_names_the_last_resort_it_ends_on_unless_the_person_listed_it_or_switching_is_off() {
+    const CLOUD: &str = r#"
+[[models]]
+id = "qwen3.8-flash"
+provider = "openai"
+url = "https://api.openai.com/v1"
+model = "qwen3.8-flash"
+api_key = "test-not-a-key"
+"#;
+    let w = World::start(Setup { config_append: Some(CLOUD), ..Setup::default() }).await;
+    assert!(w.api.get("/api/uses").await.get("last_resort").is_none(), "the fixture has switching off");
+    w.api.put_json("/api/uses", json!({"use":"model_fallback","enabled":true})).await;
+    assert_eq!(w.api.get("/api/uses").await["last_resort"], "qwen3.8-flash");
+    let (_, listed) = w.api.put_json("/api/uses", json!({"use":"chat_fallbacks","choices":["qwen3.8-flash"]})).await;
+    assert!(listed.get("last_resort").is_none(), "already in the person's own list");
+    w.api.put_json("/api/uses", json!({"use":"chat_fallbacks","choices":[]})).await;
+    assert_eq!(w.api.get("/api/uses").await["last_resort"], "qwen3.8-flash");
+    let (_, off) = w.api.put_json("/api/uses", json!({"use":"model_fallback","enabled":false})).await;
+    assert!(off.get("last_resort").is_none());
 }

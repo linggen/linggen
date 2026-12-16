@@ -8,7 +8,7 @@ import { agentTracker } from '../agentTracker';
 import { normalizeAgentStatus } from '../messageUtils';
 import { getSessionId, runOf, toolPrefixMap } from './_shared';
 import { otherAgentRunning } from '../agentTurns.mts';
-import { sessionStatusText } from '../runStatus.mts';
+import { sessionStatusText, withModelName } from '../runStatus.mts';
 
 export function handleActivity(item: UiEventOf<'activity'>): void {
   const agentId = String(item.agent_id || '');
@@ -95,7 +95,9 @@ function applySubagentActivity(opts: {
     chatStore.updateSubagentTree(parentId, agentId,
       (entry) => ({
         ...entry,
-        currentActivity: statusText || (nextStatus === 'thinking' ? 'Thinking...' : 'Model loading...'),
+        // Named like the chat's run line (ChatPanel): the engine says the model's row id.
+        currentActivity: withModelName(statusText, (id) => useServerStore.getState().models.find((m) => m.id === id)?.name)
+          || (nextStatus === 'thinking' ? 'Thinking...' : 'Model loading...'),
       }));
     return;
   }
