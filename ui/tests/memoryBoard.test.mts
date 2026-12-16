@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { buildBoard, checkCard, dayBefore, foldedLine, holderAge, holderOf, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard, wallGlance } from '../src/components/memory/boardLanes.mts';
+import { buildBoard, checkCard, dayBefore, looksLikeId, matchesSearch, foldedLine, holderAge, holderOf, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard, wallGlance } from '../src/components/memory/boardLanes.mts';
 import { memory, updateBody, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
@@ -216,4 +216,29 @@ test('the wall\'s card and the home card draw one HolderLine', () => {
   const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
   assert.match(read('components/memory/MemoryBoard.tsx'), /<HolderLine holder=\{card\.holder\}/);
   assert.match(read('components/TaskWallCard.tsx'), /<HolderLine holder=\{row\.holder\}/);
+});
+
+// Hanli 2026-12-16: 「任务墙加一个搜索功能, 根据内容或者id搜」.
+test('the search keeps the cards whose id or words hold it, case ignored', () => {
+  const open = [task('Abc123XyZ9', 'todo', { title: 'Release 3.2.0' }), task('T2', 'active', { title: 'Onboarding', next: 'slice 3b landed' })];
+  const ids = (search: string) => Object.values(buildBoard(open, [], [], '2026-12-16', null, search).lanes).flat().map((c) => c.id);
+  assert.deepEqual(ids('release'), ['Abc123XyZ9']);
+  assert.deepEqual(ids('abc123'), ['Abc123XyZ9'], 'part of an id, any case');
+  assert.deepEqual(ids('SLICE 3B'), ['T2'], 'what holds now is searched too');
+  assert.equal(ids('').length, 2, 'empty keeps all');
+  assert.equal(matchesSearch(taskCard(task('X', 'waiting', { waiting_for: 'try the router' })), 'router'), true);
+});
+
+test('while searching, the done lane holds every closed task read, not only this week', () => {
+  const closed = [task('OLD', 'close', { title: 'shipped long ago', touched: '2026-10-01' })];
+  assert.equal(buildBoard([], closed, [], '2026-12-16').lanes.close.length, 0);
+  assert.deepEqual(buildBoard([], closed, [], '2026-12-16', null, 'shipped').lanes.close.map((c) => c.id), ['OLD']);
+});
+
+test('a whole id opens its row on Enter, even when the wall has no card for it', () => {
+  assert.equal(looksLikeId('sAKZLBmHZY'), true);
+  assert.equal(looksLikeId(' sAKZLBmHZY '), true);
+  assert.equal(looksLikeId('release'), false);
+  const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
+  assert.match(board, /data-testid="board-search"[\s\S]*?looksLikeId\(search\)\) setDetail\(\{ id: search\.trim\(\)/);
 });

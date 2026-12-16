@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { OpenRun } from './OpenRun';
 import { selectRun } from '../../lib/selectRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
-import { LANES, LANE_LABEL, buildBoard, foldedLine, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
+import { LANES, LANE_LABEL, buildBoard, foldedLine, looksLikeId, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
 import { HolderLine } from './HolderLine';
 import { ModalShell } from './ModalShell';
@@ -42,6 +42,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
   const [source, setSource] = useState<Source | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [filter, setFilter] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
   const [notice, setNotice] = useState('');
   const [run, setRun] = useState<string | null>(null);
   const [solving, setSolving] = useState(false);
@@ -70,7 +71,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
     if (target?.lane && !target.card) document.querySelector(`[data-testid="board-lane-${target.lane}"]`)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
   }, [loaded, target]);
 
-  const board = useMemo(() => source && buildBoard(source.open, source.closed, source.checks, localDay(), filter), [source, filter]);
+  const board = useMemo(() => source && buildBoard(source.open, source.closed, source.checks, localDay(), filter, search), [source, filter, search]);
   const names = useMemo(() => scopeNames(board?.scopes ?? []), [board]);
 
   const act = async (doing: string, work: () => Promise<unknown>) => {
@@ -143,6 +144,13 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
           <span><span>To check</span> <b className="text-slate-800 dark:text-slate-100">{lanes.check.length}</b></span><span>·</span>
           <span><span>Done this week</span> <b className="text-slate-800 dark:text-slate-100">{lanes.close.length}</b></span>
         </p>
+        <input type="search" data-testid="board-search" aria-label="Search tasks" placeholder="Search tasks or an id"
+          className={`${inputCls} min-h-11 md:min-h-0 !w-56`} value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          onKeyDown={(e) => {
+            // A whole id opens its row even when no card on the wall is it (an older closed task).
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing && looksLikeId(search)) setDetail({ id: search.trim(), rewrite: false });
+          }} />
         {board.scopes.length > 1 && (
           <div className="flex flex-wrap gap-1.5 @4xl:ml-auto" role="group" aria-label="Folder">
             <Chip on={filter === null} onClick={() => setFilter(null)}>All folders</Chip>

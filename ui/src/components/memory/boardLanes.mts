@@ -158,16 +158,32 @@ export function inScope(dir: string | undefined, filter: string | null): boolean
   return !!dir && (dir === filter || dir.startsWith(`${filter.replace(/\/+$/, '')}/`));
 }
 
+/** Does the card hold the searched text — its id, or the words the wall
+ *  shows (title, what holds now, what is waited for, the last line)? Case is
+ *  ignored; an empty search keeps every card. */
+export function matchesSearch(card: Card, search: string): boolean {
+  const q = search.trim().toLowerCase();
+  if (!q) return true;
+  return [card.id, card.title, card.next, card.waitingFor, card.why]
+    .some((text) => !!text && text.toLowerCase().includes(q));
+}
+
+/** A whole row id, as the store makes them: open it even when its card is not on the wall. */
+export const looksLikeId = (text: string): boolean => /^[A-Za-z0-9]{10}$/.test(text.trim());
+
 /** The wall: open tasks in their lanes, the rows to check, the tasks done in
- *  the last {@link DONE_DAYS} days; `filter` keeps one directory's cards. */
+ *  the last {@link DONE_DAYS} days; `filter` keeps one directory's cards;
+ *  `search` keeps the cards that hold it ({@link matchesSearch}) and, while
+ *  set, the done lane holds every closed task read, not only this week's. */
 export function buildBoard(
   open: TaskItem[],
   closed: TaskItem[],
   checks: MemoryRow[],
   today: string,
   filter: string | null = null,
+  search = '',
 ): Board {
-  const since = dayBefore(today, DONE_DAYS - 1);
+  const since = search.trim() ? '' : dayBefore(today, DONE_DAYS - 1);
   const all = [
     ...open.filter((t) => t.status !== 'close').map(taskCard),
     ...closed.filter((t) => t.status === 'close' && t.touched >= since).map(taskCard),
@@ -175,7 +191,7 @@ export function buildBoard(
   ];
   const scopes = [...new Set(all.map((c) => c.scope).filter((s): s is string => !!s))].sort();
   const lanes: Record<Lane, Card[]> = { waiting: [], todo: [], active: [], check: [], close: [] };
-  for (const card of all) if (inScope(card.scope, filter)) lanes[card.lane].push(card);
+  for (const card of all) if (inScope(card.scope, filter) && matchesSearch(card, search)) lanes[card.lane].push(card);
   return { lanes, scopes };
 }
 

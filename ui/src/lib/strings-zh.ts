@@ -1066,6 +1066,8 @@ export const ZH: Record<string, string> = {
   'Memory rows': '记忆列表',
   'Memory tier': '记忆层级',
   'Search memory': '搜索记忆',
+  'Search tasks': '搜索任务',
+  'Search tasks or an id': '搜索任务内容或 id',
   'Clear search': '清除搜索',
   'Sort': '排序',
   // ── Session spend (lib/spend.mts) ──
