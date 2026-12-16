@@ -64,11 +64,13 @@ impl ReadStart {
 
 impl ReadOrigin {
     /// What a turn nobody typed stands as: the same freedom to look, never
-    /// the owner's say over a secret file.
+    /// the owner's say over a secret file. A host program's run stays its:
+    /// its children and later turns are not the owner's work.
     fn looks_as_free_but_untyped(self) -> Self {
         match self {
             Self::Other => Self::Other,
-            Self::LocalOwner | Self::LocalDelegate | Self::LocalTask => Self::LocalTask,
+            Self::LocalDelegate => Self::LocalDelegate,
+            Self::LocalOwner | Self::LocalTask => Self::LocalTask,
         }
     }
 
@@ -122,18 +124,27 @@ impl<'a> Reader<'a> {
         let open = match kind {
             Kind::Secret => return Some(Protected::Secret(place)),
             Kind::Private => self.owner && self.whole_computer_at_admin(path),
-            Kind::LinggenHome(Part::Engine) => self.owner,
-            Kind::LinggenHome(Part::Account) => self.owner && self.mac_is_home(),
+            Kind::LinggenHome(Part::Engine) => self.owner && self.covered(path),
+            Kind::LinggenHome(Part::Account) => self.owner && self.covered(path) && self.mac_is_home(),
             Kind::Control | Kind::Config | Kind::Credential | Kind::OtherHome | Kind::LinggenHome(Part::Asked) => false,
         };
         (!open).then_some(Protected::Place(place))
+    }
+
+    /// A grant covers `path` for a read (`*` at read or more included).
+    fn covered(&self, path: &Path) -> bool {
+        self.mode_at(path) >= Some(PermissionMode::Read)
     }
 
     /// The session holds Whole computer (`*`) at admin, and it is what
     /// covers `path`: no more specific grant lowers it there.
     fn whole_computer_at_admin(&self, path: &Path) -> bool {
         self.perms.path_modes.iter().any(|g| g.path == "*" && g.mode == PermissionMode::Admin)
-            && effective_mode_for_path(&self.perms.path_modes, &sensitive::resolved(path)) == Some(PermissionMode::Admin)
+            && self.mode_at(path) == Some(PermissionMode::Admin)
+    }
+
+    fn mode_at(&self, path: &Path) -> Option<PermissionMode> {
+        effective_mode_for_path(&self.perms.path_modes, &sensitive::resolved(path))
     }
 
     /// This Mac stands as its home account, whose stores are the top-level
@@ -220,7 +231,8 @@ mod reader_tests {
     /// the home account; another account's turn asks for it.
     #[test]
     fn the_home_accounts_stores_read_free_only_as_the_home_account_permission() {
-        let perms = SessionPermissions::default();
+        let mut perms = SessionPermissions::default();
+        perms.path_modes.push(super::super::PathMode { path: "*".into(), mode: PermissionMode::Read, declared: false });
         let quests = crate::paths::linggen_home().join("quests/linggen.json");
         for (home, want) in [(true, None), (false, Some(Protected::Place(sensitive::resolved(crate::paths::linggen_home()))))] {
             let reader = Reader::new(&perms, ReadOrigin::LocalOwner, false);
@@ -242,7 +254,7 @@ mod unattended_tests {
     fn a_turn_nobody_typed_is_never_the_owners() {
         let untyped = |was| ReadStart::Unattended(was).standing();
         assert_eq!(untyped(ReadOrigin::LocalOwner), ReadOrigin::LocalTask);
-        assert_eq!(untyped(ReadOrigin::LocalDelegate), ReadOrigin::LocalTask);
+        assert_eq!(untyped(ReadOrigin::LocalDelegate), ReadOrigin::LocalDelegate);
         assert_eq!(untyped(ReadOrigin::LocalTask), ReadOrigin::LocalTask);
         assert_eq!(untyped(ReadOrigin::Other), ReadOrigin::Other);
     }

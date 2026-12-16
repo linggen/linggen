@@ -43,6 +43,7 @@ struct Turn<'a> {
     perms: &'a SessionPermissions,
     origin: ReadOrigin,
     ceiling: Option<PermissionMode>,
+    coding: bool,
 }
 
 impl Turn<'_> {
@@ -55,7 +56,7 @@ impl Turn<'_> {
             &cwd,
             self.perms,
             None,
-            false,
+            self.coding,
             self.ceiling,
             self.origin,
             None,
@@ -71,7 +72,7 @@ impl Turn<'_> {
             &cwd,
             self.perms,
             None,
-            false,
+            self.coding,
             self.ceiling,
             self.origin,
             None,
@@ -84,6 +85,7 @@ fn owner(perms: &SessionPermissions) -> Turn<'_> {
         perms,
         origin: ReadOrigin::LocalOwner,
         ceiling: None,
+        coding: false,
     }
 }
 
@@ -118,6 +120,7 @@ fn whole_computer_permission_reads_linggens_own_files_unasked() {
             "ls workspace",
             turn.bash(&format!("ls {}", workspace.display())),
         ),
+        ("ls the home", turn.bash(&format!("ls {}", home.display()))),
         ("cat log", turn.bash(&format!("cat {}", log.display()))),
         (
             "cat logs glob",
@@ -253,6 +256,7 @@ fn whole_computer_permission_is_the_owners_turns_alone() {
         perms: &perms,
         origin,
         ceiling,
+        coding: false,
     };
     for (what, origin, ceiling, want_skill, want_mail) in [
         ("no standing", ReadOrigin::Other, None, Ask, Ask),
@@ -308,4 +312,65 @@ fn whole_computer_permission_follows_links_out_of_a_free_folder() {
     );
     let back = links.path().join("..").join("..").join("memory");
     assert_eq!(turn.read(&back), Ask, "{}", back.display());
+}
+
+/// Linggen's own files read as any folder for the owner's turns: a grant
+/// must cover them (`*` at read does); a coding chat with no grant there
+/// asks, as before. A host program's run and its `Task` children ask under
+/// `*` at read.
+#[test]
+fn linggens_own_files_need_a_covering_grant_permission() {
+    let home = crate::paths::linggen_home();
+    let skills = tempfile::tempdir_in({
+        std::fs::create_dir_all(home.join("skills")).unwrap();
+        home.join("skills")
+    })
+    .unwrap();
+    let skill = file(skills.path().join("SKILL.md"));
+    let elsewhere = granting(
+        SessionPermissions::default(),
+        "/elsewhere",
+        PermissionMode::Edit,
+    );
+    let everywhere = whole_computer(PermissionMode::Read);
+    let delegate = ReadStart::HostAtThisMac.standing();
+    for (what, perms, origin, coding, want) in [
+        (
+            "owner, coding, no grant there",
+            &elsewhere,
+            ReadOrigin::LocalOwner,
+            true,
+            Ask,
+        ),
+        (
+            "owner, * read",
+            &everywhere,
+            ReadOrigin::LocalOwner,
+            false,
+            Allow,
+        ),
+        ("host program, * read", &everywhere, delegate, true, Ask),
+        (
+            "its Task child, * read",
+            &everywhere,
+            ReadStart::TaskChild(delegate).standing(),
+            true,
+            Ask,
+        ),
+        (
+            "its later turn, * read",
+            &everywhere,
+            ReadStart::Unattended(delegate).standing(),
+            true,
+            Ask,
+        ),
+    ] {
+        let turn = Turn {
+            perms,
+            origin,
+            ceiling: None,
+            coding,
+        };
+        assert_eq!(turn.read(&skill), want, "{what}");
+    }
 }

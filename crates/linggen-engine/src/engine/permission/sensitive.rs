@@ -287,7 +287,12 @@ fn engine_kind(path: &Path, home: &Path) -> Kind {
         .into_iter()
         .find_map(|root| path.strip_prefix(&root).ok().and_then(|rel| rel.components().next()))
         .map(|first| first.as_os_str().to_string_lossy().into_owned());
-    Kind::LinggenHome(entry.as_deref().and_then(home_part).unwrap_or(Part::Asked))
+    // The home folder itself lists the engine's own entries' names; each
+    // entry is judged by its own row.
+    match entry {
+        None if within(home, path) => Kind::LinggenHome(Part::Engine),
+        entry => Kind::LinggenHome(entry.as_deref().and_then(home_part).unwrap_or(Part::Asked)),
+    }
 }
 
 impl Kind {

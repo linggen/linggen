@@ -182,20 +182,20 @@ What is written is what the gate can see: a file tool's path; a command's output
 
 ### Whole computer at admin
 
-Admin on all directories (`*` at admin, "Whole computer") is full access: the owner's own turns stop asking for what is his. It holds for his turns with no device ceiling: typed at this Mac, from his phone or approved machine, a task's end, and `Task` children. Missions, app places, `agent_run` runs and turns under a ceiling read as before.
+Admin on all directories (`*` at admin, "Whole computer") is full access: the owner's own turns stop asking for what is his. It holds for his turns with no device ceiling: typed at this Mac, from his phone or approved machine, a task's end, and `Task` children. Missions, app places, `agent_run` runs and their children, and turns under a ceiling read as before.
 
 | Place | A read | A write |
 |:---|:---|:---|
-| Linggen's own files: the chat's folder (`workspace`), skills, agents, missions, logs, models, runtime, notes and the rest the engine keeps (`permission/sensitive.rs`, `HOME_ENTRIES`) | no question | by the grants |
+| Linggen's own files: the home's listing, the chat's folder (`workspace`), skills, agents, missions, logs, models, runtime, notes and the rest the engine keeps (`permission/sensitive.rs`, `HOME_ENTRIES`) | no question | by the grants |
 | This account's stores at the top of Linggen's home (activity, quests, facts, topics, welcome, sync), while this Mac stands as its home account | no question | by the grants |
 | Private places: mail, messages, photos, other agents' transcripts, `.env` files | no question | by the grants |
 | Credential places, other users' homes, every session's record, the memory store, other accounts' folders, an entry the table does not name | asked, as above | as § Writes into protected places |
 | Linggen's secrets | asked once, typed at this Mac; else refused | refused |
 | Control files, `config/` | asked, as above | refused / asked once |
 
-Linggen's own files and this account's stores are not protected for the owner's own turns in any mode: any grant that covers them, or a coding turn's free read, reads them. Only `*` at admin covers private places: `*` at read or edit and admin on the home folder or `/` do not, nor does `*` at admin where a more specific grant lowers it to read. Outward commands, destroying app actions and Claude Code `ask` rules still ask once; the deny floor and Claude Code `deny` rules still refuse.
+For the owner's own turns Linggen's own files and this account's stores read as any folder under a grant that covers them (`*` at read does); without one they are asked, a coding turn's included. Only `*` at admin covers private places: `*` at read or edit and admin on the home folder or `/` do not, nor does `*` at admin where a more specific grant lowers it to read. Outward commands, destroying app actions and Claude Code `ask` rules still ask once; the deny floor and Claude Code `deny` rules still refuse.
 
-Only the person's own choice writes `*` at admin: the session's permission setting or his answer on a card. A skill's or mission's `permission:` block and an `agent_run` preset give every folder at most edit (`session_spec::grants`), and a card under a device ceiling offers no grant above it.
+A skill's or mission's `permission:` block and an `agent_run` preset give every folder at most edit (`session_spec::grants`); a card under a device ceiling offers no grant above it.
 
 ## Asking for permission
 
