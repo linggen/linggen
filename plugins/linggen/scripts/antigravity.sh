@@ -55,6 +55,7 @@ STAGE=(
   "hooks/autostart.sh hooks/autostart.sh"
   "hooks/recall.sh hooks/recall.sh"
   "hooks/stamp-cwd.sh hooks/stamp-cwd.sh"
+  "hooks/commit-task.sh hooks/commit-task.sh"
   "hooks/stop-tasks.sh hooks/stop-tasks.sh"
   "hooks/mcp.sh hooks/mcp.sh"
   "hooks/scope.sh hooks/scope.sh"

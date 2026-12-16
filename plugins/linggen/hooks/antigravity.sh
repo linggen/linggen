@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Antigravity's hook adapter: the one place Antigravity's hook contract meets
 # the plugin's own hooks. Registered in `.antigravity-plugin/hooks.json` for
-# SessionStart, PreInvocation, PreToolUse and Stop. It translates their
+# SessionStart, PreInvocation, PreToolUse, PostToolUse and Stop. It translates their
 # payloads to the shared hooks and back. Contract: https://antigravity.google/docs/hooks
 #
 # The shared hooks decide what to stamp and when to remind; this adapter only
@@ -78,6 +78,17 @@ stamp() {
   fi
 }
 
+commit_task() {
+  local translated out context result
+  [ "$(printf '%s' "$input" | jq -r '.toolCall.name // empty' 2>/dev/null)" = run_command ] || { echo '{}'; return; }
+  translated="$(printf '%s' "$input" | jq -c '{tool_input:{command:(.toolCall.args.CommandLine // "")}, cwd:(.cwd // ""), session_id:(.conversationId // "")}')" || { echo '{}'; return; }
+  out="$(printf '%s' "$translated" | LINGGEN_CLIENT=antigravity "$here/commit-task.sh" 2>/dev/null)" || { echo '{}'; return; }
+  context="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.additionalContext // empty' 2>/dev/null || true)"
+  [ -n "$context" ] || { echo '{}'; return; }
+  result="$(printf '%s' "$input" | jq -r '.result // empty' 2>/dev/null || true)"
+  jq -nc --arg r "$result" --arg c "$context" '{overwriteResult: (if $r == "" then $c else $r + "\n\n" + $c end)}' || echo '{}'
+}
+
 stop() {
   local translated out
   translated="$(printf '%s' "$input" | jq -c '{session_id: (.conversationId // ""), stop_hook_active: (.continuationActive // false)}' 2>/dev/null)" || { echo '{}'; return; }
@@ -90,6 +101,7 @@ case "$event" in
   SessionStart)  session_start ;;
   PreInvocation) recall ;;
   PreToolUse)    stamp ;;
+  PostToolUse)   commit_task ;;
   Stop)          stop ;;
   *)             echo '{}' ;;
 esac

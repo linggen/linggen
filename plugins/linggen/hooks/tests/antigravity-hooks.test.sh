@@ -34,7 +34,10 @@ class H(BaseHTTPRequestHandler):
         name = req.get("params", {}).get("name")
         op = req.get("params", {}).get("arguments", {}).get("op")
         with open(log, "a") as f: f.write("%s/%s turn=%s\n" % (name, op, self.headers.get("x-linggen-turn")))
-        if name == "memory_upkeep" and op == "recall": text = json.dumps({"rows": [{"id": "r1"}], "block": "From memory (preference, from=user, codex, 2026-11-01, score=0.90, id=r1): Alex likes short answers", "capture": "Memory capture: keep it."})
+        if name == "memory_upkeep" and op == "task_commit":
+            with open(log, "a") as f: f.write(json.dumps(req["params"]["arguments"]) + "\n")
+            text = json.dumps({"tasks": [{"id": "abcdefghij", "action": "advanced"}]})
+        elif name == "memory_upkeep" and op == "recall": text = json.dumps({"rows": [{"id": "r1"}], "block": "From memory (preference, from=user, codex, 2026-11-01, score=0.90, id=r1): Alex likes short answers", "capture": "Memory capture: keep it."})
         elif name == "memory_upkeep": text = json.dumps({"block": "CORE: Alex bakes sourdough"})
         elif name == "task_get": text = json.dumps({"tasks": [{"id": "held1"}], "reminder": "Finish the held task"})
         else: text = "[]"
@@ -83,6 +86,22 @@ out="$(hook '{"hookEventName":"PreToolUse","conversationId":"c2","toolCall":{"na
 printf '%s' "$out" | jq -e '.overwrite == {id:"t2", writer_session:"c2", writer_host:"antigravity"}' >/dev/null || fail "eager stamp: $out"
 [ "$(hook '{"hookEventName":"PreToolUse","conversationId":"c2","toolCall":{"name":"run_command","args":{}}}')" = '{}' ] || fail "stamped a non-MCP call"
 [ "$(hook '{"hookEventName":"PreToolUse","toolCall":{"name":"mcp_memory_memory_update","args":{"id":"t"}}}')" = '{}' ] || fail "stamped without a conversation"
+
+# PostToolUse passes a real scratch commit to the shared hook and preserves the tool result.
+jq -e '.linggen.PostToolUse[] | select(.matcher == "run_command") | .hooks[].command | test("antigravity.sh")' "$root/hooks.json" >/dev/null || fail "PostToolUse not registered"
+repo="$tmp/repo"; mkdir -p "$repo"
+git -C "$repo" init -q
+git -C "$repo" -c user.name=t -c user.email=t@example.com commit --allow-empty -q -m 'test change' -m 'Task: abcdefghij' || fail "scratch commit"
+sha="$(git -C "$repo" rev-parse HEAD)"
+payload="$(jq -nc --arg d "$repo" '{hookEventName:"PostToolUse", conversationId:"commit1", cwd:$d, result:"command succeeded", toolCall:{name:"run_command", args:{CommandLine:"git commit -m test"}}}')"
+out="$(hook "$payload")"
+printf '%s' "$out" | jq -e '.overwriteResult | contains("command succeeded") and contains("abcdefghij advanced")' >/dev/null || fail "commit context: $out"
+call="$(grep '"op": "task_commit"' "$tmp/calls.log" | tail -1)"
+printf '%s' "$call" | jq -e --arg s "$sha" '.sha == $s and .writer_session == "commit1" and .writer_host == "antigravity" and (.message | contains("Task: abcdefghij"))' >/dev/null || fail "commit not forwarded: $call"
+count="$(grep -c 'memory_upkeep/task_commit' "$tmp/calls.log")"
+payload="$(jq -nc --arg d "$repo" '{hookEventName:"PostToolUse", conversationId:"commit1", cwd:$d, toolCall:{name:"run_command", args:{CommandLine:"ls -la"}}}')"
+[ "$(hook "$payload")" = '{}' ] || fail "non-git command produced output"
+[ "$(grep -c 'memory_upkeep/task_commit' "$tmp/calls.log")" = "$count" ] || fail "non-git command forwarded"
 
 out="$(hook '{"hookEventName":"Stop","conversationId":"stop1","continuationActive":false}')"
 printf '%s' "$out" | jq -e '.decision == "continue" and .reason == "Finish the held task"' >/dev/null || fail "stop reminder: $out"
