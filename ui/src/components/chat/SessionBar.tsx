@@ -100,7 +100,8 @@ const Switch: React.FC<{ on: boolean; label: string; onToggle: () => void }> = (
   </button>
 );
 
-/** A panel under its pill, kept inside the row (so nothing is clipped at 370 px). */
+/** A panel under its pill, kept inside the row (so nothing is clipped at 370 px). It wraps its own text: the bar it
+    hangs from is `whitespace-nowrap` (ChatPanel's session-bar), and a hint that inherits that runs off the panel. */
 const Panel: React.FC<{ id: string; anchor: React.RefObject<HTMLElement | null>; row: React.RefObject<HTMLElement | null>; children: React.ReactNode }> = ({ id, anchor, row, children }) => {
   const [place, setPlace] = useState<{ left: number; width: number }>({ left: 0, width: 0 });
   useLayoutEffect(() => {
@@ -111,7 +112,7 @@ const Panel: React.FC<{ id: string; anchor: React.RefObject<HTMLElement | null>;
   }, [anchor, row]);
   return (
     <div id={id} role="dialog" data-bar-panel style={place.width ? { left: place.left, width: place.width } : { visibility: 'hidden' }}
-      className="absolute top-full z-30 mt-1 max-h-[70vh] overflow-y-auto rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-lg dark:border-white/10 dark:bg-slate-800 dark:text-slate-200">
+      className="absolute top-full z-30 mt-1 max-h-[70vh] overflow-y-auto whitespace-normal rounded-xl border border-slate-200 bg-white p-3 text-[12px] text-slate-700 shadow-lg dark:border-white/10 dark:bg-slate-800 dark:text-slate-200">
       {children}
     </div>
   );
