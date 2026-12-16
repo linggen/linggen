@@ -257,32 +257,22 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
   const press = useLongPress(() => setMenu(true));
   const done = card.lane === 'close';
   const links = linkGroups(card.links);
-  // A long card folds: title 3 lines, next and reason 2 each (Hanli 2026-12-13); 「展开」 opens the whole
-  // row in a dialog where he is, never below the wall (Hanli 2026-12-14).
-  const [long, setLong] = useState(false);
-  const textRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const clamped = textRef.current?.querySelectorAll<HTMLElement>('[data-clamp]') ?? [];
-    setLong([...clamped].some((el) => el.scrollHeight > el.clientHeight + 1));
-  }, [card.title, card.waitingFor, card.next, card.why]);
+  // A long card folds: title 3 lines, next and reason 2 each (Hanli 2026-12-13); the whole card opens the row in a
+  // dialog — no 「展开」 button of its own (Hanli 2026-12-16: 「去掉card里这个展开按钮」).
   const clamp = (lines: 2 | 3) => (lines === 3 ? 'line-clamp-3' : 'line-clamp-2');
   return (
     <article {...press} data-testid="board-card" data-lane={card.lane}
       className={`group relative mb-2 rounded-lg border border-stone-200 dark:border-white/10 border-l-[3px] bg-white dark:bg-slate-900 px-2.5 py-2 cursor-pointer select-none ${EDGE[card.lane]}`}
       onClick={() => onOpen(card.id)}>
-      <div ref={textRef}>
+      <div>
       <div className="flex items-start gap-1">
-        <p data-no-i18n data-clamp className={`flex-1 min-w-0 text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100 break-words ${clamp(3)}`}>{card.title}</p>
+        <p data-no-i18n className={`flex-1 min-w-0 text-[13px] font-semibold leading-snug text-slate-800 dark:text-slate-100 break-words ${clamp(3)}`}>{card.title}</p>
         <ItemMenu verbs={verbsFor(card)} open={menu} setOpen={setMenu} />
       </div>
       {card.holder && <HolderLine holder={card.holder} className="mt-0.5" />}
-      {card.waitingFor && <p data-testid="board-waiting-for" data-clamp className={`mt-1 text-xs text-amber-700 dark:text-amber-400 break-words ${clamp(2)}`}><span>Waiting for you</span> · <span data-no-i18n>{card.waitingFor}</span></p>}
-      {card.next && !done && <p data-clamp className={`mt-1 text-xs text-slate-700 dark:text-slate-200 break-words ${clamp(2)}`}><span className="text-slate-400">Next</span> · <span data-no-i18n>{card.next}</span></p>}
-      {card.why && !done && <p data-clamp className={`mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 break-words ${clamp(2)}`}><span>Reason</span> · <span data-no-i18n>{card.why}</span></p>}
-      {long && (
-        <button type="button" data-testid="board-card-fold" className="mt-0.5 text-[11px] text-blue-600 dark:text-blue-400 hover:underline"
-          onClick={(e) => { e.stopPropagation(); onOpen(card.id); }}>Show all</button>
-      )}
+      {card.waitingFor && <p data-testid="board-waiting-for" className={`mt-1 text-xs text-amber-700 dark:text-amber-400 break-words ${clamp(2)}`}><span>Waiting for you</span> · <span data-no-i18n>{card.waitingFor}</span></p>}
+      {card.next && !done && <p className={`mt-1 text-xs text-slate-700 dark:text-slate-200 break-words ${clamp(2)}`}><span className="text-slate-400">Next</span> · <span data-no-i18n>{card.next}</span></p>}
+      {card.why && !done && <p className={`mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 break-words ${clamp(2)}`}><span>Reason</span> · <span data-no-i18n>{card.why}</span></p>}
       </div>
       {(onClose || onRewrite) && (
         <p className="mt-1 flex flex-wrap items-center gap-1 text-[11.5px] text-amber-700 dark:text-amber-400">

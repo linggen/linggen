@@ -138,12 +138,11 @@ test('the wall reads the store\'s task lists, and a move sends the status with i
   ]);
 });
 
-test('a long card folds: title 3 lines, next and reason 2; 展开 opens the dialog, never a panel below the wall (Hanli 2026-12-13, 12-14)', () => {
+test('a long card folds: title 3 lines, next and reason 2; the card opens the dialog, never a panel below the wall (Hanli 2026-12-13, 12-14, 12-16)', () => {
   const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
-  assert.equal(board.match(/data-clamp /g)?.length, 4);
+  assert.equal(board.match(/\$\{clamp\([23]\)\}/g)?.length, 4);
   assert.match(board, /lines === 3 \? 'line-clamp-3' : 'line-clamp-2'/);
-  assert.equal(board.match(/data-testid="board-card-fold"/g)?.length, 1);
-  assert.match(board, /onClick=\{\(e\) => \{ e\.stopPropagation\(\); onOpen\(card\.id\); \}\}>Show all<\/button>/);
+  assert.doesNotMatch(board, /board-card-fold|>Show all</, 'the card itself opens the dialog; no 展开 button (Hanli 2026-12-16)');
   // The row in full is a dialog (ModalShell), and its text is shown once: no raw <pre> copy beside it.
   assert.match(board, /<ModalShell wide title=/);
   assert.doesNotMatch(board, /<pre /);
