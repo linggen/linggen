@@ -89,8 +89,10 @@ pub enum PromptKind {
 pub enum OnceAsk {
     /// The command's effect leaves this machine (`outward`).
     Outward,
-    /// A rule in the person's Claude Code settings asks before this action
-    /// (`claude_rules`).
+    /// A rule asks before this action whatever the grants: one in the
+    /// person's Claude Code settings (`claude_rules`), or the engine's own
+    /// for a write into Linggen's config or a credential place
+    /// (`sensitive::on_write`).
     Rule,
     /// The action destroys what it acts on (`ActionClass::Destructive`).
     Destroys,
@@ -822,6 +824,12 @@ pub(crate) fn check_permission_under_rules(
         coding,
         (origin, declined, approved),
     );
+    let result = guard_protected_writes(
+        result,
+        &written_paths(tool, bash_command, file_path, session_cwd),
+        action_tier(tool, bash_command, action_tier_override, coding).0,
+        format!("{tool} {}", bash_command.or(file_path).unwrap_or(tool)),
+    );
     let result = match bash_command.filter(|cmd| {
         tool == "Bash" && (super::outward::is_outward(cmd)
             || inner.iter().any(|text| super::outward::is_outward(text)))
@@ -851,6 +859,60 @@ pub(crate) fn check_permission_under_rules(
         }
         _ => result,
     }
+}
+
+/// The files a call writes, as far as the gate can see: a file tool's path;
+/// what a command — and a shell it hands literal text to (`sh -c '…'`) —
+/// writes ([`command_writes`]). Any other tool writes nothing seen here.
+fn written_paths(tool: &str, bash_command: Option<&str>, file_path: Option<&str>, session_cwd: &Path) -> Vec<PathBuf> {
+    match (tool, bash_command, file_path) {
+        ("Write" | "Edit", _, Some(file)) => vec![resolve_against(file, session_cwd)],
+        ("Bash", Some(cmd), _) => std::iter::once(cmd.to_string())
+            .chain(literal_shell_commands(cmd))
+            .flat_map(|text| command_writes(&text, session_cwd))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// An agent's write into a protected place (`sensitive::on_write`) is
+/// judged whatever the grants — admin on all directories included. A
+/// refusal stands over what the check would do. An ask replaces what it
+/// would allow or ask with a one-time ask naming the place: allow once or
+/// deny, no grant offered, since none would cover the next write. A
+/// refusal the check made stays one; the outward ask, a Claude Code rule's
+/// ask and a turn's ceiling are applied after.
+fn guard_protected_writes(
+    result: PermissionCheckResult,
+    written: &[PathBuf],
+    tier: PermissionMode,
+    tool_summary: String,
+) -> PermissionCheckResult {
+    let mut ask = None;
+    for path in written {
+        match super::sensitive::on_write(path) {
+            Some(super::sensitive::OnWrite::Refuse(why)) => return PermissionCheckResult::Blocked(why.into()),
+            Some(super::sensitive::OnWrite::AskOnce(why)) => {
+                ask.get_or_insert((path, why));
+            }
+            None => {}
+        }
+    }
+    let Some((path, why)) = ask else {
+        return result;
+    };
+    if matches!(result, PermissionCheckResult::Blocked(_)) {
+        return result;
+    }
+    PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling {
+        target_mode: tier,
+        path: normalize_path(&path.to_string_lossy()),
+        directories: Vec::new(),
+        tool_summary,
+        reason: Some(why.into()),
+        once: Some(OnceAsk::Rule),
+        scoped_read: false,
+    })
 }
 
 /// An action above a turn's ceiling: refused, with what it needs and the
@@ -1097,7 +1159,7 @@ fn check_grants(
                 }
             }
             let mut recursive_roots = Vec::new();
-            let targets = command_targets_and_roots(cmd, session_cwd, &mut recursive_roots);
+            let targets = command_targets_and_roots(cmd, session_cwd, &mut recursive_roots, &mut Vec::new());
             if action_tier == PermissionMode::Read {
                 let mut ask = None;
                 for root in recursive_roots {
@@ -1598,7 +1660,17 @@ fn copy_sources(tokens: &[Token]) -> Vec<usize> {
 /// Text the command carries is not a target: a heredoc body, or the pattern
 /// of grep, sed, awk or jq (see `shell_text`).
 fn command_target_levels(cmd: &str, session_cwd: &Path) -> Vec<(PathBuf, TargetKind)> {
-    command_targets_and_roots(cmd, session_cwd, &mut Vec::new())
+    command_targets_and_roots(cmd, session_cwd, &mut Vec::new(), &mut Vec::new())
+}
+
+/// The files a Bash command writes, as far as its words show: where its
+/// output is redirected, and what a program that changes what it names is
+/// given (not a copy's source) — each resolved where the shell would.
+/// A file a script or a tool writes once it runs is not seen.
+fn command_writes(cmd: &str, session_cwd: &Path) -> Vec<PathBuf> {
+    let mut written = Vec::new();
+    command_targets_and_roots(cmd, session_cwd, &mut Vec::new(), &mut written);
+    written
 }
 
 /// For each token, whether it stands in a pipeline whose every segment only
@@ -1643,7 +1715,12 @@ fn reading_pipelines(tokens: &[Token], cmd: &str) -> Vec<bool> {
     out
 }
 
-fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mut Vec<PathBuf>) -> Vec<(PathBuf, TargetKind)> {
+fn command_targets_and_roots(
+    cmd: &str,
+    session_cwd: &Path,
+    recursive_roots: &mut Vec<PathBuf>,
+    written: &mut Vec<PathBuf>,
+) -> Vec<(PathBuf, TargetKind)> {
     let cmd = strip_heredoc_bodies(cmd);
     let cmd = cmd.as_str();
     let mut cwd = session_cwd.to_path_buf();
@@ -1670,6 +1747,8 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
     // operands are judged at read (doc/permission-spec.md § Coding sessions).
     let reading = reading_pipelines(&tokens, cmd);
     let mut segment_reads = false;
+    // Whether the segment's program changes what it names (`command_writes`).
+    let mut segment_writes = false;
     for (index, (token, text)) in tokens.iter().zip(text).enumerate() {
         if index < inspected_until {
             continue;
@@ -1713,6 +1792,13 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
                 })
                 .collect();
             segment_reads = reading[index];
+            let raw: Vec<String> = words.iter().map(|word| word.to_string()).collect();
+            let (outputs, program_writes) = super::classify::segment_writes(&raw);
+            segment_writes = program_writes;
+            for file in outputs.iter().filter(|f| *f != "-" && !f.starts_with('&') && !is_device_stream(f)) {
+                written.push(resolve_bash_arg(file, &cwd));
+            }
+            written.extend(into_folder(&words, &cwd));
             let operand = if segment_reads { TargetKind::ReadOperand } else { TargetKind::Full };
             // `known_program`'s option grammar identifies the input suffix.
             if let Some(files) = super::classify::literal_inspection_operands(&words) {
@@ -1794,6 +1880,9 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
             } else {
                 TargetKind::Full
             };
+            if kind == TargetKind::Full && segment_writes {
+                written.push(resolve_bash_arg(&token, &cwd));
+            }
             out.push((resolve_bash_arg(&token, &cwd), kind));
         }
         // Program names and cd flags as the shell passes them (`\rm`, `'cp'`).
@@ -1808,6 +1897,26 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
         at_command = false;
     }
     out
+}
+
+/// What a copy, move or link into a folder writes: `cp a b DIR` writes
+/// `DIR/a` and `DIR/b` when its last operand is a folder that exists.
+fn into_folder(words: &[&str], cwd: &Path) -> Vec<PathBuf> {
+    let Some((program, args)) = command_run(words).split_first() else {
+        return Vec::new();
+    };
+    if !matches!(file_name(program).as_str(), "cp" | "mv" | "install" | "ln" | "rsync") {
+        return Vec::new();
+    }
+    let operands: Vec<String> = args.iter().map(|word| dequote(word)).filter(|word| !word.starts_with('-')).collect();
+    let Some((dest, sources)) = operands.split_last() else {
+        return Vec::new();
+    };
+    let folder = resolve_bash_arg(dest, cwd);
+    if !folder.is_dir() {
+        return Vec::new();
+    }
+    sources.iter().filter_map(|source| Path::new(source).file_name()).map(|name| folder.join(name)).collect()
 }
 
 /// The file operand of `tail FILE`, `tail -N FILE` or `tail -n N FILE`.

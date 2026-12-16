@@ -209,6 +209,8 @@ const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     ("src/server/mcp_agent.rs", 1, "a test"),
     ("crates/linggen-engine/src/engine/tool_exec_app_action_tests.rs", 2, "tests"),
     ("crates/linggen-engine/src/engine/permission/read_policy_tests.rs", 1, "a test"),
+    ("crates/linggen-engine/src/engine/permission/write_guard_tests.rs", 1, "a test"),
+    ("crates/linggen-engine/src/engine/permission/sensitive.rs", 1, "its tests"),
     ("crates/linggen-engine/src/engine/permission/ceiling_tests.rs", 1, "a test"),
     (
         "crates/linggen-engine/src/extensions/missions/mod.rs",

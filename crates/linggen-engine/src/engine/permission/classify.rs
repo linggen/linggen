@@ -355,32 +355,62 @@ fn runs_given_text(program: &str, args: &[String]) -> bool {
 /// The command's own words (dequoted), and whether output is redirected to
 /// a file. `/dev/null` and fd duplication (`2>&1`) write nothing.
 fn split_redirects(raw: &[String]) -> (Vec<String>, bool) {
+    let parts = redirect_parts(raw);
+    let words = parts.program.iter().map(|word| dequote(word)).collect();
+    (words, parts.dangling || !parts.outputs.is_empty())
+}
+
+/// What one segment of a command writes, as far as its words show: the
+/// files its output is redirected to, and whether its program changes what
+/// it names, judged with the redirects set aside (`cat x > y` writes `y`,
+/// never `x`). The gate's write guard reads it (`model::command_writes`).
+pub(super) fn segment_writes(raw: &[String]) -> (Vec<String>, bool) {
+    let parts = redirect_parts(raw);
+    let writes = parts.program.is_empty() || classify_segment(&parts.program, false).0 != Read;
+    (parts.outputs, writes)
+}
+
+/// A segment's words split at its output redirections.
+struct RedirectParts {
+    /// The program's own words, as written.
+    program: Vec<String>,
+    /// The files output goes to (dequoted), but `/dev/null` and fd
+    /// duplication (`2>&1`), which write nothing.
+    outputs: Vec<String>,
+    /// A redirection with no file after it.
+    dangling: bool,
+}
+
+fn redirect_parts(raw: &[String]) -> RedirectParts {
     let harmless = |t: &str| matches!(t, "/dev/null" | "&1" | "&2");
-    let mut words = Vec::new();
-    let mut redirect = false;
+    let mut parts = RedirectParts { program: Vec::new(), outputs: Vec::new(), dangling: false };
     let mut awaiting_target = false;
     for word in raw {
         if awaiting_target {
-            redirect |= !harmless(&dequote(word));
+            let target = dequote(word);
+            if !harmless(&target) {
+                parts.outputs.push(target);
+            }
             awaiting_target = false;
             continue;
         }
         let Some(i) = unquoted_redirect_at(word) else {
-            words.push(dequote(word));
+            parts.program.push(word.clone());
             continue;
         };
         let before = &word[..i];
         if !before.is_empty() && !before.chars().all(|c| c.is_ascii_digit() || c == '&') {
-            words.push(dequote(before));
+            parts.program.push(before.to_string());
         }
         let target = dequote(word[i..].trim_start_matches(['>', '|']));
         if target.is_empty() {
             awaiting_target = true;
-        } else {
-            redirect |= !harmless(&target);
+        } else if !harmless(&target) {
+            parts.outputs.push(target);
         }
     }
-    (words, redirect || awaiting_target)
+    parts.dangling = awaiting_target;
+    parts
 }
 
 pub(super) fn unquoted_redirect_at(word: &str) -> Option<usize> {

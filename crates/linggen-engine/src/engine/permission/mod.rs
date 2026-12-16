@@ -51,6 +51,8 @@ mod gate_copy_tests;
 mod outward_tests;
 #[cfg(test)]
 mod shown_labels_tests;
+#[cfg(test)]
+mod write_guard_tests;
 
 pub use action_class::ActionClass;
 pub use claude_rules::{is_refusal as is_claude_refusal, ClaudeRules};
