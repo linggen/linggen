@@ -9,6 +9,7 @@ import { CollapsibleCard } from './CollapsibleCard';
 import { SkeletonRows } from './Skeleton';
 import { useWallGlance } from '../hooks/useWallGlance';
 import { LANE_LABEL, type OpenLane, type WallTarget } from './memory/boardLanes.mts';
+import { HolderLine } from './memory/HolderLine';
 import { STATUS_DOT } from './memory/memoryStyle';
 
 const LINK = 'hover:underline text-slate-500 dark:text-slate-400';
@@ -52,6 +53,7 @@ export const TaskWallCard: React.FC<{ onOpen: (target: WallTarget) => void }> = 
                         <span role="img" aria-label={LANE_LABEL[row.lane]} className={`mt-1.5 size-1.5 shrink-0 rounded-full ${STATUS_DOT[row.lane]}`} />
                         <span data-no-i18n className="line-clamp-2 break-words">{row.title}</span>
                       </button>
+                      {row.holder && <HolderLine holder={row.holder} className="pl-3" />}
                     </li>
                   ))}
                 </ul>

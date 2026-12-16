@@ -516,13 +516,16 @@ must be easy to write, hard to miss, and visible to the person.
     which neither meets a hold nor becomes the last writer; any row that is
     not `active`, so setting a `todo` or `waiting` task `active` is the claim
     and the claimer becomes its last writer.
-  - `task_get` shows each task's `writer` — `{host, session, age}` — for an
-    agent to compare with its own session.
+  - `task_get` shows each task's `writer` — `{host, session, age, at}` — for an
+    agent to compare with its own session; the board reads `at` to word the age
+    itself.
   - Not covered: the age is the row's `updated_at`, so a page or dream write
     makes a holder look fresher; the check reads then writes, so two sessions
     inside one request can both pass; the expiry sweep and a replica's lost
-    write (`ops/memory/lost.rs`, which makes the row `todo`) do not ask. Not
-    built: the board's who/age (NZkHndklMd), a session-end reminder
+    write (`ops/memory/lost.rs`, which makes the row `todo`) do not ask. Built
+    (NZkHndklMd): the board's who/age — on an `active` card, the program, the
+    first 8 characters of the session and the age, 「可能没人在做」 past a day; the
+    person moves it back with the card's existing 退回待办. Not built: a session-end reminder
     (Le4obiBnqW).
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.

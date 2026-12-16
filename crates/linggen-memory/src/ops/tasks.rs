@@ -220,6 +220,9 @@ fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
             "host": host,
             "session": session,
             "age": claim::age(row.activity_timestamp(), now),
+            // The same moment as a timestamp: the board words its own age
+            // and marks a long-idle one from it, so the age does not go stale.
+            "at": row.activity_timestamp().to_rfc3339(),
         });
     }
     if let Some(links) = row.links.as_ref().filter(|l| !l.is_empty()) {

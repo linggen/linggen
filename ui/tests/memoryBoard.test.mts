@@ -4,8 +4,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { buildBoard, checkCard, dayBefore, foldedLine, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard } from '../src/components/memory/boardLanes.mts';
-import { memory, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
+import { buildBoard, checkCard, dayBefore, foldedLine, holderAge, holderOf, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard, wallGlance } from '../src/components/memory/boardLanes.mts';
+import { memory, updateBody, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
 const W = '/Users/alex/work';
@@ -159,7 +159,7 @@ test('the board\'s words read in Chinese', () => {
   const ZH: Record<string, string> = new Function(
     readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
   )();
-  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Waiting for you', '等你'], ['Hand back to Ling', '交回 Ling']]) {
+  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Waiting for you', '等你'], ['Hand back to Ling', '交回 Ling'], ['Maybe nobody is on it', '可能没人在做'], ['12m ago', '12 分钟前'], ['3h ago', '3 小时前'], ['2d ago', '2 天前']]) {
     assert.equal(translateFrom(ZH, en), zh);
   }
 });
@@ -170,4 +170,50 @@ test('the old Review tab stays gone: the wall is its only home', () => {
   const tab = readFileSync(new URL('MemoryTab.tsx', dir), 'utf8');
   assert.doesNotMatch(tab, /'Review'/);
   assert.match(tab, /<MemoryBoard /);
+});
+
+// ── who holds an active task, and since when (NZkHndklMd) ───────────────────
+
+const NOW = Date.parse('2026-12-16T12:00:00Z');
+const wroteAt = (minutesAgo: number, host: string | null = 'claude-code', session = 'a1b2c3d4-0000-4e5f'): TaskItem['writer'] =>
+  ({ host, session, age: '', at: new Date(NOW - minutesAgo * 60_000).toISOString() });
+
+test('an active card names the program, the first 8 characters of the session, and how long ago', () => {
+  const card = taskCard(task('A1', 'active', { writer: wroteAt(12) }));
+  assert.deepEqual(card.holder && { program: card.holder.program, session: card.holder.session }, { program: 'Claude Code', session: 'a1b2c3d4' });
+  assert.deepEqual(holderAge(card.holder!, NOW), { age: '12m ago', idle: false });
+  assert.equal(holderOf(task('A2', 'active', { writer: wroteAt(5, 'codex') }))?.program, 'Codex');
+  assert.equal(holderOf(task('A3', 'active', { writer: wroteAt(5, 'linggen') }))?.program, 'Linggen');
+  assert.equal(holderOf(task('A4', 'active', { writer: wroteAt(5, null) }))?.program, '', 'an old row has no host: the session alone');
+});
+
+test('over a day since its last write: 「可能没人在做」; a day or less is not', () => {
+  assert.equal(holderAge(holderOf(task('A', 'active', { writer: wroteAt(24 * 60) }))!, NOW).idle, false);
+  assert.deepEqual(holderAge(holderOf(task('A', 'active', { writer: wroteAt(24 * 60 + 1) }))!, NOW), { age: '1d ago', idle: true });
+  assert.deepEqual(holderAge(holderOf(task('A', 'active', { writer: wroteAt(3 * 24 * 60) }))!, NOW), { age: '3d ago', idle: true });
+});
+
+test('only an active task carries a holder; one the store names no writer for carries none', () => {
+  assert.equal(taskCard(task('T1', 'todo', { writer: wroteAt(5) })).holder, undefined);
+  assert.equal(taskCard(task('A1', 'active')).holder, undefined);
+  assert.equal(holderOf(task('A1', 'active', { writer: { host: 'codex', session: 'x', age: '', at: 'not a time' } })), undefined);
+});
+
+test('the home card\'s rows carry the holder from the wall\'s own card', () => {
+  const rows = wallGlance([task('A1', 'active', { writer: wroteAt(5) }), task('T1', 'todo')]).rows;
+  assert.equal(rows.find((r) => r.id === 'A1')?.holder?.session, 'a1b2c3d4');
+  assert.equal(rows.find((r) => r.id === 'T1')?.holder, undefined);
+});
+
+test('setting it back to todo is the page\'s own write: no session, so the store never refuses it', () => {
+  const body = updateBody('A1', { status: 'todo', log_line: 'its session died' });
+  assert.equal('writer_session' in body || 'writer_host' in body || 'source_session' in body, false);
+  assert.deepEqual(movesFrom('active'), ['todo', 'close']);
+  assert.equal(needsReason('todo'), true);
+});
+
+test('the wall\'s card and the home card draw one HolderLine', () => {
+  const read = (p: string) => readFileSync(new URL(`../src/${p}`, import.meta.url), 'utf8');
+  assert.match(read('components/memory/MemoryBoard.tsx'), /<HolderLine holder=\{card\.holder\}/);
+  assert.match(read('components/TaskWallCard.tsx'), /<HolderLine holder=\{row\.holder\}/);
 });

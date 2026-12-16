@@ -7,7 +7,7 @@
  */
 
 import type { MemoryRow, TaskItem, TaskLink, TaskStatus } from './memoryApi.mts';
-import { namedRows, textAndLog } from './memoryFormat.mts';
+import { namedRows, relAge, textAndLog } from './memoryFormat.mts';
 
 /** `waiting` (等你) comes first: what the person must answer, try or do. */
 export type Lane = 'waiting' | 'todo' | 'active' | 'check' | 'close';
@@ -27,6 +27,31 @@ export interface WallTarget { lane?: Lane; card?: string }
 
 /** How far back the done column looks, in days (today counts as one). */
 export const DONE_DAYS = 7;
+
+/** Who holds an `active` task: the program of its last writer, the first
+ *  characters of its session, and when it last wrote (ISO time). */
+export interface Holder { program: string; session: string; at: string }
+
+/** An active task nobody has written to for this long may have no one on it. */
+export const IDLE_HOLDER_MS = 24 * 3_600_000;
+
+const PROGRAMS: Record<string, string> = { 'claude-code': 'Claude Code', codex: 'Codex', linggen: 'Linggen' };
+
+/** The holder of a task, from the store's `writer`; none when it says none or
+ *  its time is unreadable. The page only shows it — the store decides who holds. */
+export function holderOf(t: TaskItem): Holder | undefined {
+  const w = t.writer;
+  if (!w || Number.isNaN(Date.parse(w.at))) return undefined;
+  const host = w.host?.trim() ?? '';
+  return { program: PROGRAMS[host] ?? host, session: w.session.slice(0, 8), at: w.at };
+}
+
+/** How long ago the holder wrote, as the Memory tab words every time
+ *  (`relAge`: `12m ago`, `3h ago`), and whether that is more than a day —
+ *  long enough that no one may be working on it. */
+export function holderAge(holder: Holder, now: number = Date.now()): { age: string; idle: boolean } {
+  return { age: relAge(holder.at, now), idle: now - Date.parse(holder.at) > IDLE_HOLDER_MS };
+}
 
 /** One card, whichever lane it is in. */
 export interface Card {
@@ -49,6 +74,8 @@ export interface Card {
   theirs?: boolean;
   /** The local day it was last written, `YYYY-MM-DD`. */
   touched?: string;
+  /** An active task's holder: which session is working it. */
+  holder?: Holder;
 }
 
 export interface Board {
@@ -77,6 +104,7 @@ export function taskCard(t: TaskItem): Card {
     links: t.links ?? [],
     untouched: t.status !== 'close' && t.status !== 'waiting' && t.untouched_days ? t.untouched_days : undefined,
     touched: t.touched,
+    holder: t.status === 'active' ? holderOf(t) : undefined,
   };
 }
 
@@ -157,7 +185,7 @@ export const GLANCE_LANES: readonly OpenLane[] = ['waiting', 'active', 'todo'];
 
 export interface Glance {
   counts: Record<OpenLane, number>;
-  rows: { id: string; title: string; lane: OpenLane }[];
+  rows: { id: string; title: string; lane: OpenLane; holder?: Holder }[];
 }
 
 /** What the home card shows of the wall: the wall's own lanes, counted, and
@@ -166,7 +194,7 @@ export interface Glance {
 export function wallGlance(open: TaskItem[], today: string = localDay()): Glance {
   const { lanes } = buildBoard(open, [], [], today);
   const rows = GLANCE_LANES
-    .flatMap((lane) => lanes[lane].map((c) => ({ id: c.id, title: c.title, lane })));
+    .flatMap((lane) => lanes[lane].map((c) => ({ id: c.id, title: c.title, lane, holder: c.holder })));
   return {
     counts: { waiting: lanes.waiting.length, active: lanes.active.length, todo: lanes.todo.length },
     rows,

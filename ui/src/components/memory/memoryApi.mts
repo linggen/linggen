@@ -61,6 +61,10 @@ export interface TaskItem {
   links?: TaskLink[];
   /** An open task untouched this many days (two or more). */
   untouched_days?: number;
+  /** The session that wrote it last (`ops/tasks.rs` `item`): its program
+   *  (`claude-code`, `codex`, `linggen`; absent on an old row), its id, and
+   *  when — `at` is an ISO time, `age` the store's own English words for it. */
+  writer?: { host?: string | null; session: string; age: string; at: string };
 }
 export interface Tasks { total: number; tasks: TaskItem[]; more?: number }
 

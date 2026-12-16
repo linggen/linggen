@@ -369,7 +369,11 @@ mod tests {
         let listed = call(&state, "tasks", json!({})).await.unwrap();
         let item = &listed["tasks"][0];
         assert_eq!(item["id"], task.id.as_str());
-        assert_eq!(item["writer"], json!({"host": "claude-code", "session": "aaaaaaaa-1", "age": "7 min ago"}));
+        assert_eq!(item["writer"]["host"], "claude-code");
+        assert_eq!(item["writer"]["session"], "aaaaaaaa-1");
+        assert_eq!(item["writer"]["age"], "7 min ago");
+        let at = item["writer"]["at"].as_str().expect("the write's time, for the board");
+        assert!(DateTime::parse_from_rfc3339(at).is_ok(), "{at}");
         // One written by no session shows none.
         let page = put(&state, Status::Todo, None).await;
         let one = call(&state, "tasks", json!({"task_id": page.id})).await.unwrap();

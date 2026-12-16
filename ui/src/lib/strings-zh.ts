@@ -908,6 +908,7 @@ export const ZH: Record<string, string> = {
   'Show all': '展开',
   'Your words': '你写的',
   '{n} days untouched': '{n} 天没动',
+  'Maybe nobody is on it': '可能没人在做',
   '{n} more cards': '还有 {n} 张',
   '{n} more rules and decisions': '另有 {n} 条规矩和决定',
   '1 more rule or decision': '另有 1 条规矩和决定',
