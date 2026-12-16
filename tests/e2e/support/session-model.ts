@@ -13,7 +13,7 @@ export async function openModelPanel(page: Page) {
 /** Model rows show the provider's model name, not its configuration id. */
 export async function pickModel(page: Page, name: string) {
   const panel = await openModelPanel(page);
-  const row = panel.locator('[role="group"] > button:not(:first-child)').filter({ has: page.locator('[data-no-i18n]', { hasText: name }) });
+  const row = panel.locator('[role="group"] > div:not(:first-child) > button[aria-pressed]:not([data-testid="model-make-default"])').filter({ has: page.locator('[data-no-i18n]', { hasText: name }) });
   await expect(row).toHaveCount(1);
   await row.click();
   await expect(row).toHaveAttribute('aria-pressed', 'true');

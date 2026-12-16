@@ -20,8 +20,12 @@ test('a new install shows an empty chat and asks to sign in on the first message
   await expectWebRtc(page, httpRequests);
   await expect(page.getByTestId('session-list-empty')).toBeVisible();
   await expect(page.getByTestId('account-sign-in')).toBeVisible();
-  // The first-run Linggen Cloud model (the starter, before any list is read) is offered.
+  // The model card moved to Settings; the first-run starter is still offered there.
+  await page.getByTitle('Settings', { exact: true }).click();
+  await page.getByRole('button', { name: 'Models', exact: true }).click();
   await expect(page.getByText('qwen3.8-flash').first()).toBeVisible();
+  await page.goto(world.url);
+  await expectWebRtc(page, httpRequests);
 
   await send(page, 'Hello?');
   const c = chat(page);

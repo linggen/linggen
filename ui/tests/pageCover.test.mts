@@ -8,11 +8,13 @@ const part = bridge.slice(bridge.indexOf('// All cover sources meet here:'), bri
   .replaceAll('export function ', 'function ');
 
 test('cover sources combine, report initial state and trust only the parent', () => {
-  const listeners = new Map<string, Function>();
+  type CoverMessage = { source: object; origin: string; data: { type: string; covered: boolean } };
+  type CoverApi = { onCover: (fn: (covered: boolean) => void) => () => void; setCover: (source: string, covered: boolean) => void; isCovered: () => boolean };
+  const listeners = new Map<string, (event: CoverMessage) => void>();
   const parent = { postMessage() {} };
-  const window = { parent, location: { origin: 'https://example.test' }, addEventListener: (n: string, fn: Function) => listeners.set(n, fn) };
+  const window = { parent, location: { origin: 'https://example.test' }, addEventListener: (n: string, fn: (event: CoverMessage) => void) => listeners.set(n, fn) };
   runInNewContext(part, { window, mount() {}, openModels() {} });
-  const api = (window as any).LinggenUI;
+  const api = (window as typeof window & { LinggenUI: CoverApi }).LinggenUI;
   const seen: boolean[] = [];
   const off = api.onCover((v: boolean) => seen.push(v));
   api.setCover('sheet', true);

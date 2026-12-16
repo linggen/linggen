@@ -89,6 +89,7 @@ test.describe('the default model is a Claude model', () => {
     const model = page.getByTestId('default-chat');
     await model.selectOption('fake-sol');
     await expect(pick).toHaveAttribute('data-choice', 'medium');
+    await expect(slider).toBeEnabled();
     await slider.press('End');
     await expect(pick).toHaveAttribute('data-choice', 'high');
     await expect(slider).toBeEnabled();
