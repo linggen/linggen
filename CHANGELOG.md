@@ -1,7 +1,25 @@
 # Changelog
 
-## [Unreleased]
+## [3.2.0] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
 
+- **A task has one holder.** An agent takes only a task that is to do; a
+  task another session has in progress is refused to every other session
+  (Claude Code, Codex, Antigravity or Linggen's own chats), with who holds it
+  and since when. Your own edits on the board are never refused.
+- **The wall shows who.** Each task in progress names its agent and session
+  and how long since it wrote; past a day it reads 「可能没人在做」, and you
+  move it back to to-do from its menu.
+- **Nothing is left half-taken.** A Claude Code, Codex or Antigravity session
+  that stops while holding a task is reminded once to finish it or put it
+  back; so is a Linggen run that ends. Codex asks you once to trust the
+  plugin's new hooks.
+- **Waiting on you.** A task can wait for you: its 「等你」 line says what you
+  must do, and it heads the board in its own lane. The home page's 任务墙 card
+  takes the 模型 card's place.
+- **Copy a session's id.** The session's top bar shows its id; one click
+  copies it.
+- **Answer a card aloud.** In a voice talk, a permission card can be
+  answered by saying 「允许」.
 - **Pictures come from Linggen Cloud.** Ask Ling for a drawing and Linggen
   Cloud draws it with qwen-image-3.0 — square, portrait or landscape — for
   subscribers, $0.03 a picture from the same allowance. Without a
