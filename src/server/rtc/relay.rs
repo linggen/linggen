@@ -126,35 +126,115 @@ where
     }
 }
 
+const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(300);
+const HEARTBEAT_ERROR_INITIAL: Duration = Duration::from_secs(10);
+const HEARTBEAT_ERROR_MAX: Duration = Duration::from_secs(60);
+const WAKE_TICK: Duration = Duration::from_secs(15);
+
+enum HeartbeatOutcome {
+    Ok,
+    AuthRejected,
+    TransientError,
+}
+
+/// Sleep until `wait` has elapsed by either monotonic time or wall-clock
+/// (`SystemTime`), waking at `tick` intervals so a Mac returning from sleep
+/// does not sit out the rest of a pre-sleep timer.
+async fn sleep_wall_or_mono(wait: Duration, tick: Duration) {
+    sleep_wall_or_mono_with(
+        wait,
+        tick,
+        std::time::Instant::now,
+        std::time::SystemTime::now,
+        tokio::time::sleep,
+    )
+    .await;
+}
+
+async fn sleep_wall_or_mono_with<F, Fut>(
+    wait: Duration,
+    tick: Duration,
+    now_mono: impl Fn() -> std::time::Instant,
+    now_wall: impl Fn() -> std::time::SystemTime,
+    mut sleep: F,
+) where
+    F: FnMut(Duration) -> Fut,
+    Fut: std::future::Future<Output = ()>,
+{
+    let start_mono = now_mono();
+    let start_wall = now_wall();
+    let step_cap = tick.max(Duration::from_millis(1));
+    loop {
+        let mono_elapsed = now_mono().saturating_duration_since(start_mono);
+        let wall_elapsed = now_wall()
+            .duration_since(start_wall)
+            .unwrap_or(Duration::ZERO);
+        let elapsed = mono_elapsed.max(wall_elapsed);
+        if elapsed >= wait {
+            return;
+        }
+        sleep((wait - elapsed).min(step_cap)).await;
+    }
+}
+
 /// Send heartbeats every 5 minutes to keep the instance online.
 async fn heartbeat_loop(link: &Link) {
     let client = build_relay_client();
     let url = format!("{}/api/instances/{}/heartbeat", link.base, link.instance_id);
-
-    loop {
-        match client.post(&url).bearer_auth(&link.token).send().await {
-            Ok(resp) if resp.status().is_success() => {
-                debug!("Heartbeat sent");
-            }
-            Ok(resp) if resp.status() == 401 || resp.status() == 403 => {
-                warn!(
-                    "Heartbeat auth rejected ({}). Will retry after credential reload.",
-                    resp.status()
-                );
-                if resp.status() == 401 {
-                    crate::account::note_token_rejected(&link.token);
+    run_heartbeat_loop(
+        || async {
+            match client.post(&url).bearer_auth(&link.token).send().await {
+                Ok(resp) if resp.status().is_success() => {
+                    debug!("Heartbeat sent");
+                    HeartbeatOutcome::Ok
                 }
-                return;
+                Ok(resp) if resp.status() == 401 || resp.status() == 403 => {
+                    warn!(
+                        "Heartbeat auth rejected ({}). Will retry after credential reload.",
+                        resp.status()
+                    );
+                    if resp.status() == 401 {
+                        crate::account::note_token_rejected(&link.token);
+                    }
+                    HeartbeatOutcome::AuthRejected
+                }
+                Ok(resp) => {
+                    warn!("Heartbeat failed: {}", resp.status());
+                    HeartbeatOutcome::TransientError
+                }
+                Err(e) => {
+                    warn!("Heartbeat error: {}", e);
+                    HeartbeatOutcome::TransientError
+                }
             }
-            Ok(resp) => {
-                warn!("Heartbeat failed: {}", resp.status());
-            }
-            Err(e) => {
-                warn!("Heartbeat error: {}", e);
-            }
-        }
+        },
+        |wait| sleep_wall_or_mono(wait, WAKE_TICK),
+    )
+    .await;
+}
 
-        tokio::time::sleep(Duration::from_secs(300)).await; // 5 minutes
+async fn run_heartbeat_loop<S, SF, W, WF>(mut send: S, mut wait_fn: W)
+where
+    S: FnMut() -> SF,
+    SF: std::future::Future<Output = HeartbeatOutcome>,
+    W: FnMut(Duration) -> WF,
+    WF: std::future::Future<Output = ()>,
+{
+    let mut error_backoff = HEARTBEAT_ERROR_INITIAL;
+    loop {
+        let wait = match send().await {
+            HeartbeatOutcome::Ok => {
+                error_backoff = HEARTBEAT_ERROR_INITIAL;
+                HEARTBEAT_INTERVAL
+            }
+            HeartbeatOutcome::AuthRejected => return,
+            HeartbeatOutcome::TransientError => {
+                let d = error_backoff;
+                error_backoff = (error_backoff * 2).min(HEARTBEAT_ERROR_MAX);
+                d
+            }
+        };
+        wait_fn(wait).await;
     }
 }
 
@@ -210,13 +290,13 @@ async fn offer_poll_loop(link: &Link, state: Arc<ServerState>) {
                     resp.status(),
                     error_backoff
                 );
-                tokio::time::sleep(error_backoff).await;
+                sleep_wall_or_mono(error_backoff, WAKE_TICK).await;
                 error_backoff = (error_backoff * 2).min(Duration::from_secs(120));
                 continue; // skip the normal 2s poll delay
             }
             Err(e) => {
                 warn!("Offer poll error: {} (backoff {:?})", e, error_backoff);
-                tokio::time::sleep(error_backoff).await;
+                sleep_wall_or_mono(error_backoff, WAKE_TICK).await;
                 error_backoff = (error_backoff * 2).min(Duration::from_secs(120));
                 continue; // skip the normal 2s poll delay
             }
@@ -465,5 +545,112 @@ mod supervise_tests {
         tick_tx.send(()).unwrap();
         assert_eq!(next(&mut events).await, ("stopped", "b"), "signed out, the task went on");
         supervisor.abort();
+    }
+}
+
+#[cfg(test)]
+mod heartbeat_tests {
+    use super::{
+        run_heartbeat_loop, sleep_wall_or_mono_with, HeartbeatOutcome, HEARTBEAT_ERROR_INITIAL,
+        HEARTBEAT_ERROR_MAX, HEARTBEAT_INTERVAL,
+    };
+    use std::cell::Cell;
+    use std::collections::VecDeque;
+    use std::time::{Duration, Instant, SystemTime};
+
+    /// When a Mac sleeps, monotonic time freezes while wall time keeps moving.
+    /// `sleep_wall_or_mono_with` must wake as soon as wall time passes `wait`.
+    #[tokio::test]
+    async fn sleep_wakes_immediately_when_wall_clock_jumps_across_sleep() {
+        let mono = Instant::now();
+        let wall_base = SystemTime::now();
+        let wall_offset = Cell::new(Duration::ZERO);
+        let ticks = Cell::new(0usize);
+
+        sleep_wall_or_mono_with(
+            Duration::from_secs(300),
+            Duration::from_secs(15),
+            || mono,
+            || wall_base + wall_offset.get(),
+            |step| {
+                assert_eq!(step, Duration::from_secs(15));
+                ticks.set(ticks.get() + 1);
+                // Simulate 20 minutes of clamshell sleep happening during the first tick.
+                wall_offset.set(Duration::from_secs(1200));
+                std::future::ready(())
+            },
+        )
+        .await;
+
+        assert_eq!(ticks.get(), 1);
+    }
+
+    /// If wall time steps backwards (e.g. NTP), monotonic elapsed time still
+    /// completes the wait on schedule.
+    #[tokio::test]
+    async fn sleep_falls_back_to_monotonic_if_wall_clock_steps_backward() {
+        let mono_base = Instant::now();
+        let mono_offset = Cell::new(Duration::ZERO);
+        let wall_base = SystemTime::now();
+        let wall_back = Cell::new(Duration::ZERO);
+        let slept = Cell::new(Duration::ZERO);
+
+        sleep_wall_or_mono_with(
+            Duration::from_secs(30),
+            Duration::from_secs(15),
+            || mono_base + mono_offset.get(),
+            || wall_base - wall_back.get(),
+            |step| {
+                wall_back.set(Duration::from_secs(600));
+                mono_offset.set(mono_offset.get() + step);
+                slept.set(slept.get() + step);
+                std::future::ready(())
+            },
+        )
+        .await;
+
+        assert_eq!(slept.get(), Duration::from_secs(30));
+    }
+
+    /// Transient heartbeat errors back off briefly (10s -> 20s -> 40s -> 60s)
+    /// instead of waiting 5 minutes, reset on success, and stop on auth rejection.
+    #[tokio::test]
+    async fn heartbeat_retries_transient_errors_shortly_and_stops_on_auth_reject() {
+        let mut outcomes = VecDeque::from([
+            HeartbeatOutcome::Ok,
+            HeartbeatOutcome::TransientError,
+            HeartbeatOutcome::TransientError,
+            HeartbeatOutcome::TransientError,
+            HeartbeatOutcome::TransientError,
+            HeartbeatOutcome::TransientError,
+            HeartbeatOutcome::Ok,
+            HeartbeatOutcome::AuthRejected,
+        ]);
+        let mut waits = Vec::new();
+
+        run_heartbeat_loop(
+            || {
+                let next = outcomes.pop_front().expect("unexpected extra send");
+                std::future::ready(next)
+            },
+            |d| {
+                waits.push(d);
+                std::future::ready(())
+            },
+        )
+        .await;
+
+        assert_eq!(
+            waits,
+            vec![
+                HEARTBEAT_INTERVAL,
+                HEARTBEAT_ERROR_INITIAL,
+                HEARTBEAT_ERROR_INITIAL * 2,
+                HEARTBEAT_ERROR_INITIAL * 4,
+                HEARTBEAT_ERROR_MAX,
+                HEARTBEAT_ERROR_MAX,
+                HEARTBEAT_INTERVAL,
+            ]
+        );
     }
 }
