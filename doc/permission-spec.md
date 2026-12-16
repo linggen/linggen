@@ -166,6 +166,20 @@ Linggen’s account, provider credentials and tokens, and device and push keys h
 
 A Bash path pattern qualifies for a free read only when its fixed directory and every actual match are non-protected. It may use `*`, `?`, or a bracket class within a component, but not `**`, `..`, or a wildcard that selects hidden entries. If the targets cannot be established, there is no free read. A literal directory change in an `&&` or `;` chain carries forward, including across a later pipeline. A directory change inside a pipeline stage or subshell does not change the enclosing working folder. An unknown directory change is not followed.
 
+### Writes into protected places
+
+Some places are judged on write whatever the session's grants — admin on all directories included. One predicate decides what kind of protected place a path is, for reads and writes alike (`permission/sensitive.rs`, `kind_of`):
+
+| Place | An agent's write |
+|:---|:---|
+| Linggen's control files: every session's `permission.json`, `people.json`, `accounts/home.json` | refused in every mode; these change only through Settings and its routes |
+| Linggen's secrets (above), and a backup beside one (the name and a `.`: `credentials.json.bak-20261201`) | refused in every mode; a backup is read as a secret too |
+| Linggen's `config/` folder | asked once: Allow or Deny, no grant offered |
+| Credential places: SSH, GPG and cloud keys, keychains, `.netrc`, `.git-credentials`, package-registry credentials, `gh`/`gcloud`/1Password config, browser profiles and cookies, shell history | asked once, as above |
+| Private places (mail, messages, photos, other agents' transcripts, `.env` files), the rest of Linggen's home, other users' homes | judged by the grants, as any write |
+
+What is written is what the gate can see: a file tool's path; a command's output redirections, the operands of a program not known to only read (not a copy's source), and the file a copy or move into a folder makes there — resolved where the shell would, through a literal `sh -c` text too. A path is judged as written and as it resolves (`..`, links); the stricter answer stands. A command that only reads a file into another writes only the other. Like the deny floor, it is a tripwire for the plain forms: a script or a build tool can still write a file once it runs. The deny floor, outward commands and a turn's ceiling apply as before.
+
 ## Asking for permission
 
 When an interactive agent action needs a higher level, the chat asks the current session's user. The request names the action and shows the target path. It offers the needed level on each directory from the repository root down to the file's directory, so one click can cover the whole repository:

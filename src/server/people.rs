@@ -1158,7 +1158,17 @@ mod tests {
     /// does not is not listed, and fails here.
     #[test]
     fn the_people_file_is_read_and_written_here_alone_and_each_way_in_asks_here() {
-        only_here_and(concat!("people", ".json"), &[]);
+        only_here_and(
+            concat!("people", ".json"),
+            &[
+                (
+                    "crates/linggen-engine/src/engine/permission/sensitive.rs",
+                    1,
+                    "named, not read: an agent's write to it is refused",
+                ),
+                ("crates/linggen-engine/src/engine/permission/write_guard_tests.rs", 1, "the refusal's test"),
+            ],
+        );
         only_here_and(
             "legacy_permission",
             &[(
