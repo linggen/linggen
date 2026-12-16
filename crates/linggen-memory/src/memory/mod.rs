@@ -31,4 +31,4 @@ pub use store::{
     AccountScope, Filters, InsertOutcome, MemoryPatch, MemoryStore, ScopeWeigher, SortOrder,
     DEDUP_SIMILARITY_THRESHOLD,
 };
-pub use types::{Memory, MemoryType, Origin, ParseEnumError, Status, Tier};
+pub use types::{LastWriter, Memory, MemoryType, Origin, ParseEnumError, Status, Tier};

@@ -328,18 +328,18 @@ pub const BRANCHES: &[Branch<&str>] = &[
         op: "task_commit",
         note: "",
         schema: || {
-            json!({
+            with_writer(json!({
                 "type": "object",
                 "properties": {
                     "message": {"type": "string", "description": "The commit's whole message. A line `Task: <id>` records the commit on that task and makes it active; `Task: <id> close` closes it."},
                     "sha":     {"type": "string", "description": "The commit's hash."}
                 },
                 "required": ["message", "sha"]
-            })
+            }))
         },
         extra: None,
         hidden: &[],
-        stamps: &[],
+        stamps: &WRITER_FIELDS,
         fixed: &[],
         check: None,
         timeout_ms: CALL_TIMEOUT_MS,
@@ -371,7 +371,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         op: "add",
         note: "",
         schema: || {
-            json!({
+            with_writer(json!({
                 "type": "object",
                 "properties": {
                     "content":  {"type": "string", "description": "The fact text the model will see when this row is recalled."},
@@ -389,7 +389,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "user_directed": {"type": "boolean", "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask): their \"remember this\", the only way a row goes straight to semantic or core; and required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."}
                 },
                 "required": ["content"]
-            })
+            }))
         },
         extra: Some(add_extra),
         // `dream` is the engine's stamp for its `memory` agent — accepted,
@@ -402,6 +402,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
             Stamp::always("source_session"),
             Stamp::always("cwd"),
             Stamp::always("root"),
+            WRITER_FIELDS[0],
+            WRITER_FIELDS[1],
         ],
         fixed: &[],
         check: None,
@@ -414,15 +416,15 @@ pub const BRANCHES: &[Branch<&str>] = &[
         op: "delete",
         note: "",
         schema: || {
-            json!({
+            with_writer(json!({
                 "type": "object",
                 "properties": { "id": {"type": "string"} },
                 "required": ["id"]
-            })
+            }))
         },
         extra: None,
         hidden: &[],
-        stamps: &[],
+        stamps: &WRITER_FIELDS,
         fixed: &[],
         check: None,
         timeout_ms: CALL_TIMEOUT_MS,
@@ -434,7 +436,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         op: "update",
         note: "",
         schema: || {
-            json!({
+            with_writer(json!({
                 "type": "object",
                 "properties": {
                     "id":       {"type": "string"},
@@ -447,7 +449,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "user_directed": {"type": "boolean", "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."}
                 },
                 "required": ["id"]
-            })
+            }))
         },
         extra: None,
         // `log_line` and `summary` are the dream's: its runbook
@@ -455,7 +457,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // (`memory::index` drops anyone else's summary). `clear_summary` is
         // what an empty `summary` becomes.
         hidden: &["dream", "log_line", "summary", "clear_summary"],
-        stamps: &[],
+        stamps: &WRITER_FIELDS,
         fixed: &[],
         check: None,
         timeout_ms: CALL_TIMEOUT_MS,
@@ -624,6 +626,18 @@ fn add_extra() -> Value {
     json!({
         "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."}
     })
+}
+
+/// The two fields that say who is writing (`ops::memory::claim`): a write
+/// to a task another session has active is refused. The host stamps them
+/// over anything the call names; they are on every op that changes a row.
+const WRITER_FIELDS: [Stamp; 2] = [Stamp::always("writer_host"), Stamp::always("writer_session")];
+
+/// `schema` with the two writer fields added to its properties.
+fn with_writer(mut schema: Value) -> Value {
+    schema["properties"]["writer_host"] = json!({"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the writing runtime."});
+    schema["properties"]["writer_session"] = json!({"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the writing session."});
+    schema
 }
 
 fn non_negative(obj: &Map<String, Value>, keys: &[&str]) -> Result<(), String> {

@@ -6,6 +6,7 @@
 //! the trailers and moves the tasks (`ling_mem` `ops/tasks.rs`); nothing is
 //! decided here. Best effort: a failure here never fails the Bash.
 
+use super::memory_mcp::augment;
 use super::{ToolResult, Tools};
 use crate::mcp_client::{qualify, registry, BUILTIN_MEMORY};
 use serde_json::{json, Value};
@@ -43,6 +44,12 @@ pub(super) async fn after_bash(tools: &Tools, cmd: &str, result: &mut ToolResult
     }
     let args = json!({ "op": "task_commit", "message": message, "sha": sha });
     let tool = qualify(BUILTIN_MEMORY, "memory_upkeep");
+    // This session's identity goes on it as on any memory call it makes: a
+    // task another session has active is not moved by this commit.
+    let args = match augment(tools, &tool, args).await {
+        Ok(args) => args,
+        Err(e) => return tracing::warn!("commit trailer not forwarded: {e}"),
+    };
     let call = registry().call(&tool, args);
     let answer = match tokio::time::timeout(FORWARD_TIMEOUT, call).await {
         Ok(Ok(answer)) => answer,
@@ -51,6 +58,9 @@ pub(super) async fn after_bash(tools: &Tools, cmd: &str, result: &mut ToolResult
     };
     if let Some(said) = moved(&answer) {
         stdout.push_str(&format!("\nLinggen recorded commit {} on task: {said}.\n", &sha[..7]));
+    }
+    for why in held(&answer) {
+        stdout.push_str(&format!("\nLinggen did not record commit {} on a task: {why}\n", &sha[..7]));
     }
 }
 
@@ -83,6 +93,20 @@ fn moved(answer: &str) -> Option<String> {
     (!said.is_empty()).then(|| said.join(", "))
 }
 
+/// What memory said of each task another session has active.
+fn held(answer: &str) -> Vec<String> {
+    let Ok(v) = serde_json::from_str::<Value>(answer) else {
+        return Vec::new();
+    };
+    v["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["action"].as_str() == Some("held"))
+        .filter_map(|t| t["note"].as_str().map(str::to_string))
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -97,5 +121,8 @@ mod tests {
         let answer = r#"{"tasks":[{"id":"a1","action":"advanced"},{"id":"b2","action":"already"},{"id":"c3","action":"closed"}]}"#;
         assert_eq!(moved(answer).as_deref(), Some("a1 advanced, c3 closed"));
         assert_eq!(moved(r#"{"tasks":[{"id":"a1","action":"not_found"}]}"#), None);
+        let refused = r#"{"tasks":[{"id":"a1","action":"held","note":"NOT YOURS"},{"id":"b2","action":"closed"}]}"#;
+        assert_eq!(held(refused), ["NOT YOURS"]);
+        assert_eq!(moved(refused).as_deref(), Some("b2 closed"));
     }
 }

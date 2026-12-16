@@ -34,8 +34,9 @@
 //! server resolves it (`Catalog::branch_of`, the implicit `op` included):
 //! `memory_search` op=semantic takes `scope_root` and op=get does not;
 //! `memory_upkeep` op=session_start takes `cwd` and `root`, no other op
-//! does. `memory_add` declares `host` and `source_session`; `memory_update`
-//! declares neither, because an edit does not re-author a row. These facts
+//! does. `memory_add` declares `host` and `source_session` (who authored the
+//! row); every op that changes a row also declares `writer_host` and
+//! `writer_session` (who wrote it last, for the claim on a task). These facts
 //! live in memory's catalogue, where they belong, and this file follows
 //! them.
 
@@ -149,6 +150,7 @@ async fn augment_in(
     }
 
     stamp_whole_memory(tools, &takes, &mut args);
+    stamp_writer(tools, &takes, &mut args);
     attribute_row(tools, &takes, &mut args);
     stamp_dream(tools, &takes, &mut args);
     guard_user_voice_in(reg, tools, &tool.server, takes.field("user_directed"), &mut args).await?;
@@ -211,6 +213,30 @@ impl<'a> Takes<'a> {
             }
             Self::Nothing => false,
             Self::Schema(schema) => declares(schema, field),
+        }
+    }
+}
+
+/// Who is writing, for the claim on a task (`ling_mem` `ops::memory::claim`):
+/// this session and this program, on every call that changes a row. The
+/// host's to say, never the model's: any value the call carries is removed
+/// first. The dream's own calls carry none: it takes no hold and meets none.
+fn stamp_writer(tools: &Tools, takes: &Takes, args: &mut Value) {
+    for field in ["writer_host", "writer_session"] {
+        if let Some(obj) = args.as_object_mut() {
+            obj.remove(field);
+        }
+    }
+    if tools.agent_id() == Some(crate::agent_ids::MEMORY_AGENT_ID) {
+        return;
+    }
+    let Some(sid) = tools.session_id.clone() else {
+        return;
+    };
+    if takes.stamps("writer_session", args) {
+        set(args, "writer_session", Value::String(sid));
+        if takes.stamps("writer_host", args) {
+            set(args, "writer_host", Value::String(HOST.to_string()));
         }
     }
 }
@@ -532,7 +558,7 @@ mod tests {
     fn stamped(tool: &str, args: Value) -> Vec<&'static str> {
         let tool = folded(tool);
         let takes = Takes::of(&tool, &args);
-        ["host", "source_session", "cwd", "root", "scope_root", "cwd_scope"]
+        ["host", "source_session", "writer_host", "writer_session", "cwd", "root", "scope_root", "cwd_scope"]
             .into_iter()
             .filter(|f| takes.stamps(f, &args))
             .collect()
@@ -553,9 +579,17 @@ mod tests {
         assert!(stamped("memory_search", json!({"id": "a"})).is_empty(), "no branch, nothing filled");
         assert_eq!(
             stamped("memory_add", json!({"content": "x"})),
-            ["host", "source_session", "cwd", "root"]
+            ["host", "source_session", "writer_host", "writer_session", "cwd", "root"]
         );
-        assert!(stamped("memory_update", json!({"id": "a"})).is_empty(), "an edit re-authors nothing");
+        // An edit re-authors nothing, but it is written by a session: the
+        // claim on a task asks who (`ling_mem` `ops::memory::claim`).
+        for (tool, args) in [
+            ("memory_update", json!({"id": "a"})),
+            ("memory_delete", json!({"id": "a"})),
+            ("memory_upkeep", json!({"op": "task_commit", "message": "m", "sha": "abcdef1"})),
+        ] {
+            assert_eq!(stamped(tool, args), ["writer_host", "writer_session"], "{tool}");
+        }
         assert_eq!(stamped("memory_upkeep", json!({"op": "session_start"})), ["cwd", "root"]);
         for op in ["days", "harvest_day", "sweep", "chains", "role"] {
             assert!(stamped("memory_upkeep", json!({"op": op})).is_empty(), "{op}");
@@ -565,6 +599,30 @@ mod tests {
         let search = folded("memory_search");
         assert!(!Takes::of(&search, &json!({"query": "q", "from": "user"})).field("from"));
         assert!(Takes::of(&folded("memory_add"), &json!({"content": "x"})).field("from"));
+    }
+
+    /// Who wrote is the host's word: a model's own value is removed, this
+    /// session's goes on a call that changes a row, and the dream's calls carry none.
+    #[test]
+    fn the_writer_is_the_engines_word() {
+        let mut tools = Tools::new(std::path::PathBuf::from("/workspace")).unwrap();
+        tools.set_session_id(Some("session-mine".into()));
+        let stamp = |tools: &Tools, name: &str, mut args: Value| {
+            let tool = folded(name);
+            let asked = args.clone();
+            stamp_writer(tools, &Takes::of(&tool, &asked), &mut args);
+            args
+        };
+        let lie = json!({"id": "a", "status": "close", "writer_session": "someone-elses", "writer_host": "codex"});
+        assert_eq!(
+            stamp(&tools, "memory_update", lie.clone()),
+            json!({"id": "a", "status": "close", "writer_session": "session-mine", "writer_host": "linggen"})
+        );
+        // A call that changes no row is not stamped, and the lie goes too.
+        assert_eq!(stamp(&tools, "memory_search", json!({"op": "get", "id": "a", "writer_session": "x"})), json!({"op": "get", "id": "a"}));
+        // No session, no stamp: the claim reads such a write as the person's.
+        tools.set_session_id(None);
+        assert_eq!(stamp(&tools, "memory_update", lie), json!({"id": "a", "status": "close"}));
     }
 
     /// Only a search takes it, and only the engine says it.

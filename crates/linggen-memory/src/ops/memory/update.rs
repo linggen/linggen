@@ -7,6 +7,7 @@ use crate::handle::Memory;
 use crate::memory::index::Asked;
 use crate::memory::Memory as Row;
 use crate::memory::{MemoryPatch, MemoryStore, Tier};
+use crate::ops::memory::claim;
 use crate::ops::memory::dto::{fact_public, UpdateRequest};
 use crate::ops::memory::place::{
     check_cap, lock_tier, scope_patch, tier_rank, Warrant,
@@ -24,6 +25,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         ));
     }
     let warrant = Warrant::of(req.user_directed, req.dream);
+    let writer = claim::Writer::of(&req.by, req.dream);
     // To call the person's words someone else's is the first step of
     // rewriting them.
     let rewrites = req.content.is_some() || req.from.is_some_and(|from| from != crate::memory::Origin::User);
@@ -94,6 +96,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         }
         return Ok(result);
     }
+    // Another session's active task is not this one's to change.
+    claim::check_now(std::slice::from_ref(&existing), &writer)?;
+    claim::stamp(&mut patch, &writer);
     // What a content write adds to the row's own words, taken before the
     // store settles it: one dated line after them (`[YYYY-MM-DD] …`), or
     // nothing (the same words sent back with a status). Such a write has the

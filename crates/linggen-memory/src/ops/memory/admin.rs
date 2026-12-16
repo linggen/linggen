@@ -4,6 +4,7 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::ops::memory::claim;
 use crate::ops::memory::dto::{DeleteRequest, ForgetRequest, RestampRequest};
 use crate::ops::memory::{pick_store, stores_for_read};
 use serde_json::{json, Value};
@@ -19,6 +20,8 @@ pub(in crate::ops) async fn delete(state: &Memory, req: DeleteRequest) -> Result
         if !scope.admits(&fact) {
             break;
         }
+        // Another session's active task is not this one's to remove.
+        claim::check_now(std::slice::from_ref(&fact), &claim::Writer::of(&req.by, false))?;
         if store.delete(&req.id).await? {
             return Ok(json!({"id": req.id, "removed": true}));
         }

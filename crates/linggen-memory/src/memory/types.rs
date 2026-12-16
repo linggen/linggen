@@ -108,6 +108,20 @@ pub struct Memory {
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub host: Option<String>,
 
+    /// The program of the row's last writer (the session's host:
+    /// `claude-code`, `codex`, `linggen`). Written by the store alone, from
+    /// the caller's host-filled identity, never from a model's words, and
+    /// only by a write that has a session (`ops::memory::claim`); read
+    /// through [`Memory::last_writer`], which falls back to `host` for a
+    /// row written before the field.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub writer_host: Option<String>,
+
+    /// The session of the row's last writer: who holds an `active` task.
+    /// Same rules as `writer_host`.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub writer_session: Option<String>,
+
     /// When this row left live memory — a `replace_ids` merge or a
     /// subject digest archived it. NULL = live. Expired rows are
     /// invisible to search / list / scans / counts by default (they are
@@ -175,6 +189,8 @@ impl Memory {
             occurred_at: None,
             source_session: None,
             host: None,
+            writer_host: None,
+            writer_session: None,
             expired_at: None,
             superseded_by: None,
             account_id: None,
@@ -201,6 +217,26 @@ impl Memory {
     pub fn activity_timestamp(&self) -> DateTime<Utc> {
         self.updated_at.unwrap_or(self.created_at)
     }
+
+    /// The last session that wrote the row, as `(its host, its session)`:
+    /// the stored writer, or for a row written before that field, the
+    /// session that created it. `None` = no session ever wrote it (the
+    /// person's page, a bare CLI), so nobody holds it.
+    pub fn last_writer(&self) -> Option<(Option<&str>, &str)> {
+        match (&self.writer_session, &self.source_session) {
+            (Some(session), _) => Some((self.writer_host.as_deref(), session)),
+            (None, Some(session)) => Some((self.host.as_deref(), session)),
+            (None, None) => None,
+        }
+    }
+}
+
+/// A session that wrote a row: what the store keeps as the row's last
+/// writer, and what a write's host-filled identity says it is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LastWriter {
+    pub host: Option<String>,
+    pub session: String,
 }
 
 fn is_zero(n: &u32) -> bool {

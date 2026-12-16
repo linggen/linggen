@@ -41,19 +41,19 @@ untouched() {
 
 ns=mcp__plugin_linggen_linggen__
 
-# memory_add: cwd, root, source_session, host
+# memory_add: cwd, root, source_session, host, and who wrote it (the claim)
 stamped "${ns}memory_add" '{"content":"x"}' \
-  '. == {content:"x", source_session:"s1", cwd:$c, root:$r, host:"claude-code"}'
-# a promote carrying another session's row: only host is added
+  '. == {content:"x", source_session:"s1", cwd:$c, root:$r, host:"claude-code", writer_session:"s1", writer_host:"claude-code"}'
+# a promote carrying another session's row: the host and the writer are added
 stamped "${ns}memory_add" '{"content":"x","source_session":"other","cwd":"/elsewhere"}' \
-  '. == {content:"x", source_session:"other", cwd:"/elsewhere", host:"claude-code"}'
+  '. == {content:"x", source_session:"other", cwd:"/elsewhere", host:"claude-code", writer_session:"s1", writer_host:"claude-code"}'
 # a field the caller set wins
 stamped "${ns}memory_add" '{"content":"x","host":"openclaw","root":"/r"}' \
   '.host == "openclaw" and .root == "/r" and .cwd == $c'
 # Codex: only the host stamp differs (its tool name is mcp__<server>__<tool>)
 out="$(jq -nc --arg c "$proj/sub" '{tool_name:"mcp__linggen__memory_add", tool_input:{content:"x"}, cwd:$c, session_id:"s1"}' \
   | LINGGEN_CLIENT=codex bash "$stamp")"
-printf '%s' "$out" | jq -e '.hookSpecificOutput.updatedInput | .host == "codex" and .source_session == "s1"' >/dev/null \
+printf '%s' "$out" | jq -e '.hookSpecificOutput.updatedInput | .host == "codex" and .source_session == "s1" and .writer_host == "codex"' >/dev/null \
   || fail "Codex add: got $out"
 
 # memory_search: scope_root on semantic (op omitted or named) and on a list
@@ -77,9 +77,19 @@ stamped "${ns}task_get" '{}' '. == {scope_root:$r}'
 stamped "${ns}task_get" '{"task_status":"close"}' '. == {task_status:"close", scope_root:$r}'
 untouched "${ns}task_get" '{"task_id":"abc"}'
 
+# a write that changes a row: who wrote it, the hook's word over a model's own
+stamped "${ns}memory_update" '{"id":"abc","content":"y"}' \
+  '. == {id:"abc", content:"y", writer_session:"s1", writer_host:"claude-code"}'
+stamped "${ns}memory_delete" '{"id":"abc"}' '. == {id:"abc", writer_session:"s1", writer_host:"claude-code"}'
+stamped "${ns}memory_update" '{"id":"abc","status":"close","writer_session":"someone-elses"}' \
+  '. == {id:"abc", status:"close", writer_session:"s1", writer_host:"claude-code"}'
+stamped "${ns}memory_upkeep" '{"op":"task_commit","message":"m","sha":"abcdef1"}' \
+  '.writer_session == "s1" and .op == "task_commit"'
+# no session id: the model's own value is taken off, nothing is put on
+out="$(jq -nc --arg c "$proj/sub" '{tool_name:"mcp__plugin_linggen_linggen__memory_update", tool_input:{id:"abc",writer_session:"x"}, cwd:$c}' | bash "$stamp")"
+printf '%s' "$out" | jq -e '.hookSpecificOutput.updatedInput == {id:"abc"}' >/dev/null || fail "no session: got $out"
+
 # every other tool: nothing
-untouched "${ns}memory_update" '{"id":"abc","content":"y"}'
-untouched "${ns}memory_delete" '{"id":"abc"}'
 untouched "${ns}agent_run" '{"prompt":"p"}'
 
 # outside a project, a search is a whole-store lookup: no scope_root

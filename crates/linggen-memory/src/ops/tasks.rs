@@ -12,8 +12,8 @@ use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
 use crate::memory::{scope, AccountScope, Filters, SortOrder, Status};
-use crate::ops::memory::dto::{fact_public, AccountScopeDTO};
-use crate::ops::memory::{links, settle};
+use crate::ops::memory::dto::{fact_public, AccountScopeDTO, WriterDTO};
+use crate::ops::memory::{claim, links, settle};
 use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -213,6 +213,15 @@ fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
     if let Some(scope) = &row.scope {
         out["scope"] = json!(scope);
     }
+    // Who wrote it last and when: an agent compares the session with its own
+    // (`claim`): an active task another session wrote is not its to touch.
+    if let Some((host, session)) = row.last_writer() {
+        out["writer"] = json!({
+            "host": host,
+            "session": session,
+            "age": claim::age(row.activity_timestamp(), now),
+        });
+    }
     if let Some(links) = row.links.as_ref().filter(|l| !l.is_empty()) {
         out["links"] = json!(links.iter().map(|id| link_item(id, linked.get(id))).collect::<Vec<_>>());
     }
@@ -255,6 +264,10 @@ pub struct TaskCommitRequest {
     pub message: String,
     /// The commit's hash.
     pub sha: String,
+    /// The committing session (host-filled): a task another session has
+    /// `active` is not moved by it (`ops::memory::claim`).
+    #[serde(flatten)]
+    pub by: WriterDTO,
 }
 
 /// The most characters of a commit's subject its line carries.
@@ -301,12 +314,18 @@ pub(in crate::ops) async fn task_commit(state: &Memory, req: TaskCommitRequest) 
     let subject: String = settle::one_line(req.message.lines().next().unwrap_or("")).chars().take(SUBJECT_CHARS).collect();
     let line = format!("commit {short} {subject}").trim_end().to_string();
     let whose = req.scope.scope();
+    let writer = claim::Writer::of(&req.by, false);
     let mut said = Vec::new();
     for (id, closes) in trailers(&req.message) {
         // Boxed: the store's futures nest deep enough to overflow the
         // compiler's Send check on the router otherwise.
-        let what = Box::pin(commit_on(state, &whose, &id, &line, short, closes)).await?;
-        said.push(json!({ "id": id, "action": what }));
+        let what = Box::pin(commit_on(state, &whose, &writer, &id, &line, short, closes)).await?;
+        said.push(match what {
+            Committed::Done(action) => json!({ "id": id, "action": action }),
+            // Said per task: the tasks before it are written, and an error
+            // here would drop their answers.
+            Committed::Held(why) => json!({ "id": id, "action": "held", "note": why }),
+        });
     }
     Ok(json!({ "tasks": said }))
 }
@@ -318,21 +337,28 @@ pub(in crate::ops) async fn task_commit(state: &Memory, req: TaskCommitRequest) 
 async fn commit_on(
     state: &Memory,
     whose: &AccountScope,
+    writer: &claim::Writer,
     id: &str,
     line: &str,
     short: &str,
     closes: bool,
-) -> Result<&'static str, MemError> {
+) -> Result<Committed, MemError> {
+    use Committed::Done;
     let Some(row) = state.episodic.get(id).await?.filter(|r| whose.admits(r)) else {
-        return Ok("not_found");
+        return Ok(Done("not_found"));
     };
     if !settle::is_task(&row) {
-        return Ok("not_a_task");
+        return Ok(Done("not_a_task"));
     }
     if row.content.contains(&format!("commit {short}")) {
-        return Ok("already");
+        return Ok(Done("already"));
+    }
+    // A task another session has active is not this commit's to move.
+    if let Err(held) = claim::check_now(std::slice::from_ref(&row), writer) {
+        return Ok(Committed::Held(held.message));
     }
     let mut patch = settle::committed(&row, &crate::ops::days::today_local(), line, closes);
+    claim::stamp(&mut patch, writer);
     if let Some(content) = patch.content.clone() {
         let vector = state.embedder().await?.embed_passage(content.clone()).await.map_err(MemError::internal)?;
         patch.vector = Some(Some(vector));
@@ -345,7 +371,15 @@ async fn commit_on(
         .ok_or_else(|| MemError::not_found(format!("no row with id {id}")))?;
     // Its words and status changed: the dream judges it again.
     crate::ops::days::unmark_kept(&state.data_dir, id).await?;
-    Ok(if now.status.is_open() { "advanced" } else { "closed" })
+    Ok(Done(if now.status.is_open() { "advanced" } else { "closed" }))
+}
+
+/// What a commit did to one task it named.
+enum Committed {
+    /// `advanced`, `closed`, `already`, `not_a_task` or `not_found`.
+    Done(&'static str),
+    /// Another session has it active; the claim's message.
+    Held(String),
 }
 
 #[cfg(test)]

@@ -46,7 +46,7 @@ repo="$tmp/repo"; mkdir -p "$repo"
 g() { git -C "$repo" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
 g init -q
 hook() { # <command>
-  jq -nc --arg c "$1" --arg d "$repo" '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d, hook_event_name:"PostToolUse"}' \
+  jq -nc --arg c "$1" --arg d "$repo" '{tool_name:"Bash", tool_input:{command:$c}, cwd:$d, session_id:"s1", hook_event_name:"PostToolUse"}' \
     | bash "$plugin/hooks/commit-task.sh"
 }
 
@@ -65,6 +65,7 @@ call="$(tail -n 1 "$tmp/calls")"
 [ "$(printf '%s' "$call" | jq -r .name)" = memory_upkeep ] || fail "not memory_upkeep: $call"
 [ "$(printf '%s' "$call" | jq -r .args.op)" = task_commit ] || fail "not op=task_commit: $call"
 [ "$(printf '%s' "$call" | jq -r .args.sha)" = "$sha" ] || fail "wrong sha: $call"
+[ "$(printf '%s' "$call" | jq -r '.args.writer_session + "/" + .args.writer_host')" = "s1/claude-code" ] || fail "the committing session was not sent: $call"
 printf '%s' "$call" | jq -e '.args.message | startswith("hives: move them\n\nTask: abcdefghij")' >/dev/null || fail "wrong message: $call"
 printf '%s' "$out" | jq -e --arg s "${sha:0:7}" '.hookSpecificOutput.hookEventName == "PostToolUse"
   and .hookSpecificOutput.additionalContext == "Linggen recorded commit \($s) on task: abcdefghij advanced."' >/dev/null \

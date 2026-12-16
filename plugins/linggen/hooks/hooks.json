@@ -8,7 +8,7 @@
     ],
     "PreToolUse": [
       {
-        "matcher": "mcp__.*__(memory_(add|search|upkeep)|task_get)",
+        "matcher": "mcp__.*__(memory_(add|update|delete|search|upkeep)|task_get)",
         "hooks": [{ "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stamp-cwd.sh" }]
       },
       {

@@ -58,15 +58,18 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   `id` or list filters without `op` are refused with the form that works.
 - **`memory_add`** — `content` (required), `type`, `from`, `tier`, `scope`,
   `status`, `global`, `replace_ids`, `user_directed`,
-  `occurred_at`, and `host`, `source_session`, `cwd`, `root` (filled by the
-  host).
+  `occurred_at`, and `host`, `source_session`, `writer_host`,
+  `writer_session`, `cwd`, `root` (filled by the host).
 - **`memory_update`** — `id` (required), `content`, `type`, `tier`, `scope`,
-  `global`, `status`, `user_directed`. It takes no `host`, `cwd`,
-  `root` or `source_session`; a stamped one is refused.
+  `global`, `status`, `user_directed`, and `writer_host`, `writer_session`
+  (filled by the host: who wrote the row last, the store's claim on an
+  `active` task, `memory-spec.md` § Tasks). It takes no `host`, `cwd`,
+  `root` or `source_session`; a stamped one is refused. `memory_delete` and
+  `memory_upkeep op=task_commit` take the same two writer fields.
 - `summary` (both) is taken but not shown: it is the nightly dream's alone
   (2026-12-11, `memory-spec.md` § Scope & index). Anyone else's is dropped
   and the answer says so in `summary_note`.
-- **`memory_delete`** — `id`.
+- **`memory_delete`** — `id`, and the host-filled `writer_host`, `writer_session`.
 - Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
   `bump_used`, `from: derived`) are refused like any unknown field since
   2026-12-11 (no shims). An `update` whose whole change is an empty `summary`

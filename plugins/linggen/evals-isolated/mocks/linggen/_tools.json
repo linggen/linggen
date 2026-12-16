@@ -179,6 +179,14 @@
             "type": "boolean",
             "description": "Assert the user directed this change (a settled command/declaration, or they just answered your ask): their \"remember this\", the only way a row goes straight to semantic or core; and required when replace_ids targets from=user rows — memory BLOCKS such writes otherwise. Hedged reflections don't qualify; see the server instructions."
           },
+          "writer_host": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing runtime."
+          },
+          "writer_session": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing session."
+          },
           "occurred_at": {
             "type": "string",
             "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."
@@ -245,6 +253,14 @@
           "user_directed": {
             "type": "boolean",
             "description": "Required when rewriting content on a from=user row, and to raise a row's tier — see memory_add.user_directed."
+          },
+          "writer_host": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing runtime."
+          },
+          "writer_session": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing session."
           }
         },
         "additionalProperties": false,
@@ -261,6 +277,14 @@
         "properties": {
           "id": {
             "type": "string"
+          },
+          "writer_host": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing runtime."
+          },
+          "writer_session": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing session."
           }
         },
         "additionalProperties": false,
@@ -290,7 +314,7 @@
               "dream_status",
               "dream_run"
             ],
-            "description": "session_start: cwd?, root?, upkeep? · recall: query, scope_root?, limit? · task_commit: message, sha · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
+            "description": "session_start: cwd?, root?, upkeep? · recall: query, scope_root?, limit? · task_commit: message, sha, writer_host?, writer_session? · harvest_day: date · days: undreamed_only?, from?, to? · remember_day: date, page?, page_no?, judged? · role: no fields · sweep: dry_run? · chains: kind?, limit?, offset?, derived_only? · dream_status: no fields · dream_run: day?"
           },
           "cwd": {
             "type": "string",
@@ -327,6 +351,14 @@
           "sha": {
             "type": "string",
             "description": "The commit's hash."
+          },
+          "writer_host": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing runtime."
+          },
+          "writer_session": {
+            "type": "string",
+            "description": "HOST-FILLED — leave it out; the host stamps the writing session."
           },
           "date": {
             "type": "string",

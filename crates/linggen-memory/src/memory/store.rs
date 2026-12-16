@@ -15,7 +15,7 @@ use super::schema::{
     SEMANTIC_TABLE_NAME,
 };
 use super::scope::RecallScope;
-use super::types::{Memory, MemoryType, Origin, Status, Tier};
+use super::types::{LastWriter, Memory, MemoryType, Origin, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{Array, RecordBatch, RecordBatchIterator, RecordBatchReader};
 use chrono::{DateTime, SubsecRound, Utc};
@@ -552,6 +552,9 @@ pub struct MemoryPatch {
     pub occurred_at: Option<Option<DateTime<Utc>>>,
     pub source_session: Option<Option<String>>,
     pub host: Option<Option<String>>,
+    /// The last writer (`Memory::last_writer`), set together by the claim
+    /// stamp (`ops::memory::claim`) when a session writes.
+    pub writer: Option<LastWriter>,
     pub vector: Option<Option<Vec<f32>>>,
     /// The ids the new `content` names (`ops::memory::links::derive`). A
     /// content change without them leaves the row's links underived (NULL)
@@ -599,6 +602,10 @@ impl MemoryPatch {
         if let Some(v) = &self.host {
             f.host = v.clone();
         }
+        if let Some(w) = &self.writer {
+            f.writer_host = w.host.clone();
+            f.writer_session = Some(w.session.clone());
+        }
         if let Some(v) = &self.vector {
             f.vector = v.clone();
         }
@@ -623,7 +630,8 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
     // Every column added after the initial schema, in add order:
     // `host` (2026-05-20), the archive pair (2026-08-17), the account pair
     // (2026-09-08), the scope pair (2026-10-04), the heat pair (2026-11-25),
-    // the status (2026-12-04), the links (2026-12-11). The columns v3
+    // the status (2026-12-04), the links (2026-12-11), the last writer
+    // (2026-12-16). The columns v3
     // dropped (`schema::V2_COLUMNS`) are not added back.
     let late: &[(&str, DataType)] = &[
         ("host", DataType::Utf8),
@@ -638,6 +646,8 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
         ("recalled", DataType::UInt32),
         ("status", DataType::Utf8),
         ("links", super::schema::links_type()),
+        ("writer_host", DataType::Utf8),
+        ("writer_session", DataType::Utf8),
     ];
     // A v1 table may carry a renamed column under its v1 name (`hook` for
     // `summary`); the 1→2 step renames it, so it is not added twice.
@@ -872,6 +882,10 @@ fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     }
     if candidate.host.is_some() {
         merged.host = candidate.host.clone();
+    }
+    if candidate.writer_session.is_some() {
+        merged.writer_host = candidate.writer_host.clone();
+        merged.writer_session = candidate.writer_session.clone();
     }
 
     merged
@@ -3706,7 +3720,7 @@ mod tests {
 
     /// Every column added after the first schema, in the order
     /// `ensure_late_schema_additions` adds them.
-    const LATE_COLUMNS: [&str; 9] = [
+    const LATE_COLUMNS: [&str; 11] = [
         "host",
         "expired_at",
         "superseded_by",
@@ -3716,6 +3730,8 @@ mod tests {
         "recalled",
         "status",
         "links",
+        "writer_host",
+        "writer_session",
     ];
 
     /// A table from before every late column (the first schema, v2 names):

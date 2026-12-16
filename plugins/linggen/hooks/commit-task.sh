@@ -28,6 +28,7 @@ command -v git >/dev/null 2>&1 || exit 0
 command="$(printf '%s' "$input" | jq -r '.tool_input.command // empty' 2>/dev/null || true)"
 case "$command" in *"git "*commit*) ;; *) exit 0 ;; esac
 cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
+sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null || true)"
 # Codex runs a hook in the session's cwd; its input may leave `cwd` out.
 [ -n "$cwd" ] || cwd="$PWD"
 [ -d "$cwd" ] || exit 0
@@ -40,15 +41,24 @@ printf '%s\n' "$message" | grep -qiE '^[[:space:]]*task:' || exit 0
 
 # shellcheck source=./mcp.sh
 . "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp.sh" 2>/dev/null || exit 0
-args="$(jq -nc --arg m "$message" --arg s "$sha" '{op: "task_commit", message: $m, sha: $s}' 2>/dev/null)" || exit 0
+# The committing session goes along: a task another session has active is not
+# moved by this commit (the store's claim, `ops/memory/claim.rs`). No session id,
+# no stamp: the store reads the commit as the person's.
+args="$(jq -nc --arg m "$message" --arg s "$sha" --arg w "$sid" --arg h "${LINGGEN_CLIENT:-claude-code}" '
+  {op: "task_commit", message: $m, sha: $s}
+  + (if $w == "" then {} else {writer_session: $w, writer_host: $h} end)' 2>/dev/null)" || exit 0
 out="$(mcp_call memory_upkeep "$args" 5)"
 [ -n "$out" ] || exit 0
 
-# Say what moved, in one line the agent sees.
+# Say what moved, and what another session holds, in lines the agent sees.
 said="$(printf '%s' "$out" | jq -r '
   [.tasks[]? | select(.action == "advanced" or .action == "closed") | "\(.id) \(.action)"] | join(", ")
 ' 2>/dev/null || true)"
-[ -n "$said" ] || exit 0
-jq -nc --arg ctx "Linggen recorded commit ${sha:0:7} on task: $said." '{
+held="$(printf '%s' "$out" | jq -r '[.tasks[]? | select(.action == "held") | .note] | join(" ")' 2>/dev/null || true)"
+[ -n "$said" ] || [ -n "$held" ] || exit 0
+ctx=""
+[ -z "$said" ] || ctx="Linggen recorded commit ${sha:0:7} on task: $said."
+[ -z "$held" ] || ctx="${ctx:+$ctx }Linggen did not record commit ${sha:0:7} on a task: $held"
+jq -nc --arg ctx "$ctx" '{
   hookSpecificOutput: { hookEventName: "PostToolUse", additionalContext: $ctx }
 }'

@@ -45,6 +45,8 @@ Show this table whenever memory's fields are discussed.
 | `superseded_by` | text | yes | store | the row that replaced it |
 | `source_session` | text | yes | store | the session it came from |
 | `host` | text | yes | store | `linggen` · `claude-code` · `codex` · … |
+| `writer_host` | text | yes | store | the program of the session that wrote the row last; empty = read as `host` (see `writer_session`) |
+| `writer_session` | text | yes | store | the session that wrote the row last, set by a write that has a session (never by the page, a bare CLI or the dream), from the call's host-filled identity, never a model's words; empty = read as `source_session`. Who holds an `active` task (§ Tasks, Claim) |
 | `account_id` | text | yes | store | whose memory; empty = the store owner's |
 | `account_name` | text | yes | store | that account's display name |
 | `recalled` | count | yes | store | times handed to a model; empty = 0 |
@@ -493,9 +495,35 @@ must be easy to write, hard to miss, and visible to the person.
   starts it finishes — `close`, or back to `todo` / `waiting` with a dated
   line why. The person moves a dead session's `active` row back from the
   board. Said in the rules block and the `task_get` / `memory_update`
-  descriptions (built). Not built: the store's last-writer field and its
-  refusal of another session's write to an `active` row (task xcyzxR6sap),
-  the board's who/age (NZkHndklMd), a session-end reminder (Le4obiBnqW).
+  descriptions (built). **The store enforces it** (built 2026-12-16, task
+  xcyzxR6sap; `ops/memory/claim.rs` is the one place that decides, and a test
+  there fails when `update`, `add`, `delete` or the commit path stops asking):
+  - A row remembers its last writer, `writer_host` + `writer_session`, set by
+    every write that has a session, from the call's host-filled identity (the
+    engine's stamp, the plugin hooks' stamp in `stamp-cwd.sh` and
+    `commit-task.sh`; a model's own value is taken off first). A row written
+    before the field reads its `host` + `source_session`. `source_session`
+    keeps its meaning: the session that created the row.
+  - A write that changes a row whose status is `active`, from a session that
+    is not its last writer, is refused, whatever it asks for: `update`, `add`
+    with `replace_ids` or one that merges into it (the same words again),
+    `delete`, and a commit naming it (`Task: <id>`, said per task as `held`
+    so the other tasks in the commit still move). The message names the
+    holder (host and the first eight characters of its session) and how long
+    ago the row was last written.
+  - Passes: the same session; a write with no session (the person's page, a
+    bare CLI), which leaves the last writer as it was; the dream (`dream`),
+    which neither meets a hold nor becomes the last writer; any row that is
+    not `active`, so setting a `todo` or `waiting` task `active` is the claim
+    and the claimer becomes its last writer.
+  - `task_get` shows each task's `writer` — `{host, session, age}` — for an
+    agent to compare with its own session.
+  - Not covered: the age is the row's `updated_at`, so a page or dream write
+    makes a holder look fresher; the check reads then writes, so two sessions
+    inside one request can both pass; the expiry sweep and a replica's lost
+    write (`ops/memory/lost.rs`, which makes the row `todo`) do not ask. Not
+    built: the board's who/age (NZkHndklMd), a session-end reminder
+    (Le4obiBnqW).
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps

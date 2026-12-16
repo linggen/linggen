@@ -106,6 +106,11 @@ pub fn build_schema() -> Arc<Schema> {
         // The row ids the text names that exist (2026-12-11): written by the
         // store; NULL until it has derived them.
         Field::new("links", links_type(), true),
+        // The last writer (2026-12-16, `ops::memory::claim`): the host and
+        // the session that wrote the row last; NULL reads as the row's
+        // `host` and `source_session`.
+        Field::new("writer_host", DataType::Utf8, true),
+        Field::new("writer_session", DataType::Utf8, true),
     ]))
 }
 
@@ -229,6 +234,8 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let scopes = StringArray::from_iter(facts.iter().map(|f| f.scope.clone()));
     let source_sessions = StringArray::from_iter(facts.iter().map(|f| f.source_session.clone()));
     let hosts = StringArray::from_iter(facts.iter().map(|f| f.host.clone()));
+    let writer_hosts = StringArray::from_iter(facts.iter().map(|f| f.writer_host.clone()));
+    let writer_sessions = StringArray::from_iter(facts.iter().map(|f| f.writer_session.clone()));
 
     let vectors = build_vector_column(facts)?;
     let summaries = StringArray::from_iter(facts.iter().map(|f| f.summary.clone()));
@@ -288,6 +295,8 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
                 facts.iter().map(|f| f.status.stored()),
             )),
             Arc::new(build_links_column(facts)),
+            Arc::new(writer_hosts),
+            Arc::new(writer_sessions),
         ],
     )
     .context("building facts RecordBatch")
@@ -332,6 +341,9 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
     let recalled = col_u32_missing_ok(batch, "recalled");
     let statuses = col_utf8_opt_missing_ok(batch, "status");
     let links = col_links(batch);
+    // The last writer — added 2026-12-16; same leniency.
+    let writer_hosts = col_utf8_opt_missing_ok(batch, "writer_host");
+    let writer_sessions = col_utf8_opt_missing_ok(batch, "writer_session");
 
     let mut out = Vec::with_capacity(n);
     for i in 0..n {
@@ -367,6 +379,8 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
                 .flatten()
                 .map(str::to_string),
             host: hosts.get(i).cloned().flatten(),
+            writer_host: writer_hosts.get(i).cloned().flatten(),
+            writer_session: writer_sessions.get(i).cloned().flatten(),
             expired_at: expired_at.get(i).copied().flatten(),
             superseded_by: superseded_bys.get(i).cloned().flatten(),
             account_id: account_ids.get(i).cloned().flatten(),
@@ -716,9 +730,9 @@ mod tests {
     }
 
     #[test]
-    fn schema_has_twenty_fields() {
+    fn schema_has_twenty_two_fields() {
         let schema = build_schema();
-        assert_eq!(schema.fields().len(), 20);
+        assert_eq!(schema.fields().len(), 22);
         assert!(schema.field_with_name("contexts").is_err());
         assert!(schema.field_with_name("tags").is_err());
     }
@@ -750,6 +764,8 @@ mod tests {
                 "recalled",
                 "status",
                 "links",
+                "writer_host",
+                "writer_session",
             ]
         );
     }

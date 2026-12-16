@@ -6,6 +6,7 @@ use crate::memory::MemoryStore;
 use std::sync::Arc;
 
 pub mod admin;
+pub(crate) mod claim;
 pub mod dto;
 pub(crate) mod links;
 pub mod lost;

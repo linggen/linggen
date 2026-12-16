@@ -234,6 +234,8 @@ pub struct AddRequest {
     /// duplicate may be merged into.
     #[serde(flatten)]
     pub writer: AccountScopeDTO,
+    #[serde(flatten)]
+    pub by: WriterDTO,
 }
 
 impl AddRequest {
@@ -248,6 +250,19 @@ impl AddRequest {
         let stamp = self.account_id.clone().filter(|a| !a.trim().is_empty());
         AccountScope::from_args(stamp, false, false)
     }
+}
+
+/// The fields of a request that say who is writing, flattened into every
+/// request that changes a row (`ops::memory::claim`). HOST-FILLED: the
+/// engine's and the plugin hooks' stamp for the session, never a model's.
+#[derive(Debug, Default, Clone, Deserialize)]
+pub struct WriterDTO {
+    /// The program: `claude-code`, `codex`, `linggen`.
+    #[serde(default)]
+    pub writer_host: Option<String>,
+    /// The session's id.
+    #[serde(default)]
+    pub writer_session: Option<String>,
 }
 
 /// Bulk insert. Each element is a plain [`AddRequest`]; the whole batch is
@@ -590,6 +605,8 @@ pub struct UpdateRequest {
     pub dream: bool,
     #[serde(flatten)]
     pub scope: AccountScopeDTO,
+    #[serde(flatten)]
+    pub by: WriterDTO,
 }
 
 #[derive(Debug, Deserialize)]
@@ -602,6 +619,8 @@ pub struct DeleteRequest {
     pub episodic: Option<bool>,
     #[serde(flatten)]
     pub scope: AccountScopeDTO,
+    #[serde(flatten)]
+    pub by: WriterDTO,
 }
 
 /// Move every row stamped `from` to an account — the once-only re-stamp

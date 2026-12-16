@@ -7,6 +7,7 @@ use crate::handle::Memory;
 use crate::memory::index::{self, Asked};
 use crate::memory::Memory as Row;
 use crate::memory::{AccountScope, InsertOutcome, MemoryType, Tier};
+use crate::ops::memory::claim;
 use crate::ops::memory::dto::{fact_public, AddBatchRequest, AddRequest};
 use crate::ops::memory::place::{
     floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
@@ -29,7 +30,10 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     // written.
     let losers = locate_rows(state, &req.replace_ids, &whose).await?;
     let warrant = Warrant::of(req.user_directed, req.dream);
+    let writer = claim::Writer::of(&req.by, req.dream);
     guard_user_voice(state, &req.replace_ids, VoiceAction::Replace, warrant).await?;
+    // Another session's active task is not this one's to retire.
+    claim::check_now(&losers, &writer)?;
 
     let skip_dedup = req.skip_dedup;
     let replace_ids = req.replace_ids.clone();
@@ -55,6 +59,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     fact.host = req.host;
     fact.account_id = account_id;
     fact.account_name = req.account_name.filter(|a| !a.trim().is_empty());
+    claim::stamp_row(&mut fact, &writer);
     fact.links = Some(super::links::derive(state, &whose, &fact.content, &fact.id).await?);
 
     // Embed the content so the row is immediately searchable. Serialized +
@@ -73,6 +78,8 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     if !skip_dedup {
         for store in stores_for_read(state, None) {
             if let Some(existing) = store.find_exact_content_public(&fact.content, fact.r#type, &replace_ids, &whose).await? {
+                // The row this add merges into is changed by it.
+                claim::check_now(std::slice::from_ref(&existing), &writer)?;
                 if super::settle::reopening(&existing, Some(fact.status)) {
                     super::voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
                 }
@@ -283,6 +290,7 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
     fact.host = r.host;
     fact.account_id = r.account_id.filter(|a| !a.trim().is_empty());
     fact.account_name = r.account_name.filter(|a| !a.trim().is_empty());
+    claim::stamp_row(&mut fact, &claim::Writer::of(&r.by, r.dream));
     Ok(Some(fact))
 }
 
@@ -379,6 +387,10 @@ fn merge_with_existing(
     }
     if candidate.host.is_some() {
         merged.host = candidate.host.clone();
+    }
+    if candidate.writer_session.is_some() {
+        merged.writer_host = candidate.writer_host.clone();
+        merged.writer_session = candidate.writer_session.clone();
     }
     merged
 }

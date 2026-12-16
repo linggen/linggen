@@ -11,6 +11,11 @@
 #   memory_search op=list          scope_root = root, unless the list names a
 #                                  `day` (a day's worklist must see every row
 #                                  of the day, wherever it is filed)
+#   memory_update, memory_delete,  writer_session, writer_host (also on
+#     memory_upkeep op=task_commit   memory_add): who wrote it, for the store's
+#                                  claim on a task — a task another session has
+#                                  active is not this session's to change.
+#                                  Always the hook's: a model's own is removed.
 #   memory_upkeep op=session_start cwd, root
 #   memory_upkeep op=recall        scope_root = root (as recall.sh sends it)
 #   task_get                       scope_root = root, always (as recall.sh's
@@ -19,8 +24,8 @@
 # The catalogue decides this table: each op's HOST-FILLED fields (its schema
 # says so), and the engine stamps its own agents' calls by the same reading.
 # A test runs this hook against the catalogue (the door's repo_check).
-# Nothing else is stamped: memory_search op=get, every other memory_upkeep
-# op, memory_update and memory_delete take none of these fields, and the
+# Nothing else is stamped: memory_search op=get and every other memory_upkeep
+# op take none of these fields, and the
 # door's schemas are strict — a field an op does not take is refused, so a
 # stamp there would break the call.
 #
@@ -69,6 +74,9 @@ sid="$(printf '%s' "$input"  | jq -r '.session_id // empty' 2>/dev/null || true)
 op="$(printf '%s' "$input" | jq -r '.tool_input.op // empty' 2>/dev/null || true)"
 case "$tool:$op" in
   *__memory_add:|memory_add:)                 verb="add" ;;
+  *__memory_update:|memory_update:)           verb="update" ;;
+  *__memory_delete:|memory_delete:)           verb="delete" ;;
+  *__memory_upkeep:task_commit|memory_upkeep:task_commit) verb="update" ;;
   *__memory_search:|memory_search:)           verb="search" ;;
   *__memory_search:semantic|memory_search:semantic) verb="search" ;;
   *__memory_search:list|memory_search:list)   verb="list" ;;
@@ -92,8 +100,20 @@ add_field() {
   stamp="$(printf '%s' "$stamp" | jq -c --arg f "$1" --arg v "$2" '. + {($f): $v}')"
 }
 
+# Who is writing (the store's claim on a task): this session and this program,
+# over anything the call names. A model's own value never counts.
+writer_fields() {
+  [ -n "$sid" ] || return 0
+  stamp="$(printf '%s' "$stamp" | jq -c --arg s "$sid" --arg h "${LINGGEN_CLIENT:-claude-code}" \
+    '. + {writer_session: $s, writer_host: $h}')"
+}
+
 case "$verb" in
+  update|delete)
+    writer_fields
+    ;;
   add)
+    writer_fields
     # A write that names ANOTHER session's row is not this session's
     # authorship: the dream's promote and the scan's backfill carry the
     # original row's source_session — and its scope as `cwd`, when it had one. This
@@ -132,10 +152,12 @@ case "$verb" in
     ;;
 esac
 
-[ "$stamp" = "{}" ] && exit 0
+# A write names no writer of its own: the ones a model typed are taken off.
+named_writer="$(printf '%s' "$input" | jq -r '.tool_input | (has("writer_session") or has("writer_host"))' 2>/dev/null || true)"
+[ "$stamp" = "{}" ] && [ "$named_writer" != "true" ] && exit 0
 
 updated="$(printf '%s' "$input" \
-  | jq -c --argjson s "$stamp" '.tool_input + $s' 2>/dev/null || true)"
+  | jq -c --argjson s "$stamp" '(.tool_input | del(.writer_session, .writer_host)) + $s' 2>/dev/null || true)"
 [ -n "$updated" ] || exit 0
 
 jq -nc --argjson i "$updated" '{
