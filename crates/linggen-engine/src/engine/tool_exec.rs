@@ -750,6 +750,8 @@ impl AgentEngine {
         if self.tools.is_skill_data_tool(t.canonical) {
             return None;
         }
+        // Protected reads the person already allowed in this session.
+        approved_reads.extend(self.allowed_reads.iter().cloned());
 
         // Extract bash command and file path for permission checking.
         let bash_command = if t.canonical == "Bash" {
@@ -952,8 +954,15 @@ impl AgentEngine {
                 .ask_permission_raw(t.canonical, question, caller_request, wait, t.tool_call_id)
                 .await;
             match answer {
-                Some(permission::PermissionAction::AllowOnce) if scoped_read => {
+                // "Allow" on a protected read: this read, and the same place for
+                // the rest of the session. Never a grant: a grant does not lift
+                // the protection (the recheck would ask again and refuse), and a
+                // read grant would lower a stronger one above it.
+                Some(permission::PermissionAction::AllowOnce | permission::PermissionAction::AllowDirectory { .. })
+                    if scoped_read =>
+                {
                     approved_reads.push(PathBuf::from(&path));
+                    self.allowed_reads.push(PathBuf::from(&path));
                     continue;
                 }
                 Some(permission::PermissionAction::AllowOnce) => return None,
@@ -2336,17 +2345,46 @@ mod declined_gate_tests {
         let args = serde_json::json!({"path": path});
         let id = None;
         let t = ToolTurn { tool: "Read", canonical: "Read", args: &args, session_id: None, tool_call_id: &id };
+        let before = engine.session_permissions.path_modes.clone();
         let mut approved = Vec::new();
         assert!(engine.gate_permission(&t, &mut Vec::new(), &mut approved).await.is_none());
         let (labels, request) = seen.await.unwrap();
         assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"], "the file is the one choice: Allow");
         assert!(request.is_none());
-        assert!(approved.is_empty(), "a grant, not a one-read approval");
+        assert_eq!(engine.session_permissions.path_modes, before, "kept for the session, no grant written");
         let allowed = permission::check_permission_with_read_approvals(
             "Read", None, path.to_str(), work.path(), &engine.session_permissions,
-            None, false, None, permission::ReadOrigin::LocalOwner, None, &[],
+            None, false, None, permission::ReadOrigin::LocalOwner, None, &engine.allowed_reads,
         );
         assert!(matches!(allowed, permission::PermissionCheckResult::Allowed), "{allowed:?}");
+    }
+
+    /// Hanli 2026-12-16: at admin on the whole computer, "Allow" on a search
+    /// through a folder holding a secret refused the search anyway and wrote
+    /// a read grant that lowered the folder below admin. Now the search runs,
+    /// the next one is not asked, and the grants are as they were.
+    #[tokio::test]
+    async fn allow_on_a_protected_search_lets_it_run_and_keeps_the_grants() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+        let work = world.path().join("work");
+        std::fs::create_dir(&work).unwrap();
+        std::fs::write(world.path().join("public.txt"), "fixture").unwrap();
+        std::fs::write(world.path().join("private.keychain"), "fixture").unwrap();
+        let pending: Pending = Default::default();
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
+        // Admin on the whole computer (`*`), and on its own folder.
+        let mut engine = admin_engine(&work, &pending, true, false);
+        let before = engine.session_permissions.path_modes.clone();
+        let args = serde_json::json!({"command": format!("cd {} && grep -rn fixture ..", work.display())});
+        let id = None;
+        let t = ToolTurn { tool: "Bash", canonical: "Bash", args: &args, session_id: None, tool_call_id: &id };
+        assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none(), "allowed, not refused");
+        seen.await.unwrap();
+        assert_eq!(engine.session_permissions.path_modes, before, "no grant written, admin stays");
+        let asked = deny_all(&pending);
+        assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none());
+        assert_eq!(asked.load(SeqCst), 0, "not asked again in this session");
     }
 
     /// The person's "Allow" on a path question grants exactly the asked

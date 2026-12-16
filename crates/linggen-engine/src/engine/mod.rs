@@ -367,6 +367,9 @@ impl AgentEngine {
         &mut self,
         session_id: Option<&str>,
     ) -> Result<tokio::sync::mpsc::UnboundedReceiver<(String, String, String)>> {
+        if self.session_id.as_deref() != session_id {
+            self.allowed_reads.clear();
+        }
         self.session_id = session_id.map(|s| s.to_string());
         // What the person declined last run is asked again in this one.
         self.declined_scopes.clear();

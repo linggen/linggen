@@ -463,6 +463,11 @@ pub struct AgentEngine {
     pub(crate) session_permissions: permission::SessionPermissions,
     /// Folders the person declined in this run (cleared at its start).
     pub(crate) declined_scopes: permission::DeclinedScopes,
+    /// Protected reads the person allowed in this session: not asked again.
+    /// Kept apart from the grants — a grant cannot lift a protection, and a
+    /// read grant on a folder would lower a wider, stronger one (tool_exec,
+    /// the scoped-read answer). Cleared when the engine moves to another session.
+    pub(crate) allowed_reads: Vec<std::path::PathBuf>,
     /// Rules for parts of the project this session's file tools have met
     /// (`instruction_files::PlaceRules`).
     pub(super) place_rules: super::instruction_files::PlaceRules,
@@ -823,6 +828,7 @@ impl AgentEngine {
             open_calls: Default::default(),
             session_permissions: permission::SessionPermissions::default(),
             declined_scopes: permission::DeclinedScopes::default(),
+            allowed_reads: Vec::new(),
             place_rules: Default::default(),
             claude_rules: Arc::default(),
             session_lead: None,
