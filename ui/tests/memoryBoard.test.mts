@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
-import { buildBoard, checkCard, dayBefore, looksLikeId, matchesSearch, foldedLine, holderAge, holderOf, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard, wallGlance } from '../src/components/memory/boardLanes.mts';
+import { buildBoard, checkCard, dayBefore, detailLane, looksLikeId, matchesSearch, foldedLine, holderAge, holderOf, inScope, LANES, linkGroups, movesFrom, needsReason, reasonLine, scopeNames, taskCard, wallGlance } from '../src/components/memory/boardLanes.mts';
 import { memory, updateBody, type MemoryRow, type TaskItem } from '../src/components/memory/memoryApi.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
@@ -159,7 +159,7 @@ test('the board\'s words read in Chinese', () => {
   const ZH: Record<string, string> = new Function(
     readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
   )();
-  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Waiting for you', '等你'], ['Hand back to Ling', '交回 Ling'], ['Maybe nobody is on it', '可能没人在做'], ['12m ago', '12 分钟前'], ['3h ago', '3 小时前'], ['2d ago', '2 天前']]) {
+  for (const [en, zh] of [['Task wall', '任务墙'], ['To check · long-term', '待审 · 长期记忆'], ['3 days untouched', '3 天没动'], ['Let Ling handle it', '让 Ling 处理'], ['4 more rules and decisions', '另有 4 条规矩和决定'], ['1 more rule or decision', '另有 1 条规矩和决定'], ['Show all', '展开'], ['Waiting for you', '等你'], ['Hand back to Ling', '交回 Ling'], ['Maybe nobody is on it', '可能没人在做'], ['12m ago', '12 分钟前'], ['3h ago', '3 小时前'], ['2d ago', '2 天前'], ['Mark done', '标记完成'], ['Task', '任务'], ['Close', '关闭']]) {
     assert.equal(translateFrom(ZH, en), zh);
   }
 });
@@ -241,4 +241,24 @@ test('a whole id opens its row on Enter, even when the wall has no card for it',
   assert.equal(looksLikeId('release'), false);
   const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
   assert.match(board, /data-testid="board-search"[\s\S]*?looksLikeId\(search\)\) setDetail\(\{ id: search\.trim\(\)/);
+});
+
+// 2026-12-16: a reopened task still showed as 完成 in its dialog, read off a wall that had not reloaded.
+test('a dialog shows the status it just read, not the stale card lane; a row to check stays one', () => {
+  const card = taskCard(task('E1', 'close'));
+  assert.equal(detailLane(card, { ...doubt('E1', 'x'), tier: 'episodic', status: 'waiting' }), 'waiting');
+  assert.equal(detailLane(card, undefined), 'close', 'until the row is read, the card says');
+  assert.equal(detailLane(checkCard(doubt('C1', 'x')), { ...doubt('C1', 'x'), status: 'todo' }), 'check');
+  assert.equal(detailLane(undefined, { ...doubt('Z1', 'x'), tier: 'episodic', status: 'active' }), 'active', 'opened by id, not on the wall');
+});
+
+test('the dialog: a status pill, 等你 lines in amber, moves by the fresh status, one × to close, a wall that reads again', () => {
+  const src = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
+  const shell = readFileSync(new URL('../src/components/memory/ModalShell.tsx', import.meta.url), 'utf8');
+  assert.match(src, /data-testid="board-detail-status"/);
+  assert.match(src, /WAITING_LINE\.test\(line\) \? 'font-medium text-amber-700/);
+  assert.match(src, /const lane = detailLane\(card, row\);\s*const actions = actionsFor\(lane\);/);
+  assert.doesNotMatch(src, />Close<\/button>/, 'no 「关闭」 at the foot beside 「标记完成」');
+  assert.match(shell, /data-testid="modal-close"/);
+  assert.match(src, /setInterval\(again, 30_000\)/);
 });

@@ -92,10 +92,14 @@ async fn answer(asker: &Asker, verb: &str, mut args: Value) -> Response {
 
     // The engine logs its own memory calls (`call_memory_http`); this path
     // is the one that arrives from another machine, so it is the one worth
-    // seeing in the log at all. Keys only — a memory row's content is the
-    // user's, and this line is not where it should turn up.
+    // seeing in the log at all. Keys, plus a write's row id and status — never
+    // its words: a memory row's content is the user's, and this line is not
+    // where it should turn up. The id and status say which task a page moved
+    // (2026-12-16: a page closed a task and the log could not say which).
+    let field = |key: &str| args.get(key).and_then(|v| v.as_str()).unwrap_or("-").to_string();
+    let (id, status) = (field("id"), field("status"));
     tracing::info!(
-        "memory passthrough → {verb} {:?}",
+        "memory passthrough → {verb} {:?} id={id} status={status}",
         args.as_object()
             .map(|o| o.keys().collect::<Vec<_>>())
             .unwrap_or_default()
