@@ -453,6 +453,9 @@ pub struct AgentEngine {
     pub(crate) closing_ask: Option<serde_json::Value>,
     /// Whether this run's latest AskUser came back with an answer.
     pub(crate) last_ask_answered: bool,
+    /// The held tasks this engine's session was already reminded of
+    /// (`held_tasks`): each id once.
+    pub(crate) told_held_tasks: std::collections::HashSet<String>,
     /// The tool blocks this run opened in the chat and has not ended yet;
     /// the run's end settles any left (`run_scope::OpenCalls`).
     pub(crate) open_calls: super::run_scope::OpenCalls,
@@ -816,6 +819,7 @@ impl AgentEngine {
             kickoff_then: Default::default(),
             closing_ask: None,
             last_ask_answered: false,
+            told_held_tasks: Default::default(),
             open_calls: Default::default(),
             session_permissions: permission::SessionPermissions::default(),
             declined_scopes: permission::DeclinedScopes::default(),

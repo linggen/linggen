@@ -525,8 +525,8 @@ must be easy to write, hard to miss, and visible to the person.
     write (`ops/memory/lost.rs`, which makes the row `todo`) do not ask. Built
     (NZkHndklMd): the board's who/age — on an `active` card, the program, the
     first 8 characters of the session and the age, 「可能没人在做」 past a day; the
-    person moves it back with the card's existing 退回待办. Not built: the same
-    reminder in Linggen's own agent (Le4obiBnqW).
+    person moves it back with the card's existing 退回待办. The reminder in
+    Linggen's own agent is built (Le4obiBnqW).
   - **Stop reminder** (built 2026-12-16, task Le4obiBnqW): when a Claude
     Code or Codex session is about to stop, `hooks/stop-tasks.sh` asks
     `task_get` with `held_by` = its session (a host-only field, hidden from
@@ -534,7 +534,13 @@ must be easy to write, hard to miss, and visible to the person.
     with the `reminder` the store sends (`reminders::held_tasks`: close each, or
     todo / waiting with a dated line). Stop fires at the end of every turn,
     so each id is told once per session (a marker under
-    `~/.linggen/hook-state/stop-tasks/`), never again, and never on an error.
+    `~/.linggen/hook-state/stop-tasks/`), never again, and never on an error. Linggen's
+    own agents get the same (built 2026-12-16): an `agent_run` session's run,
+    where its loop would end (`engine/held_tasks.rs`, called from
+    `close_or_receive_run_messages`), asks `task_get` `held_by` = its session
+    and, when it holds a task not yet told, takes the `reminder` as one more
+    turn (each id once per engine, never on an error); a subagent and a
+    spoken turn are left out.
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps

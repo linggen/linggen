@@ -19,6 +19,7 @@ pub mod events;
 mod foreground_task;
 #[cfg(test)]
 mod held_loop_tests;
+mod held_tasks;
 pub mod image_relevance;
 pub mod image_search;
 mod instruction_files;
@@ -1102,7 +1103,8 @@ impl AgentEngine {
     /// comes is its next turn: it ends once nothing of its own runs, and its
     /// last reply is then its result (doc/background-tasks-spec.md). True:
     /// the loop goes on — with the messages taken, or to Stop's bail when
-    /// the run was cancelled while it waited.
+    /// the run was cancelled while it waited — or with the one reminder of
+    /// the tasks its session still holds (`held_tasks`).
     async fn close_or_receive_run_messages(
         &mut self,
         messages: &mut Vec<ChatMessage>,
@@ -1133,7 +1135,19 @@ impl AgentEngine {
         for message in pending {
             self.push_tracked_message(messages, ChatMessage::new("user", message));
         }
-        received
+        if received {
+            return true;
+        }
+        // Nothing more is coming: the run's last chance to settle the tasks
+        // its session holds (`held_tasks`).
+        let Some(reminder) = self.held_tasks_reminder().await else {
+            return false;
+        };
+        if let Some(response) = response.filter(|text| !text.is_empty()) {
+            self.push_tracked_message(messages, ChatMessage::new("assistant", response));
+        }
+        self.push_tracked_message(messages, ChatMessage::new("user", reminder));
+        true
     }
 
     /// A reply cut short by Steer: what it said so far stays, shown and
