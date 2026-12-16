@@ -946,6 +946,8 @@ impl AgentEngine {
                 );
                 (question, None, PERSON_ASK_WAIT)
             };
+            let mut question = question;
+            permission::without_grants_above(&mut question, self.session_spec.ceiling);
             let answer = self
                 .ask_permission_raw(t.canonical, question, caller_request, wait, t.tool_call_id)
                 .await;

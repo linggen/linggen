@@ -27,6 +27,8 @@ mod classify;
 mod coding_session_tests;
 mod declined;
 mod for_loop;
+#[cfg(test)]
+mod full_reads_tests;
 mod manifest;
 mod model;
 mod known_vars;
@@ -72,9 +74,18 @@ pub use prompt::{
     build_caller_question, build_destroy_question, build_exceeds_ceiling_question, build_outward_question,
     build_rule_question, build_scoped_read_question,
     answer_is_a_tap, grant_at_label,
-    label_in_chinese, parse_exceeds_ceiling_answer, parse_permission_answer, permission_target_summary, ALLOW, DENY,
+    label_in_chinese, parse_exceeds_ceiling_answer, parse_permission_answer, permission_target_summary,
+    without_grants_above, ALLOW, DENY,
 };
 pub use store::SessionPermissions;
+
+/// Whether a top-level entry of Linggen's home is classified for reads
+/// (`sensitive::HOME_ENTRIES`, or a secret, control file or `config/`): for
+/// the system test that lists a fresh home.
+#[cfg(any(test, feature = "test-support"))]
+pub fn home_entry_is_listed(entry: &str) -> bool {
+    sensitive::home_entry_is_listed(entry)
+}
 
 #[cfg(test)]
 mod tests {

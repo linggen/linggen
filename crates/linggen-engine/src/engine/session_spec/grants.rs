@@ -58,10 +58,16 @@ fn owned(perm: &Grants) -> Vec<(String, PermissionMode)> {
         .collect()
 }
 
+/// The most a preset grants on every folder (`*`): Whole computer at admin
+/// is the person's own choice (the session's permission route or his
+/// answer on a card), never a skill's, a mission's or a delegate's.
+const MOST_ON_EVERY_FOLDER: PermissionMode = PermissionMode::Edit;
+
 /// Write `grants` into `perms`: whether a path's grant changed.
 fn stamp(grants: &PresetGrants, perms: &mut SessionPermissions) -> bool {
     let mut changed = false;
     for (path, mode) in &grants.paths {
+        let mode = &if path == "*" { (*mode).min(MOST_ON_EVERY_FOLDER) } else { *mode };
         let current = effective_mode_for_path(&perms.path_modes, Path::new(path));
         match grants.covered {
             Covered::Kept if current == Some(*mode) => continue,
@@ -236,5 +242,31 @@ mod tests {
         }
         let none = PresetGrants::of_mission(None, None);
         assert!(none.paths.is_empty());
+    }
+
+    /// Whole computer at admin is the person's own choice: a skill's or a
+    /// mission's `permission:` block, or a delegate's preset, that names
+    /// `*` at admin writes it at edit at most.
+    #[test]
+    fn a_preset_never_writes_whole_computer_at_admin_permission() {
+        let block = grants(&[("*", "admin")]);
+        let presets = [
+            PresetGrants::of_skill(&block),
+            PresetGrants::of_mission(Some(&block), None),
+            PresetGrants::of_mission(None, Some(&block)),
+            PresetGrants { paths: vec![("*".into(), PermissionMode::Admin)], covered: Covered::Written },
+        ];
+        for preset in presets {
+            for before in starts() {
+                let mut perms = before;
+                stamp(&preset, &mut perms);
+                let whole = effective_mode_for_path(&perms.path_modes, Path::new("/anywhere"));
+                assert!(whole < Some(PermissionMode::Admin), "{preset:?}: {:?}", table(&perms));
+            }
+        }
+        // A named folder at admin is written as declared.
+        let mut perms = SessionPermissions::default();
+        stamp(&PresetGrants::of_skill(&grants(&[("/w", "admin")])), &mut perms);
+        assert_eq!(table(&perms), vec![("/w".to_string(), PermissionMode::Admin)]);
     }
 }

@@ -160,7 +160,7 @@ Rules are read as Claude Code reads them: `Bash(cmd)` the exact command, `*` any
 
 A coding turn admitted from this machine as the owner’s home chat or as a local delegate, including its coding Task children, may read non-protected paths without a grant. That covers Read, Glob and Grep, and a Bash command only when the whole command is proven read-only and all its targets are known. It does not add grants or change write, run, or outward permissions. Other turns do not get this allowance, including handoffs, apps, daily and companion turns, missions, room guests, and remote or paired devices. A prior denial in the current run still applies.
 
-Protected places include credential stores, `.env` files, browser profiles, mail, messages, photos, other users’ homes, and Linggen’s private state. An agent read there needs a grant naming the protected place or a path inside it, or a permission answer from the turn’s usual responder. Without a responder it is refused. A session’s own folder retains its read exception. An explicitly editable folder also retains it, except that a grant on the home directory, an ancestor of it, or the filesystem root is too broad. File searches omit protected entries they are not permitted to read. Recursive shell searches in the session’s own or a scoped editable folder use ordinary permissions without an added tree check. For other roots, if the gate cannot establish that the tree is unprotected, it asks through the turn’s usual responder.
+Protected places include credential stores, `.env` files, browser profiles, mail, messages, photos, other users’ homes, and Linggen’s private state (what Whole computer at admin opens for the owner: § Whole computer at admin). An agent read there needs a grant naming the protected place or a path inside it, or a permission answer from the turn’s usual responder. Without a responder it is refused. A session’s own folder retains its read exception. An explicitly editable folder also retains it, except that a grant on the home directory, an ancestor of it, or the filesystem root is too broad. File searches omit protected entries they are not permitted to read. Recursive shell searches in the session’s own or a scoped editable folder use ordinary permissions without an added tree check. For other roots, if the gate cannot establish that the tree is unprotected, it asks through the turn’s usual responder.
 
 Linggen’s account, provider credentials and tokens, and device and push keys have a stricter rule. Only the local interactive owner’s turn can read them: only a grant naming that file covers it; otherwise the person can allow it, which grants that file for the rest of the session. Under a device ceiling or in a turn that cannot ask the person at this machine, the read is refused regardless of grants.
 
@@ -179,6 +179,23 @@ Some places are judged on write whatever the session's grants — admin on all d
 | Private places (mail, messages, photos, other agents' transcripts, `.env` files), the rest of Linggen's home, other users' homes | judged by the grants, as any write |
 
 What is written is what the gate can see: a file tool's path; a command's output redirections, the operands of a program not known to only read (not a copy's source), and the file a copy or move into a folder makes there — resolved where the shell would, through a literal `sh -c` text too. A path is judged as written and as it resolves (`..`, links); the stricter answer stands. A command that only reads a file into another writes only the other. Like the deny floor, it is a tripwire for the plain forms: a script or a build tool can still write a file once it runs. The deny floor, outward commands and a turn's ceiling apply as before.
+
+### Whole computer at admin
+
+Admin on all directories (`*` at admin, "Whole computer") is full access: the owner's own turns stop asking for what is his. It holds for his turns with no device ceiling: typed at this Mac, from his phone or approved machine, a task's end, and `Task` children. Missions, app places, `agent_run` runs and turns under a ceiling read as before.
+
+| Place | A read | A write |
+|:---|:---|:---|
+| Linggen's own files: the chat's folder (`workspace`), skills, agents, missions, logs, models, runtime, notes and the rest the engine keeps (`permission/sensitive.rs`, `HOME_ENTRIES`) | no question | by the grants |
+| This account's stores at the top of Linggen's home (activity, quests, facts, topics, welcome, sync), while this Mac stands as its home account | no question | by the grants |
+| Private places: mail, messages, photos, other agents' transcripts, `.env` files | no question | by the grants |
+| Credential places, other users' homes, every session's record, the memory store, other accounts' folders, an entry the table does not name | asked, as above | as § Writes into protected places |
+| Linggen's secrets | asked once, typed at this Mac; else refused | refused |
+| Control files, `config/` | asked, as above | refused / asked once |
+
+Linggen's own files and this account's stores are not protected for the owner's own turns in any mode: any grant that covers them, or a coding turn's free read, reads them. Only `*` at admin covers private places: `*` at read or edit and admin on the home folder or `/` do not, nor does `*` at admin where a more specific grant lowers it to read. Outward commands, destroying app actions and Claude Code `ask` rules still ask once; the deny floor and Claude Code `deny` rules still refuse.
+
+Only the person's own choice writes `*` at admin: the session's permission setting or his answer on a card. A skill's or mission's `permission:` block and an `agent_run` preset give every folder at most edit (`session_spec::grants`), and a card under a device ceiling offers no grant above it.
 
 ## Asking for permission
 

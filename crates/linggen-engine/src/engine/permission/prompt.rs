@@ -132,6 +132,18 @@ pub fn build_exceeds_ceiling_question(
     }
 }
 
+/// Drop the grant rows above a turn's ceiling from a card: an answer from a
+/// device below admin never writes a grant beyond its own level ("admin
+/// everywhere" above all). An answer is taken only among the options
+/// offered, so what is not offered is not granted.
+pub fn without_grants_above(question: &mut AskUserQuestion, ceiling: Option<PermissionMode>) {
+    let Some(ceiling) = ceiling else { return };
+    question.options.retain(|option| {
+        let mode = option.label.strip_prefix("grant:").and_then(|rest| rest.split(':').nth(1));
+        mode.and_then(PermissionMode::parse).is_none_or(|mode| mode <= ceiling)
+    });
+}
+
 /// The option that lets the action through: "Allow". What it covers is
 /// decided in one place, [`parse_permission_answer`]: on the person's path
 /// question ([`build_scoped_read_question`]) the target for the rest of the

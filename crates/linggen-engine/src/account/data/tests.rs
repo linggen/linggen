@@ -444,6 +444,11 @@ fn an_accounts_folders_are_named_only_here() {
 /// the media channel, a page, a watcher, the world block — asks here. A door
 /// removed or a new one added fails until this list says so.
 const STORE_ASKERS: &[(&str, usize, &str)] = &[
+    (
+        "crates/linggen-engine/src/engine/permission/read_scope.rs",
+        1,
+        "whether this Mac stands as the home account, whose stores are the top-level ones a read sees",
+    ),
     ("src/server/routes/classes.rs", 13, "each route into a store, asked at the seam"),
     ("src/server/rtc/peer/control.rs", 1, "a phone's fact (its topic asks topic::taken_from)"),
     (

@@ -195,18 +195,18 @@ fn reading_a_control_file_out_is_not_a_write_to_it() {
     }
 }
 
-/// Reads of protected places are unchanged: a named grant opens them, `*`
-/// does not.
+/// Reads of protected places: a named grant opens them; `*` at admin opens
+/// the owner's private places (`full_reads_tests`), never a credential one.
 #[test]
 fn reads_of_protected_places_are_unchanged() {
     let wd = work();
     let home = dirs::home_dir().unwrap();
-    for (root, file) in [
-        (home.join("Pictures"), home.join("Pictures/a.jpg")),
-        (home.join(".ssh"), home.join(".ssh/config")),
-        (home.join("Library/Mail"), home.join("Library/Mail/V10/x.emlx")),
+    for (root, file, under_whole_computer) in [
+        (home.join("Pictures"), home.join("Pictures/a.jpg"), Allow),
+        (home.join(".ssh"), home.join(".ssh/config"), Ask),
+        (home.join("Library/Mail"), home.join("Library/Mail/V10/x.emlx"), Allow),
     ] {
-        assert_eq!(at("Read", None, Some(&file), wd.path(), &whole_computer(), false), Ask, "{}", file.display());
+        assert_eq!(at("Read", None, Some(&file), wd.path(), &whole_computer(), false), under_whole_computer, "{}", file.display());
         let named = granting(whole_computer(), &root, PermissionMode::Read);
         assert_eq!(at("Read", None, Some(&file), wd.path(), &named, false), Allow, "{}", file.display());
     }

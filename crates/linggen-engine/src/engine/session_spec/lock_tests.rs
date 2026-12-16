@@ -212,6 +212,7 @@ const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/engine/permission/write_guard_tests.rs", 1, "a test"),
     ("crates/linggen-engine/src/engine/permission/sensitive.rs", 1, "its tests"),
     ("crates/linggen-engine/src/engine/permission/ceiling_tests.rs", 1, "a test"),
+    ("crates/linggen-engine/src/engine/permission/full_reads_tests.rs", 1, "a test"),
     (
         "crates/linggen-engine/src/extensions/missions/mod.rs",
         1,
