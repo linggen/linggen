@@ -76,13 +76,44 @@ export function setSessionCoding(sessionId: string, on: boolean) {
   });
 }
 
-/** The permission mode for this session's folder. */
+/** The permission mode for this session: on its folder, or on every folder while the all-folders grant (`*`) is on. */
 export function pickSessionMode(value: string) {
-  useUiStore.getState().setSessionMode(value);
+  const ui = useUiStore.getState();
+  ui.setSessionMode(value);
   suppressPermissionSync();
   const sessionId = useSessionStore.getState().activeSessionId;
   if (!sessionId) return;
+  if (ui.sessionAllMode) {
+    ui.setSessionAllMode(value);
+    sessionApi.setPermission(sessionId, '*', value).catch(() => {});
+    return;
+  }
+  sessionApi.setPermission(sessionId, sessionFolder(sessionId), value).catch(() => {});
+}
+
+/** Scope: the mode on every folder (`*`), or back to this folder only. The engine's `*` grant replaces every other
+ *  grant (engine permission/store.rs set_path_mode), so "off" sets `*` to chat and then the folder to the mode again. */
+export async function setSessionAllFolders(on: boolean) {
+  const ui = useUiStore.getState();
+  const sessionId = useSessionStore.getState().activeSessionId;
+  if (!sessionId) return;
+  const mode = ui.sessionMode ?? 'read';
+  suppressPermissionSync();
+  ui.setSessionAllMode(on ? mode : null);
+  try {
+    if (on) {
+      await sessionApi.setPermission(sessionId, '*', mode);
+      return;
+    }
+    await sessionApi.setPermission(sessionId, '*', 'chat');
+    await sessionApi.setPermission(sessionId, sessionFolder(sessionId), mode);
+  } catch (error) {
+    ui.setSessionAllMode(on ? null : mode);
+    toastFailure(error);
+  }
+}
+
+function sessionFolder(sessionId: string): string {
   const meta = useSessionStore.getState().allSessions.find((s) => s.id === sessionId);
-  const cwd = meta?.cwd || meta?.project || '~/';
-  sessionApi.setPermission(sessionId, cwd, value).catch(() => {});
+  return meta?.cwd || meta?.project || '~/';
 }

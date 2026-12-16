@@ -19,7 +19,7 @@ import { useCodexUsage } from '../../hooks/useCodexUsage';
 import { useOnChatGpt } from '../../hooks/useOnChatGpt';
 import { SessionContextUse } from './SessionStats';
 import { SessionSpend } from './SessionSpend';
-import { makeDefaultModel, pickSessionEffort, pickSessionMode, pickSessionModel, setSessionCoding, setSessionFallback } from './sessionBarActions';
+import { makeDefaultModel, pickSessionEffort, pickSessionMode, pickSessionModel, setSessionAllFolders, setSessionCoding, setSessionFallback } from './sessionBarActions';
 import type { SessionInfo } from '../../types';
 
 type PanelId = 'where' | 'permission' | 'model';
@@ -170,11 +170,10 @@ const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>
       ))}
     </div>
     <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
-      <Row label={BAR.scope}>
-        {permission.allMode
-          ? <><span>{BAR.allFolders}</span> <span className={cn('font-semibold', MODE_TONE[permission.allMode])}>· {permission.allMode}</span></>
-          : <span>{BAR.thisFolderOnly}</span>}
-      </Row>
+      <div className="flex items-center justify-between gap-3 py-1">
+        <span><span className={DIM}>{BAR.scope}</span> <span>{permission.allMode ? BAR.allFolders : BAR.thisFolderOnly}</span></span>
+        <Switch on={Boolean(permission.allMode)} label={BAR.allFolders} onToggle={() => { void setSessionAllFolders(!permission.allMode); }} />
+      </div>
       {permission.coding && (
         // The switch sits beside the title, the hint on its own line under them: the panel has no fixed width, so a hint
         // beside the switch set the panel's width by itself and pushed the switch out of sight (2026-12-16).
