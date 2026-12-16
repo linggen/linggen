@@ -51,6 +51,7 @@ STAGE=(
   ".antigravity-plugin/plugin.json plugin.json"
   ".antigravity-plugin/hooks.json hooks.json"
   ".antigravity-plugin/rules/AGENTS.md rules/AGENTS.md"
+  ".antigravity-plugin/workflows/taskwall.md workflows/taskwall.md"
   "hooks/antigravity.sh hooks/antigravity.sh"
   "hooks/autostart.sh hooks/autostart.sh"
   "hooks/recall.sh hooks/recall.sh"

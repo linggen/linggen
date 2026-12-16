@@ -1071,6 +1071,23 @@ mod tests {
             })
             .collect();
         assert!(!commands.is_empty(), "no plugin command names taskwall");
+        let required = [
+            "plugins/linggen/skills/linggen/SKILL.md",
+            "plugins/linggen/.antigravity-plugin/workflows/taskwall.md",
+        ];
+        let mut commands = commands;
+        for name in required {
+            let path = repo_root().join(name);
+            let text = std::fs::read_to_string(&path).expect("taskwall host file missing");
+            let text = if name.ends_with("SKILL.md") {
+                text.split("### Task wall manager (taskwall)").nth(1)
+                    .and_then(|section| section.split("\n### ").next())
+                    .expect("taskwall skill section missing").to_owned()
+            } else {
+                text
+            };
+            commands.push((path, text));
+        }
         for (path, text) in commands {
             assert!(text.contains("task_get") && text.contains("brief"), "{path:?} does not ask task_get for the brief");
             assert!(!text.contains(&fragment()), "{path:?} carries a copy of the brief");

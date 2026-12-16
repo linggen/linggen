@@ -28,6 +28,7 @@ jq -e '(.mcpServers | keys) == ["linggen"] and .mcpServers.linggen == {serverUrl
   || fail "fresh: not one linggen server at /mcp: $(cat "$cfg")"
 [ "$(jq -r .name "$plug/plugin.json")" = linggen ] || fail "plugin.json not staged"
 [ -f "$plug/rules/AGENTS.md" ] || fail "rules not staged"
+cmp -s "$plug/workflows/taskwall.md" "$here/../../.antigravity-plugin/workflows/taskwall.md" || fail "taskwall workflow not staged"
 for cmd in $(jq -r '.linggen | to_entries[] | .value[] | if has("hooks") then .hooks[].command else .command end' "$plug/hooks.json"); do
   [ -x "$plug/$cmd" ] || fail "hooks.json names $cmd, not staged executable"
 done

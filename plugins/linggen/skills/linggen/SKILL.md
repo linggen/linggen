@@ -341,6 +341,10 @@ first.
 | `solve` | **Go through the old rows to check** — see `references/solve-flow.md`. |
 | `status` | **Glanceable install status** — binary versions + cached update probes, store size (`ling mem stats`), and upkeep: `scanned_days`/`dreamed_days`/`total_days` counts, `first_unscanned` / `first_undreamed`, old rows to check (`open_issues`), last run (from `memory_upkeep` op=dream_status or `ling mem days`). |
 
+### Task wall manager (taskwall)
+
+When the person says `taskwall`, 任务墙经理, or asks this session to manage the task wall, call the `linggen` MCP tool `task_get` with `brief: true`. Follow the returned brief and task rules as the task wall's manager.
+
 ### Solve — `/linggen solve`
 
 Goes through the long-term rows with `status: todo`: the rare leftovers a
