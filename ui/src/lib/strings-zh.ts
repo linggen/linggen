@@ -1093,4 +1093,18 @@ export const ZH: Record<string, string> = {
   'How is Linggen different from other AI?': 'Linggen 和别的 AI 有什么不同？',
   'What can I do with it?': '我能用它做什么？',
   'Who is Yinyue?': '银月是谁？',
+  // Round two of the first meeting (components/chat/WelcomeCard.tsx).
+  'Your name': '怎么称呼你',
+  'Continue': '继续',
+  'Everyday help': '日常帮忙',
+  'Work and projects': '工作和项目',
+  'Learning and languages': '学习和语言',
+  'Health': '健康',
+  'Personal finances': '日常理财',
+  'Music': '音乐',
+  'Exploring Lingjing': '探索灵境',
+  'Just looking around': '先随便看看',
+  'Something else': '其他',
+  "Today's tip": '今日小贴士',
+  'No more tips': '不用再提示了',
 };

@@ -168,10 +168,21 @@ export const providersApi = {
 };
 
 /** A provider's browser login (codex, claude): start it, poll its status. */
-/** Ling's welcome (src/server/api/welcome.rs): ring for her greeting; the engine decides whether it is due. */
+/** Ling's welcome (src/server/api/welcome.rs): ring for her greeting, and its
+ *  controls — a name, a survey choice or skip, today's tip, stop tips. The
+ *  engine decides whether each is due. */
 export const welcomeApi = {
   greet: (sessionId: string | null) => apiPost<{ started: boolean; why?: string }>('/api/welcome/greet', { session_id: sessionId }),
+  act: (key: string, action: WelcomeAct) => apiPost<{ done: boolean }>('/api/welcome/act', { key, ...action }),
 };
+
+/** One welcome control, as `server::welcome::Action` reads it. */
+export type WelcomeAct =
+  | { kind: 'name'; value: string }
+  | { kind: 'survey'; purpose: string }
+  | { kind: 'survey_skip' }
+  | { kind: 'tip' }
+  | { kind: 'stop_tips' };
 
 export const providerAuth = {
   status: <T = { authenticated?: boolean }>(statusUrl: string) => apiGet<T>(statusUrl),

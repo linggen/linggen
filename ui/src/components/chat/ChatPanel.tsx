@@ -45,9 +45,9 @@ import { runLabel, withModelName } from '../../lib/runStatus.mts';
 import { askedElsewhere, askedFrom, pagePlace, placeName, withLivePlaces, workingIn } from '../../lib/dayFold.mts';
 import { useRunningElsewhere } from '../../hooks/useRunningElsewhere';
 import { boxSlot } from '../../lib/chatDrafts.mts';
-import { welcomeDraws, ringsGreeting } from '../../lib/welcome.mts';
+import { asksUnderGreeting, welcomeDraws, ringsGreeting } from '../../lib/welcome.mts';
 import { ringWelcome } from '../../lib/welcomeRing';
-import { WelcomeCard, WelcomeQuestions } from './WelcomeCard';
+import { WelcomeCard, WelcomeQuestions, WelcomeRoundTwo } from './WelcomeCard';
 
 /**
  * Debug action buttons shown inside the expanded session header.
@@ -379,11 +379,13 @@ export const ChatPanel: React.FC<{
   // no mission's; whether it stands is the engine's (src/server/welcome.rs).
   const welcome = useServerStore((s) => s.welcome);
   const homeChat = useSessionStore((s) => !s.isSkillSession && !s.isMissionSession);
-  const welcomeShows = welcomeDraws(welcome, {
+  const welcomeAt = {
     home: homeChat,
     empty: listed.length === 0 && !streamingMessage,
     busy: !!isAgentActive || !!isRunning,
-  });
+  };
+  const welcomeShows = welcomeDraws(welcome, welcomeAt);
+  const roundTwoShows = asksUnderGreeting(welcome, welcomeAt);
   const ringsHere = ringsGreeting(welcome, homeChat);
   useEffect(() => {
     if (ringsHere) ringWelcome();
@@ -472,6 +474,7 @@ export const ChatPanel: React.FC<{
         {welcomeShows === 'questions' && welcome && (
           <WelcomeQuestions view={welcome} onAsk={(text, q) => onSendMessage(text, undefined, undefined, { welcomeQuestion: q })} />
         )}
+        {roundTwoShows && welcome && <WelcomeRoundTwo view={welcome} />}
         <div ref={chatEndRef} />
         {showScrollButton && (
           <button

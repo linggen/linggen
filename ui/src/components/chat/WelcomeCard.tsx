@@ -3,8 +3,18 @@ import { useServerStore } from '../../stores/serverStore';
 import { useOpenSettings } from '../../hooks/useOpenSettings';
 import { appLabel, appListed, launcherApps } from '../../apps/appLabel.mts';
 import { appPage, openApp } from '../../lib/appHost';
+import { welcomeApi, type WelcomeAct } from '../../lib/endpoints';
 import { translate } from '../../lib/i18n';
-import { QUESTION_WORDS, questionsLeft, welcomeOrder, type QuestionId, type WelcomeView } from '../../lib/welcome.mts';
+import {
+  PURPOSE_IDS,
+  PURPOSE_WORDS,
+  QUESTION_WORDS,
+  questionsLeft,
+  tipDoorPath,
+  welcomeOrder,
+  type QuestionId,
+  type WelcomeView,
+} from '../../lib/welcome.mts';
 import { SignInButton } from './SignInButton';
 
 /** Ling's welcome in the empty home chat at the Mac's first open (mac-1):
@@ -86,3 +96,108 @@ export const WelcomeQuestions: React.FC<{
     })}
   </div>
 );
+
+/** Round two of the first meeting, under her greeting: the optional name
+ *  field, the one-tap survey (with skip), and the day's starter tip with its
+ *  stop control. Each is an identity/account action, not a chat message —
+ *  `welcomeApi.act` carries it; the engine decides whether it is due. */
+export const WelcomeRoundTwo: React.FC<{ view: WelcomeView }> = ({ view }) => {
+  const key = view.key;
+  const openSettings = useOpenSettings();
+  const [name, setName] = React.useState('');
+  const [busy, setBusy] = React.useState(false);
+  const send = React.useCallback(
+    (action: WelcomeAct) => {
+      if (!key || busy) return;
+      setBusy(true);
+      welcomeApi.act(key, action).catch(() => {}).finally(() => setBusy(false));
+    },
+    [key, busy],
+  );
+  if (!key) return null;
+  const tip = view.tip;
+  const door = tip ? tipDoorPath(tip.door) : null;
+  return (
+    <div data-testid="welcome-round-two" className="flex flex-col gap-2 px-3 py-1">
+      {view.ask_name && (
+        <div data-testid="welcome-name" className="flex items-center gap-2">
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            maxLength={40}
+            placeholder={translate('Your name') ?? 'Your name'}
+            className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-slate-300 dark:border-white/15 bg-white dark:bg-transparent text-[13px] text-slate-800 dark:text-slate-100"
+          />
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => send({ kind: 'name', value: name })}
+            className="px-3 py-1.5 rounded-full bg-blue-600 hover:bg-blue-700 text-white text-[13px]"
+          >
+            {translate('Continue') ?? 'Continue'}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => send({ kind: 'name', value: '' })}
+            className="px-3 py-1.5 rounded-full border border-slate-300 dark:border-white/15 text-[13px] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+          >
+            {translate('Skip') ?? 'Skip'}
+          </button>
+        </div>
+      )}
+      {view.ask_survey && (
+        <div data-testid="welcome-survey" className="flex flex-wrap gap-2">
+          {PURPOSE_IDS.map((p) => (
+            <button
+              key={p}
+              type="button"
+              disabled={busy}
+              onClick={() => send({ kind: 'survey', purpose: p })}
+              className="px-3 py-1.5 rounded-full border border-slate-300 dark:border-white/15 text-[13px] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-white/5"
+            >
+              {translate(PURPOSE_WORDS[p]) ?? PURPOSE_WORDS[p]}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => send({ kind: 'survey_skip' })}
+            className="px-3 py-1.5 text-[13px] text-slate-500 dark:text-slate-400 hover:underline"
+          >
+            {translate('Skip') ?? 'Skip'}
+          </button>
+        </div>
+      )}
+      {tip && door && (
+        <div data-testid="welcome-tip" className="flex items-center gap-2">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              send({ kind: 'tip' });
+              if (door.app) {
+                const skill = useServerStore.getState().skills.find((s) => s.name === door.app);
+                const url = skill ? appPage(skill) : null;
+                if (url) openApp({ skill: door.app, url });
+              } else if (door.settings) {
+                openSettings(door.settings);
+              }
+            }}
+            className="px-3 py-1.5 rounded-full border border-amber-300 dark:border-amber-400/40 text-[13px] text-slate-700 dark:text-slate-200 hover:bg-amber-50 dark:hover:bg-amber-400/10"
+          >
+            {translate("Today's tip") ?? "Today's tip"}
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => send({ kind: 'stop_tips' })}
+            className="px-2 py-1.5 text-[12px] text-slate-500 dark:text-slate-400 hover:underline"
+          >
+            {translate('No more tips') ?? 'No more tips'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+};

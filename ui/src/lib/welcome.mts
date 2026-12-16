@@ -18,19 +18,73 @@ export type WelcomeView = {
   asked: QuestionId[];
   /** A model has a sign-in or a key. */
   can_speak: boolean;
+  /** Round two's enrollment key, when this account is enrolled. */
+  key?: string;
+  /** The name field stands under her greeting. */
+  ask_name?: boolean;
+  /** The survey choices stand under her greeting. */
+  ask_survey?: boolean;
+  /** Today's starter tip, once the first-meeting day has passed. */
+  tip?: TipView;
 };
+
+/** One typed destination a starter tip can open (server::welcome::Door). */
+export type TipDoor = { kind: 'app'; skill: string } | { kind: 'pair' } | { kind: 'chat_gpt' };
+
+/** Today's starter tip, as the engine selected it. */
+export type TipView = {
+  topic: string;
+  door: TipDoor;
+  /** A trial account: the turn needs an explicit request. */
+  needs_request: boolean;
+};
+
+/** The survey's closed vocabulary — the site's STEP_ENUMS.purpose, held to
+ *  the engine's telemetry::Purpose list by a Rust test. */
+export const PURPOSE_IDS = [
+  'everyday', 'work', 'learning', 'health', 'money', 'music', 'story', 'explore', 'other',
+] as const;
+export type PurposeId = typeof PURPOSE_IDS[number];
+
+/** Each purpose's control label, in English; the page shows it in its own language. */
+export const PURPOSE_WORDS: Record<PurposeId, string> = {
+  everyday: 'Everyday help',
+  work: 'Work and projects',
+  learning: 'Learning and languages',
+  health: 'Health',
+  money: 'Personal finances',
+  music: 'Music',
+  story: 'Exploring Lingjing',
+  explore: 'Just looking around',
+  other: 'Something else',
+};
+
+/** Where a tip's one tap goes: an app page, the phone pairing settings, or
+ *  the models settings. Navigation only — it approves nothing. */
+export function tipDoorPath(door: TipDoor): { app?: string; settings?: 'phone' | 'models' } {
+  if (door.kind === 'app') return { app: door.skill };
+  if (door.kind === 'pair') return { settings: 'phone' };
+  return { settings: 'models' };
+}
 
 /** Where the page stands: the home chat (no app's, no mission's — on a fresh
  *  Mac, no session yet), whether it holds rows yet, and whether a turn runs there. */
 export type WelcomeAt = { home: boolean; empty: boolean; busy: boolean };
 
 /** What the welcome draws here: the card in the empty chat, the questions
- *  under her greeting's thread (never in an empty one), or nothing. */
+ *  under her greeting's thread (never in an empty one), the round-two
+ *  controls (name field, survey) under it, or nothing. */
 export function welcomeDraws(view: WelcomeView | null | undefined, at: WelcomeAt): 'card' | 'questions' | null {
   if (!view || !at.home) return null;
   if (view.stage === 'welcome') return at.empty ? 'card' : null;
   if (view.stage === 'asking' && !at.empty && !at.busy && questionsLeft(view).length > 0) return 'questions';
   return null;
+}
+
+/** Whether the round-two controls stand under her greeting: the name field
+ *  or the survey, once she has spoken and the thread has rows. */
+export function asksUnderGreeting(view: WelcomeView | null | undefined, at: WelcomeAt): boolean {
+  return !!view && at.home && view.stage === 'asking' && !at.empty && !at.busy && (!!view.ask_name || !!view.ask_survey);
 }
 
 /** The questions not asked yet, in order. */

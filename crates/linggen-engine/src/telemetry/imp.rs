@@ -141,6 +141,30 @@ impl Telemetry {
         self.spawn_post("step", Some(serde_json::json!({ "step": name })));
     }
 
+    /// Send the one-question onboarding survey answer, anonymously: under a
+    /// fresh throwaway id that is never stored or reused, and with no field
+    /// but the step and purpose. Nothing is sent while usage sharing is off
+    /// (`enabled` — the Mac's one consent boundary: the env var or the
+    /// `no-telemetry` file, as for every other event). It does not touch the
+    /// installation's milestone latch.
+    pub fn survey(&self, purpose: crate::telemetry::Purpose) {
+        if !self.inner.enabled || self.inner.installation_id.is_empty() {
+            return;
+        }
+        let body = serde_json::json!({
+            "installation_id": uuid::Uuid::new_v4().to_string(),
+            "event_type": "step",
+            "app_version": APP_VERSION,
+            "platform": platform_name(),
+            "product": self.inner.product,
+            "payload": { "step": "onboarding_use", "purpose": purpose.as_str() },
+        });
+        let client = self.inner.client.clone();
+        tokio::spawn(async move {
+            let _ = client.post(TRACK_URL).json(&body).send().await;
+        });
+    }
+
     /// Ship every completed day as one `digest` event. A day is held in
     /// flight during the POST (the double-send guard), leaves the local file
     /// once it was received, and stays there for the next trigger otherwise.
@@ -448,6 +472,26 @@ mod tests {
         assert_eq!(use_key("", "turn", Surface::Phone), "use.other.turn.phone");
         let long = use_key(&"a".repeat(80), "open", Surface::Other);
         assert_eq!(long, format!("use.{}.open.other", "a".repeat(32)));
+    }
+
+    #[test]
+    fn a_survey_answer_is_the_receivers_closed_purpose() {
+        // linggensite analyticsSchema.ts STEP_ENUMS.purpose.
+        let purposes = [
+            crate::telemetry::Purpose::Everyday,
+            crate::telemetry::Purpose::Work,
+            crate::telemetry::Purpose::Learning,
+            crate::telemetry::Purpose::Health,
+            crate::telemetry::Purpose::Money,
+            crate::telemetry::Purpose::Music,
+            crate::telemetry::Purpose::Story,
+            crate::telemetry::Purpose::Explore,
+            crate::telemetry::Purpose::Other,
+        ];
+        assert_eq!(
+            purposes.map(|p| p.as_str()),
+            ["everyday", "work", "learning", "health", "money", "music", "story", "explore", "other"]
+        );
     }
 
     #[test]

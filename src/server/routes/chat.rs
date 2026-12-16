@@ -32,6 +32,7 @@ pub(super) fn routes() -> Routes {
         )
         .route("/api/notes", get(crate::server::api::notes::list_notes))
         .route("/api/welcome/greet", post(crate::server::api::welcome::greet_api))
+        .route("/api/welcome/act", post(crate::server::api::welcome::act_api))
         .route("/api/sessions/running", get(running_work_api))
         .route("/api/sessions/default-model", get(default_model_api))
         .route("/api/agent/wait", get(crate::server::mcp_agent::wait_socket))

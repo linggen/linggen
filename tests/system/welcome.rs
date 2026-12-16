@@ -227,3 +227,104 @@ async fn a_mac_signed_in_at_start_is_never_welcomed() {
     assert_eq!(rung["started"], false, "{rung}");
     assert_eq!(rung["why"], "NotWelcome", "{rung}");
 }
+
+/// Round two on a fresh Mac, signed out: no account can own a name, so the
+/// name step is skipped and the survey is offered; one choice completes it,
+/// a second tap is refused, and the answer is never kept in the record.
+#[tokio::test]
+async fn round_two_offers_the_survey_once_and_keeps_no_answer() {
+    let (site, _reads) = guide_site().await;
+    let guide = format!("http://{site}/guide.md");
+    let w = World::start(Setup {
+        fixture: Some("fresh"),
+        fetch_fixture: Some(site),
+        ..Setup::default()
+    }
+    .script(
+        Agent::Ling,
+        vec![
+            tool("WebFetch", json!({ "url": guide })),
+            text("Hello, I'm Ling."),
+            text("Glad you're here."),
+        ],
+    ))
+    .await;
+    // A newcomer's record is enrolled for round two at the start.
+    let r = record(&w);
+    assert_eq!(r["stage"], "welcome", "{r}");
+    let key = r["round2"]["key"].as_str().expect("round two enrolled").to_string();
+    assert_eq!(r["round2"]["name_step"], "unseen");
+    assert_eq!(r["round2"]["survey_step"], "unseen");
+
+    let mark = w.engine.mark();
+    let rung = w.api.post("/api/welcome/greet", json!({})).await;
+    assert_eq!(rung["started"], true, "{rung}");
+    w.engine.wait_run(Some(&day(&w).await), "ling", mark, || all_pending(&w)).await;
+    let r = record(&w);
+    assert_eq!(r["round2"]["name_step"], "skipped", "signed out, no account owns a name: {r}");
+    assert_eq!(r["round2"]["survey_step"], "offered", "the survey follows at once: {r}");
+
+    // A wrong key changes nothing.
+    assert_eq!(w.api.post_status("/api/welcome/act", json!({ "key": "nope", "kind": "survey", "purpose": "work" })).await, 409);
+    // One choice completes it; a second tap is refused (a double tap cannot send twice).
+    let chosen = w.api.post("/api/welcome/act", json!({ "key": key, "kind": "survey", "purpose": "learning" })).await;
+    assert_eq!(chosen["done"], true, "{chosen}");
+    assert_eq!(record(&w)["round2"]["survey_step"], "answered");
+    assert_eq!(w.api.post_status("/api/welcome/act", json!({ "key": key, "kind": "survey", "purpose": "work" })).await, 409);
+    // The answer itself is never kept in the record.
+    let kept = record(&w).to_string();
+    assert!(!kept.contains("learning"), "the answer is not stored: {kept}");
+}
+
+/// Signed in before she greets: the name is asked once, an answer is kept
+/// for the account (not in the welcome record), and the survey follows it.
+#[tokio::test]
+async fn round_two_asks_a_signed_in_newcomers_name_once() {
+    let (site, _reads) = guide_site().await;
+    let guide = format!("http://{site}/guide.md");
+    let w = World::start(Setup {
+        fixture: Some("fresh"),
+        fetch_fixture: Some(site),
+        ..Setup::default()
+    }
+    .script(
+        Agent::Ling,
+        vec![
+            tool("WebFetch", json!({ "url": guide })),
+            text("Hello, I'm Ling."),
+            text("Glad you're here."),
+        ],
+    ))
+    .await;
+    // Signed in after this engine's start: their account's record is made
+    // when it is first seen, and a new account enrols for round two there.
+    sign_in(&w.home);
+    let mark = w.engine.mark();
+    let rung = w.api.post("/api/welcome/greet", json!({})).await;
+    assert_eq!(rung["started"], true, "{rung}");
+    w.engine.wait_run(Some(&day(&w).await), "ling", mark, || all_pending(&w)).await;
+    // The first account adopted on a fresh Mac keeps the machine's own
+    // welcome record (the home account's place), already enrolled.
+    let r = record(&w);
+    assert_eq!(r["round2"]["name_step"], "offered", "she asks the name once: {r}");
+    assert_eq!(r["round2"]["survey_step"], "unseen", "not the survey yet: {r}");
+    let key = r["round2"]["key"].as_str().expect("key").to_string();
+    let kickoff = w.model.calls_of(Agent::Ling)[0]
+        .thread()
+        .into_iter()
+        .map(|(_, t)| t)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(kickoff.contains("preferred name is unknown") && kickoff.contains("name input"), "{kickoff}");
+
+    // A name is kept for the account, and the survey follows it.
+    let saved = w.api.post("/api/welcome/act", json!({ "key": key, "kind": "name", "value": "小林" })).await;
+    assert_eq!(saved["done"], true, "{saved}");
+    let r = record(&w);
+    assert_eq!(r["round2"]["name_step"], "answered", "{r}");
+    assert_eq!(r["round2"]["survey_step"], "offered", "{r}");
+    assert!(!r.to_string().contains("小林"), "the name is the account's, not the welcome record's");
+    // The name follows the interface that reads it.
+    let name = w.api.get("/api/user/name").await;
+    assert_eq!(name["name"], "小林", "{name}");
+}

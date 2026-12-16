@@ -511,6 +511,8 @@ pub enum Store {
     /// Ling's welcome: whether the account is new on this Mac
     /// (`server::welcome`).
     Welcome,
+    /// An explicit account preference: the person's own name (`account::preferred`).
+    Identity,
 }
 
 impl Store {
@@ -525,6 +527,7 @@ impl Store {
             Store::Facts => "facts",
             Store::Topics => "topics",
             Store::Welcome => "welcome",
+            Store::Identity => "identity",
         }
     }
 }

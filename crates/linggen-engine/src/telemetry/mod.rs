@@ -129,6 +129,39 @@ pub enum Step {
     PhonePaired,
 }
 
+/// A purpose answer for the one-question onboarding survey (`onboarding_use`).
+/// The wire values are the receiver's closed vocabulary (linggensite
+/// `analyticsSchema.ts`, `STEP_ENUMS.purpose`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Purpose {
+    Everyday,
+    Work,
+    Learning,
+    Health,
+    Money,
+    Music,
+    Story,
+    Explore,
+    Other,
+}
+
+impl Purpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Purpose::Everyday => "everyday",
+            Purpose::Work => "work",
+            Purpose::Learning => "learning",
+            Purpose::Health => "health",
+            Purpose::Money => "money",
+            Purpose::Music => "music",
+            Purpose::Story => "story",
+            Purpose::Explore => "explore",
+            Purpose::Other => "other",
+        }
+    }
+}
+
 impl Step {
     pub fn as_str(self) -> &'static str {
         match self {
@@ -175,4 +208,5 @@ impl Telemetry {
     pub fn error(&self, _stage: &str, _code: &str) {}
     pub fn used(&self, _app: &str, _verb: &str, _surface: Surface) {}
     pub fn step(&self, _step: Step) {}
+    pub fn survey(&self, _purpose: Purpose) {}
 }

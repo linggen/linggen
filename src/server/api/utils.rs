@@ -23,6 +23,12 @@ pub(crate) async fn get_user_name(
         // Not "no name": a caller that keeps a name must not drop it on this.
         OwnName::NoOne => return axum::http::StatusCode::FORBIDDEN.into_response(),
     }
+    // The account's explicit preferred name comes first (it is the name the
+    // person gave us and what the phone shows); core memory is the fallback
+    // for a name learned in conversation. Both are the owner's own.
+    if let Some(name) = crate::account::preferred::known(&crate::account::data::this_mac()) {
+        return axum::Json(json!({ "name": name })).into_response();
+    }
     // The read waits on memory's runtime from a blocking thread; keep the
     // worker free.
     let name = tokio::task::spawn_blocking(crate::engine::prompt::core_block::user_name_from_core)

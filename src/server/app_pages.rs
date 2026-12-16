@@ -206,6 +206,8 @@ pub(super) async fn serve_app_file(
             "open",
             crate::telemetry::Surface::MacUi,
         );
+        // An enrolled account's starter tip for this app is retired.
+        crate::server::welcome::app_opened(&state, &skill_name).await;
     }
 
     let full_path = skill_dir.join(file_path_clean);

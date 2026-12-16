@@ -390,6 +390,7 @@ mod tests {
     /// someone is ([`mac_account`] does, here).
     const ACCOUNT_READS: &[(&str, usize, &str)] = &[
         ("crates/linggen-engine/src/account/mod.rs", 4, "the account module itself"),
+        ("crates/linggen-engine/src/account/preferred.rs", 1, "the account's own preferred name, synced for its signed-in account"),
         ("crates/linggen-engine/src/account/data.rs", 1, "this Mac's account, for whose data it carries"),
         ("crates/linggen-engine/src/account/cloud.rs", 1, "a save call's token, only while signed in to the save's account"),
         ("src/server/rtc/mod.rs", 1, "the owner's name and face on its channel"),

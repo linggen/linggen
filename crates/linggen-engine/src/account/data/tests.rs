@@ -142,7 +142,8 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
-const STORES: [Store; 7] = [
+const STORES: [Store; 8] = [
+    Store::Identity,
     Store::Activity,
     Store::Quests,
     Store::Media,
@@ -467,6 +468,7 @@ const STORE_ASKERS: &[(&str, usize, &str)] = &[
         "an account's log; the home account's folder; every log, for rotation",
     ),
     ("crates/linggen-engine/src/perception/state.rs", 1, "the other device's reading, as the reader's account"),
+    ("crates/linggen-engine/src/account/preferred.rs", 1, "an explicit preferred name, per account"),
     ("src/server/welcome.rs", 1, "the welcome's record, of the account this Mac stands as (or its home account at start)"),
 ];
 
@@ -483,7 +485,7 @@ fn every_engine_store_door_asks_whose_it_is() {
         lock_scan::rust_files(&root.join(dir), &mut files);
     }
     let asks: Vec<String> = [
-        "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Welcome",
+        "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Welcome", "Identity",
     ]
     .iter()
     .map(|v| format!("Store::{v}"))
