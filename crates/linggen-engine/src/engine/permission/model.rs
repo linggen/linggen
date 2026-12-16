@@ -1125,6 +1125,9 @@ fn check_grants(
             if !targets.is_empty() {
                 let mut judged = false;
                 let mut exempt_log = false;
+                // A read operand judges only itself: the command is then
+                // still judged where it runs (`ls X; make` checks make's folder).
+                let mut run_unjudged = false;
                 for (arg_path, kind) in &targets {
                     // A plain tail input is read even when another segment
                     // raises the command to edit. Keep the edit check at cwd.
@@ -1133,15 +1136,28 @@ fn check_grants(
                         && !lowered
                         && *kind == TargetKind::TailInput
                         && reads_own_dir(session_perms, PermissionMode::Read, arg_path);
-                    let full = matches!(kind, TargetKind::Full | TargetKind::TailInput);
+                    // A level forced on the command judges its read operands too.
+                    let read_operand = *kind == TargetKind::ReadOperand && action_tier_override.is_none();
+                    let full = matches!(kind, TargetKind::Full | TargetKind::TailInput) || (*kind == TargetKind::ReadOperand && !read_operand);
                     let tier = if full && !own_log_read {
                         action_tier
                     } else {
                         PermissionMode::Read
                     };
                     exempt_log |= own_log_read;
+                    run_unjudged |= read_operand && action_tier > PermissionMode::Read;
                     if let Some(c) = ceiling.filter(|_| owners_alone(session_perms, (tier, ceiling), arg_path)) {
                         return beyond_ceiling(PermissionMode::Admin, c);
+                    }
+                    // A read operand is judged as a read is, its protected places
+                    // included, in a command of any level.
+                    if read_operand && action_tier > PermissionMode::Read {
+                        let decision = check_read_target(arg_path, session_cwd, session_perms,
+                            &format!("Bash {cmd}"), false, ceiling, origin, declined, approved);
+                        if !matches!(decision, PermissionCheckResult::Allowed) {
+                            return decision;
+                        }
+                        continue;
                     }
                     if action_tier == PermissionMode::Read && action_tier_override.is_none() {
                         let decision = check_read_target(arg_path, session_cwd, session_perms,
@@ -1149,7 +1165,7 @@ fn check_grants(
                         if !matches!(decision, PermissionCheckResult::Allowed) {
                             return decision;
                         }
-                        judged |= full;
+                        judged |= full || read_operand;
                         continue;
                     }
                     // OS temp dir is always-available scratch, and a session
@@ -1183,7 +1199,7 @@ fn check_grants(
                 // `python3 -c … > /tmp/out`), it is judged where it runs,
                 // like a command with no path at all — and so is a program
                 // a coding session runs: it runs where the session may edit.
-                if !exempt_log && (judged || (action_tier < PermissionMode::Admin && !lowered)) {
+                if !exempt_log && (judged || (!run_unjudged && action_tier < PermissionMode::Admin && !lowered)) {
                     return PermissionCheckResult::Allowed;
                 }
             }
@@ -1480,6 +1496,10 @@ fn path_token(word: &str) -> Option<String> {
 enum TargetKind {
     /// Acted on by the command: judged at the command's own level.
     Full,
+    /// Named by a segment that only reads (`ls X` in `ls X; flutter test`):
+    /// judged at read, whatever another segment raises the command to. The
+    /// rest of the command is still judged where it runs.
+    ReadOperand,
     /// The program being run, named by a path: its file is read, so it is
     /// judged at read — and it is not a path the command was "judged" on (a
     /// command whose only path is its own program is still judged, at its
@@ -1604,6 +1624,9 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
     let mut in_pipeline = false;
     let mut segment_end = 0;
     let mut inspected_until = 0;
+    // Whether the segment at hand only reads (classify_segment, no coding
+    // lowering): its operands are judged at read (doc/permission-spec.md).
+    let mut segment_reads = false;
     for (index, (token, text)) in tokens.iter().zip(text).enumerate() {
         if index < inspected_until {
             continue;
@@ -1646,6 +1669,9 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
                     Token::Op(_) => unreachable!(),
                 })
                 .collect();
+            let owned: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            segment_reads = super::classify::classify_segment(&owned, false).0 == BashClass::Read;
+            let operand = if segment_reads { TargetKind::ReadOperand } else { TargetKind::Full };
             // `known_program`'s option grammar identifies the input suffix.
             if let Some(files) = super::classify::literal_inspection_operands(&words) {
                 for word in files {
@@ -1656,7 +1682,7 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
                         } else {
                             resolve_bash_arg(&plain, &cwd)
                         };
-                        out.push((path, TargetKind::Full));
+                        out.push((path, operand));
                     }
                 }
                 inspected_until = segment_end;
@@ -1721,6 +1747,8 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
                 TargetKind::Source
             } else if tail_input == Some(index) {
                 TargetKind::TailInput
+            } else if segment_reads {
+                TargetKind::ReadOperand
             } else {
                 TargetKind::Full
             };

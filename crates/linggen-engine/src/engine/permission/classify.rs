@@ -167,7 +167,7 @@ fn has_process_substitution(words: &[String]) -> bool {
     })
 }
 
-fn classify_segment(raw: &[String], coding: bool) -> (BashClass, bool, Option<BashReason>) {
+pub(super) fn classify_segment(raw: &[String], coding: bool) -> (BashClass, bool, Option<BashReason>) {
     if has_process_substitution(raw) {
         return (Admin, false, Some(BashReason::ProcessSubstitution));
     }

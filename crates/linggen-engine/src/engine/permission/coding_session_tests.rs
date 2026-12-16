@@ -378,3 +378,29 @@ fn a_command_naming_the_home_folder_is_judged_by_its_path() {
     // A command that sets HOME is left as it was.
     assert_eq!(asks_at(&at("HOME=/x ls $HOME/proj", false)), Some(PermissionMode::Admin));
 }
+
+/// A path named only by a segment that reads is judged at read, whatever
+/// another segment raises the command to (Hanli 2026-12-15 「对的, 改吧」:
+/// `ls <a read-granted folder>; flutter test` asked edit on that folder).
+/// The rest is still judged where it runs, and a writing segment's path at
+/// the command's level.
+#[test]
+fn a_read_segment_judges_its_paths_at_read() {
+    let perms = session(PermissionMode::Edit);
+    for cmd in [
+        "ls -d /other/tools/node_modules/esbuild; git status --short; flutter test",
+        "cat /other/notes.md && cargo test",
+        "head -5 /other/a.txt | wc -l; rustc main.rs",
+    ] {
+        assert!(allowed(&check(cmd, &perms, true)), "{cmd}");
+    }
+    // The run is still judged where it runs.
+    assert_eq!(asks_at(&check("ls /other/x; make", &session(PermissionMode::Read), true)), Some(PermissionMode::Edit));
+    // A writing segment's own path is still edit.
+    for cmd in ["ls /other/x; touch /other/y", "cat /other/a > /other/b; flutter test", "ls /other; cp a /other/b"] {
+        assert_eq!(asks_at(&check(cmd, &perms, true)), Some(PermissionMode::Edit), "{cmd}");
+    }
+    // A protected place is judged as any read of it is.
+    let cmd = "cat ~/.ssh/id_rsa; flutter test";
+    assert!(!allowed(&check(cmd, &perms, true)), "{cmd}");
+}
