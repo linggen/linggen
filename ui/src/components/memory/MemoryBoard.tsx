@@ -6,7 +6,7 @@ import { useNavigate } from 'react-router-dom';
 import { OpenRun } from './OpenRun';
 import { selectRun } from '../../lib/selectRun';
 import { describeError, memory, MemoryError, type MemoryRow, type TaskItem, type TaskStatus } from './memoryApi.mts';
-import { LANES, LANE_LABEL, buildBoard, foldedLine, looksLikeId, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
+import { LANES, LANE_LABEL, buildBoard, detailLane, foldedLine, looksLikeId, linkGroups, localDay, movesFrom, needsReason, scopeNames, type Card, type Lane, type WallTarget } from './boardLanes.mts';
 import { textAndLog } from './memoryFormat.mts';
 import { HolderLine } from './HolderLine';
 import { ModalShell } from './ModalShell';
@@ -24,6 +24,14 @@ const HEAD: Record<Lane, { label: string; word: string; cls: string }> = {
   active: { label: LANE_LABEL.active, word: 'active', cls: 'text-emerald-700 dark:text-emerald-400' },
   check: { label: LANE_LABEL.check, word: '', cls: 'text-amber-700 dark:text-amber-400' },
   close: { label: LANE_LABEL.close, word: 'close', cls: 'text-slate-500 dark:text-slate-400' },
+};
+/** The status pill in a card's dialog: the lane's own colour (Hanli 2026-12-16 「高亮显示一下任务status」). */
+const PILL: Record<Lane, string> = {
+  waiting: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  todo: 'bg-blue-100 text-blue-800 dark:bg-blue-500/15 dark:text-blue-300',
+  active: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-300',
+  check: 'bg-amber-100 text-amber-800 dark:bg-amber-500/15 dark:text-amber-300',
+  close: 'bg-slate-200 text-slate-700 dark:bg-white/10 dark:text-slate-300',
 };
 const EDGE: Record<Lane, string> = {
   waiting: 'border-l-amber-500',
@@ -62,6 +70,14 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
     } catch (e) { if (mounted.current) setError(e); }
   }, []);
   useEffect(() => { mounted.current = true; void load(); return () => { mounted.current = false; stop(); }; }, [load, stop]);
+  // Agents move tasks while the wall is open: read it again every 30 s while it is in view, and when it comes back into view,
+  // so a lane never shows a status the store no longer holds (2026-12-16: a closed card showed after it was reopened).
+  useEffect(() => {
+    const again = () => { if (document.visibilityState === 'visible') void load(); };
+    const every = setInterval(again, 30_000);
+    document.addEventListener('visibilitychange', again);
+    return () => { clearInterval(every); document.removeEventListener('visibilitychange', again); };
+  }, [load]);
 
   const arrived = useRef(false);
   const loaded = source !== null;
@@ -121,9 +137,11 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
   if (!board) return <p className="text-xs text-slate-500" data-testid="memory-subview-tasks">Loading…</p>;
   const { lanes } = board;
   const cardOf = (id: string): Card | undefined => LANES.flatMap((l) => lanes[l]).find((c) => c.id === id);
-  /** The card's own moves, from its dialog: each one closes the dialog, but Rewrite, which turns it into the editor. */
-  const dialogActions = (card: Card | undefined): ItemVerb[] => {
-    if (!card) return [];
+  /** The card's own moves, from its dialog, by the status the dialog just read (`lane`), never a
+   *  stale wall's: each one closes the dialog, but Rewrite, which turns it into the editor. */
+  const dialogActions = (id: string, lane: Lane | undefined): ItemVerb[] => {
+    if (!lane) return [];
+    const card: Card = { ...(cardOf(id) ?? { id, title: '', links: [] }), lane };
     const then = (work: () => unknown) => () => { setDetail(null); void work(); };
     if (card.lane === 'check') {
       return [{ label: 'Rewrite', run: () => setDetail({ id: card.id, rewrite: true }) }, { label: 'Close it', run: then(() => settle(card)) }];
@@ -175,7 +193,7 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
         ))}
       </div>
       {detail && <Detail key={`${detail.id}-${detail.rewrite}`} id={detail.id} rewrite={detail.rewrite}
-        card={cardOf(detail.id)} names={names} actions={dialogActions(cardOf(detail.id))}
+        card={cardOf(detail.id)} names={names} actionsFor={(lane) => dialogActions(detail.id, lane)}
         onClose={() => setDetail(null)}
         onSaved={() => { setDetail(null); onSettled(); void load(); }} />}
     </div>
@@ -321,13 +339,16 @@ const CopyId: React.FC<{ id: string }> = ({ id }) => {
   );
 };
 
+/** A task's 「等你: …」 line — what it waits on the person for. */
+const WAITING_LINE = /^等你\s*[:：]/;
+
 /** One row in full, read from the store, in a dialog over the wall: its first
  *  line as the title, the rest once below, and the card's own moves. A row to
  *  check can be rewritten here, which also settles it. */
 const Detail: React.FC<{
-  id: string; rewrite: boolean; card?: Card; names: Record<string, string>; actions: ItemVerb[];
+  id: string; rewrite: boolean; card?: Card; names: Record<string, string>; actionsFor: (lane: Lane | undefined) => ItemVerb[];
   onClose: () => void; onSaved: () => void;
-}> = ({ id, rewrite, card, names, actions, onClose, onSaved }) => {
+}> = ({ id, rewrite, card, names, actionsFor, onClose, onSaved }) => {
   const [row, setRow] = useState<MemoryRow | null | undefined>(undefined);
   const [draft, setDraft] = useState<string | null>(null);
   const [failure, setFailure] = useState('');
@@ -354,18 +375,29 @@ const Detail: React.FC<{
   };
   const [head, ...rest] = (row?.content ?? '').trim().split('\n');
   const body = rest.join('\n').trim();
+  const lane = detailLane(card, row);
+  const actions = actionsFor(lane);
   return (
-    <ModalShell wide title={card ? HEAD[card.lane].label : 'Task'} onClose={onClose}>
+    <ModalShell wide title="Task" onClose={onClose}>
       <div className="space-y-3" data-testid="board-detail">
         <h3 data-no-i18n className="text-sm font-semibold leading-snug text-slate-800 dark:text-slate-100 break-words">{row ? head : id}</h3>
         <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+          {lane && <span data-testid="board-detail-status" className={`px-2 py-0.5 rounded-full text-xs font-semibold ${PILL[lane]}`}>{HEAD[lane].label}</span>}
           <CopyId id={id} />
           {card?.scope && <span data-no-i18n title={card.scope} className="px-1.5 rounded bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400">{names[card.scope] ?? card.scope}</span>}
           {card?.untouched ? <span className="text-red-600 dark:text-red-400">{`${card.untouched} days untouched`}</span> : null}
         </div>
         {row === undefined && <p className="text-xs text-slate-500">Loading…</p>}
         {row === null && !failure && <p className="text-xs text-slate-500">That row is gone.</p>}
-        {row && draft === null && body && <p data-no-i18n className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">{body}</p>}
+        {row && draft === null && body && (
+          <p data-no-i18n className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-slate-700 dark:text-slate-200">
+            {body.split('\n').map((line, i) => (
+              // What waits for the person reads in the colour it has on the card (Hanli 2026-12-16).
+              <span key={i} data-testid={WAITING_LINE.test(line) ? 'board-detail-waiting' : undefined}
+                className={WAITING_LINE.test(line) ? 'font-medium text-amber-700 dark:text-amber-400' : undefined}>{line}{'\n'}</span>
+            ))}
+          </p>
+        )}
         {row && draft !== null && (
           <>
             <textarea data-no-i18n aria-label="Content" className={`${inputCls} min-h-40 resize-y leading-relaxed`} value={draft} onChange={(e) => setDraft(e.target.value)} />
@@ -378,7 +410,6 @@ const Detail: React.FC<{
         {failure && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{failure}</p>}
         <div className="flex flex-wrap justify-end gap-2 pt-1">
           {draft === null && actions.map((a) => <button key={a.label} className={ghostBtn} onClick={a.run}>{a.label}</button>)}
-          <button className={ghostBtn} onClick={onClose}>Close</button>
         </div>
       </div>
     </ModalShell>

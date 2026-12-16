@@ -915,7 +915,7 @@ export const ZH: Record<string, string> = {
   'Open': '打开',
   'Start': '开始做',
   'Back to to do': '退回待办',
-  'Mark done': '完成',
+  'Mark done': '标记完成',
   'Why is it to do again?': '为什么又回到待办？',
   'Nothing waiting.': '没有待办。',
   'Nothing in progress.': '没有在做的。',

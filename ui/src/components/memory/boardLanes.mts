@@ -249,3 +249,11 @@ export function movesFrom(lane: Lane): TaskStatus[] {
 /** A move that needs a reason line (the store refuses todo and waiting
  *  without one). From 等你, the line is the person's answer. */
 export const needsReason = (to: TaskStatus): boolean => to === 'todo' || to === 'waiting';
+
+/** The lane a card's dialog shows: the status it just read from the store, so a
+ *  wall that has not reloaded never labels it wrong; a row to check stays one. */
+export function detailLane(card: Card | undefined, row: MemoryRow | null | undefined): Lane | undefined {
+  if (card?.lane === 'check') return 'check';
+  if (row?.tier === 'episodic' && row.status) return row.status;
+  return card?.lane;
+}
