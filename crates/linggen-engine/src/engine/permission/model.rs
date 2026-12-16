@@ -1601,6 +1601,48 @@ fn command_target_levels(cmd: &str, session_cwd: &Path) -> Vec<(PathBuf, TargetK
     command_targets_and_roots(cmd, session_cwd, &mut Vec::new())
 }
 
+/// For each token, whether it stands in a pipeline whose every segment only
+/// reads and hands nothing on: no assignment (`D=/x; rm "$D"`), no folder
+/// change (`cd`, `pushd`), no `export`, and a command with no dynamic or
+/// subshell syntax. A path named there is judged at read; anywhere else at
+/// the command's level, since a read can feed a write (`find /x | xargs rm`).
+fn reading_pipelines(tokens: &[Token], cmd: &str) -> Vec<bool> {
+    let mut out = vec![false; tokens.len()];
+    if super::classify::dynamic_syntax(cmd).is_some() || has_subshell_syntax(cmd) {
+        return out;
+    }
+    let mut start = 0;
+    for end in 0..=tokens.len() {
+        let ends = match tokens.get(end) {
+            None => true,
+            Some(Token::Op(joint)) => *joint != Joint::Pipe,
+            Some(Token::Word(_)) => false,
+        };
+        if !ends {
+            continue;
+        }
+        let pipeline = &tokens[start..end];
+        let reads = !pipeline.is_empty()
+            && pipeline.split(|t| matches!(t, Token::Op(_))).all(|segment| {
+                let words: Vec<String> = segment
+                    .iter()
+                    .filter_map(|t| match t {
+                        Token::Word(w) => Some(w.clone()),
+                        Token::Op(_) => None,
+                    })
+                    .collect();
+                let first = words.first().map(|w| dequote(w)).unwrap_or_default();
+                !words.is_empty()
+                    && !first.contains('=')
+                    && !matches!(first.as_str(), "cd" | "pushd" | "popd" | "export" | "declare" | "typeset" | "local" | "readonly" | "set" | "alias")
+                    && super::classify::classify_segment(&words, false).0 == BashClass::Read
+            });
+        out[start..end].iter_mut().for_each(|r| *r = reads);
+        start = end + 1;
+    }
+    out
+}
+
 fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mut Vec<PathBuf>) -> Vec<(PathBuf, TargetKind)> {
     let cmd = strip_heredoc_bodies(cmd);
     let cmd = cmd.as_str();
@@ -1624,8 +1666,9 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
     let mut in_pipeline = false;
     let mut segment_end = 0;
     let mut inspected_until = 0;
-    // Whether the segment at hand only reads (classify_segment, no coding
-    // lowering): its operands are judged at read (doc/permission-spec.md).
+    // Whether the segment at hand is in a pipeline that only reads: its
+    // operands are judged at read (doc/permission-spec.md § Coding sessions).
+    let reading = reading_pipelines(&tokens, cmd);
     let mut segment_reads = false;
     for (index, (token, text)) in tokens.iter().zip(text).enumerate() {
         if index < inspected_until {
@@ -1669,8 +1712,7 @@ fn command_targets_and_roots(cmd: &str, session_cwd: &Path, recursive_roots: &mu
                     Token::Op(_) => unreachable!(),
                 })
                 .collect();
-            let owned: Vec<String> = words.iter().map(|w| w.to_string()).collect();
-            segment_reads = super::classify::classify_segment(&owned, false).0 == BashClass::Read;
+            segment_reads = reading[index];
             let operand = if segment_reads { TargetKind::ReadOperand } else { TargetKind::Full };
             // `known_program`'s option grammar identifies the input suffix.
             if let Some(files) = super::classify::literal_inspection_operands(&words) {

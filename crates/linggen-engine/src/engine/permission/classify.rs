@@ -63,7 +63,7 @@ pub(super) fn classify_bash(cmd: &str, coding: bool) -> (BashClass, bool, Option
 /// a body into words; an apostrophe in it is no quote), a comment holding
 /// a quote character or a backslash (neither means anything to the shell
 /// there), and whitespace the shell does not split words on.
-fn dynamic_syntax(cmd: &str) -> Option<BashReason> {
+pub(super) fn dynamic_syntax(cmd: &str) -> Option<BashReason> {
     let mut quote = None;
     let mut escaped = false;
     let mut word_start = true;

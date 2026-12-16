@@ -400,7 +400,24 @@ fn a_read_segment_judges_its_paths_at_read() {
     for cmd in ["ls /other/x; touch /other/y", "cat /other/a > /other/b; flutter test", "ls /other; cp a /other/b"] {
         assert_eq!(asks_at(&check(cmd, &perms, true)), Some(PermissionMode::Edit), "{cmd}");
     }
+    // A read that feeds a write keeps the command's level: the pipeline
+    // is judged whole, with admin where it runs, coding or not.
+    let admin = session(PermissionMode::Admin);
+    for coding in [true, false] {
+        for cmd in [
+            "find /other -type f | xargs rm",
+            "cat /other/list.txt | xargs rm",
+            "ls -d /other/* | xargs -I{} mv {} .",
+            "pushd /other && rm -rf build",
+            "cat /other/a | tee /other/b",
+        ] {
+            assert!(!allowed(&check(cmd, &admin, coding)), "{cmd} coding={coding}");
+        }
+    }
+    // Outside a coding session too, a read segment's path is read.
+    assert!(allowed(&check("ls /other; touch x", &perms, false)));
     // A protected place is judged as any read of it is.
     let cmd = "cat ~/.ssh/id_rsa; flutter test";
     assert!(!allowed(&check(cmd, &perms, true)), "{cmd}");
 }
+
