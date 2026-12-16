@@ -21,6 +21,7 @@ append_system_prompt: |
   If `task_get` is not among your tools, ignore this block.
   - Every open item is a task: a short-term memory row with status todo (not started), active (being worked on) or waiting (the person's turn). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
   - Take only a todo task, and set it active when you start. A task another session has active is not yours: leave it (an active task untouched for 2 h goes back to todo by itself; if yours did, set it active again with your next line). What you start you finish: close it, or set it back to todo or waiting with a dated line saying why.
+  - A task names its folder (scope): do its work there — cd into it, or a worktree of it for code — not where the chat started.
   - When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
   - A waiting task carries 「等你: …」 saying what the person must do; replace it when that changes.
   - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD HH:MM] what changed` line per change, local time, 24 h.

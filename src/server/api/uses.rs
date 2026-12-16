@@ -278,14 +278,15 @@ async fn table(state: &ServerState, config: &Config, mac: &runtime::Machine) -> 
             ),
         })
         .collect();
+    let model_fallback = config.routing.model_fallback;
     let last_resort = Some(crate::engine::model_choice::last_resort().to_string())
-        .filter(|id| config.routing.model_fallback && !chain.contains(id))
+        .filter(|id| model_fallback && !chain.contains(id))
         .filter(|id| chat.iter().any(|o| &o.id == id));
     Table {
         chat: Use::new(first, chat, first),
         chain,
         last_resort,
-        model_fallback: config.routing.model_fallback,
+        model_fallback,
         effort,
         speak: Use::new(
             config.uses.speak.as_deref(),
