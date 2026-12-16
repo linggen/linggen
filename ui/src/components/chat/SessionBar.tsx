@@ -176,9 +176,14 @@ const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>
           : <span>{BAR.thisFolderOnly}</span>}
       </Row>
       {permission.coding && (
-        <div className="flex items-start justify-between gap-3 py-1">
-          <span><span className="font-semibold">{BAR.coding}</span><br /><span className={cn('text-[11px]', DIM)}>{BAR.codingHint}</span></span>
-          <Switch on={permission.coding.on} label={BAR.coding} onToggle={() => setSessionCoding(sessionId, !permission.coding?.on)} />
+        // The switch sits beside the title, the hint on its own line under them: the panel has no fixed width, so a hint
+        // beside the switch set the panel's width by itself and pushed the switch out of sight (2026-12-16).
+        <div className="py-1">
+          <div className="flex items-center justify-between gap-3">
+            <span className="font-semibold">{BAR.coding}</span>
+            <Switch on={permission.coding.on} label={BAR.coding} onToggle={() => setSessionCoding(sessionId, !permission.coding?.on)} />
+          </div>
+          <p className={cn('mt-0.5 max-w-[18rem] text-[11px]', DIM)}>{BAR.codingHint}</p>
         </div>
       )}
     </div>
