@@ -5,6 +5,14 @@
     ],
     "PreInvocation": [
       { "type": "command", "command": "./hooks/antigravity.sh", "timeout": 10 }
+    ],
+    "PreToolUse": [
+      { "matcher": "call_mcp_tool|mcp_.*", "hooks": [
+        { "type": "command", "command": "./hooks/antigravity.sh", "timeout": 10 }
+      ] }
+    ],
+    "Stop": [
+      { "type": "command", "command": "./hooks/antigravity.sh", "timeout": 10 }
     ]
   }
 }

@@ -1,19 +1,16 @@
 #!/usr/bin/env bash
 # Antigravity's hook adapter: the one place Antigravity's hook contract meets
 # the plugin's own hooks. Registered in `.antigravity-plugin/hooks.json` for
-# SessionStart and PreInvocation; it runs `autostart.sh` / `recall.sh` as they
-# are and wraps what they print as `injectSteps` (Antigravity's way to add
-# context). Contract: https://antigravity.google/docs/hooks
+# SessionStart, PreInvocation, PreToolUse and Stop. It translates their
+# payloads to the shared hooks and back. Contract: https://antigravity.google/docs/hooks
 #
-# The hooks' own logic stays in autostart.sh and recall.sh; nothing here forks
-# it. Bails with `{}` on any failure — never blocks the session.
+# The shared hooks decide what to stamp and when to remind; this adapter only
+# translates. Bails with `{}` on any failure — never blocks the session.
 #
 # PreInvocation fires before EVERY model call, and what it injects stays in
 # the conversation. Recall therefore runs once per user message: the last
 # message is remembered per conversation, and the same one is skipped.
 #
-# Not here: cwd stamping of memory writes (Antigravity's matchers name its own
-# tools, not MCP ones).
 
 set -u
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -53,8 +50,46 @@ recall() {
   emit "$out"
 }
 
+stamp() {
+  local name args translated out updated
+  [ -n "$conv" ] || { echo '{}'; return; }
+  name="$(printf '%s' "$input" | jq -r '.toolCall.name // empty' 2>/dev/null)" || { echo '{}'; return; }
+  case "$name" in
+    call_mcp_tool)
+      name="$(printf '%s' "$input" | jq -r '.toolCall.args.ToolName // empty' 2>/dev/null)" || { echo '{}'; return; }
+      args="$(printf '%s' "$input" | jq -c '.toolCall.args.Arguments | select(type == "object")' 2>/dev/null)" || { echo '{}'; return; }
+      ;;
+    mcp_*)
+      # Eager names contain a server prefix; preserve the memory/task suffix.
+      name="$(printf '%s' "$input" | jq -r '.toolCall.name | capture("(?<tool>memory_add|memory_update|memory_delete|memory_search|memory_upkeep|task_get)$").tool // empty' 2>/dev/null || true)"
+      args="$(printf '%s' "$input" | jq -c '.toolCall.args | select(type == "object")' 2>/dev/null)" || { echo '{}'; return; }
+      ;;
+    *) echo '{}'; return ;;
+  esac
+  [ -n "$name" ] && [ -n "$args" ] || { echo '{}'; return; }
+  translated="$(jq -nc --arg n "$name" --arg c "$cwd" --arg s "$conv" --argjson a "$args" '{tool_name:$n, tool_input:$a, cwd:$c, session_id:$s}')" || { echo '{}'; return; }
+  out="$(printf '%s' "$translated" | LINGGEN_CLIENT=antigravity "$here/stamp-cwd.sh" 2>/dev/null)" || { echo '{}'; return; }
+  updated="$(printf '%s' "$out" | jq -c '.hookSpecificOutput.updatedInput | select(type == "object")' 2>/dev/null || true)"
+  [ -n "$updated" ] || { echo '{}'; return; }
+  if [ "$(printf '%s' "$input" | jq -r '.toolCall.name')" = call_mcp_tool ]; then
+    jq -nc --argjson a "$updated" '{overwrite:{Arguments:$a}}' || echo '{}'
+  else
+    jq -nc --argjson a "$updated" '{overwrite:$a}' || echo '{}'
+  fi
+}
+
+stop() {
+  local translated out
+  translated="$(printf '%s' "$input" | jq -c '{session_id: (.conversationId // ""), stop_hook_active: (.continuationActive // false)}' 2>/dev/null)" || { echo '{}'; return; }
+  out="$(printf '%s' "$translated" | "$here/stop-tasks.sh" 2>/dev/null)" || { echo '{}'; return; }
+  [ -n "$out" ] || { echo '{}'; return; }
+  printf '%s' "$out" | jq -c 'if .decision == "block" and (.reason | type == "string") then {decision:"continue", reason:.reason} else {} end' 2>/dev/null || echo '{}'
+}
+
 case "$event" in
   SessionStart)  session_start ;;
   PreInvocation) recall ;;
+  PreToolUse)    stamp ;;
+  Stop)          stop ;;
   *)             echo '{}' ;;
 esac

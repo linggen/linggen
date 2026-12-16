@@ -36,6 +36,7 @@ class H(BaseHTTPRequestHandler):
         with open(log, "a") as f: f.write("%s/%s turn=%s\n" % (name, op, self.headers.get("x-linggen-turn")))
         if name == "memory_upkeep" and op == "recall": text = json.dumps({"rows": [{"id": "r1"}], "block": "From memory (preference, from=user, codex, 2026-11-01, score=0.90, id=r1): Alex likes short answers", "capture": "Memory capture: keep it."})
         elif name == "memory_upkeep": text = json.dumps({"block": "CORE: Alex bakes sourdough"})
+        elif name == "task_get": text = json.dumps({"tasks": [{"id": "held1"}], "reminder": "Finish the held task"})
         else: text = "[]"
         self._send({"jsonrpc": "2.0", "id": 1, "result": {"content": [{"type": "text", "text": text}]}})
 s = HTTPServer(("127.0.0.1", 0), H)
@@ -74,6 +75,19 @@ out="$(hook "${msg/how should you answer me today?/what did we decide about the 
 printf '%s' "$out" | text_of | grep -q 'From memory' || fail "no recall for a new message"
 out="$(hook "${msg/\"c1\"/\"c2\"}")"
 printf '%s' "$out" | text_of | grep -q 'From memory' || fail "no recall in another conversation"
+
+# Lazy and eager MCP calls both use the shared stamping decision.
+out="$(hook '{"hookEventName":"PreToolUse","conversationId":"c1","cwd":"/work/proj","toolCall":{"name":"call_mcp_tool","args":{"ServerName":"memory","ToolName":"memory_update","Arguments":{"id":"t1","writer_session":"spoof"}}}}')"
+printf '%s' "$out" | jq -e '.overwrite.Arguments == {id:"t1", writer_session:"c1", writer_host:"antigravity"}' >/dev/null || fail "lazy stamp: $out"
+out="$(hook '{"hookEventName":"PreToolUse","conversationId":"c2","toolCall":{"name":"mcp_memory_memory_delete","args":{"id":"t2"}}}')"
+printf '%s' "$out" | jq -e '.overwrite == {id:"t2", writer_session:"c2", writer_host:"antigravity"}' >/dev/null || fail "eager stamp: $out"
+[ "$(hook '{"hookEventName":"PreToolUse","conversationId":"c2","toolCall":{"name":"run_command","args":{}}}')" = '{}' ] || fail "stamped a non-MCP call"
+[ "$(hook '{"hookEventName":"PreToolUse","toolCall":{"name":"mcp_memory_memory_update","args":{"id":"t"}}}')" = '{}' ] || fail "stamped without a conversation"
+
+out="$(hook '{"hookEventName":"Stop","conversationId":"stop1","continuationActive":false}')"
+printf '%s' "$out" | jq -e '.decision == "continue" and .reason == "Finish the held task"' >/dev/null || fail "stop reminder: $out"
+[ "$(hook '{"hookEventName":"Stop","conversationId":"stop1","continuationActive":true}')" = '{}' ] || fail "continued twice"
+[ "$(hook '{"hookEventName":"Stop","conversationId":"stop1"}')" = '{}' ] || fail "reminded twice"
 
 # Nothing to say, other events, no input, no engine: always a JSON object.
 [ "$(hook '{"hookEventName":"PreInvocation","conversationId":"c3","lastUserInput":""}')" = '{}' ] || fail "recalled for an empty message"

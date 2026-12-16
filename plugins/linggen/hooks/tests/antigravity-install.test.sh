@@ -28,7 +28,7 @@ jq -e '(.mcpServers | keys) == ["linggen"] and .mcpServers.linggen == {serverUrl
   || fail "fresh: not one linggen server at /mcp: $(cat "$cfg")"
 [ "$(jq -r .name "$plug/plugin.json")" = linggen ] || fail "plugin.json not staged"
 [ -f "$plug/rules/AGENTS.md" ] || fail "rules not staged"
-for cmd in $(jq -r '.linggen | to_entries[] | .value[] | .command' "$plug/hooks.json"); do
+for cmd in $(jq -r '.linggen | to_entries[] | .value[] | if has("hooks") then .hooks[].command else .command end' "$plug/hooks.json"); do
   [ -x "$plug/$cmd" ] || fail "hooks.json names $cmd, not staged executable"
 done
 [ "$(backups)" = 0 ] || fail "a backup of a file that did not exist"

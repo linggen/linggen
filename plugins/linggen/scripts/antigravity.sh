@@ -54,6 +54,8 @@ STAGE=(
   "hooks/antigravity.sh hooks/antigravity.sh"
   "hooks/autostart.sh hooks/autostart.sh"
   "hooks/recall.sh hooks/recall.sh"
+  "hooks/stamp-cwd.sh hooks/stamp-cwd.sh"
+  "hooks/stop-tasks.sh hooks/stop-tasks.sh"
   "hooks/mcp.sh hooks/mcp.sh"
   "hooks/scope.sh hooks/scope.sh"
   "scripts/rules-block.sh scripts/rules-block.sh"
