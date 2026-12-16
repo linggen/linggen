@@ -316,6 +316,27 @@ test('a refusal during a switch leaves the old seat and mic intact', async () =>
   await r.controller.end();
 });
 
+test('a refused switch restores the old seat after its socket reconnects', async () => {
+  let refuseSwitch, restoreGrant, grants = 0;
+  const r = room({ mode: 'realtime', door(name, body) {
+    if (name === 'open' && body.mode === 'cascade') return new Promise(resolve => { refuseSwitch = resolve; });
+    if (name === 'token' && ++grants === 2) return new Promise(resolve => { restoreGrant = resolve; });
+  } });
+  await r.controller.start();
+  const switching = r.controller.switchMode('cascade');
+  await settle();
+  r.latest().ws.close();
+  await settle();
+  refuseSwitch(refused(503, 'busy'));
+  await switching;
+  assert.equal(r.controller.view().state, 'reconnecting');
+  restoreGrant(ok({ ws_url: 'wss://voice.invalid/realtime' }));
+  await settle();
+  assert.equal(r.controller.view().state, 'live');
+  assert.equal(r.controller.view().mode, 'realtime');
+  await r.controller.end();
+});
+
 test('a refused mic ends the talk it opened', async () => {
   const r = room({ openMic: () => Promise.reject(Object.assign(new Error('no'), { name: 'NotAllowedError' })) });
   const view = await r.controller.start();

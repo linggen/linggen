@@ -372,6 +372,8 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
         if (!here()) return;
         if (item.usage) seat.meter.add(role, item.usage);
         if (item.kind === 'socket_error' || item.kind === 'socket_closed') {
+          // Do not log the socket URL or provider message: either may contain a grant.
+          console.warn('[live talk] voice socket', role, item.kind, item.code ?? '');
           if (!conn.ready) settle('no_connection');
           else void reconnect(seat, { dropped: true });
           return;
@@ -448,7 +450,9 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     if (!active(seat)) return;
     if (code) { await finishSeat(seat, code); return; }
     seat.reconnectedAt = now();
-    if (!opening) show({ state: seat.paused ? 'paused' : 'live', code: seat.paused ? 'sound_here' : null });
+    // A failed switch can leave the old seat reconnecting while its open
+    // promise is still settling. Update that view even before `opening` clears.
+    if (!opening || snapshot.state === 'reconnecting') show({ state: seat.paused ? 'paused' : 'live', code: seat.paused ? 'sound_here' : null });
     quietSoon(seat);
   }
 
