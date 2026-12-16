@@ -14,6 +14,7 @@ use crate::memory::Memory as Row;
 use crate::memory::{scope, AccountScope, Filters, SortOrder, Status};
 use crate::ops::memory::dto::{fact_public, AccountScopeDTO, WriterDTO};
 use crate::ops::memory::{claim, links, settle};
+use crate::ops::reminders;
 use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -53,6 +54,11 @@ pub struct TasksRequest {
     /// first ([`tasks_of`]).
     #[serde(default)]
     pub scope_root: Option<String>,
+    /// A host's own call when a session stops (hidden from models): the
+    /// session's id. Lists only the `active` tasks it last wrote and the
+    /// reminder to settle them ([`held_by`]).
+    #[serde(default)]
+    pub held_by: Option<String>,
 }
 
 /// The tasks of `whose` with one of `statuses`. Tasks are the person's, not
@@ -115,6 +121,9 @@ fn open_statuses() -> Vec<Status> {
 /// default, as short items.
 pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<Value, MemError> {
     let whose = req.scope.scope();
+    if let Some(session) = req.held_by.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return held_by(state, whose, session).await;
+    }
     if let Some(id) = req.task_id.as_deref().filter(|id| !id.trim().is_empty()) {
         for store in [&state.store, &state.episodic] {
             if let Some(row) = store.get(id).await?.filter(|r| whose.admits(r)) {
@@ -140,6 +149,26 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
     let mut out = json!({ "total": rows.len(), "tasks": items });
     if rows.len() > count {
         out["more"] = json!(rows.len() - count);
+    }
+    Ok(out)
+}
+
+/// The tasks `session` still holds: `active`, and it the last writer
+/// ([`claim::holds`]). A host asks when the session stops; the reply is the
+/// list and, when there are any, the reminder to settle each
+/// ([`reminders::held_tasks`]), so the words stay here for every host.
+async fn held_by(state: &Memory, whose: AccountScope, session: &str) -> Result<Value, MemError> {
+    let rows: Vec<Row> = open_tasks(state, whose, None)
+        .await?
+        .into_iter()
+        .filter(|r| claim::holds(r, session))
+        .collect();
+    let now = Utc::now();
+    let items: Vec<Value> = rows.iter().map(|r| item(r, now, &HashMap::new())).collect();
+    let mut out = json!({ "total": rows.len(), "tasks": items });
+    if !rows.is_empty() {
+        let held: Vec<(&str, String)> = rows.iter().map(|r| (r.id.as_str(), title(r))).collect();
+        out["reminder"] = json!(reminders::held_tasks(&held));
     }
     Ok(out)
 }
@@ -503,6 +532,44 @@ mod tests {
         // A link's own row with no links of its own carries none.
         let child_item = open["tasks"].as_array().unwrap().iter().find(|t| t["id"] == child.id.as_str()).unwrap();
         assert!(child_item.get("links").is_none());
+    }
+
+    /// A stopping session is told what it still holds: its own `active`
+    /// tasks (the stored writer, or for an old row the creating session),
+    /// not another session's, not a todo, and the words come with the list.
+    #[tokio::test]
+    async fn a_stopping_session_is_told_the_active_tasks_it_holds() {
+        let (_dir, state) = scratch().await;
+        let held = |status, writer: Option<&str>, created: Option<&str>, text: &str| {
+            let mut r = task(text, status, 1);
+            r.writer_session = writer.map(str::to_string);
+            r.writer_host = writer.map(|_| "claude-code".to_string());
+            r.source_session = created.map(str::to_string);
+            r
+        };
+        let mine = held(Status::Active, Some("aaaaaaaa-1"), Some("zzz"), "mine\n[2026-12-16] started");
+        let old = held(Status::Active, None, Some("aaaaaaaa-1"), "old row of mine");
+        let theirs = held(Status::Active, Some("bbbbbbbb-2"), Some("aaaaaaaa-1"), "theirs now");
+        let todo = held(Status::Todo, Some("aaaaaaaa-1"), None, "not started");
+        let closed = held(Status::Close, Some("aaaaaaaa-1"), None, "done");
+        let nobody = held(Status::Active, None, None, "the page's");
+        state.episodic.insert(&[mine.clone(), old.clone(), theirs, todo, closed, nobody]).await.unwrap();
+
+        let said = get(&state, json!({ "held_by": "aaaaaaaa-1" })).await;
+        let mut got = ids(&said);
+        got.sort();
+        let mut want = vec![mine.id.clone(), old.id.clone()];
+        want.sort();
+        assert_eq!(got, want);
+        assert_eq!(said["total"], 2);
+        let reminder = said["reminder"].as_str().unwrap();
+        assert!(reminder.contains(&format!("- {} mine", mine.id)), "{reminder}");
+        assert!(reminder.contains("status=close") && reminder.contains("waiting"), "{reminder}");
+
+        // Nothing held: no list and no words. A blank session is no filter at all.
+        let none = get(&state, json!({ "held_by": "cccccccc-3" })).await;
+        assert_eq!((none["total"].as_u64(), none.get("reminder").is_none()), (Some(0), true));
+        assert_eq!(get(&state, json!({ "held_by": "  " })).await["total"], 5);
     }
 
     #[test]

@@ -101,7 +101,9 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   rows with status `todo` or `active` (memory-spec.md § Tasks). No arguments:
   the open ones, `active` first, then newest touched; `task_status` (`todo`,
   `active`, `close`), `count` (default 20, at most 100), `task_id` (one row in
-  full), `scope_root` (filled by the host: the rows a list there reads). The
+  full), `scope_root` (filled by the host: the rows a list there reads),
+  `held_by` (a hook's own, hidden from models: a session's id — only the
+  `active` tasks it wrote last, with a `reminder`). The
   session start's open block and the recall's count line read the same query
   (`ops/tasks.rs`).
 

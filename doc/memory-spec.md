@@ -525,8 +525,16 @@ must be easy to write, hard to miss, and visible to the person.
     write (`ops/memory/lost.rs`, which makes the row `todo`) do not ask. Built
     (NZkHndklMd): the board's who/age — on an `active` card, the program, the
     first 8 characters of the session and the age, 「可能没人在做」 past a day; the
-    person moves it back with the card's existing 退回待办. Not built: a session-end reminder
-    (Le4obiBnqW).
+    person moves it back with the card's existing 退回待办. Not built: the same
+    reminder in Linggen's own agent (Le4obiBnqW).
+  - **Stop reminder** (built 2026-12-16, task Le4obiBnqW): when a Claude
+    Code or Codex session is about to stop, `hooks/stop-tasks.sh` asks
+    `task_get` with `held_by` = its session (a host-only field, hidden from
+    models; `ops/tasks.rs` `held_by`, `claim::holds`) and blocks the stop once
+    with the `reminder` the store sends (`reminders::held_tasks`: close each, or
+    todo / waiting with a dated line). Stop fires at the end of every turn,
+    so each id is told once per session (a marker under
+    `~/.linggen/hook-state/stop-tasks/`), never again, and never on an error.
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[date]` line per change, date only — the dream's lines too.
 - **Links**: the agent names other rows' ids in the text; the store keeps

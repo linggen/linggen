@@ -83,6 +83,13 @@ pub(crate) fn check_now(rows: &[Row], who: &Writer) -> Result<(), MemError> {
     check(rows, who, Utc::now())
 }
 
+/// `session` holds `row`: the row is `active` and `session` wrote it last.
+/// The same reading as [`check`], seen from the holder's side (a host
+/// reminds a stopping session of what it holds).
+pub(crate) fn holds(row: &Row, session: &str) -> bool {
+    row.status == Status::Active && row.last_writer().is_some_and(|(_, held)| held == session)
+}
+
 /// The patch part of a write by `who`: its identity as the row's last writer.
 pub(crate) fn stamp(patch: &mut MemoryPatch, who: &Writer) {
     patch.writer = who.last_writer();

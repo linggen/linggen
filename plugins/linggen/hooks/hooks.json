@@ -16,6 +16,9 @@
         "hooks": [{ "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/recall-on-delegate.sh", "timeout": 15 }]
       }
     ],
+    "Stop": [
+      { "hooks": [{ "type": "command", "command": "${CLAUDE_PLUGIN_ROOT}/hooks/stop-tasks.sh", "timeout": 10 }] }
+    ],
     "PostToolUse": [
       {
         "matcher": "^Bash$",

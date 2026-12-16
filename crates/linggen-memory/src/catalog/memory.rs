@@ -279,7 +279,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        hidden: &[],
+        hidden: &["held_by"],
         stamps: &[Stamp::always("scope_root")],
         fixed: &[],
         check: Some(count_rule),

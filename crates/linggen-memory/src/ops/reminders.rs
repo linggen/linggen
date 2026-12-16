@@ -68,6 +68,20 @@ pub const TASK_GET: &str = concat!(
     move_on_rule!()
 );
 
+/// Said when a session stops while it still holds `active` tasks (a host's
+/// Stop hook asks `task_get` with `held_by`): each task, then what to do
+/// with it. `held` is (id, title). Said once per task by the host.
+pub fn held_tasks(held: &[(&str, String)]) -> String {
+    let mut text = String::from("You still hold these tasks as active:\n");
+    for (id, title) in held {
+        text.push_str(&format!("- {id} {title}\n"));
+    }
+    text.push_str(
+        "What you start you finish: for each, memory_update THAT row. Done: status=close. Not done: status=todo, or waiting if the person must answer, with a dated line saying why. If the work goes on this turn, leave it active and carry on.",
+    );
+    text
+}
+
 /// The first and last lines of the task rules block in a person's global
 /// agent rules file. `plugins/linggen/scripts/rules-block.sh` finds the block
 /// by these lines (a repo check holds its copy to these), and the engine's
