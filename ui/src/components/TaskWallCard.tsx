@@ -4,7 +4,7 @@
  * boardLanes' (`wallGlance`); this only draws them.
  */
 import React from 'react';
-import { ListChecks, Maximize2 } from 'lucide-react';
+import { ChevronRight, ListChecks } from 'lucide-react';
 import { CollapsibleCard } from './CollapsibleCard';
 import { SkeletonRows } from './Skeleton';
 import { useWallGlance } from '../hooks/useWallGlance';
@@ -31,10 +31,10 @@ export const TaskWallCard: React.FC<{ onOpen: (target: WallTarget) => void }> = 
   return (
     <CollapsibleCard title="Task wall" icon={<ListChecks size={12} />} iconColor="text-emerald-600" badge={badge} defaultOpen shareColumn
       headerAction={
-        // The same header icon as the skills card (InfoPanel): opens the whole wall.
+        // Where the skills card has its header icon (InfoPanel): a › that opens the whole wall (not ⋯, which opens an item menu).
         <button type="button" data-testid="wall-all" onClick={() => onOpen({})}
           className="p-1 hover:bg-slate-100 dark:hover:bg-white/5 rounded transition-colors text-slate-400 hover:text-blue-500" title="View all tasks">
-          <Maximize2 size={12} />
+          <ChevronRight size={14} />
         </button>
       }>
       <div className="flex min-h-0 flex-1 flex-col text-[13px]" data-testid="wall-card">
