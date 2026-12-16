@@ -234,21 +234,22 @@ pub(super) fn map(event: ServerEvent, ui: Ui) -> Option<UiEvent> {
             agent_id,
             preferred_model,
             actual_model,
+            preferred_name,
+            actual_name,
             reason,
             run_id,
             subagent,
             session_id,
         } => Some(
             ui.event(format!("model-fallback-{agent_id}-{seq}"), "model_fallback")
-                .text(format!(
-                    "Using {} model ({} unavailable: {})",
-                    actual_model, preferred_model, reason
-                ))
+                .text(reason.sentence(&preferred_name, &actual_name))
                 .agent(agent_id)
                 .session(session_id)
                 .data(ModelFallbackData {
                     preferred_model,
                     actual_model,
+                    preferred_name,
+                    actual_name,
                     reason,
                     run_id,
                     subagent,

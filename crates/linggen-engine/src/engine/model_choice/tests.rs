@@ -184,11 +184,11 @@ async fn a_model_replaced_before_the_turn_is_told() {
         std::iter::from_fn(|| events.try_recv().ok())
             .filter_map(|(event, _)| match event {
                 AgentEvent::ModelFallback {
-                    preferred_model,
-                    actual_model,
+                    preferred_name,
+                    actual_name,
                     reason,
                     ..
-                } => Some((preferred_model, actual_model, reason)),
+                } => Some((preferred_name, actual_name, reason)),
                 _ => None,
             })
             .collect::<Vec<_>>()
@@ -206,7 +206,7 @@ async fn a_model_replaced_before_the_turn_is_told() {
         [(
             "ghost".to_string(),
             STANDING.to_string(),
-            Why::NotHere.says().to_string()
+            FallbackReason::NotConfigured
         )]
     );
 
@@ -588,4 +588,33 @@ async fn a_task_child_runs_the_parents_model_unless_its_agent_declares_one() {
     assert_eq!(child_model("plain").await, parent, "no model declared: the parent's");
     assert_eq!(child_model("inheriting").await, parent, "`inherit` declares none");
     assert_eq!(child_model("picky").await, "gpt-6-luna", "a declared model wins");
+}
+
+/// What a failed call says about the model is one of a few kinds, and the
+/// sentence names both models.
+#[test]
+fn a_refusal_becomes_a_kind_a_person_can_be_told() {
+    use crate::provider::error::{ProviderError, ProviderErrorKind as K};
+    let of = |kind| FallbackReason::of_error(&ProviderError::new(kind, "x".to_string()).into());
+    assert_eq!(of(K::RateLimit), FallbackReason::RateLimited);
+    assert_eq!(of(K::QuotaExhausted), FallbackReason::RateLimited);
+    assert_eq!(of(K::Stalled), FallbackReason::Stalled);
+    assert_eq!(of(K::Server5xx), FallbackReason::Unavailable);
+    assert_eq!(
+        FallbackReason::of_error(&anyhow::anyhow!("something odd")),
+        FallbackReason::Unavailable
+    );
+    assert_eq!(
+        FallbackReason::RateLimited.sentence("gpt-6.1-terra", "deepseek-flash"),
+        "gpt-6.1-terra is rate-limited; this turn uses deepseek-flash"
+    );
+    assert_eq!(FallbackReason::from(Why::NotHere), FallbackReason::NotConfigured);
+}
+
+/// The names a notice carries are the picker's, never a config id.
+#[test]
+fn a_notice_names_models_as_the_picker_does() {
+    let m = models();
+    assert_eq!(m.name_of("gpt-6.1-terra"), "gpt-6.1-terra");
+    assert_eq!(m.name_of("no-such-id"), "no-such-id");
 }

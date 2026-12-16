@@ -1,5 +1,6 @@
 use super::types::*;
 use crate::engine::actions;
+use crate::engine::model_choice::FallbackReason;
 use crate::engine::render::normalize_tool_path_arg;
 use crate::engine::spend::CallSpend;
 use crate::message::ChatMessage;
@@ -534,7 +535,7 @@ impl AgentEngine {
         let preferred = self.model_id.clone();
         let mut tried: Vec<String> = Vec::new();
         let mut model_id = preferred.clone();
-        let mut fallback_reason = String::new();
+        let mut fallback_reason: Option<FallbackReason> = None;
 
         // Two switches decide whether this call may move to another model: the
         // routing config's, and the session's own (`SessionMeta::model_fallback`,
@@ -578,7 +579,7 @@ impl AgentEngine {
         if may_switch && crate::provider::models::in_cooldown(&model_id) {
             if let Some(next) = self.next_fallback_model(&[model_id.clone()]) {
                 warn!("model '{model_id}' is still rate-limited; starting on '{next}'");
-                fallback_reason = "still rate-limited".to_string();
+                fallback_reason = Some(FallbackReason::RateLimited);
                 tried.push(model_id.clone());
                 model_id = next;
             }
@@ -626,7 +627,7 @@ impl AgentEngine {
                         // the user's only view of which one is running, and a
                         // switch it doesn't show is a switch they can't undo.
                         self.pin_session_model(&model_id).await;
-                        self.emit_model_fallback_event(&preferred, &model_id, &fallback_reason)
+                        self.emit_model_fallback_event(&preferred, &model_id, fallback_reason.unwrap_or(FallbackReason::Unavailable))
                             .await;
                         self.emit_context_usage_event("fallback", messages, 0).await;
                     }
@@ -677,8 +678,8 @@ impl AgentEngine {
                         "failed with fallback-worthy error"
                     };
                     warn!("model '{model_id}' {why} ({e}); falling back to '{next}'");
-                    if fallback_reason.is_empty() {
-                        fallback_reason = e.to_string();
+                    if fallback_reason.is_none() {
+                        fallback_reason = Some(FallbackReason::of_error(&e));
                         switch_began_with = Some((model_id.clone(), e));
                     }
                     model_id = next;
@@ -738,7 +739,7 @@ impl AgentEngine {
         &self,
         preferred: &str,
         actual: &str,
-        reason: &str,
+        reason: FallbackReason,
     ) {
         let agent_id = self
             .agent_id
@@ -746,9 +747,12 @@ impl AgentEngine {
             .unwrap_or_else(|| "unknown".to_string());
         self.emit(crate::engine::agent::AgentEvent::ModelFallback {
             agent_id,
+            // The names are the model picker's (`ModelManager::display_name`).
+            preferred_name: self.model_manager.name_of(preferred),
+            actual_name: self.model_manager.name_of(actual),
             preferred_model: preferred.to_string(),
             actual_model: actual.to_string(),
-            reason: reason.to_string(),
+            reason,
             run_id: self.run_id.clone(),
             subagent: self.parent_run_id.is_some(),
         })
@@ -1127,7 +1131,7 @@ mod fallback_window_tests {
                 engine.context_window_model.as_deref(),
                 Some(backup.as_str())
             );
-            assert!(events.iter().any(|e| matches!(e, AgentEvent::ModelFallback { preferred_model, actual_model, reason, .. } if preferred_model == &primary && actual_model == &backup && !reason.is_empty())));
+            assert!(events.iter().any(|e| matches!(e, AgentEvent::ModelFallback { preferred_model, actual_model, reason, .. } if preferred_model == &primary && actual_model == &backup && *reason != FallbackReason::NotConfigured)));
             assert!(events.iter().any(|e| matches!(e, AgentEvent::ContextUsage { stage, token_limit, actual_prompt_tokens: None, actual_completion_tokens: None, compressed: false, message_count: 1, .. } if stage == "fallback" && *token_limit == window)));
         }
         server.abort();

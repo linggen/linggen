@@ -232,6 +232,13 @@ impl ModelManager {
         row.model.clone()
     }
 
+    /// The name a page shows for the model `id` (the picker's), else the id.
+    pub fn name_of(&self, id: &str) -> String {
+        self.models
+            .get(self.key(id).as_ref())
+            .map_or_else(|| id.to_string(), |instance| self.display_name(&instance.config))
+    }
+
     /// The values the model `id` offers, in the wire's order: what the chat
     /// menu, the default card and a session's choice are checked against.
     pub fn effort_choices(&self, id: &str) -> Vec<&'static str> {
