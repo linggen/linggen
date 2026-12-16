@@ -276,7 +276,7 @@ export const ZH: Record<string, string> = {
   'External agent': '外部代理',
   'Made by Linggen': '系统自建',
   'Whole computer': '整台电脑',
-  "Every path from /. Private places still ask: Linggen's data, browsers, mail, keys.": '从根目录 / 起的所有路径。私密的地方仍会问：Linggen 的数据、浏览器、邮件、密钥。',
+  'Every path from /. At admin it runs without asking; keys, publishing and pushes still ask.': '从根目录 / 起的所有路径。admin 下不再询问；密钥、发布、推送仍会问。',
   'This folder only': '仅这个文件夹',
   'Chat only': '只聊天',
   'Can read files': '可以读文件',
