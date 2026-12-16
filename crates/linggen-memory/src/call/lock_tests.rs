@@ -156,6 +156,12 @@ const SCOPES: &[(&str, &str)] = &[
         "ops/store_v3.rs",
         "let filters = crate::ops::memory::settle::open_rows(AccountScope::Any);",
     ),
+    // The expiry pass walks every account's `active` tasks: the store's own
+    // bookkeeping, nobody's read (`ops::tasks::expire_untouched`).
+    (
+        "ops/tasks.rs",
+        "let filters = settle::active_rows(AccountScope::Any);",
+    ),
     // A device's rows, to move them (`restamp`).
     (
         "memory/store.rs",
@@ -225,6 +231,12 @@ const UNFILTERED: &[(&str, &str)] = &[
     (
         "ops/tasks.rs",
         "if let Some(row) = store.get(id).await?.filter(|r| whose.admits(r)) {",
+    ),
+    // A task the expiry pass listed, read again before it is moved: it
+    // changes only an `active` row that is still lapsed.
+    (
+        "ops/tasks.rs",
+        "let Some(row) = state.episodic.get(id).await?.filter(|r| settle::lapsed(r, now)) else {",
     ),
     // A task a commit names: one the caller's account admits, else unknown.
     (

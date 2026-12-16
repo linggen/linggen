@@ -73,6 +73,8 @@ pub(crate) async fn tasks_of(
     scope_root: Option<&str>,
     statuses: &[Status],
 ) -> Result<Vec<Row>, MemError> {
+    // Every reader asks here, so none is shown a task that has lapsed.
+    expire_untouched(state).await;
     let (filters, _) = Filters {
         status: statuses.to_vec(),
         scope_root: scope_root.map(str::to_string),
@@ -92,6 +94,56 @@ pub(crate) async fn tasks_of(
             .then(b.activity_timestamp().cmp(&a.activity_timestamp()))
     });
     Ok(rows)
+}
+
+/// Active tasks untouched for [`settle::ACTIVE_FOR_HOURS`] go back to `todo`
+/// with a line saying so (`doc/memory-spec.md` § tasks). Run by the upkeep
+/// tick and at the start of every task read ([`tasks_of`]). The write names
+/// no writer, so the last writer stays: the session that held the task takes
+/// it back by writing its next line, and any other may claim the `todo` first.
+/// Whoever's rows (the store's own bookkeeping, no person's read), on the
+/// primary alone: a replica's copy changes by pulling the primary's. Never
+/// fails a read: what cannot be written is logged and tried again. Returns
+/// how many tasks it moved.
+pub(crate) async fn expire_untouched(state: &Memory) -> usize {
+    expire_untouched_at(state, Utc::now()).await
+}
+
+pub(crate) async fn expire_untouched_at(state: &Memory, now: DateTime<Utc>) -> usize {
+    if state.replica.role() == crate::replica::Role::Replica {
+        return 0;
+    }
+    let filters = settle::active_rows(AccountScope::Any);
+    let active = match state.episodic.list(&filters, SortOrder::Newest, usize::MAX, 0).await {
+        Ok(rows) => rows,
+        Err(e) => {
+            tracing::warn!("tasks: the active ones were not listed for expiry: {e}");
+            return 0;
+        }
+    };
+    let mut moved = 0;
+    for listed in active.iter().filter(|r| settle::lapsed(r, now)) {
+        match expire_one(state, &listed.id, now).await {
+            Ok(true) => moved += 1,
+            Ok(false) => {}
+            Err(e) => tracing::warn!(task = %listed.id, "tasks: not moved back to todo: {}", e.message),
+        }
+    }
+    moved
+}
+
+/// One lapsed task back to `todo`, read again first: a session that wrote to
+/// it since the list keeps it. The vector stays as it was: the one line adds
+/// nothing a search would find it by.
+async fn expire_one(state: &Memory, id: &str, now: DateTime<Utc>) -> Result<bool, MemError> {
+    let Some(row) = state.episodic.get(id).await?.filter(|r| settle::lapsed(r, now)) else {
+        return Ok(false);
+    };
+    let patch = settle::untouched(&row, &settle::line_stamp());
+    state.episodic.update(id, &patch).await?;
+    // Its words and status changed: the dream judges it again.
+    crate::ops::days::unmark_kept(&state.data_dir, id).await?;
+    Ok(true)
 }
 
 /// The row is filed at `root` or under it. No root: none is.
@@ -464,7 +516,7 @@ mod tests {
         let (_dir, state) = scratch().await;
         let old_todo = task("old todo\nwaits on the vet\n[2026-12-01] opened", Status::Todo, 80);
         let new_todo = task("new todo", Status::Todo, 1);
-        let active = task("being done", Status::Active, 50);
+        let active = task("being done", Status::Active, 1);
         let done = task("done", Status::Close, 0);
         let plain = task("a note", Status::None, 0);
         state
@@ -699,5 +751,92 @@ mod tests {
         // The project's own task first; then the rest, active first.
         assert_eq!(ids(&listed), [there.id.clone(), elsewhere_id.clone(), here.id.clone()]);
         assert_eq!(shown, ids(&listed));
+    }
+    // ── expiry: an active task untouched 2 h goes back to todo ──────────────
+
+    /// A short-term task last written `minutes` ago by `session`.
+    fn written(content: &str, status: Status, minutes: i64, session: &str) -> Row {
+        let mut r = task(content, status, 0);
+        r.updated_at = Some(Utc::now() - chrono::Duration::minutes(minutes));
+        r.writer_host = Some("claude-code".into());
+        r.writer_session = Some(session.into());
+        r
+    }
+
+    async fn stored(state: &Arc<Memory>, id: &str) -> Row {
+        state.episodic.get(id).await.unwrap().unwrap()
+    }
+
+    fn by(mut args: Value, session: &str) -> Value {
+        args["writer_host"] = json!("claude-code");
+        args["writer_session"] = json!(session);
+        args
+    }
+
+    async fn update(state: &Arc<Memory>, args: Value) -> Result<Value, MemError> {
+        state.call(&crate::Who::Owner, "update", args).await?.into_result()
+    }
+
+    /// The rule: 121 minutes goes back to todo with a stamped line and the
+    /// same last writer; 119 stays; todo, waiting and close are not touched.
+    #[tokio::test]
+    async fn an_active_task_untouched_over_two_hours_goes_back_to_todo() {
+        let (_dir, state) = scratch().await;
+        let stale = written("Stale\n[2026-12-15 09:00] opened", Status::Active, 121, "s-old");
+        let fresh = written("Fresh", Status::Active, 119, "s-old");
+        let todo = written("Todo", Status::Todo, 500, "s-old");
+        let waiting = written("Waiting\n等你: a word", Status::Waiting, 500, "s-old");
+        let done = written("Done", Status::Close, 500, "s-old");
+        state.episodic.insert(&[stale.clone(), fresh.clone(), todo.clone(), waiting.clone(), done.clone()]).await.unwrap();
+
+        assert_eq!(expire_untouched(&state).await, 1);
+
+        let moved = stored(&state, &stale.id).await;
+        assert_eq!(moved.status, Status::Todo);
+        let line = moved.content.lines().last().unwrap();
+        assert!(settle::log_line(line) && line.ends_with("] untouched 2 h, back to todo") && line.len() == 18 + 1 + 27, "{line}");
+        assert!(moved.content.starts_with(&stale.content));
+        assert_eq!(moved.last_writer(), Some((Some("claude-code"), "s-old")), "the last writer stays");
+        assert!(moved.updated_at > stale.updated_at);
+        for (kept, row) in [("fresh", &fresh), ("todo", &todo), ("waiting", &waiting), ("done", &done)] {
+            assert_eq!(&stored(&state, &row.id).await, row, "{kept} is not touched");
+        }
+        // Once moved, a second pass has nothing to do.
+        assert_eq!(expire_untouched(&state).await, 0);
+    }
+
+    /// The old holder takes the task back by writing its next line; another
+    /// session may claim the todo first, and then the old holder is refused.
+    #[tokio::test]
+    async fn the_old_holder_takes_it_back_and_another_session_may_claim_it() {
+        let (_dir, state) = scratch().await;
+        let back = written("Back\n[2026-12-15 09:00] opened", Status::Active, 130, "s-old");
+        let taken = written("Taken\n[2026-12-15 09:00] opened", Status::Active, 130, "s-old");
+        state.episodic.insert(&[back.clone(), taken.clone()]).await.unwrap();
+        assert_eq!(expire_untouched(&state).await, 2);
+
+        update(&state, by(json!({"id": back.id, "status": "active", "log_line": "still on it"}), "s-old")).await.unwrap();
+        let now = stored(&state, &back.id).await;
+        assert_eq!((now.status, now.last_writer()), (Status::Active, Some((Some("claude-code"), "s-old"))));
+        assert_eq!(expire_untouched(&state).await, 0, "a line is a touch");
+
+        update(&state, by(json!({"id": taken.id, "status": "active"}), "s-new")).await.unwrap();
+        assert_eq!(stored(&state, &taken.id).await.last_writer(), Some((Some("claude-code"), "s-new")));
+        let refused = update(&state, by(json!({"id": taken.id, "log_line": "late"}), "s-old")).await.unwrap_err().message;
+        assert!(refused.contains("NOT YOURS"), "{refused}");
+    }
+
+    /// Every task read goes through the pass: `task_get` shows the lapsed
+    /// one as todo, of any account.
+    #[tokio::test]
+    async fn a_task_read_expires_first() {
+        let (_dir, state) = scratch().await;
+        let stale = written("Stale", Status::Active, 180, "s-old");
+        let mut theirs = written("Theirs", Status::Active, 180, "s-other");
+        theirs.account_id = Some("acct-alex".into());
+        state.episodic.insert(&[stale.clone(), theirs.clone()]).await.unwrap();
+        let listed = get(&state, json!({})).await;
+        assert_eq!(listed["tasks"][0]["status"], "todo", "{listed}");
+        assert_eq!(stored(&state, &theirs.id).await.status, Status::Todo, "another account's task lapses too");
     }
 }

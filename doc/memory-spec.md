@@ -491,7 +491,7 @@ must be easy to write, hard to miss, and visible to the person.
   person's answer as the line). Task row HsuSUt9M3m.
 - **Claim** (decided 2026-12-15, Hanli: 「如果开始了, 就要完成, 不认领active的就好了.」):
   an agent takes only a `todo` task and sets it `active` when it starts;
-  a task another session has `active` is not its own, however old; what it
+  a task another session has `active` is not its own (until it lapses, below); what it
   starts it finishes — `close`, or back to `todo` / `waiting` with a dated
   line why. The person moves a dead session's `active` row back from the
   board. Said in the rules block and the `task_get` / `memory_update`
@@ -543,6 +543,19 @@ must be easy to write, hard to miss, and visible to the person.
     spoken turn are left out.
 - **Text**: first line = the title; then what holds now and what is left;
   then one `[YYYY-MM-DD HH:MM]` line per change (local time, 24 h; written by `settle::line_stamp`, the one place that decides it; recognised by `settle::log_line`, which also takes the older day-only form a row written before 2026-12-16 keeps) — the dream's lines too.
+- **Lapse** (Hanli 2026-12-16): an `active` task nobody has written to for
+  2 hours (`updated_at`, else `created_at`; one constant, `settle::
+  ACTIVE_FOR_HOURS`) goes back to `todo` with the line `[YYYY-MM-DD HH:MM]
+  untouched 2 h, back to todo`. One function does it (`ops/tasks.rs`
+  `expire_untouched`), run by the upkeep tick and at the start of every task
+  read (`tasks_of`: `task_get`, the session start, the recall's count), on
+  the primary alone. It writes with no session, so the last writer stays: a
+  session that is still working is unharmed — it sets the task `active`
+  again with its next line (the rules text says so) —
+  and any other session may claim the `todo` meanwhile. `todo`, `waiting`
+  and `close` are never moved. Not atomic: a line written in the instant
+  between the pass's read and its write is kept (the row is read again
+  first) but a write racing that gap can still lose the status to `todo`.
 - **Links**: the agent names other rows' ids in the text; the store keeps
   the ids that exist in a `links` column, which the board reads. No
   parent/child mark: a linked row is a task when the row itself is one

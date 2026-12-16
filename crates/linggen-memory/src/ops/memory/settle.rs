@@ -64,6 +64,32 @@ pub(crate) fn doubt(row: &Row, day: &str, text: &str) -> MemoryPatch {
     }
 }
 
+/// An `active` task nobody has written to for this many hours goes back to
+/// `todo` (`ops::tasks::expire_untouched`): the session that held it may be
+/// dead, and a living one takes it back with its next line.
+pub(crate) const ACTIVE_FOR_HOURS: i64 = 2;
+
+/// The `active` rows, whoever's: what the expiry pass walks.
+pub(crate) fn active_rows(whose: AccountScope) -> Filters {
+    Filters {
+        status: vec![Status::Active],
+        ..Filters::of(whose)
+    }
+}
+
+/// An `active` task whose last write (`updated_at`, else `created_at`) is
+/// more than [`ACTIVE_FOR_HOURS`] before `now`.
+pub(crate) fn lapsed(row: &Row, now: chrono::DateTime<chrono::Utc>) -> bool {
+    row.status == Status::Active
+        && now - row.activity_timestamp() > chrono::Duration::hours(ACTIVE_FOR_HOURS)
+}
+
+/// What the expiry does to a [`lapsed`] task: the line added, `todo`. It
+/// names no writer, so the row's last writer stays as it was.
+pub(crate) fn untouched(row: &Row, stamp: &str) -> MemoryPatch {
+    doubt(row, stamp, &format!("untouched {ACTIVE_FOR_HOURS} h, back to todo"))
+}
+
 /// A task, open or closed: short-term, with a status. The one test of it —
 /// a commit may name only such a row (`ops::tasks::task_commit`), and a task's
 /// link to one is answered with its status (`ops::tasks` `link_item`).
