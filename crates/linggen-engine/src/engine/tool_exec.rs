@@ -198,21 +198,17 @@ impl AgentEngine {
         let agent_id = self.agent_id.clone().unwrap_or_default();
 
         info!("Permission: awaiting approval for '{}'", tool);
-        // The offered grants are for this level only; parse against it.
-        let target_mode = question.permission.as_ref().map(|meta| meta.mode);
-        let offered: Vec<String> = question.options.iter().map(|opt| opt.label.clone()).collect();
+        // A permission answer is parsed against the question as it was asked:
+        // the grants offered are for its level only, and it says what "Allow" covers.
+        let asked = question.clone();
         // The card names its tool call (`PendingAskUser::call`).
         let call = call_id.as_ref().map(|id| format!("{}/{id}", self.run_id.as_deref().unwrap_or_default()));
         let response = ask_on_bridge(&bridge, (agent_id, self.run_id.clone(), call), question, caller_request, wait).await;
 
         match response {
             Some(Some(answers)) => {
-                if let Some(target_mode) = target_mode {
-                    return Some(permission::parse_exceeds_ceiling_answer(
-                        &answers,
-                        &target_mode,
-                        &offered,
-                    ));
+                if asked.permission.is_some() {
+                    return Some(permission::parse_permission_answer(&answers, &asked));
                 }
                 let answer = answers.first();
                 let custom = answer.and_then(|a| a.custom_text.as_deref()).unwrap_or("");
@@ -229,7 +225,7 @@ impl AgentEngine {
                 info!("Permission: '{}' → selected '{}'", tool, selected);
                 // Map common labels to actions
                 match selected {
-                    "Allow once" | "Approve" => Some(permission::PermissionAction::AllowOnce),
+                    "Allow" | "Approve" => Some(permission::PermissionAction::AllowOnce),
                     "Deny" | "Cancel" => Some(permission::PermissionAction::Deny),
                     "Allow for this session"
                     | "Run in current mode"
@@ -930,7 +926,7 @@ impl AgentEngine {
                 let wait = if asks_caller { CALLER_ASK_WAIT } else { PERSON_ASK_WAIT };
                 (question, request, wait)
             } else if scoped_read && !asks_caller {
-                let question = permission::build_caller_question(&tool_summary, &target_mode, &path, &directories);
+                let question = permission::build_scoped_read_question(&tool_summary, &target_mode, &path, &directories);
                 (question, None, PERSON_ASK_WAIT)
             } else if asks_caller {
                 let request = self.caller_request(t, target_mode, &path, &directories, reason);
@@ -2328,10 +2324,10 @@ mod declined_gate_tests {
     }
 
     #[tokio::test]
-    async fn read_policy_local_owner_can_approve_one_secret_read() {
+    async fn read_policy_local_owner_can_approve_a_secret_read_for_the_session() {
         let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
         let pending: Pending = Default::default();
-        let seen = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
         let mut engine = admin_engine(work.path(), &pending, true, false);
         engine.respec(|spec| spec.read_origin = permission::ReadOrigin::LocalOwner);
         let path = crate::paths::linggen_home().join("account.toml");
@@ -2341,15 +2337,66 @@ mod declined_gate_tests {
         let mut approved = Vec::new();
         assert!(engine.gate_permission(&t, &mut Vec::new(), &mut approved).await.is_none());
         let (labels, request) = seen.await.unwrap();
-        assert!(labels.iter().any(|label| label == permission::ALLOW_ONCE));
+        assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"], "the file is the one choice: Allow");
         assert!(request.is_none());
-        assert_eq!(approved.len(), 1);
-        let allowed = |approved: &[PathBuf]| permission::check_permission_with_read_approvals(
+        assert!(approved.is_empty(), "a grant, not a one-read approval");
+        let allowed = permission::check_permission_with_read_approvals(
             "Read", None, path.to_str(), work.path(), &engine.session_permissions,
-            None, false, None, permission::ReadOrigin::LocalOwner, None, approved,
+            None, false, None, permission::ReadOrigin::LocalOwner, None, &[],
         );
-        assert!(matches!(allowed(&approved), permission::PermissionCheckResult::Allowed));
-        assert!(matches!(allowed(&[]), permission::PermissionCheckResult::NeedsPrompt(_)));
+        assert!(matches!(allowed, permission::PermissionCheckResult::Allowed), "{allowed:?}");
+    }
+
+    /// The person's "Allow" on a path question grants exactly the asked
+    /// target for the session: the same read is not asked again, and a
+    /// sibling still is.
+    #[tokio::test]
+    async fn allow_on_a_path_question_grants_the_target_for_the_session() {
+        use std::sync::atomic::Ordering::SeqCst;
+        let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+        let private = tempfile::tempdir_in(crate::paths::linggen_home()).unwrap();
+        let (file, sibling) = (private.path().join("a.txt"), private.path().join("b.txt"));
+        let pending: Pending = Default::default();
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
+        let mut engine = engine(work.path(), &pending, false);
+        engine.session_permissions.set_path_mode("*", PermissionMode::Read);
+        let read = |path: &PathBuf| serde_json::json!({"path": path});
+        let id = None;
+        let args = read(&file);
+        let t = ToolTurn { tool: "Read", canonical: "Read", args: &args, session_id: None, tool_call_id: &id };
+        assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none(), "allowed");
+        let (labels, request) = seen.await.unwrap();
+        assert!(labels.iter().any(|l| l == crate::engine::permission::ALLOW) && labels.last().unwrap() == "Deny", "{labels:?}");
+        assert!(request.is_none(), "the person, not a caller");
+        // The same path again: no question.
+        let asked = deny_all(&pending);
+        assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none());
+        assert_eq!(asked.load(SeqCst), 0, "the same path is not asked again");
+        // A sibling is not covered by it.
+        let other = read(&sibling);
+        let t = ToolTurn { tool: "Read", canonical: "Read", args: &other, session_id: None, tool_call_id: &id };
+        assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_some());
+        assert_eq!(asked.load(SeqCst), 1, "a sibling is asked");
+    }
+
+    /// "Allow" on an outward question lets that one command through and
+    /// writes no grant: the next one asks again.
+    #[tokio::test]
+    async fn allow_on_an_outward_question_writes_no_grant() {
+        let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+        let pending: Pending = Default::default();
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
+        let mut engine = admin_engine(work.path(), &pending, true, false);
+        let before = engine.session_permissions.path_modes.clone();
+        let args = serde_json::json!({"command": "ssh host uptime"});
+        let id = Some("c1".to_string());
+        let t = ToolTurn { tool: "Bash", canonical: "Bash", args: &args, session_id: None, tool_call_id: &id };
+        assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none(), "allowed once");
+        seen.await.unwrap();
+        assert_eq!(engine.session_permissions.path_modes, before, "no grant written");
+        let asked = deny_all(&pending);
+        gate(&mut engine, "Bash", args.clone()).await;
+        assert_eq!(asked.load(std::sync::atomic::Ordering::SeqCst), 1, "the next one asks again");
     }
 
     #[tokio::test]
@@ -2371,7 +2418,7 @@ mod declined_gate_tests {
     async fn an_outward_command_asks_the_caller_once_with_no_session_grant() {
         let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
         let pending: Pending = Default::default();
-        let seen = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
         let mut engine = admin_engine(work.path(), &pending, false, true);
         let args = serde_json::json!({"command": "git push --force origin feature"});
         let id = Some("c1".to_string());
@@ -2379,7 +2426,7 @@ mod declined_gate_tests {
         assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none(), "allowed once");
         let wait = std::time::Duration::from_secs(5);
         let (labels, request) = tokio::time::timeout(wait, seen).await.expect("asked").unwrap();
-        assert_eq!(labels, [crate::engine::permission::ALLOW_ONCE, "Deny"]);
+        assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"]);
         let request = request.expect("the caller is asked");
         assert!(request.outward && request.dir.is_none(), "{request:?}");
     }
@@ -2393,7 +2440,7 @@ mod declined_gate_tests {
         gate(&mut engine, "Bash", serde_json::json!({"command": "ssh host uptime"})).await;
         let wait = std::time::Duration::from_secs(5);
         let (labels, request) = tokio::time::timeout(wait, seen).await.expect("asked").unwrap();
-        assert_eq!(labels, [crate::engine::permission::ALLOW_ONCE, "Deny"]);
+        assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"]);
         assert!(request.is_none(), "the person, not a caller");
     }
 
@@ -2479,7 +2526,7 @@ mod declined_gate_tests {
     async fn a_claude_ask_rule_asks_the_person_once_with_no_grant_offered() {
         let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
         let pending: Pending = Default::default();
-        let seen = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
         let mut engine = claude_rules_engine(work.path(), serde_json::json!({"ask": ["Read(./notes/**)"]}), &pending, true);
         let args = serde_json::json!({"path": work.path().join("notes/a.md")});
         let id = Some("c1".to_string());
@@ -2487,7 +2534,7 @@ mod declined_gate_tests {
         let mut approved = Vec::new();
         assert!(engine.gate_permission(&t, &mut Vec::new(), &mut approved).await.is_none(), "allowed once");
         let (labels, request) = tokio::time::timeout(std::time::Duration::from_secs(5), seen).await.expect("asked").unwrap();
-        assert_eq!(labels, [crate::engine::permission::ALLOW_ONCE, "Deny"]);
+        assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"]);
         assert!(request.is_none(), "the person, not a caller");
         assert_eq!(approved.len(), 1, "the read itself is allowed once");
     }
@@ -2500,7 +2547,7 @@ mod declined_gate_tests {
         let mut engine = claude_rules_engine(work.path(), serde_json::json!({"ask": ["Bash(cargo build:*)"]}), &pending, false);
         let refused = gate(&mut engine, "Bash", serde_json::json!({"command": "cargo build --release"})).await;
         let (labels, request) = tokio::time::timeout(std::time::Duration::from_secs(5), seen).await.expect("asked").unwrap();
-        assert_eq!(labels, [crate::engine::permission::ALLOW_ONCE, "Deny"]);
+        assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"]);
         let request = request.expect("the caller is asked");
         assert!(request.outward && request.dir.is_none(), "only allow_once or deny answers it: {request:?}");
         assert!(request.reason.as_deref().is_some_and(|r| r.contains("`Bash(cargo build:*)`")), "{request:?}");
@@ -2525,12 +2572,12 @@ mod declined_gate_tests {
             for (tool, args) in changes_of(&file) {
                 // A denial closes the project for the rest of a run: one run each.
                 let mut engine = claude_rules_engine_at(home.path(), work.path(), serde_json::json!({}), &pending, true);
-                let seen = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+                let seen = answer_first(&pending, crate::engine::permission::ALLOW);
                 let id = Some("c1".to_string());
                 let t = ToolTurn { tool, canonical: tool, args: &args, session_id: None, tool_call_id: &id };
                 assert!(engine.gate_permission(&t, &mut Vec::new(), &mut Vec::new()).await.is_none(), "{tool} {}: allowed once", file.display());
                 let (labels, request) = tokio::time::timeout(std::time::Duration::from_secs(5), seen).await.expect("asked").unwrap();
-                assert_eq!(labels, [crate::engine::permission::ALLOW_ONCE, "Deny"], "{tool}");
+                assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"], "{tool}");
                 assert!(request.is_none(), "the person, not a caller");
                 // Allowing one change is not a grant: the next asks again.
                 let seen = answer_first(&pending, "Deny");
@@ -2550,7 +2597,7 @@ mod declined_gate_tests {
             let seen = answer_first(&pending, "Deny");
             let refused = gate(&mut engine, tool, args).await;
             let (labels, request) = tokio::time::timeout(std::time::Duration::from_secs(5), seen).await.expect("asked").unwrap();
-            assert_eq!(labels, [crate::engine::permission::ALLOW_ONCE, "Deny"], "{tool}");
+            assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"], "{tool}");
             let request = request.expect("the caller is asked");
             assert!(request.outward && request.dir.is_none(), "{tool}: only allow_once or deny answers it: {request:?}");
             assert!(refused.contains("settings file"), "{tool}: {refused}");

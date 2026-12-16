@@ -94,7 +94,7 @@ async fn a_person_is_asked_for_what_the_grant_does_not_cover() {
     assert!(labels.contains(&format!("grant:at:edit:{folder}")), "{labels:?}");
     assert!(labels.contains(&"grant:all:edit".to_string()), "{labels:?}");
     assert_eq!(labels.last().map(String::as_str), Some("Deny"), "{labels:?}");
-    assert!(!labels.contains(&crate::engine::permission::ALLOW_ONCE.to_string()), "{labels:?}");
+    assert!(!labels.contains(&crate::engine::permission::ALLOW.to_string()), "{labels:?}");
 
     let pending: Pending = Default::default();
     let seen = answer_first(&pending, "grant:all:edit");
@@ -137,7 +137,7 @@ fn destroy_engine(root: &std::path::Path, grant: PermissionMode, interactive: bo
     engine
 }
 
-const ONCE_OR_DENY: [&str; 2] = [crate::engine::permission::ALLOW_ONCE, "Deny"];
+const ONCE_OR_DENY: [&str; 2] = [crate::engine::permission::ALLOW, "Deny"];
 
 /// The same stored grants stand for the owner and the household member;
 /// only the owner may be asked to confirm the model's destructive action.
@@ -223,12 +223,12 @@ async fn stored_interactivity_cannot_make_a_capped_turn_ask() {
 }
 
 /// Whatever was granted — admin on the folder and on everything — the person
-/// is asked, and only "Allow once" or "Deny" answers.
+/// is asked, and only "Allow" or "Deny" answers.
 #[tokio::test]
 async fn a_model_that_asks_for_a_destructive_action_asks_the_person_even_with_admin_granted() {
     let work = in_home();
     let wait = std::time::Duration::from_secs(5);
-    for answer in ["Deny", crate::engine::permission::ALLOW_ONCE] {
+    for answer in ["Deny", crate::engine::permission::ALLOW] {
         let pending: Pending = Default::default();
         let seen = answer_first(&pending, answer);
         let mut engine = destroy_engine(work.path(), PermissionMode::Admin, true, false, &pending);
@@ -239,7 +239,7 @@ async fn a_model_that_asks_for_a_destructive_action_asks_the_person_even_with_ad
         assert!(request.is_none(), "the person, not a caller");
         match answer {
             "Deny" => assert!(got.is_some(), "Deny refuses"),
-            _ => assert!(got.is_none(), "Allow once runs it"),
+            _ => assert!(got.is_none(), "Allow runs it"),
         }
     }
 }
@@ -251,7 +251,7 @@ async fn a_yes_to_one_destructive_call_is_not_a_yes_to_the_next() {
     let pending: Pending = Default::default();
     let mut engine = destroy_engine(work.path(), PermissionMode::Admin, true, false, &pending);
     for round in 1..=2 {
-        let seen = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+        let seen = answer_first(&pending, crate::engine::permission::ALLOW);
         assert!(judged(&mut engine, "TDestroy").await.is_none(), "round {round}");
         tokio::time::timeout(std::time::Duration::from_secs(5), seen).await.unwrap_or_else(|_| panic!("round {round}: not asked")).unwrap();
     }
@@ -274,7 +274,7 @@ async fn a_destructive_action_beyond_the_grant_is_the_same_one_ask() {
 async fn a_delegated_run_asks_its_caller_once_only_for_a_destructive_action() {
     let work = in_home();
     let pending: Pending = Default::default();
-    let seen = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+    let seen = answer_first(&pending, crate::engine::permission::ALLOW);
     let mut engine = destroy_engine(work.path(), PermissionMode::Admin, false, true, &pending);
     assert!(judged(&mut engine, "TDestroy").await.is_none());
     let (labels, request) = tokio::time::timeout(std::time::Duration::from_secs(5), seen).await.expect("asked").unwrap();

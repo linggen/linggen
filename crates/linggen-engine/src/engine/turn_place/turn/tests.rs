@@ -66,14 +66,14 @@ fn the_words_heard_belong_to_their_turn_alone() {
     let mut engine = engine();
     engine.begin_turn(TurnSettings {
         person_spoke: true,
-        heard: Some("Allow once".into()),
+        heard: Some("Allow".into()),
         ..Default::default()
     });
     assert_eq!(
         engine.tools.builtins.heard_aloud.as_deref(),
-        Some("Allow once")
+        Some("Allow")
     );
-    assert_eq!(engine.turn_settings().heard.as_deref(), Some("Allow once"));
+    assert_eq!(engine.turn_settings().heard.as_deref(), Some("Allow"));
     engine.end_turn();
     assert_eq!(engine.tools.builtins.heard_aloud, None);
     engine.begin_turn(TurnSettings {

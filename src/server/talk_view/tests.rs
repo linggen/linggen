@@ -375,7 +375,7 @@ fn doing_and_questions_are_what_runs_now() {
         .collect();
     assert_eq!(
         asked,
-        ["needs their yes: \"May I change notes.md?\" (card-change notes.md). Choices: \"Allow once\" (Run this one command; it leaves this machine), a tap on the screen only; \"Deny\" (Block this action)"]
+        ["needs their yes: \"May I change notes.md?\" (card-change notes.md). Choices: \"Allow\" (Run this one command; it leaves this machine), a tap on the screen only; \"Deny\" (Block this action)"]
     );
     assert!(view.render().contains("needs their yes"));
     assert_eq!(

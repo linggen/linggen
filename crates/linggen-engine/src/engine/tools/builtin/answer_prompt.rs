@@ -41,7 +41,7 @@ mod tests {
         assert_eq!(relay_en(Some(&question), "I said Deny", None).unwrap(), ["Deny"]);
     }
 
-    /// A permission question with the labels "Allow once" and "Deny" (the
+    /// A permission question with the labels "Allow" and "Deny" (the
     /// caller's, the outward command's and a rule's have them; the person's
     /// own folder grant has "Deny" and the grants).
     fn permission_question() -> crate::engine::tools::AskUserQuestion {
@@ -56,9 +56,9 @@ mod tests {
     #[test]
     fn a_spoken_answer_must_be_one_option_whole() {
         let question = permission_question();
-        let relayed = |heard: &str| relay_en(Some(&question), "Allow once", Some(heard));
-        for heard in ["Allow once", "allow once", "  ALLOW ONCE  ", "Allow once.", "Allow once!", "\u{201c}Allow once\u{201d}", "Allow  once", "Ａｌｌｏｗ　ｏｎｃｅ"] {
-            assert_eq!(relayed(heard).unwrap(), ["Allow once"], "{heard:?}");
+        let relayed = |heard: &str| relay_en(Some(&question), "Allow", Some(heard));
+        for heard in ["Allow", "allow", "  ALLOW  ", "Allow.", "Allow!", "\u{201c}Allow\u{201d}", "Ａｌｌｏｗ"] {
+            assert_eq!(relayed(heard).unwrap(), ["Allow"], "{heard:?}");
         }
         for heard in ["Deny", "deny.", "DENY。", "Ｄｅｎｙ"] {
             assert_eq!(relay_en(Some(&question), "Deny", Some(heard)).unwrap(), ["Deny"], "{heard:?}");
@@ -68,8 +68,8 @@ mod tests {
         // option, another word of the same stem, silence, and what is not a word.
         for heard in [
             "allow it I guess", "Thank you for watching.", "字幕由某某提供", "I said Deny", "Deny the request",
-            "please allow once", "allow once or deny", "denied", "allow", "once", "yes", "", "   ", "。",
-            "Allow once Deny",
+            "please allow", "allow or deny", "denied", "allow once", "once", "yes", "", "   ", "。",
+            "Allow Deny", "allowed",
         ] {
             assert!(relayed(heard).is_err(), "{heard:?} must not relay");
         }
@@ -82,14 +82,14 @@ mod tests {
     fn a_spoken_answer_may_be_said_as_the_page_shows_it() {
         let question = permission_question();
         let zh = |heard: &str| relay_selection(Some(&question), "x", Some(heard));
-        for heard in ["允许一次", "允许一次。", " 允许一次！", "“允许一次”", "允许一次，"] {
-            assert_eq!(zh(heard).unwrap(), ["Allow once"], "{heard:?}");
+        for heard in ["允许", "允许。", " 允许！", "“允许”", "允许，"] {
+            assert_eq!(zh(heard).unwrap(), ["Allow"], "{heard:?}");
         }
         for heard in ["拒绝", "拒绝。", "拒绝！"] {
             assert_eq!(zh(heard).unwrap(), ["Deny"], "{heard:?}");
         }
         // Either form counts: the clip may be written either way.
-        assert_eq!(zh("Allow once.").unwrap(), ["Allow once"]);
+        assert_eq!(zh("Allow.").unwrap(), ["Allow"]);
         assert_eq!(zh("deny").unwrap(), ["Deny"]);
     }
 
@@ -102,11 +102,11 @@ mod tests {
         let question = permission_question();
         for heard in [
             "好", "好的", "可以", "行", "同意", "批准", "确认", "是", "嗯", "yes", "ok", "OK", "okay", "sure", "approve",
-            "允许", "一次", "允许一下", "允许一次吧", "请允许一次", "我说允许一次", "允许一次，拒绝", "允许一次拒绝", "允许一次 拒绝",
-            "不允许一次", "不拒绝", "拒绝一次", "不要", "别", "拒绝它", "允许 一次", "允許一次", "拒絕", "允许一次允许一次",
+            "允许一次", "允许一下", "允许吧", "请允许", "我说允许", "允许，拒绝", "允许拒绝", "允许 拒绝",
+            "不允许", "不拒绝", "拒绝一次", "不要", "别", "拒绝它", "允 许", "允許", "拒絕", "允许允许",
             "谢谢观看", "字幕由某某提供", "", "   ", "。",
         ] {
-            assert!(relay_selection(Some(&question), "Allow once", Some(heard)).is_err(), "{heard:?} must not relay");
+            assert!(relay_selection(Some(&question), "Allow", Some(heard)).is_err(), "{heard:?} must not relay");
         }
     }
 
@@ -116,7 +116,7 @@ mod tests {
     fn the_shown_words_name_the_two_labels_on_any_question() {
         let mut open = permission_question();
         open.permission = None;
-        assert_eq!(relay_selection(Some(&open), "x", Some("允许一次")).unwrap(), ["Allow once"]);
+        assert_eq!(relay_selection(Some(&open), "x", Some("允许")).unwrap(), ["Allow"]);
     }
 
     /// Lock: a spoken answer is weighed by the heard words and the question
@@ -150,8 +150,8 @@ mod tests {
     #[test]
     fn a_spoken_answer_is_weighed_by_the_words_heard_not_the_models_argument() {
         let question = permission_question();
-        assert!(relay_en(Some(&question), "Allow once", Some("allow it I guess")).is_err());
-        assert!(relay_en(Some(&question), "Allow once", Some("")).is_err(), "no words, no relay");
+        assert!(relay_en(Some(&question), "Allow", Some("allow it I guess")).is_err());
+        assert!(relay_en(Some(&question), "Allow", Some("")).is_err(), "no words, no relay");
         // And the other way: the argument cannot take back what was said exactly.
         assert_eq!(relay_en(Some(&question), "something else", Some("Deny")).unwrap(), ["Deny"]);
     }
@@ -215,16 +215,16 @@ mod tests {
         let (entry, mut receiver) = wait();
         pending.lock().await.insert("q1".into(), entry);
         tools.heard_aloud = Some("allow it I guess".into());
-        let said = relay(&tools, "Allow once").await;
+        let said = relay(&tools, "Allow").await;
         assert!(said.starts_with("refused:"), "{said}");
         assert!(pending.lock().await.contains_key("q1"), "the question still waits");
         assert!(receiver.try_recv().is_err(), "nothing was relayed");
 
-        tools.heard_aloud = Some("Allow once.".into());
+        tools.heard_aloud = Some("Allow.".into());
         let said = relay(&tools, "anything the model made of it").await;
-        assert!(said.contains("Allow once"), "{said}");
+        assert!(said.contains("Allow"), "{said}");
         let answers = receiver.await.unwrap();
-        assert_eq!((answers[0].selected.clone(), answers[0].custom_text.clone()), (vec!["Allow once".to_string()], None));
+        assert_eq!((answers[0].selected.clone(), answers[0].custom_text.clone()), (vec!["Allow".to_string()], None));
         assert!(!pending.lock().await.contains_key("q1"));
     }
 
@@ -232,9 +232,9 @@ mod tests {
     /// full-width made half-width, cased down, inner spaces made one.
     #[test]
     fn heard_words_are_folded_in_one_place() {
-        assert_eq!(folded("  Ａllow\u{3000}ONCE。 "), "allow once");
+        assert_eq!(folded("  Ａllow\u{3000}NOW。 "), "allow now");
         assert_eq!(folded("\u{201c}Deny!\u{201d}"), "deny");
-        assert_eq!(folded("允许一次，"), "允许一次");
+        assert_eq!(folded("允许，"), "允许");
         assert_eq!(folded(" . "), "");
     }
 
@@ -298,7 +298,7 @@ fn relay_selection(
 
 /// A spoken answer: the heard `words` name exactly one option, or nothing is
 /// relayed. An option is named by its label, or by its Chinese form
-/// (`permission::label_in_chinese`: "允许一次" for "Allow once", whatever
+/// (`permission::label_in_chinese`: "允许" for "Allow", whatever
 /// language the page is in) — the whole of either, nothing near it.
 fn relay_heard(
     question: Option<&super::super::AskUserQuestion>,
@@ -326,7 +326,7 @@ fn relay_heard(
 }
 
 /// Words as they are weighed against a label: edge spaces and marks trimmed
-/// (a clip's text ends "Allow once." or "Deny。"), full-width letters made
+/// (a clip's text ends "Allow." or "Deny。"), full-width letters made
 /// half-width, lower case, inner runs of space made one. Edges only: a mark
 /// inside the words stays, so "allow, once" is not "allow once".
 fn folded(text: &str) -> String {

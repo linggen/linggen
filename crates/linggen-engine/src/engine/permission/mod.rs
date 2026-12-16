@@ -68,9 +68,9 @@ pub use model::{
 };
 pub use prompt::{
     build_caller_question, build_destroy_question, build_exceeds_ceiling_question, build_outward_question,
-    build_rule_question,
+    build_rule_question, build_scoped_read_question,
     answer_is_a_tap, grant_at_label,
-    label_in_chinese, parse_exceeds_ceiling_answer, permission_target_summary, ALLOW_ONCE, DENY,
+    label_in_chinese, parse_exceeds_ceiling_answer, parse_permission_answer, permission_target_summary, ALLOW, DENY,
 };
 pub use store::SessionPermissions;
 
@@ -1854,7 +1854,7 @@ mod tests {
             "grant:directory:edit",
             "grant:all:read",
             "grant:all:root",
-            "Allow once",
+            "Allow",
             "Switch this folder to admin",
         ] {
             assert_eq!(

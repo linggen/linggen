@@ -170,7 +170,7 @@ async fn a_read_passes_and_an_edit_action_needs_edit_where_the_app_runs() {
 async fn a_destructive_action_asks_by_its_own_name() {
     let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
     let pending: Pending = Default::default();
-    let asked = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+    let asked = answer_first(&pending, crate::engine::permission::ALLOW);
     let mut ling = world(work.path(), &pending, "ling", true);
     assert_eq!(gate(&mut ling, "Delete").await, None, "allowed once");
     let question = tokio::time::timeout(std::time::Duration::from_secs(5), asked).await.expect("asked").unwrap();
@@ -219,7 +219,7 @@ async fn the_companion_changes_things_only_when_asked_and_never_destroys() {
 async fn asked_her_destructive_call_asks_the_person_as_lings_does() {
     let work = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
     let pending: Pending = Default::default();
-    let asked = answer_first(&pending, crate::engine::permission::ALLOW_ONCE);
+    let asked = answer_first(&pending, crate::engine::permission::ALLOW);
     let mut her = world(work.path(), &pending, "yinyue", true);
     her.tools.builtins.person_spoke = true;
     her.tools.builtins.companion_asked = true;

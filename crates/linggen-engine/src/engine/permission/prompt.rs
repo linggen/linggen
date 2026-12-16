@@ -87,6 +87,7 @@ pub fn build_exceeds_ceiling_question(
             path: super::model::display_path(std::path::Path::new(path)),
             mode: *target_mode,
             once: None,
+            allow_grants: None,
         }),
         options: {
             // One button per directory, broadest first, so the repo root is a
@@ -131,8 +132,12 @@ pub fn build_exceeds_ceiling_question(
     }
 }
 
-/// The option a caller's "run this one action" answer selects.
-pub const ALLOW_ONCE: &str = "Allow once";
+/// The option that lets the action through: "Allow". What it covers is
+/// decided in one place, [`parse_permission_answer`]: on the person's path
+/// question ([`build_scoped_read_question`]) the target for the rest of the
+/// session; on every other question that offers it (an outward, destroying or
+/// rule question, a caller's question) this one action only.
+pub const ALLOW: &str = "Allow";
 
 /// The option that blocks the action.
 pub const DENY: &str = "Deny";
@@ -145,7 +150,7 @@ pub const DENY: &str = "Deny";
 /// is in: a person who speaks Chinese says 拒绝 to an English page too, and
 /// the words mean one thing. Nothing else is here: a label that is not one of
 /// these two is only ever said as it is written.
-const SAID_IN_CHINESE: [(&str, &str); 2] = [(ALLOW_ONCE, "允许一次"), (DENY, "拒绝")];
+const SAID_IN_CHINESE: [(&str, &str); 2] = [(ALLOW, "允许"), (DENY, "拒绝")];
 
 /// The Chinese form of `label`; `None` when it has none.
 pub fn label_in_chinese(label: &str) -> Option<&'static str> {
@@ -157,36 +162,41 @@ pub fn grant_at_label(mode: &PermissionMode, path: &str) -> String {
     format!("grant:at:{mode}:{path}")
 }
 
+/// The grant row of one folder (or the target itself) at `mode`.
+fn grant_row(mode: &PermissionMode, dir: &str, what: &str) -> AskUserOption {
+    AskUserOption {
+        label: grant_at_label(mode, dir),
+        description: Some(format!("{what} — {mode} for this session")),
+        preview: None,
+    }
+}
+
+fn deny_option() -> AskUserOption {
+    AskUserOption { label: DENY.into(), description: Some("Block this action".into()), preview: None }
+}
+
 /// The question a non-interactive session raises to its caller: the target
-/// itself, its folders, once, or deny — never a session-wide grant.
+/// itself, its folders, this one action, or deny — never a session-wide
+/// grant.
 pub fn build_caller_question(
     tool_summary: &str,
     target_mode: &PermissionMode,
     path: &str,
     directories: &[String],
 ) -> AskUserQuestion {
-    let grant = |dir: &str, what: &str| AskUserOption {
-        label: grant_at_label(target_mode, dir),
-        description: Some(format!("{what} — {target_mode} for this session")),
-        preview: None,
-    };
     let mut options: Vec<AskUserOption> = directories
         .iter()
-        .map(|dir| grant(dir, &format!("{dir} and its children")))
+        .map(|dir| grant_row(target_mode, dir, &format!("{dir} and its children")))
         .collect();
     if !directories.iter().any(|dir| dir == path) {
-        options.push(grant(path, path));
+        options.push(grant_row(target_mode, path, path));
     }
     options.push(AskUserOption {
-        label: ALLOW_ONCE.into(),
+        label: ALLOW.into(),
         description: Some("Run this one action".into()),
         preview: None,
     });
-    options.push(AskUserOption {
-        label: DENY.into(),
-        description: Some("Block this action".into()),
-        preview: None,
-    });
+    options.push(deny_option());
     AskUserQuestion {
         question: tool_summary.to_string(),
         header: "Permission".to_string(),
@@ -194,6 +204,43 @@ pub fn build_caller_question(
             path: super::model::display_path(std::path::Path::new(path)),
             mode: *target_mode,
             once: None,
+            allow_grants: None,
+        }),
+        options,
+        multi_select: false,
+    }
+}
+
+/// The question the person is asked of a read that needs their say (a
+/// protected place, a secret file): the folders that would cover it, then
+/// "Allow" — the target itself at `target_mode` for the rest of the session,
+/// so it is not asked again — or deny. The target is never also a folder row:
+/// "Allow" is that row.
+pub fn build_scoped_read_question(
+    tool_summary: &str,
+    target_mode: &PermissionMode,
+    path: &str,
+    directories: &[String],
+) -> AskUserQuestion {
+    let mut options: Vec<AskUserOption> = directories
+        .iter()
+        .filter(|dir| dir.as_str() != path)
+        .map(|dir| grant_row(target_mode, dir, &format!("{dir} and its children")))
+        .collect();
+    options.push(AskUserOption {
+        label: ALLOW.into(),
+        description: Some(format!("{path} — {target_mode} for this session")),
+        preview: None,
+    });
+    options.push(deny_option());
+    AskUserQuestion {
+        question: tool_summary.to_string(),
+        header: "Permission".to_string(),
+        permission: Some(DirectoryPermissionMetadata {
+            path: super::model::display_path(std::path::Path::new(path)),
+            mode: *target_mode,
+            once: None,
+            allow_grants: Some(path.to_string()),
         }),
         options,
         multi_select: false,
@@ -201,8 +248,8 @@ pub fn build_caller_question(
 }
 
 /// The question for an outward command (`PromptKind::ExceedsCeiling`
-/// with `outward`), to the person or the caller alike: this one command,
-/// once, or deny — no grant covers the next one.
+/// with `outward`), to the person or the caller alike: this one command, or
+/// deny — no grant covers the next one.
 pub fn build_outward_question(
     tool_summary: &str,
     target_mode: &PermissionMode,
@@ -220,9 +267,10 @@ pub fn build_outward_question(
             path: super::model::display_path(std::path::Path::new(path)),
             mode: *target_mode,
             once: Some(OnceAsk::Outward),
+            allow_grants: None,
         }),
         options: vec![
-            option(ALLOW_ONCE, "Run this one command; it leaves this machine"),
+            option(ALLOW, "Run this one command; it leaves this machine"),
             option(DENY, "Block this action"),
         ],
         multi_select: false,
@@ -230,7 +278,7 @@ pub fn build_outward_question(
 }
 
 /// An action a rule in the person's Claude Code settings asks before, or a
-/// change to one of those files (`claude_rules`): allow once or deny, like [`build_outward_question`] —
+/// change to one of those files (`claude_rules`): allow this one action or deny, like [`build_outward_question`] —
 /// no grant can satisfy the rule.
 pub fn build_rule_question(
     tool_summary: &str,
@@ -244,7 +292,7 @@ pub fn build_rule_question(
 }
 
 /// An action that destroys what it acts on, asked of the person or the
-/// caller: allow once or deny, like [`build_outward_question`] — no grant
+/// caller: allow this one action or deny, like [`build_outward_question`] — no grant
 /// stands for the next one.
 pub fn build_destroy_question(
     tool_summary: &str,
@@ -305,7 +353,7 @@ pub fn parse_exceeds_ceiling_answer(
     if !offered.iter().any(|label| label == selected) {
         return PermissionAction::Deny;
     }
-    if selected == ALLOW_ONCE {
+    if selected == ALLOW {
         return PermissionAction::AllowOnce;
     }
     if let Some(dir) = selected
@@ -333,4 +381,24 @@ pub fn parse_exceeds_ceiling_answer(
         };
     }
     PermissionAction::Deny
+}
+
+/// The action a permission question's answer stands for — the one place that
+/// decides what "Allow" covers. On a question whose "Allow" grants its target
+/// ([`build_scoped_read_question`]) that is the target, at the level asked,
+/// for the rest of the session: the grant a folder row writes. On any other
+/// question it is this one action.
+pub fn parse_permission_answer(answers: &[AskUserAnswer], question: &AskUserQuestion) -> PermissionAction {
+    let Some(permission) = &question.permission else {
+        return PermissionAction::Deny;
+    };
+    let offered: Vec<String> = question.options.iter().map(|option| option.label.clone()).collect();
+    match (parse_exceeds_ceiling_answer(answers, &permission.mode, &offered), &permission.allow_grants) {
+        (PermissionAction::AllowOnce, Some(target)) => PermissionAction::AllowDirectory {
+            all: false,
+            mode: permission.mode,
+            path: target.clone(),
+        },
+        (action, _) => action,
+    }
 }

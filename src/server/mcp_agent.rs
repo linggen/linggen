@@ -1084,7 +1084,7 @@ fn decision_label(
     decision: &str,
     scope: Option<&str>,
 ) -> Result<String, String> {
-    use crate::engine::permission::{grant_at_label, ALLOW_ONCE};
+    use crate::engine::permission::{grant_at_label, ALLOW};
     let request = entry
         .caller_request
         .as_ref()
@@ -1096,7 +1096,7 @@ fn decision_label(
         );
     }
     let label = match (decision, scope) {
-        ("allow_once", _) => ALLOW_ONCE.to_string(),
+        ("allow_once", _) => ALLOW.to_string(),
         ("deny", _) => "Deny".to_string(),
         ("allow_session", Some("path")) => grant_at_label(&request.level, &request.path),
         ("allow_session", Some("dir")) => grant_at_label(
@@ -2303,7 +2303,7 @@ mod permit_tests {
             )
             .await
             .unwrap();
-            assert_eq!(label, crate::engine::permission::ALLOW_ONCE);
+            assert_eq!(label, crate::engine::permission::ALLOW);
             assert!(ask.await.unwrap().flatten().is_some());
         }
     }
@@ -2440,11 +2440,11 @@ mod permit_tests {
             [
                 "grant:at:edit:~/a",
                 "grant:at:edit:~/a/f",
-                "Allow once",
+                "Allow",
                 "Deny"
             ]
         );
-        // The person's card offers no "Allow once": that label denies there.
+        // The person's card offers no "Allow": that label denies there.
         let card = build_exceeds_ceiling_question(
             "touch",
             &PermissionMode::Edit,
@@ -2454,7 +2454,7 @@ mod permit_tests {
         let offered: Vec<String> = card.options.iter().map(|o| o.label.clone()).collect();
         let once = crate::engine::tools::AskUserAnswer {
             question_index: 0,
-            selected: vec!["Allow once".into()],
+            selected: vec!["Allow".into()],
             custom_text: None,
         };
         assert_eq!(

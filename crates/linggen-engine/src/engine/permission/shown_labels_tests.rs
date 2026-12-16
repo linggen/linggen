@@ -23,7 +23,7 @@ fn page_says(english: &str) -> Option<String> {
 /// entry fails too.
 #[test]
 fn the_page_shows_what_the_table_says() {
-    for label in [ALLOW_ONCE, DENY] {
+    for label in [ALLOW, DENY] {
         let shown = label_in_chinese(label).expect("both answers have a Chinese form");
         assert_eq!(
             page_says(label).as_deref(),
@@ -37,7 +37,7 @@ fn the_page_shows_what_the_table_says() {
 /// ends in, and nothing a grant carries.
 #[test]
 fn only_the_two_answers_have_a_chinese_form() {
-    assert_eq!(label_in_chinese(ALLOW_ONCE), Some("允许一次"));
+    assert_eq!(label_in_chinese(ALLOW), Some("允许"));
     assert_eq!(label_in_chinese(DENY), Some("拒绝"));
     for label in ["grant:all:admin", "grant:at:read:/p", "allow once", "Deny the request", ""] {
         assert_eq!(label_in_chinese(label), None, "{label}");
@@ -51,13 +51,14 @@ fn the_questions_offer_the_labels_the_table_is_keyed_on() {
     let dirs = ["/p".to_string()];
     let questions = [
         build_caller_question("Read", &PermissionMode::Read, "/p/f", &dirs),
+        build_scoped_read_question("Read", &PermissionMode::Read, "/p/f", &dirs),
         build_outward_question("Bash", &PermissionMode::Admin, "/p"),
         build_rule_question("Bash", &PermissionMode::Admin, "/p"),
     ];
     for question in &questions {
         let labels: Vec<&str> = question.options.iter().map(|o| o.label.as_str()).collect();
         assert!(
-            labels.contains(&ALLOW_ONCE) && labels.contains(&DENY),
+            labels.contains(&ALLOW) && labels.contains(&DENY),
             "{labels:?}"
         );
     }
@@ -75,9 +76,13 @@ fn an_allow_that_destroys_leaves_or_raises_is_a_tap() {
         build_destroy_question("Bash rm -rf x", &edit, "/p"),
         build_rule_question("Edit settings", &edit, "/p"),
     ] {
-        assert!(answer_is_a_tap(&once, ALLOW_ONCE), "{once:?}");
+        assert!(answer_is_a_tap(&once, ALLOW), "{once:?}");
         assert!(!answer_is_a_tap(&once, DENY));
     }
+    // The person's path question: "Allow" grants its target, a folder row
+    // may be a tap-free choice too; neither is at admin.
+    let scoped = build_scoped_read_question("Read", &edit, "/p/f", &["/p".into(), "/p/f".into()]);
+    assert!(!answer_is_a_tap(&scoped, ALLOW));
     let grants = build_exceeds_ceiling_question("Write notes.md", &edit, "/p/notes.md", &["/p".into()]);
     assert!(!answer_is_a_tap(&grants, &grant_at_label(&edit, "/p")));
     assert!(!answer_is_a_tap(&grants, "grant:all:edit"));
@@ -88,7 +93,7 @@ fn an_allow_that_destroys_leaves_or_raises_is_a_tap() {
     assert!(!answer_is_a_tap(&admin, DENY));
     let mut plain = build_outward_question("Which color?", &edit, "/p");
     plain.permission = None;
-    assert!(!answer_is_a_tap(&plain, ALLOW_ONCE));
+    assert!(!answer_is_a_tap(&plain, ALLOW));
     // The mark is kept in process only: what the page is sent has none.
     let sent = serde_json::to_value(build_destroy_question("Bash rm x", &edit, "/p")).unwrap();
     assert!(sent["permission"].get("once").is_none(), "{sent}");

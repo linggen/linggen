@@ -453,12 +453,12 @@ mod tests {
     #[test]
     fn the_words_heard_are_a_spoken_turns_and_no_other_starts() {
         let words = || TurnSettings {
-            heard: Some("Allow once".into()),
+            heard: Some("Allow".into()),
             ..Default::default()
         };
         assert_eq!(
             TurnStart::Aloud.settings(words()).heard.as_deref(),
-            Some("Allow once")
+            Some("Allow")
         );
         assert_eq!(
             TurnStart::Aloud

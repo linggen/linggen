@@ -206,7 +206,7 @@ fn an_outward_command_beyond_the_grants_is_still_one_ask_for_that_command() {
 fn an_outward_question_offers_once_or_deny_only() {
     let q = build_outward_question("Bash cargo publish", &PermissionMode::Admin, WD);
     let labels: Vec<&str> = q.options.iter().map(|o| o.label.as_str()).collect();
-    assert_eq!(labels, [ALLOW_ONCE, "Deny"]);
+    assert_eq!(labels, [ALLOW, "Deny"]);
     assert!(q.permission.is_some(), "parsed against its offered options");
     let offered: Vec<String> = labels.iter().map(|l| l.to_string()).collect();
     let answer = |label: &str| crate::engine::tools::AskUserAnswer {
@@ -215,7 +215,7 @@ fn an_outward_question_offers_once_or_deny_only() {
         custom_text: None,
     };
     assert_eq!(
-        parse_exceeds_ceiling_answer(&[answer(ALLOW_ONCE)], &PermissionMode::Admin, &offered),
+        parse_exceeds_ceiling_answer(&[answer(ALLOW)], &PermissionMode::Admin, &offered),
         PermissionAction::AllowOnce
     );
     // A grant that was not offered denies.

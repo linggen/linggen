@@ -329,7 +329,7 @@ export const ZH: Record<string, string> = {
   // The two answers of a permission question that can be said aloud: the engine's
   // table (`permission::label_shown_in`, prompt.rs) holds these same words, and a
   // test there fails when the two differ — change both or neither.
-  'Allow once': '允许一次',
+  'Allow': '允许',
   'Deny': '拒绝',
   'Tell the agent what to do instead':'告诉智能体改做什么',
   'Tell the agent what to do instead…': '告诉智能体改做什么…',

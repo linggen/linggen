@@ -121,7 +121,7 @@ impl AgentEngine {
         // no activation-time prompt. Anything the skill tries to touch at
         // runtime BEYOND its declared grants still hits the per-operation
         // ceiling check in `permission::check_permission`, which prompts
-        // ("Switch this folder to … / Allow once / Deny"). Declared = no
+        // ("Switch this folder to … / Allow / Deny"). Declared = no
         // ask; undeclared = ask. Grants are only written for interactive
         // sessions (headless missions don't persist grants).
         let grants_changed = if self.session_permissions.interactive {

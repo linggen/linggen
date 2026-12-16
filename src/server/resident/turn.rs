@@ -671,11 +671,11 @@ mod tests {
             engine.begin_turn(start.settings(turn_settings(&turn, start.origin())));
             engine.turn_settings().heard
         };
-        assert_eq!(heard(TurnStart::at_her_avatar(true), Some("Allow once")).as_deref(), Some("Allow once"));
+        assert_eq!(heard(TurnStart::at_her_avatar(true), Some("Allow")).as_deref(), Some("Allow"));
         assert_eq!(heard(TurnStart::at_her_avatar(true), None).as_deref(), Some(""));
-        assert_eq!(heard(TurnStart::at_her_avatar(false), Some("Allow once")), None, "a typed line is not weighed as spoken");
-        assert_eq!(heard(TurnStart::resent_at_her_door(Origin::Person), Some("Allow once")), None);
-        assert_eq!(heard(TurnStart::at_her_door(Origin::Glance), Some("Allow once")), None);
+        assert_eq!(heard(TurnStart::at_her_avatar(false), Some("Allow")), None, "a typed line is not weighed as spoken");
+        assert_eq!(heard(TurnStart::resent_at_her_door(Origin::Person), Some("Allow")), None);
+        assert_eq!(heard(TurnStart::at_her_door(Origin::Glance), Some("Allow")), None);
     }
 
     #[test]

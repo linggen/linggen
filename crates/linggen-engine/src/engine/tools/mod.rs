@@ -269,6 +269,12 @@ pub struct DirectoryPermissionMetadata {
     #[serde(skip)]
     #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
     pub once: Option<crate::engine::permission::OnceAsk>,
+    /// The target "Allow" grants for the session, when this question's
+    /// "Allow" is a grant and not one action (the person's path question,
+    /// `permission::build_scoped_read_question`): kept in process, never sent.
+    #[serde(skip)]
+    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
+    pub allow_grants: Option<String>,
 }
 
 #[derive(Debug, Deserialize, Serialize, Clone)]

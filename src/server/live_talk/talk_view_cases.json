@@ -971,7 +971,7 @@
               },
               "options": [
                 {
-                  "label": "Allow once",
+                  "label": "Allow",
                   "description": "Run this one command; it leaves this machine",
                   "preview": null
                 },
@@ -1023,7 +1023,7 @@
             "id": "card-w2",
             "section": "question",
             "weight": "tell",
-            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow once\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
+            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
             "open": true,
             "answers": null
           },
@@ -1041,9 +1041,9 @@
           "card-w2",
           "card-w3"
         ],
-        "render": "[your text side]\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow once\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+        "render": "[your text side]\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
         "at_open": {
-          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow once\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
           "ids": [
             "card-w1",
             "card-w2",
