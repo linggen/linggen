@@ -963,7 +963,8 @@ impl AgentEngine {
                     // Do not use a session grant when persisting it failed.
                     let mut updated = self.session_permissions.clone();
                     let grant_path = if all { "*" } else { chosen.as_str() };
-                    let edit = |perms: &mut permission::SessionPermissions| perms.set_path_mode(grant_path, mode);
+                    let own_folder = self.tools.builtins.cwd();
+                    let edit = |perms: &mut permission::SessionPermissions| perms.grant_from_answer(grant_path, mode, &own_folder);
                     if let Some(ref sdir) = self.session_dir {
                         match updated.edit_saved(sdir, edit) {
                             Ok(saved) => updated.path_modes = saved.path_modes,

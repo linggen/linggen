@@ -209,4 +209,44 @@ impl SessionPermissions {
         });
         self.path_modes.push(PathMode { path, mode, declared: false });
     }
+
+    /// A grant a person gives in answer to a question: written like any grant, but it never lowers the folder the
+    /// session works in. A read grant on a folder holding it (`~/.linggen` holds a chat's `~/.linggen/workspace`)
+    /// would otherwise be more specific than a wider grant (`*` at admin) and pull the session's own folder down to
+    /// read. The folder keeps the mode it had, as its own grant.
+    pub fn grant_from_answer(&mut self, path: &str, mode: PermissionMode, own_folder: &Path) {
+        let before = super::model::effective_mode_for_path(&self.path_modes, own_folder);
+        self.set_path_mode(path, mode);
+        let Some(before) = before else { return };
+        let now = super::model::effective_mode_for_path(&self.path_modes, own_folder);
+        if now.is_none_or(|now| now < before) {
+            self.set_path_mode(&own_folder.to_string_lossy(), before);
+        }
+    }
+}
+
+#[cfg(test)]
+mod answer_grant_tests {
+    use super::*;
+
+    #[test]
+    fn an_answer_on_a_holding_folder_never_lowers_the_sessions_own_folder() {
+        let own = Path::new("/home/u/.linggen/workspace");
+        let mut perms = SessionPermissions::default();
+        perms.set_path_mode("*", PermissionMode::Admin);
+        perms.grant_from_answer("/home/u/.linggen", PermissionMode::Read, own);
+        let at = |p: &str| super::super::model::effective_mode_for_path(&perms.path_modes, Path::new(p));
+        assert_eq!(at("/home/u/.linggen/workspace/notes.md"), Some(PermissionMode::Admin));
+        assert_eq!(at("/home/u/.linggen/memory"), Some(PermissionMode::Read));
+        assert_eq!(at("/elsewhere"), Some(PermissionMode::Admin));
+    }
+
+    #[test]
+    fn an_answer_that_raises_is_written_as_asked() {
+        let own = Path::new("/w");
+        let mut perms = SessionPermissions::default();
+        perms.set_path_mode("/w", PermissionMode::Read);
+        perms.grant_from_answer("/w", PermissionMode::Edit, own);
+        assert_eq!(super::super::model::effective_mode_for_path(&perms.path_modes, own), Some(PermissionMode::Edit));
+    }
 }
