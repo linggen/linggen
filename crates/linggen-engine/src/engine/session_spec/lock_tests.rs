@@ -178,8 +178,8 @@ const GRANTS: &[&str] = &["set_path_mode(", "declare_path_mode(", "apply_grants(
 const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/permission/store.rs",
-        3,
-        "the writers themselves: the person's answer, and a skill's block",
+        7,
+        "the writers themselves: the person's answer (grant_from_answer keeps the session's own folder), a skill's block, and their tests",
     ),
     (
         "crates/linggen-engine/src/engine/permission/manifest.rs",
