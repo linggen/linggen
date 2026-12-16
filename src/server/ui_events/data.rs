@@ -6,6 +6,7 @@
 //! shapes the engine writes instead of `any`.
 
 use crate::engine::events::{BackgroundTask, QueuedChatItem};
+use crate::engine::model_choice::FallbackReason;
 use crate::engine::tools::AskUserQuestion;
 use crate::engine::{AgentOutcome, Plan};
 use serde::Serialize;
@@ -142,7 +143,10 @@ pub(super) struct FollowupsData {
 pub(super) struct ModelFallbackData {
     pub preferred_model: String,
     pub actual_model: String,
-    pub reason: String,
+    /// The two models as the picker names them: what a page says.
+    pub preferred_name: String,
+    pub actual_name: String,
+    pub reason: FallbackReason,
     pub run_id: Option<String>,
     /// A subagent's run: the main chat's model and status stay as they are.
     pub subagent: bool,

@@ -10,6 +10,8 @@ import { chatAgentOf, withMemberModel } from '../sessionMembers.mts';
 import { agentTracker } from '../agentTracker';
 import { toldOfEvent } from '../toldAloud.mts';
 import { withoutAnswered } from '../petCue.mts';
+import { fallbackLine, fallbackStatus } from '../modelFallbackLine.mts';
+import { translate } from '../i18n';
 
 // ---------------------------------------------------------------------------
 // AskUser — model is asking the user a structured question
@@ -96,7 +98,8 @@ export function handleModelFallback(item: UiEventOf<'model_fallback'>): void {
   // A subagent's switch is its own: subagents share the session and the agent id
   // ("ling"), so reading it as the main chat's would flip the chat's model and status.
   if (item.data?.subagent) return;
-  const text = String(item.text || 'Model switched');
+  const data = item.data;
+  const text = data ? fallbackLine(data, translate) : String(item.text || 'Model switched');
   useChatStore.getState().addMessage({
     role: 'agent' as const,
     from: 'system',
@@ -110,7 +113,7 @@ export function handleModelFallback(item: UiEventOf<'model_fallback'>): void {
   if (!sid) return;
   useServerStore.getState().setAgentStatusText((prev) => ({
     ...prev,
-    [sid]: `Fallback: ${item.data?.actual_model || 'alternate model'}`,
+    [sid]: data ? fallbackStatus(data, translate) : 'Fallback',
   }));
   const actual = item.data?.actual_model;
   const agent = (item.agent_id ?? '').toLowerCase();

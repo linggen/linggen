@@ -142,7 +142,10 @@ pub enum AgentEvent {
         agent_id: String,
         preferred_model: String,
         actual_model: String,
-        reason: String,
+        /// The two models as the picker names them (`ModelManager::name_of`).
+        preferred_name: String,
+        actual_name: String,
+        reason: crate::engine::model_choice::FallbackReason,
         /// The run that switched, and whether it is a subagent's: several
         /// subagents share the session and the agent id, and one of them
         /// falling back says nothing about the main chat's model.

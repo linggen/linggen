@@ -135,6 +135,61 @@ impl Why {
     }
 }
 
+/// Why a model was replaced, as the person is told: a small closed set, so
+/// each page words it in its own language (`ModelFallback` carries this, not
+/// a sentence). The one place a refusal or a [`Why`] becomes one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS), ts(export))]
+pub enum FallbackReason {
+    /// A rate limit, or a plan's quota used up.
+    RateLimited,
+    /// The backend went silent.
+    Stalled,
+    /// This machine has no such model.
+    NotConfigured,
+    /// The room does not share it with this guest.
+    NotShared,
+    /// Any other failure of the model: provider error, network, refusal.
+    Unavailable,
+}
+
+impl FallbackReason {
+    /// What a failed call says about the model.
+    pub fn of_error(err: &anyhow::Error) -> Self {
+        use crate::provider::error::{kind_of, ProviderErrorKind as Kind};
+        match kind_of(err) {
+            Kind::RateLimit | Kind::QuotaExhausted => Self::RateLimited,
+            Kind::Stalled => Self::Stalled,
+            _ => Self::Unavailable,
+        }
+    }
+
+    /// The English line for logs and clients that do not word it themselves.
+    /// The page words it in the person's language from the kind
+    /// (`ui/src/lib/modelFallbackLine.mts`); keep the two in step.
+    pub fn sentence(self, preferred: &str, actual: &str) -> String {
+        let why = match self {
+            Self::RateLimited => "is rate-limited",
+            Self::Stalled => "stopped answering",
+            Self::NotConfigured => "is not set up on this machine",
+            Self::NotShared => "is not shared in this room",
+            Self::Unavailable => "is unavailable",
+        };
+        format!("{preferred} {why}; this turn uses {actual}")
+    }
+}
+
+impl From<Why> for FallbackReason {
+    fn from(why: Why) -> Self {
+        match why {
+            Why::NotHere => Self::NotConfigured,
+            // Told only by the stream's own refusal; never raised as a switch.
+            Why::NotShared | Why::NothingShared => Self::NotShared,
+        }
+    }
+}
+
 /// How the choice came out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Outcome {
@@ -478,15 +533,8 @@ impl AgentEngine {
         if why == Why::NothingShared {
             return;
         }
-        self.emit(crate::engine::agent::AgentEvent::ModelFallback {
-            agent_id: self.agent_id.clone().unwrap_or_else(|| "unknown".into()),
-            preferred_model: asked.to_string(),
-            actual_model: choice.model.clone(),
-            reason: why.says().to_string(),
-            run_id: self.run_id.clone(),
-            subagent: self.parent_run_id.is_some(),
-        })
-        .await;
+        self.emit_model_fallback_event(asked, &choice.model, why.into())
+            .await;
     }
 }
 
