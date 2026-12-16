@@ -157,8 +157,15 @@ pub enum FallbackReason {
 impl FallbackReason {
     /// What a failed call says about the model.
     pub fn of_error(err: &anyhow::Error) -> Self {
-        use crate::provider::error::{kind_of, ProviderErrorKind as Kind};
-        match kind_of(err) {
+        Self::of_kind(crate::provider::error::kind_of(err))
+    }
+
+    /// What a kind of refusal says about the model — the one mapping. The
+    /// health board keeps the kind that benched a model, so a later skip of
+    /// it (`stream_with_fallback`) tells the same reason the first failure did.
+    pub fn of_kind(kind: crate::provider::error::ProviderErrorKind) -> Self {
+        use crate::provider::error::ProviderErrorKind as Kind;
+        match kind {
             Kind::RateLimit | Kind::QuotaExhausted => Self::RateLimited,
             Kind::Stalled => Self::Stalled,
             _ => Self::Unavailable,
@@ -406,6 +413,13 @@ fn first_shared(models: &ModelManager, shared: &[String]) -> Option<String> {
     shared.iter().find_map(|id| models.resolve_id(id))
 }
 
+/// The model the chain ends on, after the person's own list: Linggen Cloud's,
+/// always present. [`next_down`] walks to it and Settings → Models names it
+/// (`/api/uses` `last_resort`); nothing else spells it.
+pub fn last_resort() -> &'static str {
+    crate::provider::models::LINGGEN_CLOUD_MODEL_ID
+}
+
 /// The next model down when the one in use cannot answer during a call: the
 /// routing chain in order, then the always-present Linggen Cloud model —
 /// each one this asker may run, signed in, not benched and not yet tried.
@@ -415,7 +429,7 @@ pub fn next_down(
     chain: &[String],
     tried: &[String],
 ) -> Option<String> {
-    let cloud = crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string();
+    let cloud = last_resort().to_string();
     chain
         .iter()
         .cloned()

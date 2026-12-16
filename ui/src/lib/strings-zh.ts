@@ -569,6 +569,7 @@ export const ZH: Record<string, string> = {
   'The defaults could not be loaded.': '默认模型加载失败。',
   'Fallbacks:': '备用：',
   'No fallbacks': '无备用',
+  'Last resort:': '兜底：',
   'Change': '改',
   'Add fallback': '添加备用',
   'Move {model} up': '上移 {model}',

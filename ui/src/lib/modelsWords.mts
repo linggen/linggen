@@ -39,6 +39,7 @@ export const W = {
   chatDefault: 'Default',
   fallbackLabel: 'Fallbacks:',
   noFallbacks: 'No fallbacks',
+  lastResort: 'Last resort:',
   editFallbacks: 'Change',
   addFallback: 'Add fallback',
   moveUp: 'Move {model} up',

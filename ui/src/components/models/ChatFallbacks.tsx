@@ -37,6 +37,7 @@ export function ChatFallbacks({ view, busy, pick }: { view: Uses; busy: boolean;
   const [open, setOpen] = useState(false);
   const ids = view.chain.slice(1);
   const options = new Map(view.chat.options.map((o) => [o.id, o]));
+  const lastResort = view.last_resort ? options.get(view.last_resort) : undefined;
   const addable = view.chat.options.filter((o) => o.state === 'ready' && !view.chain.includes(o.id));
   const save = (choices: string[]) => pick({ use: 'chat_fallbacks', choices });
   const move = (from: number, to: number) => {
@@ -51,6 +52,8 @@ export function ChatFallbacks({ view, busy, pick }: { view: Uses; busy: boolean;
     <div className="flex items-baseline gap-2">
       <div data-testid="chat-fallback-summary" className="min-w-0 truncate">
         {ids.length ? <><span>{W.fallbackLabel}</span>{' '}{ids.map((id, index) => <span key={id}>{index > 0 && ' → '}<FallbackName id={id} option={options.get(id)} /></span>)}</> : <span>{W.noFallbacks}</span>}
+        {lastResort && <div data-testid="chat-last-resort" className="mt-0.5 whitespace-normal break-words"><span>{W.lastResort}</span>{' '}
+          {lastResort.state === 'ready' ? <span title={lastResort.model_id} className="font-medium text-slate-600 dark:text-slate-300">{nativeModelLabel(lastResort)}</span> : <FallbackName id={lastResort.id} option={lastResort} />}</div>}
       </div>
       <button type="button" className={`${linkBtn} shrink-0`} aria-expanded={open} aria-controls="chat-fallback-editor" disabled={!view.chat.choice} onClick={() => setOpen(!open)}>{open ? W.close : W.editFallbacks}</button>
     </div>
