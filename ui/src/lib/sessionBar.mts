@@ -154,6 +154,9 @@ export interface BarView {
     readOnly: boolean;
     /** The word shown beside the mode, only when there is room and a grant on every folder exists. */
     scope: string | null;
+    /** The whole computer's own mode beside the scope, only when it is not the folder's mode
+     *  (a folder at admin with `*` at read must not read as 「admin · 整台电脑」). */
+    scopeMode: string | null;
     allMode: string | null;
     /** The coding switch exists for this kind of session. */
     coding: null | { on: boolean };
@@ -248,6 +251,7 @@ function permissionOf(f: BarFacts, narrow: boolean): BarView['permission'] {
   return {
     mode, readOnly: f.consumer, allMode: f.allMode,
     scope: !narrow && f.allMode ? BAR.allFolders : null,
+    scopeMode: !narrow && f.allMode && f.allMode !== mode ? f.allMode : null,
     coding: f.session?.takes_work ? { on: f.session.work === 'code' } : null,
   };
 }

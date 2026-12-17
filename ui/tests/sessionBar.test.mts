@@ -54,6 +54,13 @@ test('the scope is shown only when a grant on every folder exists', () => {
   assert.equal(barView(facts({ allMode: null })).permission?.scope, null);
 });
 
+test('a whole computer weaker than the folder shows its own mode, never 「admin · 整台电脑」 alone', () => {
+  const p = barView(facts({ mode: 'admin', allMode: 'read' })).permission;
+  assert.deepEqual([p?.mode, p?.scope, p?.scopeMode], ['admin', BAR.allFolders, 'read']);
+  assert.equal(barView(facts()).permission?.scopeMode, null, 'the same mode is said once');
+  assert.equal(barView(facts({ width: NARROW, allMode: 'read' })).permission?.scopeMode, null);
+});
+
 test('an app panel names the app, not the folder; the folder stays in the panel', () => {
   const v = barView(facts({ width: NARROW, appName: 'Lingyu' }));
   assert.equal(v.where.name, 'Lingyu');

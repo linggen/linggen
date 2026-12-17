@@ -172,10 +172,11 @@ const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>
     </div>
     <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
       <div className="flex items-center justify-between gap-3 py-1">
-        <span><span className={DIM}>{BAR.scope}</span> <span>{permission.allMode ? BAR.allFolders : BAR.thisFolderOnly}</span></span>
+        <span><span className={DIM}>{BAR.scope}</span> <span>{permission.allMode ? BAR.allFolders : BAR.thisFolderOnly}</span>
+          {permission.allMode && permission.allMode !== permission.mode && <> <span className={cn('font-semibold', MODE_TONE[permission.allMode])}>{permission.allMode}</span></>}</span>
         <Switch on={Boolean(permission.allMode)} label={BAR.allFolders} onToggle={() => { void setSessionAllFolders(!permission.allMode); }} />
       </div>
-      {permission.allMode && <p className={cn('max-w-[18rem] text-[11px]', DIM)}>{BAR.allFoldersHint}</p>}
+      {permission.allMode === 'admin' && <p className={cn('max-w-[18rem] text-[11px]', DIM)}>{BAR.allFoldersHint}</p>}
       {permission.coding && (
         // The switch sits beside the title, the hint on its own line under them: the panel has no fixed width, so a hint
         // beside the switch set the panel's width by itself and pushed the switch out of sight (2026-12-16).
@@ -297,6 +298,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
           <button {...pillProps('permission', BAR.permissionMode)} data-testid="session-permission" className={PILL}>
             <b className={cn('font-semibold', MODE_TONE[permission.mode])}>{permission.mode}</b>
             {permission.scope && <span className={DIM}>· {permission.scope}</span>}
+            {permission.scopeMode && <span className={cn('font-semibold', MODE_TONE[permission.scopeMode])}>{permission.scopeMode}</span>}
             <ChevronDown size={10} className="text-slate-400" />
           </button>
           {open === 'permission' && <Panel id="bar-panel-permission" anchor={pills.permission} row={row}><PermissionPanel permission={permission} sessionId={sessionId} /></Panel>}
