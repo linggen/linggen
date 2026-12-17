@@ -62,6 +62,9 @@ pub(super) fn spawn_background_tasks(
     // (`server::welcome`): the app's gate signs a newcomer in before the
     // chat opens, so only now can an earlier sign-in be told apart.
     super::welcome::settle_at_start(state);
+    // Ling's thanks for a confirmed purchase hears from the first entitlement
+    // read on, the relay's below among them.
+    super::welcome::spawn_purchase_thanks(state);
     // A Mac signed in with no home account yet latches it now
     // (`account::data`): its data stays where it is, as that account's.
     crate::account::data::adopt_home();

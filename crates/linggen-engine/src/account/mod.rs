@@ -251,6 +251,7 @@ pub fn resolved_user_name() -> Option<String> {
 }
 
 pub mod preferred;
+pub mod purchase;
 
 /// Write an explicit preferred name through the site, then keep it locally as
 /// this account's settled value. `Err` leaves any pending local edit intact.
@@ -395,6 +396,9 @@ async fn fetch_entitlement(token: &str) -> Result<serde_json::Value> {
     let resp = http()
         .get(format!("{}/api/entitlement", site_url()))
         .bearer_auth(token)
+        // Asks the site for its proof of a paid checkout, taken out at once
+        // (`purchase::heard`) and never cached.
+        .header("X-Linggen-Purchase", "stripe")
         .send()
         .await
         .context("connect to linggen.dev")?;
@@ -417,8 +421,12 @@ pub async fn entitlement_cached(token: &str) -> Option<(serde_json::Value, bool)
     if let Some((value, true)) = entitlement_in_memory(&account) {
         return Some((value, false));
     }
+    let who = data::this_mac();
     match fetch_entitlement(token).await {
-        Ok(v) => {
+        Ok(mut v) => {
+            // The read is this account's only while this Mac still stands as it.
+            let same = data::this_mac() == who && resolve_token().is_some_and(|(t, _)| t == token);
+            purchase::heard(same.then_some(&who), &mut v, unix_secs());
             keep_entitlement(&account, &v);
             write_snapshot(&entitlement_snapshot_path(), &account, &v);
             Some((v, false))

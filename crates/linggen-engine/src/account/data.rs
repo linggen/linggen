@@ -513,6 +513,8 @@ pub enum Store {
     Welcome,
     /// An explicit account preference: the person's own name (`account::preferred`).
     Identity,
+    /// The Linggen Cloud purchases Ling has thanked (`account::purchase`).
+    Purchases,
 }
 
 impl Store {
@@ -528,6 +530,7 @@ impl Store {
             Store::Topics => "topics",
             Store::Welcome => "welcome",
             Store::Identity => "identity",
+            Store::Purchases => "purchases",
         }
     }
 }

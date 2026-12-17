@@ -51,6 +51,7 @@ mod presence;
 mod prompt;
 mod providers;
 mod uses;
+mod purchase_thanks;
 mod reading;
 mod restart;
 mod rooms;

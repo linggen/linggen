@@ -435,6 +435,30 @@ the thread. One place decides it,
   model could answer it; a line typed while signed out with no key leaves it,
   and her greeting follows the sign-in, in that chat. All three questions asked end it too.
 
+### A confirmed purchase on the Mac
+
+After a Linggen Cloud subscription bought with Stripe, Ling thanks the person
+once and says their allowance: one hidden, facts-only kickoff in the day's
+chat, her own words. The proof is linggen.dev's, never a return URL or a plan
+change seen in a routine read: a fresh entitlement read asks for it
+(`X-Linggen-Purchase: stripe`), and the site returns an opaque key for a paid
+checkout of this account's subscription, for a week.
+
+- **One place decides** (`account/purchase.rs`): the proof is taken out of
+  every read before it is cached, kept on disk or shown to a page. A key
+  present at the account's first read on this Mac was bought before (an
+  upgrade, a sign-in after buying elsewhere) and is never thanked.
+- **Facts or nothing:** the same read must carry the plan's month — percent
+  used and the monthly reset (never the general reset, which may be the
+  day's); the billing renewal only as the payment source states it. Missing
+  facts say nothing and claim nothing; a later read offers it again.
+- **Once, per account** (`purchases/thanks.json`): the key is claimed before
+  her turn starts (`server/welcome.rs`), so no read, window or restart thanks
+  it twice and a failed turn is not retried. Not before her greeting, not
+  without a model, not into a running turn and not while no Linggen page is
+  in front (both wait, up to ten minutes; a later read offers it again), never
+  for an account this Mac no longer stands as. Billing never waits on it.
+
 ## Several members at one table
 
 The table owns its thread, grants and turn lock. One member speaks at a time;

@@ -142,8 +142,9 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
-const STORES: [Store; 8] = [
+const STORES: [Store; 9] = [
     Store::Identity,
+    Store::Purchases,
     Store::Activity,
     Store::Quests,
     Store::Media,
