@@ -159,7 +159,7 @@ fn whole_computer_permission_reads_linggens_own_files_unasked() {
 /// and config writes are allowed, control files and secrets stay refused
 /// on write, outward commands still ask, and non-owner turns still ask.
 #[test]
-fn whole_computer_permission_allows_all_reads_and_credential_writes() {
+fn whole_computer_permission_asks_nothing_of_the_owner() {
     let home = crate::paths::linggen_home();
     let user = dirs::home_dir().unwrap();
     let ssh = tempfile::tempdir_in(&user).unwrap();
@@ -226,8 +226,12 @@ fn whole_computer_permission_allows_all_reads_and_credential_writes() {
         ("Write ~/.ssh/config", turn.write(&ssh_config), Allow),
         ("Write permission.json", turn.write(&perm_json), Refuse),
         ("Write credentials.json", turn.write(&secret), Refuse),
-        ("Outward ssh", turn.bash("ssh host ls"), Ask),
-        ("Outward git push -f", turn.bash("git push -f origin main"), Ask),
+        ("Outward ssh", turn.bash("ssh host ls"), Allow),
+        ("Outward git push -f", turn.bash("git push -f origin main"), Allow),
+        ("Words decided at run time", turn.bash("WS=x; python3 tool.py \"$WS\" tap 1 2"), Allow),
+        ("Recursive search of a key folder", turn.bash(&format!("grep -r token {}", ssh.path().display())), Allow),
+        ("agent_run child outward ssh", agent_run_child.bash("ssh host ls"), Ask),
+        ("mission outward ssh", mission.bash("ssh host ls"), Ask),
         ("agent_run child Read ~/.ssh/id_rsa", agent_run_child.read(&rsa), Ask),
         ("agent_run child Read memory", agent_run_child.read(&row), Ask),
         ("agent_run child Read secret", agent_run_child.read(&secret), Refuse),

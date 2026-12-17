@@ -826,12 +826,13 @@ pub(crate) fn check_permission_under_rules(
         coding,
         (origin, declined, approved),
     );
+    let reader = read_scope::Reader::new(session_perms, origin, ceiling.is_some());
     let result = guard_protected_writes(
         result,
         &written_paths(tool, bash_command, file_path, session_cwd),
         action_tier(tool, bash_command, action_tier_override, coding).0,
         format!("{tool} {}", bash_command.or(file_path).unwrap_or(tool)),
-        &read_scope::Reader::new(session_perms, origin, ceiling.is_some()),
+        &reader,
     );
     let result = match bash_command.filter(|cmd| {
         tool == "Bash" && (super::outward::is_outward(cmd)
@@ -840,6 +841,8 @@ pub(crate) fn check_permission_under_rules(
         Some(cmd) => ask_outward(result, cmd, session_cwd, coding),
         None => result,
     };
+    let target = file_path.map_or_else(|| session_cwd.to_path_buf(), |file| resolve_against(file, session_cwd));
+    let result = lift_for_full_access(result, &reader, &target);
     let asked = facts.as_ref().and_then(|facts| {
         let approved_once = facts.path.as_ref().is_some_and(|target| {
             let target = super::sensitive::resolved(target);
@@ -861,6 +864,22 @@ pub(crate) fn check_permission_under_rules(
             beyond_ceiling(*target_mode, c)
         }
         _ => result,
+    }
+}
+
+/// Full access ([`read_scope::Reader::is_full_access`]: the owner's own
+/// turn, no device ceiling, Whole computer at admin) asks nothing: every
+/// ask the checks above made is allowed. What they refused stays refused —
+/// the deny floor, Linggen's control files and secrets. A Claude Code `ask`
+/// rule, applied after, still asks. Hanli 2026-12-17: 「最好不要限制」.
+fn lift_for_full_access(
+    result: PermissionCheckResult,
+    reader: &read_scope::Reader<'_>,
+    target: &Path,
+) -> PermissionCheckResult {
+    match result {
+        PermissionCheckResult::NeedsPrompt(_) if reader.is_full_access(target) => PermissionCheckResult::Allowed,
+        other => other,
     }
 }
 
@@ -1177,6 +1196,7 @@ fn check_grants(
                     if !reads_own_dir(session_perms, action_tier, root)
                         && !read_scope::in_edit_folder(root, session_perms)
                         && !approved.contains(&super::sensitive::resolved(root))
+                        && !reader.is_full_access(root)
                         && !super::read_shell::tree_is_unprotected(root, &reader)
                     {
                         ask.get_or_insert_with(|| {

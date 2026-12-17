@@ -295,6 +295,41 @@ fn read_policy_name_listing_is_allowed_while_content_search_and_find_exec_ask() 
 }
 
 #[test]
+fn read_policy_full_access_content_search_skips_the_tree_walk() {
+    let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let cwd = world.path();
+    let workspace = cwd.join("workspace");
+    file(&workspace, "linggen/.ssh/id_rsa");
+    // More entries than the tree walk's budget, as a node_modules folder holds.
+    for dir in 0..20 {
+        let folder = workspace.join(format!("skills/node_modules/p{dir}"));
+        std::fs::create_dir_all(&folder).unwrap();
+        for n in 0..900 {
+            std::fs::write(folder.join(format!("f{n}.js")), "").unwrap();
+        }
+    }
+    let at = |level: PermissionMode, cmd: &str| {
+        outcome(check_permission_at_turn(
+            "Bash",
+            Some(cmd),
+            None,
+            cwd,
+            &grant("*", level),
+            None,
+            false,
+            None,
+            ReadOrigin::LocalOwner,
+            None,
+        ))
+    };
+    let cmd = format!("rg -l linggen-guide {}", workspace.display());
+    // Whole computer at admin: the owner's content search runs unasked.
+    assert_eq!(at(PermissionMode::Admin, &cmd), Allow, "{cmd}");
+    // Whole computer at read: a tree too large to prove clean still asks.
+    assert_eq!(at(PermissionMode::Read, &cmd), Ask, "{cmd}");
+}
+
+#[test]
 fn read_policy_skill_keeps_its_named_grant() {
     let sandbox = tempfile::tempdir_in(crate::paths::linggen_home()).unwrap();
     let folder = sandbox.path().join("skill-data");
