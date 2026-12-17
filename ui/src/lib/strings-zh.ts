@@ -225,6 +225,7 @@ export const ZH: Record<string, string> = {
   'No models configured.': '没有配置模型。',
   'No matching commands or skills': '没有匹配的命令或技能',
   'No matching files': '没有匹配的文件',
+  'No matching models': '没有匹配的模型',
   'Dismiss queue': '清空队列',
   'Remove image': '移除图片',
   'Stop agent': '停止智能体',

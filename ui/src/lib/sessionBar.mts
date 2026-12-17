@@ -10,6 +10,7 @@
 import { formatPeakRatio, isInPeak, type CloudPeak } from './cloudPeak.mts';
 import { effortInForce, effortWord, type EffortModel } from './effortChip.mts';
 import { modelInUse } from './defaultModel.mts';
+import { modelSource } from './modelSource.mts';
 import { isOldClaude } from './oldClaude.mts';
 import { sessionFolderLabel } from './sessionRoot.mts';
 import { W, say } from './modelsWords.mts';
@@ -47,6 +48,8 @@ export const BAR = {
   signInRequired: 'Sign-in required',
   peakTag: 'Peak ×{ratio}',
   model: 'Model',
+  searchModels: 'Search models',
+  noMatchingModels: 'No matching models',
   chatOnly: 'Chat only',
   canRead: 'Can read files',
   canEdit: 'Can edit files',
@@ -88,6 +91,7 @@ export interface BarSession {
 export interface BarModel extends EffortModel {
   id: string;
   name?: string;
+  provider?: string;
   provided_by?: string | null;
   auth_ok?: boolean;
   peak?: CloudPeak | null;
@@ -130,6 +134,8 @@ export interface ModelChoice {
   /** '' is "follow the default". */
   value: string;
   name: string;
+  /** Provider label for grouping and search (from provided_by or provider). */
+  provider?: string;
   source: string | null;
   /** The routing list's first model: the one Settings shows as the default. */
   isDefault: boolean;
@@ -282,7 +288,8 @@ function choicesOf(f: BarFacts, defaultId: string | null, now: Date): ModelChoic
   const nameOf = (id: string) => byId(id)?.name ?? id;
   const picked = standingPick(f);
   const own: ModelChoice[] = f.models.map((m) => ({
-    value: m.id, name: m.name ?? m.id, source: m.provided_by ?? null, isDefault: !f.consumer && f.routing[0] === m.id,
+    value: m.id, name: m.name ?? m.id, provider: modelSource({ provider: m.provider ?? '', provided_by: m.provided_by }),
+    source: m.provided_by ?? null, isDefault: !f.consumer && f.routing[0] === m.id,
     canMakeDefault: !f.consumer && f.routing[0] !== m.id, needsSignIn: m.auth_ok === false, peakTag: peakTagOf(m, now), picked: picked === m.id,
   }));
   const follow: ModelChoice = {

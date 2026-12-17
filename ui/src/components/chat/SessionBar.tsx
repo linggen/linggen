@@ -8,6 +8,7 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, Copy, Folder, Star } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { BAR, PERMISSION_MODES, barView, type BarView, type ModelChoice, type WhereTag } from '../../lib/sessionBar.mts';
+import { buildModelMenu } from '../../lib/modelMenu.mts';
 import { placeName } from '../../lib/dayFold.mts';
 import { EffortSlider } from '../models/EffortSlider';
 import { useServerStore } from '../../stores/serverStore';
@@ -219,29 +220,67 @@ const ModelChoiceRow: React.FC<{ choice: ModelChoice }> = ({ choice }) => (
   </div>
 );
 
-const ModelPanel: React.FC<{ model: NonNullable<BarView['model']>; sessionId: string; level: string | null }> = ({ model, sessionId, level }) => (
-  <>
-    <div role="group" aria-label={BAR.model} className="max-h-44 space-y-0.5 overflow-y-auto">
-      {model.choices.map((choice) => <ModelChoiceRow key={choice.value} choice={choice} />)}
-    </div>
-    {model.levels.length > 0 && level && (
+const ModelPanel: React.FC<{ model: NonNullable<BarView['model']>; sessionId: string; level: string | null; onClose: () => void }> = ({ model, sessionId, level, onClose }) => {
+  const [query, setQuery] = useState('');
+  const menu = buildModelMenu(model.choices, query);
+  return (
+    <>
+      {menu.searchable && (
+        <div className="mb-1.5">
+          <input
+            type="text"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && menu.firstMatch) {
+                e.preventDefault();
+                pickSessionModel(menu.firstMatch.value || null);
+                onClose();
+              }
+            }}
+            placeholder={BAR.searchModels}
+            aria-label={BAR.searchModels}
+            autoFocus
+            className="w-full rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[12px] text-slate-700 outline-none focus:border-blue-400 focus:bg-white dark:border-white/10 dark:bg-white/5 dark:text-slate-200 dark:focus:border-blue-400"
+          />
+        </div>
+      )}
+      <div role="group" aria-label={BAR.model} className="max-h-44 space-y-0.5 overflow-y-auto">
+        {menu.defaultChoice && <ModelChoiceRow choice={menu.defaultChoice} />}
+        {menu.groups.length === 0 ? (
+          <div className={cn('px-2 py-2 text-center text-[11px]', DIM)}>{BAR.noMatchingModels}</div>
+        ) : (
+          menu.groups.map((group) => (
+            <div key={group.provider || '__none__'}>
+              {group.provider && (
+                <div className="px-2 pt-1.5 pb-0.5 text-[10px] font-semibold uppercase tracking-wide text-slate-400 dark:text-slate-500" data-no-i18n>
+                  {group.provider}
+                </div>
+              )}
+              {group.choices.map((choice) => <ModelChoiceRow key={choice.value} choice={choice} />)}
+            </div>
+          ))
+        )}
+      </div>
+      {model.levels.length > 0 && level && (
+        <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
+          <EffortSlider id="session-effort" name={model.fullName} values={model.levels} choice={level} onPick={(value) => pickSessionEffort(sessionId, value)} />
+          <div className={cn('mt-1 text-[11px]', DIM)}>{BAR.thisChatOnly}</div>
+        </div>
+      )}
       <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
-        <EffortSlider id="session-effort" name={model.fullName} values={model.levels} choice={level} onPick={(value) => pickSessionEffort(sessionId, value)} />
-        <div className={cn('mt-1 text-[11px]', DIM)}>{BAR.thisChatOnly}</div>
+        <div className="flex items-center justify-between gap-3 py-1">
+          <span>{BAR.fallback}</span>
+          <Switch on={model.fallbackOn} label={BAR.fallback} onToggle={() => setSessionFallback(sessionId, !model.fallbackOn)} />
+        </div>
+        <Row label={BAR.context} className="has-[.session-bar-stats:empty]:hidden"><SessionContextUse /></Row>
+        <Row label={BAR.usage} className="has-[.session-bar-spend:empty]:hidden">
+          <span className="session-bar-spend font-mono empty:hidden"><SessionSpend leading={false} allowance={model.usageInPanel} /></span>
+        </Row>
       </div>
-    )}
-    <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
-      <div className="flex items-center justify-between gap-3 py-1">
-        <span>{BAR.fallback}</span>
-        <Switch on={model.fallbackOn} label={BAR.fallback} onToggle={() => setSessionFallback(sessionId, !model.fallbackOn)} />
-      </div>
-      <Row label={BAR.context} className="has-[.session-bar-stats:empty]:hidden"><SessionContextUse /></Row>
-      <Row label={BAR.usage} className="has-[.session-bar-spend:empty]:hidden">
-        <span className="session-bar-spend font-mono empty:hidden"><SessionSpend leading={false} allowance={model.usageInPanel} /></span>
-      </Row>
-    </div>
-  </>
-);
+    </>
+  );
+};
 
 /** The three controls of the chat's top bar. `sessionId` is the open session. */
 export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
@@ -326,7 +365,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
             {model.low && <span className="shrink-0 font-semibold text-red-600 dark:text-red-400" data-testid="session-low">{model.low.text}</span>}
             <ChevronDown size={10} className="shrink-0 text-slate-400" />
           </button>
-          {open === 'model' && <Panel id="bar-panel-model" anchor={pills.model} row={row}><ModelPanel model={model} sessionId={sessionId} level={level} /></Panel>}
+          {open === 'model' && <Panel id="bar-panel-model" anchor={pills.model} row={row}><ModelPanel model={model} sessionId={sessionId} level={level} onClose={() => setOpen(null)} /></Panel>}
         </>
       )}
     </div>
