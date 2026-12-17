@@ -497,16 +497,33 @@ pub(super) async fn push_user_turn_with_recall(
 /// its own sender, written when the session has none yet or the block changed
 /// (a new cwd's index). The model already has it in its system prompt, so
 /// `chat::thread` never reads it back.
-async fn show_memory_start(ctx: &ChatRunCtx, engine: &crate::engine::AgentEngine) {
+async fn show_memory_start(ctx: &ChatRunCtx, engine: &mut crate::engine::AgentEngine) {
     if !engine.prompt_profile.include_memory {
         return;
     }
-    let Some(note) = crate::engine::prompt::core_block::start_note(&engine.tools.builtins.cwd())
-    else {
+    let Some(note) = engine.memory_start_note() else {
         return;
     };
     let sid = ctx.session_id.as_deref().unwrap_or("default");
-    let store = &ctx.manager.global_sessions;
+    record_memory_start_if_new(
+        &ctx.manager.global_sessions,
+        &ctx.state.events_tx,
+        &ctx.agent_id,
+        sid,
+        &note,
+    )
+    .await;
+}
+
+/// Persist and emit a `memory-start` chip row if `note` differs from the
+/// session's most recent `memory-start` row (or if none exists yet).
+async fn record_memory_start_if_new(
+    store: &crate::state_fs::sessions::SessionStore,
+    events_tx: &crate::engine::event_bus::EventBus,
+    agent_id: &str,
+    sid: &str,
+    note: &str,
+) {
     let last = store.get_chat_history(sid).ok().and_then(|rows| {
         rows.into_iter()
             .rev()
@@ -517,11 +534,11 @@ async fn show_memory_start(ctx: &ChatRunCtx, engine: &crate::engine::AgentEngine
     }
     crate::server::chat::helpers::persist_and_emit_to_store(
         store,
-        &ctx.state.events_tx,
-        &ctx.agent_id,
+        events_tx,
+        agent_id,
         crate::state_fs::row_author::MEMORY_START_SENDER,
-        &ctx.agent_id,
-        &note,
+        agent_id,
+        note,
         Some(sid),
         false,
         None,
@@ -710,5 +727,242 @@ mod tests {
             recall_scope_root(Some(app), Some(day), None),
             Some("/a/skill".to_string())
         );
+    }
+
+    async fn add_memory_row(content: &str, tier: &str, scope: Option<&str>) {
+        let mut args = serde_json::json!({
+            "content": content,
+            "tier": tier,
+            "from": "user",
+            "user_directed": true,
+        });
+        if let Some(s) = scope {
+            args["scope"] = serde_json::json!(s);
+            args["summary"] = serde_json::json!(content);
+        }
+        let (status, body) = crate::memory_host::post_verb(
+            ling_mem::Who::Owner,
+            "add",
+            args,
+            std::time::Duration::from_secs(5),
+        )
+        .await
+        .expect("post_verb add");
+        assert!(
+            (200..300).contains(&status),
+            "add failed ({status}): {body}"
+        );
+    }
+
+    fn test_engine(cwd: &std::path::Path) -> crate::engine::AgentEngine {
+        let cfg = crate::engine::EngineConfig::from_app_config(
+            &crate::config::Config::default(),
+            cwd.to_path_buf(),
+            crate::engine::InterfaceMode::Web,
+        );
+        let models =
+            std::sync::Arc::new(crate::provider::models::ModelManager::new_with_credentials(
+                vec![],
+                &crate::credentials::Credentials::default(),
+            ));
+        let mut engine = crate::engine::AgentEngine::new(
+            cfg,
+            models,
+            "test-model".into(),
+            crate::engine::AgentRole::Lead,
+        )
+        .unwrap();
+        let meta = crate::state_fs::sessions::SessionMeta {
+            id: "sess-1".into(),
+            creator: "user".into(),
+            ..Default::default()
+        };
+        crate::engine::session_spec::SessionSpec::of(&meta).apply(&mut engine);
+        engine
+    }
+
+    fn memory_start_rows(
+        sessions: &crate::state_fs::sessions::SessionStore,
+        sid: &str,
+    ) -> Vec<String> {
+        sessions
+            .get_chat_history(sid)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|r| r.author() == crate::state_fs::RowAuthor::MemoryStart)
+            .map(|r| r.content)
+            .collect()
+    }
+
+    /// (1) Fresh session → one memory-start chip.
+    /// (2) Store changes between turns, same folder → no second chip AND the
+    ///     stable prompt's memory text is unchanged.
+    /// (3) Mid-session skill change reaches the next turn's prompt while
+    ///     keeping the memoized owner memory.
+    /// (4) Folder change → new memory fetched, second chip, prompt updated.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn memory_start_chip_tracks_prompt_rebuilds_only() {
+        use crate::engine::prompt::PromptPurpose;
+        use crate::memory_host::{TestHost, TEST_HOST};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let proj_a = tmp.path().join("proj-a");
+        let proj_b = tmp.path().join("proj-b");
+        std::fs::create_dir_all(proj_a.join(".git")).unwrap();
+        std::fs::create_dir_all(proj_b.join(".git")).unwrap();
+
+        let mem_dir = tmp.path().join("mem");
+        let mem_store = ling_mem::hosted::open_quiet_fake(&mem_dir, String::new())
+            .await
+            .unwrap();
+
+        let sessions =
+            crate::state_fs::sessions::SessionStore::with_sessions_dir(tmp.path().join("sessions"));
+        let events_tx = crate::engine::event_bus::EventBus::new(16);
+
+        TEST_HOST
+            .scope(TestHost::Store(mem_store.clone()), async {
+                add_memory_row("Hanli lives in Halifax.", "core", None).await;
+
+                let mut engine = test_engine(&proj_a);
+                engine.check_working_folder_change();
+
+                // (1) Fresh session: turn 1 writes one chip and populates the prompt.
+                let note1 = engine.memory_start_note().expect("turn 1 note");
+                assert!(note1.starts_with("[memory-start core=1 "), "{note1}");
+                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note1)
+                    .await;
+                assert_eq!(memory_start_rows(&sessions, "sess-1").len(), 1);
+                let prompt1 = engine
+                    .prepare_loop_messages("hi", true, PromptPurpose::Preview)
+                    .0[0]
+                    .content
+                    .clone();
+                assert!(prompt1.contains("Hanli lives in Halifax."));
+
+                // (2) Store changes between turns, same folder:
+                // turn 2 reuses the memoized memory — no second chip AND
+                // the stable prompt's memory text is unchanged.
+                add_memory_row("Prefers concise replies.", "core", None).await;
+                let note2 = engine.memory_start_note().expect("turn 2 note");
+                assert_eq!(note2, note1, "memoized owner memory keeps the same start note");
+                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note2)
+                    .await;
+                assert_eq!(
+                    memory_start_rows(&sessions, "sess-1").len(),
+                    1,
+                    "no second chip when standing folder did not change"
+                );
+                let prompt2 = engine
+                    .prepare_loop_messages("hi", true, PromptPurpose::Preview)
+                    .0[0]
+                    .content
+                    .clone();
+                assert!(prompt2.contains("Hanli lives in Halifax."));
+                assert!(
+                    !prompt2.contains("Prefers concise replies."),
+                    "owner memory block must stay fixed for the session"
+                );
+
+                // (3) Mid-session change to what `system_prompt_for` renders reaches
+                // the next turn's prompt without clearing cached_system_prompt,
+                // while owner memory stays fixed.
+                engine.spec_system_prompt = Some("Mid-session prompt update.".into());
+                let prompt3 = engine
+                    .prepare_loop_messages("hi", true, PromptPurpose::Preview)
+                    .0[0]
+                    .content
+                    .clone();
+                assert!(
+                    prompt3.contains("Mid-session prompt update."),
+                    "mid-session prompt change must reach the next turn's prompt"
+                );
+                assert!(
+                    !prompt3.contains("Prefers concise replies."),
+                    "rebuilding stable prompt keeps memoized owner memory"
+                );
+                assert_eq!(engine.memory_start_note().as_deref(), Some(note1.as_str()));
+
+                // (4) Folder change → new memory fetched, second chip, prompt updated.
+                engine.tools.builtins.set_workspace_root(proj_b.clone());
+                engine.check_working_folder_change();
+                let note4 = engine.memory_start_note().expect("turn 4 note");
+                assert!(note4.starts_with("[memory-start core=2 "), "{note4}");
+                assert_ne!(note4, note1, "folder change reloads owner memory");
+                super::record_memory_start_if_new(&sessions, &events_tx, "ling", "sess-1", &note4)
+                    .await;
+                assert_eq!(
+                    memory_start_rows(&sessions, "sess-1").len(),
+                    2,
+                    "folder change writes a second chip"
+                );
+                let prompt4 = engine
+                    .prepare_loop_messages("hi", true, PromptPurpose::Preview)
+                    .0[0]
+                    .content
+                    .clone();
+                assert!(
+                    prompt4.contains("Prefers concise replies."),
+                    "folder change reloads memory into the prompt"
+                );
+            })
+            .await;
+    }
+
+    /// (5) A timed-out fetch (CORE_NOT_LOADED) is NOT memoized, so the next
+    /// turn retries and loads the real memory once the store answers.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn memory_start_retries_after_timeout() {
+        use crate::engine::prompt::PromptPurpose;
+        use crate::memory_host::{TestHost, TEST_HOST};
+
+        let tmp = tempfile::tempdir().unwrap();
+        let proj = tmp.path().join("proj");
+        std::fs::create_dir_all(proj.join(".git")).unwrap();
+
+        let mem_dir = tmp.path().join("mem");
+        let mem_store = ling_mem::hosted::open_quiet_fake(&mem_dir, String::new())
+            .await
+            .unwrap();
+        TEST_HOST
+            .scope(TestHost::Store(mem_store.clone()), async {
+                add_memory_row("Hanli lives in Halifax.", "core", None).await;
+            })
+            .await;
+
+        let mut engine = test_engine(&proj);
+        engine.check_working_folder_change();
+
+        // Turn 1: store times out → CORE_NOT_LOADED, not memoized.
+        TEST_HOST
+            .scope(TestHost::Silent, async {
+                let prompt = engine
+                    .prepare_loop_messages("hi", true, PromptPurpose::Preview)
+                    .0[0]
+                    .content
+                    .clone();
+                assert!(
+                    prompt.contains("The profile did not load in time"),
+                    "timeout should render CORE_NOT_LOADED"
+                );
+            })
+            .await;
+
+        // Turn 2: store answers → retried and memoized.
+        TEST_HOST
+            .scope(TestHost::Store(mem_store.clone()), async {
+                let note = engine
+                    .memory_start_note()
+                    .expect("next turn retries and gets start_note");
+                assert!(note.starts_with("[memory-start core=1 "), "{note}");
+                let prompt = engine
+                    .prepare_loop_messages("hi", true, PromptPurpose::Preview)
+                    .0[0]
+                    .content
+                    .clone();
+                assert!(prompt.contains("Hanli lives in Halifax."));
+                assert!(!prompt.contains("The profile did not load in time"));
+            })
+            .await;
     }
 }

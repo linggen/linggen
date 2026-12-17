@@ -579,6 +579,11 @@ pub struct AgentEngine {
     pub(crate) suggestion_fork: Option<tokio::task::AbortHandle>,
     /// Cached stable portion of the system prompt.
     pub(crate) cached_system_prompt: Option<CachedSystemPrompt>,
+    /// Session-fixed owner memory block + chip note, keyed on the standing
+    /// folder (`stands`). Populated once per standing folder by
+    /// `AgentEngine::owner_memory` when the store answers; timeouts and
+    /// unreachable stores are not memoized so the next turn retries.
+    pub(crate) owner_memory: Option<(std::path::PathBuf, super::prompt::core_block::OwnerMemory)>,
     /// The cwd the memory index was last loaded for; a change rebuilds the
     /// prompt (see `check_working_folder_change`).
     pub(crate) memory_cwd: Option<std::path::PathBuf>,
@@ -864,6 +869,7 @@ impl AgentEngine {
             last_call: None,
             suggestion_fork: None,
             cached_system_prompt: None,
+            owner_memory: None,
             memory_cwd: None,
             accumulated_token_estimate: 0,
             last_assistant_text: None,

@@ -66,20 +66,6 @@ fn reconcile_footer() -> String {
     format!("\n\n{}", ling_mem::reminders::RECONCILE_NOTE)
 }
 
-/// What a session loads at start, from the store this engine hosts: the
-/// core rows, what is not settled there and, in a project, its scope
-/// candidates and index. One `session_start` call; the daemon renders the
-/// block, so this engine injects the same text as every other host.
-///
-/// Returns `None` when there is nothing to load (or the daemon is
-/// unreachable / errors out — the caller emits the empty-block prompt in
-/// that case so a fresh install still starts cleanly). A daemon that is up
-/// but too slow gets [`CORE_NOT_LOADED`] instead, never the empty block. A daemon older than
-/// `session_start` (ling-mem < 1.9) gets the core rows alone, as before.
-pub(crate) fn load_session_start(cwd: &std::path::Path) -> Option<CoreContent> {
-    resolve_session_start(fetch(owner_start_args(cwd), LOAD_CORE_TIMEOUT), true, load_core_rows_only)
-}
-
 /// What an owner session standing in `cwd` asks for. The home folder is no
 /// project — it has no scopes and no index — but the day's talk stands there,
 /// and what the person left unsettled is said there too, so it is named.
@@ -94,6 +80,17 @@ fn owner_start_args(cwd: &std::path::Path) -> serde_json::Value {
     args
 }
 
+/// What a `session_start` call produced for an owner session: the rendered
+/// memory block for the system prompt, the `[memory-start core=N index=M]`
+/// note for the UI chip, and whether the store actually answered (false on
+/// timeout or unreachable store, so callers know not to memoize the fallback).
+#[derive(Clone)]
+pub struct OwnerMemory {
+    pub block: String,
+    pub start_note: Option<String>,
+    pub answered: bool,
+}
+
 /// An owner session's memory section, for a session standing in `cwd`:
 /// core (or the empty-store bootstrap when there is none), then the shared
 /// tail, then the task rules — the same text the plugin keeps in the other
@@ -103,26 +100,43 @@ pub fn owner_block(
     store: &crate::prompts::PromptStore,
     cwd: &std::path::Path,
 ) -> String {
+    owner_block_with_note(store, cwd).block
+}
+
+/// Like [`owner_block`], also returning the `[memory-start core=N index=M]`
+/// chip note built from the same `session_start` answer (`UI: MemoryStartMessage.tsx`
+/// reads the header). `start_note` is `None` when memory gave no block.
+pub fn owner_block_with_note(
+    store: &crate::prompts::PromptStore,
+    cwd: &std::path::Path,
+) -> OwnerMemory {
+    let fetched = fetch(owner_start_args(cwd), LOAD_CORE_TIMEOUT);
+    owner_memory_from_fetched(store, fetched, load_core_rows_only)
+}
+
+fn owner_memory_from_fetched(
+    store: &crate::prompts::PromptStore,
+    fetched: Option<Result<serde_json::Value, String>>,
+    rows_only: impl FnOnce() -> Option<CoreContent>,
+) -> OwnerMemory {
     use crate::prompts::keys;
-    let head = match load_session_start(cwd) {
+    let start_note = match &fetched {
+        Some(Ok(value)) => start_note_of(value),
+        _ => None,
+    };
+    let fetched_ok = matches!(&fetched, Some(Ok(_)));
+    let resolved = resolve_session_start(fetched, true, rows_only);
+    let answered = fetched_ok || resolved.as_ref().is_some_and(|c| c.facts != CORE_NOT_LOADED);
+    let head = match resolved {
         Some(c) => store.render_or_fallback(keys::CORE_MEMORY_BLOCK, &[("core_facts", &c.facts)]),
         None => store.render_or_fallback(keys::CORE_MEMORY_BLOCK_EMPTY, &[]),
     };
-    format!(
+    let block = format!(
         "{head}{}\n\n{}",
         store.render_or_fallback(keys::CORE_MEMORY_SHARED, &[]),
         ling_mem::reminders::RULES_TEXT
-    )
-}
-
-/// What the session-start block of an owner session standing in `cwd` holds,
-/// as the row the person sees (`MEMORY_START_SENDER`): a header line
-/// `[memory-start core=N index=M]`, then the block's text as the model got it
-/// (`UI: MemoryStartMessage.tsx` reads the header). `None` when memory gave
-/// no block. The same `session_start` call `owner_block` makes.
-pub fn start_note(cwd: &std::path::Path) -> Option<String> {
-    let value = fetch(owner_start_args(cwd), LOAD_CORE_TIMEOUT)?.ok()?;
-    start_note_of(&value)
+    );
+    OwnerMemory { block, start_note, answered }
 }
 
 fn start_note_of(value: &serde_json::Value) -> Option<String> {
@@ -363,6 +377,41 @@ mod tests {
         let note = super::start_note_of(&v).unwrap();
         assert!(note.starts_with("[memory-start core=2 index=1]\n- a\n- b"), "{note}");
         assert!(super::start_note_of(&serde_json::json!({"block": ""})).is_none());
+    }
+
+    #[test]
+    fn owner_memory_from_fetched_builds_block_and_start_note_together() {
+        let store = crate::prompts::PromptStore::load(None);
+        let v = serde_json::json!({
+            "block": "## Profile\n- Alex (id=a)",
+            "core": [{"id": "a"}],
+            "index": [{"id": "i1"}, {"id": "i2"}],
+        });
+        let built = super::owner_memory_from_fetched(&store, Some(Ok(v)), || None);
+        assert!(built.answered);
+        let note = built.start_note.expect("start_note present");
+        assert_eq!(note, "[memory-start core=1 index=2]\n## Profile\n- Alex (id=a)");
+        assert!(built.block.contains("## Profile\n- Alex (id=a)"));
+
+        // Empty store still answered cleanly (cacheable), with no start_note chip.
+        let empty = super::owner_memory_from_fetched(
+            &store,
+            Some(Ok(serde_json::json!({"block": "", "core": [], "index": []}))),
+            || None,
+        );
+        assert!(empty.answered);
+        assert!(empty.start_note.is_none());
+
+        // Timeout produces CORE_NOT_LOADED and is not cacheable so the next turn retries.
+        let timed_out = super::owner_memory_from_fetched(&store, None, || None);
+        assert!(!timed_out.answered);
+        assert!(timed_out.start_note.is_none());
+        assert!(timed_out.block.contains(super::CORE_NOT_LOADED));
+
+        // Unreachable store (Err + no fallback rows) is not cacheable either.
+        let unreachable = super::owner_memory_from_fetched(&store, Some(Err("down".into())), || None);
+        assert!(!unreachable.answered);
+        assert!(unreachable.start_note.is_none());
     }
 
 

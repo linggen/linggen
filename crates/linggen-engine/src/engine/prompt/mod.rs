@@ -625,7 +625,7 @@ impl AgentEngine {
     /// Build the stable portion of the system prompt (agent spec + project context + memory)
     /// and return (content, hash). This is the cacheable prefix.
     fn build_stable_system_content(
-        &self,
+        &mut self,
         instructions: &super::instruction_files::Instructions,
         allowed: Option<&HashSet<String>>,
     ) -> (String, u64) {
@@ -682,7 +682,7 @@ impl AgentEngine {
         // --- Core memory (owner only) ---
         // Core = `tier=core` rows from the memory store, inlined
         // unconditionally (no similarity gate). Read in-process from
-        // the hosted store in `core_block::owner_block` —
+        // the hosted store via `Self::owner_memory` (`core_block::owner_block_with_note`) —
         // the same store every other memory surface reads. Empty / unreachable
         // store ⇒ the bootstrap block fires instead, telling the model
         // how to populate core. Semantic retrieval over the rest of the
@@ -698,15 +698,11 @@ impl AgentEngine {
             // Head differs by whether the store has `tier=core` rows; the
             // shared tail (save triggers, retrieval-visibility, usage rules)
             // is one fragment so the two heads can't drift apart. Where the
-            // session stands (its cwd, read fresh each build, so a cd reloads
-            // the index) adds the scope candidates and the index. At an app
-            // that keeps memory that is the app's own dir, where her memory
-            // tools stand too (`memory_mcp::memory_place`).
-            let stands = match &self.prompt_profile.memory_app_dir {
-                Some(app_dir) => app_dir.clone(),
-                None => self.tools.builtins.cwd(),
-            };
-            stable.push_str(&core_block::owner_block(&self.prompt_store, &stands));
+            // session stands (`stands` in `Self::owner_memory`) adds the scope
+            // candidates and the index and keys the session memo, so the memory
+            // block stays fixed for the session until the standing folder changes.
+            let mem = self.owner_memory();
+            stable.push_str(&mem.block);
             // The memory *protocol* is no longer engine text: the memory
             // server ships it as MCP `initialize.instructions`, injected in
             // `prepare_loop_messages` alongside every other connected
@@ -738,6 +734,40 @@ impl AgentEngine {
         stable.hash(&mut hasher);
         let hash = hasher.finish();
         (stable, hash)
+    }
+
+    /// The one place that decides the owner memory block and its chip note
+    /// for this session. Fixed per standing folder (`stands`) so the memory
+    /// block stays stable for the session (preserving the provider's
+    /// prompt-cache prefix and keeping the `[memory-start]` chip in sync with
+    /// the prompt) and reloads when the standing folder changes. Timeouts and
+    /// unreachable stores (`!answered`) are not memoized so the next turn
+    /// retries.
+    fn owner_memory(&mut self) -> core_block::OwnerMemory {
+        let stands = match &self.prompt_profile.memory_app_dir {
+            Some(app_dir) => app_dir.clone(),
+            None => self.tools.builtins.cwd(),
+        };
+        if let Some((cached_stands, mem)) = &self.owner_memory {
+            if *cached_stands == stands {
+                return mem.clone();
+            }
+        }
+        let mem = core_block::owner_block_with_note(&self.prompt_store, &stands);
+        if mem.answered {
+            self.owner_memory = Some((stands, mem.clone()));
+        }
+        mem
+    }
+
+    /// The `[memory-start core=N index=M]\n...` note from this session's
+    /// memoized owner memory (loading it via [`Self::owner_memory`] if not
+    /// yet fetched for the current standing folder).
+    pub fn memory_start_note(&mut self) -> Option<String> {
+        if !self.memory_manual_rides() {
+            return None;
+        }
+        self.owner_memory().start_note
     }
 
     /// Whether the owner's memory comes with how to keep it (the shared
