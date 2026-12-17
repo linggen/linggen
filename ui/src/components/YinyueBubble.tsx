@@ -18,6 +18,7 @@ import { PendingAskCard } from './PendingAskCard';
 import { useInteractionStore } from '../stores/interactionStore';
 import { sessionApi } from '../lib/endpoints';
 import { listedAsk } from '../lib/askQueue.mts';
+import { shownInOpenChat } from '../lib/bubbleCard.mts';
 import { answerAsk } from '../lib/answerAsk';
 
 // Violet is her signature (silver-lavender); emotions tint from there.
@@ -28,7 +29,7 @@ const ACCENTS: Record<string, { ring: string; dot: string }> = {
   alert: { ring: 'ring-rose-400/50', dot: 'bg-rose-400' },
 };
 
-export const YinyueBubble: React.FC<{ variant?: 'overlay' | 'pet' }> = ({ variant = 'overlay' }) => {
+export const YinyueBubble: React.FC<{ variant?: 'overlay' | 'pet'; openSessionId?: string | null }> = ({ variant = 'overlay', openSessionId = null }) => {
   const speech = useUiStore((s) => s.yinyueSpeech);
   const clear = useUiStore((s) => s.clearYinyueSpeech);
   if (!speech) return null;
@@ -54,7 +55,7 @@ export const YinyueBubble: React.FC<{ variant?: 'overlay' | 'pet' }> = ({ varian
         </div>
         <p className="text-[13px] leading-snug text-zinc-100">{speech.text}</p>
         {speech.raised && <Offers raised={speech.raised} done={clear} />}
-        {speech.questionId && <WaitingCard questionId={speech.questionId} done={clear} />}
+        {speech.questionId && <WaitingCard questionId={speech.questionId} openSessionId={openSessionId} done={clear} />}
       </div>
     </div>
   );
@@ -65,7 +66,7 @@ export const YinyueBubble: React.FC<{ variant?: 'overlay' | 'pet' }> = ({ varian
  *  among this window's questions or the engine's list. Answered anywhere,
  *  the card goes: the window's questions drop it, and the list is read
  *  again while the card shows. A failed answer keeps the card up. */
-const WaitingCard: React.FC<{ questionId: string; done: () => void }> = ({ questionId, done }) => {
+const WaitingCard: React.FC<{ questionId: string; openSessionId: string | null; done: () => void }> = ({ questionId, openSessionId, done }) => {
   const queues = useInteractionStore((s) => s.askQueues);
   const shown = React.useMemo(() => findAsk(queues, questionId), [queues, questionId]);
   const [listed, setListed] = React.useState<{ ask: PendingAskUser; sessionId: string | null } | null>(null);
@@ -83,7 +84,7 @@ const WaitingCard: React.FC<{ questionId: string; done: () => void }> = ({ quest
     return () => { live = false; window.clearInterval(timer); };
   }, [questionId, shown]);
   const found = shown ?? listed;
-  if (!found) return null;
+  if (!found || shownInOpenChat(found.sessionId, openSessionId)) return null;
   const respond = async (id: string, answers: AskUserAnswer[]) => {
     if (await answerAsk(found.sessionId, id, answers)) done();
   };

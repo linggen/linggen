@@ -297,7 +297,7 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
       {sky}
       <ToastContainer />
       <LingMemConnectModal />
-      {showYinyue && <YinyueBubble />}
+      {showYinyue && <YinyueBubble openSessionId={!covered && !tabs.active ? activeSessionId : null} />}
       <div className={`flex flex-col h-screen bg-(--surface-shell) text-slate-900 dark:text-slate-200 font-sans overflow-hidden${covered ? ' hidden' : ''}`}>
         {/* Header */}
         <HeaderBar
