@@ -26,6 +26,13 @@ pub struct CloudThinking {
     pub default: String,
 }
 
+/// Time-banded peak pricing window for a Linggen Cloud model, from `/api/cloud/models`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CloudPeak {
+    pub hours_utc: Vec<[u8; 2]>,
+    pub ratio: f64,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CloudModel {
     pub id: String,
@@ -33,6 +40,9 @@ pub struct CloudModel {
     /// Absent: the site declares no choice (or an older site, or an old cache).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub thinking: Option<CloudThinking>,
+    /// Absent: flat-rate model (or an older site, or an old cache).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak: Option<CloudPeak>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -47,7 +57,7 @@ impl CloudModels {
     /// What a first run with nothing kept knows: the starter alone.
     fn first_run() -> Self {
         let id = super::LINGGEN_CLOUD_MODEL_ID.to_string();
-        Self { updated: String::new(), starter: id.clone(), models: vec![CloudModel { label: id.clone(), id, thinking: None }] }
+        Self { updated: String::new(), starter: id.clone(), models: vec![CloudModel { label: id.clone(), id, thinking: None, peak: None }] }
     }
 
     /// An answer worth keeping: some models, each with an id, and a starter among them.
@@ -60,6 +70,10 @@ impl CloudModels {
 
     pub fn label_of(&self, id: &str) -> Option<&str> {
         self.models.iter().find(|m| m.id == id).map(|m| m.label.as_str())
+    }
+
+    pub fn peak_of(&self, id: &str) -> Option<&CloudPeak> {
+        self.models.iter().find(|m| m.id == id)?.peak.as_ref()
     }
 
     fn thinking_of(&self, id: &str) -> Option<&CloudThinking> {
@@ -200,5 +214,31 @@ mod tests {
         let first = CloudModels::first_run();
         assert_eq!(first.models.len(), 1);
         assert_eq!(first.starter, super::super::LINGGEN_CLOUD_MODEL_ID);
+    }
+
+    #[test]
+    fn peak_window_parses_when_present_and_old_cache_without_it_still_parses() {
+        let old = declared(serde_json::json!({
+            "starter": "a",
+            "models": [{"id": "a", "label": "A"}]
+        }));
+        assert_eq!(old.peak_of("a"), None);
+        let serialized_old = serde_json::to_string(&old).unwrap();
+        assert!(!serialized_old.contains("peak"));
+
+        let with_peak = declared(serde_json::json!({
+            "starter": "a",
+            "models": [
+                {"id": "a", "label": "A"},
+                {"id": "ds", "label": "DeepSeek", "peak": {"hours_utc": [[0, 14]], "ratio": 2}}
+            ]
+        }));
+        assert_eq!(with_peak.peak_of("a"), None);
+        assert_eq!(
+            with_peak.peak_of("ds"),
+            Some(&CloudPeak { hours_utc: vec![[0, 14]], ratio: 2.0 })
+        );
+        let roundtrip: CloudModels = serde_json::from_slice(&serde_json::to_vec(&with_peak).unwrap()).unwrap();
+        assert_eq!(roundtrip, with_peak);
     }
 }

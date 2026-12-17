@@ -415,6 +415,7 @@ pub async fn build_page_state(
                          effort,
                          remembered_effort,
                          name,
+                         peak,
                      }| {
                         model_row(
                             &config,
@@ -422,6 +423,7 @@ pub async fn build_page_state(
                             &effort,
                             remembered_effort.as_deref(),
                             &name,
+                            peak.as_ref(),
                         )
                     },
                 )
@@ -637,8 +639,9 @@ fn model_row(
     effort: &[&str],
     remembered_effort: Option<&str>,
     name: &str,
+    peak: Option<&crate::provider::models::cloud_models::CloudPeak>,
 ) -> serde_json::Value {
-    serde_json::json!({
+    let mut row = serde_json::json!({
         "id": m.id,
         "provider": m.provider,
         "model": m.model,
@@ -650,7 +653,13 @@ fn model_row(
         "remembered_effort": remembered_effort,
         "name": name,
         "signs_in_with_chatgpt": m.signs_in_with_chatgpt(),
-    })
+    });
+    if let (Some(peak), Some(obj)) = (peak, row.as_object_mut()) {
+        if let Ok(val) = serde_json::to_value(peak) {
+            obj.insert("peak".into(), val);
+        }
+    }
+    row
 }
 
 #[cfg(test)]
@@ -670,7 +679,7 @@ mod tests {
             }))
             .unwrap();
             m.auth_mode = auth.map(Into::into);
-            model_row(&m, true, &[], None, "model")["signs_in_with_chatgpt"].clone()
+            model_row(&m, true, &[], None, "model", None)["signs_in_with_chatgpt"].clone()
         };
         assert_eq!(row("openai", Some("chatgpt_oauth")), true);
         assert_eq!(row("chatgpt", None), true);

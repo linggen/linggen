@@ -47,6 +47,8 @@ struct CloudLine {
     /// The row that runs it, when ticked.
     #[serde(skip_serializing_if = "Option::is_none")]
     row: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    peak: Option<super::cloud_models::CloudPeak>,
 }
 
 #[derive(Serialize)]
@@ -445,6 +447,7 @@ fn cloud_lines(config: &Config) -> Vec<CloudLine> {
             row: super::cloud_tick::ticked(config, &m.id).map(|r| r.id.clone()),
             model: m.id,
             label: m.label,
+            peak: m.peak,
         })
         .collect()
 }

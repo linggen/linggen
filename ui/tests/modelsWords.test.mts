@@ -32,4 +32,5 @@ test('a slot of the English is a slot of the Chinese', () => {
 test('a sentence with its slots filled is put into Chinese by the page', () => {
   assert.equal(translateFrom(ZH, say(W.removeProviderAsk, { provider: 'DeepSeek' })), '移除 DeepSeek、它的密钥和模型？');
   assert.equal(translateFrom(ZH, say(W.removeHoldsFallbacks, { n: 2 })), '它有 2 个备用模型。');
+  assert.equal(translateFrom(ZH, say(W.peakLine, { hours: '20:00–10:00', ratio: '2' })), '高峰 20:00–10:00 用量按 2 倍计');
 });

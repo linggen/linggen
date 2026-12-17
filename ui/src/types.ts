@@ -247,6 +247,8 @@ export interface ModelInfo {
   name?: string;
   /** The engine's answer (`ModelConfig::sign_in`): this model runs on the ChatGPT sign-in. */
   signs_in_with_chatgpt?: boolean;
+  /** Time-banded peak pricing window for a Linggen Cloud model; absent on flat-rate or own-key models. */
+  peak?: import('./lib/cloudPeak.mts').CloudPeak;
 }
 
 /** A row of GET /api/models: what page_state sends plus the fields only the

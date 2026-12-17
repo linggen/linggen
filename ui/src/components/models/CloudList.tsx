@@ -8,7 +8,8 @@
  */
 import React from 'react';
 import { providersApi } from '../../lib/endpoints';
-import { W } from '../../lib/modelsWords.mts';
+import { formatPeakRatio, formatPeakWindowsLocal } from '../../lib/cloudPeak.mts';
+import { W, say } from '../../lib/modelsWords.mts';
 import type { CloudLine, Provider } from '../../lib/providers.mts';
 import { hintCls } from './shell';
 import type { Run } from './useProviders';
@@ -17,10 +18,17 @@ import type { Run } from './useProviders';
 export const ModelTicks: React.FC<{ lines: CloudLine[]; busy: boolean; onTick: (line: CloudLine) => void }> = ({ lines, busy, onTick }) => (
   <>
     {lines.map((l) => (
-      <label key={l.model} data-testid="cloud-model" className="flex items-center gap-2 py-1 text-xs font-semibold">
-        <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-blue-600" checked={!!l.row} disabled={busy} onChange={() => onTick(l)} />
-        <span data-no-i18n>{l.label}</span>
-      </label>
+      <div key={l.model} data-testid="cloud-model" className="py-1">
+        <label className="flex items-center gap-2 text-xs font-semibold">
+          <input type="checkbox" className="h-3.5 w-3.5 shrink-0 accent-blue-600" checked={!!l.row} disabled={busy} onChange={() => onTick(l)} />
+          <span data-no-i18n>{l.label}</span>
+        </label>
+        {l.peak && (
+          <p data-testid="cloud-model-peak" className={`${hintCls} pl-[22px]`}>
+            {say(W.peakLine, { hours: formatPeakWindowsLocal(l.peak), ratio: formatPeakRatio(l.peak.ratio) })}
+          </p>
+        )}
+      </div>
     ))}
   </>
 );

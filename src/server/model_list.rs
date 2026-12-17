@@ -2,6 +2,7 @@
 
 use crate::config::ModelConfig;
 use crate::provider::kinds::Kind;
+use crate::provider::models::cloud_models::CloudPeak;
 use crate::server::{people::People, person::Person, ServerState};
 
 /// One model of the list, with what the pickers need beside its settings.
@@ -15,6 +16,8 @@ pub(super) struct Listed {
     pub effort: Vec<&'static str>,
     pub remembered_effort: Option<String>,
     pub name: String,
+    /// Time-banded peak pricing for a Linggen Cloud model; absent for own-key/BYOK models.
+    pub peak: Option<CloudPeak>,
 }
 
 pub(super) async fn for_person(
@@ -39,7 +42,8 @@ pub(super) async fn for_person(
             };
             let mut config = m.clone();
             config.api_key = None;
-            Listed { config, auth_ok, effort: manager.effort_choices(&m.id), remembered_effort: manager.effort_shown(&m.id, saved.get(&m.id).map(String::as_str)), name: manager.display_name(m) }
+            let peak = manager.cloud_peak(m);
+            Listed { config, auth_ok, effort: manager.effort_choices(&m.id), remembered_effort: manager.effort_shown(&m.id, saved.get(&m.id).map(String::as_str)), name: manager.display_name(m), peak }
         })
         .collect()
 }

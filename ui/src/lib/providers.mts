@@ -4,6 +4,7 @@
  * the answer to draw and gives a route's failure its fixed label. No model
  * list, no price. Pure, so node tests can hold it.
  */
+import type { CloudPeak } from './cloudPeak.mts';
 import type { Word } from './modelsWords.mts';
 import { W } from './modelsWords.mts';
 
@@ -28,6 +29,7 @@ export interface CloudLine {
   model: string;
   label: string;
   row?: string;
+  peak?: CloudPeak;
 }
 
 export interface Provider {

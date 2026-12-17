@@ -99,6 +99,7 @@ export const W = {
   models: 'Models',
   noModelsYet: 'No models yet.',
   includedAlways: 'Included with your account; always on.',
+  peakLine: 'Peak {hours}: usage counts {ratio}x',
   noModelsAdded: 'No models added',
   keyFirst: 'Paste a key, then add models.',
   modelInput: 'Type a model name to search',

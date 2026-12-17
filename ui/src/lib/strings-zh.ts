@@ -287,6 +287,8 @@ export const ZH: Record<string, string> = {
   'Usage': '额度',
   'Context': '上下文',
   'Sign-in required': '需要登录',
+  'Peak ×{ratio}': '高峰 ×{ratio}',
+  'Peak {hours}: usage counts {ratio}x': '高峰 {hours} 用量按 {ratio} 倍计',
   'Context {left}% left': '上下文剩 {left}%',
   '{left}% left': '剩 {left}%',
   'User Stories': '用户故事',

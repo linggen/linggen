@@ -202,6 +202,7 @@ const ModelChoiceRow: React.FC<{ choice: ModelChoice }> = ({ choice }) => (
       <span className="min-w-0">
         {choice.value === '' ? <><span>{BAR.default}</span> <span className={DIM} data-no-i18n>{choice.name}</span></>
           : <span data-no-i18n>{choice.name}</span>}
+        {choice.peakTag && <span data-testid="model-peak-tag" className="ml-1 inline-block rounded bg-amber-100 px-1 text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">{choice.peakTag}</span>}
         {choice.source && <span className={cn('ml-1 text-[10px]', DIM)} data-no-i18n>{choice.source}</span>}
         {choice.needsSignIn && <span className="ml-1 text-[10px] text-amber-600">{BAR.signInRequired}</span>}
       </span>
@@ -308,6 +309,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
         <>
           <button {...pillProps('model', BAR.model)} data-testid="session-model" data-choice={level ?? undefined} className={cn(PILL, 'min-w-0 shrink')}>
             <b className="min-w-0 truncate font-semibold" data-no-i18n={model.name ? true : undefined}>{model.name || BAR.default}</b>
+            {model.peakTag && <span data-testid="session-model-peak" className="shrink-0 rounded bg-amber-100 px-1 text-[10px] font-medium text-amber-700 dark:bg-amber-500/15 dark:text-amber-400">{model.peakTag}</span>}
             {model.thinking && (
               <span className={cn('shrink-0', DIM)}>·{' '}
                 {model.thinking.prefixed && <><span>{BAR.thinking}</span>{' '}</>}

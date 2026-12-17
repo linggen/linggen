@@ -232,6 +232,14 @@ impl ModelManager {
         row.model.clone()
     }
 
+    /// Peak pricing window for a Linggen Cloud model; `None` for own-key / BYOK / other providers.
+    pub fn cloud_peak(&self, row: &ModelConfig) -> Option<super::cloud_models::CloudPeak> {
+        if row.sign_in() == SignIn::LinggenAccount {
+            return super::cloud_models::current().peak_of(&row.model).cloned();
+        }
+        None
+    }
+
     /// The name a page shows for the model `id` (the picker's), else the id.
     pub fn name_of(&self, id: &str) -> String {
         self.models
@@ -330,9 +338,9 @@ mod tests {
         let thinking = |levels: &[&str], default: &str| Some(CloudThinking {
             levels: levels.iter().map(|l| l.to_string()).collect(), default: default.into(),
         });
-        add_for_test(CloudModel { id: "think-test-flex".into(), label: "Flex".into(), thinking: thinking(&["off", "low", "high", "xhigh"], "off") });
-        add_for_test(CloudModel { id: "think-test-always".into(), label: "Always".into(), thinking: thinking(&["low", "max"], "low") });
-        add_for_test(CloudModel { id: "think-test-none".into(), label: "None".into(), thinking: None });
+        add_for_test(CloudModel { id: "think-test-flex".into(), label: "Flex".into(), thinking: thinking(&["off", "low", "high", "xhigh"], "off"), peak: None });
+        add_for_test(CloudModel { id: "think-test-always".into(), label: "Always".into(), thinking: thinking(&["low", "max"], "low"), peak: None });
+        add_for_test(CloudModel { id: "think-test-none".into(), label: "None".into(), thinking: None, peak: None });
     }
 
     #[test]
@@ -348,6 +356,30 @@ mod tests {
         assert!(choices(&undeclared).is_empty());
         assert_eq!(sent(&undeclared, EffortAsk::default()), None, "no declaration: nothing sent, the site's default");
         assert!(choices(&cloud_row("not-in-the-list")).is_empty());
+    }
+
+    #[test]
+    fn cloud_peak_applies_only_to_linggen_cloud_models_never_byok() {
+        use super::super::cloud_models::{add_for_test, CloudModel, CloudPeak};
+        let peak = CloudPeak { hours_utc: vec![[0, 14]], ratio: 2.0 };
+        add_for_test(CloudModel {
+            id: "peak-test-model".into(),
+            label: "Peak Test".into(),
+            thinking: None,
+            peak: Some(peak.clone()),
+        });
+        let manager = ModelManager::new(vec![], &[]);
+        let cloud = cloud_row("peak-test-model");
+        assert_eq!(manager.cloud_peak(&cloud), Some(peak));
+
+        let byok: ModelConfig = serde_json::from_value(serde_json::json!({
+            "id": "my-byok",
+            "provider": "openai",
+            "url": "https://api.deepseek.com/v1",
+            "model": "peak-test-model"
+        }))
+        .unwrap();
+        assert_eq!(manager.cloud_peak(&byok), None);
     }
 
     #[test]

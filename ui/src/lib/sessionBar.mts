@@ -7,11 +7,12 @@
 // Pure: the facts come in, a view goes out. Every word is English and is put
 // into the person's language by the page (lib/i18n.ts, strings-zh.ts), one
 // text node at a time — so a view hands over parts, never a composed sentence.
+import { formatPeakRatio, isInPeak, type CloudPeak } from './cloudPeak.mts';
 import { effortInForce, effortWord, type EffortModel } from './effortChip.mts';
 import { modelInUse } from './defaultModel.mts';
 import { isOldClaude } from './oldClaude.mts';
 import { sessionFolderLabel } from './sessionRoot.mts';
-import { W } from './modelsWords.mts';
+import { W, say } from './modelsWords.mts';
 
 /** Every fixed word of the bar and its panels (each has its 简体中文; tests/sessionBar.test.mts holds the rules). */
 export const BAR = {
@@ -44,6 +45,7 @@ export const BAR = {
   default: 'Default',
   makeDefault: W.makeDefault,
   signInRequired: 'Sign-in required',
+  peakTag: 'Peak ×{ratio}',
   model: 'Model',
   chatOnly: 'Chat only',
   canRead: 'Can read files',
@@ -88,6 +90,7 @@ export interface BarModel extends EffortModel {
   name?: string;
   provided_by?: string | null;
   auth_ok?: boolean;
+  peak?: CloudPeak | null;
 }
 
 /** A usage window of the ChatGPT account (the engine's `used_percent` over a span of seconds). */
@@ -117,6 +120,8 @@ export interface BarFacts {
   /** The ChatGPT windows, only while this chat runs on a ChatGPT model. */
   windows: readonly UsageWindow[];
   context: { tokens: number; limit: number } | null;
+  /** Clock for time-banded peak tags; defaults to `new Date()`. */
+  now?: Date;
 }
 
 export interface WhereTag { kind: 'mission' | 'origin' | 'coding'; text: string }
@@ -131,6 +136,8 @@ export interface ModelChoice {
   /** "Make default" is offered: any other model, to someone who may set it. */
   canMakeDefault: boolean;
   needsSignIn: boolean;
+  /** Non-null only when the model is currently inside its peak pricing window. */
+  peakTag: string | null;
   picked: boolean;
 }
 
@@ -166,6 +173,8 @@ export interface BarView {
     /** The name in the pill ('' while the engine has not named the default). */
     name: string;
     fullName: string;
+    /** Peak tag on the chosen-model chip when inside peak window and bar is wide enough; null otherwise. */
+    peakTag: string | null;
     thinking: null | { level: string; word: string; prefixed: boolean };
     /** Levels the model offers, for the slider (empty: no thinking part). */
     levels: string[];
@@ -263,15 +272,22 @@ function standingPick(f: BarFacts): string | null {
   return f.pickedModel && f.models.some((m) => m.id === f.pickedModel) ? f.pickedModel : null;
 }
 
-function choicesOf(f: BarFacts, defaultId: string | null): ModelChoice[] {
-  const nameOf = (id: string) => f.models.find((m) => m.id === id)?.name ?? id;
+function peakTagOf(m: BarModel | undefined, now: Date): string | null {
+  if (!m?.peak || !isInPeak(m.peak, now)) return null;
+  return say(BAR.peakTag, { ratio: formatPeakRatio(m.peak.ratio) });
+}
+
+function choicesOf(f: BarFacts, defaultId: string | null, now: Date): ModelChoice[] {
+  const byId = (id: string) => f.models.find((m) => m.id === id);
+  const nameOf = (id: string) => byId(id)?.name ?? id;
   const picked = standingPick(f);
   const own: ModelChoice[] = f.models.map((m) => ({
     value: m.id, name: m.name ?? m.id, source: m.provided_by ?? null, isDefault: !f.consumer && f.routing[0] === m.id,
-    canMakeDefault: !f.consumer && f.routing[0] !== m.id, needsSignIn: m.auth_ok === false, picked: picked === m.id,
+    canMakeDefault: !f.consumer && f.routing[0] !== m.id, needsSignIn: m.auth_ok === false, peakTag: peakTagOf(m, now), picked: picked === m.id,
   }));
   const follow: ModelChoice = {
-    value: '', name: defaultId ? nameOf(defaultId) : '', source: null, isDefault: false, canMakeDefault: false, needsSignIn: false, picked: !picked,
+    value: '', name: defaultId ? nameOf(defaultId) : '', source: null, isDefault: false, canMakeDefault: false, needsSignIn: false,
+    peakTag: defaultId ? peakTagOf(byId(defaultId), now) : null, picked: !picked,
   };
   return [follow, ...own];
 }
@@ -279,6 +295,7 @@ function choicesOf(f: BarFacts, defaultId: string | null): ModelChoice[] {
 function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
   const s = f.session;
   if (isOldClaude(s)) return null;
+  const now = f.now ?? new Date();
   // A room's consumer cannot ask the engine: the first shared model is theirs.
   const defaultId = f.consumer ? (f.models[0]?.id ?? null) : f.engineDefault;
   const inUse = f.models.find((m) => m.id === modelInUse(standingPick(f), defaultId));
@@ -287,12 +304,13 @@ function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
   return {
     name: narrow ? shortModelName(fullName) : fullName,
     fullName,
+    peakTag: narrow ? null : peakTagOf(inUse, now),
     thinking: level ? { level, word: effortWord(level), prefixed: level !== 'off' } : null,
     levels: s && inUse?.effort ? [...inUse.effort] : [],
     usage: usageFigures(f.windows, narrow),
     usageInPanel: usageFigures(f.windows, narrow).length < f.windows.length,
     low: lowNote(f.context, narrow),
-    choices: choicesOf(f, defaultId),
+    choices: choicesOf(f, defaultId, now),
     fallbackOn: s?.model_fallback !== false,
   };
 }

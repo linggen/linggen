@@ -148,7 +148,7 @@ test('a session with several members: the model in use is the picked member\'s',
 test('no model chosen: the engine\'s default is named; while unknown the pill names none', () => {
   const v = barView(facts());
   assert.equal(v.model?.name, 'gpt-6.1-terra');
-  assert.deepEqual(v.model?.choices[0], { value: '', name: 'gpt-6.1-terra', source: null, isDefault: false, canMakeDefault: false, needsSignIn: false, picked: true });
+  assert.deepEqual(v.model?.choices[0], { value: '', name: 'gpt-6.1-terra', source: null, isDefault: false, canMakeDefault: false, needsSignIn: false, peakTag: null, picked: true });
   assert.equal(v.model?.choices[1].isDefault, true);
   const unknown = barView(facts({ engineDefault: null }));
   assert.equal(unknown.model?.name, '');
@@ -255,4 +255,26 @@ test('each model row carries the default star, filled on the default, the same f
   assert.match(bar, /\(choice\.isDefault \|\| choice\.canMakeDefault\) && \(/);
   assert.match(bar, /<Star size=\{13\} className=\{choice\.isDefault \? 'fill-amber-400/);
   assert.doesNotMatch(bar, /group-hover:opacity-100/, 'no hover-only control: a finger has no hover');
+});
+
+test('peak tag appears in dropdown and on wide chip only inside peak window, and translates to Chinese', () => {
+  const ds: BarModel = { id: 'ds', name: 'DeepSeek V4.1 Flash', effort: [], peak: { hours_utc: [[0, 14]], ratio: 2 } };
+  const inPeak = new Date('2026-12-17T08:00:00Z');
+  const offPeak = new Date('2026-12-17T16:00:00Z');
+
+  const widePeak = barView(facts({ models: [ds, flat], engineDefault: 'ds', routing: ['ds', 'local'], now: inPeak }));
+  assert.equal(widePeak.model?.peakTag, 'Peak ×2');
+  assert.equal(widePeak.model?.choices[0].peakTag, 'Peak ×2');
+  assert.equal(widePeak.model?.choices[1].peakTag, 'Peak ×2');
+  assert.equal(widePeak.model?.choices[2].peakTag, null);
+  assert.equal(translateFrom(ZH, 'Peak ×2'), '高峰 ×2');
+
+  const narrowPeak = barView(facts({ width: NARROW, models: [ds, flat], engineDefault: 'ds', routing: ['ds', 'local'], now: inPeak }));
+  assert.equal(narrowPeak.model?.peakTag, null, 'narrow chip omits peak tag to avoid crowding');
+  assert.equal(narrowPeak.model?.choices[1].peakTag, 'Peak ×2', 'dropdown still marks peak');
+
+  const wideOff = barView(facts({ models: [ds, flat], engineDefault: 'ds', routing: ['ds', 'local'], now: offPeak }));
+  assert.equal(wideOff.model?.peakTag, null);
+  assert.equal(wideOff.model?.choices[0].peakTag, null);
+  assert.equal(wideOff.model?.choices[1].peakTag, null);
 });
