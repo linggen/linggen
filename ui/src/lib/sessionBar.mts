@@ -40,7 +40,8 @@ export const BAR = {
   codingHint: 'Adds how to work on code, and lets this chat run programs in its folder without asking.',
   thinking: W.thinking,
   thisChatOnly: 'This chat only',
-  fallback: 'Switch model when this one fails',
+  fallback: 'Auto-switch',
+  setFallbacks: 'Set fallbacks',
   usage: 'Usage',
   context: 'Context',
   default: 'Default',
@@ -193,6 +194,8 @@ export interface BarView {
     low: null | { text: string };
     choices: ModelChoice[];
     fallbackOn: boolean;
+    /** The fallback row links to Settings → Models (owner only: a consumer cannot set the list). */
+    canSetFallbacks: boolean;
   };
 }
 
@@ -319,6 +322,7 @@ function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
     low: lowNote(f.context, narrow),
     choices: choicesOf(f, defaultId, now),
     fallbackOn: s?.model_fallback !== false,
+    canSetFallbacks: !f.consumer,
   };
 }
 

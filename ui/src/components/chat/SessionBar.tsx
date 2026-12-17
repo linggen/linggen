@@ -5,7 +5,7 @@
  * panel for each. Every control calls the one action of sessionBarActions.ts.
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, Folder, Star } from 'lucide-react';
+import { Check, ChevronDown, Copy, Folder, Settings, Star } from 'lucide-react';
 import { cn } from '../../lib/cn';
 import { BAR, PERMISSION_MODES, barView, type BarView, type ModelChoice, type WhereTag } from '../../lib/sessionBar.mts';
 import { buildModelMenu } from '../../lib/modelMenu.mts';
@@ -18,6 +18,7 @@ import { useUserStore } from '../../stores/userStore';
 import { useSessionDefaultModel } from '../../hooks/useSessionDefaultModel';
 import { useCodexUsage } from '../../hooks/useCodexUsage';
 import { useOnChatGpt } from '../../hooks/useOnChatGpt';
+import { useOpenSettings } from '../../hooks/useOpenSettings';
 import { SessionContextUse } from './SessionStats';
 import { SessionSpend } from './SessionSpend';
 import { makeDefaultModel, pickSessionEffort, pickSessionMode, pickSessionModel, setSessionAllFolders, setSessionCoding, setSessionFallback } from './sessionBarActions';
@@ -222,6 +223,7 @@ const ModelChoiceRow: React.FC<{ choice: ModelChoice }> = ({ choice }) => (
 
 const ModelPanel: React.FC<{ model: NonNullable<BarView['model']>; sessionId: string; level: string | null; onClose: () => void }> = ({ model, sessionId, level, onClose }) => {
   const [query, setQuery] = useState('');
+  const openSettings = useOpenSettings();
   const menu = buildModelMenu(model.choices, query);
   return (
     <>
@@ -270,7 +272,15 @@ const ModelPanel: React.FC<{ model: NonNullable<BarView['model']>; sessionId: st
       )}
       <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
         <div className="flex items-center justify-between gap-3 py-1">
-          <span>{BAR.fallback}</span>
+          <span className="flex items-center gap-2">
+            {BAR.fallback}
+            {model.canSetFallbacks && (
+              <button type="button" onClick={() => { onClose(); openSettings('models'); }} data-testid="session-set-fallbacks"
+                className="inline-flex items-center gap-1 text-[11px] text-blue-600 hover:underline dark:text-blue-400">
+                {BAR.setFallbacks}<Settings size={11} />
+              </button>
+            )}
+          </span>
           <Switch on={model.fallbackOn} label={BAR.fallback} onToggle={() => setSessionFallback(sessionId, !model.fallbackOn)} />
         </div>
         <Row label={BAR.context} className="has-[.session-bar-stats:empty]:hidden"><SessionContextUse /></Row>

@@ -278,3 +278,8 @@ test('peak tag appears in dropdown and on wide chip only inside peak window, and
   assert.equal(wideOff.model?.choices[0].peakTag, null);
   assert.equal(wideOff.model?.choices[1].peakTag, null);
 });
+
+test('the fallback row links to Settings → Models for the owner only', () => {
+  assert.equal(barView(facts()).model?.canSetFallbacks, true);
+  assert.equal(barView(facts({ consumer: true, engineDefault: null })).model?.canSetFallbacks, false);
+});
