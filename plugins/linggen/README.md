@@ -48,7 +48,7 @@ Session start connects **one** MCP server — `linggen`
 (`http://127.0.0.1:9527/mcp`: memory, agents, browser) — starts Linggen when
 it is installed but not running, and injects your core memory (who you are) into
 context, plus — in a project — the directories a memory can be filed under and
-the index of standing rules filed for that directory and its parents;
+the index of standing rules filed anywhere in that project and in its parents;
 everything else comes back through per-turn recall, scoped to where you work.
 
 **A machine with only the plugin** can use another machine's Linggen and its

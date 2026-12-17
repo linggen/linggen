@@ -9,9 +9,12 @@
 //!   (`ops::tasks`, active first), one line each, within
 //!   [`OPEN_BUDGET_CHARS`], under the words of `ops::reminders`. Each turn's
 //!   recall then says how many are open and which it touched.
-//! - **index** — given a `cwd`, the summaries of the rows filed at that
-//!   directory or a parent, nearest first, within [`INDEX_BUDGET_CHARS`].
-//!   One line each; the agent reads a row in full by its id (`memory_search` op=get).
+//! - **index** — given a `cwd`, the summaries of the rows filed anywhere in
+//!   its project (the session root and every folder below it) and at the
+//!   parents up to `$HOME`: the cwd's own directory first, then its parents,
+//!   then the project's other folders, nearest first; within
+//!   [`INDEX_BUDGET_CHARS`], the furthest folders cut first. One line each;
+//!   the agent reads a row in full by its id (`memory_search` op=get).
 //! - **upkeep** — only when the host asks (`upkeep`): the one line about
 //!   undreamed days and review items, the block's last line.
 //!
@@ -22,7 +25,7 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::scope;
-use crate::memory::{Filters, Memory as Row, RecallScope, SortOrder, Tier};
+use crate::memory::{AccountScope, Filters, Memory as Row, RecallScope, SortOrder, Tier};
 use crate::ops::days::{self, DaysRequest};
 use crate::ops::memory::dto::AccountScopeDTO;
 use serde::Deserialize;
@@ -34,9 +37,9 @@ use std::path::{Path, PathBuf};
 const CORE_LIMIT: usize = 200;
 
 /// The index's share of a session's start, in characters, across every
-/// directory: the nearest fill it first, and what holds in their parents must
-/// still fit. Two full directories of rules do.
-pub const INDEX_BUDGET_CHARS: usize = 7000;
+/// directory of the project: the nearest fill it first and the furthest
+/// folders are cut (Hanli 2026-12-17: the index covers the whole project).
+pub const INDEX_BUDGET_CHARS: usize = 10000;
 
 /// Indexed rows fetched per session start before the budget cut.
 const INDEX_FETCH: usize = 500;
@@ -126,21 +129,14 @@ pub(in crate::ops) async fn session_start(
     let place = Place::of(req.cwd.as_deref(), req.root.as_deref());
     let mut index = Vec::new();
     if let Some(p) = &place {
-        let filters = Filters {
-            in_index: Some(true),
-            scope_in: p
-                .chain
-                .iter()
-                .map(|d| d.to_string_lossy().to_string())
-                .collect(),
-            ..Filters::of(account.clone())
-        };
-        for store in [&state.store, &state.episodic] {
-            index.extend(
-                store
-                    .list(&filters, SortOrder::Newest, INDEX_FETCH, 0)
-                    .await?,
-            );
+        for filters in p.index_filters(&account) {
+            for store in [&state.store, &state.episodic] {
+                index.extend(
+                    store
+                        .list(&filters, SortOrder::Newest, INDEX_FETCH, 0)
+                        .await?,
+                );
+            }
         }
     }
     let mut open = Vec::new();
@@ -182,6 +178,8 @@ pub struct Place {
     pub root: PathBuf,
     /// `cwd` and its parents that can hold rows, nearest first.
     pub chain: Vec<PathBuf>,
+    /// The project the index reaches down into (`scope::index_tree`).
+    pub tree: PathBuf,
 }
 
 /// `$HOME`, the session's cwd and its root, from the paths a host sent:
@@ -202,12 +200,51 @@ impl Place {
             return None;
         }
         let chain = scope::index_chain(&cwd, &home);
+        let tree = scope::index_tree(&cwd, &root, &home);
         Some(Self {
             home,
             cwd,
             root,
             chain,
+            tree,
         })
+    }
+
+    /// The index queries: every indexed row filed in the project tree, and
+    /// every one filed at a parent of the tree. The one place that says which
+    /// rows a session's index takes; [`Place::rank`] orders what they return.
+    fn index_filters(&self, account: &AccountScope) -> Vec<Filters> {
+        let text = |d: &Path| d.to_string_lossy().to_string();
+        let parents: Vec<String> = self
+            .chain
+            .iter()
+            .filter(|d| !d.starts_with(&self.tree))
+            .map(|d| text(d))
+            .collect();
+        let mut filters = vec![Filters {
+            in_index: Some(true),
+            scope_under: vec![text(&self.tree)],
+            ..Filters::of(account.clone())
+        }];
+        if !parents.is_empty() {
+            filters.push(Filters {
+                in_index: Some(true),
+                scope_in: parents,
+                ..Filters::of(account.clone())
+            });
+        }
+        filters
+    }
+
+    /// Where a directory sits in the index, nearest first: the cwd and its
+    /// parents in chain order, then the project's other folders by distance
+    /// from the cwd. `None` for a directory the index does not take.
+    fn rank(&self, dir: &Path) -> Option<(u8, usize)> {
+        if let Some(at) = self.chain.iter().position(|d| d == dir) {
+            return Some((0, at));
+        }
+        dir.starts_with(&self.tree)
+            .then(|| (1, scope::tree_distance(&self.cwd, dir)))
     }
 
     fn display(&self, p: &Path) -> String {
@@ -402,20 +439,19 @@ fn render_upkeep(undreamed: usize, oldest: &str, to_check: u64, offer: UpkeepOff
     lines.join("\n")
 }
 
-/// The index, nearest directory first, newest first within one; cut at
-/// [`INDEX_BUDGET_CHARS`]. Returns the rows shown, the block and how many
-/// rows the budget skipped.
+/// The index, nearest directory first ([`Place::rank`]), newest first within
+/// one; cut at [`INDEX_BUDGET_CHARS`] from the far end: the first row that
+/// does not fit and every row after it (the furthest folders) are left out.
+/// Returns the rows shown, the block and how many rows the budget skipped.
 fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) {
-    let depth = |r: &Row| {
-        r.scope
-            .as_deref()
-            .and_then(|c| place.chain.iter().position(|d| d.to_string_lossy() == c))
-            .unwrap_or(usize::MAX)
-    };
-    rows.retain(|r| depth(r) != usize::MAX);
+    let rank = |r: &Row| r.scope.as_deref().and_then(|s| place.rank(Path::new(s)));
+    rows.retain(|r| rank(r).is_some());
+    // One folder's rows stay together (the path breaks a tie in distance), so
+    // each gets one heading.
     rows.sort_by(|a, b| {
-        depth(a)
-            .cmp(&depth(b))
+        rank(a)
+            .cmp(&rank(b))
+            .then_with(|| a.scope.cmp(&b.scope))
             .then(b.activity_timestamp().cmp(&a.activity_timestamp()))
     });
     rows.dedup_by(|a, b| a.id == b.id);
@@ -427,7 +463,7 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
     let mut out = String::new();
     let mut used = 0usize;
     let mut current: Option<String> = None;
-    let mut skipped = 0usize;
+    let total = rows.len();
     for row in rows {
         let dir = row.scope.clone().unwrap_or_default();
         let heading = (current.as_deref() != Some(dir.as_str()))
@@ -435,8 +471,7 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
         let entry = format!("{}\n", index_line(&row));
         let cost = heading.as_ref().map_or(0, |h| h.chars().count() + 1) + entry.chars().count();
         if used + cost > budget {
-            skipped += 1;
-            continue;
+            break;
         }
         if let Some(h) = heading {
             if !out.is_empty() {
@@ -449,6 +484,7 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
         used += cost;
         shown.push(row);
     }
+    let skipped = total - shown.len();
     if shown.is_empty() {
         return (shown, String::new(), skipped);
     }
@@ -459,11 +495,11 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
     (shown, out, skipped)
 }
 
-const INDEX_FOOTER: &str = "\nThese are standing rows filed for this directory: read one in full by its id (memory_search op=get) when its summary bears on the task.";
+const INDEX_FOOTER: &str = "\nThese are standing rows filed in this project and above it: read one in full by its id (memory_search op=get) when its summary bears on the task.";
 
 fn skipped_note(skipped: usize) -> String {
     format!(
-        "\n({skipped} more row(s) of this index over the {INDEX_BUDGET_CHARS}-char budget — memory_search reaches them.)"
+        "\n({skipped} more row(s) of the furthest folders left out over the {INDEX_BUDGET_CHARS}-char budget — memory_search reaches them.)"
     )
 }
 
@@ -504,11 +540,16 @@ mod tests {
     }
 
     fn place(cwd: &str) -> Place {
+        place_in(cwd, "/Users/alex/w/linggen/skills")
+    }
+
+    fn place_in(cwd: &str, root: &str) -> Place {
         let home = PathBuf::from("/Users/alex");
-        let cwd = PathBuf::from(cwd);
+        let (cwd, root) = (PathBuf::from(cwd), PathBuf::from(root));
         Place {
             chain: scope::index_chain(&cwd, &home),
-            root: PathBuf::from("/Users/alex/w/linggen/skills"),
+            tree: scope::index_tree(&cwd, &root, &home),
+            root,
             cwd,
             home,
         }
@@ -545,6 +586,132 @@ mod tests {
         assert!(!block.contains("sanji"));
     }
 
+    /// The project of the tests below: rows at `~/w` (its root), `~/w/a`,
+    /// `~/w/b/c`, a parent `~`-side dir, another project and `~` itself.
+    fn project_rows() -> Vec<Row> {
+        ["/Users/alex/w", "/Users/alex/w/a", "/Users/alex/w/b/c", "/Users/alex", "/Users/alex/x", "/Users/alexa/w"]
+            .iter()
+            .map(|d| rule(d, d, Some(d)))
+            .collect()
+    }
+
+    fn shown_dirs(block: &str) -> Vec<&str> {
+        block
+            .lines()
+            .filter_map(|l| l.strip_prefix("- "))
+            .map(|l| l.split(" (id=").next().unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn a_session_at_the_project_root_sees_every_folder_of_the_project() {
+        let p = place_in("/Users/alex/w", "/Users/alex/w");
+        let (shown, block, skipped) = render_index(project_rows(), &p);
+        assert_eq!(skipped, 0);
+        assert_eq!(shown.len(), 3, "{block}");
+        // The root first, then the project's other folders by distance.
+        assert_eq!(
+            shown_dirs(&block),
+            ["/Users/alex/w", "/Users/alex/w/a", "/Users/alex/w/b/c"],
+            "{block}"
+        );
+        // Home holds no rows, a sibling of the project is not in it.
+        assert!(!block.contains("/Users/alex/x") && !block.contains("alexa"));
+    }
+
+    #[test]
+    fn a_session_in_a_folder_sees_it_first_then_its_parents_then_the_rest() {
+        let mut rows = project_rows();
+        rows.push(rule("up", "/Users/alex/work", Some("/Users/alex/work")));
+        let p = place_in("/Users/alex/w/a", "/Users/alex/w");
+        let (_, block, _) = render_index(rows, &p);
+        assert_eq!(
+            shown_dirs(&block),
+            ["/Users/alex/w/a", "/Users/alex/w", "/Users/alex/w/b/c"],
+            "{block}"
+        );
+        // A parent above the project's root, up to home (never home).
+        let above = place_in("/Users/alex/w/a", "/Users/alex/w/a");
+        let mut rows = project_rows();
+        rows.extend(["/Users/alex/w/z"].map(|d| rule(d, d, Some(d))));
+        let (_, block, _) = render_index(rows, &above);
+        assert_eq!(
+            shown_dirs(&block),
+            ["/Users/alex/w/a", "/Users/alex/w"],
+            "{block}"
+        );
+    }
+
+    #[test]
+    fn the_index_filters_ask_for_the_tree_and_the_parents_above_it() {
+        let account = AccountScope::Home(None);
+        let p = place_in("/Users/alex/w/linggen/skills", "/Users/alex/w/linggen");
+        let f = p.index_filters(&account);
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].scope_under, ["/Users/alex/w/linggen"]);
+        assert!(f[0].scope_in.is_empty());
+        // Only the parents above the root, never `~` (no row is filed there).
+        assert!(f[1].scope_under.is_empty());
+        assert_eq!(f[1].scope_in, ["/Users/alex/w"]);
+        // A root directly under `~` has no parent to ask for.
+        assert_eq!(place_in("/Users/alex/w", "/Users/alex/w").index_filters(&account).len(), 1);
+        // A skill's session: its dir and below, no parents.
+        let skill = place_in("/Users/alex/.linggen/skills/dj/data", "/Users/alex/w");
+        let f = skill.index_filters(&account);
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].scope_under, ["/Users/alex/.linggen/skills/dj"]);
+    }
+
+    #[test]
+    fn a_skills_session_stops_at_its_own_dir() {
+        let skill = "/Users/alex/.linggen/skills/dj";
+        let p = place_in(&format!("{skill}/data"), skill);
+        let rows: Vec<Row> = [skill, &format!("{skill}/data"), "/Users/alex/.linggen/skills", "/Users/alex/.linggen/skills/other", "/Users/alex/w"]
+            .iter()
+            .map(|d| rule(d, d, Some(d)))
+            .collect();
+        let (_, block, _) = render_index(rows, &p);
+        assert_eq!(
+            shown_dirs(&block),
+            [format!("{skill}/data").as_str(), skill],
+            "{block}"
+        );
+    }
+
+    #[test]
+    fn the_budget_cuts_the_furthest_folders_first_and_says_how_many() {
+        let p = place_in("/Users/alex/w/a", "/Users/alex/w");
+        let line = "x".repeat(300);
+        let mut rows = Vec::new();
+        // Near folders first by rank: the cwd, its parent, then 3 and 4 steps away.
+        for dir in ["/Users/alex/w/a", "/Users/alex/w", "/Users/alex/w/b", "/Users/alex/w/c/d/e"] {
+            for i in 0..12 {
+                rows.push(rule(&format!("{dir}{i}"), dir, Some(&format!("{i}{line}"))));
+            }
+        }
+        let (shown, block, skipped) = render_index(rows, &p);
+        assert!(skipped > 0 && shown.len() + skipped == 48);
+        assert!(block.chars().count() <= INDEX_BUDGET_CHARS, "{}", block.chars().count());
+        assert!(block.contains("## Index — w/a\n"), "{block}");
+        // What is shown is a prefix of the nearest-first order: no folder is
+        // shown while a nearer one lost a row.
+        let order = ["/Users/alex/w/a", "/Users/alex/w", "/Users/alex/w/b", "/Users/alex/w/c/d/e"];
+        let last = shown.last().unwrap().scope.as_deref().unwrap();
+        let at = order.iter().position(|d| *d == last).unwrap();
+        assert!(shown.iter().filter(|r| r.scope.as_deref() == Some(last)).count() <= 12);
+        for nearer in &order[..at] {
+            assert_eq!(shown.iter().filter(|r| r.scope.as_deref() == Some(*nearer)).count(), 12);
+        }
+        assert!(at < 3, "the furthest folder was cut");
+        assert!(
+            block.ends_with(&format!(
+                "({skipped} more row(s) of the furthest folders left out over the {INDEX_BUDGET_CHARS}-char budget — memory_search reaches them.)"
+            )),
+            "{}",
+            &block[block.len().saturating_sub(200)..]
+        );
+    }
+
     #[test]
     fn the_index_respects_its_budget() {
         let p = place("/Users/alex/w/linggen/skills");
@@ -560,7 +727,7 @@ mod tests {
         let (shown, block, skipped) = render_index(rows, &p);
         assert!(skipped > 0);
         assert_eq!(shown.len() + skipped, 200);
-        assert!(block.contains("more row(s) of this index"));
+        assert!(block.contains("more row(s) of the furthest folders left out"));
         // The whole block, footer and note included, stays within budget.
         assert!(
             block.chars().count() <= INDEX_BUDGET_CHARS,

@@ -315,6 +315,32 @@ pub fn index_chain(cwd: &Path, home: &Path) -> Vec<PathBuf> {
     out
 }
 
+/// The project the index reaches down into: a skill's dir inside a skill
+/// (an app's own session sees its own), else the session's root when `cwd`
+/// is inside it, else `cwd` itself. A session at the project's root or in
+/// any folder of it gets the same tree, so moving about inside needs
+/// nothing re-injected (Hanli 2026-12-17).
+pub fn index_tree(cwd: &Path, root: &Path, home: &Path) -> PathBuf {
+    if let Some((dir, _)) = skill_dir(cwd, home) {
+        return dir;
+    }
+    if cwd.starts_with(root) && is_scope_dir(root, home) {
+        return root.to_path_buf();
+    }
+    cwd.to_path_buf()
+}
+
+/// Steps from `cwd` to `dir` through their nearest common parent (up, then
+/// down): how far a folder of the project is from where the session stands.
+pub fn tree_distance(cwd: &Path, dir: &Path) -> usize {
+    let common = cwd
+        .ancestors()
+        .find(|a| dir.starts_with(a))
+        .unwrap_or_else(|| Path::new("/"));
+    let steps = |p: &Path| p.components().count() - common.components().count();
+    steps(cwd) + steps(dir)
+}
+
 /// Every scope a row written here may take, in display order: root, the
 /// dirs from root down to `cwd`, root's marked subdirectories (two levels),
 /// then root's parents below `$HOME`.
@@ -609,6 +635,39 @@ mod tests {
             ]
         );
         assert!(index_chain(&home, &home).is_empty());
+    }
+
+    #[test]
+    fn index_tree_is_the_root_inside_a_project_and_the_skill_dir_inside_a_skill() {
+        let home = h();
+        let root = Path::new("/Users/alex/w/linggen");
+        let tree = |cwd: &str, root: &Path| index_tree(Path::new(cwd), root, &home);
+        assert_eq!(tree("/Users/alex/w/linggen/skills/dj", root), root);
+        assert_eq!(tree("/Users/alex/w/linggen", root), root);
+        // A root the cwd is not inside, or one that holds no rows: the cwd.
+        assert_eq!(
+            tree("/Users/alex/w/other", root),
+            PathBuf::from("/Users/alex/w/other")
+        );
+        assert_eq!(
+            tree("/Users/alex/docs", &home),
+            PathBuf::from("/Users/alex/docs")
+        );
+        // A skill's own session keeps its dir, whatever root was sent.
+        assert_eq!(
+            tree("/Users/alex/.linggen/skills/dj/data", root),
+            PathBuf::from("/Users/alex/.linggen/skills/dj")
+        );
+    }
+
+    #[test]
+    fn tree_distance_counts_steps_up_then_down() {
+        let cwd = Path::new("/Users/alex/w/a");
+        assert_eq!(tree_distance(cwd, Path::new("/Users/alex/w/a")), 0);
+        assert_eq!(tree_distance(cwd, Path::new("/Users/alex/w")), 1);
+        assert_eq!(tree_distance(cwd, Path::new("/Users/alex/w/b")), 2);
+        assert_eq!(tree_distance(cwd, Path::new("/Users/alex/w/b/c")), 3);
+        assert_eq!(tree_distance(cwd, Path::new("/Users/alex/w/a/x")), 1);
     }
 
     #[test]

@@ -161,8 +161,26 @@ a live file carries the old sentences or a fixture drifts from the server text.
 - A row with a `summary` is in its scope's index, a row without one is not:
   only a standing rule has one (one line). Taking it out = clearing the
   summary. `memory/index.rs` decides it for every reader. Each session loads the
-  summaries of its directory and parents, nearest first, within 7000 chars, and
-  reads a row in full when its summary bears on the task.
+  summaries of its whole project and the parents above it, and reads a row in
+  full when its summary bears on the task.
+- **The index covers the project, not only the folders above the cwd** (Hanli
+  2026-12-17, 「摘要都放到project 根目录. 比如~/workspace/linggen 或者.../sanji
+  等根据repo来」 → 「可以」; built). The project is the session root (the git
+  root, else where the session started — what the hook sends as `root`). The
+  index is every summarized row filed at the root or anywhere below it, plus
+  the parents up to `$HOME`. Order: the cwd's own folder, then its parents,
+  then the project's other folders by distance from the cwd; newest first
+  within one folder, one heading per folder. Why: a session started at
+  `~/workspace/linggen` saw only rows filed there and above, not the rules of
+  `linggen/linggen` or `skills/lingjing`; and Claude Code's `CwdChanged`
+  hook cannot add text to the model's context (measured), so moving between
+  folders could not re-inject. With the whole project in the index at start,
+  nothing is re-injected. Rows are not moved: only which rows the index takes
+  changed. Budget 10000 chars; over it the furthest folders are cut and the
+  block says how many were left out (`memory_search` reaches them). A skill's
+  own session still stops at its dir (an app sees its own rows). One place
+  decides: `scope::index_tree` (the project) and `Place::index_filters` /
+  `Place::rank` in `ops/session.rs` (the rows and their order).
 - **The agent writes the summary; the dream fills the ones that are missing**
   (Hanli 2026-12-17, replacing 2026-12-11's "the dream's alone"; built).
   His words: 「"摘要只归 dream" 这个不太好, agent应该可以写摘要」 ·

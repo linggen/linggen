@@ -486,6 +486,49 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
     );
 }
 
+#[tokio::test]
+async fn session_start_indexes_the_whole_project_nearest_first() {
+    let m = Mem::start().await;
+    for dir in [
+        "/opt/alex/w",
+        "/opt/alex/w/a",
+        "/opt/alex/w/b/c",
+        "/opt/alex",
+        "/opt/other",
+    ] {
+        m.add(json!({"content": format!("rule {dir}"), "cwd": dir, "summary": format!("line {dir}"), "tier": "semantic", "user_directed": true}))
+            .await;
+    }
+    let shown = |start: &Value| -> Vec<String> {
+        start["index_block"]
+            .as_str()
+            .unwrap()
+            .lines()
+            .filter_map(|l| l.strip_prefix("- line "))
+            .map(|l| l.split(" (id=").next().unwrap().to_string())
+            .collect()
+    };
+    // From the root: its own, the parent above, then the project's other
+    // folders by distance — never another project.
+    let at_root = m
+        .ok("session_start", json!({"cwd": "/opt/alex/w", "root": "/opt/alex/w"}))
+        .await;
+    assert_eq!(
+        shown(&at_root),
+        ["/opt/alex/w", "/opt/alex", "/opt/alex/w/a", "/opt/alex/w/b/c"],
+        "{at_root}"
+    );
+    // From a folder: it first, then its parents, then the rest of the project.
+    let in_a = m
+        .ok("session_start", json!({"cwd": "/opt/alex/w/a", "root": "/opt/alex/w"}))
+        .await;
+    assert_eq!(
+        shown(&in_a),
+        ["/opt/alex/w/a", "/opt/alex/w", "/opt/alex", "/opt/alex/w/b/c"],
+        "{in_a}"
+    );
+}
+
 fn local_day_of(row: &Value) -> String {
     let at: chrono::DateTime<chrono::Utc> = row["updated_at"]
         .as_str()

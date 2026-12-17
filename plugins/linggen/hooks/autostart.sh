@@ -20,13 +20,16 @@
 # 3. Emit what a session loads at start (one `memory_upkeep` op=session_start
 #    call with the session's cwd and root): core memory, the "Memory scopes here"
 #    candidates line, the open tasks (status todo or active), the
-#    index of standing rows filed for this directory and its parents, and last
+#    index of standing rows filed anywhere in this project (its root and every
+#    folder below) and in its parents, and last
 #    the upkeep line (undreamed days, old rows to check) — said here once, never on
 #    a prompt. The same block is printed again after a compaction: Claude Code
 #    runs this hook with source `compact` and the hook treats every source
 #    alike — as `hookSpecificOutput.additionalContext` so the host
-#    injects it into the agent's system prompt. Claude Code has no cd hook, so
-#    the index is this directory's at start; recall covers the rest. Read over
+#    injects it into the agent's system prompt. Claude Code 2.1.351 has a
+#    CwdChanged hook, but it cannot add text to the model's context (measured,
+#    row L2QmwHvdZR); none is needed, because the index covers the whole project
+#    from the start and moving between its folders hides no rule. Read over
 #    MCP, so it works the same whether memory is on this machine or another.
 #    CC honors the field natively; Codex ignores unknown JSON and keeps the
 #    side effect (Linggen started). Either way the session never breaks.

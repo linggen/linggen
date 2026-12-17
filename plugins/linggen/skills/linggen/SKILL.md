@@ -285,8 +285,10 @@ CLAUDE.md: a session sees its directory and every parent.
   main" → `~/workspace`). Memory accepts an existing dir inside the
   root or a parent of the root below `$HOME`, else falls back to the
   session cwd. `global: true` = about the person.
-- **Index.** A row's `summary` puts it into every session under its
-  scope at start (nearest dir first, 7000-char budget): `## Index —
+- **Index.** A row's `summary` puts it into every session in its
+  project at start — the project's root, every folder below it, and the
+  parents up to home; the cwd's folder first, then its parents, then the
+  other folders (10000-char budget, the furthest cut first): `## Index —
   <dir>` then `- summary (id=…)`. When you save a standing rule
   (tier semantic), send its one-line `summary` (≤ 80 chars, 2026-12-17): it
   is in the index at once, from the next session on. On a short-term row

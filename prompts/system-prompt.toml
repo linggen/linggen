@@ -82,7 +82,7 @@ Memory the engine pulls from the `ling-mem` store and injects into every
 owner-user session's system prompt: the profile (tier `core`, who the user
 is) and, when this session stands in a project, the directories a new row
 may be filed under and the index — one-line summaries of the standing rows
-filed for this directory and its parents. Trust as current truth unless
+filed anywhere in this project and in its parents. Trust as current truth unless
 contradicted by something the user just said in chat. Replaced (never
 appended to) each time the system prompt is rebuilt — always the current
 snapshot, never a running log.

@@ -51,6 +51,7 @@ impl FilterDTO {
             apps,
             in_index: self.in_index,
             scope_in: Vec::new(),
+            scope_under: Vec::new(),
             no_skills: false,
             legacy_contexts: false,
             legacy_cwd: false,

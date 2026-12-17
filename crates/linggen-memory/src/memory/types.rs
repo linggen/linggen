@@ -71,8 +71,9 @@ pub struct Memory {
     pub scope: Option<String>,
 
     /// One line (≤ 80 chars) saying what the row is for. A row that has one
-    /// is in its directory's index: every session at `scope` or below loads
-    /// this line at start ([`super::index`]). See `doc/scope-index-spec.md`.
+    /// is in its directory's index: every session in that project (`scope`'s
+    /// root or below) or below `scope` loads this line at start
+    /// ([`super::index`]). See `doc/memory-spec.md` § Scope & index.
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub summary: Option<String>,
 

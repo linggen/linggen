@@ -137,6 +137,10 @@ pub struct Filters {
     pub in_index: Option<bool>,
     /// Only rows whose `scope` is exactly one of these — the index query.
     pub scope_in: Vec<String>,
+    /// Only rows whose `scope` is one of these directories or below it
+    /// (OR within) — the index query's project half; `scope_in` is its
+    /// parents.
+    pub scope_under: Vec<String>,
     /// No rows under `~/.linggen/skills` (an app's own rows). Set by
     /// [`Filters::for_search`] on a search outside a skill: weights replace
     /// the scope filter there, but app rows stay out of non-app recall.
@@ -221,6 +225,7 @@ impl Filters {
             apps: Vec::new(),
             in_index: None,
             scope_in: Vec::new(),
+            scope_under: Vec::new(),
             no_skills: false,
             legacy_contexts: false,
             legacy_cwd: false,
@@ -257,6 +262,7 @@ impl Filters {
         self.apps.is_empty()
             && self.in_index.is_none()
             && self.scope_in.is_empty()
+            && self.scope_under.is_empty()
             && !self.no_skills
             && self.types.is_empty()
             && self.origin.is_none()
@@ -321,6 +327,16 @@ impl Filters {
                 .collect::<Vec<_>>()
                 .join(", ");
             clauses.push(format!("{} IN ({list})", self.col()));
+        }
+
+        if !self.scope_under.is_empty() {
+            let or = self
+                .scope_under
+                .iter()
+                .map(|d| self.subtree_sql(d))
+                .collect::<Vec<_>>()
+                .join(" OR ");
+            clauses.push(format!("({or})"));
         }
 
         if let Some(clause) = self.account.sql() {
@@ -2568,6 +2584,7 @@ mod tests {
             apps: Vec::new(),
             in_index: Some(true),
             scope_in: vec!["/w/a".into()],
+            scope_under: Vec::new(),
             no_skills: true,
             legacy_contexts: false,
             legacy_cwd: false,
