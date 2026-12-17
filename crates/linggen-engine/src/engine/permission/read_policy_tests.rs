@@ -254,13 +254,14 @@ fn read_policy_recursive_shell_search_requires_a_bounded_scope() {
 }
 
 #[test]
-fn read_policy_admin_name_listing_is_allowed_while_content_search_and_find_exec_ask() {
+fn read_policy_name_listing_is_allowed_while_content_search_and_find_exec_ask() {
     let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
     let cwd = world.path();
     let workspace = cwd.join("workspace");
     file(&workspace, "linggen/skills/a.md");
     file(&workspace, "linggen/.ssh/id_rsa");
-    let grants = grant("*", PermissionMode::Admin);
+    // Whole computer at read: a tree holding a credential place is judged.
+    let grants = grant("*", PermissionMode::Read);
     let owner_bash = |cmd: &str| {
         outcome(check_permission_at_turn(
             "Bash",
@@ -276,7 +277,7 @@ fn read_policy_admin_name_listing_is_allowed_while_content_search_and_find_exec_
         ))
     };
 
-    // 1. At * = admin, a compound command that only lists names (ls + plain find) is Allowed.
+    // 1. A compound command that only lists names (ls + plain find) is Allowed.
     let cmd = format!(
         "ls ~/.linggen/skills 2>/dev/null; echo ---; ls {}/linggen/skills 2>/dev/null; echo ---; find ~/.linggen {} -maxdepth 4 -iname '*linggen-guide*' 2>/dev/null | head -20",
         workspace.display(),
@@ -284,11 +285,11 @@ fn read_policy_admin_name_listing_is_allowed_while_content_search_and_find_exec_
     );
     assert_eq!(owner_bash(&cmd), Allow, "{cmd}");
 
-    // 2. At * = admin, grep -r over a tree holding a protected entry still asks.
+    // 2. grep -r over a tree holding a credential place still asks.
     let grep_cmd = format!("grep -r token {}", workspace.display());
     assert_eq!(owner_bash(&grep_cmd), Ask, "{grep_cmd}");
 
-    // 3. find with -exec over a protected tree still asks.
+    // 3. find with -exec over that tree is not a name listing.
     let find_exec_cmd = format!("find {} -name x -exec cat {{}} \\;", workspace.display());
     assert_eq!(owner_bash(&find_exec_cmd), Ask, "{find_exec_cmd}");
 }
