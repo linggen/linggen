@@ -431,6 +431,26 @@ test('realtime keeps the heard card marker and person line in order, then reconn
   assert.deepEqual(r.calls.findLast(c => c.name === 'end').body.usage, [{ role: 'talk', sequence: 0, usage: { text_in: 0, audio_in: 4, text_out: 3, audio_out: 0 } }]);
 });
 
+test('repeating the previous answer does not mark a permission card as spoken', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const line = cases.asks_a_card.line;
+  const repeat = async () => {
+    begins(s);
+    s.ws.receive({ type: 'response.audio_transcript.delta', delta: '6加7等于13。' });
+    s.ws.receive({ type: 'response.audio.delta', delta: 'AAAAAA==' });
+    finishes(s);
+    r.player.cut(); await r.time(1000);
+  };
+  await repeat();
+  r.polls[0].take({ events: [{ n: 1, kind: 'state', items: [{ id: line.asks, section: 'question', weight: 'tell', text: line.text }] }] });
+  await settle(); await r.time(600);
+  await repeat();
+  const rows = r.calls.filter(c => c.name === 'rows').flatMap(c => c.body.rows);
+  assert.deepEqual(rows.map(row => row.asks), [undefined, undefined]);
+  await r.controller.end();
+});
+
 test('a card answered aloud before it was asked is asked again, and her next spoken line carries it', async () => {
   const r = room({ mode: 'realtime' }); await r.controller.start();
   const s = r.latest();

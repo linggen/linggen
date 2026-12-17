@@ -624,7 +624,11 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
   function finishLine(seat, line, part) {
     if (!line) return;
     const text = part ? part.heard + (part.heard && part.unheard ? '…' : '') : tidy(line.text);
-    const question = line.question;
+    // A provider may replay the previous answer instead of reading the card.
+    // Leave that replay unmarked so the engine can request the question again.
+    const previous = line.question && seat.history.findLast(row => row.who === 'ling');
+    const question = previous && previous.text === text && previous.asks !== line.question.id
+      ? null : line.question;
     if (question && !seat.closedCards.has(question.id)) {
       if (text) seat.askedCards.add(question.id);
       if (!text || part?.unheard || !line.whole) seat.notes.unshift(question);
