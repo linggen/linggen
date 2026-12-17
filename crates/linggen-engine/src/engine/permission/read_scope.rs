@@ -120,15 +120,25 @@ impl<'a> Reader<'a> {
 
     /// What `path` is to this reader: `None` when it reads as any path.
     pub(super) fn protection(&self, path: &Path) -> Option<Protected> {
+        if self.is_full_access(path) {
+            return None;
+        }
         let (kind, place) = sensitive::kind_of(path)?;
         let open = match kind {
             Kind::Secret => return Some(Protected::Secret(place)),
-            Kind::Private => self.owner && self.whole_computer_at_admin(path),
+            Kind::Private => false,
             Kind::LinggenHome(Part::Engine) => self.owner && self.covered(path),
             Kind::LinggenHome(Part::Account) => self.owner && self.covered(path) && self.mac_is_home(),
             Kind::Control | Kind::Config | Kind::Credential | Kind::OtherHome | Kind::LinggenHome(Part::Asked) => false,
         };
         (!open).then_some(Protected::Place(place))
+    }
+
+    /// Full access: the owner's own turn (no device ceiling) with Whole
+    /// computer (`*`) at admin, and no more specific grant lowering it at
+    /// `path`. One place decides this for reads and writes alike.
+    pub(super) fn is_full_access(&self, path: &Path) -> bool {
+        self.owner && self.whole_computer_at_admin(path)
     }
 
     /// A grant covers `path` for a read (`*` at read or more included).

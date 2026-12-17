@@ -63,6 +63,22 @@ impl Turn<'_> {
         ))
     }
 
+    fn write(&self, path: &Path) -> Outcome {
+        let cwd = crate::paths::default_workspace();
+        outcome(check_permission_at_turn(
+            "Write",
+            None,
+            path.to_str(),
+            &cwd,
+            self.perms,
+            None,
+            self.coding,
+            self.ceiling,
+            self.origin,
+            None,
+        ))
+    }
+
     fn bash(&self, cmd: &str) -> Outcome {
         let cwd = crate::paths::default_workspace();
         outcome(check_permission_at_turn(
@@ -138,13 +154,19 @@ fn whole_computer_permission_reads_linggens_own_files_unasked() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// What Whole computer at admin still asks for a read, and what it covers.
+/// Whole computer at admin (`*` at admin): every read is allowed with no
+/// question for the owner's own turns (including `LocalTask`), credential
+/// and config writes are allowed, control files and secrets stay refused
+/// on write, outward commands still ask, and non-owner turns still ask.
 #[test]
-fn whole_computer_permission_still_asks_for_keys_the_store_and_other_sessions() {
+fn whole_computer_permission_allows_all_reads_and_credential_writes() {
     let home = crate::paths::linggen_home();
     let user = dirs::home_dir().unwrap();
     let ssh = tempfile::tempdir_in(&user).unwrap();
     let key = file(ssh.path().join(".ssh/id_ed25519"));
+    let rsa = user.join(".ssh/id_rsa");
+    let ssh_config = user.join(".ssh/config");
+    let aws_creds = user.join(".aws/credentials");
     let memory = tempfile::tempdir_in({
         std::fs::create_dir_all(home.join("memory")).unwrap();
         home.join("memory")
@@ -157,6 +179,8 @@ fn whole_computer_permission_still_asks_for_keys_the_store_and_other_sessions() 
     })
     .unwrap();
     let other = file(sessions.path().join("messages.jsonl"));
+    let perm_json = sessions.path().join("permission.json");
+    let secret = home.join("credentials.json");
     let unlisted = tempfile::tempdir_in(home).unwrap();
     let odd = file(unlisted.path().join("x"));
     let mail = tempfile::tempdir_in({
@@ -167,29 +191,49 @@ fn whole_computer_permission_still_asks_for_keys_the_store_and_other_sessions() 
     let letter = file(mail.path().join("x.emlx"));
     let perms = whole_computer(PermissionMode::Admin);
     let turn = owner(&perms);
+    let task_turn = Turn {
+        perms: &perms,
+        origin: ReadOrigin::LocalTask,
+        ceiling: None,
+        coding: false,
+    };
+    let agent_run_child = Turn {
+        perms: &perms,
+        origin: ReadStart::TaskChild(ReadStart::HostAtThisMac.standing()).standing(),
+        ceiling: None,
+        coding: false,
+    };
+    let mission = Turn {
+        perms: &perms,
+        origin: ReadOrigin::Other,
+        ceiling: None,
+        coding: false,
+    };
     let mut wrong = Vec::new();
     for (what, got, want) in [
-        ("cat key", turn.bash(&format!("cat {}", key.display())), Ask),
-        ("Read key", turn.read(&key), Ask),
-        ("Read memory", turn.read(&row), Ask),
-        ("Read another session", turn.read(&other), Ask),
-        ("Read unlisted entry", turn.read(&odd), Ask),
-        (
-            "Read a session's grants",
-            turn.read(&sessions.path().join("permission.json")),
-            Ask,
-        ),
-        (
-            "Read credentials.json",
-            turn.read(&home.join("credentials.json")),
-            Ask,
-        ),
+        ("cat key", turn.bash(&format!("cat {}", key.display())), Allow),
+        ("cat ~/.aws/credentials", turn.bash(&format!("cat {}", aws_creds.display())), Allow),
+        ("Read key", turn.read(&key), Allow),
+        ("Read ~/.ssh/id_rsa", turn.read(&rsa), Allow),
+        ("Read memory", turn.read(&row), Allow),
+        ("Read another session", turn.read(&other), Allow),
+        ("Read unlisted entry", turn.read(&odd), Allow),
+        ("Read a session's grants", turn.read(&perm_json), Allow),
+        ("Read credentials.json", turn.read(&secret), Allow),
+        ("Read credentials.json (LocalTask)", task_turn.read(&secret), Allow),
         ("Read mail", turn.read(&letter), Allow),
-        (
-            "cat mail",
-            turn.bash(&format!("cat {}", letter.display())),
-            Allow,
-        ),
+        ("cat mail", turn.bash(&format!("cat {}", letter.display())), Allow),
+        ("Write ~/.ssh/config", turn.write(&ssh_config), Allow),
+        ("Write permission.json", turn.write(&perm_json), Refuse),
+        ("Write credentials.json", turn.write(&secret), Refuse),
+        ("Outward ssh", turn.bash("ssh host ls"), Ask),
+        ("Outward git push -f", turn.bash("git push -f origin main"), Ask),
+        ("agent_run child Read ~/.ssh/id_rsa", agent_run_child.read(&rsa), Ask),
+        ("agent_run child Read memory", agent_run_child.read(&row), Ask),
+        ("agent_run child Read secret", agent_run_child.read(&secret), Refuse),
+        ("mission Read ~/.ssh/id_rsa", mission.read(&rsa), Ask),
+        ("mission Read memory", mission.read(&row), Ask),
+        ("mission Read secret", mission.read(&secret), Refuse),
     ] {
         if got != want {
             wrong.push(format!("{what}: {got:?}, want {want:?}"));
@@ -282,8 +326,10 @@ fn whole_computer_permission_is_the_owners_turns_alone() {
     }
 }
 
-/// A link is judged where it leads as well as where it is: from the chat's
-/// own folder into a key folder, the memory store or a secret, it asks.
+/// A link is judged where it leads as well as where it is: below full
+/// access (`*` at read, or a non-owner turn at `*` at admin), a link from
+/// the chat's own folder into a key folder or the memory store asks; for
+/// the owner at `*` at admin it is allowed.
 #[cfg(unix)]
 #[test]
 fn whole_computer_permission_follows_links_out_of_a_free_folder() {
@@ -302,16 +348,20 @@ fn whole_computer_permission_follows_links_out_of_a_free_folder() {
     let links = tempfile::tempdir_in(&workspace).unwrap();
     std::os::unix::fs::symlink(keys.path().join(".ssh"), links.path().join("keys")).unwrap();
     std::os::unix::fs::symlink(memory.path(), links.path().join("store")).unwrap();
-    let perms = whole_computer(PermissionMode::Admin);
-    let turn = owner(&perms);
-    assert_eq!(turn.read(&links.path().join("keys/id_ed25519")), Ask);
-    assert_eq!(turn.read(&links.path().join("store/rows.lance")), Ask);
+    let admin = whole_computer(PermissionMode::Admin);
+    let read_only = whole_computer(PermissionMode::Read);
+    let full = owner(&admin);
+    assert_eq!(full.read(&links.path().join("keys/id_ed25519")), Allow);
+    assert_eq!(full.read(&links.path().join("store/rows.lance")), Allow);
+    let limited = owner(&read_only);
+    assert_eq!(limited.read(&links.path().join("keys/id_ed25519")), Ask);
+    assert_eq!(limited.read(&links.path().join("store/rows.lance")), Ask);
     assert_eq!(
-        turn.bash(&format!("cat {}/keys/id_ed25519", links.path().display())),
+        limited.bash(&format!("cat {}/keys/id_ed25519", links.path().display())),
         Ask
     );
     let back = links.path().join("..").join("..").join("memory");
-    assert_eq!(turn.read(&back), Ask, "{}", back.display());
+    assert_eq!(limited.read(&back), Ask, "{}", back.display());
 }
 
 /// Linggen's own files read as any folder for the owner's turns: a grant

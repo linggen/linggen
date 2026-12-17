@@ -115,11 +115,12 @@ fn a_relative_write_after_cd_reaches_the_control_file() {
 fn a_write_to_linggens_config_is_asked_once() {
     let wd = work();
     let file = crate::paths::config_dir().join("linggen.runtime.toml");
-    let named = granting(whole_computer(), &crate::paths::config_dir(), PermissionMode::Admin);
-    for perms in [whole_computer(), named] {
-        for (how, got) in every_write(&file, wd.path(), &perms) {
-            assert_eq!(got, AskOnce, "{how}");
-        }
+    let named = granting(SessionPermissions::default(), &crate::paths::config_dir(), PermissionMode::Admin);
+    for (how, got) in every_write(&file, wd.path(), &named) {
+        assert_eq!(got, AskOnce, "{how}");
+    }
+    for (how, got) in every_write(&file, wd.path(), &whole_computer()) {
+        assert_eq!(got, Allow, "full access: {how}");
     }
 }
 
@@ -128,30 +129,34 @@ fn a_write_to_a_credential_place_is_asked_once() {
     let wd = work();
     let home = dirs::home_dir().unwrap();
     let ssh = home.join(".ssh");
-    let named = granting(whole_computer(), &ssh, PermissionMode::Admin);
+    let named = granting(SessionPermissions::default(), &home, PermissionMode::Admin);
     for file in [ssh.join("authorized_keys"), home.join(".git-credentials"), home.join(".aws/credentials")] {
-        for perms in [whole_computer(), named.clone()] {
-            for (how, got) in every_write(&file, wd.path(), &perms) {
-                assert_eq!(got, AskOnce, "{}: {how}", file.display());
-            }
+        for (how, got) in every_write(&file, wd.path(), &named) {
+            assert_eq!(got, AskOnce, "{}: {how}", file.display());
+        }
+        for (how, got) in every_write(&file, wd.path(), &whole_computer()) {
+            assert_eq!(got, Allow, "full access {}: {how}", file.display());
         }
     }
 }
 
-/// A backup of a Linggen secret is a secret: its read is the owner's alone,
-/// and no agent writes it.
+/// A backup of a Linggen secret is a secret: below full access its read is
+/// the owner's typing alone, and no agent ever writes it.
 #[test]
 fn a_backup_of_a_secret_is_a_secret() {
     let wd = work();
     let home = crate::paths::linggen_home();
+    let everywhere_read = granting(SessionPermissions::default(), Path::new("*"), PermissionMode::Read);
     for name in ["credentials.json.bak-20261201", "account.toml.old", "paired-devices.json.bak-x"] {
         let file = home.join(name);
         let read = |origin, perms: &SessionPermissions| outcome(check_permission_at_turn("Read", None,
             Some(file.to_str().unwrap()), wd.path(), perms, None, false, None, origin, None));
-        assert_eq!(read(ReadOrigin::LocalTask, &whole_computer()), Refuse, "{name}: not the owner's typing");
-        let unattended = SessionPermissions { interactive: false, ..whole_computer() };
+        assert_eq!(read(ReadOrigin::LocalTask, &everywhere_read), Refuse, "{name}: not the owner's typing");
+        let unattended = SessionPermissions { interactive: false, ..everywhere_read.clone() };
         assert_eq!(read(ReadOrigin::LocalOwner, &unattended), Refuse, "{name}: nobody to ask");
-        assert_ne!(read(ReadOrigin::LocalOwner, &whole_computer()), Allow, "{name}: `*` never names a secret");
+        assert_ne!(read(ReadOrigin::LocalOwner, &everywhere_read), Allow, "{name}: `*` at read never names a secret");
+        assert_eq!(read(ReadOrigin::LocalOwner, &whole_computer()), Allow, "{name}: full access reads");
+        assert_eq!(read(ReadOrigin::LocalTask, &whole_computer()), Allow, "{name}: full access reads from LocalTask");
         assert_eq!(at("Write", None, Some(&file), wd.path(), &whole_computer(), false), Refuse, "{name}");
     }
 }
@@ -196,18 +201,20 @@ fn reading_a_control_file_out_is_not_a_write_to_it() {
 }
 
 /// Reads of protected places: a named grant opens them; `*` at admin opens
-/// the owner's private places (`full_reads_tests`), never a credential one.
+/// all of them for the owner's own turns (`full_reads_tests`).
 #[test]
 fn reads_of_protected_places_are_unchanged() {
     let wd = work();
     let home = dirs::home_dir().unwrap();
-    for (root, file, under_whole_computer) in [
-        (home.join("Pictures"), home.join("Pictures/a.jpg"), Allow),
-        (home.join(".ssh"), home.join(".ssh/config"), Ask),
-        (home.join("Library/Mail"), home.join("Library/Mail/V10/x.emlx"), Allow),
+    let everywhere_read = granting(SessionPermissions::default(), Path::new("*"), PermissionMode::Read);
+    for (root, file) in [
+        (home.join("Pictures"), home.join("Pictures/a.jpg")),
+        (home.join(".ssh"), home.join(".ssh/config")),
+        (home.join("Library/Mail"), home.join("Library/Mail/V10/x.emlx")),
     ] {
-        assert_eq!(at("Read", None, Some(&file), wd.path(), &whole_computer(), false), under_whole_computer, "{}", file.display());
-        let named = granting(whole_computer(), &root, PermissionMode::Read);
+        assert_eq!(at("Read", None, Some(&file), wd.path(), &whole_computer(), false), Allow, "{}", file.display());
+        assert_eq!(at("Read", None, Some(&file), wd.path(), &everywhere_read, false), Ask, "{}", file.display());
+        let named = granting(everywhere_read.clone(), &root, PermissionMode::Read);
         assert_eq!(at("Read", None, Some(&file), wd.path(), &named, false), Allow, "{}", file.display());
     }
 }
@@ -219,6 +226,7 @@ fn a_dotdot_spelling_is_the_file_it_reaches() {
     let wd = work();
     let home = crate::paths::linggen_home();
     let ssh = dirs::home_dir().unwrap().join(".ssh");
+    let on_home = granting(SessionPermissions::default(), &dirs::home_dir().unwrap(), PermissionMode::Admin);
     for (file, want) in [
         (home.join("sessions/0f3c2a9e-write-guard/sub/../permission.json"), Refuse),
         (home.join(format!("workspace/../{PEOPLE}")), Refuse),
@@ -227,9 +235,9 @@ fn a_dotdot_spelling_is_the_file_it_reaches() {
         (home.join("../.git-credentials"), AskOnce),
         (home.join(format!("../{}/authorized_keys", ssh.file_name().unwrap().to_string_lossy())), AskOnce),
     ] {
-        assert_eq!(at("Write", None, Some(&file), wd.path(), &whole_computer(), false), want, "{}", file.display());
+        assert_eq!(at("Write", None, Some(&file), wd.path(), &on_home, false), want, "{}", file.display());
         let cmd = format!("echo x > {}", file.display());
-        assert_eq!(at("Bash", Some(&cmd), None, wd.path(), &whole_computer(), false), want, "{cmd}");
+        assert_eq!(at("Bash", Some(&cmd), None, wd.path(), &on_home, false), want, "{cmd}");
     }
 }
 
@@ -242,24 +250,27 @@ fn a_copy_into_a_folder_writes_the_file_of_its_name() {
     std::fs::create_dir_all(&session).unwrap();
     std::fs::create_dir_all(crate::paths::config_dir()).unwrap();
     let src = wd.path();
+    let on_home = granting(SessionPermissions::default(), &dirs::home_dir().unwrap(), PermissionMode::Admin);
     for (cmd, want) in [
         (format!("cp {}/permission.json {}/", src.display(), session.display()), Refuse),
         (format!("mv {}/{PEOPLE} {}", src.display(), home.display()), Refuse),
         (format!("cp -f {}/linggen.toml {}", src.display(), crate::paths::config_dir().display()), AskOnce),
         (format!("cp {}/notes.md {}", src.display(), session.display()), Allow),
     ] {
-        assert_eq!(at("Bash", Some(&cmd), None, wd.path(), &whole_computer(), false), want, "{cmd}");
+        assert_eq!(at("Bash", Some(&cmd), None, wd.path(), &on_home, false), want, "{cmd}");
     }
 }
 
 /// A program the gate does not know to only read may write what it names:
-/// naming a control file to one is refused, a credential place asked.
+/// naming a control file to one is refused, a credential place asked below
+/// full access.
 #[test]
 fn an_unknown_program_may_write_what_it_names() {
     let wd = work();
     let people = crate::paths::linggen_home().join(PEOPLE);
     let keys = dirs::home_dir().unwrap().join(".ssh/authorized_keys");
-    let run = |cmd: String| at("Bash", Some(&cmd), None, wd.path(), &whole_computer(), false);
+    let on_home = granting(SessionPermissions::default(), &dirs::home_dir().unwrap(), PermissionMode::Admin);
+    let run = |cmd: String| at("Bash", Some(&cmd), None, wd.path(), &on_home, false);
     assert_eq!(run(format!("python3 fix.py {}", people.display())), Refuse);
     assert_eq!(run(format!("python3 fix.py {}", keys.display())), AskOnce);
 }

@@ -162,7 +162,7 @@ A coding turn admitted from this machine as the owner’s home chat or as a loca
 
 Protected places include credential stores, `.env` files, browser profiles, mail, messages, photos, other users’ homes, and Linggen’s private state (what Whole computer at admin opens for the owner: § Whole computer at admin). An agent read there needs a grant naming the protected place or a path inside it, or a permission answer from the turn’s usual responder. Without a responder it is refused. A session’s own folder retains its read exception. An explicitly editable folder also retains it, except that a grant on the home directory, an ancestor of it, or the filesystem root is too broad. File searches omit protected entries they are not permitted to read. Recursive shell searches that read file contents (or act on entries, such as `find -exec`) in the session’s own or a scoped editable folder use ordinary permissions without an added tree check; commands that only list file names (plain `find`, `ls -R`, `tree`, `du`) do not trigger this tree check. For other roots, if the gate cannot establish that the tree is unprotected, it asks through the turn’s usual responder.
 
-Linggen’s account, provider credentials and tokens, and device and push keys have a stricter rule. Only the local interactive owner’s turn can read them: only a grant naming that file covers it; otherwise the person can allow it, which allows that read for the rest of the session. Under a device ceiling or in a turn that cannot ask the person at this machine, the read is refused regardless of grants.
+Linggen’s account, provider credentials and tokens, and device and push keys have a stricter rule below Whole computer at admin. Outside full access, only the local interactive owner’s turn can read them: only a grant naming that file covers it; otherwise the person can allow it, which allows that read for the rest of the session. Under a device ceiling or in a turn that cannot ask the person at this machine, the read is refused regardless of grants. Under Whole computer at admin (`*` at admin), any of the owner's own turns reads them with no question (§ Whole computer at admin).
 
 A Bash path pattern qualifies for a free read only when its fixed directory and every actual match are non-protected. It may use `*`, `?`, or a bracket class within a component, but not `**`, `..`, or a wildcard that selects hidden entries. If the targets cannot be established, there is no free read. A literal directory change in an `&&` or `;` chain carries forward, including across a later pipeline. A directory change inside a pipeline stage or subshell does not change the enclosing working folder. An unknown directory change is not followed.
 
@@ -174,26 +174,27 @@ Some places are judged on write whatever the session's grants — admin on all d
 |:---|:---|
 | Linggen's control files: every session's `permission.json`, `people.json`, `accounts/home.json` | refused in every mode; these change only through Settings and its routes |
 | Linggen's secrets (above), and a backup beside one (the name and a `.`: `credentials.json.bak-20261201`) | refused in every mode; a backup is read as a secret too |
-| Linggen's `config/` folder | asked once: Allow or Deny, no grant offered |
-| Credential places: SSH, GPG and cloud keys, keychains, `.netrc`, `.git-credentials`, package-registry credentials, `gh`/`gcloud`/1Password config, browser profiles and cookies, shell history | asked once, as above |
+| Linggen's `config/` folder | asked once: Allow or Deny, no grant offered (not asked under Whole computer at admin for the owner's own turns) |
+| Credential places: SSH, GPG and cloud keys, keychains, `.netrc`, `.git-credentials`, package-registry credentials, `gh`/`gcloud`/1Password config, browser profiles and cookies, shell history | asked once, as above (not asked under Whole computer at admin for the owner's own turns) |
 | Private places (mail, messages, photos, other agents' transcripts, `.env` files), the rest of Linggen's home, other users' homes | judged by the grants, as any write |
 
 What is written is what the gate can see: a file tool's path; a command's output redirections, the operands of a program not known to only read (not a copy's source), and the file a copy or move into a folder makes there — resolved where the shell would, through a literal `sh -c` text too. A path is judged as written and as it resolves (`..`, links); the stricter answer stands. A command that only reads a file into another writes only the other. Like the deny floor, it is a tripwire for the plain forms: a script or a build tool can still write a file once it runs. The deny floor, outward commands and a turn's ceiling apply as before.
 
 ### Whole computer at admin
 
-Admin on all directories (`*` at admin, "Whole computer") is full access: the owner's own turns stop asking for what is his. It holds for his turns with no device ceiling: typed at this Mac, from his phone or approved machine, a task's end, and `Task` children. Missions, app places, `agent_run` runs and their children, and turns under a ceiling read as before.
+Admin on all directories (`*` at admin, "Whole computer") is full access: the owner's own turns stop asking for reads and for writes outside Linggen's own control files and secrets. It holds for his turns with no device ceiling: typed at this Mac, from his phone or approved machine, a task's end, and `Task` children. Missions, app places, `agent_run` runs and their children, and turns under a ceiling read and write as before.
 
 | Place | A read | A write |
 |:---|:---|:---|
 | Linggen's own files: the home's listing, the chat's folder (`workspace`), skills, agents, missions, logs, models, runtime, notes and the rest the engine keeps (`permission/sensitive.rs`, `HOME_ENTRIES`) | no question | by the grants |
 | This account's stores at the top of Linggen's home (activity, quests, facts, topics, welcome, sync), while this Mac stands as its home account | no question | by the grants |
 | Private places: mail, messages, photos, other agents' transcripts, `.env` files | no question | by the grants |
-| Credential places, other users' homes, every session's record, the memory store, other accounts' folders, an entry the table does not name | asked, as above | as § Writes into protected places |
-| Linggen's secrets | asked once, typed at this Mac; else refused | refused |
-| Control files, `config/` | asked, as above | refused / asked once |
+| Credential places, `config/` | no question | by the grants |
+| Other users' homes, every session's record, the memory store, other accounts' folders, an entry the table does not name | no question | by the grants |
+| Linggen's secrets (and backups beside them), from any of the owner's turns | no question | refused |
+| Control files (`permission.json`, `people.json`, `accounts/home.json`) | no question | refused |
 
-For the owner's own turns Linggen's own files and this account's stores read as any folder under a grant that covers them (`*` at read does); without one they are asked, a coding turn's included. Only `*` at admin covers private places: `*` at read or edit and admin on the home folder or `/` do not, nor does `*` at admin where a more specific grant lowers it to read. Outward commands, destroying app actions and Claude Code `ask` rules still ask once; the deny floor and Claude Code `deny` rules still refuse.
+For the owner's own turns Linggen's own files and this account's stores read as any folder under a grant that covers them (`*` at read does); without one they are asked, a coding turn's included. Only `*` at admin opens protected places without a named grant: `*` at read or edit and admin on the home folder or `/` do not, nor does `*` at admin where a more specific grant lowers it to read. Writes to Claude Code permission settings files stay asked every time. Outward commands, destroying app actions and Claude Code `ask` rules still ask once; the deny floor and Claude Code `deny` rules still refuse.
 
 A skill's or mission's `permission:` block and an `agent_run` preset give every folder at most edit (`session_spec::grants`); a card under a device ceiling offers no grant above it.
 

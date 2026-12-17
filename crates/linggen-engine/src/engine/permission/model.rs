@@ -831,6 +831,7 @@ pub(crate) fn check_permission_under_rules(
         &written_paths(tool, bash_command, file_path, session_cwd),
         action_tier(tool, bash_command, action_tier_override, coding).0,
         format!("{tool} {}", bash_command.or(file_path).unwrap_or(tool)),
+        &read_scope::Reader::new(session_perms, origin, ceiling.is_some()),
     );
     let result = match bash_command.filter(|cmd| {
         tool == "Bash" && (super::outward::is_outward(cmd)
@@ -889,15 +890,16 @@ fn guard_protected_writes(
     written: &[PathBuf],
     tier: PermissionMode,
     tool_summary: String,
+    reader: &read_scope::Reader<'_>,
 ) -> PermissionCheckResult {
     let mut ask = None;
     for path in written {
         match super::sensitive::on_write(path) {
             Some(super::sensitive::OnWrite::Refuse(why)) => return PermissionCheckResult::Blocked(why.into()),
-            Some(super::sensitive::OnWrite::AskOnce(why)) => {
+            Some(super::sensitive::OnWrite::AskOnce(why)) if !reader.is_full_access(path) => {
                 ask.get_or_insert((path, why));
             }
-            None => {}
+            Some(super::sensitive::OnWrite::AskOnce(_)) | None => {}
         }
     }
     let Some((path, why)) = ask else {

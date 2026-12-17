@@ -99,14 +99,15 @@ fn a_turn_under_a_ceiling_reaches_nothing_in_linggens_own_folder() {
     }
     // Elsewhere a read at read is still a read.
     assert!(allowed(&at("Read", None, Some("/ceiling-test/wd/notes.txt"), Some(Read))));
-    assert!(matches!(at("Read", None, Some(secret), None), PermissionCheckResult::NeedsPrompt(_)));
+    assert!(allowed(&at("Read", None, Some(secret), None)));
     let mut named = granted();
     named.set_path_mode(secret, Read);
     let read = |perms| check_permission_at_turn("Read", None, Some(secret), Path::new(WD), perms, None, false, None, ReadOrigin::LocalOwner, None);
     assert!(allowed(&read(&named)));
-    let mut unattended = granted();
-    unattended.interactive = false;
-    assert!(matches!(read(&unattended), PermissionCheckResult::Blocked(_)));
+    let mut read_only = SessionPermissions::default();
+    read_only.set_path_mode("*", Read);
+    read_only.interactive = false;
+    assert!(matches!(read(&read_only), PermissionCheckResult::Blocked(_)));
 }
 
 /// A card a turn under a ceiling shows offers no grant above it: "admin

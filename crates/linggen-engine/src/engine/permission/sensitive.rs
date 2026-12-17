@@ -439,24 +439,25 @@ mod tests {
         places.roots().chain(named).chain(suffixed).map(|root| (root.clone(), root.join("item"))).collect()
     }
 
-    /// Reads as before: `*` (at admin too) does not open a credential place,
-    /// a grant naming it does.
+    /// Below full access (`*` at read), a credential place asks for a read
+    /// until a grant names it; at `*` at admin the owner reads and writes it.
     fn reads_as_before(root: &Path, file: &Path) {
-        assert!(matches!(check("Read", file, &whole_computer()), PermissionCheckResult::NeedsPrompt(_)), "{}", file.display());
-        let named = granting(whole_computer(), root, PermissionMode::Read);
+        let everywhere_read = granting(SessionPermissions::default(), Path::new("*"), PermissionMode::Read);
+        assert!(matches!(check("Read", file, &everywhere_read), PermissionCheckResult::NeedsPrompt(_)), "{}", file.display());
+        let named = granting(everywhere_read, root, PermissionMode::Read);
         assert!(matches!(check("Read", file, &named), PermissionCheckResult::Allowed), "{}", file.display());
+        assert!(matches!(check("Read", file, &whole_computer()), PermissionCheckResult::Allowed), "{}", file.display());
     }
 
-    /// Each credential place: a write is asked once under admin on all
-    /// directories and under a grant naming it; a read is as before.
+    /// Each credential place: a write is asked once under a grant naming it
+    /// (below `*` at admin), and allowed under Whole computer at admin.
     #[test]
     fn every_credential_place_asks_once_for_a_write() {
         for (root, file) in samples(&CREDENTIAL) {
             assert_eq!(kind_of(&file).map(|(kind, _)| kind), Some(Kind::Credential), "{}", file.display());
-            let named = granting(whole_computer(), &root, PermissionMode::Admin);
-            for perms in [whole_computer(), named] {
-                assert!(asked_once(&check("Write", &file, &perms)), "{}", file.display());
-            }
+            let named = granting(SessionPermissions::default(), &root, PermissionMode::Admin);
+            assert!(asked_once(&check("Write", &file, &named)), "{}", file.display());
+            assert!(matches!(check("Write", &file, &whole_computer()), PermissionCheckResult::Allowed), "{}", file.display());
             reads_as_before(&root, &file);
         }
     }
