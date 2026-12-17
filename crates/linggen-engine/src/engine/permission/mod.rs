@@ -96,6 +96,41 @@ mod tests {
     use std::path::Path;
 
     #[test]
+    fn whole_computer_admin_classifies_requested_commands() {
+        let perms = SessionPermissions { path_modes: vec![PathMode {
+            path: "*".into(), mode: PermissionMode::Admin, declared: false,
+        }], ..SessionPermissions::default() };
+        let dir = tempfile::tempdir_in(std::env::var_os("HOME").unwrap()).unwrap();
+        perms.try_save(dir.path()).unwrap();
+        let reloaded = SessionPermissions::load(dir.path());
+        for command in ["cd ../sibling-dir && ls && git status --short", "flutter build ios --simulator"] {
+            for coding in [false, true] {
+                for start in [ReadStart::OwnerTyped, ReadStart::TaskChild(ReadStart::OwnerTyped.standing())] {
+                    for grants in [&perms, &reloaded] {
+                        let result = model::check_permission_at_turn("Bash", Some(command), None,
+                            Path::new("/workspace/project"), grants, None, coding, None, start.standing(), None);
+                        assert!(matches!(result, PermissionCheckResult::Allowed), "{command}, coding={coding}, start={start:?}: {result:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn permission_ask_diagnostic_names_the_deciding_rule() {
+        let perms = SessionPermissions::default();
+        let cwd = Path::new("/workspace/project");
+        for (command, expected) in [("git push origin main", "outward command"), ("flutter build ios --simulator", "beyond grants at")] {
+            let result = check_permission("Bash", Some(command), None, cwd, &perms, None);
+            match result {
+                PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { diagnostic, .. }) =>
+                    assert!(diagnostic.contains(expected), "{command}: {diagnostic}"),
+                other => panic!("{command}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn test_permission_mode_ordering() {
         assert!(PermissionMode::Chat < PermissionMode::Read);
         assert!(PermissionMode::Read < PermissionMode::Edit);

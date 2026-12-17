@@ -197,7 +197,6 @@ impl AgentEngine {
         let bridge = Arc::clone(self.tools.ask_user_bridge()?);
         let agent_id = self.agent_id.clone().unwrap_or_default();
 
-        info!("Permission: awaiting approval for '{}'", tool);
         // A permission answer is parsed against the question as it was asked:
         // the grants offered are for its level only, and it says what "Allow" covers.
         let asked = question.clone();
@@ -890,6 +889,7 @@ impl AgentEngine {
                 once,
                 reason,
                 scoped_read,
+                diagnostic,
             } = prompt_kind;
             let reason = reason.as_deref();
             let tool_summary = with_gate_reason(tool_summary, reason);
@@ -950,6 +950,9 @@ impl AgentEngine {
             };
             let mut question = question;
             permission::without_grants_above(&mut question, self.session_spec.ceiling);
+            let summary: String = tool_summary.chars().take(200).collect();
+            info!("Permission: awaiting approval run_id={:?} call_id={:?} tool={} target={:?} path_modes={:?} rule={:?}",
+                self.run_id, t.tool_call_id, t.canonical, summary, grants.path_modes, diagnostic);
             let answer = self
                 .ask_permission_raw(t.canonical, question, caller_request, wait, t.tool_call_id)
                 .await;

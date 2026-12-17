@@ -80,6 +80,8 @@ pub enum PromptKind {
         /// allow once or deny ([`OnceAsk`] says why it is asked so).
         once: Option<OnceAsk>,
         scoped_read: bool,
+        /// Diagnostic rule chosen by the permission gate, not card copy.
+        diagnostic: String,
     },
 }
 
@@ -912,6 +914,7 @@ fn guard_protected_writes(
         reason: Some(why.into()),
         once: Some(OnceAsk::Rule),
         scoped_read: false,
+        diagnostic: format!("protected write: {why} at {}", path.display()),
     })
 }
 
@@ -1034,6 +1037,7 @@ fn ask_by_rule(
         path,
         directories: Vec::new(),
         tool_summary,
+        diagnostic: if once == Some(OnceAsk::Outward) { "outward command".into() } else { format!("Claude rule: {why}") },
         reason: Some(match reason {
             Some(need) => format!("{why} {need}"),
             None => why,
@@ -1175,7 +1179,8 @@ fn check_grants(
                     {
                         ask.get_or_insert_with(|| {
                             let mut prompt = needs_prompt(root, session_cwd, action_tier, format!("Bash {cmd}"), None);
-                            if let PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { scoped_read, directories, .. }) = &mut prompt {
+                            if let PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { scoped_read, directories, diagnostic, .. }) = &mut prompt {
+                                *diagnostic = format!("protected recursive read at {}", root.display());
                                 *scoped_read = true;
                                 directories.clear();
                             }
@@ -1363,7 +1368,8 @@ fn check_read_target(
             if read_scope::Reader::new(perms, origin, ceiling.is_some()).protection(target).is_none() {
                 return request;
             }
-            if let PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { scoped_read, directories, path, .. }) = &mut request {
+            if let PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { scoped_read, directories, path, diagnostic, .. }) = &mut request {
+                *diagnostic = format!("protected read at {}", target.display());
                 *scoped_read = true;
                 directories.retain(|dir| matches!(read_scope::decide(target, &SessionPermissions {
                     path_modes: vec![super::PathMode { path: dir.clone(), mode: PermissionMode::Read, declared: false }],
@@ -1436,6 +1442,7 @@ fn needs_prompt(
         reason,
         once: None,
         scoped_read: false,
+        diagnostic: format!("beyond grants at {}", target.display()),
     })
 }
 
@@ -1485,6 +1492,7 @@ fn ask_outward(
         reason,
         once: Some(OnceAsk::Outward),
         scoped_read: false,
+        diagnostic: "outward command".into(),
     })
 }
 
@@ -1523,6 +1531,7 @@ pub(crate) fn ask_destroys(result: PermissionCheckResult, tool: &str, session_cw
         }),
         once: Some(once.unwrap_or(OnceAsk::Destroys)),
         scoped_read: false,
+        diagnostic: "destructive action".into(),
     })
 }
 
