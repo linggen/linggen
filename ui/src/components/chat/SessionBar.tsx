@@ -372,7 +372,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
                 ))}
               </span>
             )}
-            {model.low && <span className="shrink-0 font-semibold text-red-600 dark:text-red-400" data-testid="session-low">{model.low.text}</span>}
+            {model.context && <span className={cn('shrink-0', model.context.low ? 'font-semibold text-red-600 dark:text-red-400' : DIM)} data-testid={model.context.low ? 'session-low' : 'session-context'}>{model.context.text}</span>}
             <ChevronDown size={10} className="shrink-0 text-slate-400" />
           </button>
           {open === 'model' && <Panel id="bar-panel-model" anchor={pills.model} row={row}><ModelPanel model={model} sessionId={sessionId} level={level} onClose={() => setOpen(null)} /></Panel>}

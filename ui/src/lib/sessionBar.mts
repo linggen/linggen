@@ -190,8 +190,8 @@ export interface BarView {
     /** The pill left a window out (narrow shows only the low ones): the panel lists them. When the pill shows every
      *  window the panel does not say them again. */
     usageInPanel: boolean;
-    /** The context nearly full, else null. */
-    low: null | { text: string };
+    /** The context figure (`contextNote`), else null; `low` is drawn red. */
+    context: null | { text: string; low: boolean };
     choices: ModelChoice[];
     fallbackOn: boolean;
     /** The fallback row links to Settings → Models (owner only: a consumer cannot set the list). */
@@ -240,12 +240,16 @@ export function usageFigures(windows: readonly UsageWindow[], narrow: boolean): 
   return narrow ? all.filter((figure) => figure.low) : all;
 }
 
-/** The note that the context is nearly full (under LOW_BELOW left); else null. Narrow keeps the figure only. */
-export function lowNote(context: BarFacts['context'], narrow: boolean): { text: string } | null {
+/** The context figure in the model pill, as share LEFT like the allowance windows. A model with no allowance
+ *  windows (DeepSeek, a key, local) always shows it when there is room — Hanli 2026-12-17: 「选deepseek等其他模型时,
+ *  确保显示ctx 百分比吧」; one with windows (ChatGPT) shows it only when nearly full (under LOW_BELOW left), so the pill
+ *  stays short. Narrow keeps only the low figure. Null before the first turn (no tokens yet). */
+export function contextNote(context: BarFacts['context'], narrow: boolean, hasWindows: boolean): { text: string; low: boolean } | null {
   if (!context || context.limit <= 0 || context.tokens <= 0) return null;
   const left = Math.max(0, 100 - contextPercent(context.tokens, context.limit));
-  if (left >= LOW_BELOW) return null;
-  return { text: (narrow ? '{left}% left' : 'Context {left}% left').replace('{left}', String(left)) };
+  const low = left < LOW_BELOW;
+  if (!low && (narrow || hasWindows)) return null;
+  return { text: (narrow ? '{left}% left' : 'Context {left}% left').replace('{left}', String(left)), low };
 }
 
 function whereOf(f: BarFacts, narrow: boolean): BarView['where'] {
@@ -319,7 +323,7 @@ function modelOf(f: BarFacts, narrow: boolean): BarView['model'] {
     levels: s && inUse?.effort ? [...inUse.effort] : [],
     usage: usageFigures(f.windows, narrow),
     usageInPanel: usageFigures(f.windows, narrow).length < f.windows.length,
-    low: lowNote(f.context, narrow),
+    context: contextNote(f.context, narrow, f.windows.length > 0),
     choices: choicesOf(f, defaultId, now),
     fallbackOn: s?.model_fallback !== false,
     canSetFallbacks: !f.consumer,

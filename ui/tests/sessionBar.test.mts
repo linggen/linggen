@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { BAR, LOW_BELOW, NARROW_BELOW, barView, lowNote, shortModelName, usageFigures, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
+import { BAR, LOW_BELOW, NARROW_BELOW, barView, contextNote, shortModelName, usageFigures, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
 const ZH: Record<string, string> = new Function(
@@ -32,7 +32,7 @@ test('wide: where, a permission pill and a model pill, the level right after the
   assert.deepEqual([v.permission?.mode, v.permission?.scope], ['admin', BAR.allFolders]);
   assert.equal(v.model?.name, 'gpt-6.1-terra');
   assert.deepEqual(v.model?.thinking, { level: 'medium', word: 'Medium effort', prefixed: true });
-  assert.equal(v.model?.low, null, 'the context is not nearly full');
+  assert.equal(v.model?.context, null, 'no turn yet: no context figure');
 });
 
 test('narrow: the same three things, names shortened, tags and scope left to the panels', () => {
@@ -109,10 +109,10 @@ test('the allowance is written as "5h 6%" figures (share left): every window whe
 });
 
 test('a context nearly full is called out; no limit known says nothing', () => {
-  assert.equal(lowNote({ tokens: 93_000, limit: 100_000 }, false)?.text, 'Context 7% left');
-  assert.equal(lowNote({ tokens: 93_000, limit: 100_000 }, true)?.text, '7% left');
-  assert.equal(lowNote({ tokens: 93_000, limit: 0 }, false), null);
-  assert.equal(lowNote({ tokens: 20_000, limit: 100_000 }, false), null);
+  assert.deepEqual(contextNote({ tokens: 93_000, limit: 100_000 }, false, true), { text: 'Context 7% left', low: true });
+  assert.deepEqual(contextNote({ tokens: 93_000, limit: 100_000 }, true, true), { text: '7% left', low: true });
+  assert.equal(contextNote({ tokens: 93_000, limit: 0 }, false, false), null);
+  assert.equal(contextNote({ tokens: 20_000, limit: 100_000 }, false, true), null, 'ChatGPT: windows shown, context only when low');
 });
 
 test('every note is put into Chinese by the page\'s own table', () => {
@@ -282,4 +282,10 @@ test('peak tag appears in dropdown and on wide chip only inside peak window, and
 test('the fallback row links to Settings → Models for the owner only', () => {
   assert.equal(barView(facts()).model?.canSetFallbacks, true);
   assert.equal(barView(facts({ consumer: true, engineDefault: null })).model?.canSetFallbacks, false);
+});
+
+test('a model with no allowance windows always shows its context left in the pill (wide)', () => {
+  assert.deepEqual(contextNote({ tokens: 20_000, limit: 100_000 }, false, false), { text: 'Context 80% left', low: false });
+  assert.equal(contextNote({ tokens: 20_000, limit: 100_000 }, true, false), null, 'narrow: only when low');
+  assert.equal(contextNote({ tokens: 0, limit: 100_000 }, false, false), null, 'no turn yet');
 });
