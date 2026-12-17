@@ -69,7 +69,8 @@ Three destinations, picked from the utterance itself:
    tight — every core row costs tokens on every prompt.
 
 2. **`--tier semantic`** — long-term goals / vision, preferences
-   (the nightly dream gives a standing rule its index line; write none),
+   (a standing rule the user states also gets a one-line `summary`, ≤ 80
+   chars: it puts the row in the index at once),
    decisions whose reasoning is the retrieval value, cross-project
    tech gotchas. Use this when the user **explicitly** asked to
    remember it (*"remember X"*, *"记住 X"*) or used commitment language.
@@ -119,7 +120,8 @@ adding each candidate:
 
 Semantic write (long-term durable; `--scope <dir>` when it is about
 another directory than the session's, `--global` when it is about the
-person; never a summary — the dream writes those):
+person; add `--summary "<one line, ≤ 80 chars>"` for a standing rule, and
+for nothing else):
 
 ```
 ling mem add "<content>" --tier semantic --type <fact|preference|decision|learned> --from <user|agent> [--scope <dir>|--global]

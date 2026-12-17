@@ -109,10 +109,12 @@ async fn the_mcp_door_takes_the_persons_remember_this_and_hides_the_dreams_field
 async fn a_summary_alone_does_not_raise_a_row() {
     let m = Mem::start().await;
     let rule = m
-        .ok("add", json!({"content": "Always run the tests first", "summary": "tests first", "dream": true, "from": "user"}))
+        .ok("add", json!({"content": "Always run the tests first", "summary": "tests first", "from": "user"}))
         .await;
     assert_eq!(rule["fact"]["tier"], "episodic", "{rule}");
-    assert_eq!(rule["fact"]["summary"], "tests first");
+    // A short-term row takes no index line, and the answer says why.
+    assert!(rule["fact"].get("summary").is_none(), "{rule}");
+    assert_eq!(rule["summary_note"], "summary not taken: only a long-term row has an index line");
     assert!(
         rule.get("placed").is_none(),
         "nothing asked, nothing moved: {rule}"
@@ -166,9 +168,9 @@ async fn a_raise_by_update_needs_the_same_warrant() {
         .await;
     assert_eq!(down["tier"], "episodic");
     let note = m
-        .ok("update", json!({"id": id(&staged), "summary": "tea", "dream": true}))
+        .ok("update", json!({"id": id(&staged), "type": "preference"}))
         .await;
-    assert_eq!(note["summary"], "tea");
+    assert_eq!(note["type"], "preference");
     // A raise still meets the cap.
     let over = m.add(json!({"content": "x".repeat(601)})).await;
     let capped = m

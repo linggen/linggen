@@ -61,7 +61,7 @@ never write them.
   `SWEEP removed=<n>` → `SETTLE <row-id> [<kind>] merged|kept "<why>"`
   per item the audit settled itself → `QUEUE <row-id> [<kind>]
   "<question>"` per row left for the user → `FIX <id> <field>=<new>
-  (was <old>) "<why>"` per scope/summary fix → one final totals
+  (was <old>) "<why>"` per scope fix or filled summary → one final totals
   sentence (settled and left-to-solve counts included). These lines are the
   run's record of every change it made on its own. Never print a
   status line for a call you didn't make.
@@ -276,29 +276,25 @@ What stays open is the rare leftover for the attended `/linggen:solve`.
 
 ## Scope and index lane
 
-Fixes you apply yourself, never leave for solve. The summary fixes are
-the Linggen engine's memory agent's alone: its calls carry the dream's
-stamp, and memory drops a summary from any other caller (`summary_note`
-in the answer). A pass a host runs itself fixes scope only and prints no
-`FIX … summary=` line. A row's scope and
-summary say where it is filed and how its directory's index shows it,
-not what it says. A row with a `summary` is in the index, every other
-row is not: change them on any row, `from=user` included, via
-`memory_update` (CLI: `ling mem edit`) — never its `content`. While
-judging, fix:
+Fixes you apply yourself, never leave for solve. The agent that saved a
+standing rule writes its `summary` (2026-12-17); you only fill the ones
+that are missing, and never rewrite or clear a line a row already has (the
+engine's memory agent's calls carry the dream's stamp, and memory keeps
+the line and says so in `summary_note`; a pass a host runs itself has no
+stamp, so hold to it yourself). A row's scope and summary say where it is
+filed and how its directory's index shows it, not what it says. A long-term
+row with a `summary` is in the index, every other row is not: change them
+on any row, `from=user` included, via `memory_update` (CLI: `ling mem
+edit`) — never its `content`. While judging, fix:
 
 - **scope** — filed under the wrong directory →
   `memory_update {"id":"<id>","scope":"<absolute dir>"}` (CLI: `--scope <dir>`); about
   the person but filed under a project → `{"id":"<id>","global":true}`
   (CLI: `--clear-scope`);
-- **index in** — a `from=user` standing rule ("always…", "never…",
-  "from now on…", "以后都…") with no `summary` →
-  `{"id":"<id>","summary":"<one line, ≤ 80 chars>"}`;
-- **index out** — a row with a `summary` that is no standing rule, or no
-  longer holds → `{"id":"<id>","summary":""}`, with nothing else in the
-  call;
-- **summary** — one that misreads its row →
-  `{"id":"<id>","summary":"<one line>"}`.
+- **index in** — a long-term `from=user` standing rule ("always…",
+  "never…", "from now on…", "以后都…") with no `summary` →
+  `{"id":"<id>","summary":"<one line, ≤ 80 chars>"}`. A row that has one is
+  left alone, whatever it says.
 
 Only when sure; unsure → leave it (no status is set). At most 10 per
 run, one line each: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`.

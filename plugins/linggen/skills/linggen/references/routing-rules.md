@@ -201,9 +201,10 @@ rows.
   directory; `global: true` when it is about the person. Core has none.
 - **Summary** — one line, ≤ 80 chars, for a standing rule and nothing
   else. It puts the row in its scope's index: the line loads at every
-  session start there. The nightly dream alone writes and clears it
-  (2026-12-11); anyone else's is dropped, and the answer says so
-  (`summary_note`). A merge with `replace_ids` keeps a member's line.
+  session start there. The agent writes it when it saves the rule, and the
+  row is in the index at once (2026-12-17); on a short-term row it is
+  dropped and the answer says so (`summary_note`). The nightly dream only
+  fills a missing one. A merge with `replace_ids` keeps a member's line.
 
 ## What came of it, and until when
 

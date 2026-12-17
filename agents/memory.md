@@ -127,8 +127,9 @@ request):
      the promoted row findable from there. A row with no `scope` gets
      none — never this session's own directory. Carry the row's
      `summary` when it has one: it is a standing rule, and stays in its
-     directory's index. Write none for a row without one: whether it
-     joins the index is the scope and index lane's call (below). Do NOT
+     directory's index. Write none for a row without one: a promoted
+     standing rule that has none is filled in by the scope and index lane
+     (below). Do NOT
      pass `id`.
      **The promote bar — state + lessons, never events.** Test: strip
      the date and the commit hash — still useful in three months?
@@ -380,7 +381,10 @@ Read each member in full (`memory_search` op=get), then exactly one of:
 
 Then the **scope and index lane** — fixes you apply yourself, never
 leave for the solve. A row's scope and summary say where it is filed and
-how its directory's index shows it, not what it says. A row with a
+how its directory's index shows it, not what it says. The agent that saved
+a standing rule writes its `summary` (2026-12-17); you only fill the ones
+that are missing — never rewrite or clear a line a row already has (the
+store keeps it and answers `summary_note`). A long-term row with a
 `summary` is in the index, every other row is not: change them on any row,
 `from=user` included, with `memory_update` — and never touch its
 `content` here. While judging (the day's promotions, the audit's
@@ -391,16 +395,10 @@ candidates), fix:
   cross-project dev rule inside one repo) →
   `memory_update {"id":"<id>","scope":"<absolute dir>"}`; a row about
   the person filed under a project → `{"id":"<id>","global":true}`;
-- **index in** — a `from=user` preference or decision that reads as a
-  standing rule ("always…", "never…", "from now on…", "以后都…") and
-  has no `summary` → `{"id":"<id>","summary":"<one line, ≤ 80 chars,
-  what the rule is>"}`;
-- **index out** — a row with a `summary` that is no standing rule, or
-  whose rule no longer holds → `{"id":"<id>","summary":""}`, with
-  nothing else in the call: an empty summary beside another change
-  clears nothing;
-- **summary** — one that misreads its row →
-  `{"id":"<id>","summary":"<one line>"}`.
+- **index in** — a long-term `from=user` preference or decision that
+  reads as a standing rule ("always…", "never…", "from now on…", "以后都…")
+  and has no `summary` → `{"id":"<id>","summary":"<one line, ≤ 80 chars,
+  what the rule is>"}`. A row that has one is left alone, whatever it says.
 
 Change a row only when you are sure; when unsure, leave it as it is —
 no status is set. At most 10 such changes per run, one `FIX` line
@@ -672,7 +670,7 @@ run.
 - Looked at an old row (review): `LOOK <id> kept|updated|moved "<why, ≤60 chars>"`
 - Settled a candidate yourself (audit): `SETTLE <row-id> [<kind>] merged|kept "<why, ≤60 chars>"`
 - Left a row for the solve (audit, review): `QUEUE <row-id> [<kind>] "<question, ≤60 chars>"`
-- Scope/summary fix: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`
+- Scope fix or filled summary: `FIX <id> <field>=<new value> (was <old>) "<why, ≤60 chars>"`
 - Rejected marker candidate (condense): `SKIP <id> unrelated`
 - User declined a merge (attended review): `SKIP <id> declined`
 - Review skipped (AskUser timeout/error): `REVIEW skipped`

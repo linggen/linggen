@@ -57,18 +57,19 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   `sort`, `limit`, `offset`. A call with only `query` is a semantic search. An
   `id` or list filters without `op` are refused with the form that works.
 - **`memory_add`** — `content` (required), `type`, `from`, `tier`, `scope`,
-  `status`, `global`, `replace_ids`, `user_directed`,
+  `summary`, `status`, `global`, `replace_ids`, `user_directed`,
   `occurred_at`, and `host`, `source_session`, `writer_host`,
   `writer_session`, `cwd`, `root` (filled by the host).
 - **`memory_update`** — `id` (required), `content`, `type`, `tier`, `scope`,
-  `global`, `status`, `user_directed`, and `writer_host`, `writer_session`
+  `summary` (an empty string on its own clears it), `global`, `status`, `user_directed`, and `writer_host`, `writer_session`
   (filled by the host: who wrote the row last, the store's claim on an
   `active` task, `memory-spec.md` § Tasks). It takes no `host`, `cwd`,
   `root` or `source_session`; a stamped one is refused. `memory_delete` and
   `memory_upkeep op=task_commit` take the same two writer fields.
-- `summary` (both) is taken but not shown: it is the nightly dream's alone
-  (2026-12-11, `memory-spec.md` § Scope & index). Anyone else's is dropped
-  and the answer says so in `summary_note`.
+- `summary` (both) is the agent's again since 2026-12-17 (`memory-spec.md`
+  § Scope & index): a standing rule's one line, in the index at once. On a
+  short-term or core row it is dropped and the answer says so in
+  `summary_note`; the dream's call only fills a missing one.
 - **`memory_delete`** — `id`, and the host-filled `writer_host`, `writer_session`.
 - Fields retired 2026-12-04 (`indexed`, `outcome`, `review_at`, `bump_recalled`,
   `bump_used`, `from: derived`) are refused like any unknown field since

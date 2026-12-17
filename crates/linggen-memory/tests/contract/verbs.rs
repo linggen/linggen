@@ -101,21 +101,21 @@ async fn add_batch_writes_every_non_blank_row_as_given() {
 async fn a_summary_is_a_rows_place_in_the_index() {
     let m = Mem::start().await;
     let rule = m
-        .add(json!({"content": "Alex signs commits,\nalways", "summary": "Alex signs commits, always", "dream": true}))
+        .add(json!({"content": "Alex signs commits,\nalways", "summary": "Alex signs commits, always", "tier": "semantic", "user_directed": true}))
         .await;
     assert_eq!(
         scrub(&rule),
-        row("Alex signs commits,\nalways", "fact", "episodic", "agent", json!({"summary": "Alex signs commits, always"}))
+        row("Alex signs commits,\nalways", "fact", "semantic", "agent", json!({"summary": "Alex signs commits, always"}))
     );
-    let listed = m.ok("list", json!({"episodic": true, "has_summary": true})).await;
+    let listed = m.ok("list", json!({"has_summary": true})).await;
     assert_eq!(listed[0]["id"], rule["id"]);
-    m.add(json!({"content": "Go uses tabs", "summary": "Go uses tabs", "dream": true, "scope": "/opt/alex/go", "cwd": "/opt/alex/go"})).await;
+    m.add(json!({"content": "Go uses tabs", "summary": "Go uses tabs", "tier": "semantic", "user_directed": true, "scope": "/opt/alex/go", "cwd": "/opt/alex/go"})).await;
     let start = m.ok("session_start", json!({"cwd": "/opt/alex/go", "root": "/opt/alex/go"})).await;
     assert_eq!(start["index"][0]["summary"], "Go uses tabs");
     assert!(!start.to_string().contains("\"indexed\""), "{start}");
-    let out = m.ok("update", json!({"id": rule["id"], "summary": "", "dream": true})).await;
+    let out = m.ok("update", json!({"id": rule["id"], "summary": ""})).await;
     assert!(out.get("summary").is_none(), "{out}");
-    let rest = m.ok("list", json!({"episodic": true, "has_summary": false})).await;
+    let rest = m.ok("list", json!({"has_summary": false})).await;
     assert_eq!(rest.as_array().unwrap().len(), 1, "{rest}");
 }
 
@@ -349,7 +349,6 @@ async fn update_sets_and_clears_each_field() {
                 "scope": "/opt/alex/run",
                 "host": "codex",
                 "summary": "runs Saturdays",
-                "dream": true,
                 "occurred_at": "2026-11-01",
             }),
         )
@@ -379,7 +378,6 @@ async fn update_sets_and_clears_each_field() {
                 "clear_host": true,
                 "clear_summary": true,
                 "clear_occurred_at": true,
-                "dream": true,
             }),
         )
         .await;
@@ -396,7 +394,7 @@ async fn update_sets_and_clears_each_field() {
     let both = m
         .ok(
             "update",
-            json!({"id": id, "summary": "runs", "clear_summary": true, "global": true, "dream": true}),
+            json!({"id": id, "summary": "runs", "clear_summary": true, "global": true}),
         )
         .await;
     assert_eq!(both["summary"], "runs");

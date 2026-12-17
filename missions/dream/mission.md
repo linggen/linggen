@@ -83,7 +83,7 @@ kickoff-then:
       `status: close`, a `SETTLE` line), leave for the solve only the
       ones you cannot tell — `status: todo` and the question on the
       newest member, naming ALL the others (a `QUEUE` line). Then the scope and index lane per your system
-      prompt: apply the sure scope / summary fixes yourself (a
+      prompt: apply the sure scope fixes and fill missing summaries yourself (a
       `FIX` line each, at most 10). Then reply exactly: DONE.
 kickoff:
   - >-
@@ -299,7 +299,7 @@ For evidence, prefer Read, Grep and Glob before Bash.
   `SETTLE` line); leave for the solve only the ones you cannot tell —
   the question on the newest member, naming ALL the others (a `QUEUE`
   line each); then the scope and index lane — apply up to
-  10 sure scope / summary fixes yourself via `memory_update`
+  10 sure scope fixes or missing-summary fills yourself via `memory_update`
   (a `FIX` line each; never the row's content or status); reply
   `DONE`. The capped fetches are the
   nightly budget; leftovers wait for tomorrow. Every audit merge

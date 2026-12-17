@@ -56,7 +56,6 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     };
 
     let asked = Asked::of(req.summary.as_deref(), req.clear_summary, req.dream);
-    let index_note = asked.note();
     let mut patch = MemoryPatch {
         content: req.content,
         r#type: req.r#type,
@@ -89,9 +88,12 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     }
     // A write with nothing to change is no edit: the counts an older plugin
     // sends after a turn, or a retired field alone.
-    if patch == MemoryPatch::default() && matches!(asked, Asked::Nothing | Asked::NotTheDreams) && req.log_line.is_none() {
+    // The summary is part of that: asked at the tier the row has (a tier
+    // change is a change, and asks again below).
+    let unchanged = asked.clone().settle(existing.summary.as_deref(), existing.tier);
+    if patch == MemoryPatch::default() && unchanged.summary == existing.summary && req.log_line.is_none() {
         let mut result = fact_public(&existing);
-        if let Some(note) = index_note {
+        if let Some(note) = unchanged.note {
             result[crate::memory::index::NOTE_KEY] = serde_json::json!(note);
         }
         return Ok(result);
@@ -196,7 +198,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     if target_tier == Tier::Core {
         patch.scope = Some(None);
     }
-    patch.summary = Some(asked.summary(existing.summary.as_deref(), target_tier));
+    let settled = asked.settle(existing.summary.as_deref(), target_tier);
+    patch.summary = Some(settled.summary);
+    let index_note = settled.note;
     if tier_rank(target_tier) < tier_rank(existing.tier) {
         // Down from long-term: for the user's own words the sweep would
         // delete them, so only the person may do it (`voice`).
@@ -694,24 +698,26 @@ mod tests {
         assert!(call(&state, "update", serde_json::json!({"id": "nope"})).await.is_err());
     }
 
-    /// In and out of the index.
+    /// In and out of the index: the agent's own line and clear, on a row that
+    /// is long-term.
     #[tokio::test]
     async fn a_row_enters_the_index_by_its_summary_and_leaves_when_it_is_cleared() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
-        let added = call(&state, "add", serde_json::json!({"content": "Run the tests first, always"})).await.unwrap();
+        let added = call(&state, "add", serde_json::json!({"content": "Run the tests first, always", "tier": "semantic", "user_directed": true})).await.unwrap();
         let id = added["fact"]["id"].as_str().unwrap().to_string();
         for (say, want) in [
             (serde_json::json!({"summary": "tests first"}), Some("tests first")),
             (serde_json::json!({"summary": ""}), None),
             (serde_json::json!({"summary": "tests first"}), Some("tests first")),
+            // The agent's line replaces its own.
+            (serde_json::json!({"summary": "run tests first"}), Some("run tests first")),
             // Filled in beside a change, an empty one says nothing.
-            (serde_json::json!({"type": "preference", "summary": ""}), Some("tests first")),
+            (serde_json::json!({"type": "preference", "summary": ""}), Some("run tests first")),
             (serde_json::json!({"clear_summary": true}), None),
         ] {
             let mut args = say.clone();
             args["id"] = serde_json::json!(id);
-            args["dream"] = serde_json::json!(true);
             let row = call(&state, "update", args).await.unwrap();
             assert_eq!(row.get("summary").and_then(Value::as_str), want, "{say}");
             assert!(row.get("indexed").is_none(), "{row}");
@@ -719,20 +725,43 @@ mod tests {
         }
     }
 
-    /// The summary is the dream's alone (`memory::index`): an agent's line or
-    /// clear, on an add or an update, the person's warrant beside it or not,
-    /// changes nothing and is said as not taken; the call is not refused.
+    /// An agent's line on a long-term row is taken on an add and on an
+    /// update; on a short-term row it is dropped and the answer says why,
+    /// the call not refused (`memory::index`).
     #[tokio::test]
-    async fn an_agents_summary_is_dropped_and_said_so() {
-        use crate::memory::index::{NOTE_KEY, NOT_THE_DREAMS};
+    async fn an_agents_summary_is_kept_on_a_long_term_row_and_dropped_on_a_short_term_one() {
+        use crate::memory::index::{NOTE_KEY, NOT_LONG_TERM};
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
-        let added = call(&state, "add", serde_json::json!({"content": "Run the tests first, always", "summary": "tests first", "tier": "semantic", "user_directed": true})).await.unwrap();
-        assert!(added["fact"].get("summary").is_none(), "{added}");
-        assert_eq!(added[NOTE_KEY], NOT_THE_DREAMS);
-        let id = added["fact"]["id"].as_str().unwrap().to_string();
-        let dreamed = call(&state, "update", serde_json::json!({"id": id, "summary": "tests first", "dream": true, "user_directed": true})).await.unwrap();
-        assert_eq!(dreamed["summary"], "tests first");
+        let rule = call(&state, "add", serde_json::json!({"content": "Run the tests first, always", "summary": "tests first", "tier": "semantic", "user_directed": true})).await.unwrap();
+        assert_eq!(rule["fact"]["summary"], "tests first", "{rule}");
+        assert!(rule.get(NOTE_KEY).is_none(), "{rule}");
+        let note = call(&state, "add", serde_json::json!({"content": "Tried the tests first today", "summary": "tests first today"})).await.unwrap();
+        assert_eq!(note["fact"]["tier"], "episodic", "{note}");
+        assert!(note["fact"].get("summary").is_none(), "{note}");
+        assert_eq!(note[NOTE_KEY], NOT_LONG_TERM);
+        let id = note["fact"]["id"].as_str().unwrap().to_string();
+        let said = call(&state, "update", serde_json::json!({"id": id, "summary": "tests first today"})).await.unwrap();
+        assert!(said.get("summary").is_none(), "{said}");
+        assert_eq!(said[NOTE_KEY], NOT_LONG_TERM);
+        // Raised with its line in one call, it is a standing rule.
+        let raised = call(&state, "update", serde_json::json!({"id": id, "summary": "tests first today", "tier": "semantic", "user_directed": true})).await.unwrap();
+        assert_eq!(raised["summary"], "tests first today", "{raised}");
+        assert!(raised.get(NOTE_KEY).is_none(), "{raised}");
+    }
+
+    /// The dream fills a standing rule's missing line and never rewrites or
+    /// clears one (`memory::index`): said as kept, the call not refused.
+    #[tokio::test]
+    async fn the_dream_fills_a_missing_summary_and_never_overwrites_one() {
+        use crate::memory::index::{NOTE_KEY, THE_DREAM_ONLY_FILLS};
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        let bare = call(&state, "add", serde_json::json!({"content": "Run the tests first, always", "tier": "semantic", "user_directed": true})).await.unwrap();
+        let id = bare["fact"]["id"].as_str().unwrap().to_string();
+        let filled = call(&state, "update", serde_json::json!({"id": id, "summary": "tests first", "dream": true})).await.unwrap();
+        assert_eq!(filled["summary"], "tests first", "{filled}");
+        assert!(filled.get(NOTE_KEY).is_none(), "{filled}");
         for say in [
             serde_json::json!({"summary": "something else"}),
             serde_json::json!({"summary": ""}),
@@ -741,14 +770,19 @@ mod tests {
         ] {
             let mut args = say.clone();
             args["id"] = serde_json::json!(id);
+            args["dream"] = serde_json::json!(true);
             let row = call(&state, "update", args).await.unwrap();
             assert_eq!(row["summary"], "tests first", "{say}");
-            assert_eq!(row[NOTE_KEY], NOT_THE_DREAMS, "{say}");
+            assert_eq!(row[NOTE_KEY], THE_DREAM_ONLY_FILLS, "{say}");
         }
+        // The agent's own line still replaces it.
+        let agent = call(&state, "update", serde_json::json!({"id": id, "summary": "tests first, always"})).await.unwrap();
+        assert_eq!(agent["summary"], "tests first, always", "{agent}");
     }
 
     /// A `replace_ids` merge of a row in the index keeps its line (the first
-    /// loser's that has one); the dream's own line beats it.
+    /// loser's that has one); an agent's own line beats it, the dream's does
+    /// not.
     #[tokio::test]
     async fn a_merge_keeps_the_replaced_rows_line() {
         let dir = tempfile::tempdir().unwrap();
@@ -765,6 +799,9 @@ mod tests {
         assert_eq!(merged["fact"]["tier"], "semantic", "{merged}");
         assert_eq!(merged["fact"]["summary"], "green tea", "{merged}");
         let dreamed = call(&state, "add", serde_json::json!({"content": "Alex drinks his tea hot", "replace_ids": [ids[2]], "summary": "hot tea", "dream": true})).await.unwrap();
-        assert_eq!(dreamed["fact"]["summary"], "hot tea", "{dreamed}");
+        assert_eq!(dreamed["fact"]["summary"], "hot", "{dreamed}");
+        assert_eq!(dreamed[crate::memory::index::NOTE_KEY], crate::memory::index::THE_DREAM_ONLY_FILLS);
+        let said = call(&state, "add", serde_json::json!({"content": "Alex drinks his tea hot, always", "replace_ids": [dreamed["fact"]["id"]], "summary": "hot tea"})).await.unwrap();
+        assert_eq!(said["fact"]["summary"], "hot tea", "{said}");
     }
 }

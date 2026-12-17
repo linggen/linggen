@@ -17,12 +17,12 @@ fn id(v: &Value) -> String {
 async fn a_write_with_a_key_from_a_later_build_is_taken() {
     let m = Mem::start().await;
     let row = m
-        .add(json!({"content": "Alex keeps bees", "from_a_later_build": "x"}))
+        .add(json!({"content": "Alex keeps bees", "tier": "semantic", "user_directed": true, "from_a_later_build": "x"}))
         .await;
     let edited = m
         .ok(
             "update",
-            json!({"id": id(&row), "summary": "bees", "dream": true, "from_a_later_build": "y"}),
+            json!({"id": id(&row), "summary": "bees", "from_a_later_build": "y"}),
         )
         .await;
     assert_eq!(edited["summary"], "bees");

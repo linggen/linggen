@@ -71,8 +71,8 @@ memory_add {
 
 No `cwd` / `scope`: with `replace_ids` memory files the survivor
 under the members' common directory (none when any member has none).
-Never pass `summary`: the survivor keeps the first member's index line
-itself, and only the nightly dream writes one.
+Pass no `summary` unless the merged rule's line must change: the survivor
+keeps the first member's index line itself.
 CLI: `ling mem add "<survivor>" --tier semantic --replace <id>` per
 member — the same atomic call.
 

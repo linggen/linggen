@@ -27,7 +27,7 @@ test('emptying a nullable field clears it; filling one sets it', () => {
   assert.deepEqual(set, { scope: '/Users/alex/harbor' });
 });
 
-test('the summary is never in an edit: the nightly dream writes it', () => {
+test('the summary is never in an edit: the page shows it read-only', () => {
   assert.equal('summary' in draftOf(row), false);
   assert.equal(patchOf({ ...row, summary: 'other' }, draftOf(row)), null);
 });

@@ -151,7 +151,7 @@ async fn cross_tier_dedup_promotes_or_merges() {
     let again = m
         .ok(
             "add",
-            json!({"content": "Alex bakes sourdough", "summary": "bakes", "dream": true, "source_session": "s-9"}),
+            json!({"content": "Alex bakes sourdough", "summary": "bakes", "tier": "semantic", "user_directed": true, "source_session": "s-9"}),
         )
         .await;
     assert_eq!(

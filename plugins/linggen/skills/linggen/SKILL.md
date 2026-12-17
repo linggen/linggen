@@ -287,10 +287,11 @@ CLAUDE.md: a session sees its directory and every parent.
   session cwd. `global: true` = about the person.
 - **Index.** A row's `summary` puts it into every session under its
   scope at start (nearest dir first, 7000-char budget): `## Index —
-  <dir>` then `- summary (id=…)`. The nightly dream alone writes and
-  clears summaries (2026-12-11); never send one — memory drops it and
-  says so (`summary_note`). A standing rule said today is in the index
-  the next night; recall finds it before. An index line is a pointer —
+  <dir>` then `- summary (id=…)`. When you save a standing rule
+  (tier semantic), send its one-line `summary` (≤ 80 chars, 2026-12-17): it
+  is in the index at once, from the next session on. On a short-term row
+  memory drops it and says so (`summary_note`); the nightly dream only fills
+  a missing one. An index line is a pointer —
   `memory_search {op:"get", id}` the row when it bears on the task.
 - **Moving.** `memory_update {"id","scope":"<abs dir>"}` (`~/` allowed)
   moves a row; `global: true` makes it about the person.

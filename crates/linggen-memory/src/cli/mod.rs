@@ -232,6 +232,11 @@ pub struct AddArgs {
     #[arg(long)]
     pub root: Option<String>,
 
+    /// One line (≤ 80 chars) saying what a standing rule is for: puts the
+    /// row in its directory's index, which every session there starts with.
+    #[arg(long)]
+    pub summary: Option<String>,
+
     /// Store the row with no scope: it is about the person.
     #[arg(long)]
     pub global: bool,
@@ -506,6 +511,14 @@ pub struct UpdateArgs {
 
     #[arg(long)]
     pub content: Option<String>,
+
+    /// New one-line summary (≤ 80 chars).
+    #[arg(long)]
+    pub summary: Option<String>,
+
+    /// Remove the summary: the row leaves its directory's index.
+    #[arg(long)]
+    pub clear_summary: bool,
 
     #[arg(long, value_enum)]
     pub r#type: Option<CliMemoryType>,
@@ -954,6 +967,11 @@ async fn cmd_add(
     } else {
         args.scope.clone().or(args.cwd)
     };
+    let settled = Asked::of(args.summary.as_deref(), false, false).settle(None, fact.tier);
+    if let Some(note) = settled.note {
+        eprintln!("{}: {note}", crate::memory::index::NOTE_KEY);
+    }
+    fact.summary = settled.summary;
     fact.occurred_at = args.occurred_at;
     fact.source_session = args.source_session;
     fact.host = args.host.or_else(detect_host);
@@ -1167,9 +1185,11 @@ async fn cmd_update(
     };
 
     let tier = args.tier.map_or(row.tier, Into::into);
-    // The summary is the dream's alone (`memory::index`): no flag here
-    // writes it; a row raised to core loses its line, as everywhere.
-    let summary = Asked::Nothing.summary(row.summary.as_deref(), tier);
+    let settled = Asked::of(args.summary.as_deref(), args.clear_summary, false).settle(row.summary.as_deref(), tier);
+    if let Some(note) = settled.note {
+        eprintln!("{}: {note}", crate::memory::index::NOTE_KEY);
+    }
+    let summary = settled.summary;
     let patch = MemoryPatch {
         content: args.content,
         summary: Some(summary),
@@ -1502,6 +1522,7 @@ mod tests {
         assert!(staged(&["add", "a note", "--tier", "episodic"]));
         assert!(!staged(&["add", "a rule", "--tier", "semantic"]));
         assert!(!staged(&["add", "who they are", "--tier", "core"]));
+        assert!(staged(&["add", "a standing rule", "--summary", "a rule"]));
         assert!(!staged(&["add", "a merge", "--replace", "abc"]));
         assert!(!staged(&["add", "--stdin"]));
         assert!(!staged(&["list"]));

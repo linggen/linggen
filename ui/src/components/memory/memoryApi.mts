@@ -233,7 +233,7 @@ export function addBody(row: NewRow): Record<string, unknown> {
 }
 
 /** The fields an edit can change; `null` clears a nullable one. The summary
- *  is not one: the nightly dream alone writes it (memory drops anyone else's). */
+ *  is not one: the page shows it read-only (the agent writes it, the dream fills a missing one). */
 export interface Patch {
   content?: string;
   type?: string;

@@ -53,8 +53,8 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
         super::settle::raise(row, fact.status, tier, warrant)?;
     }
     fact.scope = scope;
-    let index_asked = Asked::of(req.summary.as_deref(), false, req.dream);
-    fact.summary = index_asked.clone().summary(index::inherited(&losers), tier);
+    let settled = Asked::of(req.summary.as_deref(), false, req.dream).settle(index::inherited(&losers), tier);
+    fact.summary = settled.summary;
     fact.occurred_at = req.occurred_at;
     fact.source_session = req.source_session;
     fact.host = req.host;
@@ -99,7 +99,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     if let Some(line) = placed {
         data["placed"] = json!(line);
     }
-    if let Some(note) = index_asked.note() {
+    if let Some(note) = settled.note {
         data[index::NOTE_KEY] = json!(note);
     }
     Ok(data)
@@ -283,9 +283,8 @@ fn batch_row(r: AddRequest) -> Result<Option<Row>, MemError> {
         super::settle::raise(&fact, fact.status, tier, warrant)?;
     }
     fact.scope = written_scope(r.scope.or(r.cwd), r.global || tier == Tier::Core);
-    // A batch row's own line is dropped like any write's; `ling mem import`
-    // (the store directly) is the restore that keeps an export's lines.
-    fact.summary = Asked::of(r.summary.as_deref(), false, r.dream).summary(None, tier);
+    // A batch row's own line is taken like any write's (long-term rows only).
+    fact.summary = Asked::of(r.summary.as_deref(), false, r.dream).settle(None, tier).summary;
     fact.occurred_at = r.occurred_at;
     fact.source_session = r.source_session;
     fact.host = r.host;

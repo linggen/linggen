@@ -4,12 +4,14 @@
 //! line; a row without one is not. To take a row out is to clear its
 //! `summary`. Core rows are never in it: they are shown whole.
 //!
-//! The summary is the nightly dream's alone (Hanli 2026-12-11,
-//! `doc/memory-spec.md` § Scope & index): [`Asked::of`] takes a line, or a
-//! clear, only from a call carrying the dream's stamp. Anyone else's is
-//! dropped, never refused (an older plugin still sends one), and the answer
-//! says so ([`NOT_THE_DREAMS`]). A `replace_ids` merge keeps its losers'
-//! line ([`Asked::summary`]'s `was`).
+//! The agent writes the summary, the nightly dream fills the ones that are
+//! missing (Hanli 2026-12-17, `doc/memory-spec.md` § Scope & index): any
+//! caller's line or clear is taken ([`Asked::In`], [`Asked::Out`]); a call
+//! carrying the dream's stamp only fills a row that has none
+//! ([`Asked::Fill`]), never rewrites or clears one. Only a long-term row
+//! keeps a line: on an episodic or a core row it is dropped, never refused,
+//! and the answer says why ([`Asked::settle`], under [`NOTE_KEY`]). A
+//! `replace_ids` merge keeps its losers' line (`settle`'s `was`).
 //!
 //! Until 2026-12 a flag beside the summary said so (`indexed`), and most
 //! rows that were not in the index had a summary too. The store's step to
@@ -73,8 +75,15 @@ pub(super) fn opening(content: &str) -> Option<String> {
 }
 
 /// What the answer of a write whose summary was dropped says, under
-/// [`NOTE_KEY`].
-pub const NOT_THE_DREAMS: &str = "summary not taken: the nightly dream writes the index line";
+/// [`NOTE_KEY`]: the row is not a standing rule (short-term).
+pub const NOT_LONG_TERM: &str = "summary not taken: only a long-term row has an index line";
+
+/// The same, for a core row: it is shown whole, never as a line.
+pub const NOT_FOR_CORE: &str = "summary not taken: a core row is shown whole, not as an index line";
+
+/// The same, for the dream's line or clear on a row that has one: the dream
+/// only fills a missing line.
+pub const THE_DREAM_ONLY_FILLS: &str = "summary kept: the dream only fills a missing line";
 
 /// Where a write's answer says it ([`Asked::note`]): beside the row, never
 /// in place of the row's own `summary`.
@@ -85,11 +94,23 @@ pub const NOTE_KEY: &str = "summary_note";
 pub(crate) enum Asked {
     #[default]
     Nothing,
-    /// In, under this line.
+    /// In, under this line (an agent's, or anyone's but the dream's): the
+    /// row's line from now on.
     In(String),
+    /// The dream's line: taken only where the row has none.
+    Fill(String),
     Out,
-    /// A line or a clear from a caller that is not the dream: no change.
-    NotTheDreams,
+    /// The dream's clear: it fills, never takes a line away.
+    DreamOut,
+}
+
+/// The summary a row has after a write, and what the answer says about it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Settled {
+    pub summary: Option<String>,
+    /// Said under [`NOTE_KEY`]; `None` when the write's line or clear was
+    /// taken, or there was none.
+    pub note: Option<&'static str>,
 }
 
 impl Asked {
@@ -99,35 +120,33 @@ impl Asked {
     /// (the raw stamp, not the tier warrant: the dream's call that also says
     /// `user_directed` is still the dream's).
     pub(crate) fn of(summary: Option<&str>, clear: bool, dream: bool) -> Self {
-        let asked = match summary.and_then(line) {
-            Some(line) => Self::In(line),
-            None if clear => Self::Out,
-            None => Self::Nothing,
-        };
-        match asked {
-            Self::In(_) | Self::Out if !dream => Self::NotTheDreams,
-            asked => asked,
+        match (summary.and_then(line), clear, dream) {
+            (Some(line), _, false) => Self::In(line),
+            (Some(line), _, true) => Self::Fill(line),
+            (None, true, false) => Self::Out,
+            (None, true, true) => Self::DreamOut,
+            (None, false, _) => Self::Nothing,
         }
     }
 
-    /// The summary the row has after the write: `was` before it (for a new
-    /// row, the line of the first row it replaces that has one), with
-    /// `tier` as it is after it.
-    pub(crate) fn summary(self, was: Option<&str>, tier: Tier) -> Option<String> {
-        if tier == Tier::Core {
-            return None;
+    /// The summary the row has after the write, with `was` before it (for a
+    /// new row, the line of the first row it replaces that has one) and
+    /// `tier` as it is after it. Core has none, ever; a short-term row takes
+    /// no new line (one it already has stays until cleared).
+    pub(crate) fn settle(self, was: Option<&str>, tier: Tier) -> Settled {
+        let was = was.map(str::to_string);
+        let taken = |summary| Settled { summary, note: None };
+        let kept = |note| Settled { summary: was.clone(), note: Some(note) };
+        match (self, tier) {
+            (Self::Nothing | Self::Out, Tier::Core) => taken(None),
+            (Self::In(_) | Self::Fill(_) | Self::DreamOut, Tier::Core) => Settled { summary: None, note: Some(NOT_FOR_CORE) },
+            (Self::Nothing, _) => taken(was),
+            (Self::Out, _) => taken(None),
+            (Self::In(_) | Self::Fill(_), Tier::Episodic) => kept(NOT_LONG_TERM),
+            (Self::In(line), _) => taken(Some(line)),
+            (Self::Fill(line), _) if was.is_none() => taken(Some(line)),
+            (Self::Fill(_) | Self::DreamOut, _) => kept(THE_DREAM_ONLY_FILLS),
         }
-        match self {
-            Self::Nothing | Self::NotTheDreams => was.map(str::to_string),
-            Self::In(line) => Some(line),
-            Self::Out => None,
-        }
-    }
-
-    /// What the write's answer says under [`NOTE_KEY`]: only that a line
-    /// was not taken.
-    pub(crate) fn note(&self) -> Option<&'static str> {
-        (*self == Self::NotTheDreams).then_some(NOT_THE_DREAMS)
     }
 }
 
@@ -218,33 +237,51 @@ mod tests {
 
     #[test]
     fn what_a_write_says_about_the_index() {
-        let row = |asked: Asked, was, tier| asked.summary(was, tier);
-        let of = |summary, clear| Asked::of(summary, clear, true);
+        let row = |asked: Asked, was, tier| asked.settle(was, tier).summary;
+        let by_agent = |summary, clear| Asked::of(summary, clear, false);
         let some = |s: &str| Some(s.to_string());
-        assert_eq!(row(of(Some("tea"), false), None, Tier::Episodic), some("tea"));
-        assert_eq!(row(of(Some("tea"), false), Some("was"), Tier::Semantic), some("tea"));
-        assert_eq!(row(of(None, true), Some("was"), Tier::Semantic), None);
-        assert_eq!(row(of(Some(""), false), Some("was"), Tier::Semantic), some("was"));
-        assert_eq!(row(of(None, false), Some("was"), Tier::Semantic), some("was"));
-        assert_eq!(row(of(Some("tea"), false), Some("was"), Tier::Core), None);
+        assert_eq!(row(by_agent(Some("tea"), false), None, Tier::Semantic), some("tea"));
+        assert_eq!(row(by_agent(Some("tea"), false), Some("was"), Tier::Semantic), some("tea"));
+        assert_eq!(row(by_agent(None, true), Some("was"), Tier::Semantic), None);
+        assert_eq!(row(by_agent(Some(""), false), Some("was"), Tier::Semantic), some("was"));
+        assert_eq!(row(by_agent(None, false), Some("was"), Tier::Semantic), some("was"));
+        assert_eq!(row(by_agent(Some("tea"), false), Some("was"), Tier::Core), None);
         assert_eq!(opening("Alex drinks\n tea").as_deref(), Some("Alex drinks tea"));
     }
 
-    /// The summary is the dream's alone: anyone else's line or clear changes
-    /// nothing and is said as not taken; the dream's is taken, also beside
-    /// `user_directed`.
+    /// The agent writes the line; a short-term row takes none (what it has
+    /// stays, a clear still works) and a core row is never a line.
     #[test]
-    fn only_the_dream_writes_a_summary() {
-        for (summary, clear) in [(Some("tea"), false), (None, true), (Some(""), true)] {
-            let asked = Asked::of(summary, clear, false);
-            assert_eq!(asked, Asked::NotTheDreams, "{summary:?} {clear}");
-            assert_eq!(asked.note(), Some(NOT_THE_DREAMS));
-            assert_eq!(asked.summary(Some("was"), Tier::Semantic).as_deref(), Some("was"));
-        }
+    fn only_a_long_term_row_takes_a_line() {
+        let said = Asked::of(Some("tea"), false, false);
+        let semantic = said.clone().settle(None, Tier::Semantic);
+        assert_eq!((semantic.summary.as_deref(), semantic.note), (Some("tea"), None));
+        let episodic = said.clone().settle(None, Tier::Episodic);
+        assert_eq!((episodic.summary, episodic.note), (None, Some(NOT_LONG_TERM)));
+        let kept = said.clone().settle(Some("was"), Tier::Episodic);
+        assert_eq!((kept.summary.as_deref(), kept.note), (Some("was"), Some(NOT_LONG_TERM)));
+        let core = said.settle(Some("was"), Tier::Core);
+        assert_eq!((core.summary, core.note), (None, Some(NOT_FOR_CORE)));
+        let cleared = Asked::of(None, true, false).settle(Some("was"), Tier::Episodic);
+        assert_eq!((cleared.summary, cleared.note), (None, None));
         assert_eq!(Asked::of(Some(""), false, false), Asked::Nothing);
-        assert_eq!(Asked::of(None, false, false).note(), None);
-        assert_eq!(Asked::of(Some("tea"), false, true).summary(Some("was"), Tier::Semantic).as_deref(), Some("tea"));
-        assert_eq!(Asked::of(None, true, true).summary(Some("was"), Tier::Semantic), None);
+        assert_eq!(Asked::of(None, false, false).settle(None, Tier::Episodic).note, None);
+    }
+
+    /// The dream fills a missing line and nothing else: a line on a row that
+    /// has one, or a clear, changes nothing and is said as kept.
+    #[test]
+    fn the_dream_only_fills_a_missing_line() {
+        let dream = |summary, clear| Asked::of(summary, clear, true);
+        let filled = dream(Some("tea"), false).settle(None, Tier::Semantic);
+        assert_eq!((filled.summary.as_deref(), filled.note), (Some("tea"), None));
+        for asked in [dream(Some("coffee"), false), dream(None, true), dream(Some(""), true)] {
+            let kept = asked.clone().settle(Some("tea"), Tier::Semantic);
+            assert_eq!((kept.summary.as_deref(), kept.note), (Some("tea"), Some(THE_DREAM_ONLY_FILLS)), "{asked:?}");
+        }
+        let episodic = dream(Some("tea"), false).settle(None, Tier::Episodic);
+        assert_eq!((episodic.summary, episodic.note), (None, Some(NOT_LONG_TERM)));
+        assert_eq!(dream(None, false).settle(Some("tea"), Tier::Semantic).summary.as_deref(), Some("tea"));
     }
 
     #[test]

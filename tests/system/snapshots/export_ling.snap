@@ -192,7 +192,7 @@ Save with no tier (episodic): the nightly dream promotes only what is about the 
 - "remember / forget / update X", in any language: search, act, user_directed:true.
 - Anchor relative time to dates ("last month" → "2026-08").
 - A row's scope is the directory it is about (default: the host's cwd); pass scope (one of "Memory scopes here") otherwise, global:true when it is about the person.
-- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true. The nightly dream gives it its index line, which loads at session start.
+- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true and a one-line summary (≤ 80 chars); the index loads it at session start.
 - Never save secrets or file bodies you can re-read.
 
 # Recall
