@@ -586,8 +586,8 @@ must be easy to write, hard to miss, and visible to the person.
   `expire_untouched`), run by the upkeep tick and at the start of every task
   read (`tasks_of`: `task_get`, the session start, the recall's count), on
   the primary alone. It writes with no session, so the last writer stays: a
-  session that is still working is unharmed — it sets the task `active`
-  again with its next line (the rules text says so) —
+  session that is still working takes the task `active` again automatically
+  with its next write, unless it explicitly sets another status —
   and any other session may claim the `todo` meanwhile. `todo`, `waiting`
   and `close` are never moved. Not atomic: a line written in the instant
   between the pass's read and its write is kept (the row is read again

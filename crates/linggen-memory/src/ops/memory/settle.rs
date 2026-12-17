@@ -111,10 +111,31 @@ pub(crate) fn lapsed(row: &Row, now: chrono::DateTime<chrono::Utc>) -> bool {
         && now - row.activity_timestamp() > chrono::Duration::hours(ACTIVE_FOR_HOURS)
 }
 
+/// The text both expiry and resumption recognize.
+fn lapse_text() -> String {
+    format!("untouched {ACTIVE_FOR_HOURS} h, back to todo")
+}
+
 /// What the expiry does to a [`lapsed`] task: the line added, `todo`. It
 /// names no writer, so the row's last writer stays as it was.
 pub(crate) fn untouched(row: &Row, stamp: &str) -> MemoryPatch {
-    doubt(row, stamp, &format!("untouched {ACTIVE_FOR_HOURS} h, back to todo"))
+    doubt(row, stamp, &lapse_text())
+}
+
+/// The last writer takes a lapsed todo back on its next update, unless it
+/// explicitly chose another status. Anonymous writes never take a task.
+pub(super) fn resume_lapsed(row: &Row, status: Option<Status>, writer: &super::claim::Writer) -> Option<Status> {
+    let same_writer = writer.last_writer().is_some_and(|who| {
+        row.last_writer() == Some((who.host.as_deref(), who.session.as_str()))
+    });
+    let lapsed = row.content.lines().last().is_some_and(|line| {
+        stamp_len(line).is_some_and(|n| line[n..].trim() == lapse_text())
+    });
+    if status.is_none() && row.status == Status::Todo && same_writer && lapsed {
+        Some(Status::Active)
+    } else {
+        status
+    }
 }
 
 /// A task, open or closed: short-term, with a status. The one test of it —

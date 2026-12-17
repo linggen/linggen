@@ -116,6 +116,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         let day = super::settle::line_stamp();
         patch.content = Some(super::settle::with_line(&existing.content, &day, text));
     }
+    let resumed_status = super::settle::resume_lapsed(&existing, patch.status, &writer);
+    let resumed = patch.status.is_none() && resumed_status.is_some();
+    patch.status = resumed_status;
     if super::settle::reopening(&existing, patch.status) {
         voice::check(std::slice::from_ref(&existing), VoiceAction::Reopen, warrant)?;
     }
@@ -226,6 +229,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
         if let Some(line) = placement {
             result["placed"] = serde_json::json!(line);
         }
+        if resumed {
+            result["resumed"] = serde_json::json!(true);
+        }
         if let Some(check) = &log_check {
             result["log"] = check.to_json();
         }
@@ -256,6 +262,9 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     let mut result = fact_public(&moved);
     if let Some(line) = placement {
         result["placed"] = serde_json::json!(line);
+    }
+    if resumed {
+        result["resumed"] = serde_json::json!(true);
     }
     if let Some(check) = &log_check {
         result["log"] = check.to_json();
@@ -349,6 +358,43 @@ mod tests {
 
     async fn patch(state: &Memory, args: serde_json::Value) -> Result<Value, MemError> {
         update(state, serde_json::from_value(args).unwrap()).await
+    }
+
+    #[tokio::test]
+    async fn lapsed_task_returns_only_to_its_last_writer() {
+        use crate::memory::Status;
+        let dir = tempfile::tempdir().unwrap();
+        let state = crate::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+        for (case, host, session, lapse, status, expected) in [
+            ("own", "host", "one", true, None, "active"),
+            ("other", "host", "two", true, None, "todo"),
+            ("other host", "other", "one", true, None, "todo"),
+            ("fallback", "host", "one", true, None, "active"),
+            ("own todo", "host", "one", false, None, "todo"),
+            ("explicit", "host", "one", true, Some("close"), "close"),
+        ] {
+            let mut row = Row::new(format!("Task {case}"), MemoryType::Fact, Origin::Agent);
+            row.tier = Tier::Episodic;
+            row.status = Status::Todo;
+            if case == "fallback" {
+                row.host = Some("host".into());
+                row.source_session = Some("one".into());
+            } else {
+                row.writer_host = Some("host".into());
+                row.writer_session = Some("one".into());
+            }
+            if lapse {
+                row.content = super::super::settle::untouched(&row, "2026-12-17 10:00").content.unwrap();
+            } else {
+                row.content.push_str("\n[2026-12-17 10:00] my reason");
+            }
+            state.episodic.insert(std::slice::from_ref(&row)).await.unwrap();
+            let mut args = serde_json::json!({"id": row.id, "log_line": "next step", "writer_host": host, "writer_session": session});
+            if let Some(status) = status { args["status"] = serde_json::json!(status); }
+            let answer = patch(&state, args).await.unwrap();
+            assert_eq!(answer["status"], expected, "{case}: {answer}");
+            assert_eq!(answer.get("resumed").and_then(Value::as_bool), (case == "own" || case == "fallback").then_some(true), "{case}: {answer}");
+        }
     }
 
     #[tokio::test]
