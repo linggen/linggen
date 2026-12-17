@@ -106,11 +106,13 @@ export const WelcomeRoundTwo: React.FC<{ view: WelcomeView }> = ({ view }) => {
   const openSettings = useOpenSettings();
   const [name, setName] = React.useState('');
   const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
   const send = React.useCallback(
     (action: WelcomeAct) => {
       if (!key || busy) return;
       setBusy(true);
-      welcomeApi.act(key, action).catch(() => {}).finally(() => setBusy(false));
+      setFailed(false);
+      welcomeApi.act(key, action).catch(() => setFailed(true)).finally(() => setBusy(false));
     },
     [key, busy],
   );
@@ -196,6 +198,11 @@ export const WelcomeRoundTwo: React.FC<{ view: WelcomeView }> = ({ view }) => {
           >
             {translate('No more tips') ?? 'No more tips'}
           </button>
+        </div>
+      )}
+      {failed && (
+        <div data-testid="welcome-failed" role="status" className="text-[12px] text-rose-600 dark:text-rose-400">
+          {translate("That didn't save. Try again.") ?? "That didn't save. Try again."}
         </div>
       )}
     </div>

@@ -1115,4 +1115,5 @@ export const ZH: Record<string, string> = {
   'Something else': '其他',
   "Today's tip": '今日小贴士',
   'No more tips': '不用再提示了',
+  "That didn't save. Try again.": '没存上，再试一次。',
 };
