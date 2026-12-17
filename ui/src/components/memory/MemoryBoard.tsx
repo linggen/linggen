@@ -202,9 +202,10 @@ export const MemoryBoard: React.FC<{ canOpenRun: boolean; onSettled: () => void;
 };
 
 /** The manager brief: the words `/linggen:taskwall` hands the session that runs the wall. Saved
- *  per account in the store; empty gives the default back, which shows as the placeholder. */
+ *  per account in the store. The box holds the words in force (the default until one is saved);
+ *  saving it empty gives the default back. */
 const BriefBox: React.FC<{ brief: Brief; onSaved: () => void }> = ({ brief, onSaved }) => {
-  const stored = brief.isDefault ? '' : brief.text;
+  const stored = brief.text;
   const [draft, setDraft] = useState(stored);
   const synced = useRef(stored);
   const [note, setNote] = useState('');
@@ -218,7 +219,7 @@ const BriefBox: React.FC<{ brief: Brief; onSaved: () => void }> = ({ brief, onSa
     <div className="space-y-1" data-testid="board-brief">
       <label className="block text-xs font-bold text-slate-600 dark:text-slate-300" htmlFor="board-brief-text"><span>Manager brief</span> <span data-no-i18n className="font-normal text-slate-400">/linggen:taskwall</span></label>
       <textarea id="board-brief-text" rows={2} className={`${inputCls} w-full`} value={draft} maxLength={2000}
-        placeholder={brief.isDefault ? brief.text : 'Empty uses the default brief.'} onChange={(e) => setDraft(e.target.value)} />
+        placeholder="Empty uses the default brief." onChange={(e) => setDraft(e.target.value)} />
       <div className="flex items-center gap-2 text-xs text-slate-500">
         <button type="button" className={primaryBtn} disabled={draft === stored} onClick={save}>Save</button>
         {note && <span role="status">{note}</span>}

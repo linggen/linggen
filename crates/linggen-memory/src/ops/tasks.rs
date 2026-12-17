@@ -221,7 +221,7 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
 /// nowhere else (a test fails when a second file holds it); the text a person
 /// saves on the wall page replaces it for their account. Fixed his
 /// "subagnet" to "subagent".
-pub const DEFAULT_BRIEF: &str = "请你作为项目经理，统一协调安排当前任务的开发、测试和发布。把确定的小任务交给 Linggen 的 gpt terra，或者你自己的 subagent sonnet，尽量省 token。需要人确认的，发给人来确认。推进项目进行。";
+pub const DEFAULT_BRIEF: &str = "请你作为项目经理，统一协调当前任务的开发、测试和发布。简单、明确的任务分派给小模型或子代理，省 token；适合交给其他 agent 的（如 Linggen、Codex、Grok Build），分配给它们并跟进结果。需要人确认的，交给人确认。持续推进，直到任务完成。";
 
 /// The most characters a saved brief holds.
 const BRIEF_CHARS: usize = 2000;
@@ -229,8 +229,8 @@ const BRIEF_CHARS: usize = 2000;
 /// The brief an account reads: what it saved, else [`DEFAULT_BRIEF`].
 pub(crate) struct Brief {
     pub text: String,
-    /// Nothing saved: the text is [`DEFAULT_BRIEF`], and the page shows it as
-    /// a placeholder, never as text to edit.
+    /// Nothing saved: the text is [`DEFAULT_BRIEF`]; the page shows it as
+    /// the box's text, to edit from.
     pub is_default: bool,
 }
 

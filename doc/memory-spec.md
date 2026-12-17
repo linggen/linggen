@@ -615,8 +615,9 @@ must be easy to write, hard to miss, and visible to the person.
   without `brief` is unchanged. Written: the verb `task_brief {text}`
   (`Write`, `Person`; at most 2000 characters; blank clears) that the wall page
   calls over its usual `/api/memory/<verb>` door — a memory verb, no new
-  engine route. The page shows an editable box at the top of the wall and the
-  default only as its placeholder. The command file
+  engine route. The page shows an editable box at the top of the wall holding
+  the words in force — the default as its text until one is saved (Hanli
+  2026-12-17: 「不要用站位符的形式, 直接变成默认的正文. 改的通用一些」). The command file
   (`plugins/linggen/commands/taskwall.md`) says only "call `task_get` with
   `brief: true` and act on it"; a test fails when a plugin command naming
   taskwall lacks that or copies the words. Claude Code only so far: Codex,
