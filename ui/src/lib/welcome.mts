@@ -82,9 +82,13 @@ export function welcomeDraws(view: WelcomeView | null | undefined, at: WelcomeAt
 }
 
 /** Whether the round-two controls stand under her greeting: the name field
- *  or the survey, once she has spoken and the thread has rows. */
+ *  or the survey while she is asking, or the day's tip — which the engine
+ *  (server/welcome.rs `tip_eligible`) gives only once those are done, also
+ *  after the welcome is over — once the thread has rows. */
 export function asksUnderGreeting(view: WelcomeView | null | undefined, at: WelcomeAt): boolean {
-  return !!view && at.home && view.stage === 'asking' && !at.empty && !at.busy && (!!view.ask_name || !!view.ask_survey);
+  if (!view || !at.home || at.empty || at.busy) return false;
+  if (view.tip) return true;
+  return view.stage === 'asking' && (!!view.ask_name || !!view.ask_survey);
 }
 
 /** The questions not asked yet, in order. */
