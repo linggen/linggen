@@ -289,7 +289,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
   const clamp = (lines: 2 | 3) => (lines === 3 ? 'line-clamp-3' : 'line-clamp-2');
   return (
     <article {...press} data-testid="board-card" data-lane={card.lane}
-      className={`group relative mb-2 rounded-lg border border-stone-200 dark:border-white/10 border-l-[3px] bg-white dark:bg-slate-900 px-2.5 py-2 cursor-pointer select-none ${EDGE[card.lane]}`}
+      className={`group relative mb-2 rounded-lg border border-stone-200 dark:border-white/10 border-l-[3px] bg-white dark:bg-slate-900 px-2.5 py-2 cursor-pointer select-none ${EDGE[card.lane]}${card.notYet ? ' opacity-60' : ''}`}
       onClick={() => onOpen(card.id)}>
       <div>
       <div className="flex items-start gap-1">
@@ -298,6 +298,7 @@ const BoardCard: React.FC<CardProps> = ({ card, names, verbsFor, onOpen, onClose
       </div>
       {card.holder && <HolderLine holder={card.holder} className="mt-0.5" />}
       {card.waitingFor && <p data-testid="board-waiting-for" className={`mt-1 text-xs text-amber-700 dark:text-amber-400 break-words ${clamp(2)}`}><span>Waiting for you</span> · <span data-no-i18n>{card.waitingFor}</span></p>}
+      {card.notYet && <p data-testid="board-not-yet" className={`mt-1 text-xs text-slate-500 dark:text-slate-400 break-words ${clamp(2)}`}><span>Not yet</span> · <span data-no-i18n>{card.notYet}</span></p>}
       {card.next && !done && <p className={`mt-1 text-xs text-slate-700 dark:text-slate-200 break-words ${clamp(2)}`}><span className="text-slate-400">Next</span> · <span data-no-i18n>{card.next}</span></p>}
       {card.why && !done && <p className={`mt-0.5 text-[11.5px] text-slate-500 dark:text-slate-400 break-words ${clamp(2)}`}><span>Reason</span> · <span data-no-i18n>{card.why}</span></p>}
       </div>

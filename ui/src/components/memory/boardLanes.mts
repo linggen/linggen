@@ -60,6 +60,8 @@ export interface Card {
   title: string;
   next?: string;
   waitingFor?: string;
+  /** A todo that cannot start yet: its 开始 line's value (the card is greyed). */
+  notYet?: string;
   /** The last dated line, as `MM-DD · what`. */
   why?: string;
   scope?: string;
@@ -100,6 +102,7 @@ export function taskCard(t: TaskItem): Card {
     title: t.title,
     next: t.next,
     waitingFor: t.status === 'waiting' ? t.waiting_for : undefined,
+    notYet: t.status === 'todo' && t.ready === false ? t.starts : undefined,
     why: reasonLine(t.last),
     scope: t.scope,
     links: t.links ?? [],

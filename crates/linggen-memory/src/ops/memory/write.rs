@@ -47,6 +47,7 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     fact.status = req.status.unwrap_or_else(|| super::settle::inherited(&losers));
     super::settle::why_todo(None, req.status, &fact.content)?;
     super::settle::require_waiting_for(fact.status, &fact.content)?;
+    crate::ops::tasks::check_start(state, &whose, fact.status, None, &fact.content).await?;
     super::settle::raise(&fact, fact.status, tier, warrant)?;
     for row in &losers {
         super::settle::raise(row, fact.status, tier, warrant)?;

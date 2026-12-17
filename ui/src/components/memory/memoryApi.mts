@@ -55,6 +55,10 @@ export interface TaskItem {
   next?: string;
   /** What the person must do for a waiting task. */
   waiting_for?: string;
+  /** The task's 开始 line as written, when it has one (`ops/tasks.rs` `item`). */
+  starts?: string;
+  /** Whether that start is met today; the store decides, the page only shows it. */
+  ready?: boolean;
   /** The last `[date] …` line: what moved it last. */
   last?: string;
   scope?: string;

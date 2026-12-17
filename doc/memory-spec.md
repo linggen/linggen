@@ -562,6 +562,23 @@ must be easy to write, hard to miss, and visible to the person.
   and `close` are never moved. Not atomic: a line written in the instant
   between the pass's read and its write is kept (the row is read again
   first) but a write racing that gap can still lose the status to `todo`.
+- **Start condition** (decided 2026-12-17, Hanli: 「可以给todo加一个前置任务? 或者开始日期? 开始条件之类的?」 →
+  「加前置条件在正文」; built): a todo that cannot start yet says so in one
+  content line, `开始: <value>` (either colon), a third line of the kind `等你`
+  is. The value is one date `YYYY-MM-DD` and/or task ids, `等` before them
+  optional, separated by spaces or `,` `，` `、`: `开始: 2026-12-20` ·
+  `开始: 等 vljrYDeHfM, jqu05YqJdL` · `开始: 2027-01-05 等 vljrYDeHfM`. The
+  store refuses an open task's new or changed line that is empty, holds a
+  word that is neither, or names a row the writer cannot see (`ops/tasks.rs`
+  `check_start`, beside `等你`'s check); a line the row already had is left
+  alone, so a task whose awaited row is gone can still be closed. **Met** =
+  today (local) is the date or later AND none of the named ids is still an
+  open task; closed or deleted counts as met. It is decided at read time,
+  never stored, by one function (`settle::start_met`). Not met: `next_todo`
+  skips the task (so the recall's line and the Stop hook's fallback name the
+  next one), `task_get` items carry `starts` (the value as written) and
+  `ready`, and the board greys the card with 「未到 · <value>」. Not built, on
+  purpose: priorities, chains, auto-start or auto-close, a column or a status.
 - **Links**: the agent names other rows' ids in the text; the store keeps
   the ids that exist in a `links` column, which the board reads. No
   parent/child mark: a linked row is a task when the row itself is one

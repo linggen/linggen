@@ -50,6 +50,19 @@ pub(crate) fn to_take(status: Status) -> bool {
     status == Status::Todo
 }
 
+/// Is a todo's start condition met today (Hanli 2026-12-17)? Its date has
+/// come and none of the tasks it waits on is still open. `awaited` holds the
+/// live rows its ids name: one closed or no longer there counts as done.
+/// Decided at read time, never stored.
+pub(crate) fn start_met(
+    start: &crate::ops::tasks::Start,
+    today: chrono::NaiveDate,
+    awaited: &std::collections::HashMap<String, Row>,
+) -> bool {
+    let dated = start.date.is_none_or(|date| today >= date);
+    dated && !start.ids.iter().any(|id| awaited.get(id).is_some_and(|r| is_task(r) && open(r.status)))
+}
+
 /// Not settled yet: an open task, or an old row to check.
 pub(crate) fn unsettled(row: &Row) -> bool {
     open(row.status)

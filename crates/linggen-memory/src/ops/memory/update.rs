@@ -128,6 +128,14 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     }
     super::settle::why_todo(Some(&existing), patch.status, patch.content.as_deref().unwrap_or(&existing.content))?;
     super::settle::require_waiting_for(patch.status.unwrap_or(existing.status), patch.content.as_deref().unwrap_or(&existing.content))?;
+    crate::ops::tasks::check_start(
+        state,
+        &whose,
+        patch.status.unwrap_or(existing.status),
+        Some(&existing.content),
+        patch.content.as_deref().unwrap_or(&existing.content),
+    )
+    .await?;
     super::settle::raise(&existing, patch.status.unwrap_or(existing.status), patch.tier.unwrap_or(existing.tier), warrant)?;
     // A content rewrite of an existing row is the same violation class
     // as an add-with-replace_ids; metadata-only patches stay unguarded.

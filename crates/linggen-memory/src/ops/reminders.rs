@@ -64,6 +64,7 @@ pub const TASK_GET: &str = concat!(
     "These are your open tasks — check them before work, continue the related ones, set status close when done. ",
     "Take only a todo task (set it active when you start); one another session has active is not yours (an active task untouched for 2 h goes back to todo by itself). ",
     "A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. ",
+    "A todo with a line 「开始: <date> / 等 <task id>」 in its text starts only when that date has come and those tasks are closed: its item carries starts and ready=false until then, and it is not one to take. ",
     move_on_rule!()
 );
 
@@ -103,6 +104,7 @@ If `task_get` is not among your tools, ignore this block.
 - A task names its folder (scope): do its work there — cd into it, or a worktree of it for code — not where the chat started.
 - When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
 - A waiting task carries 「等你: …」 saying what the person must do; replace it when that changes.
+- A todo that cannot start yet carries one line 「开始: 2026-12-20」 and/or 「开始: 等 <task id>」; until the date has come and those tasks are closed, do not take it.
 - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD HH:MM] what changed` line per change, local time, 24 h.
 - Split a job of several steps into one task per step, each naming its parent's id.
 - At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.
@@ -254,8 +256,8 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
         lines.push(RECONCILE_NOTE.to_string());
     }
     if req.tasks {
-        let open = crate::ops::tasks::open_tasks(state, whose, scope_root.as_deref()).await?;
-        if let Some(next) = crate::ops::tasks::next_todo(&open) {
+        let open = crate::ops::tasks::open_tasks(state, whose.clone(), scope_root.as_deref()).await?;
+        if let Some(next) = crate::ops::tasks::next_todo(state, &whose, &open).await? {
             if !lines.is_empty() {
                 lines.push(String::new());
             }
@@ -301,7 +303,7 @@ mod tests {
         assert!(RULES_BLOCK.lines().count() <= 25, "{} lines", RULES_BLOCK.lines().count());
         assert_eq!(RULES_BLOCK, format!("{RULES_BEGIN}\n{RULES_TEXT}\n{RULES_END}"));
         assert!(RULES_TEXT.contains("If `task_get` is not among your tools, ignore this block."));
-        for said in ["完成标准", "等你: …", "parent's id", "Task: <id>", "One task, one agent at a time", "two rows"] {
+        for said in ["完成标准", "等你: …", "开始: 等 <task id>", "parent's id", "Task: <id>", "One task, one agent at a time", "two rows"] {
             assert!(RULES_TEXT.contains(said), "{said}");
         }
     }

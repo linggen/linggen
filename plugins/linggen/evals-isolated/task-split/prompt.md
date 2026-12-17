@@ -24,6 +24,7 @@ append_system_prompt: |
   - A task names its folder (scope): do its work there — cd into it, or a worktree of it for code — not where the chat started.
   - When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
   - A waiting task carries 「等你: …」 saying what the person must do; replace it when that changes.
+  - A todo that cannot start yet carries one line 「开始: 2026-12-20」 and/or 「开始: 等 <task id>」; until the date has come and those tasks are closed, do not take it.
   - A task's text: first line the title; then what holds now and what is left; a line 「完成标准: …」 saying what done means; then one `[YYYY-MM-DD HH:MM] what changed` line per change, local time, 24 h.
   - Split a job of several steps into one task per step, each naming its parent's id.
   - At each change, memory_update THAT row: correct the top and add one dated line. Set status close (done or given up) in the same turn the work lands.

@@ -47,6 +47,13 @@ test('open tasks go to their lane, rows to check to theirs, done only from the l
   assert.equal(dayBefore('2026-03-01', 1), '2026-02-28');
 });
 
+test('a todo the store says cannot start yet carries its 开始 value; a ready one carries none', () => {
+  assert.equal(taskCard(task('T1', 'todo', { starts: '2999-01-01', ready: false })).notYet, '2999-01-01');
+  assert.equal(taskCard(task('T2', 'todo', { starts: '2000-01-01', ready: true })).notYet, undefined);
+  assert.equal(taskCard(task('T3', 'todo')).notYet, undefined);
+  assert.equal(taskCard(task('T4', 'active', { starts: '等 vljrYDeHfM', ready: false })).notYet, undefined);
+});
+
 test('a card is marked untouched only when the store says so, and never once done', () => {
   assert.equal(taskCard(task('T1', 'todo', { untouched_days: 3 })).untouched, 3);
   assert.equal(taskCard(task('T2', 'active')).untouched, undefined);
@@ -140,7 +147,7 @@ test('the wall reads the store\'s task lists, and a move sends the status with i
 
 test('a long card folds: title 3 lines, next and reason 2; the card opens the dialog, never a panel below the wall (Hanli 2026-12-13, 12-14, 12-16)', () => {
   const board = readFileSync(new URL('../src/components/memory/MemoryBoard.tsx', import.meta.url), 'utf8');
-  assert.equal(board.match(/\$\{clamp\([23]\)\}/g)?.length, 4);
+  assert.equal(board.match(/\$\{clamp\([23]\)\}/g)?.length, 5); // title, waiting, not yet, next, reason
   assert.match(board, /lines === 3 \? 'line-clamp-3' : 'line-clamp-2'/);
   assert.doesNotMatch(board, /board-card-fold|>Show all</, 'the card itself opens the dialog; no 展开 button (Hanli 2026-12-16)');
   // The row in full is a dialog (ModalShell), and its text is shown once: no raw <pre> copy beside it.

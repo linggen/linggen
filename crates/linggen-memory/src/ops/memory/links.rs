@@ -26,6 +26,11 @@ pub(crate) const MAX_LINKS: usize = 20;
 /// The most words one lookup reads: a long log names many ten-letter words.
 const MAX_CANDIDATES: usize = 400;
 
+/// Is `word` shaped like a row id (a start line names tasks by it)?
+pub(crate) fn is_id(word: &str) -> bool {
+    word.len() == ID_LEN && word.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
 /// The words of `content` shaped like a row id — a run of exactly ten ASCII
 /// letters and digits — in the order they first appear, without `self_id`.
 pub(crate) fn candidates(content: &str, self_id: &str) -> Vec<String> {

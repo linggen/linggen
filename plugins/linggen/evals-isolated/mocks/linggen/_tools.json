@@ -200,7 +200,7 @@
     },
     {
       "name": "memory_update",
-      "description": "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[YYYY-MM-DD HH:MM] what changed\" (a dropped [YYYY-MM-DD HH:MM] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. Never edit a task another session has active.",
+      "description": "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[YYYY-MM-DD HH:MM] what changed\" (a dropped [YYYY-MM-DD HH:MM] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. A todo that must wait for a date or for other tasks carries one line \"开始: YYYY-MM-DD\" and/or \"开始: 等 <task id>\" (the store refuses other words); until it is met no reminder names it as the next todo. Never edit a task another session has active.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -428,7 +428,7 @@
     },
     {
       "name": "task_get",
-      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. Take only a todo task (set it active when you start); one another session has active is not yours (an active task untouched for 2 h goes back to todo by itself). A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[YYYY-MM-DD HH:MM] what changed`; status=active while you work on it, close when done or given up.",
+      "description": "These are your open tasks — check them before work, continue the related ones, set status close when done. Take only a todo task (set it active when you start); one another session has active is not yours (an active task untouched for 2 h goes back to todo by itself). A task is a short-term memory row with status todo, active or waiting, active first; task_id reads one in full. A todo with a line 「开始: <date> / 等 <task id>」 in its text starts only when that date has come and those tasks are closed: its item carries starts and ready=false until then, and it is not one to take. When one moves on: memory_update THAT row by id: correct the top to what holds now, and add one line `[YYYY-MM-DD HH:MM] what changed`; status=active while you work on it, close when done or given up.",
       "inputSchema": {
         "type": "object",
         "properties": {

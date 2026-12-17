@@ -15,7 +15,7 @@ use crate::memory::{scope, AccountScope, Filters, SortOrder, Status};
 use crate::ops::memory::dto::{fact_public, AccountScopeDTO, WriterDTO};
 use crate::ops::memory::{claim, links, settle};
 use crate::ops::reminders;
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, NaiveDate, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -197,7 +197,8 @@ pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<V
     let rows = tasks_of(state, whose.clone(), req.scope_root.as_deref(), &statuses).await?;
     let count = req.count.unwrap_or(DEFAULT_COUNT).clamp(1, MAX_COUNT);
     let shown = &rows[..count.min(rows.len())];
-    let named: Vec<String> = shown.iter().flat_map(|r| r.links.iter().flatten().cloned()).collect();
+    let mut named: Vec<String> = shown.iter().flat_map(|r| r.links.iter().flatten().cloned()).collect();
+    named.extend(shown.iter().filter_map(|r| start_of(&r.content)).flat_map(|s| s.ids));
     let linked = links::linked_now(state, &whose, &named).await?;
     let now = Utc::now();
     let items: Vec<Value> = shown.iter().map(|r| item(r, now, &linked)).collect();
@@ -319,15 +320,16 @@ async fn held_by(
     session: &str,
     scope_root: Option<&str>,
 ) -> Result<Value, MemError> {
-    let open = open_tasks(state, whose, scope_root).await?;
+    let open = open_tasks(state, whose.clone(), scope_root).await?;
     let rows: Vec<&Row> = open.iter().filter(|r| claim::holds(r, session)).collect();
     let now = Utc::now();
-    let items: Vec<Value> = rows.iter().map(|r| item(r, now, &HashMap::new())).collect();
+    let waited_on = awaited(state, &whose, rows.iter().copied()).await?;
+    let items: Vec<Value> = rows.iter().map(|r| item(r, now, &waited_on)).collect();
     let mut out = json!({ "total": rows.len(), "tasks": items });
     if !rows.is_empty() {
         let held: Vec<(&str, String)> = rows.iter().map(|r| (r.id.as_str(), title(r))).collect();
         out["reminder"] = json!(reminders::held_tasks(&held));
-    } else if let Some(next) = next_todo(&open) {
+    } else if let Some(next) = next_todo(state, &whose, &open).await? {
         // Holding nothing, the session is told the next task to take
         // (Hanli 2026-12-17): the same line every turn's recall ends with.
         out["next"] = json!(next.id);
@@ -337,9 +339,17 @@ async fn held_by(
 }
 
 /// The next task to take: the first `todo` in the tasks' order ([`tasks_of`]:
-/// this folder's first, newest touched first).
-pub(crate) fn next_todo(open: &[Row]) -> Option<&Row> {
-    open.iter().find(|r| settle::to_take(r.status))
+/// this folder's first, newest touched first) that can start today — one
+/// whose 开始 line is not yet met is skipped ([`ready`]).
+pub(crate) async fn next_todo<'a>(
+    state: &Memory,
+    whose: &AccountScope,
+    open: &'a [Row],
+) -> Result<Option<&'a Row>, MemError> {
+    let todos: Vec<&Row> = open.iter().filter(|r| settle::to_take(r.status)).collect();
+    let waited_on = awaited(state, whose, todos.iter().copied()).await?;
+    let today = today();
+    Ok(todos.into_iter().find(|r| ready(r, today, &waited_on)))
 }
 
 /// The most characters of a todo's first line its reminder carries when the
@@ -378,6 +388,104 @@ fn waiting_mark(line: &str) -> Option<&str> {
     line.strip_prefix("等你:").or_else(|| line.strip_prefix("等你："))
 }
 
+/// When a todo can start (Hanli 2026-12-17: 「加前置条件在正文」): the line
+/// `开始: <date and/or task ids>` (either colon), a third content line of the
+/// kind `等你` is. Whether it is met is decided at read time, never stored
+/// ([`settle::start_met`]).
+#[derive(Debug, PartialEq)]
+pub(crate) struct Start {
+    /// The line's value as written.
+    pub value: String,
+    /// Not before this local day.
+    pub date: Option<NaiveDate>,
+    /// Not while any of these is an open task.
+    pub ids: Vec<String>,
+}
+
+/// The value of the first `开始:` line after the title, as written (maybe empty).
+fn start_mark(content: &str) -> Option<&str> {
+    content.lines().skip(1).find_map(start_value).map(str::trim)
+}
+
+fn start_value(line: &str) -> Option<&str> {
+    let line = line.trim().trim_start_matches("- ");
+    line.strip_prefix("开始:").or_else(|| line.strip_prefix("开始："))
+}
+
+/// A start value as a [`Start`], or why not: words are spaces and commas
+/// (`,` `，` `、`); `等` before an id is read and dropped; one date at most.
+pub(crate) fn parse_start(value: &str) -> Result<Start, String> {
+    let value = value.trim();
+    let mut start = Start { value: value.to_string(), date: None, ids: Vec::new() };
+    let words = value.split(|c: char| c.is_whitespace() || matches!(c, ',' | '，' | '、'));
+    for word in words.filter_map(|w| Some(w.trim_start_matches('等')).filter(|w| !w.is_empty())) {
+        if let Some(date) = Some(word).filter(|w| w.len() == 10).and_then(|w| NaiveDate::parse_from_str(w, "%Y-%m-%d").ok()) {
+            if start.date.replace(date).is_some() {
+                return Err("开始: has two dates; name one".into());
+            }
+        } else if links::is_id(word) {
+            start.ids.push(word.to_string());
+        } else {
+            return Err(format!("开始: \"{word}\" is not a date (YYYY-MM-DD) or a task id"));
+        }
+    }
+    if start.date.is_none() && start.ids.is_empty() {
+        return Err("开始: needs a date (YYYY-MM-DD) and/or task ids".into());
+    }
+    Ok(start)
+}
+
+/// The start condition a row's text states; `None` when it has no line or
+/// the line is not one (such a row starts whenever: the write refused it).
+pub(crate) fn start_of(content: &str) -> Option<Start> {
+    parse_start(start_mark(content)?).ok()
+}
+
+/// The write-time check of a start line, beside the one a waiting task's
+/// `等你` gets: an open task's new or changed 开始 line must hold a date
+/// and/or ids of rows the writer can see. A line the row already had is left
+/// alone, so a task whose awaited row is deleted since can still be closed.
+pub(crate) async fn check_start(
+    state: &Memory,
+    whose: &AccountScope,
+    status: Status,
+    was: Option<&str>,
+    content: &str,
+) -> Result<(), MemError> {
+    let Some(value) = start_mark(content).filter(|_| settle::open(status)) else {
+        return Ok(());
+    };
+    if was.and_then(start_mark) == Some(value) {
+        return Ok(());
+    }
+    let start = parse_start(value).map_err(MemError::bad_request)?;
+    let there = links::linked_now(state, whose, &start.ids).await?;
+    match start.ids.iter().find(|id| !there.contains_key(*id)) {
+        Some(id) => Err(MemError::bad_request(format!("开始: no row with id {id}"))),
+        None => Ok(()),
+    }
+}
+
+/// The rows the start lines of `rows` wait on, as they stand now (a deleted
+/// one is absent, and absent counts as met).
+async fn awaited(
+    state: &Memory,
+    whose: &AccountScope,
+    rows: impl IntoIterator<Item = &Row>,
+) -> Result<HashMap<String, Row>, MemError> {
+    let ids: Vec<String> = rows.into_iter().filter_map(|r| start_of(&r.content)).flat_map(|s| s.ids).collect();
+    links::linked_now(state, whose, &ids).await
+}
+
+/// Can this task start today? One with no start line always can.
+fn ready(row: &Row, today: NaiveDate, awaited: &HashMap<String, Row>) -> bool {
+    start_of(&row.content).is_none_or(|start| settle::start_met(&start, today, awaited))
+}
+
+fn today() -> NaiveDate {
+    Local::now().date_naive()
+}
+
 /// What holds now and what is left: the first line after the title that is
 /// not a `[YYYY-MM-DD HH:MM]` log line nor a bare heading (`NOW (2026-12-13):`, `Left:`),
 /// a list mark taken off.
@@ -387,7 +495,13 @@ fn next_line(row: &Row) -> Option<String> {
         .lines()
         .skip(1)
         .map(|l| l.trim().trim_start_matches("- ").trim())
-        .find(|l| !l.is_empty() && !l.starts_with('[') && waiting_mark(l).is_none() && !l.ends_with(':'))
+        .find(|l| {
+            !l.is_empty()
+                && !l.starts_with('[')
+                && waiting_mark(l).is_none()
+                && start_value(l).is_none()
+                && !l.ends_with(':')
+        })
         .map(|l| l.chars().take(LINE_CHARS).collect())
 }
 
@@ -419,6 +533,10 @@ fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
         if let Some(what) = waiting_for(&row.content) {
             out["waiting_for"] = json!(what);
         }
+    }
+    if let Some(start) = start_of(&row.content) {
+        out["ready"] = json!(settle::start_met(&start, today(), linked));
+        out["starts"] = json!(start.value);
     }
     if let Some(next) = next_line(row) {
         out["next"] = json!(next);
@@ -604,7 +722,7 @@ enum Committed {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::memory::{MemoryType, Origin, Tier};
+    use crate::memory::{MemoryPatch, MemoryType, Origin, Tier};
     use std::sync::Arc;
 
     async fn scratch() -> (tempfile::TempDir, Arc<Memory>) {
@@ -1136,5 +1254,109 @@ mod tests {
             assert!(text.contains("task_get") && text.contains("brief"), "{path:?} does not ask task_get for the brief");
             assert!(!text.contains(&fragment()), "{path:?} carries a copy of the brief");
         }
+    }
+
+    // ── The start line ──────────────────────────────────────────────────
+
+    #[test]
+    fn a_start_line_parses_a_date_and_or_ids_with_either_colon() {
+        let at = |c: &str| start_of(c).unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 20).unwrap();
+        assert_eq!(at("T\n开始: 2026-12-20"), Start { value: "2026-12-20".into(), date: Some(day), ids: vec![] });
+        assert_eq!(at("T\n开始：等 vljrYDeHfM").ids, ["vljrYDeHfM"]);
+        assert_eq!(at("T\n- 开始: 等 vljrYDeHfM, jqu05YqJdL").ids, ["vljrYDeHfM", "jqu05YqJdL"]);
+        assert_eq!(at("T\n开始: 等vljrYDeHfM、jqu05YqJdL，2026-12-20").ids.len(), 2);
+        let mixed = at("T\nwhat holds\n开始: 2026-12-20 等 vljrYDeHfM\n[2026-12-17 10:00] opened");
+        assert_eq!((mixed.date, mixed.ids), (Some(day), vec!["vljrYDeHfM".to_string()]));
+        // The title line is not a start line; a junk line is no condition.
+        assert!(start_of("开始: 2026-12-20").is_none());
+        assert!(start_of("T\n开始: soon").is_none());
+        for junk in ["", "  ", "soon", "2026-13-40", "2026-12-20 2026-12-21", "short id", "等"] {
+            assert!(parse_start(junk).is_err(), "{junk:?}");
+        }
+        // The line is no part of what holds now.
+        assert_eq!(next_line(&task("T\n开始: 2026-12-20\nthe real next step", Status::Todo, 0)).as_deref(), Some("the real next step"));
+    }
+
+    #[test]
+    fn a_start_is_met_when_its_day_has_come_and_what_it_awaits_is_not_open() {
+        let day = |d| NaiveDate::from_ymd_opt(2026, 12, d).unwrap();
+        let open = task("Release", Status::Active, 0);
+        let waiting = task("Ask\n等你: x", Status::Waiting, 0);
+        let done = task("Done", Status::Close, 0);
+        let rows: HashMap<String, Row> =
+            [&open, &waiting, &done].iter().map(|r| (r.id.clone(), (*r).clone())).collect();
+        let start = |text: String| parse_start(&text).unwrap();
+        // Dates.
+        assert!(!settle::start_met(&start("2026-12-20".into()), day(19), &rows));
+        assert!(settle::start_met(&start("2026-12-20".into()), day(20), &rows));
+        assert!(settle::start_met(&start("2026-12-20".into()), day(21), &rows));
+        // Tasks: open (any open status) holds it; closed or gone releases it.
+        assert!(!settle::start_met(&start(format!("等 {}", open.id)), day(1), &rows));
+        assert!(!settle::start_met(&start(format!("等 {}", waiting.id)), day(1), &rows));
+        assert!(settle::start_met(&start(format!("等 {}", done.id)), day(1), &rows));
+        assert!(settle::start_met(&start("等 GoneGone01".into()), day(1), &rows));
+        // Both must hold.
+        assert!(!settle::start_met(&start(format!("2026-12-20 等 {}", done.id)), day(19), &rows));
+        assert!(!settle::start_met(&start(format!("2026-12-20 等 {}", open.id)), day(21), &rows));
+    }
+
+    /// The next todo skips one that cannot start; the recall's line and the
+    /// Stop hook's both come from here. `task_get` says why: `starts`, `ready`.
+    #[tokio::test]
+    async fn the_next_todo_skips_one_whose_start_is_not_met_and_task_get_says_so() {
+        let (_dir, state) = scratch().await;
+        let release = task("Ship the release", Status::Active, 1);
+        let later = task("Later\n开始: 2999-01-01", Status::Todo, 0);
+        let after = task(&format!("After\n开始: 等 {}", release.id), Status::Todo, 1);
+        let free = task("Free to take", Status::Todo, 9);
+        let past = task("Past start\n开始: 2000-01-01", Status::Todo, 20);
+        state.episodic.insert(&[release.clone(), later.clone(), after.clone(), free.clone(), past.clone()]).await.unwrap();
+
+        let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
+        let next = next_todo(&state, &AccountScope::Any, &open).await.unwrap().unwrap();
+        assert_eq!(next.id, free.id, "got {:?}", title(next));
+        let listed = get(&state, json!({})).await;
+        let card = |id: &str| listed["tasks"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone();
+        assert_eq!((card(&later.id)["ready"].clone(), card(&later.id)["starts"].clone()), (json!(false), json!("2999-01-01")));
+        assert_eq!(card(&after.id)["ready"], false);
+        assert_eq!(card(&after.id)["starts"], format!("等 {}", release.id));
+        assert_eq!(card(&past.id)["ready"], true);
+        assert!(card(&free.id).get("ready").is_none() && card(&free.id).get("starts").is_none());
+        // The held_by fallback names the same one.
+        let none = get(&state, json!({ "held_by": "nobody-1" })).await;
+        assert_eq!(none["next"], free.id.as_str());
+
+        // Once what it awaits is closed, it is the next one (newest touched first).
+        state.episodic.update(&release.id, &MemoryPatch { status: Some(Status::Close), ..Default::default() }).await.unwrap();
+        let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
+        assert_eq!(next_todo(&state, &AccountScope::Any, &open).await.unwrap().unwrap().id, after.id);
+    }
+
+    /// The store refuses a start line that is no date or ids of rows the
+    /// writer sees, empty or not; a line the row had is left alone.
+    #[tokio::test]
+    async fn the_store_refuses_a_start_line_that_names_nothing_real() {
+        let (_dir, state) = scratch().await;
+        let add = |text: &str| {
+            let state = state.clone();
+            let args = json!({ "content": format!("Title\n{text}\n[2026-12-17 10:00] opened"), "status": "todo", "episodic": true });
+            async move { state.call(&crate::Who::Owner, "add", args).await?.into_result() }
+        };
+        let release = task("Ship the release", Status::Active, 1);
+        state.episodic.insert(&[release.clone()]).await.unwrap();
+
+        for bad in ["开始:", "开始: soon", "开始: 2026-12-20 2026-12-21", "开始: 等 GoneGone01"] {
+            let e = add(bad).await.unwrap_err();
+            assert!(e.message.contains("开始"), "{bad}: {}", e.message);
+        }
+        let added = add(&format!("开始：2026-12-20 等 {}", release.id)).await.unwrap();
+        let id = added["fact"]["id"].as_str().unwrap().to_string();
+        // An ordinary row (no status) may say 开始 in its own words.
+        state.call(&crate::Who::Owner, "add", json!({ "content": "Note\n开始: whenever", "episodic": true })).await.unwrap();
+        // Closing it later is never refused for its line; a new bad line is.
+        let e = update(&state, json!({ "id": id, "content": format!("Title\n开始: nonsense\n[2026-12-17 10:00] opened\n[2026-12-17 11:00] edit") })).await.unwrap_err();
+        assert!(e.message.contains("开始"), "{}", e.message);
+        update(&state, json!({ "id": id, "status": "close", "log_line": "done" })).await.unwrap();
     }
 }

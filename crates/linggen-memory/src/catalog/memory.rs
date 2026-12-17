@@ -41,7 +41,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_update",
-        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[YYYY-MM-DD HH:MM] what changed\" (a dropped [YYYY-MM-DD HH:MM] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. Never edit a task another session has active.",
+        description: "Edit one row in place by id (content, type, tier, scope or global); a tier change keeps the id. Rewriting a from=user row's content needs the user's answer and user_directed:true. To merge several rows use memory_add with replace_ids. For an open row (status todo, active or waiting): correct the top to what holds now and add one line \"[YYYY-MM-DD HH:MM] what changed\" (a dropped [YYYY-MM-DD HH:MM] line whose date or 「quote」 is gone comes back); when it is finished or given up set status=close. A todo that must wait for a date or for other tasks carries one line \"开始: YYYY-MM-DD\" and/or \"开始: 等 <task id>\" (the store refuses other words); until it is met no reminder names it as the next todo. Never edit a task another session has active.",
         implicit_op: None,
     },
     ToolDoc {

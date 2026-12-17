@@ -906,6 +906,7 @@ export const ZH: Record<string, string> = {
   'Saved.': '已保存。',
   'Your call': '请你定',
   'Waiting for you': '等你',
+  'Not yet': '未到',
   'Nothing for you now.': '现在没有要你做的。',
   'No open tasks.': '没有未完成的任务。',
   'Could not read the tasks.': '读不到任务。',
