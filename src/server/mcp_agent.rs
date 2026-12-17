@@ -1806,6 +1806,12 @@ pub async fn stop(state: &Arc<ServerState>, session: &str) -> Result<String, Str
         super::api::agents::drop_pending_asks(state, &cancelled).await;
         stopped.extend(cancelled.into_iter().map(|r| r.run_id));
     }
+    // A caller's Stop means the work stops: the shells this session still
+    // runs in the background (a command past its foreground limit is moved
+    // there) end too, and their ends wake no turn. Only this door stops a
+    // delegated session; a person's own Stop in a chat keeps them (Hanli
+    // 2026-12-17 「按你建议来」).
+    crate::engine::background::end_session(&state.manager, session).await;
     Ok(serde_json::json!({"stopped": stopped}).to_string())
 }
 

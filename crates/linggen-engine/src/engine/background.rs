@@ -472,9 +472,10 @@ pub async fn watch_shell(
     task
 }
 
-/// The session is ending (Clear, delete): stop every task it still runs and
-/// wait, a few seconds at most, until they have ended. Their ends are told to
-/// no agent.
+/// The session is ending (Clear, delete) or its caller stopped it
+/// (`agent_end`, `mcp_agent::stop`): stop every task it still runs and wait,
+/// a few seconds at most, until they have ended. Their ends are told to no
+/// agent.
 pub async fn end_session(manager: &AgentManager, session: &str) {
     let ids = manager.background.stop_session(session);
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);

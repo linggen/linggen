@@ -553,6 +553,46 @@ async fn a_delegated_first_run_moves_a_command_past_its_limit_and_ends_with_it()
     w.assert_all_scripted();
 }
 
+/// A caller's `agent_end op=stop` stops the work, not only the turn: a
+/// command the run moved to the background ends too, and its end opens no
+/// new turn (2026-12-17: a stopped run's script ran on until killed by hand).
+#[tokio::test]
+async fn stopping_a_delegated_run_ends_its_background_shells() {
+    let w = World::start(Setup::default().script(
+        Agent::Ling,
+        vec![
+            tool("Bash", json!({"cmd": "echo started; sleep 60; echo finished", "timeout_ms": 300})),
+            text("It is still running."),
+        ],
+    ))
+    .await;
+    let call = tokio::spawn({
+        let api = w.api.clone();
+        let args = agent_run(json!({"prompt": "Build it.", "write_dir": w.work()}));
+        async move { api.post("/mcp", args).await }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let sid = loop {
+        assert!(std::time::Instant::now() < deadline, "the first reply never came");
+        if w.model.calls_of(Agent::Ling).len() >= 2 {
+            break delegate_session(&w);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    };
+    let status = status_of(&w, &sid).await;
+    assert_eq!(status["tasks"], json!(1), "the moved command runs: {status}");
+
+    let stop = json!({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
+        "params": {"name": "agent_end", "arguments": {"op": "stop", "session_id": sid}}});
+    let stopped = w.api.post("/mcp", stop).await;
+    assert_ne!(stopped["result"]["isError"], json!(true), "{stopped}");
+    let status = status_of(&w, &sid).await;
+    assert_eq!((status["running"].clone(), status["tasks"].clone()), (json!(false), json!(0)), "{status}");
+    let _ = tokio::time::timeout(std::time::Duration::from_secs(10), call).await.expect("the caller's call ended");
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert_eq!(w.model.calls_of(Agent::Ling).len(), 2, "the stopped shell's end opened a turn");
+}
+
 /// `run_in_background` works in a delegated run's first turn too, and the
 /// call that started the run answers with the reply of the turn the task's
 /// end opened.
