@@ -3,9 +3,13 @@
 # agent is about to stop, remind it of the tasks THIS session still holds
 # `active` (Hanli 2026-12-15, 「如果开始了, 就要完成」: what a session starts it
 # finishes — close it, or back to todo / waiting with a dated line why).
+# A session that holds none is told the next todo to take instead (Hanli
+# 2026-12-17, 「stophook也做一样的一条todo的提醒」): the same line every
+# turn's recall ends with, this folder's todo first.
 #
 # Memory decides which tasks and says the words: `task_get` with `held_by` =
-# this session's id (`ops/tasks.rs` held_by, `reminders::held_tasks`); this
+# this session's id (`ops/tasks.rs` held_by, `reminders::held_tasks` /
+# `reminders::next_todo_line`); this
 # hook only asks, and blocks the stop once with what the answer carries.
 #
 # Stop fires at the end of every turn, not only at the end of a session, so a
@@ -27,11 +31,22 @@ sid="$(printf '%s' "$input" | jq -r '.session_id // empty' 2>/dev/null || true)"
 [ "$(printf '%s' "$input" | jq -r '.stop_hook_active // false' 2>/dev/null || true)" = "true" ] && exit 0
 
 # shellcheck source=./mcp.sh
-. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp.sh" 2>/dev/null || exit 0
+hooks_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$hooks_dir/mcp.sh" 2>/dev/null || exit 0
+# shellcheck source=./scope.sh
+. "$hooks_dir/scope.sh" 2>/dev/null || true
 
-out="$(mcp_call task_get "$(jq -nc --arg s "$sid" '{held_by: $s}')" 3)"
+cwd="$(printf '%s' "$input" | jq -r '.cwd // empty' 2>/dev/null || true)"
+root=""
+if [ -n "$cwd" ] && command -v session_root >/dev/null 2>&1; then
+  root="$(session_root "$cwd" 2>/dev/null || true)"
+fi
+args="$(jq -nc --arg s "$sid" --arg c "$root" \
+  '{held_by: $s} + (if ($c | length) > 0 then {scope_root: $c} else {} end)')"
+out="$(mcp_call task_get "$args" 3)"
 [ -n "$out" ] || exit 0
-ids="$(printf '%s' "$out" | jq -r '.tasks[]?.id' 2>/dev/null || true)"
+# The held tasks' ids, or the next todo's when none is held.
+ids="$(printf '%s' "$out" | jq -r '.tasks[]?.id, (.next // empty)' 2>/dev/null || true)"
 [ -n "$ids" ] || exit 0
 reason="$(printf '%s' "$out" | jq -r '.reminder // empty' 2>/dev/null || true)"
 [ -n "$reason" ] || exit 0

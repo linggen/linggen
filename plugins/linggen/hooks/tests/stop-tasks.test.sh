@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Stop hook (stop-tasks.sh): a session that still holds active tasks is told
-# once, with the words the engine sends; the same ids at the next stop, a
+# once, with the words the engine sends; a session holding none is told the
+# next todo once; the same ids at the next stop, a
 # stop that is already a continuation, no held tasks, no session and an
 # unreachable engine all stay silent. A fake MCP door (python) stands in for
 # the engine and holds the answer in a file.
@@ -57,6 +58,17 @@ stop() { # <session> [stop_hook_active]
 out="$(stop s1)"; [ -z "$out" ] || fail "no held task, yet: $out"
 call="$(tail -n 1 "$tmp/calls")"
 [ "$(printf '%s' "$call" | jq -r '.name + "/" + .args.held_by')" = "task_get/s1" ] || fail "wrong call: $call"
+
+# Holding none, with a todo open: one block naming it, the root sent along;
+# the same todo at the next stop is silent.
+printf '{"total":0,"tasks":[],"next":"nnnnnnnnnn","reminder":"Next todo: nnnnnnnnnn renew the passport — take it"}' >"$tmp/answer"
+out="$(jq -nc '{session_id:"s0", hook_event_name:"Stop", cwd:"/somewhere/proj"}' | bash "$plugin/hooks/stop-tasks.sh")"
+printf '%s' "$out" | jq -e '.decision == "block" and (.reason | startswith("Next todo: nnnnnnnnnn"))' >/dev/null \
+  || fail "the next todo was not told: $out"
+call="$(tail -n 1 "$tmp/calls")"
+[ "$(printf '%s' "$call" | jq -r '.args.scope_root // empty')" != "" ] || fail "no root sent: $call"
+out="$(stop s0)"; [ -z "$out" ] || fail "the same todo was told twice: $out"
+printf '%s' "$none" >"$tmp/answer"
 
 # Held: one block, with the engine's words and the ids.
 held aaaaaaaaaa bbbbbbbbbb >"$tmp/answer"

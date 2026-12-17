@@ -44,6 +44,12 @@ pub(crate) fn work_order(status: Status) -> u8 {
     }
 }
 
+/// Free for any session to take: not started, nobody holds it (the next
+/// todo a recall and a Stop hook name, `ops::tasks::next_todo`).
+pub(crate) fn to_take(status: Status) -> bool {
+    status == Status::Todo
+}
+
 /// Not settled yet: an open task, or an old row to check.
 pub(crate) fn unsettled(row: &Row) -> bool {
     open(row.status)

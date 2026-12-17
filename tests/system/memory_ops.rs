@@ -1046,13 +1046,13 @@ async fn an_old_plugins_call_is_remembered_for_the_person() {
 
 /// A Ling turn's recall is memory's words, by the engine's own call
 /// (`chat/runtime.rs` → `memory_upkeep op=recall`): the recalled row's line
-/// and the open-task count line, naming the task whose links hold that row,
-/// reach the model.
+/// and the next todo (no count; an active task is not one to take) reach
+/// the model.
 #[tokio::test]
-async fn a_turn_recalls_in_memorys_words_and_counts_the_open_tasks() {
+async fn a_turn_recalls_in_memorys_words_and_names_the_next_todo() {
     if !crate::support::memory::embedder_available() {
         crate::support::skipped(
-            "a_turn_recalls_in_memorys_words_and_counts_the_open_tasks",
+            "a_turn_recalls_in_memorys_words_and_names_the_next_todo",
             "no embedding model in ~/.cache/huggingface",
         );
         return;
@@ -1073,13 +1073,19 @@ async fn a_turn_recalls_in_memorys_words_and_counts_the_open_tasks() {
         .call("add", json!({"content": hives, "status": "active", "global": true}))
         .await;
     let task = task["fact"]["id"].as_str().unwrap().to_string();
+    let todo = w
+        .memory
+        .call("add", json!({"content": "Renew the passport before March\n[2026-12-11] due", "status": "todo", "global": true}))
+        .await;
+    let todo = todo["fact"]["id"].as_str().unwrap().to_string();
     let home = w.home.home().display().to_string();
     let sid = w.api.create_session(json!({"title": "bees", "project_root": home})).await;
     w.turn(&sid, &home, "Where does Alex keep the bees on the shop roof?", Agent::Ling).await;
     let said = w.model.calls_of(Agent::Ling)[0].text();
     assert!(said.contains("from=user, ") && said.contains(&format!("id={bees}): Alex keeps bees")), "{said}");
-    let count = format!("Open tasks: 1 (task_get lists them). This turn touches: {task}.");
-    assert!(said.contains(&count), "{said}");
+    let next = format!("Next todo: {todo} Renew the passport b… — take it");
+    assert!(said.contains(&next), "{said}");
+    assert!(!said.contains("(task_get lists them)") && !said.contains(&format!("Next todo: {task}")), "{said}");
 }
 
 /// An older `ling forget --type fact --indexed false --yes`, at the

@@ -411,7 +411,10 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
         // An older Linggen's fallback: the recall's own args less its op.
         ("recall.sh", "del(.op, .min_score)"),
         ("commit-task.sh", "{op: \"task_commit\", message: $m, sha: $s}"),
-        ("stop-tasks.sh", "'{held_by: $s}'"),
+        (
+            "stop-tasks.sh",
+            "'{held_by: $s} + (if ($c | length) > 0 then {scope_root: $c} else {} end)'",
+        ),
     ];
     for (file, shape) in written {
         assert!(
@@ -425,8 +428,10 @@ fn the_plugins_hook_calls_are_calls_the_door_takes() {
             "memory_upkeep",
             serde_json::json!({"op": "task_commit", "message": "fix\n\nTask: abcdefghij", "sha": "0123456789abcdef"}),
         ),
-        // stop-tasks.sh: the session's own active tasks (a host-only filter).
+        // stop-tasks.sh: the session's own active tasks (a host-only filter),
+        // or the next todo, this folder's first.
         ("task_get", serde_json::json!({"held_by": "s1"})),
+        ("task_get", serde_json::json!({"held_by": "s1", "scope_root": "/w"})),
         (
             "memory_upkeep",
             serde_json::json!({"op": "session_start", "cwd": "/w/p", "root": "/w"}),

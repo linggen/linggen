@@ -120,7 +120,7 @@ recall() { # <client or ''> <session id>
   jq -nc --arg c "$proj" --arg s "$2" '{prompt:"what about the vet visit and the bees?", cwd:$c, session_id:$s}' \
     | env ${1:+LINGGEN_CLIENT=$1} bash "$plugin/hooks/recall.sh" 2>/dev/null
 }
-said=$'From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.90, id=o1): move the vet visit\n\nOpen tasks: 2 (task_get lists them). This turn touches: o1.'
+said=$'From memory (decision, from=agent, claude-code, 2026-12-02, not settled, score=0.90, id=o1): move the vet visit\n\nNext todo: o1 move the vet visit — take it, or set it waiting if the person must act.'
 jq -nc --arg b "$said" '{rows:[{id:"o1"}], block:$b, capture:"Memory capture: keep it."}' >"$tmp/recall.json"
 root="$(. "$plugin/hooks/scope.sh" && session_root "$proj")"
 [ -n "$root" ] || fail "no session root for $proj"

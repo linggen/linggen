@@ -305,7 +305,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: None,
         // As on the semantic search (its fields), and `tasks`: an app's own
-        // recall says no count line.
+        // recall says no next-todo line.
         hidden: &[
             "min_score",
             "type",

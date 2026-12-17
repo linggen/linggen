@@ -539,8 +539,8 @@ mod tests {
     }
 
     /// A turn's recall while memory warms answers at once with no rows and
-    /// still says the open-task count line (`ops::reminders`): the count
-    /// needs no embedding.
+    /// still says the next-todo line (`ops::reminders`): it needs no
+    /// embedding. Here the only task is active, so there is none to name.
     #[tokio::test]
     async fn a_turns_recall_during_warmup_still_says_the_open_tasks() {
         use serde_json::{json, Value};
@@ -581,7 +581,7 @@ mod tests {
         let text = answer["result"]["content"][0]["text"].as_str().unwrap_or_default();
         let said: Value = serde_json::from_str(text).unwrap_or_else(|_| panic!("{answer}"));
         assert_eq!(said["rows"], json!([]), "{said}");
-        assert_eq!(said["block"], "Open tasks: 1 (task_get lists them).", "{said}");
+        assert_eq!(said["block"], "", "an active task alone names no todo: {said}");
         release.send(()).unwrap();
         warmup.await.unwrap();
     }

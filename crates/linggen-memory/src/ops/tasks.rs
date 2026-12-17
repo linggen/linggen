@@ -1,8 +1,8 @@
 //! Tasks: the person's unfinished business, kept as short-term memory rows
 //! with an open status (`doc/memory-spec.md` § "Decided 2026-12-11: tasks").
 //! [`tasks_of`] is the one query every reader of them asks — `task_get`,
-//! session start's open block and the recall's count line — so the number a
-//! turn is told and the list `task_get` shows are the same rows.
+//! session start's open block, the recall's next todo and the Stop hook's
+//! words — so what a turn is told and the list `task_get` shows are the same rows.
 //!
 //! A task is short-term (the episodic table) only: a long-term `todo` is an
 //! old row to check and a long-term `close` a row checked (`settle`), never a
@@ -177,7 +177,7 @@ fn open_statuses() -> Vec<Status> {
 pub(in crate::ops) async fn tasks(state: &Memory, req: TasksRequest) -> Result<Value, MemError> {
     let whose = req.scope.scope();
     if let Some(session) = req.held_by.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
-        return held_by(state, whose, session).await;
+        return held_by(state, whose, session, req.scope_root.as_deref()).await;
     }
     if let Some(id) = req.task_id.as_deref().filter(|id| !id.trim().is_empty()) {
         for store in [&state.store, &state.episodic] {
@@ -313,20 +313,51 @@ pub(in crate::ops) async fn task_brief(state: &Memory, req: TaskBriefRequest) ->
 /// ([`claim::holds`]). A host asks when the session stops; the reply is the
 /// list and, when there are any, the reminder to settle each
 /// ([`reminders::held_tasks`]), so the words stay here for every host.
-async fn held_by(state: &Memory, whose: AccountScope, session: &str) -> Result<Value, MemError> {
-    let rows: Vec<Row> = open_tasks(state, whose, None)
-        .await?
-        .into_iter()
-        .filter(|r| claim::holds(r, session))
-        .collect();
+async fn held_by(
+    state: &Memory,
+    whose: AccountScope,
+    session: &str,
+    scope_root: Option<&str>,
+) -> Result<Value, MemError> {
+    let open = open_tasks(state, whose, scope_root).await?;
+    let rows: Vec<&Row> = open.iter().filter(|r| claim::holds(r, session)).collect();
     let now = Utc::now();
     let items: Vec<Value> = rows.iter().map(|r| item(r, now, &HashMap::new())).collect();
     let mut out = json!({ "total": rows.len(), "tasks": items });
     if !rows.is_empty() {
         let held: Vec<(&str, String)> = rows.iter().map(|r| (r.id.as_str(), title(r))).collect();
         out["reminder"] = json!(reminders::held_tasks(&held));
+    } else if let Some(next) = next_todo(&open) {
+        // Holding nothing, the session is told the next task to take
+        // (Hanli 2026-12-17): the same line every turn's recall ends with.
+        out["next"] = json!(next.id);
+        out["reminder"] = json!(reminders::next_todo_line(&next.id, &todo_label(next)));
     }
     Ok(out)
+}
+
+/// The next task to take: the first `todo` in the tasks' order ([`tasks_of`]:
+/// this folder's first, newest touched first).
+pub(crate) fn next_todo(open: &[Row]) -> Option<&Row> {
+    open.iter().find(|r| settle::to_take(r.status))
+}
+
+/// The most characters of a todo's first line its reminder carries when the
+/// row has no summary (Hanli 2026-12-17: 「id和前20个字即可」).
+const TODO_LABEL_CHARS: usize = 20;
+
+/// What names a todo in a reminder: its summary when it has one, else the
+/// first [`TODO_LABEL_CHARS`] characters of its title.
+pub(crate) fn todo_label(row: &Row) -> String {
+    if let Some(summary) = row.summary.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+        return summary.to_string();
+    }
+    let title = title(row);
+    if title.chars().count() <= TODO_LABEL_CHARS {
+        return title;
+    }
+    let cut: String = title.chars().take(TODO_LABEL_CHARS).collect();
+    format!("{}…", cut.trim_end())
 }
 
 /// A task's first line: its title.
@@ -709,7 +740,7 @@ mod tests {
         let todo = held(Status::Todo, Some("aaaaaaaa-1"), None, "not started");
         let closed = held(Status::Close, Some("aaaaaaaa-1"), None, "done");
         let nobody = held(Status::Active, None, None, "the page's");
-        state.episodic.insert(&[mine.clone(), old.clone(), theirs, todo, closed, nobody]).await.unwrap();
+        state.episodic.insert(&[mine.clone(), old.clone(), theirs, todo.clone(), closed, nobody]).await.unwrap();
 
         let said = get(&state, json!({ "held_by": "aaaaaaaa-1" })).await;
         let mut got = ids(&said);
@@ -722,10 +753,23 @@ mod tests {
         assert!(reminder.contains(&format!("- {} mine", mine.id)), "{reminder}");
         assert!(reminder.contains("status=close") && reminder.contains("waiting"), "{reminder}");
 
-        // Nothing held: no list and no words. A blank session is no filter at all.
+        // Nothing held: no list; the next todo to take, in the recall's words.
         let none = get(&state, json!({ "held_by": "cccccccc-3" })).await;
-        assert_eq!((none["total"].as_u64(), none.get("reminder").is_none()), (Some(0), true));
+        assert_eq!(none["total"], 0);
+        assert_eq!(none["next"], todo.id.as_str());
+        assert_eq!(none["reminder"], reminders::next_todo_line(&todo.id, "not started"));
+        // A blank session is no filter at all.
         assert_eq!(get(&state, json!({ "held_by": "  " })).await["total"], 5);
+    }
+
+    #[test]
+    fn a_todo_is_named_by_its_summary_else_its_first_twenty_characters() {
+        let mut row = task("renew the passport before the trip\n[2026-12-11] due", Status::Todo, 1);
+        assert_eq!(todo_label(&row), "renew the passport b…");
+        row.content = "short one\n[2026-12-11] x".into();
+        assert_eq!(todo_label(&row), "short one");
+        row.summary = Some("Passport renewal".into());
+        assert_eq!(todo_label(&row), "Passport renewal");
     }
 
     #[test]

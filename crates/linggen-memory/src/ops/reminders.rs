@@ -7,7 +7,7 @@
 //! the engine's prompt takes these constants (`ling_mem::reminders`).
 //!
 //! The `recall` verb (`memory_upkeep op=recall`) is where a turn's recall is
-//! rendered: the rows of a search, then the notes, then the count line.
+//! rendered: the rows of a search, then the notes, then the next todo.
 
 use crate::error::MemError;
 use crate::handle::Memory;
@@ -16,7 +16,6 @@ use crate::memory::Memory as Row;
 use crate::ops::memory::dto::SearchRequest;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::collections::HashSet;
 
 /// The tier rule as a literal, for the texts built with `concat!` (memory's
 /// server text, `memory_add`'s `tier`, the engine's door text). [`TIER_RULE`]
@@ -166,14 +165,12 @@ pub fn open_more(more: usize) -> String {
     format!("\n({more} more: task_get lists them)")
 }
 
-/// The count line every turn's recall ends with while a task is open:
-/// how many, and the ones this turn's recall touched.
-pub fn tasks_line(open: usize, touched: &[String]) -> String {
-    let mut line = format!("Open tasks: {open} (task_get lists them).");
-    if !touched.is_empty() {
-        line.push_str(&format!(" This turn touches: {}.", touched.join(", ")));
-    }
-    line
+/// The next task to take (Hanli 2026-12-17: no count, only the first todo,
+/// its id and summary or first words): ends every turn's recall while a todo
+/// is open, and a host's Stop hook says it when the session holds nothing
+/// ([`crate::ops::tasks`] `held_by`). `label` is [`crate::ops::tasks::todo_label`].
+pub fn next_todo_line(id: &str, label: &str) -> String {
+    format!("Next todo: {id} {label} — take it, or set it waiting if the person must act.")
 }
 
 /// One recalled row as the model reads it (and the chat's recall chip parses
@@ -197,7 +194,7 @@ pub fn recall_line(row: &Row, score: f32) -> String {
 }
 
 /// A prompt shorter than this recalls nothing ("ok", "yes"): its search
-/// would rank noise. The count line is still said.
+/// would rank noise. The next-todo line is still said.
 const MIN_PROMPT_CHARS: usize = 8;
 
 /// A turn's recall: a search, rendered.
@@ -206,7 +203,7 @@ pub struct RecallRequest {
     /// The search the rows come from; `query` is the person's prompt.
     #[serde(flatten)]
     pub search: SearchRequest,
-    /// Say the open-task count line. An app's own recall says no: it is
+    /// Say the next-todo line. An app's own recall says no: it is
     /// held to the app's own rows, and the person's tasks are not the app's.
     #[serde(default = "yes")]
     pub tasks: bool,
@@ -222,10 +219,10 @@ fn yes() -> bool {
 
 /// The `recall` verb: `{rows, block, capture}`. `rows` are the search's
 /// answer as `memory_search` gives it; `block` is what the model is shown
-/// (the rows' lines, the reconcile note, the count line), empty when there is
+/// (the rows' lines, the reconcile note, the next-todo line), empty when there is
 /// nothing to say; `capture` the nudge said every turn. A prompt too short to
 /// search, or an embedder still warming (with `skip_if_warming`), recalls no
-/// rows and still says the count line: it needs no embedding.
+/// rows and still says the next-todo line: it needs no embedding.
 pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result<Value, MemError> {
     let scope_root = req.search.filters.scope_root.clone();
     let fitted = &req.search.filters.scope;
@@ -258,12 +255,11 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
     }
     if req.tasks {
         let open = crate::ops::tasks::open_tasks(state, whose, scope_root.as_deref()).await?;
-        if !open.is_empty() {
-            let recalled: Vec<&Row> = hits.iter().map(|h| &h.memory).collect();
+        if let Some(next) = crate::ops::tasks::next_todo(&open) {
             if !lines.is_empty() {
                 lines.push(String::new());
             }
-            lines.push(tasks_line(open.len(), &touched(&open, &recalled)));
+            lines.push(next_todo_line(&next.id, &crate::ops::tasks::todo_label(next)));
         }
     }
     Ok(json!({
@@ -271,19 +267,6 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
         "block": lines.join("\n"),
         "capture": CAPTURE_REMINDER,
     }))
-}
-
-/// The open tasks a turn's recall touched: a recalled row that is one, or
-/// one whose links name a recalled row; in the tasks' order.
-fn touched(open: &[Row], recalled: &[&Row]) -> Vec<String> {
-    let ids: HashSet<&str> = recalled.iter().map(|r| r.id.as_str()).collect();
-    open.iter()
-        .filter(|t| {
-            ids.contains(t.id.as_str())
-                || t.links.iter().flatten().any(|l| ids.contains(l.as_str()))
-        })
-        .map(|t| t.id.clone())
-        .collect()
 }
 
 #[cfg(test)]
@@ -361,18 +344,22 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_short_prompt_still_says_the_count_and_nothing_else() {
+    async fn a_short_prompt_still_names_the_next_todo_and_nothing_else() {
         let (_dir, state) = scratch().await;
-        let mut task = Row::new("pick the router", MemoryType::Fact, Origin::Agent);
-        task.tier = Tier::Episodic;
-        task.status = Status::Active;
-        state
-            .episodic
-            .insert(std::slice::from_ref(&task))
-            .await
-            .unwrap();
+        let mut held = Row::new("pick the router", MemoryType::Fact, Origin::Agent);
+        held.tier = Tier::Episodic;
+        held.status = Status::Active;
+        let mut todo = Row::new(
+            "renew the passport before the trip in March",
+            MemoryType::Decision,
+            Origin::Agent,
+        );
+        todo.tier = Tier::Episodic;
+        todo.status = Status::Todo;
+        state.episodic.insert(&[held, todo.clone()]).await.unwrap();
         let got = recall_of(&state, json!({ "query": "ok" })).await;
-        assert_eq!(got["block"], "Open tasks: 1 (task_get lists them).");
+        // No count, only the first todo: its id and first 20 characters.
+        assert_eq!(got["block"], next_todo_line(&todo.id, "renew the passport b…"));
         assert_eq!(got["rows"], json!([]));
         assert_eq!(got["capture"], CAPTURE_REMINDER);
         let app = recall_of(&state, json!({ "query": "ok", "tasks": false })).await;
@@ -380,35 +367,27 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_count_line_names_the_tasks_this_turn_touches() {
+    async fn the_recall_ends_with_the_next_todo_and_says_nothing_with_none() {
         let (_dir, state) = scratch().await;
-        let bees = call(&state, "add", json!({"content": "Alex keeps bees on the roof", "tier": "semantic", "user_directed": true, "from": "user"})).await;
-        let bee_id = bees["fact"]["id"].as_str().unwrap().to_string();
-        let linked = call(&state, "add", json!({"content": format!("move the hives\n[2026-12-11] waits on {bee_id}"), "episodic": true, "status": "active"})).await;
-        let other = call(&state, "add", json!({"content": "renew the passport\n[2026-12-11] due in March", "episodic": true, "status": "todo", "type": "decision"})).await;
-        let got = recall_of(
-            &state,
-            json!({ "query": "Alex keeps bees on the roof", "limit": 1 }),
-        )
-        .await;
-        let block = got["block"].as_str().unwrap();
+        call(&state, "add", json!({"content": "Alex keeps bees on the roof", "tier": "semantic", "user_directed": true, "from": "user"})).await;
+        call(&state, "add", json!({"content": "move the hives\n[2026-12-11] started", "episodic": true, "status": "active"})).await;
+        let ask = json!({ "query": "Alex keeps bees on the roof", "limit": 1 });
+        let block = recall_of(&state, ask.clone()).await["block"].as_str().unwrap().to_string();
+        assert!(block.starts_with("From memory (fact, from=user, "), "{block}");
+        assert!(block.ends_with(RECONCILE_NOTE), "an active task alone names no todo: {block}");
+
+        let todo = call(&state, "add", json!({"content": "renew the passport\n[2026-12-11] due in March", "episodic": true, "status": "todo", "type": "decision"})).await;
+        let todo_id = todo["fact"]["id"].as_str().unwrap();
+        let block = recall_of(&state, ask).await["block"].as_str().unwrap().to_string();
         assert!(
-            block.starts_with("From memory (fact, from=user, "),
+            block.ends_with(&format!("\n\n{}", next_todo_line(todo_id, "renew the passport"))),
             "{block}"
         );
-        assert!(block.contains(RECONCILE_NOTE), "{block}");
-        let linked_id = linked["fact"]["id"].as_str().unwrap();
-        assert!(
-            block.ends_with(&format!(
-                "\n\nOpen tasks: 2 (task_get lists them). This turn touches: {linked_id}."
-            )),
-            "{block}"
-        );
-        assert!(!block.contains(other["fact"]["id"].as_str().unwrap()));
+        assert!(!block.contains("Open tasks"), "{block}");
     }
 
     /// Rows recalled for a delegated task: the header and the rows' lines
-    /// alone — no note, no count line, no capture nudge; nothing when no row
+    /// alone — no note, no next-todo line, no capture nudge; nothing when no row
     /// is found.
     #[tokio::test]
     async fn a_delegated_recall_is_the_header_and_the_rows() {

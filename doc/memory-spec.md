@@ -400,14 +400,20 @@ below, one line per talk: `[2026-12-02 09:15] moved to Wednesday, "a few days la
 **No new tool.** `memory_add` and `memory_update` carry `status`; listing can
 filter on it.
 
-**When the agent is told** (changed 2026-12-11, § Decided 2026-12-11 below:
-the count line every turn is now wanted, with the ids it touches):
+**When the agent is told** (changed 2026-12-17: the count line became the
+next todo, in the recall and at Stop):
 - Session start, also after a compaction: the open tasks seen from this
   root, active first, first line + date + id, with the format above and one
   example.
 - Every turn's recall: a recalled open row says it is not settled; the
-  recall ends with `Open tasks: N (task_get lists them). This turn touches:
-  <ids>.`
+  recall ends with the next todo, no count (Hanli 2026-12-17: 「不用提醒数量,
+  只提醒第一条todo的任务 … id和前20个字即可. 或者如果有摘要最好」):
+  `Next todo: <id> <summary, else the first 20 characters> — take it, or set
+  it waiting if the person must act.` The first todo in the tasks' order:
+  this folder's first, newest touched first.
+- A session's Stop: the host's Stop hook (`task_get held_by`) names the
+  session's held `active` tasks; holding none, the same next-todo line
+  (「stophook也做一样的一条todo的提醒」). Each id once per session.
 - Asked what is left: the agent lists them afresh, the long-term ones as one
   count. `/linggen:solve` goes through those.
 
@@ -573,7 +579,7 @@ must be easy to write, hard to miss, and visible to the person.
   prints and the engine's chat injects. Touched = a recalled open task, or
   one whose `links` name a recalled row. An app's own recall says no count.
 - **`task_get`** (read-only, built: `ops/tasks.rs`, the one query the
-  session start and the count line read too): open tasks by default.
+  session start and the next-todo line read too): open tasks by default.
   Tasks are the person's, not a project's (Hanli 2026-12-11): every session
   lists all of them, those filed under its root first, then `active` first;
   an app's own session sees only its own; `task_id`, `task_status`, `count`. Its description: these are your open
