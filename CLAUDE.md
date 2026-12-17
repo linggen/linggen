@@ -2,7 +2,7 @@
 
 ## Doc and Spec
 
-Read files under `doc/` and follow them. If you find wrong content in any doc file, confirm with the user.
+Read files under `doc/` and follow them. If a doc contradicts the code, fix the doc in the same change and say so; ask first only when the doc records a decision of Hanli's that the code does not follow.
 
 - `doc/product-spec.md` — vision, OS analogy, product goals, UX surface
 - `doc/agentic-loop.md` — kernel: loop, interrupts, PTC, cancellation
