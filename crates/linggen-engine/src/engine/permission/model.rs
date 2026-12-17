@@ -1165,7 +1165,7 @@ fn check_grants(
             }
             let mut recursive_roots = Vec::new();
             let targets = command_targets_and_roots(cmd, session_cwd, &mut recursive_roots, &mut Vec::new());
-            if action_tier == PermissionMode::Read {
+            if !recursive_roots.is_empty() {
                 let mut ask = None;
                 for root in recursive_roots {
                     let root = root.as_path();

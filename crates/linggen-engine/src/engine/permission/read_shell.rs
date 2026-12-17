@@ -76,7 +76,21 @@ fn is_recursive_segment(segment: &[Token]) -> bool {
         }).collect();
         let Some((program, args)) = command_run(&words).split_first() else { return false };
         match file_name(program).as_str() {
-            "rg" | "find" => true,
+            "rg" => true,
+            "find" => args.iter().map(|word| dequote(word)).any(|word| {
+                matches!(
+                    word.as_str(),
+                    "-exec"
+                        | "-execdir"
+                        | "-ok"
+                        | "-okdir"
+                        | "-delete"
+                        | "-fprint"
+                        | "-fprint0"
+                        | "-fprintf"
+                        | "-fls"
+                )
+            }),
             "grep" | "egrep" | "fgrep" => args.iter().map(|word| dequote(word)).take_while(|word| word != "--").any(|word| {
                 matches!(word.as_str(), "--recursive" | "--dereference-recursive")
                     || word.strip_prefix('-').is_some_and(|flags| {

@@ -254,6 +254,46 @@ fn read_policy_recursive_shell_search_requires_a_bounded_scope() {
 }
 
 #[test]
+fn read_policy_admin_name_listing_is_allowed_while_content_search_and_find_exec_ask() {
+    let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let cwd = world.path();
+    let workspace = cwd.join("workspace");
+    file(&workspace, "linggen/skills/a.md");
+    file(&workspace, "linggen/.ssh/id_rsa");
+    let grants = grant("*", PermissionMode::Admin);
+    let owner_bash = |cmd: &str| {
+        outcome(check_permission_at_turn(
+            "Bash",
+            Some(cmd),
+            None,
+            cwd,
+            &grants,
+            None,
+            false,
+            None,
+            ReadOrigin::LocalOwner,
+            None,
+        ))
+    };
+
+    // 1. At * = admin, a compound command that only lists names (ls + plain find) is Allowed.
+    let cmd = format!(
+        "ls ~/.linggen/skills 2>/dev/null; echo ---; ls {}/linggen/skills 2>/dev/null; echo ---; find ~/.linggen {} -maxdepth 4 -iname '*linggen-guide*' 2>/dev/null | head -20",
+        workspace.display(),
+        workspace.display(),
+    );
+    assert_eq!(owner_bash(&cmd), Allow, "{cmd}");
+
+    // 2. At * = admin, grep -r over a tree holding a protected entry still asks.
+    let grep_cmd = format!("grep -r token {}", workspace.display());
+    assert_eq!(owner_bash(&grep_cmd), Ask, "{grep_cmd}");
+
+    // 3. find with -exec over a protected tree still asks.
+    let find_exec_cmd = format!("find {} -name x -exec cat {{}} \\;", workspace.display());
+    assert_eq!(owner_bash(&find_exec_cmd), Ask, "{find_exec_cmd}");
+}
+
+#[test]
 fn read_policy_skill_keeps_its_named_grant() {
     let sandbox = tempfile::tempdir_in(crate::paths::linggen_home()).unwrap();
     let folder = sandbox.path().join("skill-data");
