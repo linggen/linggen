@@ -44,6 +44,14 @@ pub(crate) fn work_order(status: Status) -> u8 {
     }
 }
 
+/// Within one status, which comes first: todos by when they were decided,
+/// oldest first (Hanli 2026-12-17: 「先定的应该先做」 — a new line on an old
+/// todo does not move it); every other status by its last change, newest
+/// first.
+pub(crate) fn oldest_first(status: Status) -> bool {
+    status == Status::Todo
+}
+
 /// Free for any session to take: not started, nobody holds it (the next
 /// todo a recall and a Stop hook name, `ops::tasks::next_todo`).
 pub(crate) fn to_take(status: Status) -> bool {

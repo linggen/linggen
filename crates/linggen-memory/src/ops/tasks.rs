@@ -69,7 +69,8 @@ pub struct TasksRequest {
 /// filed under `scope_root` first. Only an app's own session still sees its
 /// own rows alone, and apps' rows stay out of every other list — the rule a
 /// search runs by ([`Filters::for_search`]). Within each group `active`
-/// first, then `todo`, then `close`; each newest touched first.
+/// first, then `todo`, then `close`; todos oldest decided first, the rest
+/// newest touched first ([`settle::oldest_first`]).
 pub(crate) async fn tasks_of(
     state: &Memory,
     whose: AccountScope,
@@ -94,7 +95,10 @@ pub(crate) async fn tasks_of(
         elsewhere(a)
             .cmp(&elsewhere(b))
             .then(settle::work_order(a.status).cmp(&settle::work_order(b.status)))
-            .then(b.activity_timestamp().cmp(&a.activity_timestamp()))
+            .then_with(|| match settle::oldest_first(a.status) {
+                true => a.created_at.cmp(&b.created_at),
+                false => b.activity_timestamp().cmp(&a.activity_timestamp()),
+            })
     });
     Ok(rows)
 }
@@ -339,7 +343,7 @@ async fn held_by(
 }
 
 /// The next task to take: the first `todo` in the tasks' order ([`tasks_of`]:
-/// this folder's first, newest touched first) that can start today — one
+/// this folder's first, oldest decided first) that can start today — one
 /// whose 开始 line is not yet met is skipped ([`ready`]).
 pub(crate) async fn next_todo<'a>(
     state: &Memory,
@@ -765,10 +769,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_open_tasks_come_active_first_then_newest_touched() {
+    async fn the_open_tasks_come_active_first_then_the_oldest_todo() {
         let (_dir, state) = scratch().await;
-        let old_todo = task("old todo\nwaits on the vet\n[2026-12-01] opened", Status::Todo, 80);
-        let new_todo = task("new todo", Status::Todo, 1);
+        let mut old_todo = task("old todo\nwaits on the vet\n[2026-12-01] opened", Status::Todo, 80);
+        old_todo.created_at = Utc::now() - chrono::Duration::days(9);
+        // Touched last, decided later: it still comes after the older one.
+        let new_todo = task("new todo", Status::Todo, 0);
         let active = task("being done", Status::Active, 1);
         let done = task("done", Status::Close, 0);
         let plain = task("a note", Status::None, 0);
@@ -783,15 +789,15 @@ mod tests {
         state.store.insert(&[doubt]).await.unwrap();
 
         let open = get(&state, json!({})).await;
-        assert_eq!(ids(&open), [active.id.clone(), new_todo.id.clone(), old_todo.id.clone()]);
+        assert_eq!(ids(&open), [active.id.clone(), old_todo.id.clone(), new_todo.id.clone()]);
         assert_eq!(open["total"], 3);
-        let first_todo = &open["tasks"][2];
+        let first_todo = &open["tasks"][1];
         assert_eq!(first_todo["title"], "old todo");
         assert_eq!(first_todo["next"], "waits on the vet");
         assert_eq!(first_todo["untouched_days"], 3);
         assert_eq!(first_todo["last"], "[2026-12-01] opened");
-        assert!(open["tasks"][1].get("untouched_days").is_none());
-        assert!(open["tasks"][1].get("last").is_none());
+        assert!(open["tasks"][2].get("untouched_days").is_none());
+        assert!(open["tasks"][2].get("last").is_none());
 
         let closed = get(&state, json!({ "task_status": "close" })).await;
         assert_eq!(ids(&closed), [done.id.clone()]);
@@ -1307,10 +1313,12 @@ mod tests {
     async fn the_next_todo_skips_one_whose_start_is_not_met_and_task_get_says_so() {
         let (_dir, state) = scratch().await;
         let release = task("Ship the release", Status::Active, 1);
-        let later = task("Later\n开始: 2999-01-01", Status::Todo, 0);
-        let after = task(&format!("After\n开始: 等 {}", release.id), Status::Todo, 1);
-        let free = task("Free to take", Status::Todo, 9);
-        let past = task("Past start\n开始: 2000-01-01", Status::Todo, 20);
+        // Decided in this order; the oldest that can start is the next.
+        let decided = |mut r: Row, days: i64| { r.created_at = Utc::now() - chrono::Duration::days(days); r };
+        let later = decided(task("Later\n开始: 2999-01-01", Status::Todo, 0), 4);
+        let after = decided(task(&format!("After\n开始: 等 {}", release.id), Status::Todo, 1), 3);
+        let free = decided(task("Free to take", Status::Todo, 9), 2);
+        let past = decided(task("Past start\n开始: 2000-01-01", Status::Todo, 20), 1);
         state.episodic.insert(&[release.clone(), later.clone(), after.clone(), free.clone(), past.clone()]).await.unwrap();
 
         let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
@@ -1327,7 +1335,7 @@ mod tests {
         let none = get(&state, json!({ "held_by": "nobody-1" })).await;
         assert_eq!(none["next"], free.id.as_str());
 
-        // Once what it awaits is closed, it is the next one (newest touched first).
+        // Once what it awaits is closed, it is the next one (decided before `free`).
         state.episodic.update(&release.id, &MemoryPatch { status: Some(Status::Close), ..Default::default() }).await.unwrap();
         let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
         assert_eq!(next_todo(&state, &AccountScope::Any, &open).await.unwrap().unwrap().id, after.id);

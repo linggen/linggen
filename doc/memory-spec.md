@@ -420,7 +420,9 @@ next todo, in the recall and at Stop):
   只提醒第一条todo的任务 … id和前20个字即可. 或者如果有摘要最好」):
   `Next todo: <id> <summary, else the first 20 characters> — take it, or set
   it waiting if the person must act.` The first todo in the tasks' order:
-  this folder's first, newest touched first.
+  this folder's first, then the oldest decided (Hanli 2026-12-17: 「先定的应该先做」
+  — a new line on an old todo does not move it; `settle::oldest_first`), that
+  can start (its 开始 line met).
 - A session's Stop: the host's Stop hook (`task_get held_by`) names the
   session's held `active` tasks; holding none, the same next-todo line
   (「stophook也做一样的一条todo的提醒」). Each id once per session.
