@@ -925,7 +925,7 @@ export const ZH: Record<string, string> = {
   '{n} more rules and decisions': '另有 {n} 条规矩和决定',
   '1 more rule or decision': '另有 1 条规矩和决定',
   'Open': '打开',
-  'Start': '开始做',
+  'Mark in progress': '标记在做',
   'Back to to do': '退回待办',
   'Mark done': '标记完成',
   'Why is it to do again?': '为什么又回到待办？',

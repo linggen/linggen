@@ -40,7 +40,7 @@ const EDGE: Record<Lane, string> = {
   check: 'border-l-amber-600',
   close: 'border-l-slate-300 dark:border-l-slate-600 opacity-60',
 };
-const MOVE_WORD: Record<TaskStatus, string> = { todo: 'Back to to do', active: 'Start', waiting: 'Wait for me', close: 'Mark done' };
+const MOVE_WORD: Record<TaskStatus, string> = { todo: 'Back to to do', active: 'Mark in progress', waiting: 'Wait for me', close: 'Mark done' };
 /** From 等你, a move to todo hands the task back to Ling with the answer. */
 const moveWord = (lane: Lane, to: TaskStatus): string => (lane === 'waiting' && to === 'todo' ? 'Hand back to Ling' : MOVE_WORD[to]);
 
