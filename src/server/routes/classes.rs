@@ -975,7 +975,7 @@ mod tests {
     #[test]
     fn every_store_door_passes_an_account_and_refuses_a_phone_with_none() {
         use crate::engine::permission::PermissionMode::Admin;
-        let app = "store-door-app";
+        let app = "lingjing";
         crate::account::data::declare_for_test(app);
         let another = crate::server::person::for_test("u-friend", Edit);
         let phone = crate::server::person::for_test(&crate::server::person::stamp_of("dev-1"), Edit);

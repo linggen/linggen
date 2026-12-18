@@ -449,6 +449,7 @@ async fn another_persons_phone_over_the_lan_changes_nothing_the_builder_reads() 
     };
     let (w, _) = day_world_at(12, setup).await;
     pair_friends_phone_with(&w, json!({"contract": 1}));
+    set_people(&w, json!({"people": {"u-friend": {"level": "read"}}})).await;
     let lan = Lan::new(&w);
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
     while lan.status("/api/pair/me", Some(TOKEN)).await != 200 {
@@ -586,6 +587,9 @@ async fn a_phone_over_the_lan_stands_at_its_level() {
         }
     };
     let mut wrong = Vec::new();
+    // The contract's ceiling, on a person the owner set at read (one nobody
+    // set anything for is the Guest role: chat).
+    set_people(&w, json!({"people": {"u-friend": {"level": "read"}}})).await;
     let health = lan.get("/api/health").await;
     if health["contract"] != json!(2) || health["oldest_peer"] != json!(1) {
         wrong.push(format!("health does not say the contract: {health}"));
@@ -772,6 +776,7 @@ async fn creating_a_session_checks_the_named_app() {
     })
     .await;
     pair_friends_phone_with(&w, json!({"contract": 1}));
+    set_people(&w, json!({"people": {"u-friend": {}}})).await;
     let lan = Lan::new(&w);
     wait_for_the_phone(&lan).await;
     let body = json!({"title": "A game", "skill": "dice"});
@@ -1113,14 +1118,14 @@ async fn a_person_reaches_and_is_shown_only_the_apps_they_may_use() {
     };
     let mut wrong = Vec::new();
 
-    // Nobody set anything: every app, in the page and in the list.
+    // Nobody set anything: the Guest role, which gives no app but Lingjing.
     let (status, page) = lan.send(Method::GET, "/apps/dice/index.html", None).await;
-    if status != 200 {
+    if (status, page["error"].as_str()) != (403, Some("not_your_app")) {
         wrong.push(format!("an app's page, by default: {status} {page}"));
     }
     let (_, list) = lan.send(Method::GET, "/api/skills", None).await;
-    if !names(&list).contains(&"dice".to_string()) {
-        wrong.push(format!("the default list lacks dice: {:?}", names(&list)));
+    if names(&list).contains(&"dice".to_string()) {
+        wrong.push(format!("the default list has dice: {:?}", names(&list)));
     }
 
     // Their own list: dice is not on it.
@@ -1186,13 +1191,13 @@ async fn the_household_is_set_only_at_this_mac() {
 
 /// A phone is the account the relay vouched for and nothing more: the same
 /// row, with what the owner chose for that account, stands at it only once
-/// vouched; until then it is its device, at read.
+/// vouched; until then it is its device, which nobody set: the Guest role, at chat.
 #[tokio::test]
 async fn a_phone_is_the_account_the_relay_vouched_for_and_nothing_more() {
     let w = World::start(Setup { lan: true, ..Setup::default() }).await;
     set_people(&w, json!({"people": {"u-friend": {"level": "edit"}}})).await;
     let lan = Lan::new(&w);
-    let beyond = json!({"error": "beyond_level", "level": "read", "needs": "edit"});
+    let beyond = json!({"error": "beyond_level", "level": "chat", "needs": "edit"});
     async fn at_backup(lan: &Lan) -> (u16, Value) {
         lan.send(reqwest::Method::POST, "/api/media/backup", Some(json!({}))).await
     }

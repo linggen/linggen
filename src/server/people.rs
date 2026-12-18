@@ -16,10 +16,9 @@
 //! - whether their next turn may start ([`People::refusal_for`]), counted
 //!   against the day's tokens they have used.
 //!
-//! The owner has no row and no limit. A person nobody set anything for is
-//! at read, with every app the owner has not kept to themselves that their
-//! account has a root for (`account::data::app_root`), and none of this
-//! Mac's models. A room's guest keeps the room's own config as its
+//! The owner has no row and no limit. New members inherit the editable
+//! guest preset, initially chat and Lingjing with no shared models.
+//! Legacy individual rows retain their previous settings. A room's guest keeps the room's own config as its
 //! ceiling (`chat::policy`), the same type, built in the same place.
 
 use std::collections::BTreeMap;
@@ -28,6 +27,9 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant, SystemTime};
 
 use serde::{Deserialize, Serialize};
+
+mod roles;
+pub(crate) use roles::{Role, RoleMode};
 
 use crate::engine::permission::PermissionMode;
 use crate::server::person::{Person, DEVICE_DEFAULT, MOST_FOR_ANOTHER};
@@ -94,6 +96,37 @@ pub(crate) struct PersonSettings {
     pub arrival: Option<Arrival>,
 }
 
+/// What `people.json` stores for one person: either an assigned `role_id`, or
+/// legacy individual settings (`role_id: None`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+struct PersonRecord {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    level: Option<PermissionMode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    apps: Option<Vec<String>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    models: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    daily_tokens: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    arrival: Option<Arrival>,
+}
+
+impl PersonRecord {
+    fn from_settings(settings: PersonSettings) -> Self {
+        Self {
+            role_id: None,
+            level: settings.level,
+            apps: settings.apps,
+            models: settings.models,
+            daily_tokens: settings.daily_tokens,
+            arrival: settings.arrival,
+        }
+    }
+}
+
 /// What the owner keeps to themselves.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct OwnerSide {
@@ -102,39 +135,110 @@ pub(crate) struct OwnerSide {
     pub mine_only: Vec<String>,
 }
 
-/// The file: the owner's side, and the settings of each person.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The file: the owner's side, configurable roles, and each person's row.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct People {
     #[serde(default)]
     version: u32,
     #[serde(default)]
     pub owner: OwnerSide,
+    #[serde(default = "roles::default_roles")]
+    roles: Vec<Role>,
     /// By the person's kept string (`Person::wire`).
     #[serde(default)]
-    people: BTreeMap<String, PersonSettings>,
+    people: BTreeMap<String, PersonRecord>,
     /// The file is there and could not be read: until it reads again, no one
     /// but the owner is given anything ([`People::closed`]).
     #[serde(skip)]
     closed: bool,
 }
 
-const VERSION: u32 = 1;
+const VERSION: u32 = 2;
+
+impl Default for People {
+    fn default() -> Self {
+        Self {
+            version: VERSION,
+            owner: OwnerSide::default(),
+            roles: roles::default_roles(),
+            people: BTreeMap::new(),
+            closed: false,
+        }
+    }
+}
+
+fn closed_settings(arrival: Option<Arrival>) -> PersonSettings {
+    PersonSettings {
+        level: Some(PermissionMode::Chat),
+        apps: Some(Vec::new()),
+        models: Vec::new(),
+        daily_tokens: None,
+        arrival,
+    }
+}
 
 impl People {
-    /// The settings of `person`: theirs, else what nobody having set
-    /// anything means. The owner and no one have no row.
+    /// All configured roles.
+    pub(crate) fn roles(&self) -> &[Role] {
+        &self.roles
+    }
+
+    /// The role id effective for `person`: their assigned role, `None` for
+    /// legacy individual settings (or owner/closed), or the fallback `guest`
+    /// preset for a new, unassigned member when that preset exists.
+    pub(crate) fn role_id_of(&self, person: &Person) -> Option<&str> {
+        if !person.is_another() || self.closed {
+            return None;
+        }
+        match self.people.get(&person.wire()) {
+            Some(record) => record.role_id.as_deref(),
+            None => self
+                .roles
+                .iter()
+                .find(|r| r.id == roles::DEFAULT_ROLE_ID)
+                .map(|r| r.id.as_str()),
+        }
+    }
+
+    /// Resolve a role by id into effective [`PersonSettings`]; a missing role
+    /// fails closed (chat, no apps, no models). Never inspects `role.name`.
+    fn resolve_role(&self, id: &str, arrival: Option<Arrival>) -> PersonSettings {
+        let Some(role) = self.roles.iter().find(|r| r.id == id) else {
+            return closed_settings(arrival);
+        };
+        PersonSettings {
+            level: Some(role.level.min(MOST_FOR_ANOTHER)),
+            apps: role.apps.clone(),
+            models: role.models.clone(),
+            daily_tokens: role.daily_tokens,
+            arrival,
+        }
+    }
+
+    /// The effective settings of `person`: resolved from their assigned role,
+    /// their legacy individual settings, or the fallback `guest` role for a
+    /// new member. Fails closed when the file is unreadable or a role is
+    /// missing. The owner and no one have no row.
     pub(crate) fn settings_of(&self, person: &Person) -> PersonSettings {
         if !person.is_another() {
             return PersonSettings::default();
         }
         if self.closed {
-            return PersonSettings {
-                level: Some(PermissionMode::Chat),
-                apps: Some(Vec::new()),
-                ..PersonSettings::default()
-            };
+            return closed_settings(None);
         }
-        self.people.get(&person.wire()).cloned().unwrap_or_default()
+        match self.people.get(&person.wire()) {
+            Some(record) => match record.role_id.as_deref() {
+                Some(id) => self.resolve_role(id, record.arrival),
+                None => PersonSettings {
+                    level: record.level.map(|l| l.min(MOST_FOR_ANOTHER)),
+                    apps: record.apps.clone(),
+                    models: record.models.clone(),
+                    daily_tokens: record.daily_tokens,
+                    arrival: record.arrival,
+                },
+            },
+            None => self.resolve_role(roles::DEFAULT_ROLE_ID, None),
+        }
     }
 
     /// What stands in for a people file that is there and does not read:
@@ -143,6 +247,7 @@ impl People {
     fn closed() -> Self {
         Self {
             closed: true,
+            roles: Vec::new(),
             ..Self::default()
         }
     }
@@ -224,8 +329,9 @@ impl People {
         self.settings_of(person).daily_tokens
     }
 
-    /// Set what `patch` names of `person`'s settings; `Err` words the
-    /// first thing wrong with it, and nothing is changed.
+    /// Set what `patch` names of `person`'s settings (`role_id` to assign a
+    /// role, or individual legacy fields); `Err` words the first thing wrong
+    /// with it, and nothing is changed.
     pub(crate) fn set(
         &mut self,
         person: &Person,
@@ -234,10 +340,73 @@ impl People {
         if !person.is_another() {
             return Err("only another person has settings");
         }
+        if patch.is_empty() {
+            return Ok(());
+        }
+        if let Some(role_val) = patch.get("role_id") {
+            for (key, value) in patch {
+                match key.as_str() {
+                    "role_id" => {}
+                    "arrival" if value.is_null() => {}
+                    "level" | "apps" | "models" | "daily_tokens" => {
+                        return Err("cannot mix role_id with individual settings");
+                    }
+                    _ => return Err("not a setting of a person"),
+                }
+            }
+            let role_id = role_val
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .ok_or("role_id must be a role id string")?;
+            if !self.roles.iter().any(|r| r.id == role_id) {
+                return Err("unknown role");
+            }
+            let arrival = if patch.contains_key("arrival") {
+                None
+            } else {
+                self.people.get(&person.wire()).and_then(|r| r.arrival)
+            };
+            self.people.insert(
+                person.wire(),
+                PersonRecord {
+                    role_id: Some(role_id.to_string()),
+                    arrival,
+                    ..PersonRecord::default()
+                },
+            );
+            return Ok(());
+        }
+        // Clearing `arrival` alone preserves any existing role assignment.
+        if patch.len() == 1 && patch.get("arrival").is_some_and(serde_json::Value::is_null) {
+            if let Some(existing) = self.people.get_mut(&person.wire()) {
+                existing.arrival = None;
+            }
+            return Ok(());
+        }
+        if self.people.get(&person.wire()).is_some_and(|row| row.role_id.is_some()) {
+            return Err("edit the assigned role or choose another role");
+        }
         let mut next = self.settings_of(person);
         next.apply(patch)?;
-        self.people.insert(person.wire(), next);
+        self.people
+            .insert(person.wire(), PersonRecord::from_settings(next));
         Ok(())
+    }
+
+    /// Create (`role.id == ""`) or update (non-empty `role.id`) a role.
+    pub(crate) fn save_role(&mut self, role: Role) -> Result<Role, &'static str> {
+        roles::save_role(&mut self.roles, role, tidy)
+    }
+
+    /// Delete a role by id; rejects unknown ids and roles assigned to any member.
+    pub(crate) fn delete_role(&mut self, id: &str) -> Result<(), &'static str> {
+        let trimmed = id.trim();
+        let assigned = self
+            .people
+            .values()
+            .any(|p| p.role_id.as_deref() == Some(trimmed));
+        roles::delete_role(&mut self.roles, id, assigned)
     }
 
     /// Set the apps the owner keeps to themselves.
@@ -384,16 +553,17 @@ fn first_people(devices: &[PairedDevice], mac: Option<&str>) -> People {
     People {
         version: VERSION,
         owner: OwnerSide::default(),
+        roles: roles::default_roles(),
         closed: false,
         people: held
             .into_iter()
             .filter(|(_, (any, _))| *any)
             .map(|(key, (_, level))| {
-                let settings = PersonSettings {
+                let record = PersonRecord {
                     level: Some(level),
-                    ..PersonSettings::default()
+                    ..PersonRecord::default()
                 };
-                (key, settings)
+                (key, record)
             })
             .collect(),
     }
@@ -716,18 +886,24 @@ mod tests {
         }
     }
 
-    /// Nobody having set anything: read, every app their account has a root
-    /// for, none of this Mac's models.
+    /// Nobody having set anything: falls back to the `guest` preset (chat,
+    /// `["lingjing"]`, no model).
     #[test]
-    fn a_person_nobody_set_anything_for_is_at_read_with_every_app_of_theirs_and_no_model() {
+    fn a_person_nobody_set_anything_for_falls_back_to_guest_preset() {
         let people = People::default();
-        let theirs = per_account(&["pa-music", "pa-cfo"]);
-        let installed = [theirs.clone(), vec!["home-only".to_string()]].concat();
-        assert_eq!(people.level_of(&friend()), PermissionMode::Read);
+        per_account(&["lingjing", "pa-music", "pa-cfo"]);
+        let installed = vec![
+            "lingjing".to_string(),
+            "pa-music".to_string(),
+            "pa-cfo".to_string(),
+            "home-only".to_string(),
+        ];
+        assert_eq!(people.role_id_of(&friend()), Some("guest"));
+        assert_eq!(people.level_of(&friend()), PermissionMode::Chat);
         assert_eq!(
             people.ceiling_of(&friend(), &installed),
             Ceiling {
-                skills: theirs,
+                skills: vec!["lingjing".to_string()],
                 models: vec![]
             }
         );
@@ -790,10 +966,19 @@ mod tests {
         assert!(people.may_use_app(&Person::test_owner(), "pa-cfo"));
         let stranger = Person::for_test(Some("u-stranger"));
         assert!(
-            people.may_use_app(&stranger, "pa-dj"),
-            "no list: every app of theirs but the owner's"
+            !people.may_use_app(&stranger, "pa-dj"),
+            "new member falls back to guest (only lingjing)"
         );
         assert!(!people.may_use_app(&stranger, "pa-cfo"));
+        let all_apps = Person::for_test(Some("u-all-apps"));
+        people
+            .set(&all_apps, &settings(serde_json::json!({"apps": null})))
+            .unwrap();
+        assert!(
+            people.may_use_app(&all_apps, "pa-dj"),
+            "no list: every app of theirs but the owner's"
+        );
+        assert!(!people.may_use_app(&all_apps, "pa-cfo"));
         let installed = vec!["pa-music".to_string(), "pa-cfo".to_string(), "pa-dj".to_string()];
         assert_eq!(
             people.ceiling_of(&friend(), &installed).skills,
@@ -870,7 +1055,15 @@ mod tests {
             "one row unset: read"
         );
         assert_eq!(level(Person::for_test(Some(&stamp_of("e")))), Some(Edit));
-        assert_eq!(level(Person::for_test(Some("u-other"))), None);
+        assert_eq!(
+            level(Person::for_test(Some("u-other"))),
+            Some(Chat),
+            "unset person falls back to guest preset"
+        );
+        assert_eq!(
+            people.role_id_of(&Person::for_test(Some("u-other"))),
+            Some("guest")
+        );
         assert_eq!(
             people.people.len(),
             3,
@@ -881,7 +1074,7 @@ mod tests {
     /// Rows from before levels belonged to a person, of one account the
     /// relay has not vouched for yet: the account gets the lowest level any
     /// of them held, never the higher of two; each phone is its device, at
-    /// read, until the relay vouches for the account.
+    /// guest fallback (chat), until the relay vouches for the account.
     #[test]
     fn rows_not_yet_vouched_for_give_their_account_the_lowest_level() {
         use PermissionMode::{Chat, Edit};
@@ -893,10 +1086,14 @@ mod tests {
         let rows = vec![unvouched("a", Edit), unvouched("b", Chat)];
         let people = first_people(&rows, mac);
         assert_eq!(people.settings_of(&friend()).level, Some(Chat));
-        assert_eq!(people.settings_of(&Person::for_test(Some(&stamp_of("a")))).level, None);
+        assert_eq!(people.role_id_of(&friend()), None, "legacy row kept");
+        assert_eq!(
+            people.role_id_of(&Person::for_test(Some(&stamp_of("a")))),
+            Some("guest")
+        );
         for r in &rows {
             let person = crate::server::person::of_device(r, mac);
-            assert_eq!(people.level_of(&person), PermissionMode::Read, "its device, at read");
+            assert_eq!(people.level_of(&person), PermissionMode::Chat, "its device, at guest");
         }
         // The first one vouched for stands at the account's level, not its own.
         let vouched = PairedDevice { verified_account: Some("u-friend".into()), ..rows[0].clone() };
@@ -932,7 +1129,8 @@ mod tests {
         assert_eq!(again, unvouched);
         assert_eq!(people.follow(&vouched, &again), None);
         assert_eq!(people.settings_of(&friend()).level, Some(PermissionMode::Edit), "the account keeps its own");
-        assert_eq!(people.settings_of(&again), PersonSettings::default());
+        assert_eq!(people.role_id_of(&again), Some("guest"));
+        assert_eq!(people.level_of(&again), PermissionMode::Chat);
     }
 
     /// A phone that signs in: its settings become the account's when the
@@ -950,11 +1148,8 @@ mod tests {
             Some(PermissionMode::Edit)
         );
         assert_eq!(people.settings_of(&friend()).arrival, Some(Arrival::Moved));
-        assert_eq!(
-            people.settings_of(&phone),
-            PersonSettings::default(),
-            "the phone's are gone"
-        );
+        assert!(!people.people.contains_key(&phone.wire()), "the phone's are gone");
+        assert_eq!(people.role_id_of(&phone), Some("guest"));
         // The account has its own: they stand, the phone's are dropped.
         let mut people = People::default();
         people.set(&phone, &level("edit")).unwrap();
@@ -965,7 +1160,7 @@ mod tests {
             Some(PermissionMode::Chat)
         );
         assert_eq!(people.settings_of(&friend()).arrival, Some(Arrival::Kept));
-        assert_eq!(people.settings_of(&phone), PersonSettings::default());
+        assert!(!people.people.contains_key(&phone.wire()));
         // Nothing was chosen for the phone: nothing to say.
         assert_eq!(People::default().carry(&phone.wire(), &friend()), None);
         // A phone that claims the Mac's own account, not verified, is still
@@ -986,7 +1181,7 @@ mod tests {
         );
         // A phone that became the owner's has no settings.
         assert_eq!(people.follow(&phone, &Person::test_owner()), None);
-        assert_eq!(people.settings_of(&phone), PersonSettings::default());
+        assert!(!people.people.contains_key(&phone.wire()));
     }
 
     /// A phone paired again is a new row of the same device: its settings
@@ -1001,7 +1196,7 @@ mod tests {
             .unwrap();
         assert_eq!(people.carry(&old.wire(), &new), None);
         assert_eq!(people.settings_of(&new).level, Some(PermissionMode::Edit));
-        assert_eq!(people.settings_of(&old), PersonSettings::default());
+        assert!(!people.people.contains_key(&old.wire()));
         assert_eq!(people.carry(&new.wire(), &Person::test_owner()), None);
         assert_eq!(people.people.len(), 0, "the owner has no row");
     }
@@ -1107,8 +1302,415 @@ mod tests {
             ]
         );
         let names: Vec<String> = list.iter().map(|s| s.name.clone()).collect();
-        let given = People::default().ceiling_of(&friend(), &names);
-        assert_eq!(given.skills, names, "a person nobody set anything for is offered, and may use, each one of theirs");
+        let mut people = People::default();
+        people
+            .set(&friend(), &settings(serde_json::json!({"apps": null})))
+            .unwrap();
+        let given = people.ceiling_of(&friend(), &names);
+        assert_eq!(given.skills, names, "a person with apps: null is offered, and may use, each one of theirs");
+    }
+
+    #[test]
+    fn presets_have_expected_defaults_and_json_shape() {
+        let people = People::default();
+        let roles = people.roles();
+        assert_eq!(roles.len(), 2);
+        assert_eq!(
+            serde_json::to_value(roles).unwrap(),
+            serde_json::json!([
+                {
+                    "id": "guest",
+                    "name": "Guest",
+                    "level": "chat",
+                    "apps": ["lingjing"],
+                    "models": [],
+                    "daily_tokens": null,
+                    "default_mode": "ask",
+                    "maximum_mode": "ask"
+                },
+                {
+                    "id": "family",
+                    "name": "Family",
+                    "level": "chat",
+                    "apps": [],
+                    "models": [],
+                    "daily_tokens": null,
+                    "default_mode": "auto",
+                    "maximum_mode": "auto"
+                }
+            ])
+        );
+    }
+
+    #[test]
+    fn role_crud_assignment_enforcement_and_never_authorize_by_name() {
+        per_account(&["lingjing", "pa-music", "pa-cfo"]);
+        let mut people = People::default();
+        people.keep_for_owner(vec!["pa-cfo".into()]);
+
+        // Create a role with id: ""
+        let created = people
+            .save_role(Role {
+                id: String::new(),
+                name: "  Trusted  ".into(),
+                level: PermissionMode::Edit,
+                apps: Some(vec!["pa-music".into(), "pa-cfo".into(), "pa-music".into(), " ".into()]),
+                models: vec!["deepseek-flash".into(), "deepseek-flash".into()],
+                daily_tokens: Some(1000),
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Auto,
+            })
+            .unwrap();
+        assert!(!created.id.is_empty());
+        assert_eq!(created.name, "Trusted");
+        assert_eq!(created.apps, Some(vec!["pa-music".into(), "pa-cfo".into()]));
+        assert_eq!(created.models, vec!["deepseek-flash".to_string()]);
+
+        // Assign to friend; verify all enforcement paths resolve via settings_of.
+        people
+            .set(&friend(), &settings(serde_json::json!({"role_id": created.id})))
+            .unwrap();
+        assert_eq!(people.role_id_of(&friend()), Some(created.id.as_str()));
+        assert_eq!(people.level_of(&friend()), PermissionMode::Edit);
+        assert!(people.may_use_app(&friend(), "pa-music"));
+        assert!(!people.may_use_app(&friend(), "pa-cfo"), "owner mine_only still wins");
+        assert!(!people.may_use_app(&friend(), "lingjing"));
+        assert!(people.may_run_model(&friend(), "deepseek-flash"));
+        assert_eq!(people.limit_of(&friend()), Some(1000));
+        assert_eq!(people.refusal_for(&friend(), 999), None);
+        assert_eq!(people.refusal_for(&friend(), 1000), Some(Refusal::OverLimit));
+
+        // Update the assigned role (including renaming to "Admin"):
+        // authorization follows fields, never name.
+        let renamed = people
+            .save_role(Role {
+                id: created.id.clone(),
+                name: "Admin".into(),
+                level: PermissionMode::Read,
+                apps: Some(vec!["lingjing".into()]),
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Ask,
+            })
+            .unwrap();
+        assert_eq!(renamed.name, "Admin");
+        assert_eq!(people.level_of(&friend()), PermissionMode::Read);
+        assert!(people.may_use_app(&friend(), "lingjing"));
+        assert!(!people.may_use_app(&friend(), "pa-music"));
+        assert_eq!(people.refusal_for(&friend(), 0), Some(Refusal::NoModel));
+
+        // Edit preset `guest` (rename & grant read): new members follow `guest`'s fields.
+        people
+            .save_role(Role {
+                id: "guest".into(),
+                name: "Visitor".into(),
+                level: PermissionMode::Read,
+                apps: Some(vec!["pa-music".into()]),
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Auto,
+            })
+            .unwrap();
+        let newcomer = Person::for_test(Some("u-newcomer"));
+        assert_eq!(people.role_id_of(&newcomer), Some("guest"));
+        assert_eq!(people.level_of(&newcomer), PermissionMode::Read);
+        assert!(people.may_use_app(&newcomer, "pa-music"));
+        assert!(!people.may_use_app(&newcomer, "lingjing"));
+
+        // Deleting an assigned role is rejected and leaves state intact.
+        let before = people.clone();
+        assert!(people.delete_role(&created.id).is_err());
+        assert_eq!(people, before);
+
+        // Reassign friend to `family`, then delete the custom role.
+        people
+            .set(&friend(), &settings(serde_json::json!({"role_id": "family"})))
+            .unwrap();
+        assert_eq!(people.role_id_of(&friend()), Some("family"));
+        assert_eq!(people.level_of(&friend()), PermissionMode::Chat);
+        assert!(!people.may_use_app(&friend(), "lingjing"));
+        assert!(people.set(&friend(), &settings(serde_json::json!({"level":"edit"}))).is_err());
+        assert_eq!(people.role_id_of(&friend()), Some("family"));
+        people.delete_role(&created.id).unwrap();
+        assert!(!people.roles().iter().any(|r| r.id == created.id));
+    }
+
+    #[test]
+    fn role_validation_rejects_bad_inputs_without_mutating() {
+        let mut people = People::default();
+        let before = people.clone();
+
+        for bad_role in [
+            Role {
+                id: String::new(),
+                name: "   ".into(),
+                level: PermissionMode::Chat,
+                apps: Some(vec![]),
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Ask,
+            },
+            Role {
+                id: String::new(),
+                name: "Boss".into(),
+                level: PermissionMode::Admin,
+                apps: None,
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Ask,
+            },
+            Role {
+                id: String::new(),
+                name: "Inverted".into(),
+                level: PermissionMode::Chat,
+                apps: None,
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Auto,
+                maximum_mode: RoleMode::Ask,
+            },
+            Role {
+                id: "nonexistent".into(),
+                name: "Ghost".into(),
+                level: PermissionMode::Chat,
+                apps: None,
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Ask,
+            },
+            Role {
+                id: "  ".into(),
+                name: "BlankId".into(),
+                level: PermissionMode::Chat,
+                apps: None,
+                models: vec![],
+                daily_tokens: None,
+                default_mode: RoleMode::Ask,
+                maximum_mode: RoleMode::Ask,
+            },
+        ] {
+            assert!(people.save_role(bad_role).is_err());
+            assert_eq!(people, before);
+        }
+
+        for bad_delete in ["", "   ", "missing"] {
+            assert!(people.delete_role(bad_delete).is_err());
+            assert_eq!(people, before);
+        }
+
+        for bad_assign in [
+            serde_json::json!({"role_id": ""}),
+            serde_json::json!({"role_id": "missing"}),
+            serde_json::json!({"role_id": null}),
+            serde_json::json!({"role_id": 42}),
+            serde_json::json!({"role_id": "family", "level": "edit"}),
+            serde_json::json!({"role_id": "family", "apps": ["lingjing"]}),
+            serde_json::json!({"role_id": "family", "unknown": true}),
+        ] {
+            assert!(people.set(&friend(), &settings(bad_assign)).is_err());
+            assert_eq!(people, before);
+        }
+
+        assert!(
+            people
+                .set(&Person::test_owner(), &settings(serde_json::json!({"role_id": "family"})))
+                .is_err()
+        );
+        assert_eq!(people, before);
+    }
+
+    #[test]
+    fn fail_closed_on_dangling_role_deleted_guest_and_hand_edited_admin() {
+        per_account(&["lingjing", "pa-music"]);
+
+        // Dangling role_id in people.json fails closed.
+        let dangling_json = r#"{
+            "version": 2,
+            "owner": { "mine_only": [] },
+            "roles": [],
+            "people": {
+                "u-friend": { "role_id": "deleted-role" }
+            }
+        }"#;
+        let people: People = serde_json::from_str(dangling_json).unwrap();
+        assert_eq!(people.role_id_of(&friend()), Some("deleted-role"));
+        assert_eq!(people.level_of(&friend()), PermissionMode::Chat);
+        assert!(!people.may_use_app(&friend(), "lingjing"));
+        assert!(!people.may_use_app(&friend(), "pa-music"));
+        assert_eq!(people.refusal_for(&friend(), 0), Some(Refusal::NoModel));
+
+        // New member when `guest` preset was deleted fails closed.
+        let newcomer = Person::for_test(Some("u-new"));
+        assert_eq!(people.role_id_of(&newcomer), None);
+        assert_eq!(people.level_of(&newcomer), PermissionMode::Chat);
+        assert!(!people.may_use_app(&newcomer, "lingjing"));
+        assert_eq!(people.refusal_for(&newcomer, 0), Some(Refusal::NoModel));
+
+        // Hand-edited role with `level: "admin"` is capped to MOST_FOR_ANOTHER (Edit).
+        let admin_json = r#"{
+            "version": 2,
+            "owner": { "mine_only": [] },
+            "roles": [{
+                "id": "rogue",
+                "name": "Rogue",
+                "level": "admin",
+                "apps": ["lingjing"],
+                "models": [],
+                "daily_tokens": null,
+                "default_mode": "auto",
+                "maximum_mode": "auto"
+            }],
+            "people": {
+                "u-friend": { "role_id": "rogue" }
+            }
+        }"#;
+        let rogue: People = serde_json::from_str(admin_json).unwrap();
+        assert_eq!(rogue.level_of(&friend()), PermissionMode::Edit);
+    }
+
+    #[test]
+    fn legacy_v1_file_preserves_explicit_settings_and_seeds_presets_without_widening() {
+        per_account(&["lingjing", "pa-music", "pa-cfo"]);
+        let v1_json = r#"{
+            "version": 1,
+            "owner": { "mine_only": ["pa-cfo"] },
+            "people": {
+                "u-legacy": {
+                    "level": "edit",
+                    "apps": ["pa-music"],
+                    "models": ["deepseek-flash"],
+                    "daily_tokens": 50000
+                },
+                "u-chat-only": {
+                    "level": "chat"
+                }
+            }
+        }"#;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("people.json");
+        std::fs::write(&path, v1_json).unwrap();
+        let store = Store::at(path.clone());
+        let loaded = store.current(&Nothing);
+
+        // Presets seeded
+        assert_eq!(loaded.roles().len(), 2);
+        assert_eq!(loaded.roles()[0].id, "guest");
+        assert_eq!(loaded.roles()[1].id, "family");
+
+        // Explicit legacy settings preserved with role_id: None
+        let legacy = Person::for_test(Some("u-legacy"));
+        assert_eq!(loaded.role_id_of(&legacy), None);
+        assert_eq!(loaded.level_of(&legacy), PermissionMode::Edit);
+        assert!(loaded.may_use_app(&legacy, "pa-music"));
+        assert!(!loaded.may_use_app(&legacy, "lingjing"));
+        assert!(!loaded.may_use_app(&legacy, "pa-cfo"));
+        assert!(loaded.may_run_model(&legacy, "deepseek-flash"));
+        assert_eq!(loaded.limit_of(&legacy), Some(50_000));
+
+        let chat_only = Person::for_test(Some("u-chat-only"));
+        assert_eq!(loaded.role_id_of(&chat_only), None);
+        assert_eq!(loaded.level_of(&chat_only), PermissionMode::Chat);
+        assert!(loaded.may_use_app(&chat_only, "pa-music"));
+        assert!(!loaded.may_use_app(&chat_only, "pa-cfo"));
+        assert_eq!(loaded.refusal_for(&chat_only, 0), Some(Refusal::NoModel));
+
+        // New member not in v1 file falls back to guest (no widening).
+        let newcomer = Person::for_test(Some("u-new"));
+        assert_eq!(loaded.role_id_of(&newcomer), Some("guest"));
+        assert_eq!(loaded.level_of(&newcomer), PermissionMode::Chat);
+        assert!(loaded.may_use_app(&newcomer, "lingjing"));
+        assert!(!loaded.may_use_app(&newcomer, "pa-music"));
+    }
+
+    #[test]
+    fn roles_and_assignments_persist_and_deleted_presets_stay_deleted() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("people.json");
+        let store = Store::at(path.clone());
+
+        let created_id = store
+            .modify(&Nothing, |p| {
+                let role = p
+                    .save_role(Role {
+                        id: String::new(),
+                        name: "Kid".into(),
+                        level: PermissionMode::Chat,
+                        apps: Some(vec!["lingjing".into()]),
+                        models: vec!["deepseek-flash".into()],
+                        daily_tokens: Some(10_000),
+                        default_mode: RoleMode::Ask,
+                        maximum_mode: RoleMode::Ask,
+                    })
+                    .unwrap();
+                p.set(&friend(), &settings(serde_json::json!({"role_id": role.id})))
+                    .unwrap();
+                assert!(p.delete_role("guest").is_err());
+                p.delete_role("family").unwrap();
+                role.id
+            })
+            .unwrap();
+
+        let reloaded = Store::at(path).current(&Nothing);
+        assert_eq!(reloaded.role_id_of(&friend()), Some(created_id.as_str()));
+        assert_eq!(reloaded.limit_of(&friend()), Some(10_000));
+        assert!(reloaded.may_run_model(&friend(), "deepseek-flash"));
+        assert!(
+            !reloaded.roles().iter().any(|r| r.id == "family"),
+            "deleted preset is not re-seeded on reload"
+        );
+        // The fallback remains available after reload.
+        let newcomer = Person::for_test(Some("u-new"));
+        assert_eq!(reloaded.role_id_of(&newcomer), Some("guest"));
+        assert_eq!(reloaded.level_of(&newcomer), PermissionMode::Chat);
+        assert_eq!(reloaded.settings_of(&newcomer).apps, Some(vec!["lingjing".into()]));
+    }
+
+    #[test]
+    fn account_transfers_preserve_role_assignments_and_arrival_clear_keeps_role() {
+        let phone = Person::for_test(Some(&stamp_of("p1")));
+        let phone2 = Person::for_test(Some(&stamp_of("p2")));
+
+        // Signed-out phone assigned `family` -> signs into new account -> Moved
+        let mut people = People::default();
+        people
+            .set(&phone, &settings(serde_json::json!({"role_id": "family"})))
+            .unwrap();
+        assert_eq!(people.follow(&phone, &friend()), Some(Arrival::Moved));
+        assert_eq!(people.role_id_of(&friend()), Some("family"));
+        assert_eq!(people.settings_of(&friend()).arrival, Some(Arrival::Moved));
+        assert!(!people.people.contains_key(&phone.wire()));
+
+        // Clearing arrival alone keeps `role_id` intact.
+        people
+            .set(&friend(), &settings(serde_json::json!({"arrival": null})))
+            .unwrap();
+        assert_eq!(people.role_id_of(&friend()), Some("family"));
+        assert_eq!(people.settings_of(&friend()).arrival, None);
+
+        // Phone with `guest` signs into account that already has `family` -> Kept
+        people
+            .set(&phone, &settings(serde_json::json!({"role_id": "guest"})))
+            .unwrap();
+        assert_eq!(people.follow(&phone, &friend()), Some(Arrival::Kept));
+        assert_eq!(people.role_id_of(&friend()), Some("family"));
+        assert_eq!(people.settings_of(&friend()).arrival, Some(Arrival::Kept));
+
+        // Phone re-paired -> role follows to new stamp
+        people
+            .set(&phone, &settings(serde_json::json!({"role_id": "family"})))
+            .unwrap();
+        assert_eq!(people.follow(&phone, &phone2), None);
+        assert_eq!(people.role_id_of(&phone2), Some("family"));
+        assert!(!people.people.contains_key(&phone.wire()));
+
+        // Phone becomes owner -> removed, owner has no row
+        assert_eq!(people.follow(&phone2, &Person::test_owner()), None);
+        assert!(!people.people.contains_key(&phone2.wire()));
     }
 
     fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

@@ -204,13 +204,22 @@ pub(crate) fn send_judged(
         return Err(Refused::Unnamed);
     }
     let needs = crate::server::routes::classes::class_of(method, path).needs();
-    if needs > standing.level() {
+    // A role may grant an app without granting the host filesystem.
+    // Only a named app's static page and account save qualify. The same
+    // per-account app check below is mandatory, including at chat.
+    let named_app = crate::server::routes::classes::app_named(method, url_path, body).is_some();
+    let app_page = named_app && method == "GET" && path.starts_with("/apps/")
+        && needs == PermissionMode::Read && standing.person().is_another();
+    let app_save = named_app && standing.person().is_another()
+        && path.starts_with("/api/skill-save/")
+        && matches!((method, needs), ("GET", PermissionMode::Read) | ("PUT", PermissionMode::Edit));
+    if needs > standing.level() && !app_page && !app_save {
         return Err(Refused::BeyondLevel {
             level: standing.level(),
             needs,
         });
     }
-    if crate::server::routes::classes::app_named(method, url_path, body).is_some() {
+    if named_app {
         judge_app(&crate::server::people::current(), (method, url_path), body, standing.person())?;
     }
     send_as(method, url_path, body, (standing.person(), user_type))
@@ -1135,10 +1144,10 @@ mod tests {
     fn another_device_stands_at_its_level() {
         use crate::engine::permission::PermissionMode::*;
         let claimed = standing_in(Some(&phone(Some("u-owner"))), Some("u-owner"));
-        assert_eq!((claimed.person().wire(), claimed.level()), ("device:dev-1".to_string(), Read));
+        assert_eq!((claimed.person().wire(), claimed.level()), ("device:dev-1".to_string(), Chat));
         assert!(!crate::server::day_session::is_builder(claimed.person()), "not the builder's day");
         let friend = standing_in(Some(&vouched("u-friend")), Some("u-owner"));
-        assert_eq!((friend.person().wire(), friend.level()), ("u-friend".to_string(), Read));
+        assert_eq!((friend.person().wire(), friend.level()), ("u-friend".to_string(), Chat));
         let unvouched = standing_in(Some(&phone(Some("u-friend"))), Some("u-owner"));
         assert_eq!(unvouched.person(), &super::Person::device("dev-1"), "an account not vouched for");
         // The level is the person's: set for them, it holds for every phone
@@ -1156,7 +1165,7 @@ mod tests {
         assert!(set("u-friend", "admin").is_err(), "admin is the owner's alone");
         let lowered = set(&crate::server::person::stamp_of("dev-1"), "chat").unwrap();
         assert_eq!(at(&lowered, &phone(None)), Chat);
-        assert_eq!(at(&raised, &phone(None)), Read, "another person's setting is not theirs");
+        assert_eq!(at(&raised, &phone(None)), Chat, "another person's setting is not theirs");
         let nobody = standing_in(None, Some("u-owner"));
         assert_eq!((nobody.person(), nobody.level()), (&super::Person::no_one(), Chat));
     }

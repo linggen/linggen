@@ -229,16 +229,20 @@ There is no `[permissions]` block in `linggen.toml` and no project-level `permis
 
 ```json
 {
-  "version": 1,
+  "version": 2,
   "owner": { "mine_only": ["cfo"] },
+  "roles": [
+    { "id": "guest", "name": "Guest", "level": "chat", "apps": ["lingjing"], "models": [], "daily_tokens": null, "default_mode": "ask", "maximum_mode": "ask" },
+    { "id": "family", "name": "Family", "level": "chat", "apps": [], "models": [], "daily_tokens": null, "default_mode": "auto", "maximum_mode": "auto" }
+  ],
   "people": {
-    "u-alex":  { "level": "read", "apps": ["music", "game"], "models": ["deepseek-flash"], "daily_tokens": 200000 },
+    "u-alex":  { "role_id": "family" },
     "device:<row id>": { "level": "chat" }
   }
 }
 ```
 
-Stored at `~/.linggen/people.json`; read and written only by `server::people`, atomically, one writer. Keyed by person as `server::person::Person` writes one: another account's id, or a signed-out phone's stamp. A key is not a device: two phones of one account are one entry. `level` is chat, read or edit (read when absent; admin is the owner's alone); `apps` is a list, or absent for every app but those in `owner.mine_only` — either way only apps their account reaches (`permission-spec.md` § An app's data follows the account); `models` are ids of this machine's models their turns may run on (absent or empty: none); `daily_tokens` limits what their turns use on those models (absent: no limit; the count is `token_usage.json`'s, by person, the day turning at UTC midnight); `arrival` (`moved` or `kept`, set when a phone signed in, cleared by the owner) says what became of the phone's settings. The owner has no entry. A file that does not read is taken as nothing set — every person at read, no model — and is never written over.
+Stored at `~/.linggen/people.json`; read and written only by `server::people`, atomically, one writer. Keyed by person as `server::person::Person` writes one: another account's id, or a signed-out phone's stamp. A key is not a device: two phones of one account are one entry. `roles` are the owner's editable roles (seeded with Guest and Family when absent; `guest` is the fallback and cannot be deleted; a role given to someone cannot be deleted). A person's row with `role_id` takes everything from that role; a row without one (written before roles) keeps its own fields, read as below; a person with no row gets the `guest` role. `level` is chat, read or edit (read when absent; admin is the owner's alone); `apps` is a list, or absent for every app but those in `owner.mine_only` — either way only apps their account reaches (`permission-spec.md` § An app's data follows the account); `models` are ids of this machine's models their turns may run on (absent or empty: none); `daily_tokens` limits what their turns use on those models (absent: no limit; the count is `token_usage.json`'s, by person, the day turning at UTC midnight); `arrival` (`moved` or `kept`, set when a phone signed in, cleared by the owner) says what became of the phone's settings. The owner has no entry. A file that does not read gives every person chat, no app and no model, and is never written over.
 
 The file is made on its first read from the device rows of `paired-devices.json`: a person's `level` is the lowest any of their rows held (a row with none held read). The rows' old `permission` field is then cleared and read by nothing.
 

@@ -428,9 +428,9 @@ mod tests {
         use PermissionMode::{Admin, Chat, Edit, Read};
         // Raw tunnel URL: exact matches retain the query, as do the prefixes.
         // The room gate and the named-device route seam are independent. The
-        // app page is of an app that keeps its data per account, so another
-        // account reaches it (`account::data`).
+        // Guest may load only the named app, even when both apps have account roots.
         crate::account::data::declare_for_test("pa-cfo");
+        crate::account::data::declare_for_test("lingjing");
         let all = [true; 4];
         let admin = [false, false, false, true];
         let read = [false, true, true, true];
@@ -445,8 +445,13 @@ mod tests {
             ("HEAD", "/assets/app.js", admin, admin),
             ("GET", "/shared/chat-bridge.js", all, all),
             ("POST", "/shared/chat-bridge.js", admin, admin),
-            ("GET", "/apps/pa-cfo/scripts/cfo.html", all, read),
-            ("POST", "/apps/pa-cfo/capability/test", admin, admin),
+            ("GET", "/apps/pa-cfo/scripts/cfo.html", all, [false; 4]),
+            ("GET", "/apps/lingjing/index.html", all, all),
+            ("GET", "/api/skill-save/lingjing", admin, all),
+            ("PUT", "/api/skill-save/lingjing", admin, all),
+            ("PUT", "/api/skill-save/pa-cfo", admin, [false; 4]),
+            ("POST", "/apps/pa-cfo/capability/test", admin, [false; 4]),
+            ("POST", "/apps/lingjing/capability/test", admin, admin),
             ("POST", "/api/sessions", all, all),
             ("POST", "/api/sessions?x=1", admin, all),
             ("DELETE", "/api/sessions/all", all, admin),

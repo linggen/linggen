@@ -187,10 +187,10 @@ mod tests {
             "game is the owner's alone, cfo is not theirs, home-only keeps no data per account"
         );
         assert!(friend.allowed_tools.is_none() && !friend.locked, "tools are the level's, not the policy's");
-        // Nobody set anything: every app of theirs but the owner's, no model.
+        // Guest has no shared model and none of the installed fixture apps.
         let stranger = policy_for(Some("u-stranger"), &people);
         assert_eq!(stranger.allowed_models, Some(vec![]));
-        assert_eq!(stranger.allowed_skills.map(|s| s.len()), Some(2));
+        assert_eq!(stranger.allowed_skills.map(|s| s.len()), Some(0));
         // A request that names no one is no one: the defaults, not the owner.
         assert_eq!(policy_for(None, &people).allowed_models, Some(vec![]));
     }

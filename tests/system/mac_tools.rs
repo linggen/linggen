@@ -65,7 +65,7 @@ async fn world() -> World {
             let people = json!({
                 "version": 1,
                 "owner": {"mine_only": ["private"]},
-                "people": {"u-given": {"apps": ["music"], "models": ["fake-ling", "voice-row"], "level": "read"}, "u-not-given": {"apps": []}},
+                "people": {"u-given": {"apps": ["music"], "models": ["fake-ling", "voice-row"], "level": "read"}, "u-not-given": {"apps": []}, "device:signed-out": {"level": "read"}},
             });
             std::fs::write(root.join("people.json"), people.to_string()).unwrap();
             // An app that keeps its data per account, so another account may

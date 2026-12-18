@@ -51,7 +51,8 @@ fn phone(id: &str, token: &str, account: Option<&str>) -> Value {
 
 /// Three phones paired to this Mac: its home account's own, another
 /// account's, and a signed-out one; the two that are not the owner's are
-/// raised to edit.
+/// raised to edit, and the home account is set at read for when this Mac is
+/// signed in to another.
 fn pair_three_phones(w: &World, home: &str) {
     let rows = json!([
         phone("phone-home", HOME_PHONE, Some(home)),
@@ -62,6 +63,7 @@ fn pair_three_phones(w: &World, home: &str) {
     let people = json!({"version": 1, "owner": {"mine_only": []}, "people": {
         "u-friend": {"level": "edit"},
         "device:phone-out": {"level": "edit"},
+        home: {"level": "read"},
     }});
     std::fs::write(w.home.linggen_home().join("people.json"), people.to_string()).unwrap();
 }
