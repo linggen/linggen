@@ -4,7 +4,11 @@
 //! `write_guard_tests::protected_names_are_listed_in_one_place`).
 
 use super::model::normalize_path;
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// Linggen's own keys, tokens and account files, under its home: read only
 /// by the local owner's typed turn, never written by an agent. A backup
@@ -212,6 +216,28 @@ pub(super) fn resolved(path: &Path) -> PathBuf {
     PathBuf::from(normalize_path(&path.to_string_lossy()))
 }
 
+#[cfg(unix)]
+type FileId = (u64, u64);
+
+#[cfg(unix)]
+fn file_id(path: &Path) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt;
+    path.metadata().ok().map(|m| (m.dev(), m.ino()))
+}
+
+fn starts_with_ascii_ci(text: &str, prefix: &str) -> bool {
+    text.len() >= prefix.len()
+        && text.is_char_boundary(prefix.len())
+        && text[..prefix.len()].eq_ignore_ascii_case(prefix)
+}
+
+fn ends_with_ascii_ci(text: &str, suffix: &str) -> bool {
+    let Some(start) = text.len().checked_sub(suffix.len()) else {
+        return false;
+    };
+    text.is_char_boundary(start) && text[start..].eq_ignore_ascii_case(suffix)
+}
+
 /// Existing paths use filesystem identity (including filesystem-specific
 /// case and Unicode equivalence). Named policy components also match
 /// without regard to case, even on a case-sensitive volume.
@@ -221,9 +247,8 @@ pub(super) fn same(a: &Path, b: &Path) -> bool {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(a), Ok(b)) = (a.metadata(), b.metadata()) {
-            return (a.dev(), a.ino()) == (b.dev(), b.ino());
+        if let (Some(a), Some(b)) = (file_id(a), file_id(b)) {
+            return a == b;
         }
     }
     false
@@ -235,12 +260,12 @@ pub(super) fn within(path: &Path, root: &Path) -> bool {
 
 impl Places {
     fn names(&self, component: &str) -> bool {
-        let name = component.to_ascii_lowercase();
-        self.named.contains(&name.as_str())
-            || self.name_prefixes.iter().any(|p| name.starts_with(p))
-            || self.name_suffixes.iter().any(|s| name.ends_with(s))
+        self.named.iter().any(|n| component.eq_ignore_ascii_case(n))
+            || self.name_prefixes.iter().any(|p| starts_with_ascii_ci(component, p))
+            || self.name_suffixes.iter().any(|s| ends_with_ascii_ci(component, s))
     }
 
+    #[cfg(test)]
     fn roots(&self) -> impl Iterator<Item = PathBuf> + '_ {
         dirs::home_dir().into_iter().flat_map(|home| self.under_home.iter().map(move |name| home.join(name)))
     }
@@ -250,17 +275,226 @@ fn engine_roots() -> [PathBuf; 1] {
     [crate::paths::linggen_home().clone()]
 }
 
-/// `path` is a backup beside `file`: the same folder, a name that is the
+#[derive(Clone, Copy)]
+enum RootTarget {
+    Engine,
+    Place(Kind),
+}
+
+struct RootEntry {
+    target: RootTarget,
+    raw: PathBuf,
+    resolved: PathBuf,
+}
+
+struct SecretBackup {
+    prefix: String,
+    folder_raw: PathBuf,
+    folder_raw_str: String,
+    folder_resolved: PathBuf,
+    folder_resolved_str: String,
+    #[cfg(unix)]
+    folder_id: Option<FileId>,
+}
+
+struct SecretEntry {
+    raw: PathBuf,
+    raw_str: String,
+    resolved: PathBuf,
+    resolved_str: String,
+    #[cfg(unix)]
+    id: Option<FileId>,
+    backup: Option<SecretBackup>,
+}
+
+/// Resolved protected roots and their filesystem identities, cached briefly
+/// so a walk over thousands of files does not re-canonicalize and re-stat
+/// every listed root on every path. Short TTL ensures a root created later
+/// is still picked up by identity (direct and symlink paths already match by
+/// string immediately).
+struct RootsSnapshot {
+    home: Option<PathBuf>,
+    secrets: Vec<SecretEntry>,
+    #[cfg(unix)]
+    has_secret_ids: bool,
+    roots: Vec<RootEntry>,
+    root_strings_lower: HashMap<String, usize>,
+    roots_are_clean: bool,
+    #[cfg(unix)]
+    root_ids: HashMap<FileId, usize>,
+}
+
+const ROOTS_CACHE_TTL: Duration = Duration::from_millis(500);
+
+struct CachedRoots {
+    home: Option<PathBuf>,
+    linggen_home: PathBuf,
+    built_at: Instant,
+    snapshot: Arc<RootsSnapshot>,
+}
+
+static ROOTS_CACHE: Mutex<Option<CachedRoots>> = Mutex::new(None);
+
+fn roots_snapshot() -> Arc<RootsSnapshot> {
+    let home = dirs::home_dir();
+    let linggen_home = crate::paths::linggen_home().clone();
+    let now = Instant::now();
+    {
+        let guard = ROOTS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(cached) = guard.as_ref() {
+            if cached.home == home
+                && cached.linggen_home == linggen_home
+                && now.duration_since(cached.built_at) <= ROOTS_CACHE_TTL
+            {
+                return Arc::clone(&cached.snapshot);
+            }
+        }
+    }
+    let snapshot = Arc::new(RootsSnapshot::build(home.clone()));
+    let mut guard = ROOTS_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    *guard = Some(CachedRoots {
+        home,
+        linggen_home,
+        built_at: Instant::now(),
+        snapshot: Arc::clone(&snapshot),
+    });
+    snapshot
+}
+
+impl RootsSnapshot {
+    fn build(home: Option<PathBuf>) -> Self {
+        let mut secrets = Vec::new();
+        for engine_home in engine_roots() {
+            for name in SECRET_FILES {
+                let raw = engine_home.join(name);
+                let res = resolved(&raw);
+                let raw_str = raw.to_string_lossy().into_owned();
+                let resolved_str = res.to_string_lossy().into_owned();
+                #[cfg(unix)]
+                let id = file_id(&raw).or_else(|| file_id(&res));
+                let backup = match (raw.file_name(), raw.parent()) {
+                    (Some(fname), Some(folder)) => {
+                        let folder_raw = folder.to_path_buf();
+                        let folder_res = resolved(folder);
+                        let folder_raw_str = folder_raw.to_string_lossy().into_owned();
+                        let folder_resolved_str = folder_res.to_string_lossy().into_owned();
+                        #[cfg(unix)]
+                        let folder_id = file_id(&folder_raw).or_else(|| file_id(&folder_res));
+                        Some(SecretBackup {
+                            prefix: format!("{}.", fname.to_string_lossy().to_ascii_lowercase()),
+                            folder_raw,
+                            folder_raw_str,
+                            folder_resolved: folder_res,
+                            folder_resolved_str,
+                            #[cfg(unix)]
+                            folder_id,
+                        })
+                    }
+                    _ => None,
+                };
+                secrets.push(SecretEntry {
+                    raw,
+                    raw_str,
+                    resolved: res,
+                    resolved_str,
+                    #[cfg(unix)]
+                    id,
+                    backup,
+                });
+            }
+        }
+        #[cfg(unix)]
+        let has_secret_ids = secrets.iter().any(|s| s.id.is_some());
+
+        let mut roots = Vec::new();
+        let mut root_strings_lower = HashMap::new();
+        let mut roots_are_clean = true;
+        #[cfg(unix)]
+        let mut root_ids = HashMap::new();
+        let is_clean = |s: &str| {
+            !s.contains("//") && !s.contains("/./") && !s.ends_with("/.") && (s == "/" || !s.ends_with('/'))
+        };
+        let mut push_root = |target: RootTarget, raw: PathBuf| {
+            let idx = roots.len();
+            let res = resolved(&raw);
+            let raw_str = raw.to_string_lossy().into_owned();
+            let resolved_str = res.to_string_lossy().into_owned();
+            if !is_clean(&raw_str) || !is_clean(&resolved_str) {
+                roots_are_clean = false;
+            }
+            root_strings_lower.entry(raw_str.to_ascii_lowercase()).or_insert(idx);
+            if resolved_str != raw_str {
+                root_strings_lower.entry(resolved_str.to_ascii_lowercase()).or_insert(idx);
+            }
+            #[cfg(unix)]
+            {
+                if let Some(id) = file_id(&raw) {
+                    root_ids.entry(id).or_insert(idx);
+                }
+                if res != raw {
+                    if let Some(id) = file_id(&res) {
+                        root_ids.entry(id).or_insert(idx);
+                    }
+                }
+            }
+            roots.push(RootEntry {
+                target,
+                raw,
+                resolved: res,
+            });
+        };
+
+        for root in engine_roots() {
+            push_root(RootTarget::Engine, root);
+        }
+        if let Some(ref home_dir) = home {
+            for places in PLACE_LISTS {
+                for name in places.under_home {
+                    push_root(RootTarget::Place(places.kind), home_dir.join(name));
+                }
+            }
+        }
+
+        Self {
+            home,
+            secrets,
+            #[cfg(unix)]
+            has_secret_ids,
+            roots,
+            root_strings_lower,
+            roots_are_clean,
+            #[cfg(unix)]
+            root_ids,
+        }
+    }
+}
+
+/// `path` is a backup beside `secret`: the same folder, a name that is the
 /// file's name and a `.` and more.
-fn backs_up(path: &Path, real: &Path, file: &Path) -> bool {
-    let (Some(name), Some(folder)) = (file.file_name(), file.parent()) else {
+fn backs_up_entry(path: &Path, real: &Path, secret: &SecretEntry) -> bool {
+    let Some(backup) = secret.backup.as_ref() else {
         return false;
     };
-    let prefix = format!("{}.", name.to_string_lossy().to_ascii_lowercase());
-    [path, real].into_iter().any(|p| {
-        p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with(&prefix))
-            && p.parent().is_some_and(|parent| same(parent, folder) || same(parent, &resolved(folder)))
-    })
+    let matches_form = |p: &Path| {
+        p.file_name().is_some_and(|n| starts_with_ascii_ci(&n.to_string_lossy(), &backup.prefix))
+            && p.parent().is_some_and(|parent| {
+                if parent == backup.folder_raw || parent == backup.folder_resolved {
+                    return true;
+                }
+                let parent_str = parent.to_string_lossy();
+                if parent_str.eq_ignore_ascii_case(&backup.folder_raw_str)
+                    || parent_str.eq_ignore_ascii_case(&backup.folder_resolved_str)
+                {
+                    return true;
+                }
+                #[cfg(unix)]
+                if backup.folder_id.is_some() && file_id(parent) == backup.folder_id {
+                    return true;
+                }
+                false
+            })
+    };
+    matches_form(path) || (real != path && matches_form(real))
 }
 
 /// `<home>/sessions/<id>/permission.json`, for any id.
@@ -321,23 +555,60 @@ impl Kind {
 /// both judged; the stricter kind stands. The one place that decides it.
 pub(super) fn kind_of(path: &Path) -> Option<(Kind, PathBuf)> {
     let real = resolved(path);
-    for home in engine_roots() {
-        for name in SECRET_FILES {
-            let file = home.join(name);
-            if same(path, &file) || same(&real, &resolved(&file)) {
-                return Some((Kind::Secret, resolved(&file)));
-            }
-            if backs_up(path, &real, &file) {
-                return Some((Kind::Secret, real));
-            }
+    let snapshot = roots_snapshot();
+    let path_str = path.to_string_lossy();
+    let same_form = real == path;
+    let real_str = (!same_form).then(|| real.to_string_lossy());
+    #[cfg(unix)]
+    let mut path_id: Option<Option<FileId>> = None;
+    #[cfg(unix)]
+    let mut real_id: Option<Option<FileId>> = None;
+    for secret in &snapshot.secrets {
+        let str_match = path == secret.raw
+            || path_str.eq_ignore_ascii_case(&secret.raw_str)
+            || real == secret.resolved
+            || real_str.as_deref().unwrap_or(&path_str).eq_ignore_ascii_case(&secret.resolved_str);
+        #[cfg(unix)]
+        let id_match = !str_match
+            && snapshot.has_secret_ids
+            && secret.id.is_some()
+            && {
+                let p_id = *path_id.get_or_insert_with(|| file_id(path));
+                let r_id = if same_form {
+                    p_id
+                } else {
+                    *real_id.get_or_insert_with(|| file_id(&real))
+                };
+                p_id == secret.id || r_id == secret.id
+            };
+        #[cfg(not(unix))]
+        let id_match = false;
+        if str_match || id_match {
+            return Some((Kind::Secret, secret.resolved.clone()));
+        }
+        if backs_up_entry(path, &real, secret) {
+            return Some((Kind::Secret, real));
         }
     }
-    [kind_at(path), kind_at(&real)].into_iter().flatten().min_by_key(|(kind, _)| kind.strictness())
+    let mut best = kind_at(path, &snapshot);
+    if !same_form {
+        if let Some(other) = kind_at(&real, &snapshot) {
+            best = match best {
+                Some(cur) if cur.0.strictness() <= other.0.strictness() => Some(cur),
+                _ => Some(other),
+            };
+        }
+    }
+    best
 }
 
 /// [`kind_of`] for one form of the path.
-fn kind_at(candidate: &Path) -> Option<(Kind, PathBuf)> {
-    for ancestor in candidate.ancestors() {
+fn kind_at(candidate: &Path, snapshot: &RootsSnapshot) -> Option<(Kind, PathBuf)> {
+    let ancestors: Vec<(&Path, Cow<'_, str>)> = candidate
+        .ancestors()
+        .map(|p| (p, p.to_string_lossy()))
+        .collect();
+    for &(ancestor, _) in &ancestors {
         let Some(name) = ancestor.file_name().and_then(|n| n.to_str()) else {
             continue;
         };
@@ -345,22 +616,75 @@ fn kind_at(candidate: &Path) -> Option<(Kind, PathBuf)> {
             return Some((places.kind, resolved(ancestor)));
         }
     }
-    for root in engine_roots() {
-        if within(candidate, &root) || within(candidate, &resolved(&root)) {
-            return Some((engine_kind(candidate, &root), resolved(&root)));
-        }
-    }
-    for places in PLACE_LISTS {
-        for root in places.roots() {
-            if within(candidate, &root) || within(candidate, &resolved(&root)) {
-                return Some((places.kind, resolved(&root)));
+    let candidate_str = candidate.to_string_lossy();
+    let needs_starts_with = !snapshot.roots_are_clean
+        || candidate_str.contains("//")
+        || candidate_str.contains("/./")
+        || candidate_str.ends_with("/.")
+        || (candidate_str != "/" && candidate_str.ends_with('/'));
+    let mut string_hit: Option<usize> = None;
+    for (_, p_str) in &ancestors {
+        if let Some(&idx) = snapshot.root_strings_lower.get(&p_str.to_ascii_lowercase()) {
+            if string_hit.is_none_or(|b| idx < b) {
+                string_hit = Some(idx);
+                if idx == 0 {
+                    break;
+                }
             }
         }
     }
+    if needs_starts_with && string_hit != Some(0) {
+        let limit = string_hit.unwrap_or(snapshot.roots.len());
+        if let Some(idx) = snapshot.roots[..limit].iter().position(|root| {
+            candidate.starts_with(&root.raw) || candidate.starts_with(&root.resolved)
+        }) {
+            string_hit = Some(idx);
+        }
+    }
+    let id_hit = {
+        #[cfg(unix)]
+        {
+            if string_hit == Some(0) || snapshot.root_ids.is_empty() {
+                None
+            } else {
+                let limit = string_hit.unwrap_or(usize::MAX);
+                let mut best: Option<usize> = None;
+                for &(ancestor, _) in &ancestors {
+                    if let Some(id) = file_id(ancestor) {
+                        if let Some(&idx) = snapshot.root_ids.get(&id) {
+                            if idx < limit && best.is_none_or(|b| idx < b) {
+                                best = Some(idx);
+                                if idx == 0 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+                best
+            }
+        }
+        #[cfg(not(unix))]
+        {
+            None
+        }
+    };
+    let hit = match (string_hit, id_hit) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (a, b) => a.or(b),
+    };
+    if let Some(idx) = hit {
+        let root = &snapshot.roots[idx];
+        let kind = match root.target {
+            RootTarget::Engine => engine_kind(candidate, &root.raw),
+            RootTarget::Place(kind) => kind,
+        };
+        return Some((kind, root.resolved.clone()));
+    }
     for parent in ["/Users", "/home", "/var/root", "/root"] {
         let parent = Path::new(parent);
-        if let Some(root) = candidate.ancestors().find(|p| p.parent() == Some(parent)) {
-            if dirs::home_dir().is_none_or(|home| !within(&home, root)) {
+        if let Some(root) = ancestors.iter().map(|(p, _)| *p).find(|p| p.parent() == Some(parent)) {
+            if snapshot.home.as_ref().is_none_or(|home| !within(home, root)) {
                 return Some((Kind::OtherHome, root.to_path_buf()));
             }
         }
@@ -600,5 +924,177 @@ mod tests {
         all.dedup();
         assert_eq!(all.len(), count, "a place in both lists");
         assert_eq!(count, 43 + 6, "43 folders under home, 6 protected names");
+    }
+
+    /// Reference uncached implementation of `kind_of`, used to lock that the
+    /// cached snapshot + single-stat ancestor check returns the exact same
+    /// answer for every path shape.
+    fn reference_kind_of(path: &Path) -> Option<(Kind, PathBuf)> {
+        fn ref_backs_up(path: &Path, real: &Path, file: &Path) -> bool {
+            let (Some(name), Some(folder)) = (file.file_name(), file.parent()) else {
+                return false;
+            };
+            let prefix = format!("{}.", name.to_string_lossy().to_ascii_lowercase());
+            [path, real].into_iter().any(|p| {
+                p.file_name().is_some_and(|n| n.to_string_lossy().to_ascii_lowercase().starts_with(&prefix))
+                    && p.parent().is_some_and(|parent| same(parent, folder) || same(parent, &resolved(folder)))
+            })
+        }
+        fn ref_kind_at(candidate: &Path) -> Option<(Kind, PathBuf)> {
+            for ancestor in candidate.ancestors() {
+                let Some(name) = ancestor.file_name().and_then(|n| n.to_str()) else {
+                    continue;
+                };
+                if let Some(places) = PLACE_LISTS.iter().find(|places| places.names(name)) {
+                    return Some((places.kind, resolved(ancestor)));
+                }
+            }
+            for root in engine_roots() {
+                if within(candidate, &root) || within(candidate, &resolved(&root)) {
+                    return Some((engine_kind(candidate, &root), resolved(&root)));
+                }
+            }
+            for places in PLACE_LISTS {
+                for root in places.roots() {
+                    if within(candidate, &root) || within(candidate, &resolved(&root)) {
+                        return Some((places.kind, resolved(&root)));
+                    }
+                }
+            }
+            for parent in ["/Users", "/home", "/var/root", "/root"] {
+                let parent = Path::new(parent);
+                if let Some(root) = candidate.ancestors().find(|p| p.parent() == Some(parent)) {
+                    if dirs::home_dir().is_none_or(|home| !within(&home, root)) {
+                        return Some((Kind::OtherHome, root.to_path_buf()));
+                    }
+                }
+            }
+            None
+        }
+        let real = resolved(path);
+        for home in engine_roots() {
+            for name in SECRET_FILES {
+                let file = home.join(name);
+                if same(path, &file) || same(&real, &resolved(&file)) {
+                    return Some((Kind::Secret, resolved(&file)));
+                }
+                if ref_backs_up(path, &real, &file) {
+                    return Some((Kind::Secret, real));
+                }
+            }
+        }
+        [ref_kind_at(path), ref_kind_at(&real)].into_iter().flatten().min_by_key(|(kind, _)| kind.strictness())
+    }
+
+    #[test]
+    fn cached_lookup_matches_uncached_answers() {
+        let home = dirs::home_dir().unwrap();
+        let linggen = crate::paths::linggen_home();
+        let world = tempfile::tempdir_in(&home).unwrap();
+        let root = world.path();
+
+        let ordinary = root.join("project/src/main.rs");
+        std::fs::create_dir_all(ordinary.parent().unwrap()).unwrap();
+        std::fs::write(&ordinary, "fn main() {}\n").unwrap();
+
+        let mail_dir = home.join("Library/Mail");
+        let mail_existed = mail_dir.exists();
+        std::fs::create_dir_all(&mail_dir).unwrap();
+        let mail_file = mail_dir.join("V10/msg.emlx");
+        std::fs::create_dir_all(mail_file.parent().unwrap()).unwrap();
+        std::fs::write(&mail_file, "mail\n").unwrap();
+
+        let ssh_dir = root.join(".ssh");
+        std::fs::create_dir_all(&ssh_dir).unwrap();
+        std::fs::write(ssh_dir.join("config"), "Host *\n").unwrap();
+
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(&mail_dir, root.join("mail-alias")).unwrap();
+            std::os::unix::fs::symlink(&ssh_dir, root.join("ssh-alias")).unwrap();
+        }
+
+        // Case variant of `/Users/...` (or whatever home starts with) + listed place.
+        let lower_mail = PathBuf::from(mail_file.to_string_lossy().to_ascii_lowercase());
+        // Missing listed root that does not exist on disk yet.
+        let missing_root = home.join("Library/Application Support/Arc");
+        assert!(!missing_root.exists(), "fixture assumes Arc root is absent in scratch home");
+        let missing_file = missing_root.join("User Data/Cookies");
+
+        let mut cases: Vec<PathBuf> = vec![
+            ordinary.clone(),
+            mail_file.clone(),
+            lower_mail,
+            mail_dir.join("./V10/msg.emlx"),
+            PathBuf::from(format!("{}/", mail_dir.display())),
+            root.join(".SSH/config"),
+            root.join(".ENV.local"),
+            root.join("project/../.ssh/authorized_keys"),
+            linggen.join("workspace/../people.json"),
+            linggen.join("workspace/../config/linggen.runtime.toml"),
+            linggen.join("workspace/../credentials.json"),
+            linggen.join("credentials.json.bak-20261201"),
+            linggen.join("account.toml.old"),
+            linggen.join("push/state.json.bak"),
+            missing_file.clone(),
+            PathBuf::from("/Users/someone-else-not-owner/notes.txt"),
+        ];
+        #[cfg(unix)]
+        {
+            cases.push(root.join("mail-alias/V10/msg.emlx"));
+            cases.push(root.join("ssh-alias/config"));
+        }
+
+        for path in &cases {
+            let want = reference_kind_of(path);
+            let got = kind_of(path);
+            assert_eq!(got, want, "kind_of mismatch for {}", path.display());
+
+            let want_protected = want.clone().map(|(kind, place)| match kind {
+                Kind::Secret => Protected::Secret(place),
+                _ => Protected::Place(place),
+            });
+            assert_eq!(protected(path), want_protected, "protected mismatch for {}", path.display());
+
+            let want_on_write = {
+                let answers = [path.to_path_buf(), resolved(path)]
+                    .map(|p| reference_kind_of(&p).and_then(|(kind, _)| write_rule(kind)));
+                let refused = answers.iter().flatten().find(|rule| matches!(rule, OnWrite::Refuse(_)));
+                refused.or(answers.iter().flatten().next()).copied()
+            };
+            assert_eq!(on_write(path), want_on_write, "on_write mismatch for {}", path.display());
+        }
+
+        // Key concrete sanity assertions on the fixture.
+        assert_eq!(kind_of(&ordinary), None);
+        assert_eq!(kind_of(&missing_file).map(|(k, _)| k), Some(Kind::Credential));
+        assert!(matches!(on_write(&missing_file), Some(OnWrite::AskOnce(_))));
+        #[cfg(unix)]
+        assert_eq!(kind_of(&root.join("mail-alias/V10/msg.emlx")).map(|(k, _)| k), Some(Kind::Private));
+
+        // A root created after the cache is warm is still caught immediately via
+        // direct path and symlink, and via hardlink once the short TTL elapses.
+        let late_root = home.join(".pypirc");
+        if !late_root.exists() {
+            let _ = kind_of(&ordinary); // warm cache while `.pypirc` is absent
+            std::fs::write(&late_root, "[pypi]\n").unwrap();
+            #[cfg(unix)]
+            {
+                let sym = root.join("pypirc-sym");
+                std::os::unix::fs::symlink(&late_root, &sym).unwrap();
+                assert_eq!(kind_of(&late_root).map(|(k, _)| k), Some(Kind::Credential));
+                assert_eq!(kind_of(&sym).map(|(k, _)| k), Some(Kind::Credential));
+
+                let hard = root.join("pypirc-hard");
+                std::fs::hard_link(&late_root, &hard).unwrap();
+                std::thread::sleep(ROOTS_CACHE_TTL + Duration::from_millis(50));
+                assert_eq!(kind_of(&hard).map(|(k, _)| k), Some(Kind::Credential));
+            }
+            let _ = std::fs::remove_file(&late_root);
+        }
+
+        if !mail_existed {
+            let _ = std::fs::remove_dir_all(&mail_dir);
+        }
     }
 }

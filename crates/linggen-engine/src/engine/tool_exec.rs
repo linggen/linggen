@@ -2300,6 +2300,91 @@ mod declined_gate_tests {
         }
     }
 
+    fn exec_for(canonical: &str, args: &JsonValue) -> ReadyExec {
+        ReadyExec {
+            canonical_tool: canonical.into(),
+            sig: String::new(),
+            original_args: args.clone(),
+            approved_reads: Vec::new(),
+            tool_done_status: String::new(),
+            tool_failed_status: String::new(),
+            block_id: String::new(),
+            tool_call_id: None,
+        }
+    }
+
+    /// The per-entry read filter used to take 162 s over ~19k files
+    /// (`sensitive::kind_of` re-resolved its roots per path). A ~20k-file
+    /// tree greps in seconds now; the bound is generous for a debug build.
+    #[tokio::test]
+    async fn grep_walks_a_20k_file_tree_in_seconds() {
+        let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+        let work = world.path().join("work");
+        let tree = world.path().join("tree");
+        std::fs::create_dir_all(&work).unwrap();
+        for d in 0..200 {
+            let dir = tree.join(format!("d{d}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            for f in 0..100 {
+                std::fs::write(dir.join(format!("f{f}.txt")), "nothing here\n").unwrap();
+            }
+        }
+        std::fs::write(tree.join("needle.txt"), "fixture-needle\n").unwrap();
+        let pending: Pending = Default::default();
+        let mut engine = engine(&work, &pending, false);
+        engine.session_permissions.set_path_mode("*", PermissionMode::Read);
+        let args = serde_json::json!({"query": "fixture-needle", "path": tree});
+        let exec = exec_for("Grep", &args);
+        let call = tools::ToolCall { tool: "Grep".into(), args, block_id: None };
+        let started = std::time::Instant::now();
+        let output = engine.tools_for_call(&exec).execute(call).await.unwrap();
+        let elapsed = started.elapsed();
+        let rendered = crate::engine::render::render_tool_result(&output);
+        assert!(rendered.contains("needle.txt"), "{rendered}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(5),
+            "Grep over 20k files took {elapsed:?}"
+        );
+    }
+
+    /// The walk still omits a protected entry below the grant's root at
+    /// `*` = read, and returns it at `*` = admin for the owner.
+    #[tokio::test]
+    async fn grep_omits_a_protected_entry_below_the_root_until_admin() {
+        let world = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+        let work = world.path().join("work");
+        let tree = world.path().join("tree");
+        std::fs::create_dir_all(tree.join("src")).unwrap();
+        std::fs::create_dir_all(&work).unwrap();
+        std::fs::write(tree.join("src/main.rs"), "fixture-needle\n").unwrap();
+        // Non-hidden, so the walker visits it and the read filter is what
+        // keeps it out (a hidden `.ssh`/`.env` would be skipped anyway).
+        std::fs::create_dir_all(tree.join("keychains")).unwrap();
+        std::fs::write(tree.join("keychains/login"), "fixture-needle\n").unwrap();
+        std::fs::write(tree.join("login.keychain"), "fixture-needle\n").unwrap();
+        async fn grep(engine: &AgentEngine, tree: &Path) -> String {
+            let args = serde_json::json!({"query": "fixture-needle", "path": tree});
+            let exec = exec_for("Grep", &args);
+            let call = tools::ToolCall { tool: "Grep".into(), args, block_id: None };
+            let out = engine.tools_for_call(&exec).execute(call).await.unwrap();
+            crate::engine::render::render_tool_result(&out)
+        }
+        let pending: Pending = Default::default();
+        let mut reader = engine(&work, &pending, false);
+        reader.session_permissions.set_path_mode("*", PermissionMode::Read);
+        let at_read = grep(&reader, &tree).await;
+        assert!(at_read.contains("src/main.rs"), "{at_read}");
+        assert!(!at_read.contains("keychains/login"), "protected entry leaked at * = read: {at_read}");
+        assert!(!at_read.contains("login.keychain"), "protected file leaked at * = read: {at_read}");
+
+        let mut owner = admin_engine(&work, &pending, false, false);
+        owner.respec(|spec| spec.read_origin = permission::ReadOrigin::LocalOwner);
+        let at_admin = grep(&owner, &tree).await;
+        assert!(at_admin.contains("src/main.rs"), "{at_admin}");
+        assert!(at_admin.contains("keychains/login"), "owner's admin search missed the entry: {at_admin}");
+        assert!(at_admin.contains("login.keychain"), "owner's admin search missed the file: {at_admin}");
+    }
+
     #[tokio::test]
     async fn read_policy_recursive_glob_requires_grant_for_its_root() {
         let home = dirs::home_dir().unwrap();
