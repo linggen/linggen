@@ -174,10 +174,7 @@ function Approvals({ sessionId }: { sessionId: string }) {
     {(Object.keys(choices) as ApprovalMode[]).map(value => (
       <button key={value} type="button" aria-pressed={mode === value}
         className="block w-full rounded-lg p-2 text-left hover:bg-slate-100 aria-pressed:bg-blue-500/10 dark:hover:bg-white/5"
-        onClick={() => {
-          if (value === 'full' && mode !== value && !window.confirm('Allow whole-computer access for future messages in this chat until reload?')) return;
-          useApproval.getState().pick(sessionId, value);
-        }}>
+        onClick={() => useApproval.getState().pick(sessionId, value)}>
         <b>{approvalLabels[value]}</b>
         <span className="block text-xs text-slate-500">{choices[value]}</span>
       </button>
