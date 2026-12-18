@@ -70,15 +70,15 @@ export const SessionTab: React.FC<{
           </Field>
           <Field
             label="Auto reviewer"
-            hint="Model used in Auto mode for isolated, tool-free safety checks. No fallback."
-            details="Blank uses the chat's current model in a separate tool-free call. If a chosen model is missing or errors, Auto falls back to asking you."
+            hint="Model that decides in Auto mode instead of asking you."
+            details="Blank: the small model of the chat's provider when you have it, else Linggen Cloud (never for a chat on this Mac), else the chat's own model in a separate call. A chosen model that is missing or fails is skipped the same way."
           >
             <select
               className={inputCls}
               value={reviewerModel}
               onChange={(e) => set({ reviewer_model: e.target.value || null })}
             >
-              <option value="">Same as chat (isolated call)</option>
+              <option value="">Automatic</option>
               {reviewerMissing && (
                 <option value={reviewerModel}>{reviewerModel} (missing)</option>
               )}

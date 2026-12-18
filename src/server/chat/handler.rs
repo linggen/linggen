@@ -1976,8 +1976,8 @@ pub(crate) async fn start_turn(
             }
         }
         // Auto turns are reviewed by a model chosen in server config, never
-        // by anything the turn's sender typed: `None` = the turn's own model
-        // in a separate call, `Some(id)` = exactly that model.
+        // by anything the turn's sender typed: the set reviewer goes first
+        // in `ModelManager::reviewer_chain`, which says the rest.
         if spec.approval == Some(crate::engine::session_spec::Approval::Auto) {
             spec.reviewer_model = state_clone
                 .manager

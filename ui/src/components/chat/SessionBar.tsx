@@ -164,7 +164,7 @@ const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
 
 const choices = {
   ask: 'Ask before going beyond current grants.',
-  auto: 'Reviews limited project actions using structured intent; falls back to asking.',
+  auto: 'A reviewer model decides instead of asking you; asks only when no reviewer answers.',
   full: 'Whole computer for this chat. Protected rules still apply.',
 };
 

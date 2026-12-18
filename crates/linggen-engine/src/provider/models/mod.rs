@@ -28,6 +28,7 @@ mod pricing;
 mod providers;
 pub mod providers_view;
 mod readiness;
+mod reviewer;
 pub mod suggest;
 mod usage;
 

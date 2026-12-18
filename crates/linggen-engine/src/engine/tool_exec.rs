@@ -940,119 +940,110 @@ impl AgentEngine {
                 self.record_denial(t, &target_mode.to_string(), "Declined earlier in this run");
                 return self.refuse_declined(t, messages, &scope, None, reason, true).await;
             }
+            // Auto: the reviewer decides this ask instead of the person.
             if approval == Some(crate::engine::session_spec::Approval::Auto)
-                && once.is_none()
-                && reason.is_none()
-                && !scoped_read
-                && !asks_caller
-                && last_grant.is_none()
+                && approval::reviewable(once, scoped_read, asks_caller, last_grant.is_some())
             {
-                if let Some(prepared) = approval::prepare_review(
-                    t.canonical,
-                    &cwd,
-                    file_path_arg.as_deref(),
-                    bash_command.as_deref(),
-                    t.args,
-                    target_mode,
-                    messages,
-                ) {
-                    match self.review_action(&prepared).await {
-                        approval::Decision::Allow => {
-                            // Revalidate live authority and grants after async
-                            // review: role/device level, revocation, grants,
-                            // cwd, spec, declined scopes, Claude rules, or
-                            // file existence/symlinks may have changed.
-                            if let Some(stop) = self.gate_live_authority(t, messages).await {
+                let person_asked = self.get_task().unwrap_or_default();
+                let payload = approval::review_payload(&approval::ReviewFacts {
+                    person_asked: &person_asked,
+                    tool: t.canonical,
+                    target: &path,
+                    level: target_mode,
+                    args: t.args,
+                    cwd: &cwd,
+                    gate_note: reason,
+                });
+                match self.review_action(&payload).await {
+                    approval::Decision::Allow => {
+                        // Revalidate after the async review: role and device
+                        // level, revocation, grants, cwd, mode and declined
+                        // scopes may have changed while the reviewer thought.
+                        if let Some(stop) = self.gate_live_authority(t, messages).await {
+                            return Some(stop);
+                        }
+                        if self.live_authority.is_some() {
+                            if let Some(stop) = self.gate_restrictions(t, messages).await {
                                 return Some(stop);
                             }
-                            if self.live_authority.is_some() {
-                                if let Some(stop) = self.gate_restrictions(t, messages).await {
-                                    return Some(stop);
-                                }
-                                if let Err(why) = self.app_action_of(t).await {
-                                    return self.refuse_saved(t, messages, why).await;
-                                }
-                            }
-                            self.sync_session_grants();
-                            let re_approval = approval::effective_approval(
-                                &self.session_spec,
-                                self.active_mission.is_some(),
-                                self.tools.builtins.delegation_depth(),
-                                self.active_skill.is_some(),
-                                skill_action.is_some(),
-                            );
-                            let re_cwd = self.tools.builtins.cwd();
-                            let re_coding = self.is_coding_session();
-                            let re_origin = self.read_origin();
-                            let re_check = {
-                                let re_held = approval::for_turn(re_approval, self.grants_for(t.canonical), &re_cwd, self.cfg.permission_mode);
-                                permission::check_permission_under_rules(
-                                    t.canonical,
-                                    bash_command.as_deref(),
-                                    file_path_arg.as_deref(),
-                                    &re_cwd,
-                                    &re_held,
-                                    None,
-                                    re_coding,
-                                    self.session_spec.ceiling,
-                                    re_origin,
-                                    Some(&self.declined_scopes),
-                                    approved_reads,
-                                    self.claude_rules.for_call(url),
-                                )
-                            };
-                            match re_check {
-                                permission::PermissionCheckResult::Allowed => return None,
-                                permission::PermissionCheckResult::Blocked(block_reason) => {
-                                    self.record_denial(t, "blocked", &block_reason);
-                                    return self.refuse_saved(t, messages, denied(self)).await;
-                                }
-                                permission::PermissionCheckResult::NeedsPrompt(
-                                    permission::PromptKind::ExceedsCeiling {
-                                        target_mode: re_mode,
-                                        path: re_path,
-                                        once: None,
-                                        reason: None,
-                                        scoped_read: false,
-                                        diagnostic: re_diagnostic,
-                                        ..
-                                    },
-                                ) if re_approval == Some(crate::engine::session_spec::Approval::Auto)
-                                    && self.turn_permission_answer() == Permission::Interactive
-                                    && re_cwd == cwd
-                                    && re_path == path
-                                    && re_mode == target_mode
-                                    && re_diagnostic == diagnostic
-                                    && self.declined_scopes.covering(&re_path).is_none()
-                                    && approval::prepare_review(
-                                        t.canonical,
-                                        &re_cwd,
-                                        file_path_arg.as_deref(),
-                                        bash_command.as_deref(),
-                                        t.args,
-                                        re_mode,
-                                        messages,
-                                    )
-                                    .is_some_and(|re| re.action_key == prepared.action_key) =>
-                                {
-                                    // ALLOW once only — never writes to grants.
-                                    return None;
-                                }
-                                _ => {}
+                            if let Err(why) = self.app_action_of(t).await {
+                                return self.refuse_saved(t, messages, why).await;
                             }
                         }
-                        approval::Decision::Deny => {
-                            self.record_denial(t, &target_mode.to_string(), "Reviewer denied the action");
-                            return self
-                                .refuse_saved(
-                                    t,
-                                    messages,
-                                    format!("Auto reviewer denied {}. Do not retry this action.", t.canonical),
-                                )
-                                .await;
+                        self.sync_session_grants();
+                        let re_approval = approval::effective_approval(
+                            &self.session_spec,
+                            self.active_mission.is_some(),
+                            self.tools.builtins.delegation_depth(),
+                            self.active_skill.is_some(),
+                            skill_action.is_some(),
+                        );
+                        let re_cwd = self.tools.builtins.cwd();
+                        let re_check = {
+                            let re_held = approval::for_turn(re_approval, self.grants_for(t.canonical), &re_cwd, self.cfg.permission_mode);
+                            permission::check_permission_under_rules(
+                                t.canonical,
+                                bash_command.as_deref(),
+                                file_path_arg.as_deref(),
+                                &call_cwd,
+                                &re_held,
+                                None,
+                                self.is_coding_session(),
+                                self.session_spec.ceiling,
+                                self.read_origin(),
+                                Some(&self.declined_scopes),
+                                approved_reads,
+                                self.claude_rules.for_call(url),
+                            )
+                        };
+                        match re_check {
+                            permission::PermissionCheckResult::Allowed => return None,
+                            permission::PermissionCheckResult::Blocked(block_reason) => {
+                                self.record_denial(t, "blocked", &block_reason);
+                                return self.refuse_saved(t, messages, denied(self)).await;
+                            }
+                            permission::PermissionCheckResult::NeedsPrompt(
+                                permission::PromptKind::ExceedsCeiling {
+                                    target_mode: re_mode,
+                                    path: re_path,
+                                    once: re_once,
+                                    scoped_read: re_scoped,
+                                    diagnostic: re_diagnostic,
+                                    ..
+                                },
+                            ) if re_approval == Some(crate::engine::session_spec::Approval::Auto)
+                                && self.turn_permission_answer() == Permission::Interactive
+                                && re_cwd == cwd
+                                && re_path == path
+                                && re_mode == target_mode
+                                && re_once == once
+                                && re_diagnostic == diagnostic
+                                && approval::reviewable(re_once, re_scoped, false, false)
+                                && self.declined_scopes.covering(&re_path).is_none() =>
+                            {
+                                // Allowed this once — never written as a grant.
+                                return None;
+                            }
+                            // Something changed while it was reviewed: the
+                            // person is asked.
+                            _ => {}
                         }
-                        approval::Decision::Ask => {}
                     }
+                    approval::Decision::Deny => {
+                        self.record_denial(t, &target_mode.to_string(), "Auto reviewer denied the action");
+                        return self
+                            .refuse_saved(
+                                t,
+                                messages,
+                                format!(
+                                    "Tool {}: the Auto reviewer judged this action beyond what the person asked. \
+                                     Do not retry it; ask the person if it is needed.",
+                                    t.canonical
+                                ),
+                            )
+                            .await;
+                    }
+                    approval::Decision::Ask => {}
                 }
             }
             let (question, caller_request, wait) = if let Some(once) = once {
