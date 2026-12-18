@@ -1,0 +1,12 @@
+{
+  "name": "linggen",
+  "version": "3.2.0",
+  "description": "Linggen for Cursor — task rules at session start, and a commit that names a task is written back onto it. Installed into ~/.cursor by scripts/cursor.sh; Cursor has no plugin marketplace for this.",
+  "author": {
+    "name": "Linggen",
+    "url": "https://linggen.dev"
+  },
+  "homepage": "https://linggen.dev",
+  "repository": "https://github.com/linggen/linggen",
+  "license": "Apache-2.0"
+}

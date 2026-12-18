@@ -156,7 +156,7 @@ const PLUGIN_RECORD_WORDS: [&str; 5] =
     ["installed_plugins.json", "install-plugin.sh", ".gemini/config", "plugins/cache", "linggen@linggen"];
 
 /// The words a host goes by: its sighting key, its installer word.
-const HOST_WORDS: [&str; 4] = ["claude-code", "claude", "codex", "antigravity"];
+const HOST_WORDS: [&str; 5] = ["claude-code", "claude", "codex", "antigravity", "cursor"];
 
 fn holds_plugin_record(text: &str) -> bool {
     PLUGIN_RECORD_WORDS.iter().any(|w| text.contains(w))

@@ -978,7 +978,9 @@ fn no_hook_test_starts_the_installed_engine() {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
-        let starts = text.contains("autostart.sh") || text.contains("hooks/antigravity.sh");
+        let starts = text.contains("autostart.sh")
+            || text.contains("hooks/antigravity.sh")
+            || text.contains("hooks/cursor.sh");
         if starts && !(text.contains("LINGGEN_BIN=") && text.contains("LINGGEN_NO_ENGINE_INSTALL=1")) {
             bad.push(path.file_name().unwrap().to_string_lossy().to_string());
         }

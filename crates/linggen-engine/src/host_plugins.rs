@@ -1,7 +1,8 @@
 //! The hosts Linggen has a plugin for, and what each one has on this machine.
 //!
 //! A person who installed Linggen from the command line has the plugin in
-//! one or more coding hosts: Claude Code, Codex, Google Antigravity. This is
+//! one or more coding hosts: Claude Code, Codex, Google Antigravity, Cursor.
+//! This is
 //! the one place that names those hosts, finds out whether each has the
 //! Linggen plugin and at which version — by reading what the host itself
 //! records — and says how the installer is run for them. `ling update`,
@@ -34,10 +35,16 @@ pub enum Host {
     ClaudeCode,
     Codex,
     Antigravity,
+    Cursor,
 }
 
 impl Host {
-    pub const ALL: [Host; 3] = [Host::ClaudeCode, Host::Codex, Host::Antigravity];
+    pub const ALL: [Host; 4] = [
+        Host::ClaudeCode,
+        Host::Codex,
+        Host::Antigravity,
+        Host::Cursor,
+    ];
 
     /// As the person knows it.
     pub fn name(self) -> &'static str {
@@ -45,6 +52,7 @@ impl Host {
             Host::ClaudeCode => "Claude Code",
             Host::Codex => "Codex",
             Host::Antigravity => "Antigravity",
+            Host::Cursor => "Cursor",
         }
     }
 
@@ -54,6 +62,7 @@ impl Host {
             Host::ClaudeCode => "claude",
             Host::Codex => "codex",
             Host::Antigravity => "antigravity",
+            Host::Cursor => "cursor",
         }
     }
 
@@ -64,6 +73,7 @@ impl Host {
             Host::ClaudeCode => "claude-code",
             Host::Codex => "codex",
             Host::Antigravity => "antigravity",
+            Host::Cursor => "cursor",
         }
     }
 
@@ -81,6 +91,8 @@ impl Host {
             Some(Host::Codex)
         } else if said.contains("antigravity") {
             Some(Host::Antigravity)
+        } else if said.contains("cursor") {
+            Some(Host::Cursor)
         } else {
             None
         }
@@ -195,6 +207,7 @@ fn detect_host(host: Host, home: &Path) -> Found {
         Host::ClaudeCode => claude_code(home),
         Host::Codex => codex(home),
         Host::Antigravity => antigravity(home),
+        Host::Cursor => cursor(home),
     }
 }
 
@@ -283,6 +296,27 @@ fn codex(home: &Path) -> Found {
         host: Host::Codex,
         plugin,
         retired,
+    }
+}
+
+/// Cursor: the hook is staged as a folder, with its `plugin.json`, under
+/// `~/.cursor/linggen/`. `hooks.json` beside it points at the hook.
+fn cursor(home: &Path) -> Found {
+    let manifest: PathBuf = home.join(".cursor/linggen/plugin.json");
+    let Some(doc) = std::fs::read_to_string(manifest)
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return none(Host::Cursor);
+    };
+    let plugin = match doc["version"].as_str().and_then(Version::parse) {
+        Some(v) => Plugin::At(v),
+        None => Plugin::Unreadable,
+    };
+    Found {
+        host: Host::Cursor,
+        plugin,
+        retired: None,
     }
 }
 
@@ -479,6 +513,20 @@ mod tests {
     }
 
     #[test]
+    fn cursor_reads_the_staged_manifest() {
+        let h = home(&[(
+            ".cursor/linggen/plugin.json",
+            r#"{"name":"linggen","version":"3.2.0"}"#,
+        )]);
+        assert_eq!(of(&h, Host::Cursor).plugin, Plugin::At(v("3.2.0")));
+        let unversioned = home(&[(
+            ".cursor/linggen/plugin.json",
+            r#"{"name":"linggen"}"#,
+        )]);
+        assert_eq!(of(&unversioned, Host::Cursor).plugin, Plugin::Unreadable);
+    }
+
+    #[test]
     fn antigravity_reads_the_staged_manifest() {
         let h = home(&[(
             ".gemini/config/plugins/linggen/plugin.json",
@@ -525,7 +573,7 @@ mod tests {
         }
         assert_eq!(
             names_of(&Host::ALL, "and"),
-            "Claude Code, Codex and Antigravity"
+            "Claude Code, Codex, Antigravity and Cursor"
         );
         assert_eq!(names_of(&[Host::Codex], "or"), "Codex");
         assert_eq!(

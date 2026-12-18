@@ -273,6 +273,14 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
   (`sync`) when `/linggen:config` changes the address. Engine side: the
   recall hook's `x-linggen-turn: antigravity` is one of
   `presence::TURN_HOSTS`.
+- **Cursor** (no plugin marketplace): `plugins/linggen/scripts/cursor.sh install`
+  (`remove`, `detect` too) stages `~/.cursor/linggen/` and merges two user
+  hooks into `~/.cursor/hooks.json` — `sessionStart` injects core memory and
+  the task rules (`hooks/cursor.sh` around `autostart.sh`; Cursor loads no
+  rules file before the hook, so the rules are in every start), and
+  `afterShellExecution` forwards a commit whose message has `Task:` to
+  `memory_upkeep op=task_commit`. The person's other hooks stay; a second run
+  changes nothing. `install-plugin.sh` runs this when Cursor is on the machine.
 - **Chrome extension** (the `browser_*` tools need it): source in this repo,
   `browser-extension/`
   (`github.com/linggen/linggen/tree/main/browser-extension`).

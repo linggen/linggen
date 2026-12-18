@@ -6,4 +6,5 @@ PLUGIN_MANIFESTS=(
   plugins/linggen/.claude-plugin/plugin.json
   plugins/linggen/.codex-plugin/plugin.json
   plugins/linggen/.antigravity-plugin/plugin.json
+  plugins/linggen/.cursor-plugin/plugin.json
 )

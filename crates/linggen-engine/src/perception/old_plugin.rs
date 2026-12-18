@@ -347,10 +347,11 @@ mod tests {
             update_commands("claude-code").split("restart ").last(),
             Some("Claude Code")
         );
-        assert!(update_commands("unknown").ends_with("restart Claude Code, Codex and Antigravity"));
+        assert!(update_commands("unknown")
+            .ends_with("restart Claude Code, Codex, Antigravity and Cursor"));
         assert_eq!(
             host_name("unknown"),
-            "A host on this Mac (Claude Code, Codex or Antigravity)"
+            "A host on this Mac (Claude Code, Codex, Antigravity or Cursor)"
         );
         assert!(situation(&[]).is_none());
     }

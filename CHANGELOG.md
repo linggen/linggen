@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+- **Cursor follows the task wall.** Installing Linggen also installs Cursor's
+  hooks: a new agent session gets the task rules, and a commit whose message
+  ends with `Task: <id>` or `Task: <id> close` is written onto that task.
+  Other hooks in `~/.cursor/hooks.json` stay.
+
 ## [3.1.1] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
 
 - **A task has one holder.** An agent takes only a task that is to do; a

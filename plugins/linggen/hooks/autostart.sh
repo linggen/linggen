@@ -67,6 +67,7 @@ case "$PLUGIN_ROOT" in
   */.claude/*) PLUGIN_AGENT=cc ;;
   */.codex/*)  PLUGIN_AGENT=codex ;;
   */.gemini/*) PLUGIN_AGENT=antigravity ;;
+  */.cursor/*) PLUGIN_AGENT=cursor ;;
   *)           PLUGIN_AGENT="" ;;
 esac
 
@@ -218,7 +219,9 @@ fi
 # This host's global rules file keeps them between two marker lines, written
 # or refreshed here whenever the text changed (`scripts/rules-block.sh`, the
 # one writer; no change = no write). Claude Code: CLAUDE.md, Codex: AGENTS.md,
-# Antigravity: the plugin's own rules file, never the person's GEMINI.md. No
+# Antigravity: the plugin's own rules file, never the person's GEMINI.md.
+# Cursor has no rules file loaded before this hook, so the block is injected
+# on every start instead of written. No
 # text in the answer (an older engine, no answer) changes nothing, and
 # `/linggen:config --remove-rules` (client.json `"rules": false`) keeps it out.
 if [ -n "$start_out" ] && ! jq -e '.rules == false' "$_ling_client_file" >/dev/null 2>&1; then
@@ -229,7 +232,11 @@ if [ -n "$start_out" ] && ! jq -e '.rules == false' "$_ling_client_file" >/dev/n
     codex)       rules_file="${CODEX_HOME:-$HOME/.codex}/AGENTS.md" ;;
     antigravity) rules_file="$PLUGIN_ROOT/rules/AGENTS.md" ;;
   esac
-  if [ -n "$rules_block" ] && [ -n "$rules_file" ]; then
+  if [ "$PLUGIN_AGENT" = cursor ] && [ -n "$rules_block" ]; then
+    core_block="${core_block}${core_block:+
+
+}${rules_block}"
+  elif [ -n "$rules_block" ] && [ -n "$rules_file" ]; then
     # Exit 0 = the file changed now. The host read its rules file before this
     # hook ran, so this session has the old text: it gets the block in its
     # start context too (2026-12-13: Codex's AGENTS.md was still empty).

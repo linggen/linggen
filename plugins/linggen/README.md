@@ -34,6 +34,18 @@ bash plugins/linggen/scripts/antigravity.sh install    # remove | sync | detect
 Restart Antigravity afterwards. Hooks run in the CLI and the App; in the IDE
 you get the tools and the memory rules only.
 
+Cursor — there is no marketplace to add. The same install
+(`install-plugin.sh`, when Cursor is on the machine) merges two hooks into
+`~/.cursor/hooks.json`: session start carries the task rules, and a commit
+whose message has `Task:` is written back onto that task. Your other hooks
+stay. By hand, from a checkout or the release bundle:
+
+```text
+bash plugins/linggen/scripts/cursor.sh install    # remove | detect
+```
+
+Restart Cursor afterwards.
+
 No git (a fresh Mac)? `curl -fsSL https://linggen.dev/install-plugin.sh | bash`
 installs the release bundle into Claude Code and Codex instead.
 

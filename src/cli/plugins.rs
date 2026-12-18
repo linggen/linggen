@@ -328,7 +328,7 @@ mod tests {
 
     #[test]
     fn every_line_a_person_reads_is_twenty_words_or_fewer() {
-        let all = [Host::ClaudeCode, Host::Codex, Host::Antigravity];
+        let all = [Host::ClaudeCode, Host::Codex, Host::Antigravity, Host::Cursor];
         let mut said = vec![
             format!(
                 "[plugin] Update failed for {}; run: {}",

@@ -685,7 +685,9 @@ must be easy to write, hard to miss, and visible to the person.
   Forwarded as `memory_upkeep op=task_commit {message, sha}` by the
   plugin's PostToolUse hook on Bash (`hooks/commit-task.sh`; Claude Code, and
   Codex since 2026-12-13, wired in `codex.hooks.json` but not yet seen on a
-  live Codex) and by Linggen's own Bash after a successful `git commit`
+  live Codex), by Cursor's `afterShellExecution` hook (`hooks/cursor.sh`,
+  installed into `~/.cursor/hooks.json`), and by Linggen's own Bash after a
+  successful `git commit`
   (`engine/tools/commit_task.rs`, a system test runs it end to end); all read
   the last commit in the session's cwd. Not built: Antigravity. A `git -C <dir> commit` from
   Claude Code reads the session cwd's HEAD instead, so nothing moves.
