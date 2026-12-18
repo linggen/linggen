@@ -357,6 +357,51 @@ impl ModelManager {
         Ok(hold_permit(stream, _permit))
     }
 
+    /// Scoped tool-free text stream for Auto approval review only.
+    /// Requires an exact registered `model_id` (rejects retired-alias remapping
+    /// and never falls back to another model), preserves auth and concurrency
+    /// permits, and sets Ollama `think: false` without affecting normal chats.
+    pub(crate) async fn reviewer_text_stream(
+        &self,
+        model_id: &str,
+        messages: &[ChatMessage],
+    ) -> Result<ChunkStream> {
+        let instance = self
+            .models
+            .get(model_id)
+            .ok_or_else(|| anyhow::anyhow!("Reviewer model {} not found", model_id))?;
+
+        Self::check_provider_auth(&instance.config)?;
+
+        let _permit = instance.semaphore.clone().acquire_owned().await?;
+        let max_output = instance
+            .client
+            .max_output_tokens(&instance.config, &instance.output_cap, false)
+            .await;
+
+        let sent = effort::resolve(&instance.config, &EffortAsk::default()).effort;
+        let options = |effort| TurnOptions {
+            keep_alive: instance.config.keep_alive.clone(),
+            effort,
+            app: None,
+            max_output,
+        };
+        let stream = match instance
+            .client
+            .reviewer_text_stream(&instance.config, messages, options(sent.clone()))
+            .await
+        {
+            Err(e) if effort::refused(&instance.config, &sent, &e) => {
+                instance
+                    .client
+                    .reviewer_text_stream(&instance.config, messages, options(Effort::default()))
+                    .await?
+            }
+            other => other?,
+        };
+        Ok(hold_permit(stream, _permit))
+    }
+
     /// Streaming chat with native tool calling support.
     /// Sends tool definitions to the provider and streams back text tokens + tool call chunks.
     pub async fn chat_tool_stream(
@@ -867,6 +912,73 @@ mod tests {
             ModelManager::new_with_credentials(vec![byok("gpt-6-sol")], &Credentials::default());
         assert_eq!(m.resolve_id("gpt-6-sol").as_deref(), Some("gpt-6-sol"));
         assert_eq!(m.provider_name("gpt-6-sol"), Some("openai"));
+    }
+
+    #[tokio::test]
+    async fn reviewer_text_stream_rejects_retired_alias_remapping() {
+        let m = ModelManager::new_with_credentials(vec![], &Credentials::default());
+        // Normal lookup resolves the retired alias to its successor...
+        assert_eq!(m.resolve_id("gpt-6-sol").as_deref(), Some("gpt-6.2-sol"));
+        // ...but reviewer_text_stream requires an exact registered ID with no remapping.
+        let msgs = vec![ChatMessage::new("user", "review")];
+        assert!(m.reviewer_text_stream("gpt-6-sol", &msgs).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn reviewer_text_stream_sets_think_false_only_for_ollama_reviewer() {
+        use futures_util::StreamExt;
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        async fn mock_ollama() -> (String, tokio::sync::mpsc::UnboundedReceiver<serde_json::Value>) {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let addr = listener.local_addr().unwrap();
+            let (tx, rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                while let Ok((mut sock, _)) = listener.accept().await {
+                    let mut buf = vec![0u8; 65536];
+                    let n = sock.read(&mut buf).await.unwrap_or(0);
+                    let raw = String::from_utf8_lossy(&buf[..n]);
+                    let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(body_str) {
+                        let _ = tx.send(val);
+                    }
+                    let body = format!(
+                        "{}\n{}\n",
+                        r#"{"message":{"role":"assistant","content":"ALLOW"},"done":false}"#,
+                        r#"{"message":{"role":"assistant","content":""},"done":true}"#
+                    );
+                    let reply = format!(
+                        "HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\nconnection: close\r\n\r\n{body}"
+                    );
+                    let _ = sock.write_all(reply.as_bytes()).await;
+                }
+            });
+            (format!("http://{addr}"), rx)
+        }
+
+        let (url, mut seen) = mock_ollama().await;
+        let mut cfg = byok("local-qwen");
+        cfg.provider = "ollama".into();
+        cfg.url = url;
+        cfg.model = "qwen3.8:27b-mlx".into();
+        let m = ModelManager::new_with_credentials(vec![cfg], &Credentials::default());
+        let msgs = vec![ChatMessage::new("user", "review")];
+
+        let stream = m.reviewer_text_stream("local-qwen", &msgs).await.unwrap();
+        let _: Vec<_> = stream.collect().await;
+        let reviewer_req = seen.recv().await.unwrap();
+        assert_eq!(
+            reviewer_req.get("think"),
+            Some(&serde_json::Value::Bool(false))
+        );
+
+        let stream = m
+            .chat_text_stream("local-qwen", &msgs, EffortAsk::default(), None)
+            .await
+            .unwrap();
+        let _: Vec<_> = stream.collect().await;
+        let normal_req = seen.recv().await.unwrap();
+        assert!(normal_req.get("think").is_none());
     }
 
     #[test]

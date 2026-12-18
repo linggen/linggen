@@ -27,6 +27,10 @@ use crate::state_fs::sessions::SessionMeta;
 pub use crate::state_fs::sessions::Work;
 use std::collections::HashSet;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Approval { Ask, Auto, Full }
+
 /// One session's behaviour, as its preset's row and its meta make it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SessionSpec {
@@ -69,6 +73,11 @@ pub struct SessionSpec {
     /// always typed, whoever drives its parent.
     pub driver: Driver,
     /// Trusted admission of this turn, never loaded from session metadata.
+    pub approval: Option<Approval>,
+    /// Exact model id used for Auto review on admitted turns (`None` = current
+    /// model, isolated and tool-free; `Some(id)` = exact id with no fallback).
+    /// Never loaded from session metadata and cleared on `typed`.
+    pub reviewer_model: Option<String>,
     pub read_origin: super::permission::ReadOrigin,
     /// The folders of the app a `Task` child works beside with its parent's
     /// own tools, not the app's: its calls are judged as the parent's are
@@ -320,6 +329,8 @@ impl SessionSpec {
             policy,
             ceiling: None,
             driver: Driver::Typed,
+            approval: None,
+            reviewer_model: None,
             read_origin: Default::default(),
             beside_app: None,
             grants: PresetGrants::default(),
@@ -344,6 +355,8 @@ impl SessionSpec {
             policy: None,
             ceiling: None,
             driver: Driver::Typed,
+            approval: None,
+            reviewer_model: None,
             read_origin: Default::default(),
             beside_app: None,
             grants: PresetGrants::default(),
@@ -372,6 +385,8 @@ impl SessionSpec {
             (false, true) => Permission::AskCaller,
             (false, false) => Permission::Interactive,
         };
+        self.approval = None;
+        self.reviewer_model = None;
         self.ceiling = ceiling;
         if !keeps_caller {
             self.tools = Tools::Lead;

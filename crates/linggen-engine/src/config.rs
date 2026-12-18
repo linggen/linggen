@@ -460,6 +460,12 @@ pub struct AgentConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(any(test, feature = "test-support"), ts(optional))]
     pub daily_session: Option<bool>,
+    // The model that reviews an Auto turn's project changes and commands
+    // independently of the model that made them. `None` = the same model in
+    // a separate call; `Some(id)` = exactly that model, and a review that
+    // cannot run fails safe.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reviewer_model: Option<String>,
 }
 
 /// Linggen's daily session is on unless a person saved a choice (decided
@@ -958,6 +964,7 @@ impl Default for Config {
                 coding_max_iters: default_coding_max_iters(),
                 write_safety_mode: WriteSafetyMode::default(),
                 default_permission_mode: None,
+                reviewer_model: None,
                 prompt_loop_breaker: None,
                 max_delegation_depth: default_max_delegation_depth(),
                 compact_threshold: None,

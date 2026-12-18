@@ -66,6 +66,10 @@ const AUTHOR_DECIDER: &str = "crates/linggen-engine/src/state_fs/row_author.rs";
 const POLICY_DECIDER: &str = "src/server/chat/policy.rs";
 /// The one place a permission-mode word becomes a `PermissionMode`.
 const MODE_WORDS_DECIDER: &str = "crates/linggen-engine/src/permission_mode.rs";
+/// Word lists that hold a mode word as something else, never parsed into a
+/// mode: the Auto reviewer's intent verbs ("read", "edit", "write" as the
+/// person's own words).
+const NOT_MODE_WORD_LISTS: &[&str] = &["crates/linggen-engine/src/engine/tool_exec/approval.rs::"];
 /// The one place a skill tool's written class word becomes an `ActionClass`.
 const CLASS_WORDS_DECIDER: &str = "crates/linggen-engine/src/engine/permission/action_class.rs";
 /// The one place a skill tool's written `reach:` word becomes a `Reach`.
@@ -622,7 +626,7 @@ fn a_permission_mode_word_is_parsed_in_one_place() {
     let found: Vec<String> = production()
         .mode_parses
         .into_iter()
-        .filter(|at| !at.starts_with(MODE_WORDS_DECIDER))
+        .filter(|at| !at.starts_with(MODE_WORDS_DECIDER) && !NOT_MODE_WORD_LISTS.contains(&at.as_str()))
         .collect();
     assert!(
         found.is_empty(),

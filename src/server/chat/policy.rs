@@ -48,6 +48,72 @@ pub(crate) fn turn_policy(by: TurnBy<'_>) -> SessionPolicy {
     }
 }
 
+/// Re-read the paired device after queueing. A remote request cannot
+/// inherit an owner's local Full Access or switch to a different account.
+pub(super) fn device_approval(
+    id: &str, judged: Option<&PersonTurn>, requested: Option<crate::engine::session_spec::Approval>,
+) -> Option<crate::engine::session_spec::Approval> {
+    use crate::engine::session_spec::Approval;
+    use crate::server::people::RoleMode;
+    let device = crate::state_fs::devices::load_devices().into_iter().find(|d| d.id == id)?;
+    let person = crate::server::person::of_row(&device);
+    if !judged.map_or_else(|| person.is_owner(), |turn| turn.person == person) {
+        return None;
+    }
+    let (initial, max) = if person.is_owner() {
+        (RoleMode::Auto, RoleMode::Auto)
+    } else {
+        let people = people::current();
+        let Some(role_id) = people.role_id_of(&person) else {
+            return Some(Approval::Ask);
+        };
+        let role = people.roles().iter().find(|role| role.id == role_id)?;
+        (role.default_mode, role.maximum_mode)
+    };
+    Some(remote_choice(initial, max, device.settings.get("approval_maximum"), requested))
+}
+
+fn remote_choice(
+    initial: people::RoleMode,
+    max: people::RoleMode,
+    device_limit: Option<&serde_json::Value>,
+    requested: Option<crate::engine::session_spec::Approval>,
+) -> crate::engine::session_spec::Approval {
+    use crate::engine::session_spec::Approval;
+    use crate::server::people::RoleMode;
+    let cap = match device_limit {
+        None => RoleMode::Auto,
+        Some(value) if value == "auto" => RoleMode::Auto,
+        _ => RoleMode::Ask,
+    };
+    let choice = match requested {
+        Some(Approval::Ask) => RoleMode::Ask,
+        Some(Approval::Auto) => RoleMode::Auto,
+        _ => initial,
+    };
+    match choice.min(max).min(cap) {
+        RoleMode::Ask => Approval::Ask,
+        RoleMode::Auto => Approval::Auto,
+    }
+}
+
+#[test]
+fn remote_choices_respect_both_caps_and_never_restore_local_full() {
+    use crate::engine::session_spec::Approval as A;
+    use crate::server::people::RoleMode::{Ask, Auto};
+    let ask = serde_json::json!("ask");
+    let invalid = serde_json::json!("full");
+    for requested in [None, Some(A::Ask), Some(A::Auto), Some(A::Full)] {
+        assert_eq!(remote_choice(Auto, Auto, Some(&ask), requested), A::Ask);
+        assert_eq!(remote_choice(Auto, Auto, Some(&invalid), requested), A::Ask);
+        assert_eq!(remote_choice(Ask, Ask, None, requested), A::Ask);
+        assert_ne!(remote_choice(Auto, Auto, None, requested), A::Full);
+    }
+    assert_eq!(remote_choice(Ask, Auto, None, Some(A::Auto)), A::Auto);
+    assert_eq!(remote_choice(Auto, Auto, None, Some(A::Ask)), A::Ask);
+    assert_eq!(remote_choice(Ask, Auto, None, Some(A::Full)), A::Ask);
+}
+
 /// A household turn admitted under its person's current settings. Its use
 /// is charged to the same person that the decision was made for.
 pub(crate) struct PersonTurn {

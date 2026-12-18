@@ -40,6 +40,17 @@ pub(crate) trait Provider: Send + Sync {
         opts: TurnOptions<'_>,
     ) -> Result<ChunkStream>;
 
+    /// Scoped tool-free text stream for Auto approval review.
+    /// Default reuses `text_stream`; Ollama overrides to send `think: false`.
+    async fn reviewer_text_stream(
+        &self,
+        cfg: &ModelConfig,
+        messages: &[ChatMessage],
+        opts: TurnOptions<'_>,
+    ) -> Result<ChunkStream> {
+        self.text_stream(cfg, messages, opts).await
+    }
+
     async fn tool_stream(
         &self,
         cfg: &ModelConfig,
@@ -118,6 +129,44 @@ impl Provider for OllamaClient {
             }
             match self
                 .chat_text_with_keep_alive(&cfg.model, messages, opts.keep_alive.clone())
+                .await
+            {
+                Ok(msg) => {
+                    return Ok(Box::pin(futures_util::stream::once(async move {
+                        Ok(StreamChunk::Token(msg))
+                    })))
+                }
+                Err(e) if e.to_string().contains("503") => last_err = e,
+                Err(e) => return Err(e),
+            }
+        }
+        Err(last_err)
+    }
+
+    async fn reviewer_text_stream(
+        &self,
+        cfg: &ModelConfig,
+        messages: &[ChatMessage],
+        opts: TurnOptions<'_>,
+    ) -> Result<ChunkStream> {
+        let first = self
+            .chat_text_stream_for_reviewer(&cfg.model, messages, opts.keep_alive.clone())
+            .await;
+        let mut last_err = match first {
+            Ok(stream) => return Ok(Box::pin(stream)),
+            Err(e) if e.to_string().contains("503") => e,
+            Err(e) => return Err(e),
+        };
+        tracing::info!(
+            "Reviewer streaming returned 503 for model '{}', falling back to non-streaming with retry",
+            cfg.model
+        );
+        for attempt in 0..LOADING_RETRIES {
+            if attempt > 0 {
+                loading_backoff(attempt, "reviewer", &cfg.model).await;
+            }
+            match self
+                .chat_text_for_reviewer(&cfg.model, messages, opts.keep_alive.clone())
                 .await
             {
                 Ok(msg) => {

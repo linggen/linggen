@@ -64,6 +64,10 @@ pub(crate) enum TurnStart {
 }
 
 impl TurnStart {
+    pub(super) fn accepts_approval(self) -> bool {
+        matches!(self, Self::OwnerHere)
+    }
+
     /// A chat message's start. `door`: where it was admitted; `relayed`: a
     /// speaker's `sender` came with it; `owners_own_chat`: the session is the
     /// owner's own plain chat — theirs, no room guest, no skill's page, the

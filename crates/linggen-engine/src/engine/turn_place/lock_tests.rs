@@ -391,8 +391,8 @@ const PLACE_TOOLS_READERS: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/linggen-engine/src/engine/tool_exec.rs",
-        2,
-        "the grants a call is judged under, and the read filter's",
+        3,
+        "the grants a call is judged under, its recheck after an Auto review, and the read filter's",
     ),
     (
         "crates/linggen-engine/src/engine/catalogue/mod.rs",

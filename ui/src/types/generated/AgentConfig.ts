@@ -56,4 +56,4 @@ suggest_followups: boolean,
  * of the page it came from. Off: a session per app, as before.
  * Absent means no choice was made; either explicit choice is saved.
  */
-daily_session?: boolean, };
+daily_session?: boolean, reviewer_model?: string | null, };

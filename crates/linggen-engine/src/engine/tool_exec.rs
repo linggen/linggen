@@ -1,3 +1,4 @@
+mod approval;
 use super::types::*;
 use crate::engine::permission;
 use crate::engine::skill::judge;
@@ -808,44 +809,54 @@ impl AgentEngine {
             let origin = self.read_origin();
             let cwd = self.tools.builtins.cwd();
             let call_cwd = app_folder.clone().unwrap_or_else(|| cwd.clone());
-            let held = self.grants_for(t.canonical);
-            let grants = match skill_action.as_ref().and_then(|a| a.skill.as_ref()) {
-                Some(skill) => std::borrow::Cow::Owned(crate::engine::session_spec::with_skill_grants(&held, skill)),
-                None => held,
-            };
+            let approval = approval::effective_approval(
+                &self.session_spec,
+                self.active_mission.is_some(),
+                self.tools.builtins.delegation_depth(),
+                self.active_skill.is_some(),
+                skill_action.is_some(),
+            );
             let url = t.args.get("url").and_then(JsonValue::as_str).filter(|_| t.canonical == "WebFetch");
-            let check = |path: Option<&str>| {
-                let gate = |needs: Option<permission::PermissionMode>| {
-                    permission::check_permission_under_rules(
-                        t.canonical, bash_command.as_deref(), path, &call_cwd,
-                        &grants, needs, coding,
-                        self.session_spec.ceiling, origin, Some(&self.declined_scopes), approved_reads,
-                        self.claude_rules.for_call(url),
-                    )
+            let (check_result, logged_path_modes) = {
+                let held = approval::for_turn(approval, self.grants_for(t.canonical), &cwd, self.cfg.permission_mode);
+                let grants = match skill_action.as_ref().and_then(|a| a.skill.as_ref()) {
+                    Some(skill) => std::borrow::Cow::Owned(crate::engine::session_spec::with_skill_grants(&held, skill)),
+                    None => held,
                 };
-                let Some(app_action) = &skill_action else {
-                    return gate(None);
+                let check = |path: Option<&str>| {
+                    let gate = |needs: Option<permission::PermissionMode>| {
+                        permission::check_permission_under_rules(
+                            t.canonical, bash_command.as_deref(), path, &call_cwd,
+                            &grants, needs, coding,
+                            self.session_spec.ceiling, origin, Some(&self.declined_scopes), approved_reads,
+                            self.claude_rules.for_call(url),
+                        )
+                    };
+                    let Some(app_action) = &skill_action else {
+                        return gate(None);
+                    };
+                    let action = app_action.action(&call_cwd);
+                    judge::judge(judge::Asker::Model { session: &|needs| gate(Some(needs)) }, &action).into()
                 };
-                let action = app_action.action(&call_cwd);
-                judge::judge(judge::Asker::Model { session: &|needs| gate(Some(needs)) }, &action).into()
-            };
-            let check_result = if t.canonical == "Glob" {
-                let mut ask = None;
-                for root in tools::glob_roots(t.args, &cwd) {
-                    match check(root.to_str()) {
-                        permission::PermissionCheckResult::Allowed => {},
-                        blocked @ permission::PermissionCheckResult::Blocked(_) => {
-                            ask = Some(blocked);
-                            break;
-                        }
-                        request @ permission::PermissionCheckResult::NeedsPrompt(_) => {
-                            ask.get_or_insert(request);
+                let result = if t.canonical == "Glob" {
+                    let mut ask = None;
+                    for root in tools::glob_roots(t.args, &cwd) {
+                        match check(root.to_str()) {
+                            permission::PermissionCheckResult::Allowed => {},
+                            blocked @ permission::PermissionCheckResult::Blocked(_) => {
+                                ask = Some(blocked);
+                                break;
+                            }
+                            request @ permission::PermissionCheckResult::NeedsPrompt(_) => {
+                                ask.get_or_insert(request);
+                            }
                         }
                     }
-                }
-                ask.unwrap_or(permission::PermissionCheckResult::Allowed)
-            } else {
-                check(file_path_arg.as_deref())
+                    ask.unwrap_or(permission::PermissionCheckResult::Allowed)
+                } else {
+                    check(file_path_arg.as_deref())
+                };
+                (result, grants.path_modes.clone())
             };
 
             let prompt_kind = match check_result {
@@ -906,6 +917,109 @@ impl AgentEngine {
                 self.record_denial(t, &target_mode.to_string(), "Declined earlier in this run");
                 return self.refuse_declined(t, messages, &scope, None, reason, true).await;
             }
+            if approval == Some(crate::engine::session_spec::Approval::Auto)
+                && once.is_none()
+                && reason.is_none()
+                && !scoped_read
+                && !asks_caller
+                && last_grant.is_none()
+            {
+                if let Some(prepared) = approval::prepare_review(
+                    t.canonical,
+                    &cwd,
+                    file_path_arg.as_deref(),
+                    bash_command.as_deref(),
+                    t.args,
+                    target_mode,
+                    messages,
+                ) {
+                    match self.review_action(&prepared).await {
+                        approval::Decision::Allow => {
+                            // Revalidate after async review: grants, cwd, spec,
+                            // declined scopes, Claude rules, reason/diagnostic,
+                            // or file existence/symlinks may have changed.
+                            self.sync_session_grants();
+                            let re_approval = approval::effective_approval(
+                                &self.session_spec,
+                                self.active_mission.is_some(),
+                                self.tools.builtins.delegation_depth(),
+                                self.active_skill.is_some(),
+                                skill_action.is_some(),
+                            );
+                            let re_cwd = self.tools.builtins.cwd();
+                            let re_coding = self.is_coding_session();
+                            let re_origin = self.read_origin();
+                            let re_check = {
+                                let re_held = approval::for_turn(re_approval, self.grants_for(t.canonical), &re_cwd, self.cfg.permission_mode);
+                                permission::check_permission_under_rules(
+                                    t.canonical,
+                                    bash_command.as_deref(),
+                                    file_path_arg.as_deref(),
+                                    &re_cwd,
+                                    &re_held,
+                                    None,
+                                    re_coding,
+                                    self.session_spec.ceiling,
+                                    re_origin,
+                                    Some(&self.declined_scopes),
+                                    approved_reads,
+                                    self.claude_rules.for_call(url),
+                                )
+                            };
+                            match re_check {
+                                permission::PermissionCheckResult::Allowed => return None,
+                                permission::PermissionCheckResult::Blocked(block_reason) => {
+                                    self.record_denial(t, "blocked", &block_reason);
+                                    return self.refuse_saved(t, messages, denied(self)).await;
+                                }
+                                permission::PermissionCheckResult::NeedsPrompt(
+                                    permission::PromptKind::ExceedsCeiling {
+                                        target_mode: re_mode,
+                                        path: re_path,
+                                        once: None,
+                                        reason: None,
+                                        scoped_read: false,
+                                        diagnostic: re_diagnostic,
+                                        ..
+                                    },
+                                ) if re_approval == Some(crate::engine::session_spec::Approval::Auto)
+                                    && self.turn_permission_answer() == Permission::Interactive
+                                    && re_cwd == cwd
+                                    && re_path == path
+                                    && re_mode == target_mode
+                                    && re_diagnostic == diagnostic
+                                    && self.declined_scopes.covering(&re_path).is_none()
+                                    && approval::prepare_review(
+                                        t.canonical,
+                                        &re_cwd,
+                                        file_path_arg.as_deref(),
+                                        bash_command.as_deref(),
+                                        t.args,
+                                        re_mode,
+                                        messages,
+                                    )
+                                    .is_some_and(|re| re.action_key == prepared.action_key) =>
+                                {
+                                    // ALLOW once only — never writes to grants.
+                                    return None;
+                                }
+                                _ => {}
+                            }
+                        }
+                        approval::Decision::Deny => {
+                            self.record_denial(t, &target_mode.to_string(), "Reviewer denied the action");
+                            return self
+                                .refuse_saved(
+                                    t,
+                                    messages,
+                                    format!("Auto reviewer denied {}. Do not retry this action.", t.canonical),
+                                )
+                                .await;
+                        }
+                        approval::Decision::Ask => {}
+                    }
+                }
+            }
             let (question, caller_request, wait) = if let Some(once) = once {
                 // Asked every time whatever was granted: this one action,
                 // once or not.
@@ -952,7 +1066,7 @@ impl AgentEngine {
             permission::without_grants_above(&mut question, self.session_spec.ceiling);
             let summary: String = tool_summary.chars().take(200).collect();
             info!("Permission: awaiting approval run_id={:?} call_id={:?} tool={} target={:?} path_modes={:?} rule={:?}",
-                self.run_id, t.tool_call_id, t.canonical, summary, grants.path_modes, diagnostic);
+                self.run_id, t.tool_call_id, t.canonical, summary, logged_path_modes, diagnostic);
             let answer = self
                 .ask_permission_raw(t.canonical, question, caller_request, wait, t.tool_call_id)
                 .await;
@@ -2428,7 +2542,10 @@ mod declined_gate_tests {
         let pending: Pending = Default::default();
         let seen = answer_first(&pending, crate::engine::permission::ALLOW);
         let mut engine = admin_engine(work.path(), &pending, true, false);
-        engine.respec(|spec| spec.read_origin = permission::ReadOrigin::LocalOwner);
+        engine.respec(|spec| {
+            spec.read_origin = permission::ReadOrigin::LocalOwner;
+            spec.approval = Some(crate::engine::session_spec::Approval::Ask);
+        });
         let path = crate::paths::linggen_home().join("account.toml");
         let args = serde_json::json!({"path": path});
         let id = None;
@@ -2436,12 +2553,12 @@ mod declined_gate_tests {
         let before = engine.session_permissions.path_modes.clone();
         let mut approved = Vec::new();
         assert!(engine.gate_permission(&t, &mut Vec::new(), &mut approved).await.is_none());
-        let (labels, request) = seen.await.unwrap();
+        let (labels, request) = tokio::time::timeout(std::time::Duration::from_secs(3), seen).await.unwrap().unwrap();
         assert_eq!(labels, [crate::engine::permission::ALLOW, "Deny"], "the file is the one choice: Allow");
         assert!(request.is_none());
         assert_eq!(engine.session_permissions.path_modes, before, "kept for the session, no grant written");
         let allowed = permission::check_permission_with_read_approvals(
-            "Read", None, path.to_str(), work.path(), &engine.session_permissions,
+            "Read", None, path.to_str(), work.path(), &super::approval::for_turn(engine.session_spec.approval, std::borrow::Cow::Borrowed(&engine.session_permissions), work.path(), engine.cfg.permission_mode),
             None, false, None, permission::ReadOrigin::LocalOwner, None, &engine.allowed_reads,
         );
         assert!(matches!(allowed, permission::PermissionCheckResult::Allowed), "{allowed:?}");

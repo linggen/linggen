@@ -136,3 +136,15 @@ fn a_card_under_a_ceiling_offers_no_grant_above_it_permission() {
     assert_eq!(labels(&question), before);
     assert!(before.iter().any(|l| l == "grant:all:admin"));
 }
+
+#[test]
+fn guest_chat_blocks_host_resources_even_in_an_owner_coding_session() {
+    let perms = granted();
+    for tool in ["Read", "Write", "Edit", "Grep", "Glob", "Bash", "Task", "Browser", "mcp__external__run"] {
+        let result = check_permission_for(
+            tool, (tool == "Bash").then_some("ls"), Some(WD), Path::new(WD),
+            &perms, None, true, Some(PermissionMode::Chat),
+        );
+        assert!(matches!(result, PermissionCheckResult::Blocked(_)), "{tool}: {result:?}");
+    }
+}

@@ -59,6 +59,27 @@ impl OllamaClient {
         messages: &[ChatMessage],
         keep_alive: Option<String>,
     ) -> Result<String> {
+        self.chat_text_inner(model, messages, keep_alive, None).await
+    }
+
+    /// Auto approval reviewer text call: disables Ollama thinking (`think: false`).
+    pub(crate) async fn chat_text_for_reviewer(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        keep_alive: Option<String>,
+    ) -> Result<String> {
+        self.chat_text_inner(model, messages, keep_alive, Some(false))
+            .await
+    }
+
+    async fn chat_text_inner(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        keep_alive: Option<String>,
+        think: Option<bool>,
+    ) -> Result<String> {
         let total_len: usize = messages.iter().map(|m| m.content.len()).sum();
         tracing::info!(
             "Ollama Request (Text): model={}, messages={}, total_chars={}",
@@ -74,6 +95,7 @@ impl OllamaClient {
             stream: Some(false),
             format: None,
             keep_alive,
+            think,
             tools: None,
         };
 
@@ -141,6 +163,28 @@ impl OllamaClient {
         messages: &[ChatMessage],
         keep_alive: Option<String>,
     ) -> Result<impl Stream<Item = Result<StreamChunk>> + Send> {
+        self.chat_text_stream_inner(model, messages, keep_alive, None)
+            .await
+    }
+
+    /// Auto approval reviewer text stream: disables Ollama thinking (`think: false`).
+    pub(crate) async fn chat_text_stream_for_reviewer(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        keep_alive: Option<String>,
+    ) -> Result<impl Stream<Item = Result<StreamChunk>> + Send> {
+        self.chat_text_stream_inner(model, messages, keep_alive, Some(false))
+            .await
+    }
+
+    async fn chat_text_stream_inner(
+        &self,
+        model: &str,
+        messages: &[ChatMessage],
+        keep_alive: Option<String>,
+        think: Option<bool>,
+    ) -> Result<impl Stream<Item = Result<StreamChunk>> + Send> {
         let total_len: usize = messages.iter().map(|m| m.content.len()).sum();
         tracing::info!(
             "Ollama stream: model={} msgs={} chars={}",
@@ -159,6 +203,7 @@ impl OllamaClient {
             stream: Some(true),
             format: None,
             keep_alive,
+            think,
             tools: None,
         };
 
@@ -295,6 +340,7 @@ impl OllamaClient {
             stream: Some(true),
             format: None,
             keep_alive,
+            think: None,
             tools: Some(tools),
         };
 
@@ -711,6 +757,8 @@ struct ChatRequest {
     format: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     keep_alive: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    think: Option<bool>,
     /// OpenAI-compatible tool definitions for native function calling.
     #[serde(skip_serializing_if = "Option::is_none")]
     tools: Option<Vec<serde_json::Value>>,
@@ -965,5 +1013,58 @@ mod stream_error_tests {
         assert!(err
             .downcast_ref::<crate::provider::error::ProviderError>()
             .is_some());
+    }
+
+    async fn ollama_recording_request() -> (String, tokio::sync::oneshot::Receiver<serde_json::Value>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        tokio::spawn(async move {
+            let Ok((mut sock, _)) = listener.accept().await else {
+                return;
+            };
+            let mut buf = vec![0u8; 65536];
+            let n = sock.read(&mut buf).await.unwrap_or(0);
+            let raw = String::from_utf8_lossy(&buf[..n]);
+            let body_str = raw.split("\r\n\r\n").nth(1).unwrap_or("");
+            if let Ok(val) = serde_json::from_str::<serde_json::Value>(body_str) {
+                let _ = tx.send(val);
+            }
+            let body = format!(
+                "{}\n{}\n",
+                r#"{"message":{"role":"assistant","content":"ALLOW"},"done":false}"#,
+                r#"{"message":{"role":"assistant","content":""},"done":true}"#
+            );
+            let reply = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/x-ndjson\r\nconnection: close\r\n\r\n{body}"
+            );
+            let _ = sock.write_all(reply.as_bytes()).await;
+        });
+        (format!("http://{addr}"), rx)
+    }
+
+    #[tokio::test]
+    async fn reviewer_stream_sends_think_false_while_normal_chat_omits_think() {
+        let msgs = vec![ChatMessage::new("user", "review")];
+
+        let (url, rx) = ollama_recording_request().await;
+        let client = OllamaClient::new(url, None);
+        let stream = client
+            .chat_text_stream_for_reviewer("qwen3.8:27b-mlx", &msgs, None)
+            .await
+            .unwrap();
+        let _: Vec<_> = stream.collect().await;
+        let req = rx.await.unwrap();
+        assert_eq!(req.get("think"), Some(&serde_json::Value::Bool(false)));
+
+        let (url, rx) = ollama_recording_request().await;
+        let client = OllamaClient::new(url, None);
+        let stream = client
+            .chat_text_stream_with_keep_alive("qwen3.8:27b-mlx", &msgs, None)
+            .await
+            .unwrap();
+        let _: Vec<_> = stream.collect().await;
+        let req = rx.await.unwrap();
+        assert!(req.get("think").is_none());
     }
 }

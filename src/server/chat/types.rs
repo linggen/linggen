@@ -73,6 +73,7 @@ pub(crate) struct ChatRequest {
     /// One of the welcome's three questions, tapped (`server::welcome`): a
     /// mark from the surface, like `heard`. Absent: the person's own words.
     #[serde(default)]
+    pub(crate) approval_mode: Option<crate::engine::session_spec::Approval>,
     pub(crate) welcome_question: Option<crate::server::welcome::Question>,
     /// The level the request was judged at off this machine
     /// (`x-linggen-level`, `api::pair::caller_level`), the turn's ceiling.
@@ -80,6 +81,8 @@ pub(crate) struct ChatRequest {
     /// `None` is this machine's own turn.
     #[serde(skip)]
     pub(crate) level: Option<crate::engine::permission::PermissionMode>,
+    #[serde(skip)]
+    pub(crate) approval_device: Option<String>,
 }
 
 impl ChatRequest {
@@ -103,8 +106,10 @@ impl ChatRequest {
             heard: false,
             unheard: None,
             client_id: None,
+            approval_mode: None,
             welcome_question: None,
             level: None,
+            approval_device: None,
         }
     }
 }

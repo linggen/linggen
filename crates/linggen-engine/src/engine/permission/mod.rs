@@ -79,6 +79,11 @@ pub use prompt::{
 };
 pub use store::SessionPermissions;
 
+/// Whether `path` falls in a protected place (`sensitive::kind_of`).
+pub(crate) fn is_protected_path(path: &std::path::Path) -> bool {
+    sensitive::kind_of(path).is_some()
+}
+
 /// Whether a top-level entry of Linggen's home is classified for reads
 /// (`sensitive::HOME_ENTRIES`, or a secret, control file or `config/`): for
 /// the system test that lists a fresh home.

@@ -1129,6 +1129,7 @@ pub(crate) async fn chat_handler(
     Json(mut req): Json<ChatRequest>,
 ) -> axum::response::Response {
     req.level = Some(crate::server::api::pair::caller_level(&headers));
+    req.approval_device = crate::server::api::pair::caller_device(&headers);
     // What was not heard is told only of a line said aloud.
     if req.unheard.is_some() && !req.heard {
         let body = serde_json::json!({"error": "unheard_without_heard"});
@@ -1703,6 +1704,8 @@ pub(crate) async fn start_turn(
     let req_user_type = req.user_type;
     let req_user_id = req.user_id.clone();
     let req_level = req.level;
+    let requested_approval = req.approval_mode;
+    let approval_device = req.approval_device.clone();
     let req_model_id = req.model_id.clone();
     let req_images = req.images.clone();
     let req_followups = req.followups;
@@ -1864,7 +1867,7 @@ pub(crate) async fn start_turn(
         // A person's turn: the session's spec typed by this policy — the
         // lead's tools, verbatim, its memory the turn's (an app's or a
         // mission's keeps less of the biography).
-        let spec = typed_spec(
+        let mut spec = typed_spec(
             &state_clone,
             &session_id_for_queue,
             &engine,
@@ -1876,6 +1879,31 @@ pub(crate) async fn start_turn(
             && turn_place.skill.is_none()
             && spec.preset == crate::engine::session_spec::Preset::Chat;
         let start = super::TurnStart::of_chat(origin, sender.is_some(), owners_own_chat);
+        if start.accepts_approval() && spec.ceiling.is_none() && policy.is_unlimited() {
+            spec.approval = requested_approval;
+        } else if !is_consumer && sender.is_none() && turn_place.skill.is_none() && session_creator == "user"
+            && matches!(origin, TurnOrigin::Person) {
+            if let Some(device) = approval_device.as_deref() {
+                let Some(choice) = super::policy::device_approval(device, judged.as_ref(), requested_approval) else {
+                    tracing::warn!("Paired device or account changed while chat was queued");
+                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
+                    return;
+                };
+                spec.approval = Some(choice);
+            }
+        }
+        // Auto turns are reviewed by a model chosen in server config, never
+        // by anything the turn's sender typed: `None` = the turn's own model
+        // in a separate call, `Some(id)` = exactly that model.
+        if spec.approval == Some(crate::engine::session_spec::Approval::Auto) {
+            spec.reviewer_model = state_clone
+                .manager
+                .get_config_snapshot()
+                .await
+                .agent
+                .reviewer_model
+                .clone();
+        }
         spec.apply(&mut engine);
         // A chat turn withholds nothing and names no language of its own
         // (its message may: `(lang en)`); its surface may show the hint.

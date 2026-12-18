@@ -234,8 +234,19 @@ pub(crate) struct DeviceUpdate {
 /// to label a device; settings are the Mac→phone pull source.
 pub(crate) async fn rename_pair_device(
     Path(id): Path<String>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
     Json(req): Json<DeviceUpdate>,
 ) -> impl IntoResponse {
+    if req.settings.is_some() && (!crate::server::api::ling_mem_connect::is_at_this_mac(peer, &headers)
+        || crate::memory_host::caller::token_from_headers(&headers).is_some()) {
+        return err(StatusCode::FORBIDDEN, "only at this Mac");
+    }
+    if let Some(cap) = req.settings.as_ref().and_then(|s| s.get("approval_maximum")) {
+        if !matches!(cap.as_str(), Some("ask" | "auto")) {
+            return err(StatusCode::BAD_REQUEST, "unknown approval maximum");
+        }
+    }
     if req.name.is_none() && req.settings.is_none() {
         return err(StatusCode::BAD_REQUEST, "nothing to update");
     }
