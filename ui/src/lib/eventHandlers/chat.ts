@@ -221,9 +221,10 @@ export function handleContentBlock(item: UiEventOf<'content_block'>): void {
 
   // Route subagent content blocks to parent tree. Prefer run_id as the
   // tracking key so parallel subagents with the same agent_id don't collide.
-  const runIdFromData = data?.run_id ? String(data.run_id) : null;
-  const trackingId = runIdFromData || agentId;
-  const parentId = agentTracker.getParent(trackingId);
+  // Switching sessions resets the tracker, and a reloaded page never saw
+  // the spawn. The engine stamps the parent on both starts and updates.
+  const trackingId = data?.run_id || runOf(item) || agentId;
+  const parentId = agentTracker.getParent(trackingId) || data?.parent_id?.toLowerCase();
   if (parentId) {
     applySubagentContentBlock(parentId, trackingId, item);
     return;
@@ -263,6 +264,7 @@ function applySubagentContentBlock(
     const data = item.data;
     const toolCount = agentTracker.incrementToolCount(agentId);
     const newStep: SubagentToolStep = {
+      blockId: data.block_id,
       toolName: data.tool || 'Tool',
       args: data.args || '',
       status: 'running',
@@ -280,13 +282,18 @@ function applySubagentContentBlock(
 
   if (item.phase === 'update' && item.data) {
     const data = item.data;
-    const isFailed = data.status === 'failed';
+    const status = toolStatus(data.status);
+    if (!status) return;
     chatStore.updateSubagentTree(parentId, agentId,
       (entry) => {
         const steps = [...(entry.toolSteps || [])];
-        if (steps.length > 0) {
-          steps[steps.length - 1] = { ...steps[steps.length - 1], status: isFailed ? 'failed' : 'done' };
-        }
+        // Parallel calls can finish in any order. A missed start must
+        // never settle a different tool that happens to be last.
+        const index = data.block_id
+          ? steps.findLastIndex((step) => step.blockId === data.block_id)
+          : steps.length - 1;
+        if (index < 0) return entry;
+        steps[index] = { ...steps[index], status };
         return { ...entry, toolSteps: steps, currentActivity: data.summary || entry.currentActivity };
       });
   }

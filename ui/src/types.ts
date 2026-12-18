@@ -18,6 +18,7 @@ import type { AskUserQuestion } from './types/generated/AskUserQuestion';
 
 
 export interface SubagentToolStep {
+  blockId?: string;
   toolName: string;
   args: string;
   /** Client-side stamp for ordering/diagnostics. */
