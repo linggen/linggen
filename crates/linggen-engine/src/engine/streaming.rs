@@ -562,7 +562,7 @@ impl AgentEngine {
         // as "Model x not found" from deep in a client.
         if !session_switch && !crate::engine::model_choice::is_here(&self.model_manager, &model_id) {
             self.note_run_model(&model_id);
-            return Err(crate::provider::error::no_fallback_error(
+            return Err(self.model_manager.failed_without_switching(
                 &model_id,
                 &anyhow::anyhow!("that model is not configured on this machine"),
             ));
@@ -658,7 +658,7 @@ impl AgentEngine {
                         // the session's switch off, say which model failed and
                         // why, and that no other was tried.
                         return Err(if !session_switch && worthy {
-                            crate::provider::error::no_fallback_error(&model_id, &e)
+                            self.model_manager.failed_without_switching(&model_id, &e)
                         } else {
                             e
                         });

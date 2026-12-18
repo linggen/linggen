@@ -65,12 +65,14 @@ impl ProviderErrorKind {
 }
 
 /// What a failed call becomes when its session may not switch models: the
-/// model named, the provider's reason, and that no other model was tried. The
-/// kind of the refusal and the reset its provider named are kept (a
-/// `ProviderError`), and the provider's own words lead the reason, so
-/// `AUTH_REQUIRED:` / `BILLING_REQUIRED:` markers inside it still reach the
-/// chat.
-pub fn no_fallback_error(model_id: &str, cause: &anyhow::Error) -> anyhow::Error {
+/// model as a person knows it, the provider's reason, and that no other
+/// model was tried. `model_name` is that name — the picker's
+/// ([`crate::provider::models::ModelManager::name_of`]), which is the id
+/// only when this machine has no row for it. The kind of the refusal and
+/// the reset its provider named are kept (a `ProviderError`), and the
+/// provider's own words lead the reason, so `AUTH_REQUIRED:` /
+/// `BILLING_REQUIRED:` markers inside it still reach the chat.
+pub fn no_fallback_error(model_name: &str, cause: &anyhow::Error) -> anyhow::Error {
     let kind = kind_of(cause);
     let retry_after = retry_after_of(cause);
     let mut reason = cause.to_string();
@@ -81,7 +83,7 @@ pub fn no_fallback_error(model_id: &str, cause: &anyhow::Error) -> anyhow::Error
     let mut err = ProviderError::new(
         kind,
         format!(
-            "{NO_FALLBACK_MARK} model '{model_id}' failed ({}): {reason}. \
+            "{NO_FALLBACK_MARK} model '{model_name}' failed ({}): {reason}. \
              Automatic model switching is off for this session, so no other model was tried.",
             kind.label()
         ),

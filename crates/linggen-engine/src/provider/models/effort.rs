@@ -247,6 +247,13 @@ impl ModelManager {
             .map_or_else(|| id.to_string(), |instance| self.display_name(&instance.config))
     }
 
+    /// The error a session that may not switch models ends on. The model is
+    /// named as the picker names it ([`Self::name_of`]); an id this machine
+    /// does not know stays the id.
+    pub fn failed_without_switching(&self, model_id: &str, cause: &anyhow::Error) -> anyhow::Error {
+        crate::provider::error::no_fallback_error(&self.name_of(model_id), cause)
+    }
+
     /// The values the model `id` offers, in the wire's order: what the chat
     /// menu, the default card and a session's choice are checked against.
     pub fn effort_choices(&self, id: &str) -> Vec<&'static str> {
@@ -380,6 +387,38 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(manager.cloud_peak(&byok), None);
+    }
+
+    /// A session that cannot switch models is told the picker's name. A
+    /// Linggen Cloud row filed under an opaque id is named by the site's
+    /// label; an id this machine does not know stays that id.
+    #[test]
+    fn a_failed_call_names_a_linggen_cloud_model_by_its_label() {
+        use super::super::cloud_models::{add_for_test, CloudModel};
+        add_for_test(CloudModel {
+            id: "label-test-flash".into(),
+            label: "DeepSeek Flash".into(),
+            thinking: None,
+            peak: None,
+        });
+        let row: ModelConfig = serde_json::from_value(serde_json::json!({
+            "id": "own-953c28c584",
+            "provider": "openai",
+            "url": "https://linggen.invalid/api/llm",
+            "model": "label-test-flash",
+            "auth_mode": "linggen_account",
+        }))
+        .unwrap();
+        let manager = ModelManager::new_with_credentials(vec![row], &crate::credentials::Credentials::default());
+        let shown = manager
+            .failed_without_switching("own-953c28c584", &anyhow::anyhow!("stream read timed out"))
+            .to_string();
+        assert!(shown.contains("model 'DeepSeek Flash' failed (timeout or network)"), "{shown}");
+        assert!(!shown.contains("own-953c28c584"), "{shown}");
+        let unknown = manager
+            .failed_without_switching("no-such-model", &anyhow::anyhow!("stream read timed out"))
+            .to_string();
+        assert!(unknown.contains("model 'no-such-model' failed"), "{unknown}");
     }
 
     #[test]
