@@ -193,8 +193,13 @@ pub struct Place {
 fn paths(cwd: Option<&str>, root: Option<&str>) -> Option<(PathBuf, PathBuf, PathBuf)> {
     let home = scope::home();
     let cwd = scope::expand(cwd?, &home)?;
+    // A root the cwd is not inside is not this session's project (a host
+    // that stamped its own root while asking about another folder): found
+    // from the cwd instead, so `~/.linggen` gets the global index and `~`
+    // never takes every project as its tree.
     let root = root
         .and_then(|r| scope::expand(r, &home))
+        .filter(|r| cwd.starts_with(r))
         .unwrap_or_else(|| scope::find_root(&cwd, &home));
     Some((home, cwd, root))
 }
@@ -749,6 +754,22 @@ mod tests {
         // The person's rows first, then `~/w`; no project's, no app's.
         assert!(block.find("## Index — you").unwrap() < block.find("## Index — ~/w").unwrap());
         assert!(block.ends_with(GLOBAL_INDEX_FOOTER), "{block}");
+    }
+
+    #[test]
+    fn a_root_the_cwd_is_not_inside_is_not_its_project() {
+        let home = scope::home();
+        let h = |p: &str| home.join(p).to_string_lossy().to_string();
+        // A host's stamped root does not make `~/.linggen` or `~` a project.
+        for cwd in [h(".linggen"), home.to_string_lossy().to_string()] {
+            assert!(
+                Place::of(Some(&cwd), Some(&h("workspace/proj"))).is_none(),
+                "{cwd} took a project from a root it is not in"
+            );
+        }
+        // The root still holds for a cwd inside it.
+        let (_, _, root) = paths(Some(&h("w/p/src")), Some(&h("w/p"))).unwrap();
+        assert_eq!(root, home.join("w/p"));
     }
 
     #[test]
