@@ -8,6 +8,8 @@
  * (tests/people.test.mts holds that, and a Chinese entry for each).
  */
 
+import { previewAccess } from './accessPreview.mts';
+import { previewApps } from './appGrantPreview.mts';
 import { appLabel, appListed } from '../apps/appLabel.mts';
 
 export type Level = 'chat' | 'read' | 'edit';
@@ -18,6 +20,29 @@ export const LEVELS: readonly { id: Level; label: string }[] = [
   { id: 'read', label: 'Read' },
   { id: 'edit', label: 'Edit' },
 ];
+
+/** Whether a turn asks before a change or goes ahead (`default_mode`, `maximum_mode`). */
+export type Mode = 'ask' | 'auto';
+
+/** Ask is the lower mode and Auto the higher: a role's default never goes above its maximum. */
+export const MODES: readonly Mode[] = ['ask', 'auto'];
+
+/** What a turn does in one mode. */
+export function modeLabel(mode: Mode): string {
+  return mode === 'auto' ? WORDS.modeAuto : WORDS.modeAsk;
+}
+
+/** One set of settings a person may be given instead of their own (`GET /api/people` → `roles`). */
+export interface Role {
+  id: string;
+  name: string;
+  level: Level;
+  apps: string[] | null;
+  models: string[];
+  daily_tokens: number | null;
+  default_mode: Mode;
+  maximum_mode: Mode;
+}
 
 /** How a person's settings came to be their account's when their phone signed in. */
 export type Arrival = 'moved' | 'kept';
@@ -31,7 +56,22 @@ export interface PersonSettings {
   arrival?: Arrival;
 }
 
+export function rolePreview(role: Role, device: PersonDevice, available: readonly string[]) {
+  const apps = previewApps(role.apps, available);
+  const preview = previewAccess({
+    isOwner: false,
+    role: {
+      defaultMode: role.default_mode,
+      maximumMode: role.maximum_mode,
+      resources: { chat: true, fileRead: role.level !== 'chat', fileWrite: role.level === 'edit', apps: apps.allowed },
+    },
+    device: { cap: device.approval_maximum ?? 'auto' },
+  });
+  return { ...preview, unavailable: apps.unavailable };
+}
+
 export interface PersonDevice {
+  approval_maximum?: Mode;
   id: string;
   name: string;
   kind: 'phone' | 'machine' | string;
@@ -46,11 +86,15 @@ export interface Person {
   level: Level;
   used_today: number;
   devices: PersonDevice[];
+  /** The role they are given, or null: they keep their own settings. Absent from an older engine. */
+  role_id?: string | null;
 }
 
 export interface PeopleReply {
   owner: { mine_only: string[] };
   people: Person[];
+  /** The roles a person may be given. Absent from an older engine: everyone keeps their own settings. */
+  roles?: Role[];
   /** Every installed skill a person's apps list may hold — the engine's own list. */
   apps: InstalledSkill[];
   /** The one who asks is at this Mac itself — only there are people set. */
@@ -109,6 +153,98 @@ export type PersonPatch = Partial<{
   daily_tokens: number | null;
   arrival: null;
 }>;
+
+/** Giving a person a role. Kept apart from `PersonPatch`:
+ *  the engine refuses a body that mixes a role with individual settings. */
+export type RolePatch = { role_id: string };
+
+// ── Roles ───────────────────────────────────────────────────────────────
+
+/** The roles the engine answered. An older engine does not know roles at all (no `roles` key):
+ *  the page then offers none and everyone keeps their own settings. */
+export function rolesSupported(reply: PeopleReply): boolean {
+  return Array.isArray(reply.roles);
+}
+
+export function replyRoles(reply: PeopleReply): Role[] {
+  return Array.isArray(reply.roles) ? reply.roles : [];
+}
+
+/** The role a person is given, when the engine has it. Null: they keep their own settings. */
+export function personRole(person: Person, roles: readonly Role[]): Role | null {
+  if (!person.role_id) return null;
+  return roles.find((r) => r.id === person.role_id) ?? null;
+}
+
+/** Whether the person is given a role the page cannot find — the engine then fails closed. */
+export function roleUnknown(person: Person, roles: readonly Role[]): boolean {
+  return !!person.role_id && personRole(person, roles) === null;
+}
+
+const modeRank = (mode: Mode) => (mode === 'auto' ? 1 : 0);
+
+/** A role whose default never sits above its maximum. */
+export function normalizedRole(role: Role): Role {
+  return modeRank(role.default_mode) <= modeRank(role.maximum_mode)
+    ? role
+    : { ...role, default_mode: role.maximum_mode };
+}
+
+/** Only an explicit change to the maximum can raise it. */
+export function withDefaultMode(role: Role, mode: Mode): Role {
+  return normalizedRole({ ...role, default_mode: mode });
+}
+
+/** Lowering the maximum below the default brings the default down with it. */
+export function withMaximumMode(role: Role, mode: Mode): Role {
+  const default_mode = modeRank(role.default_mode) > modeRank(mode) ? mode : role.default_mode;
+  return { ...role, maximum_mode: mode, default_mode };
+}
+
+/** A role with nothing set yet: nothing allowed until the owner chooses (`id` "" creates it). */
+export function emptyRole(): Role {
+  return {
+    id: '', name: '', level: 'chat', apps: [], models: [], daily_tokens: null,
+    default_mode: 'ask', maximum_mode: 'ask',
+  };
+}
+
+/** The two roles a household starts from. The name is a label only: what a role allows is
+ *  its fields, and what a person may do is never read from a role's name. */
+export const ROLE_PRESETS: readonly { key: 'guest' | 'family'; label: string; role: Role }[] = [
+  {
+    key: 'guest',
+    label: 'Guest',
+    role: { id: '', name: 'Guest', level: 'chat', apps: ['lingjing'], models: [], daily_tokens: null, default_mode: 'ask', maximum_mode: 'ask' },
+  },
+  {
+    key: 'family',
+    label: 'Family',
+    role: { id: '', name: 'Family', level: 'chat', apps: [], models: [], daily_tokens: null, default_mode: 'auto', maximum_mode: 'auto' },
+  },
+];
+
+/** A role the engine will keep: it needs a name. */
+export function roleNameOk(role: Role): boolean {
+  return role.name.trim().length > 0;
+}
+
+/** The people given a role: while there are any, the engine refuses to delete it. */
+export function roleHolders(roleId: string, people: readonly Person[]): Person[] {
+  return people.filter((p) => p.role_id === roleId);
+}
+
+/** A saved role may be deleted only when nobody is given it. */
+export function canDeleteRole(role: Role, people: readonly Person[]): boolean {
+  return role.id !== '' && role.id !== 'guest' && roleHolders(role.id, people).length === 0;
+}
+
+/** What a role's settings say, in the page's own settings shape (for the read-only card). */
+export function settingsOfRole(role: Role): Pick<Role, 'level' | 'apps' | 'models' | 'daily_tokens'> {
+  return {
+    level: role.level, apps: role.apps, models: role.models, daily_tokens: role.daily_tokens,
+  };
+}
 
 /** The apps the owner has not kept and the sidebar lists: what "all" becomes when one is switched off.
  *  An unlisted app is never drawn, so it is never part of a list made by the owner's clicks. */
@@ -229,6 +365,25 @@ export const WORDS = {
     moved: 'Signed in: what you chose for this phone is now its account’s.',
     kept: 'Signed in: the account already had settings, so those stand.',
   },
+  edit: 'Edit',
+  roles: 'Roles',
+  rolesIntro: 'A role is a set of settings the people given it share.',
+  noRoles: 'No roles yet. Start from a preset or make one of your own.',
+  newRole: 'New role',
+  presetAdd: 'Add {name}',
+  role: 'Role',
+  ownSettings: 'Their own settings',
+  setByRole: 'Set by their role',
+  unknownRole: 'Unknown role', roleMissing: 'This role is gone. Pick another.',
+  roleHeld: 'Given to someone. Move them first.',
+  name: 'Name',
+  save: 'Save',
+  delete: 'Delete',
+  cancel: 'Cancel',
+  defaultMode: 'Default mode',
+  maximumMode: 'Maximum mode',
+  modeAsk: 'Ask',
+  modeAuto: 'Auto',
 } as const;
 
 /** Every sentence of `WORDS`, flat — what the tests walk. */

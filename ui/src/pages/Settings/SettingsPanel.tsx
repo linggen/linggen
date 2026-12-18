@@ -88,7 +88,7 @@ export function SettingsPanel({ initial, requestKey, onBack, canOpenRun, wall }:
         <div className="flex-1 min-w-0 overflow-hidden">
           {waitingForApp && <p role="status" className="p-4 text-sm text-slate-500">Loading…</p>}
           {active && ('section' in active
-            ? <SettingsSectionBody id={active.section.id} save={save} requirements={requirements} canOpenRun={canOpenRun} wall={selection.wall} />
+            ? <SettingsSectionBody key={requestKey} initialDevices={initial === 'phone'} id={active.section.id} save={save} requirements={requirements} canOpenRun={canOpenRun} wall={selection.wall} />
             : <iframe className="block h-full w-full border-0" src={active.src} title={active.label} />)}
         </div>
       </div>

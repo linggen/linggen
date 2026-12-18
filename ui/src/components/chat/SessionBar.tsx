@@ -1,3 +1,4 @@
+import { approvalLabels, localChat, useApproval, type ApprovalMode } from '../../lib/chatApproval';
 /**
  * The chat's top bar: three things on one row — where (folder or app, origin),
  * what it may do (permission), who answers (model and its thinking). What each
@@ -161,8 +162,34 @@ const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
   );
 };
 
-const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>; sessionId: string }> = ({ permission, sessionId }) => (
+const choices = {
+  ask: 'Ask before going beyond current grants.',
+  auto: 'Reviews limited project actions using structured intent; falls back to asking.',
+  full: 'Whole computer for this chat. Protected rules still apply.',
+};
+
+function Approvals({ sessionId }: { sessionId: string }) {
+  const mode = useApproval(s => s.choices.get(sessionId) ?? 'auto');
+  return <div className="max-w-72 space-y-1 pb-2">
+    {(Object.keys(choices) as ApprovalMode[]).map(value => (
+      <button key={value} type="button" aria-pressed={mode === value}
+        className="block w-full rounded-lg p-2 text-left hover:bg-slate-100 aria-pressed:bg-blue-500/10 dark:hover:bg-white/5"
+        onClick={() => {
+          if (value === 'full' && mode !== value && !window.confirm('Allow whole-computer access for future messages in this chat until reload?')) return;
+          useApproval.getState().pick(sessionId, value);
+        }}>
+        <b>{approvalLabels[value]}</b>
+        <span className="block text-xs text-slate-500">{choices[value]}</span>
+      </button>
+    ))}
+  </div>;
+}
+
+const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>; sessionId: string; local: boolean }> = ({ permission, sessionId, local }) => (
   <>
+    {local && <Approvals sessionId={sessionId} />}
+    <details open={!local}>
+    <summary className="cursor-pointer py-1 text-xs text-slate-500">Folder permissions</summary>
     <div role="group" aria-label={BAR.permissionMode} className="space-y-0.5">
       {PERMISSION_MODES.map((m) => (
         <button key={m.value} type="button" aria-pressed={permission.mode === m.value} onClick={() => pickSessionMode(m.value)}
@@ -191,6 +218,7 @@ const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>
         </div>
       )}
     </div>
+    </details>
   </>
 );
 
@@ -297,6 +325,8 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
   const row = useRef<HTMLDivElement>(null);
   const width = useWidth(row);
   const view = useBarView(sessionId, width);
+  const local = useSessionStore(s => !s.isSkillSession && !s.isMissionSession && localChat(sessionId, s.allSessions.find(item => item.id === sessionId)?.creator));
+  const approval = useApproval(s => s.choices.get(sessionId) ?? 'auto');
   const [open, setOpen] = useState<PanelId | null>(null);
   const pills = { where: useRef<HTMLButtonElement>(null), permission: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) };
 
@@ -346,12 +376,12 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
         </span>
         : <>
           <button {...pillProps('permission', BAR.permissionMode)} data-testid="session-permission" className={PILL}>
-            <b className={cn('font-semibold', MODE_TONE[permission.mode])}>{permission.mode}</b>
+            {local ? <b>{approvalLabels[approval]}</b> : <><b className={cn('font-semibold', MODE_TONE[permission.mode])}>{permission.mode}</b>
             {permission.scope && <span className={DIM}>· {permission.scope}</span>}
-            {permission.scopeMode && <span className={cn('font-semibold', MODE_TONE[permission.scopeMode])}>{permission.scopeMode}</span>}
+            {permission.scopeMode && <span className={cn('font-semibold', MODE_TONE[permission.scopeMode])}>{permission.scopeMode}</span>}</>}
             <ChevronDown size={10} className="text-slate-400" />
           </button>
-          {open === 'permission' && <Panel id="bar-panel-permission" anchor={pills.permission} row={row}><PermissionPanel permission={permission} sessionId={sessionId} /></Panel>}
+          {open === 'permission' && <Panel id="bar-panel-permission" anchor={pills.permission} row={row}><PermissionPanel local={local} permission={permission} sessionId={sessionId} /></Panel>}
         </>)}
 
       {model && (

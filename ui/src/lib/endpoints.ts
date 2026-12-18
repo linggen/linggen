@@ -5,7 +5,7 @@
  */
 import type { StatusResponse } from '../types/generated/StatusResponse';
 import type { AgentFileInfo, AppConfig, BuiltInSkillInfo, SkillInfoFull } from '../types';
-import type { PeopleReply, PersonPatch, PersonSettings } from './people.mts';
+import type { PeopleReply, PersonPatch, PersonSettings, Role, RolePatch } from './people.mts';
 import type { OutsideAppsReply } from './outsideApps.mts';
 import type { OpenLanReply } from './openLan.mts';
 import type { ApiStyle, ProvidersAnswer, Suggestion } from './providers.mts';
@@ -303,8 +303,15 @@ export const peopleApi = {
   list: () => apiGet<PeopleReply>('/api/people'),
   set: (person: string, patch: PersonPatch) =>
     apiPut<{ settings: PersonSettings }>(`/api/people/${encodeURIComponent(person)}`, patch),
+  /** Give a person a role. The body carries `role_id` alone. */
+  setRole: (person: string, roleId: string) =>
+    apiPut<{ settings?: PersonSettings; role_id?: string | null }>(`/api/people/${encodeURIComponent(person)}`, { role_id: roleId } satisfies RolePatch),
   /** The apps no one else uses. */
   keepForOwner: (apps: string[]) => apiPut<{ owner: PeopleReply['owner'] }>('/api/people/owner', { mine_only: apps }),
+  /** Create a role (`id: ""`) or update one with its id. */
+  saveRole: (role: Role, expected?: Role) => apiPut<{ roles?: Role[] }>('/api/people/owner', { save_role: role, expected_role: expected }),
+  /** Delete a role no one is given; the engine refuses one that is assigned. */
+  deleteRole: (id: string, expected: Role) => apiPut<{ roles?: Role[] }>('/api/people/owner', { delete_role: id, expected_role: expected }),
 };
 
 /** The closed apps agents outside Linggen may be allowed to use (server/api/outside_apps.rs). */

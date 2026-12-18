@@ -21,8 +21,7 @@ export const SETTINGS_SECTIONS = [
   { id: 'skills', label: 'Skills', group: 'Capabilities', bare: true, needsConfig: false, requires: [] },
   { id: 'tools', label: 'Tools & MCP', group: 'Capabilities', bare: true, needsConfig: false, requires: [] },
   { id: 'mission', label: 'Missions', group: 'Capabilities', bare: false, needsConfig: false, requires: [] },
-  { id: 'phone', label: 'Phone', group: 'Devices', bare: false, needsConfig: true, requires: [] },
-  { id: 'people', label: 'People', group: 'Devices', bare: false, needsConfig: false, requires: [] },
+  { id: 'people', label: 'Members & devices', group: 'Devices', bare: false, needsConfig: false, requires: [] },
   { id: 'room', label: 'Room', group: 'Devices', bare: true, needsConfig: false, requires: ['rooms'] },
   { id: 'memory', label: 'Memory', group: 'Data', bare: false, needsConfig: false, requires: [] },
   { id: 'storage', label: 'Storage', group: 'Data', bare: false, needsConfig: false, requires: [] },
@@ -31,7 +30,7 @@ export const SETTINGS_SECTIONS = [
 export type SettingsSection = (typeof SETTINGS_SECTIONS)[number];
 export type SettingsSectionId = SettingsSection['id'];
 
-const ALIASES = { mcp: 'tools' } as const satisfies Record<string, SettingsSectionId>;
+const ALIASES = { mcp: 'tools', phone: 'people' } as const satisfies Record<string, SettingsSectionId>;
 export type SettingsTab = SettingsSectionId | keyof typeof ALIASES;
 export type SettingsTarget = SettingsTab | `app-${string}`;
 

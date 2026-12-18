@@ -3,8 +3,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  LEVELS, WORDS, allWords, appChoices, appRows, personTitle, splitApps, appsAfterToggle, arrivalLine, deviceLabel, limitFromText, limitText,
+  rolePreview, LEVELS, MODES, ROLE_PRESETS, WORDS, allWords, appChoices, appRows, personTitle, splitApps, appsAfterToggle, arrivalLine, deviceLabel, limitFromText, limitText,
   modelRows, modelsAfterToggle, offeredApps, usedLine,
+  canDeleteRole, emptyRole, modeLabel, normalizedRole, personRole, replyRoles, roleHolders, roleNameOk, roleUnknown, rolesSupported,
+  settingsOfRole, withDefaultMode, withMaximumMode,
+  type PeopleReply, type Role,
 } from '../src/lib/people.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
@@ -22,7 +25,7 @@ test('every sentence is at most twenty words and has a Chinese entry', () => {
   for (const text of allWords()) {
     assert.ok(text.split(/\s+/).length <= 20, `too long: ${text}`);
   }
-  const shown = [...allWords(), ...LEVELS.map((l) => l.label), usedLine(1200, null), usedLine(1200, 200000)];
+  const shown = [...allWords(), ...LEVELS.map((l) => l.label), ...ROLE_PRESETS.map((p) => p.label), usedLine(1200, null), usedLine(1200, 200000)];
   for (const text of shown) {
     const zh = translateFrom(ZH, text);
     assert.ok(zh && /\p{Script=Han}/u.test(zh), `no Chinese for: ${text}`);
@@ -88,6 +91,68 @@ test('a device under a person is named with its kind', () => {
   assert.equal(translateFrom(ZH, deviceLabel({ id: '2', name: 'Studio', kind: 'machine' })), 'Studio · 电脑');
 });
 
+const role = (over: Partial<Role> = {}): Role => ({
+  id: 'r1', name: 'Guest', level: 'chat', apps: ['lingjing'], models: [], daily_tokens: null,
+  default_mode: 'ask', maximum_mode: 'ask', ...over,
+});
+
+const person = (id: string, role_id: string | null) => ({
+  id, name: id, level: 'chat' as const, used_today: 0, settings: { models: [] }, devices: [], role_id,
+});
+
+test('roles an older engine does not know leave everyone on their own settings', () => {
+  const old = { owner: { mine_only: [] }, people: [], apps: [], at_this_mac: true } as unknown as PeopleReply;
+  assert.equal(rolesSupported(old), false);
+  assert.deepEqual(replyRoles(old), []);
+  const now = { ...old, roles: [role()] } as PeopleReply;
+  assert.equal(rolesSupported(now), true);
+  assert.equal(replyRoles(now).length, 1);
+  // A person with no role_id field at all keeps their own settings.
+  assert.equal(personRole(person('a', null), replyRoles(now)), null);
+  assert.equal(personRole(person('a', 'r1'), replyRoles(now))?.id, 'r1');
+  // An id the roles no longer hold fails closed and is said.
+  assert.equal(personRole(person('a', 'gone'), replyRoles(now)), null);
+  assert.equal(roleUnknown(person('a', 'gone'), replyRoles(now)), true);
+  assert.equal(roleUnknown(person('a', 'r1'), replyRoles(now)), false);
+});
+
+test('the presets are editable data: guest is chat with lingjing and asks; family is chat, no apps, auto', () => {
+  const guest = ROLE_PRESETS.find((p) => p.key === 'guest')!.role;
+  assert.deepEqual([guest.level, guest.apps, guest.default_mode, guest.maximum_mode], ['chat', ['lingjing'], 'ask', 'ask']);
+  const family = ROLE_PRESETS.find((p) => p.key === 'family')!.role;
+  assert.deepEqual([family.level, family.apps, family.default_mode, family.maximum_mode], ['chat', [], 'auto', 'auto']);
+  // A preset is an empty id: saving it creates a role.
+  assert.equal(guest.id, '');
+  assert.equal(family.id, '');
+  // Never authorize by name: two roles may be called anything, fields decide; a name is only required to be there.
+  assert.equal(roleNameOk(role({ name: 'Guest', level: 'edit' })), true);
+  assert.equal(roleNameOk(role({ name: '  ' })), false);
+  assert.deepEqual(MODES, ['ask', 'auto']);
+});
+
+test('a role\'s default mode never sits above its maximum', () => {
+  assert.equal(modeLabel('ask'), WORDS.modeAsk);
+  assert.equal(modeLabel('auto'), WORDS.modeAuto);
+  assert.equal(normalizedRole(role({ default_mode: 'auto', maximum_mode: 'ask' })).default_mode, 'ask');
+  // Choosing a default respects the existing maximum; lowering the maximum brings the default down.
+  const raised = withDefaultMode(role({ default_mode: 'ask', maximum_mode: 'ask' }), 'auto');
+  assert.deepEqual([raised.default_mode, raised.maximum_mode], ['ask', 'ask']);
+  const lowered = withMaximumMode(role({ default_mode: 'auto', maximum_mode: 'auto' }), 'ask');
+  assert.deepEqual([lowered.default_mode, lowered.maximum_mode], ['ask', 'ask']);
+  const kept = withDefaultMode(role({ default_mode: 'ask', maximum_mode: 'auto' }), 'auto');
+  assert.deepEqual([kept.default_mode, kept.maximum_mode], ['auto', 'auto']);
+});
+
+test('a role in use cannot be deleted; a new one and an unused one can', () => {
+  const people = [person('a', 'r1'), person('b', null)];
+  assert.equal(roleHolders('r1', people).length, 1);
+  assert.equal(canDeleteRole(role(), people), false);
+  assert.equal(canDeleteRole(role({ id: 'r2' }), people), true);
+  assert.equal(canDeleteRole(emptyRole(), people), false);
+  // What a role holds is shown as a person's settings shape.
+  assert.deepEqual(settingsOfRole(role()), { level: 'chat', apps: ['lingjing'], models: [], daily_tokens: null });
+});
+
 test('the checklist is exactly the engine\'s list: apps first, every other skill apart, none left out', () => {
   const sent = [
     { name: 'notes', app: false },
@@ -146,4 +211,17 @@ test('apps carry the name the sidebar shows; an unlisted app is held in the list
   assert.deepEqual(appsAfterToggle(['lingyu', 'weather'], offeredApps(choices, []), 'weather'), ['lingyu']);
   // A list holding an unlisted app does not show it as "not installed".
   assert.deepEqual(appRows(choices, [], ['lingyu']).filter((r) => r.gone), []);
+});
+
+
+test('device caps narrow approval without widening the app list or file access', () => {
+  const guest = ROLE_PRESETS[0].role;
+  const device = { id: 'd', kind: 'phone', name: 'Phone' };
+  const preview = rolePreview(guest, device, ['lingjing', 'private']);
+  assert.deepEqual(preview.resources, { chat: true, fileRead: false, fileWrite: false, apps: ['lingjing'] });
+  const family = ROLE_PRESETS[1].role;
+  assert.deepEqual(family.apps, []);
+  assert.equal(rolePreview(family, device, []).mode, 'auto');
+  assert.equal(rolePreview(family, { ...device, approval_maximum: 'ask' }, []).mode, 'ask');
+  assert.equal(canDeleteRole({ ...guest, id: 'guest' }, []), false);
 });

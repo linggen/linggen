@@ -15,7 +15,7 @@ interface PairDevice {
   id: string;
   name: string;
   created_at: number;
-  settings?: { models?: string[] };
+  settings?: { models?: string[]; approval_maximum?: 'ask' | 'auto' };
   /// Who to call whoever holds this phone. "Guest" when it is signed out —
   /// pairing never required an account, so a nameless row would read as a
   /// missing fact rather than as a guest.
@@ -316,6 +316,21 @@ export const PhoneTab: React.FC<{
                     Paired {new Date(d.created_at * 1000).toLocaleDateString()}
                   </p>
                   <DeviceStanding device={d} />
+                  <label className="mt-2 flex items-center gap-2 text-xs">
+                    Device approval limit
+                    <select className="rounded border border-slate-300 bg-transparent p-1 dark:border-white/20"
+                      value={d.settings?.approval_maximum ?? 'auto'}
+                      onChange={async e => {
+                        const approval_maximum = e.currentTarget.value;
+                        try {
+                          await pairApi.updateDevice(d.id, { settings: { ...d.settings, approval_maximum } });
+                          await fetchInfo();
+                        } catch { window.alert('Could not save the device limit.'); }
+                      }}>
+                      <option value="ask">Ask</option>
+                      <option value="auto">Auto</option>
+                    </select>
+                  </label>
                 </div>
                 {editingId !== d.id && (
                   <button

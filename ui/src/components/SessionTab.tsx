@@ -49,6 +49,8 @@ export const SessionTab: React.FC<{
 }> = ({ config, onChange }) => {
   const a = config.agent;
   const set = (patch: Partial<AgentCfg>) => onChange({ ...config, agent: { ...a, ...patch } });
+  const reviewerModel = a.reviewer_model ?? '';
+  const reviewerMissing = reviewerModel !== '' && !config.models.some((m) => m.id === reviewerModel);
 
   return (
     <div className="space-y-6">
@@ -64,6 +66,25 @@ export const SessionTab: React.FC<{
               <option value="read">Read (default)</option>
               <option value="edit">Edit</option>
               <option value="admin">Admin</option>
+            </select>
+          </Field>
+          <Field
+            label="Auto reviewer"
+            hint="Model used in Auto mode for isolated, tool-free safety checks. No fallback."
+            details="Blank uses the chat's current model in a separate tool-free call. If a chosen model is missing or errors, Auto falls back to asking you."
+          >
+            <select
+              className={inputCls}
+              value={reviewerModel}
+              onChange={(e) => set({ reviewer_model: e.target.value || null })}
+            >
+              <option value="">Same as chat (isolated call)</option>
+              {reviewerMissing && (
+                <option value={reviewerModel}>{reviewerModel} (missing)</option>
+              )}
+              {config.models.map((m) => (
+                <option key={m.id} value={m.id}>{m.id}</option>
+              ))}
             </select>
           </Field>
           <Field label="Suggest follow-ups" hint="After a reply, buttons with what you might ask next.">

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { AppConfig } from '../../types';
 import type { SettingsSectionId, SettingsRequirements } from '../../lib/settingsSections.mts';
 import type { useAutoSaveConfig } from '../../pages/Settings/useAutoSaveConfig';
@@ -22,6 +22,7 @@ import { DesktopSection } from './DesktopSection';
 
 type ConfigSave = ReturnType<typeof useAutoSaveConfig>;
 type SectionProps = {
+  initialDevices?: boolean;
   save: ConfigSave;
   projectRoot: string;
   requirements: SettingsRequirements;
@@ -46,6 +47,24 @@ function configSection(render: (props: SectionProps, config: AppConfig) => React
   };
 }
 
+function MembersAndDevices({ save, initialDevices, children }: SectionProps & { children: ReactNode }) {
+  const [devices, setDevices] = useState(!!initialDevices);
+  return <Scroll>
+    <div className="mb-5 flex gap-1 rounded-xl bg-slate-200/60 p-1 dark:bg-white/5">
+      {['Members & roles', 'Devices'].map((label, index) => (
+        <button type="button" key={label} aria-pressed={devices === !!index}
+          className="flex-1 rounded-lg px-3 py-2 text-sm font-medium aria-pressed:bg-white aria-pressed:shadow-sm dark:aria-pressed:bg-white/10"
+          onClick={() => setDevices(!!index)}>{label}</button>
+      ))}
+    </div>
+    {devices ? <div className="space-y-6">
+      {save.config ? <PhoneTab config={save.config} onChange={save.setConfig} /> :
+        <p role="status">{save.error || 'Loading config...'}</p>}
+      <OpenLanCard />
+    </div> : children}
+  </Scroll>;
+}
+
 const sections = {
   general: configSection(({ save }, config) => <Scroll><GeneralTab config={config} onChange={save.setConfig} /></Scroll>),
   agents: configSection(({ save, projectRoot }, config) => <Scroll><AgentsPage config={config} onChange={save.setConfig} projectRoot={projectRoot} reload={save.reload} /></Scroll>),
@@ -54,8 +73,7 @@ const sections = {
   skills: ({ projectRoot }) => <div className="h-full overflow-y-auto px-3 md:px-6 py-4 md:py-5"><div className="max-w-6xl mx-auto h-full"><SkillsTab projectRoot={projectRoot} /></div></div>,
   tools: () => <Scroll><ToolsTab /></Scroll>,
   mission: ({ projectRoot }) => <MissionPage projectRoot={projectRoot} />,
-  phone: configSection(({ save }, config) => <Scroll><PhoneTab config={config} onChange={save.setConfig} /></Scroll>),
-  people: () => <Scroll><div className="space-y-6"><PeopleTab /><OpenLanCard /></div></Scroll>,
+  people: (props) => <MembersAndDevices {...props}><PeopleTab /></MembersAndDevices>,
   room: () => <div className="h-full overflow-y-auto p-3 md:p-5"><RoomTab /></div>,
   memory: ({ canOpenRun, wall }) => <Scroll wide><MemoryTab canOpenRun={canOpenRun} wall={wall} /></Scroll>,
   storage: () => <StoragePage />,

@@ -1,29 +1,25 @@
+import { rolePreview } from '../lib/people.mts';
 import React from 'react';
 import { User } from 'lucide-react';
 import { ApiError, apiErrorMessage } from '../lib/api';
 import { peopleApi, usesApi } from '../lib/endpoints';
 import {
-  LEVELS, WORDS, appChoices, appRows, personTitle, splitApps, appsAfterToggle, arrivalLine, deviceLabel, limitFromText, limitText,
-  modelRows, modelsAfterToggle, offeredApps, usedLine,
-  type AppChoice, type AppRow, type PeopleReply, type Person, type PersonPatch,
+  WORDS, appChoices, appRows, personTitle, personRole, replyRoles, roleUnknown, rolesSupported, settingsOfRole,
+  arrivalLine, deviceLabel,
+  type AppChoice, type PeopleReply, type Person, type PersonPatch, type Role,
 } from '../lib/people.mts';
 import { useServerStore } from '../stores/serverStore';
 import type { UseOption } from '../lib/modelUses';
 import { W } from '../lib/modelsWords.mts';
 import { nativeModelLabel } from './models/UseOptionLabel';
-import { Section, inputCls, sectionCls } from './settings/kit';
+import { Section, sectionCls } from './settings/kit';
+import { SettingsFields, labelCls } from './RoleFields';
+import { RoleSelect } from './RoleSelect';
+import { RolesPanel } from './RoleEditor';
 
 const POLL_MS = 5000;
 const OWNER_KEY = 'owner';
-
-const chipCls = (on: boolean, locked = false) =>
-  `px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
-    on
-      ? 'bg-blue-600/10 border-blue-500/40 text-blue-600 dark:text-blue-400'
-      : 'border-slate-200 dark:border-white/10 text-slate-500 hover:border-slate-300 dark:hover:border-white/20'
-  } ${locked ? 'opacity-60 cursor-not-allowed' : ''}`;
-const labelCls = 'text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400';
-const hintCls = 'text-[11px] text-slate-400 mt-1';
+const ROLE_KEY = 'role';
 
 /** The household as the engine answers it, kept current; `save` sends one change and shows what the engine then says. */
 function usePeople() {
@@ -58,9 +54,11 @@ function usePeople() {
     setError(null);
     try {
       await change();
+      return true;
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) setRefused(true);
       else setError(apiErrorMessage(e));
+      return false;
     } finally {
       await refresh();
       setBusy((now) => {
@@ -87,10 +85,20 @@ function useMacModels(): UseOption[] | null {
   return options;
 }
 
+/** A model chip's words: its readable name and source, as the Models page says them. A model
+ *  this Mac no longer has has no name to give — never its internal id. */
+function modelLabel(id: string, options: readonly UseOption[] | null): string {
+  const option = options?.find((o) => o.id === id);
+  return option ? nativeModelLabel(option) : W.modelMissing;
+}
+
+const busyKeyOf = (busy: ReadonlySet<string>) => (key: string) => busy.has(key);
+
 export const PeopleTab: React.FC = () => {
   const { reply, busy, refused, error, save } = usePeople();
   const macModels = useMacModels();
   const skills = useServerStore((s) => s.skills);
+  const busyKey = busyKeyOf(busy);
 
   if (refused || (reply && !reply.at_this_mac)) {
     return <Section title={WORDS.title}><p className="text-xs text-slate-500 dark:text-slate-400">{WORDS.notHere}</p></Section>;
@@ -101,13 +109,30 @@ export const PeopleTab: React.FC = () => {
 
   const mineOnly = reply.owner.mine_only;
   const apps = appChoices(reply.apps, skills);
+  const roles = replyRoles(reply);
+  const withRoles = rolesSupported(reply);
+  const label = (id: string) => modelLabel(id, macModels);
   const setPerson = (person: Person, patch: PersonPatch) => save(person.id, () => peopleApi.set(person.id, patch));
+  const setRoleOf = (person: Person, roleId: string) => save(person.id, () => peopleApi.setRole(person.id, roleId));
   return (
     <div className="space-y-6">
       <Section title={WORDS.title} desc={WORDS.intro}>
         {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
         {reply.people.length === 0 && <p className="text-xs text-slate-500 dark:text-slate-400">{WORDS.none}</p>}
       </Section>
+      {withRoles && (
+        <RolesPanel
+          roles={roles}
+          people={reply.people}
+          apps={apps}
+          mineOnly={mineOnly}
+          macModels={macModels}
+          modelLabel={label}
+          busyKey={key => busyKey(`${ROLE_KEY}:${key}`)}
+          onSave={(key, role, expected) => save(`${ROLE_KEY}:${key}`, () => peopleApi.saveRole(role, expected))}
+          onDelete={(key, id, expected) => save(`${ROLE_KEY}:${key}`, () => peopleApi.deleteRole(id, expected))}
+        />
+      )}
       {reply.people.map((person) => (
         <PersonCard
           key={person.id}
@@ -116,7 +141,9 @@ export const PeopleTab: React.FC = () => {
           apps={apps}
           mineOnly={mineOnly}
           macModels={macModels}
+          roles={withRoles ? roles : null}
           busy={busy.has(person.id)}
+          onRoleChange={(roleId) => setRoleOf(person, roleId)}
           onChange={(patch) => setPerson(person, patch)}
         />
       ))}
@@ -132,12 +159,19 @@ const PersonCard: React.FC<{
   apps: AppChoice[];
   mineOnly: string[];
   macModels: UseOption[] | null;
+  /** The roles this engine offers; null when it knows none (an older engine). */
+  roles: readonly Role[] | null;
   busy: boolean;
+  onRoleChange: (roleId: string) => void;
   onChange: (patch: PersonPatch) => void;
-}> = ({ person, title, apps, mineOnly, macModels, busy, onChange }) => {
+}> = ({ person, title, apps, mineOnly, macModels, roles, busy, onRoleChange, onChange }) => {
   const { settings } = person;
-  const offered = offeredApps(apps, mineOnly);
   const arrival = arrivalLine(settings.arrival);
+  const role = roles ? personRole(person, roles) : null;
+  const unknown = roles ? roleUnknown(person, roles) : false;
+  // A role replaces legacy individual settings.
+  const byRole = roles !== null && person.role_id != null;
+  const shown = role ? settingsOfRole(role) : { level: person.level, apps: settings.apps ?? null, models: settings.models, daily_tokens: settings.daily_tokens ?? null };
   return (
     <section className={sectionCls} data-testid="person" data-person={person.id}>
       <div className="flex items-center gap-2">
@@ -145,7 +179,16 @@ const PersonCard: React.FC<{
         <h3 className="text-sm font-semibold text-slate-800 dark:text-slate-200">{title}</h3>
       </div>
       <ul className="mt-1 ml-6 text-[11px] text-slate-400">
-        {person.devices.map((d) => <li key={d.id}>{deviceLabel(d)}</li>)}
+        {person.devices.map(d => {
+          const preview = role && rolePreview(role, d, apps.filter(a => !mineOnly.includes(a.name)).map(a => a.name));
+          return <li key={d.id} className="flex flex-wrap items-center gap-2">
+            {deviceLabel(d)}
+            {preview && <span className="font-medium">
+              {preview.mode === 'auto' ? WORDS.modeAuto : WORDS.modeAsk}
+              {' · '}{WORDS.maximumMode} {preview.maximum === 'auto' ? WORDS.modeAuto : WORDS.modeAsk}
+            </span>}
+          </li>;
+        })}
       </ul>
       {arrival && (
         <p className="mt-3 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-400" data-testid="arrival">
@@ -153,135 +196,35 @@ const PersonCard: React.FC<{
           <button className="underline" onClick={() => onChange({ arrival: null })}>{WORDS.dismiss}</button>
         </p>
       )}
-      <fieldset disabled={busy} className="mt-4 space-y-5 min-w-0 disabled:opacity-70">
-        <div>
-          <span className={labelCls}>{WORDS.level}</span>
-          <div className="mt-1 inline-flex rounded-md border border-slate-200 dark:border-white/10 overflow-hidden" role="group" aria-label={WORDS.level}>
-            {LEVELS.map(({ id, label }) => (
-              <button
-                key={id}
-                aria-pressed={person.level === id}
-                onClick={() => onChange({ level: id })}
-                className={`px-3 py-1 text-[11px] font-medium transition-colors ${
-                  person.level === id ? 'bg-blue-600 text-white' : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-white/10'
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div>
-          <span className={labelCls}>{WORDS.apps}</span>
-          <GroupedApps
-            rows={appRows(apps, mineOnly, settings.apps)}
-            lead={(
-              <button
-                aria-pressed={settings.apps == null}
-                onClick={() => onChange({ apps: null })}
-                className={chipCls(settings.apps == null)}
-              >
-                {WORDS.allApps}
-              </button>
-            )}
-            chip={(row) => (
-              <button
-                key={row.name}
-                data-app={row.name}
-                aria-pressed={row.on}
-                disabled={row.kept}
-                onClick={() => onChange({ apps: appsAfterToggle(settings.apps, offered, row.name) })}
-                className={chipCls(row.on, row.kept)}
-              >
-                {row.on ? '✓ ' : ''}{row.label}
-                {row.kept && <span className="ml-1 text-slate-400">{WORDS.keptForYou}</span>}
-                {row.gone && <span className="ml-1 text-slate-400">{WORDS.gone}</span>}
-              </button>
-            )}
+      {roles !== null && (
+        <fieldset disabled={busy} className="mt-4 disabled:opacity-70">
+          <RoleSelect
+            personId={person.id}
+            roleId={person.role_id ?? null}
+            roles={roles}
+            unknown={unknown}
+            onAssign={onRoleChange}
           />
-          {apps.length === 0 && <p className={hintCls}>{WORDS.noApps}</p>}
-        </div>
+        </fieldset>
+      )}
+      {byRole && (
+        <p className={`${labelCls} mt-4`} data-testid="set-by-role">{WORDS.setByRole}</p>
+      )}
 
-        <div>
-          <span className={labelCls}>{WORDS.models}</span>
-          <p className={hintCls}>{WORDS.modelsHint}</p>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
-            {macModels && modelRows(macModels.map((o) => o.id), settings.models).map((row) => (
-              <button
-                key={row.id}
-                data-model={row.id}
-                aria-pressed={row.on}
-                onClick={() => onChange({ models: modelsAfterToggle(settings.models, row.id) })}
-                className={chipCls(row.on)}
-              >
-                {row.on ? '✓ ' : ''}{modelChipLabel(row.id, macModels)}
-                {row.gone && <span className="ml-1 text-slate-400">{WORDS.gone}</span>}
-              </button>
-            ))}
-          </div>
-          {settings.models.length === 0 && <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">{WORDS.noModel}</p>}
-        </div>
-
-        <LimitField
-          limit={settings.daily_tokens}
-          used={person.used_today}
-          onCommit={(limit) => onChange({ daily_tokens: limit })}
-        />
-      </fieldset>
+      {(role || !byRole) && (
+        <fieldset disabled={busy || byRole} className="mt-4 space-y-5 min-w-0 disabled:opacity-70">
+          <SettingsFields
+            values={shown}
+            onChange={onChange}
+            apps={apps}
+            mineOnly={mineOnly}
+            macModels={macModels}
+            modelLabel={(id) => modelLabel(id, macModels)}
+            used={person.used_today}
+          />
+        </fieldset>
+      )}
     </section>
-  );
-};
-
-/** A model chip's words: its readable name and source, as the Models page says them. A model
- *  this Mac no longer has has no name to give — never its internal id. */
-function modelChipLabel(id: string, options: readonly UseOption[]): string {
-  const option = options.find((o) => o.id === id);
-  return option ? nativeModelLabel(option) : W.modelMissing;
-}
-
-/** The daily limit: typed, and sent when the field is left or Enter is pressed. */
-const LimitField: React.FC<{
-  limit: number | null | undefined;
-  used: number;
-  onCommit: (limit: number | null) => void;
-}> = ({ limit, used, onCommit }) => {
-  const [text, setText] = React.useState(limitText(limit));
-  const [bad, setBad] = React.useState(false);
-  // What the engine says wins whenever it changes (a save, another change).
-  React.useEffect(() => {
-    setText(limitText(limit));
-    setBad(false);
-  }, [limit]);
-
-  const commit = () => {
-    const read = limitFromText(text);
-    if ('bad' in read) return setBad(true);
-    setBad(false);
-    if (read.limit !== (limit ?? null)) onCommit(read.limit);
-  };
-  return (
-    <div>
-      <span className={labelCls}>{WORDS.limit}</span>
-      <div className="mt-1 flex items-center gap-2">
-        <input
-          aria-label={WORDS.limit}
-          inputMode="numeric"
-          className={`${inputCls} !w-40`}
-          value={text}
-          placeholder={WORDS.limitPlaceholder}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-            if (e.key === 'Enter') commit();
-          }}
-        />
-        <span className="text-[11px] text-slate-500 dark:text-slate-400">{WORDS.tokensADay}</span>
-      </div>
-      {bad && <p className="text-[11px] text-red-500 mt-1">{WORDS.badNumber}</p>}
-      <p className={hintCls} data-testid="used-today">{usedLine(used, limit)}</p>
-    </div>
   );
 };
 
@@ -296,44 +239,27 @@ const OwnerSide: React.FC<{
   return (
     <Section title={WORDS.mineOnly} desc={WORDS.mineOnlyHint}>
       <div data-testid="mine-only">
-        <GroupedApps
-          rows={rows}
-          chip={(row) => (
+        <div className="flex flex-wrap gap-1.5">
+          {rows.map((row) => (
             <button
               key={row.name}
               data-app={row.name}
               aria-pressed={row.on}
               disabled={busy}
               onClick={() => onChange(row.on ? mineOnly.filter((n) => n !== row.name) : [...mineOnly, row.name])}
-              className={chipCls(row.on)}
+              className={`px-2 py-1 rounded-md text-[11px] font-medium border transition-colors ${
+                row.on
+                  ? 'bg-blue-600/10 border-blue-500/40 text-blue-600 dark:text-blue-400'
+                  : 'border-slate-200 dark:border-white/10 text-slate-500 hover:border-slate-300 dark:hover:border-white/20'
+              }`}
             >
               {row.on ? '✓ ' : ''}{row.label}
               {row.gone && <span className="ml-1 text-slate-400">{WORDS.gone}</span>}
             </button>
-          )}
-        />
+          ))}
+        </div>
       </div>
-      {apps.length === 0 && mineOnly.length === 0 && <p className={hintCls}>{WORDS.noApps}</p>}
+      {apps.length === 0 && mineOnly.length === 0 && <p className="text-[11px] text-slate-400 mt-1">{WORDS.noApps}</p>}
     </Section>
-  );
-};
-
-/** A checklist of skills: the ones with an app page first, the others folded under More (closed). */
-const GroupedApps: React.FC<{
-  rows: AppRow[];
-  lead?: React.ReactNode;
-  chip: (row: AppRow) => React.ReactNode;
-}> = ({ rows, lead, chip }) => {
-  const { apps, others } = splitApps(rows);
-  return (
-    <>
-      <div className="mt-1 flex flex-wrap gap-1.5">{lead}{apps.map(chip)}</div>
-      {others.length > 0 && (
-        <details className="mt-3" data-testid="more-skills">
-          <summary className={`${labelCls} cursor-pointer select-none`}>{WORDS.more}</summary>
-          <div className="mt-1 flex flex-wrap gap-1.5">{others.map(chip)}</div>
-        </details>
-      )}
-    </>
   );
 };

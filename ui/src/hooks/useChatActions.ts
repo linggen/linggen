@@ -1,3 +1,4 @@
+import { localChat, useApproval } from '../lib/chatApproval';
 /**
  * Chat action callbacks — sendChatMessage, clearChat, plan actions, copyChat.
  * All state is read via getState() — only scrollToBottom and projectRoot are injected.
@@ -364,6 +365,8 @@ export function useChatActions(
       const data = await getTransport().sendChat({
         project_root: root,
         agent_id: addressed,
+        ...(sid && !skillName && !isMissionSession && localChat(sid, useSessionStore.getState().allSessions.find(s => s.id === sid)?.creator)
+          ? { approval_mode: useApproval.getState().choices.get(sid) ?? 'auto' } : {}),
         message: userMessage,
         session_id: sid,
         ...(isMissionSession && activeMissionId ? { mission_id: activeMissionId } : {}),
