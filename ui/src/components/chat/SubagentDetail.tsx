@@ -25,7 +25,7 @@ export const SubagentDetail: React.FC<{
   const name = entry.agentName || entry.subagentId;
 
   return (
-    <div className="flex-1 overflow-y-auto px-3 py-3 custom-scrollbar min-h-0 flex flex-col gap-3 relative">
+    <div data-testid="subagent-detail" className="flex-1 overflow-y-auto px-3 py-3 custom-scrollbar min-h-0 flex flex-col gap-3 relative">
       {/* 1. Incoming task — user-style bubble. MarkdownContent handles the
        *    code blocks / lists / inline code in encoder prompts. */}
       {entry.task && (
