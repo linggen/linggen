@@ -29,11 +29,12 @@ impl Tool for TextSideTool {
          working beside the talk. op: read (what it is doing and has found), ask (what they \
          asked for: look up, change, make), remember (what they asked you to keep), drop (an \
          ask they no longer want, by its id), answer (a question it has open on their \
-         screen, with the choice they said aloud)."
+         screen, with the choice they said aloud). `taken aN` means handed over, not done: \
+         say you are on it, never that it is done, until your text side tells you it is."
     }
     fn card(&self) -> Option<Card> {
         Some(Card {
-            line: "Your text side: you, with all your tools. read what it is doing; ask it for work; remember what they ask you to keep; drop an ask; answer its question with what they said.",
+            line: "Your text side: you, with all your tools. read what it is doing; ask it for work (taken is not done: never say it is done before it tells you); remember what they ask you to keep; drop an ask; answer its question with what they said.",
             args: const { &[
                 CardArg::needed("op", "string", "read, ask, remember, drop or answer"),
                 CardArg::may("what", "string", "for ask and remember: what they want, in their words"),
@@ -64,7 +65,7 @@ impl Tool for TextSideTool {
         json!({
             "name": TEXT_SIDE,
             "args": {"op": "read|ask|remember|drop|answer", "what": "string?", "id": "string?", "card": "string?", "choice": "string?"},
-            "returns": "the view, taken aN, dropped, or answered",
+            "returns": "the view, taken aN (handed over, not yet done), dropped, or answered",
             "notes": "A live voice reaches her text side."
         })
     }
