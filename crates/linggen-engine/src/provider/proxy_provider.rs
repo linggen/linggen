@@ -230,6 +230,7 @@ impl Stream for ProxyInferenceStream {
                                 .get("total_tokens")
                                 .and_then(|v| v.as_u64())
                                 .map(|v| v as usize),
+                            cache_unknown: false,
                         })))),
                         "cut" => Poll::Ready(Some(Ok(StreamChunk::Cut))),
                         "tool_call" => {

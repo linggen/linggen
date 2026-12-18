@@ -246,17 +246,11 @@ impl OllamaClient {
 
             // When done==true, Ollama includes token usage stats.
             if payload.done.unwrap_or(false) {
-                let usage = TokenUsage {
-                    cache_write_tokens: None,
-                    prompt_tokens: payload.prompt_eval_count.map(|v| v as usize),
-                    completion_tokens: payload.eval_count.map(|v| v as usize),
-                    cached_tokens: None,
-                    total_tokens: match (payload.prompt_eval_count, payload.eval_count) {
-                        (Some(p), Some(c)) => Some((p + c) as usize),
-                        _ => None,
-                    },
-                };
-                return Some(Ok(StreamChunk::Usage(usage)));
+                return Some(Ok(StreamChunk::Usage(usage_of(
+                    payload.prompt_eval_count,
+                    payload.prompt_eval_cached_count,
+                    payload.eval_count,
+                ))));
             }
 
             // Emit thinking tokens followed by content tokens
@@ -403,17 +397,12 @@ impl OllamaClient {
                 if done {
                     let prompt_eval = payload.get("prompt_eval_count").and_then(|v| v.as_u64());
                     let eval = payload.get("eval_count").and_then(|v| v.as_u64());
-                    let usage = TokenUsage {
-                        cache_write_tokens: None,
-                        prompt_tokens: prompt_eval.map(|v| v as usize),
-                        completion_tokens: eval.map(|v| v as usize),
-                        cached_tokens: None,
-                        total_tokens: match (prompt_eval, eval) {
-                            (Some(p), Some(c)) => Some((p + c) as usize),
-                            _ => None,
-                        },
-                    };
-                    return vec![Ok(StreamChunk::Usage(usage))];
+                    // Present, including 0: a measured cache read. Absent
+                    // (Ollama before 0.33.3): unknown, not zero.
+                    let cached = payload
+                        .get("prompt_eval_cached_count")
+                        .and_then(|v| v.as_u64());
+                    return vec![Ok(StreamChunk::Usage(usage_of(prompt_eval, cached, eval)))];
                 }
 
                 let message = match payload.get("message") {
@@ -740,8 +729,32 @@ struct ChatStreamResponse {
     done: Option<bool>,
     #[serde(default)]
     prompt_eval_count: Option<u64>,
+    /// Prompt tokens served from the prefix cache. Absent on Ollama
+    /// before 0.33.3 — unknown, not a measured zero.
+    #[serde(default)]
+    prompt_eval_cached_count: Option<u64>,
     #[serde(default)]
     eval_count: Option<u64>,
+}
+
+/// One finished Ollama line's counts.
+///
+/// `prompt_eval_count` is the whole prompt, cached tokens included.
+/// `cached` is `prompt_eval_cached_count` when the daemon sent it.
+/// `prompt_eval_duration` covers only the uncached tokens and does not
+/// yield a count, so a missing `cached` stays unknown.
+fn usage_of(prompt_eval: Option<u64>, cached: Option<u64>, eval: Option<u64>) -> TokenUsage {
+    TokenUsage {
+        cache_write_tokens: None,
+        prompt_tokens: prompt_eval.map(|v| v as usize),
+        completion_tokens: eval.map(|v| v as usize),
+        cached_tokens: cached.map(|v| v as usize),
+        cache_unknown: cached.is_none(),
+        total_tokens: match (prompt_eval, eval) {
+            (Some(p), Some(c)) => Some((p + c) as usize),
+            _ => None,
+        },
+    }
 }
 
 /// An `{"error": …}` line Ollama sends inside an open stream: the provider's
@@ -789,6 +802,57 @@ fn tool_call_chunks(
         })));
     }
     chunks
+}
+
+#[cfg(test)]
+mod usage_tests {
+    use super::*;
+    use crate::provider::models::{ModelTally, Tokens};
+
+    /// Ollama 0.33.3 sends `prompt_eval_cached_count` (the log line
+    /// `matched=41413` of `total=41536`). Older daemons omit it.
+    #[test]
+    fn a_reported_cache_is_part_of_the_prompt_and_a_missing_one_is_unknown() {
+        let hit = usage_of(Some(41_536), Some(41_413), Some(2));
+        let tokens = Tokens::of(&hit).unwrap();
+        assert_eq!(
+            (tokens.input, tokens.cache_read, tokens.prompt()),
+            (123, 41_413, 41_536)
+        );
+        assert!(!hit.cache_unknown);
+
+        let cold = usage_of(Some(21), Some(0), Some(8));
+        assert_eq!(cold.cached_tokens, Some(0));
+        assert!(!cold.cache_unknown);
+
+        let line = r#"{"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":41536,"prompt_eval_cached_count":41413,"eval_count":2}"#;
+        let parsed: ChatStreamResponse = serde_json::from_str(line).unwrap();
+        let from_line = usage_of(
+            parsed.prompt_eval_count,
+            parsed.prompt_eval_cached_count,
+            parsed.eval_count,
+        );
+        assert_eq!(from_line.cached_tokens, Some(41_413));
+
+        let old_line = r#"{"message":{"role":"assistant","content":""},"done":true,"prompt_eval_count":20,"eval_count":2}"#;
+        let old: ChatStreamResponse = serde_json::from_str(old_line).unwrap();
+        let unknown = usage_of(
+            old.prompt_eval_count,
+            old.prompt_eval_cached_count,
+            old.eval_count,
+        );
+        assert!(unknown.cache_unknown);
+        let mut tally = ModelTally::default();
+        tally.add(Some(&unknown));
+        assert_eq!((tally.cache_unknown, tally.tokens.cache_read), (1, 0));
+
+        // The tool stream reads the same field off the raw line.
+        let raw: serde_json::Value = serde_json::from_str(line).unwrap();
+        let cached = raw.get("prompt_eval_cached_count").and_then(|v| v.as_u64());
+        assert_eq!(cached, Some(41_413));
+        let bare: serde_json::Value = serde_json::from_str(old_line).unwrap();
+        assert!(bare.get("prompt_eval_cached_count").is_none());
+    }
 }
 
 #[cfg(test)]
@@ -841,7 +905,8 @@ mod stream_error_tests {
     use futures_util::StreamExt;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-    const SAID: &str = "model runner has unexpectedly stopped, this may be due to resource limitations";
+    const SAID: &str =
+        "model runner has unexpectedly stopped, this may be due to resource limitations";
 
     /// An Ollama that streams one token and then its own error line.
     async fn ollama_that_fails_mid_stream() -> String {
@@ -882,7 +947,9 @@ mod stream_error_tests {
             .unwrap();
         let err = the_error(stream.collect().await);
         assert_eq!(err.to_string(), SAID);
-        assert!(err.downcast_ref::<crate::provider::error::ProviderError>().is_some());
+        assert!(err
+            .downcast_ref::<crate::provider::error::ProviderError>()
+            .is_some());
     }
 
     #[tokio::test]
@@ -895,6 +962,8 @@ mod stream_error_tests {
             .unwrap();
         let err = the_error(stream.collect().await);
         assert_eq!(err.to_string(), SAID);
-        assert!(err.downcast_ref::<crate::provider::error::ProviderError>().is_some());
+        assert!(err
+            .downcast_ref::<crate::provider::error::ProviderError>()
+            .is_some());
     }
 }

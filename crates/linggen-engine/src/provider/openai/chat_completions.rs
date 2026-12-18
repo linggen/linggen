@@ -89,6 +89,7 @@ fn usage_chunk(usage: OaiUsage) -> StreamChunk {
             .and_then(|d| d.cached_tokens)
             .or(usage.prompt_cache_hit_tokens)
             .map(|v| v as usize),
+        cache_unknown: false,
     })
 }
 
@@ -243,14 +244,20 @@ mod tests {
     #[test]
     fn a_numpy_slice_in_tool_arguments_is_left_as_written() {
         let data = r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","function":{"name":"Write","arguments":"{\"content\":\"y = x[:, 0]\"}"}}]}}]}"#;
-        assert_eq!(tool_args(parse_tool_chunk(data)), r#"{"content":"y = x[:, 0]"}"#);
+        assert_eq!(
+            tool_args(parse_tool_chunk(data)),
+            r#"{"content":"y = x[:, 0]"}"#
+        );
     }
 
     #[test]
     fn a_missing_value_outside_strings_is_repaired_and_strings_kept() {
         // Gemini's malformed shape: `"function":,` — a key with no value.
         let data = r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"id":"c1","type":"function","extra":,"function":{"name":"Write","arguments":"{\"content\":\"x[:, 0]\"}","more":}}]}}]}"#;
-        assert_eq!(tool_args(parse_tool_chunk(data)), r#"{"content":"x[:, 0]"}"#);
+        assert_eq!(
+            tool_args(parse_tool_chunk(data)),
+            r#"{"content":"x[:, 0]"}"#
+        );
     }
 }
 
@@ -287,7 +294,10 @@ mod effort_tests {
             assert!(request.get("reasoning_effort").is_none());
         }
         for request in both("https://api.openai.com/v1", "gpt-5", Some("xhigh")) {
-            assert!(request.get("reasoning_effort").is_none(), "four values are not on this wire");
+            assert!(
+                request.get("reasoning_effort").is_none(),
+                "four values are not on this wire"
+            );
         }
     }
 
@@ -299,7 +309,13 @@ mod effort_tests {
         for level in ["off", "low", "xhigh", "max"] {
             for request in [
                 body(text_request(&client, "qwen4-max", &msgs, Some(level))),
-                body(tool_request(&client, "qwen4-max", &msgs, vec![], Some(level))),
+                body(tool_request(
+                    &client,
+                    "qwen4-max",
+                    &msgs,
+                    vec![],
+                    Some(level),
+                )),
             ] {
                 assert_eq!(request["reasoning_effort"], level);
             }
@@ -308,14 +324,24 @@ mod effort_tests {
             body(text_request(&client, "qwen4-max", &msgs, None)),
             body(tool_request(&client, "qwen4-max", &msgs, vec![], None)),
         ] {
-            assert!(request.get("reasoning_effort").is_none(), "nothing chosen, nothing sent: the site's default");
+            assert!(
+                request.get("reasoning_effort").is_none(),
+                "nothing chosen, nothing sent: the site's default"
+            );
         }
     }
 
     #[test]
     fn gemini_keeps_its_thinking_budget() {
-        for request in both("https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-pro", Some("low")) {
-            assert_eq!(request["generationConfig"]["thinkingConfig"]["thinkingBudget"], 1024);
+        for request in both(
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+            "gemini-2.5-pro",
+            Some("low"),
+        ) {
+            assert_eq!(
+                request["generationConfig"]["thinkingConfig"]["thinkingBudget"],
+                1024
+            );
             assert!(request.get("reasoning_effort").is_none());
         }
     }
@@ -334,11 +360,16 @@ mod cut_tests {
         let tool = r#"{"choices":[{"index":0,"delta":{"tool_calls":[{"index":0,"function":{"arguments":"{\"a\":"}}]},"finish_reason":"length"}]}"#;
         let chunks = parse_tool_chunk(tool);
         assert!(is_cut(&chunks));
-        assert!(chunks.iter().any(|c| matches!(c, Ok(StreamChunk::ToolCall(_)))));
-        let text = r#"{"choices":[{"index":0,"delta":{"content":"and then"},"finish_reason":"length"}]}"#;
+        assert!(chunks
+            .iter()
+            .any(|c| matches!(c, Ok(StreamChunk::ToolCall(_)))));
+        let text =
+            r#"{"choices":[{"index":0,"delta":{"content":"and then"},"finish_reason":"length"}]}"#;
         let chunks: Vec<_> = parse_text_chunk(text).into_iter().collect();
         assert!(is_cut(&chunks));
-        assert!(chunks.iter().any(|c| matches!(c, Ok(StreamChunk::Token(t)) if t == "and then")));
+        assert!(chunks
+            .iter()
+            .any(|c| matches!(c, Ok(StreamChunk::Token(t)) if t == "and then")));
         let stop = r#"{"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}"#;
         assert!(!is_cut(&parse_tool_chunk(stop)));
     }
@@ -362,14 +393,18 @@ mod cache_tests {
     /// the same field.
     #[test]
     fn the_cached_part_is_read_from_the_prompt_details() {
-        let u = usage_of(r#"{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"total_tokens":1050,"prompt_tokens_details":{"cached_tokens":800}}}"#);
+        let u = usage_of(
+            r#"{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"total_tokens":1050,"prompt_tokens_details":{"cached_tokens":800}}}"#,
+        );
         assert_eq!((u.prompt_tokens, u.cached_tokens), (Some(1000), Some(800)));
     }
 
     /// DeepSeek counts its cache at the top of `usage`, as hit and miss.
     #[test]
     fn deepseeks_cache_hit_tokens_are_the_cached_part() {
-        let u = usage_of(r#"{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"total_tokens":1050,"prompt_cache_hit_tokens":900,"prompt_cache_miss_tokens":100}}"#);
+        let u = usage_of(
+            r#"{"choices":[],"usage":{"prompt_tokens":1000,"completion_tokens":50,"total_tokens":1050,"prompt_cache_hit_tokens":900,"prompt_cache_miss_tokens":100}}"#,
+        );
         assert_eq!((u.prompt_tokens, u.cached_tokens), (Some(1000), Some(900)));
     }
 }

@@ -23,12 +23,18 @@ pub(crate) const BASE_EFFORT_VALUES: [&str; 3] = ["low", "medium", "high"];
 /// The Codex CLI also lists xhigh, max and ultra for its Responses models.
 /// `models::effort` offers those only when the backend lists them for the model.
 pub(crate) const EFFORT_VALUES: [&str; 6] = [
-    BASE_EFFORT_VALUES[0], BASE_EFFORT_VALUES[1], BASE_EFFORT_VALUES[2],
-    "xhigh", "max", "ultra",
+    BASE_EFFORT_VALUES[0],
+    BASE_EFFORT_VALUES[1],
+    BASE_EFFORT_VALUES[2],
+    "xhigh",
+    "max",
+    "ultra",
 ];
 
 fn apply_effort(req: &mut Value, effort: Option<&str>) {
-    let Some(effort) = effort.map(str::to_ascii_lowercase) else { return };
+    let Some(effort) = effort.map(str::to_ascii_lowercase) else {
+        return;
+    };
     if EFFORT_VALUES.contains(&effort.as_str()) {
         req["reasoning"] = serde_json::json!({ "effort": effort });
     }
@@ -166,6 +172,7 @@ fn completed_usage(val: &Value) -> Option<StreamChunk> {
             .and_then(|d| d.get("cached_tokens"))
             .and_then(|v| v.as_u64())
             .map(|v| v as usize),
+        cache_unknown: false,
     }))
 }
 
@@ -876,7 +883,11 @@ mod effort_tests {
     use serde_json::json;
 
     fn chatgpt() -> OpenAiClient {
-        OpenAiClient::new_chatgpt_oauth("https://chatgpt.test/backend-api/codex".into(), "tok".into(), Some("acct".into()))
+        OpenAiClient::new_chatgpt_oauth(
+            "https://chatgpt.test/backend-api/codex".into(),
+            "tok".into(),
+            Some("acct".into()),
+        )
     }
 
     fn body(rb: reqwest::RequestBuilder) -> Value {
@@ -889,7 +900,10 @@ mod effort_tests {
         let msgs = [ChatMessage::new("user", "hi")];
         let text = body(text_request(&chatgpt(), model, &msgs, effort));
         let tools = body(tool_request(&chatgpt(), model, &msgs, &[], effort));
-        (text.get("reasoning").cloned(), tools.get("reasoning").cloned())
+        (
+            text.get("reasoning").cloned(),
+            tools.get("reasoning").cloned(),
+        )
     }
 
     #[test]
@@ -899,7 +913,10 @@ mod effort_tests {
             assert_eq!(text, Some(json!({ "effort": value })));
             assert_eq!(text, tools);
         }
-        assert_eq!(sent("gpt-6.2-sol", Some("HIGH")).0, Some(json!({ "effort": "high" })));
+        assert_eq!(
+            sent("gpt-6.2-sol", Some("HIGH")).0,
+            Some(json!({ "effort": "high" }))
+        );
     }
 
     #[test]
@@ -911,10 +928,16 @@ mod effort_tests {
     /// Only `reasoning` differs between a request with effort and one without.
     #[test]
     fn effort_changes_nothing_else_in_the_text_body() {
-        let msgs = [ChatMessage::new("system", "You are Ling."), ChatMessage::new("user", "hi")];
+        let msgs = [
+            ChatMessage::new("system", "You are Ling."),
+            ChatMessage::new("user", "hi"),
+        ];
         let plain = body(text_request(&chatgpt(), "gpt-6.2-sol", &msgs, None));
         let mut with = body(text_request(&chatgpt(), "gpt-6.2-sol", &msgs, Some("low")));
-        assert_eq!(with.as_object_mut().unwrap().remove("reasoning"), Some(json!({ "effort": "low" })));
+        assert_eq!(
+            with.as_object_mut().unwrap().remove("reasoning"),
+            Some(json!({ "effort": "low" }))
+        );
         assert_eq!(with, plain);
     }
 }

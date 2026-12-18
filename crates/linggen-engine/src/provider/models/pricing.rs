@@ -9,10 +9,10 @@
 //! out. A ledger written while prices were kept still holds its amounts;
 //! `spend_of` sums them as stored and nothing re-prices them.
 
+use super::Tokens;
 use super::{ModelManager, TokenUsage};
 use crate::config::{ModelConfig, ProviderKind, SignIn};
 use crate::state_fs::session_usage::SessionUsage;
-use super::Tokens;
 use serde::Serialize;
 
 /// What a call is kept as in the session ledger, worked out when the call is
@@ -30,7 +30,10 @@ pub struct CallRecord {
 
 impl CallRecord {
     pub fn of(config: Option<&ModelConfig>, _usage: Option<&TokenUsage>) -> CallRecord {
-        CallRecord { billing: config.map(billing_of), ..Default::default() }
+        CallRecord {
+            billing: config.map(billing_of),
+            ..Default::default()
+        }
     }
 }
 
@@ -86,6 +89,10 @@ pub struct ModelSpend {
     pub output: u64,
     pub cache_read: u64,
     pub cache_write: u64,
+    /// Calls that reported a prompt but not a cache figure. A `cache_read`
+    /// of 0 beside this is not a measured zero.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cache_unknown: u64,
     /// An estimate at list price, added up when each call was made; absent
     /// without a price.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -95,6 +102,10 @@ pub struct ModelSpend {
     pub source: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub as_of: Option<String>,
+}
+
+fn is_zero_u64(n: &u64) -> bool {
+    *n == 0
 }
 
 /// What a session's engine calls spent: per model and class, and in all for
@@ -164,8 +175,7 @@ pub fn spend_of(ledger: &SessionUsage) -> SessionSpend {
             if e.priced {
                 out.priced_tokens.add(&e.tally.tokens);
             }
-            let unpriced =
-                billing == Billing::Metered && !e.priced && !e.tally.tokens.is_zero();
+            let unpriced = billing == Billing::Metered && !e.priced && !e.tally.tokens.is_zero();
             if unpriced {
                 out.unpriced_tokens.add(&e.tally.tokens);
                 if !out.unpriced.contains(&e.model) {
@@ -182,6 +192,7 @@ pub fn spend_of(ledger: &SessionUsage) -> SessionSpend {
             output: e.tally.tokens.output,
             cache_read: e.tally.tokens.cache_read,
             cache_write: e.tally.tokens.cache_write,
+            cache_unknown: e.tally.cache_unknown,
             cost_usd: e.cost_usd,
             source: e.source.clone(),
             as_of: e.as_of.clone(),
@@ -207,15 +218,38 @@ mod tests {
     /// A key provider's call is kept with its class and no amount.
     #[test]
     fn a_new_call_is_recorded_with_its_class_and_never_a_price() {
-        let used = TokenUsage { prompt_tokens: Some(1_000), completion_tokens: Some(10), total_tokens: None, cached_tokens: None, cache_write_tokens: None };
-        let rec = CallRecord::of(Some(&model("anthropic", "https://api.anthropic.com", "claude-sonnet-5-5")), Some(&used));
-        assert_eq!(rec, CallRecord { billing: Some(Billing::Metered), ..Default::default() });
+        let used = TokenUsage {
+            prompt_tokens: Some(1_000),
+            completion_tokens: Some(10),
+            total_tokens: None,
+            cached_tokens: None,
+            cache_write_tokens: None,
+            cache_unknown: false,
+        };
+        let rec = CallRecord::of(
+            Some(&model(
+                "anthropic",
+                "https://api.anthropic.com",
+                "claude-sonnet-5-5",
+            )),
+            Some(&used),
+        );
+        assert_eq!(
+            rec,
+            CallRecord {
+                billing: Some(Billing::Metered),
+                ..Default::default()
+            }
+        );
         assert_eq!(CallRecord::of(None, Some(&used)), CallRecord::default());
     }
 
     #[test]
     fn a_model_is_billed_by_the_token_by_account_or_locally() {
-        assert_eq!(billing_of(&model("anthropic", "https://api.anthropic.com", "x")), Billing::Metered);
+        assert_eq!(
+            billing_of(&model("anthropic", "https://api.anthropic.com", "x")),
+            Billing::Metered
+        );
         assert_eq!(
             billing_of(&model("gemini", "https://example.com/v1", "x")),
             Billing::Metered
@@ -253,6 +287,7 @@ mod tests {
             tally: ModelTally {
                 calls: 1,
                 unreported: 0,
+                cache_unknown: 0,
                 tokens: Tokens {
                     input,
                     output: 10,

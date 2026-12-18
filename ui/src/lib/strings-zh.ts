@@ -1090,7 +1090,10 @@ export const ZH: Record<string, string> = {
   'Estimate at list price for the priced models: {a} in, {b} out, {c} cached. Your bill may differ. Not priced, so not in the amount: {names} ({d} in, {e} out, {f} cached).': '按标价估算有价格的模型：输入 {a}，输出 {b}，缓存命中 {c}。实际账单可能不同。未定价，因此未计入金额：{names}（输入 {d}，输出 {e}，缓存命中 {f}）。',
   "Estimate at list price from this session's tokens: {a} in, {b} out, {c} cached. Your bill may differ.": '按标价根据本会话的令牌数估算：输入 {a}，输出 {b}，缓存命中 {c}。实际账单可能不同。',
   'Tokens used: {a} in, {b} out, {c} cached. No price is known for this model, so no cost is shown.': '已用令牌：输入 {a}，输出 {b}，缓存命中 {c}。该模型没有已知价格，因此不显示费用。',
+  'Tokens used: {a} in, {b} out, cache unknown. No price is known for this model, so no cost is shown.': '已用令牌：输入 {a}，输出 {b}，缓存未知。该模型没有已知价格，因此不显示费用。',
   '{a} in · {b} out': '输入 {a} · 输出 {b}',
+  '{a} in · {b} out · {c} cached': '输入 {a} · 输出 {b} · 缓存命中 {c}',
+  '{a} in · {b} out · cache unknown': '输入 {a} · 输出 {b} · 缓存未知',
   // Ling's welcome at the Mac's first open (components/chat/WelcomeCard.tsx, AuthRequiredBlock.tsx).
   "Hello, I'm Ling.": '你好，我是灵。',
   'Welcome to Linggen': '欢迎来到 Linggen',

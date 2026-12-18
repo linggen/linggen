@@ -166,8 +166,7 @@ impl AnthropicClient {
             let model: serde_json::Value = resp.json().await.unwrap_or_default();
             return Ok(crate::provider::output_limit::cap_in(&model));
         }
-        let asks_again = status.is_server_error()
-            || matches!(status.as_u16(), 401 | 408 | 429);
+        let asks_again = status.is_server_error() || matches!(status.as_u16(), 401 | 408 | 429);
         if asks_again {
             anyhow::bail!("Anthropic model lookup answered {status}");
         }
@@ -182,7 +181,8 @@ impl AnthropicClient {
         max_tokens: u32,
         effort: Option<&str>,
     ) -> Result<impl Stream<Item = Result<StreamChunk>> + Send> {
-        self.stream_messages(model, messages, vec![], max_tokens, effort).await
+        self.stream_messages(model, messages, vec![], max_tokens, effort)
+            .await
     }
 
     /// A request with tools; `max_tokens` is the output limit it carries.
@@ -195,7 +195,8 @@ impl AnthropicClient {
         effort: Option<&str>,
     ) -> Result<impl Stream<Item = Result<StreamChunk>> + Send> {
         let anthro_tools: Vec<serde_json::Value> = tools.iter().filter_map(wire_tool_def).collect();
-        self.stream_messages(model, messages, anthro_tools, max_tokens, effort).await
+        self.stream_messages(model, messages, anthro_tools, max_tokens, effort)
+            .await
     }
 
     // -----------------------------------------------------------------
@@ -251,7 +252,13 @@ impl AnthropicClient {
         effort: Option<&str>,
     ) -> Result<impl Stream<Item = Result<StreamChunk>> + Send> {
         let url = format!("{}/v1/messages", self.base_url);
-        let mut req = self.request_body(model, translate_messages(messages), anthro_tools, max_tokens, effort);
+        let mut req = self.request_body(
+            model,
+            translate_messages(messages),
+            anthro_tools,
+            max_tokens,
+            effort,
+        );
 
         tracing::info!(
             "Anthropic stream: model={} msgs={} tools={} chars={}",
@@ -730,6 +737,7 @@ fn handle_event(event: SseEvent, state: &mut BlockState) -> Option<Result<Stream
                 total_tokens: None,
                 cached_tokens: Some(read),
                 cache_write_tokens: Some(created),
+                cache_unknown: false,
             })))
         }
         "message_delta" => {
@@ -750,6 +758,7 @@ fn handle_event(event: SseEvent, state: &mut BlockState) -> Option<Result<Stream
                 total_tokens: None,
                 cached_tokens: None,
                 cache_write_tokens: None,
+                cache_unknown: false,
             })))
         }
         "message_stop" => state.cut.then_some(Ok(StreamChunk::Cut)),
@@ -827,13 +836,27 @@ mod tests {
         use crate::message::ToolCallFunction;
         use serde_json::json;
 
-        let ids = ["read", "bash", "refused", "failed", "cancelled", "missing", "inline"];
-        let calls = ids.iter().map(|id| ToolCallMessage {
-            id: (*id).into(),
-            call_type: "function".into(),
-            function: ToolCallFunction { name: "Read".into(), arguments: json!({}) },
-            thought_signature: None,
-        }).collect();
+        let ids = [
+            "read",
+            "bash",
+            "refused",
+            "failed",
+            "cancelled",
+            "missing",
+            "inline",
+        ];
+        let calls = ids
+            .iter()
+            .map(|id| ToolCallMessage {
+                id: (*id).into(),
+                call_type: "function".into(),
+                function: ToolCallFunction {
+                    name: "Read".into(),
+                    arguments: json!({}),
+                },
+                thought_signature: None,
+            })
+            .collect();
         let result = |id, text| ChatMessage::tool_result_named(id, "Read", text);
         let history = [
             ChatMessage::new("user", "Inspect the files."),
@@ -851,7 +874,13 @@ mod tests {
             result("missing", "Not part of the earlier batch."),
         ];
         let client = AnthropicClient::new("https://api.anthropic.com".into(), Some("k".into()));
-        let request = client.request_body("claude-sonnet-5-5", translate_messages(&history), vec![], 4096, None);
+        let request = client.request_body(
+            "claude-sonnet-5-5",
+            translate_messages(&history),
+            vec![],
+            4096,
+            None,
+        );
         let messages = request["messages"].as_array().unwrap();
         let uses = messages[1]["content"].as_array().unwrap();
         let results = messages[2]["content"].as_array().unwrap();
@@ -863,8 +892,12 @@ mod tests {
             assert_eq!(result["tool_use_id"], call["id"]);
         }
         for (result, text) in results.iter().zip([
-            "Read shot.png.", "Command output.", "Permission denied.",
-            "File not found.", "Cancelled.", "No tool result was recorded.",
+            "Read shot.png.",
+            "Command output.",
+            "Permission denied.",
+            "File not found.",
+            "Cancelled.",
+            "No tool result was recorded.",
         ]) {
             assert_eq!(result["content"], text);
         }
@@ -919,7 +952,10 @@ mod tests {
 
     fn body(base: &str, tools: Vec<serde_json::Value>, effort: Option<&str>) -> serde_json::Value {
         let client = AnthropicClient::new(base.to_string(), Some("k".into()));
-        let translated = translate_messages(&[ChatMessage::new("system", "You are Ling."), ChatMessage::new("user", "hi")]);
+        let translated = translate_messages(&[
+            ChatMessage::new("system", "You are Ling."),
+            ChatMessage::new("user", "hi"),
+        ]);
         client.request_body("claude-sonnet-5-5", translated, tools, 4096, effort)
     }
 
@@ -937,7 +973,10 @@ mod tests {
         assert_eq!(body("https://api.anthropic.com", vec![], None), own);
         let mut with_tools = own.clone();
         with_tools["tools"] = serde_json::json!([tool.clone()]);
-        assert_eq!(body("https://api.anthropic.com", vec![tool.clone()], None), with_tools);
+        assert_eq!(
+            body("https://api.anthropic.com", vec![tool.clone()], None),
+            with_tools
+        );
         let mut gateway = own;
         gateway.as_object_mut().unwrap().remove("cache_control");
         assert_eq!(body("https://gateway.invalid", vec![], None), gateway);
@@ -952,7 +991,10 @@ mod tests {
         for value in AnthropicClient::EFFORT_VALUES {
             let mut expected = plain.clone();
             expected["output_config"] = serde_json::json!({ "effort": value });
-            assert_eq!(body("https://api.anthropic.com", vec![], Some(value)), expected);
+            assert_eq!(
+                body("https://api.anthropic.com", vec![], Some(value)),
+                expected
+            );
         }
         assert!(plain.get("thinking").is_none());
     }
@@ -971,8 +1013,12 @@ mod cut_tests {
     #[test]
     fn stop_reason_max_tokens_reads_as_cut() {
         let cut = "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"max_tokens\"},\"usage\":{\"output_tokens\":8192}}\n\nevent: message_stop\ndata: {\"type\":\"message_stop\"}\n\n";
-        assert!(events(cut).iter().any(|c| matches!(c, Ok(StreamChunk::Cut))));
+        assert!(events(cut)
+            .iter()
+            .any(|c| matches!(c, Ok(StreamChunk::Cut))));
         let done = cut.replace("max_tokens", "end_turn");
-        assert!(!events(&done).iter().any(|c| matches!(c, Ok(StreamChunk::Cut))));
+        assert!(!events(&done)
+            .iter()
+            .any(|c| matches!(c, Ok(StreamChunk::Cut))));
     }
 }

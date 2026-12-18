@@ -4,7 +4,9 @@
  *  - tokens a pay-per-token model used: an estimate in dollars when the
  *    engine knew a price, else the tokens and no dollars — never a guess;
  *  - a ChatGPT-account model: its allowance (the meter draws itself).
- * Account and local models have no per-token price and add nothing.
+ * Account models have no per-token price and add nothing. A local model
+ * has no price either; its own session still shows the tokens and the
+ * cached share (or that the cache figure is unknown).
  */
 
 export type Billing = 'metered' | 'account' | 'local' | 'unknown';
@@ -18,6 +20,8 @@ export interface ModelSpend {
   output: number;
   cache_read: number;
   cache_write: number;
+  /** Calls that reported a prompt but not a cache figure. */
+  cache_unknown?: number;
   cost_usd?: number;
   source?: 'built-in' | 'config';
   as_of?: string;
@@ -97,6 +101,38 @@ function tokensOf(u: SessionSpend): NonNullable<SpendView['tokens']> {
   };
 }
 
+/** A local model's line. Its tokens are not spend, so they stay out of the
+ *  dollar total; the bar still says how much of the prompt was cached.
+ *  `in` is the whole prompt (`input + cache_read + cache_write`). */
+function localTokens(u: SessionSpend): SpendView['tokens'] {
+  const locals = u.models.filter((m) => m.billing === 'local' && m.calls > m.unreported);
+  if (!locals.length) return undefined;
+  let prompt = 0;
+  let output = 0;
+  let cached = 0;
+  let unknown = 0;
+  for (const m of locals) {
+    prompt += m.input + m.cache_read + m.cache_write;
+    output += m.output;
+    cached += m.cache_read;
+    unknown += m.cache_unknown ?? 0;
+  }
+  if (prompt === 0 && output === 0) return undefined;
+  const a = compactTokens(prompt);
+  const b = compactTokens(output);
+  if (unknown > 0 && cached === 0) {
+    return {
+      text: `${a} in · ${b} out · cache unknown`,
+      title: `Tokens used: ${a} in, ${b} out, cache unknown. No price is known for this model, so no cost is shown.`,
+    };
+  }
+  const c = compactTokens(cached);
+  return {
+    text: `${a} in · ${b} out · ${c} cached`,
+    title: `Tokens used: ${a} in, ${b} out, ${c} cached. No price is known for this model, so no cost is shown.`,
+  };
+}
+
 /** Whether any model paid by the token has used anything: the engine's `spent`. */
 function spends(u?: SessionSpend | null): u is SessionSpend {
   return !!u?.spent;
@@ -107,6 +143,9 @@ export function spendView(f: SpendFacts): SpendView {
   if (spends(f.usage)) {
     if (f.usage.cost_usd !== undefined) view.estimate = estimateOf(f.usage, f.usage.cost_usd);
     else view.tokens = tokensOf(f.usage);
+  } else if (f.usage) {
+    const local = localTokens(f.usage);
+    if (local) view.tokens = local;
   }
   if (f.onChatGpt) view.allowance = true;
   return view;

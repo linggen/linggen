@@ -20,6 +20,15 @@ pub struct TokenUsage {
     /// it (Anthropic's `cache_creation_input_tokens`).
     #[serde(default)]
     pub cache_write_tokens: Option<usize>,
+    /// `cached_tokens` is absent because the provider did not say, not
+    /// because the cache read was zero. Ollama before 0.33.3 omits
+    /// `prompt_eval_cached_count`; a zero there is a real zero.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub cache_unknown: bool,
+}
+
+fn is_false(v: &bool) -> bool {
+    !*v
 }
 
 impl TokenUsage {
@@ -28,6 +37,7 @@ impl TokenUsage {
     pub fn merged(self, later: TokenUsage) -> TokenUsage {
         let prompt_tokens = later.prompt_tokens.or(self.prompt_tokens);
         let completion_tokens = later.completion_tokens.or(self.completion_tokens);
+        let cached_tokens = later.cached_tokens.or(self.cached_tokens);
         TokenUsage {
             prompt_tokens,
             completion_tokens,
@@ -35,8 +45,11 @@ impl TokenUsage {
                 .total_tokens
                 .or(self.total_tokens)
                 .or(prompt_tokens.zip(completion_tokens).map(|(p, c)| p + c)),
-            cached_tokens: later.cached_tokens.or(self.cached_tokens),
+            cached_tokens,
             cache_write_tokens: later.cache_write_tokens.or(self.cache_write_tokens),
+            // A number is what the provider said. None stays "unknown"
+            // only when a report in this call said it did not know.
+            cache_unknown: cached_tokens.is_none() && (self.cache_unknown || later.cache_unknown),
         }
     }
 
@@ -123,14 +136,27 @@ pub struct ModelTally {
     /// Calls whose provider reported no usage — the sums miss those.
     #[serde(default)]
     pub unreported: u64,
+    /// Calls that reported a prompt but not how much of it was cached.
+    /// Their `tokens.cache_read` is not a measured zero.
+    #[serde(default, skip_serializing_if = "is_zero_u64")]
+    pub cache_unknown: u64,
     pub tokens: Tokens,
+}
+
+fn is_zero_u64(n: &u64) -> bool {
+    *n == 0
 }
 
 impl ModelTally {
     pub fn add(&mut self, usage: Option<&TokenUsage>) {
         self.calls += 1;
         match usage.and_then(Tokens::of) {
-            Some(used) => self.tokens.add(&used),
+            Some(used) => {
+                self.tokens.add(&used);
+                if usage.is_some_and(|u| u.cache_unknown) {
+                    self.cache_unknown += 1;
+                }
+            }
             None => self.unreported += 1,
         }
     }
@@ -233,8 +259,22 @@ mod tests {
         };
         let u = start.merged(delta);
         assert_eq!(u.total_tokens, Some(19_400));
+        assert!(!u.cache_unknown);
         assert_eq!(u.metered(), 1_900); // 19,000 − 17,500 + 400
-                                        // No cache accounting: the whole prompt counts.
+                                        // A provider that never said stays unknown until a number arrives.
+        let unknown = TokenUsage {
+            prompt_tokens: Some(20),
+            cache_unknown: true,
+            ..Default::default()
+        };
+        let told = unknown.clone().merged(TokenUsage {
+            cached_tokens: Some(15),
+            ..Default::default()
+        });
+        assert_eq!(told.cached_tokens, Some(15));
+        assert!(!told.cache_unknown);
+        assert!(unknown.merged(TokenUsage::default()).cache_unknown);
+        // No cache accounting: the whole prompt counts.
         let plain = TokenUsage {
             prompt_tokens: Some(100),
             completion_tokens: Some(50),
@@ -329,5 +369,30 @@ mod tests {
         assert_eq!(run.unreported, 2);
         assert_eq!(run.models, vec!["flash", "fallback"]);
         assert!(RunUsage::default().is_empty());
+    }
+
+    /// Ollama without `prompt_eval_cached_count`: the prompt is known, the
+    /// cache read is not, and the ledger does not call that zero.
+    #[test]
+    fn a_call_that_did_not_report_its_cache_is_not_stored_as_zero() {
+        let unknown = TokenUsage {
+            prompt_tokens: Some(41_536),
+            completion_tokens: Some(2),
+            cache_unknown: true,
+            ..Default::default()
+        };
+        let mut tally = ModelTally::default();
+        tally.add(Some(&unknown));
+        assert_eq!(tally.cache_unknown, 1);
+        assert_eq!(tally.tokens.cache_read, 0);
+        assert_eq!(tally.tokens.prompt(), 41_536);
+        tally.add(Some(&TokenUsage {
+            prompt_tokens: Some(100),
+            completion_tokens: Some(1),
+            cached_tokens: Some(80),
+            ..Default::default()
+        }));
+        assert_eq!(tally.cache_unknown, 1);
+        assert_eq!(tally.tokens.cache_read, 80);
     }
 }

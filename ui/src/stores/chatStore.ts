@@ -120,7 +120,7 @@ function loadSnapshot(sessionId: string, data: SessionState): LoadSnapshot {
   return {
     sessionId,
     messageCount: data?.messages?.length ?? 0,
-    spend: data?.usage?.models.reduce((n, m) => n + m.calls + m.input + m.output + m.cache_read + m.cache_write, 0),
+    spend: data?.usage?.models.reduce((n, m) => n + m.calls + m.input + m.output + m.cache_read + m.cache_write + (m.cache_unknown ?? 0), 0),
     agentStatus: data?.agent_status,
     planStatus: data?.plan_status,
   };

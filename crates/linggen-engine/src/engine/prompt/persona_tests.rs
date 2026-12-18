@@ -52,6 +52,10 @@ fn ling_at_home_gets_soul_then_the_main_chat() {
     let body = at(&p, "## How you work");
     let place = at(&p, "## Where you are");
     assert!(identity < body && body < place);
+    assert!(
+        p.contains("go in the same reply"),
+        "independent reads, searches and commands belong in one reply"
+    );
     at(&p, MAC_CHAT);
     // No platform voice layer: a plain session answers in the model's own
     // style; an agent, skill or app opts into a voice by including one.
@@ -61,7 +65,9 @@ fn ling_at_home_gets_soul_then_the_main_chat() {
 #[test]
 fn an_app_session_keeps_the_soul_and_the_skill_is_its_place() {
     let mut engine = engine_as("ling", LING);
-    engine.active_skill.set_for_test(Some(skill("place:\n  ling: IGNORED FOR THE APP'S OWN AGENT.\n")));
+    engine.active_skill.set_for_test(Some(skill(
+        "place:\n  ling: IGNORED FOR THE APP'S OWN AGENT.\n",
+    )));
     let p = engine.system_prompt();
     let body = at(&p, "## How you work");
     let rules = at(&p, "THE APP'S OWN RULES.");

@@ -281,6 +281,7 @@ mod tests {
             total_tokens: None,
             cached_tokens: Some(read),
             cache_write_tokens: Some(write),
+            cache_unknown: false,
         }
     }
 

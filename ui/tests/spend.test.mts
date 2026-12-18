@@ -51,6 +51,40 @@ test('a partly priced session marks its amount and says what is not in it', () =
   assert.equal(spendView({ onChatGpt: false, usage: used({ cost_usd: 1, priced_tokens: counts(2000, 10) }) }).estimate?.text, '≈ $1.00');
 });
 
+test('a local model shows its cached share, or that the cache is unknown', () => {
+  const local = (input: number, cache_read: number, cache_unknown: number): SessionSpend => used({
+    spent: false,
+    tokens: zero,
+    cost_usd: undefined,
+    models: [{
+      model: 'qwen4', billing: 'local', calls: 1, unreported: 0,
+      input, output: 2, cache_read, cache_write: 0, cache_unknown,
+    }],
+  });
+  // 123 fresh + 41,413 cached = the whole prompt. The bar says both.
+  const known = spendView({ onChatGpt: false, usage: local(123, 41_413, 0) });
+  assert.equal(known.estimate, undefined);
+  assert.equal(known.tokens?.text, '41.5k in · 2 out · 41.4k cached');
+  assert.match(known.tokens!.title, /41\.5k in, 2 out, 41\.4k cached/);
+  // The daemon omitted the field: not a measured zero.
+  const unknown = spendView({ onChatGpt: false, usage: local(41_536, 0, 1) });
+  assert.equal(unknown.tokens?.text, '41.5k in · 2 out · cache unknown');
+  assert.match(unknown.tokens!.title, /cache unknown/);
+  // A cold prompt that reported zero cached stays zero.
+  const cold = spendView({ onChatGpt: false, usage: local(21, 0, 0) });
+  assert.equal(cold.tokens?.text, '21 in · 2 out · 0 cached');
+  // An account model still adds nothing.
+  const account = used({
+    spent: false,
+    tokens: zero,
+    models: [{
+      model: 'gpt', billing: 'account', calls: 1, unreported: 0,
+      input: 9, output: 1, cache_read: 0, cache_write: 0,
+    }],
+  });
+  assert.deepEqual(spendView({ onChatGpt: false, usage: account }), {});
+});
+
 test('a ChatGPT-account chat shows its allowance; a session with no spend tokens shows no spend', () => {
   assert.deepEqual(spendView({ onChatGpt: true, usage: null }), { allowance: true });
   assert.deepEqual(spendView({ onChatGpt: false, usage: used({ tokens: zero, spent: false }) }), {});
@@ -81,6 +115,9 @@ test('every sentence the bar builds is put into Chinese by the page\'s own match
     spendView({ onChatGpt: false, usage: used({ cost_usd: 1, unpriced: ['gem', 'zed'], priced_tokens: counts(2000, 10, 3), unpriced_tokens: counts(570, 20, 6) }) }).estimate!.title,
     spendView({ onChatGpt: false, usage: used() }).tokens!.title,
     spendView({ onChatGpt: false, usage: used() }).tokens!.text,
+    '41.5k in · 2 out · 41.4k cached',
+    '41.5k in · 2 out · cache unknown',
+    'Tokens used: 41.5k in, 2 out, cache unknown. No price is known for this model, so no cost is shown.',
   ];
   for (const en of said) {
     const zh = translateFrom(ZH, en);

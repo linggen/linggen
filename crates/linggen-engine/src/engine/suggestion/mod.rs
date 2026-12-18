@@ -318,6 +318,7 @@ mod tests {
                 total_tokens: Some(prompt + output),
                 cached_tokens: Some(cached),
                 cache_write_tokens: None,
+                cache_unknown: false,
             }),
             first_action: None,
             tool_calls: Vec::new(),
@@ -441,7 +442,8 @@ mod spend_tests {
 
     async fn forked(mode: &str, type_again_after_ms: Option<u64>) -> Case {
         let mut c = case(mode).await;
-        c.engine.spawn_next_suggestion(Some(last_call(&format!("spend-{mode}"))), "run-1");
+        c.engine
+            .spawn_next_suggestion(Some(last_call(&format!("spend-{mode}"))), "run-1");
         match type_again_after_ms {
             Some(ms) => {
                 tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
@@ -458,16 +460,34 @@ mod spend_tests {
         let c = forked("ok", None).await;
         let spent = c.ledger("spend-ok").expect("recorded");
         assert_eq!(spent.tally.calls, 1);
-        assert_eq!(spent.tally.tokens, Tokens { input: 1_200, output: 400, cache_read: 5_000, cache_write: 3_000 });
+        assert_eq!(
+            spent.tally.tokens,
+            Tokens {
+                input: 1_200,
+                output: 400,
+                cache_read: 5_000,
+                cache_write: 3_000
+            }
+        );
     }
 
     /// Finding 3: the person types again while the fork is still being read.
     #[tokio::test]
     async fn a_fork_dropped_by_the_next_turn_is_recorded_with_what_was_counted() {
         let c = forked("hangs", Some(700)).await;
-        let spent = c.ledger("spend-hangs").expect("the dropped fork is in the ledger");
+        let spent = c
+            .ledger("spend-hangs")
+            .expect("the dropped fork is in the ledger");
         assert_eq!((spent.tally.calls, spent.tally.unreported), (1, 0));
-        assert_eq!(spent.tally.tokens, Tokens { input: 1_200, output: 0, cache_read: 5_000, cache_write: 3_000 });
+        assert_eq!(
+            spent.tally.tokens,
+            Tokens {
+                input: 1_200,
+                output: 0,
+                cache_read: 5_000,
+                cache_write: 3_000
+            }
+        );
     }
 
     /// Finding 3: dropped before its provider counted anything.
