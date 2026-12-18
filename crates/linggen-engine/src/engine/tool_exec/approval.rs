@@ -137,6 +137,10 @@ pub(super) fn for_turn<'a>(
 ) -> std::borrow::Cow<'a, SessionPermissions> {
     if let Some(mode) = mode {
         let wildcard = grants.path_modes.iter().position(|p| p.path == "*");
+        // Ask and Auto keep the session's grants as the person gave them:
+        // "Full Access" tapped on a card (`*` at admin) holds for the rest of
+        // the session, whatever the picker says (Hanli 2026-12-18: asked
+        // again every turn after he granted it).
         match (mode, wildcard) {
             (Approval::Full, Some(i)) => grants.to_mut().path_modes[i].mode = PermissionMode::Admin,
             (Approval::Full, None) => grants.to_mut().path_modes.push(PathMode {
@@ -144,9 +148,6 @@ pub(super) fn for_turn<'a>(
                 mode: PermissionMode::Admin,
                 declared: false,
             }),
-            (_, Some(i)) if grants.path_modes[i].mode == PermissionMode::Admin => {
-                grants.to_mut().path_modes[i].mode = PermissionMode::Edit;
-            }
             _ => {}
         }
         // In deliberate Full mode, elevate a plain undeclared exact-cwd grant
@@ -911,14 +912,9 @@ mod tests {
                 other_cwd,
                 PermissionMode::Read,
             );
-            assert_eq!(
-                g.path_modes[0].mode,
-                if mode == Approval::Full {
-                    PermissionMode::Admin
-                } else {
-                    PermissionMode::Edit
-                }
-            );
+            // A granted `*` at admin holds in every mode: Ask and Auto never
+            // take back what the person granted on a card.
+            assert_eq!(g.path_modes[0].mode, PermissionMode::Admin, "{mode:?}");
             assert_eq!(g.path_modes[1].mode, PermissionMode::Read);
         }
         assert_eq!(p.path_modes[0].mode, PermissionMode::Admin);

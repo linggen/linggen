@@ -2602,6 +2602,10 @@ mod declined_gate_tests {
         let pending: Pending = Default::default();
         let seen = answer_first(&pending, crate::engine::permission::ALLOW);
         let mut engine = admin_engine(work.path(), &pending, true, false);
+        // Below Full Access: at `*` admin the owner is asked nothing at all.
+        for grant in engine.session_permissions.path_modes.iter_mut().filter(|g| g.path == "*") {
+            grant.mode = PermissionMode::Edit;
+        }
         engine.respec(|spec| {
             spec.read_origin = permission::ReadOrigin::LocalOwner;
             spec.approval = Some(crate::engine::session_spec::Approval::Ask);

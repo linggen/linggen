@@ -356,7 +356,7 @@ export const ZH: Record<string, string> = {
   'Edit on this folder': '本文件夹可编辑',
   'Edit everywhere': '全部路径可编辑',
   'Admin on this folder': '本文件夹管理员',
-  'Admin everywhere': '全部路径管理员',
+  'Full Access': '完全访问',
   'Chat · {path}': '{path} · 仅对话',
   'Read · {path}': '{path} · 只读',
   'Edit · {path}': '{path} · 可编辑',

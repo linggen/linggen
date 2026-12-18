@@ -1,4 +1,5 @@
 import type { AskUserQuestion } from '../types/generated/AskUserQuestion';
+import { approvalLabels } from '../lib/chatApproval';
 
 const modeTitle: Record<string, string> = {
   chat: 'Chat',
@@ -80,7 +81,11 @@ export function DirectoryPermissionChoices({ question, onChoose, canGrant }: {
         );
       })}
       {everywhere.map((grant) => {
-        const title = modeTitle[grant.mode] ?? grant.mode;
+        // Whole computer at admin is the approval picker's Full Access: one
+        // name for one thing, on the card and in the picker.
+        const text = grant.mode === 'admin'
+          ? approvalLabels.full
+          : `${modeTitle[grant.mode] ?? grant.mode} everywhere`;
         return (
           <button
             key={grant.label}
@@ -88,7 +93,7 @@ export function DirectoryPermissionChoices({ question, onChoose, canGrant }: {
             onClick={() => onChoose(grant.label)}
             className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-left text-[13px] font-semibold text-amber-900 hover:bg-amber-100 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-200 dark:hover:bg-amber-500/20"
           >
-            {`${title} everywhere`}
+            {text}
           </button>
         );
       })}

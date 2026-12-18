@@ -115,7 +115,7 @@ pub fn build_exceeds_ceiling_question(
                 options.push(AskUserOption {
                     label: "grant:all:admin".into(),
                     description: Some(
-                        "All directories; replaces existing directory grants — admin for this session"
+                        "Full Access: all directories at admin, no more asks; replaces existing directory grants — for this session"
                             .into(),
                     ),
                     preview: None,
