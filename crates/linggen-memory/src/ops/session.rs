@@ -19,7 +19,8 @@
 //!   undreamed days and review items, the block's last line.
 //!
 //! Everything else surfaces by subject through per-turn recall. A host that
-//! sends no `cwd` gets core alone; `budget_chars` (sent by 1.9.0-era hosts)
+//! sends no `cwd` gets core alone; one standing in no project gets the
+//! global index (`global_filters`). `budget_chars` (sent by 1.9.0-era hosts)
 //! is ignored.
 
 use crate::error::MemError;
@@ -127,16 +128,21 @@ pub(in crate::ops) async fn session_start(
         Vec::new()
     };
     let place = Place::of(req.cwd.as_deref(), req.root.as_deref());
+    // In a project, its index; standing in none (home, `~/.linggen`, temp),
+    // the global one (`global_filters`). No cwd, no index.
+    let index_filters = match &place {
+        Some(p) => p.index_filters(&account),
+        None if req.cwd.is_some() => global_filters(&account, &scope::home()),
+        None => Vec::new(),
+    };
     let mut index = Vec::new();
-    if let Some(p) = &place {
-        for filters in p.index_filters(&account) {
-            for store in [&state.store, &state.episodic] {
-                index.extend(
-                    store
-                        .list(&filters, SortOrder::Newest, INDEX_FETCH, 0)
-                        .await?,
-                );
-            }
+    for filters in index_filters {
+        for store in [&state.store, &state.episodic] {
+            index.extend(
+                store
+                    .list(&filters, SortOrder::Newest, INDEX_FETCH, 0)
+                    .await?,
+            );
         }
     }
     let mut open = Vec::new();
@@ -252,6 +258,79 @@ impl Place {
     }
 }
 
+/// The global index's queries, for a session that stands in no project
+/// (Hanli 2026-12-18 「否则集成全局的索引」): the indexed rows about the
+/// person (no scope), and those filed at a folder right under `$HOME`
+/// (`~/workspace`) — never every project's rules, which recall reaches.
+fn global_filters(account: &AccountScope, home: &Path) -> Vec<Filters> {
+    let mut filters = vec![Filters {
+        in_index: Some(true),
+        // `$HOME` as the root is the no-root reading: rows with no scope.
+        scope_root: Some(home.to_string_lossy().to_string()),
+        ..Filters::of(account.clone())
+    }];
+    let under_home = folders_under_home(home);
+    if !under_home.is_empty() {
+        filters.push(Filters {
+            in_index: Some(true),
+            scope_in: under_home,
+            ..Filters::of(account.clone())
+        });
+    }
+    filters
+}
+
+/// The folders right under `$HOME` a row can be about.
+fn folders_under_home(home: &Path) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(home) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.is_dir() && scope::is_scope_dir(p, home))
+        .map(|p| p.to_string_lossy().to_string())
+        .collect();
+    out.sort();
+    out
+}
+
+/// Which index a session's rows are ranked and headed for: its project's,
+/// or the global one when it stands in none. The one place that says how
+/// each orders, heads and closes its block.
+enum Reach<'a> {
+    Project(&'a Place),
+    Global(&'a Path),
+}
+
+impl Reach<'_> {
+    fn rank(&self, scope: Option<&str>) -> Option<(u8, usize)> {
+        match self {
+            Reach::Project(p) => scope.and_then(|s| p.rank(Path::new(s))),
+            Reach::Global(home) => match scope {
+                None => Some((0, 0)),
+                Some(s) => (Path::new(s).parent() == Some(*home)).then_some((1, 0)),
+            },
+        }
+    }
+
+    fn heading(&self, scope: Option<&str>) -> String {
+        match (self, scope) {
+            (Reach::Project(p), Some(s)) => p.display(Path::new(s)),
+            // No project root to show it under: as a path from home (`~/w`).
+            (Reach::Global(home), Some(s)) => scope::display(Path::new(s), Path::new("/"), home),
+            (_, None) => "you".to_string(),
+        }
+    }
+
+    fn footer(&self) -> &'static str {
+        match self {
+            Reach::Project(_) => INDEX_FOOTER,
+            Reach::Global(_) => GLOBAL_INDEX_FOOTER,
+        }
+    }
+}
+
 fn line(row: &Row) -> String {
     format!("- {} (id={})", row.content.trim(), row.id)
 }
@@ -298,10 +377,13 @@ impl SessionStart {
             ),
             None => (Vec::new(), String::new()),
         };
-        let (index, index_block, skipped) = match place {
-            Some(p) => render_index(index, p),
-            None => (Vec::new(), String::new(), 0),
+        // With no place, the rows fetched (if any) are the global index's.
+        let home = scope::home();
+        let reach = match place {
+            Some(p) => Reach::Project(p),
+            None => Reach::Global(&home),
         };
+        let (index, index_block, skipped) = render_reach(index, &reach);
         let (open, open_block, open_skipped) = render_open(open);
         // The profile and the scope line, then what is not settled, then the
         // index; the upkeep line is last.
@@ -443,8 +525,14 @@ fn render_upkeep(undreamed: usize, oldest: &str, to_check: u64, offer: UpkeepOff
 /// one; cut at [`INDEX_BUDGET_CHARS`] from the far end: the first row that
 /// does not fit and every row after it (the furthest folders) are left out.
 /// Returns the rows shown, the block and how many rows the budget skipped.
-fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) {
-    let rank = |r: &Row| r.scope.as_deref().and_then(|s| place.rank(Path::new(s)));
+#[cfg(test)]
+fn render_index(rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) {
+    render_reach(rows, &Reach::Project(place))
+}
+
+/// [`render_index`] for either reach: a project's, or the global one.
+fn render_reach(mut rows: Vec<Row>, reach: &Reach) -> (Vec<Row>, String, usize) {
+    let rank = |r: &Row| reach.rank(r.scope.as_deref());
     rows.retain(|r| rank(r).is_some());
     // One folder's rows stay together (the path breaks a tie in distance), so
     // each gets one heading.
@@ -457,7 +545,7 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
     rows.dedup_by(|a, b| a.id == b.id);
     // The footer and the skipped note are part of the block, so the budget
     // pays for them first (the note sized for the most rows it could count).
-    let reserve = INDEX_FOOTER.chars().count() + skipped_note(rows.len()).chars().count();
+    let reserve = reach.footer().chars().count() + skipped_note(rows.len()).chars().count();
     let budget = INDEX_BUDGET_CHARS.saturating_sub(reserve);
     let mut shown: Vec<Row> = Vec::new();
     let mut out = String::new();
@@ -467,7 +555,7 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
     for row in rows {
         let dir = row.scope.clone().unwrap_or_default();
         let heading = (current.as_deref() != Some(dir.as_str()))
-            .then(|| format!("## Index — {}\n", place.display(Path::new(&dir))));
+            .then(|| format!("## Index — {}\n", reach.heading(row.scope.as_deref())));
         let entry = format!("{}\n", index_line(&row));
         let cost = heading.as_ref().map_or(0, |h| h.chars().count() + 1) + entry.chars().count();
         if used + cost > budget {
@@ -488,7 +576,7 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
     if shown.is_empty() {
         return (shown, String::new(), skipped);
     }
-    out.push_str(INDEX_FOOTER);
+    out.push_str(reach.footer());
     if skipped > 0 {
         out.push_str(&skipped_note(skipped));
     }
@@ -496,6 +584,8 @@ fn render_index(mut rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) 
 }
 
 const INDEX_FOOTER: &str = "\nThese are standing rows filed in this project and above it: read one in full by its id (memory_search op=get) when its summary bears on the task.";
+
+const GLOBAL_INDEX_FOOTER: &str = "\nThese are standing rows about the person and the folders right under home; this session stands in no project, so no project's own rows are here (recall reaches them). Read one in full by its id (memory_search op=get) when its summary bears on the task.";
 
 fn skipped_note(skipped: usize) -> String {
     format!(
@@ -640,6 +730,45 @@ mod tests {
             ["/Users/alex/w/a", "/Users/alex/w"],
             "{block}"
         );
+    }
+
+    #[test]
+    fn outside_a_project_the_index_is_the_persons_rows_and_the_folders_under_home() {
+        let home = PathBuf::from("/Users/alex");
+        let mut person = rule("reply in Chinese", "/x", Some("reply in Chinese"));
+        person.scope = None;
+        let rows = vec![
+            person.clone(),
+            rule("w", "/Users/alex/w", Some("workspace rule")),
+            rule("proj", "/Users/alex/w/linggen", Some("a project's rule")),
+            rule("app", "/Users/alex/.linggen/skills/dj", Some("an app's rule")),
+        ];
+        let (shown, block, skipped) = render_reach(rows, &Reach::Global(&home));
+        assert_eq!(skipped, 0);
+        assert_eq!(shown_dirs(&block), ["reply in Chinese", "workspace rule"], "{block}");
+        // The person's rows first, then `~/w`; no project's, no app's.
+        assert!(block.find("## Index — you").unwrap() < block.find("## Index — ~/w").unwrap());
+        assert!(block.ends_with(GLOBAL_INDEX_FOOTER), "{block}");
+    }
+
+    #[test]
+    fn the_global_filters_ask_for_the_person_and_each_folder_under_home() {
+        // Not under the OS temp dir: a folder there is never a scope.
+        let home = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        for d in ["workspace", "Documents", ".linggen"] {
+            std::fs::create_dir(home.path().join(d)).unwrap();
+        }
+        std::fs::write(home.path().join("notes.txt"), "").unwrap();
+        let f = global_filters(&AccountScope::Home(None), home.path());
+        assert_eq!(f.len(), 2);
+        assert_eq!(f[0].scope_root.as_deref(), Some(home.path().to_str().unwrap()));
+        assert_eq!(f[0].in_index, Some(true));
+        let want: Vec<String> = ["Documents", "workspace"]
+            .iter()
+            .map(|d| home.path().join(d).to_string_lossy().to_string())
+            .collect();
+        // Folders only, never `~/.linggen` (the engine's own).
+        assert_eq!(f[1].scope_in, want);
     }
 
     #[test]

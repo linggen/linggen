@@ -234,8 +234,9 @@ async fn session_withheld_tools_reach_no_member() {
 }
 
 /// Memory in the prompt, on a seeded store (the real embedding model): a
-/// `$HOME` session gets core rows only; a project session gets the
-/// candidates line and the index, never a sibling project's rows.
+/// `$HOME` session gets core rows and the global index (no candidates); a
+/// project session gets the candidates line and its index, never a sibling
+/// project's rows.
 ///
 /// It needs the model in `~/.cache/huggingface`: without it the test is
 /// reported SKIPPED (`support::skipped`), and with
@@ -285,9 +286,15 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
         !prompt.contains("Memory scopes here: "),
         "a $HOME session got the candidates line"
     );
+    // Standing in no project, the global index (Hanli 2026-12-18): the
+    // rules of the folders right under home, never a project's own.
     assert!(
-        !prompt.contains("## Index — "),
-        "a $HOME session got an index"
+        prompt.contains("Commit to main, never branch"),
+        "a $HOME session lacks the global index:\n{prompt}"
+    );
+    assert!(
+        !prompt.contains("Harbor: tabs") && !prompt.contains("Lantern"),
+        "a project's rule reached the global index"
     );
     assert!(prompt.contains("## Open tasks"), "home is not told what is open:\n{prompt}");
     assert!(prompt.contains("Vet visit"), "the person's open row is missing");

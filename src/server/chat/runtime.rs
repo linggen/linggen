@@ -800,12 +800,15 @@ mod tests {
     /// (3) Mid-session skill change reaches the next turn's prompt while
     ///     keeping the memoized owner memory.
     /// (4) Folder change → new memory fetched, second chip, prompt updated.
+    /// (5) A move inside the same project keeps its memory.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn memory_start_chip_tracks_prompt_rebuilds_only() {
         use crate::engine::prompt::PromptPurpose;
         use crate::memory_host::{TestHost, TEST_HOST};
 
-        let tmp = tempfile::tempdir().unwrap();
+        // Not under the OS temp dir: memory takes no folder there for a
+        // project, and this test moves between two projects.
+        let tmp = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
         let proj_a = tmp.path().join("proj-a");
         let proj_b = tmp.path().join("proj-b");
         std::fs::create_dir_all(proj_a.join(".git")).unwrap();
@@ -905,6 +908,15 @@ mod tests {
                     prompt4.contains("Prefers concise replies."),
                     "folder change reloads memory into the prompt"
                 );
+
+                // (5) A move inside the same project keeps its memory: no
+                // refetch, no new chip (the memo is keyed by the project).
+                add_memory_row("Third core row.", "core", None).await;
+                let sub = proj_b.join("src");
+                std::fs::create_dir_all(&sub).unwrap();
+                engine.tools.builtins.set_workspace_root(sub);
+                engine.check_working_folder_change();
+                assert_eq!(engine.memory_start_note().as_deref(), Some(note4.as_str()));
             })
             .await;
     }

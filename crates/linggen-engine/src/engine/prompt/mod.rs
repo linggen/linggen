@@ -744,16 +744,23 @@ impl AgentEngine {
     /// unreachable stores (`!answered`) are not memoized so the next turn
     /// retries.
     fn owner_memory(&mut self) -> core_block::OwnerMemory {
-        let stands = match &self.prompt_profile.memory_app_dir {
+        let cwd = match &self.prompt_profile.memory_app_dir {
             Some(app_dir) => app_dir.clone(),
             None => self.tools.builtins.cwd(),
         };
+        // Keyed by the project, not the folder: moving about inside one
+        // project keeps its index (no refetch, no new chip); entering another
+        // project loads that one's. Every folder in no project shares the one
+        // global index, so they share one key too.
+        let stands = crate::engine::tools::memory_root(&cwd)
+            .or_else(dirs::home_dir)
+            .unwrap_or_else(|| cwd.clone());
         if let Some((cached_stands, mem)) = &self.owner_memory {
             if *cached_stands == stands {
                 return mem.clone();
             }
         }
-        let mem = core_block::owner_block_with_note(&self.prompt_store, &stands);
+        let mem = core_block::owner_block_with_note(&self.prompt_store, &cwd);
         if mem.answered {
             self.owner_memory = Some((stands, mem.clone()));
         }

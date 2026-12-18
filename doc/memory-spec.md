@@ -181,6 +181,18 @@ a live file carries the old sentences or a fixture drifts from the server text.
   own session still stops at its dir (an app sees its own rows). One place
   decides: `scope::index_tree` (the project) and `Place::index_filters` /
   `Place::rank` in `ops/session.rs` (the rows and their order).
+- **Outside any project, the global index** (Hanli 2026-12-18: 「用项目去索引,
+  如果当前在项目里. 否则集成全局的索引. 第一次agent切换工作目录到一个project里时加载这个
+  project的索引」; built). A session standing in no project (`$HOME`,
+  `~/.linggen`, temp) gets the summarized rows about the person (no scope)
+  and those filed at a folder right under `$HOME` (`~/workspace`), the
+  person's first; never every project's rules (recall reaches those).
+  `global_filters` and `Reach` in `ops/session.rs` decide it. Linggen's own
+  agent keys a session's memory by its project (`memory_root`, `prompt/mod.rs`
+  `owner_memory`), all no-project folders sharing one key: a move inside a
+  project reloads nothing; the first move into another project loads that
+  project's index (a new chip); moving back loads it again, never twice in a
+  row.
 - **The agent writes the summary; the dream fills the ones that are missing**
   (Hanli 2026-12-17, replacing 2026-12-11's "the dream's alone"; built).
   His words: 「"摘要只归 dream" 这个不太好, agent应该可以写摘要」 ·

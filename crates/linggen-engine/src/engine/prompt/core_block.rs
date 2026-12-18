@@ -66,15 +66,18 @@ fn reconcile_footer() -> String {
     format!("\n\n{}", ling_mem::reminders::RECONCILE_NOTE)
 }
 
-/// What an owner session standing in `cwd` asks for. The home folder is no
-/// project — it has no scopes and no index — but the day's talk stands there,
-/// and what the person left unsettled is said there too, so it is named.
+/// What an owner session standing in `cwd` asks for. In a project, its cwd
+/// and root (the project's index). Anywhere else (home, `~/.linggen`, temp)
+/// the cwd alone: memory answers with the global index and what the person
+/// left unsettled (Hanli 2026-12-18 「否则集成全局的索引」).
 fn owner_start_args(cwd: &std::path::Path) -> serde_json::Value {
     let mut args = serde_json::json!({"verb": "session_start", "core": true});
     if let Some(p) = crate::engine::tools::place_of(cwd) {
         args["cwd"] = serde_json::json!(p.cwd);
         args["root"] = serde_json::json!(p.root);
-    } else if dirs::home_dir().is_some_and(|home| home == cwd) {
+    } else {
+        // Standing in no project (home, `~/.linggen`, temp): the cwd alone,
+        // so memory answers with the global index and the open tasks.
         args["cwd"] = serde_json::json!(cwd);
     }
     args
@@ -371,6 +374,15 @@ fn parse_rows(value: &serde_json::Value) -> Option<Vec<CoreRow>> {
 
 #[cfg(test)]
 mod tests {
+    /// A session standing in no project (a temp folder) is still sent its
+    /// cwd, so memory answers with the global index and the open tasks.
+    #[test]
+    fn a_session_outside_any_project_still_names_its_cwd() {
+        let args = super::owner_start_args(&std::env::temp_dir());
+        assert!(args["cwd"].is_string(), "{args}");
+        assert!(args.get("root").is_none(), "{args}");
+    }
+
     #[test]
     fn the_start_note_counts_core_and_index_and_carries_the_block() {
         let v = serde_json::json!({"block": "- a\n- b", "core": [{}, {}], "index": [{}]});
