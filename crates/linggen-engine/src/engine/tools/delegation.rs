@@ -361,6 +361,7 @@ pub(crate) async fn run_delegation(
         crate::engine::permission::ReadOrigin,
         Option<Vec<PathBuf>>,
     ),
+    live_authority: Option<crate::engine::session_policy::AuthorityCheck>,
     background: bool,
     started: Option<tokio::sync::oneshot::Sender<String>>,
 ) -> Result<ToolResult> {
@@ -451,6 +452,7 @@ pub(crate) async fn run_delegation(
     spec.read_origin = read_origin;
     spec.beside_app = beside_app;
     spec.apply(&mut engine);
+    engine.set_live_authority(live_authority);
     // The model the call named; else the parent's unless the agent declares
     // its own; under a guest's policy a model the room shares.
     engine

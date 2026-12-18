@@ -147,7 +147,8 @@ fn permission_flag_writers_are_accounted_for() {
             "tool_exec/app_gate_tests.rs"
             | "tool_exec_app_action_tests.rs"
             | "turn_place/bind/grants_tests.rs"
-            | "live_loop/tests.rs" => (0, 1), // Tests.
+            | "live_loop/tests.rs"
+            | "session_spec/tests.rs" => (0, 1), // Tests.
             _ => (0, 0),
         };
         assert_eq!(

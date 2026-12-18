@@ -1809,12 +1809,49 @@ pub(crate) async fn start_turn(
 
         use super::policy::{person_turn, turn_policy, TurnBy};
         let is_consumer = req_user_type == "consumer";
-        // Judge again at the turn lock: the person's settings or budget may
-        // have changed in line. Task ends ask the same door (`person_turn`).
+        // Judge again at the turn lock: the paired device, person's role/level,
+        // app/model grants, or budget may have changed in line.
         let household =
             crate::server::people::household_person(&req_user_type, req_user_id.as_deref());
+        let expected_person = household
+            .clone()
+            .unwrap_or_else(crate::server::person::owner);
+        let (effective_device_level, paired_approval) = if !is_consumer {
+            if let Some(device) = approval_device.as_deref() {
+                match super::policy::revalidate_paired_device(
+                    device,
+                    &expected_person,
+                    req_level,
+                    requested_approval,
+                ) {
+                    Ok((dev_level, choice)) => (Some(dev_level), Some(choice)),
+                    Err(why) => {
+                        tracing::warn!("Paired device authority refused after queue: {why}");
+                        super::policy::keep_access_refusal(
+                            &state_clone,
+                            &session_id_for_queue,
+                            &target_id_clone,
+                            &why,
+                        )
+                        .await;
+                        super::runtime::close_turn(
+                            &state_clone,
+                            target_id_clone,
+                            session_id,
+                            None,
+                        )
+                        .await;
+                        return;
+                    }
+                }
+            } else {
+                (req_level, None)
+            }
+        } else {
+            (req_level, None)
+        };
         let judged = if let Some(person) = household {
-            match person_turn(&state_clone, person, req_level).await {
+            match person_turn(&state_clone, person, effective_device_level).await {
                 Ok(judged) => Some(judged),
                 Err(why) => {
                     super::policy::keep_refusal(
@@ -1834,9 +1871,43 @@ pub(crate) async fn start_turn(
         };
         let (policy, level) = match &judged {
             Some(judged) => (judged.policy.clone(), Some(judged.level)),
-            None if is_consumer => (turn_policy(TurnBy::Consumer), req_level),
-            None => (turn_policy(TurnBy::Owner), req_level),
+            None if is_consumer => (turn_policy(TurnBy::Consumer), effective_device_level),
+            None => (turn_policy(TurnBy::Owner), effective_device_level),
         };
+        if let Some(skill) = turn_place.skill.as_deref() {
+            if !policy.is_skill_allowed(skill) {
+                let why = format!("App '{skill}' is no longer allowed");
+                tracing::warn!("Turn app grant revoked while queued: {why}");
+                super::policy::keep_access_refusal(
+                    &state_clone,
+                    &session_id_for_queue,
+                    &target_id_clone,
+                    &why,
+                )
+                .await;
+                super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
+                return;
+            }
+        }
+        if let Some(asked_id) = req_model_id.as_deref().filter(|s| !s.trim().is_empty()) {
+            if let Some(allowed) = policy.allowed_models.as_ref() {
+                if !allowed.iter().any(|m| m == asked_id) {
+                    tracing::warn!(
+                        "Requested model '{asked_id}' is no longer allowed after queue"
+                    );
+                    super::policy::keep_refusal(
+                        &state_clone,
+                        &session_id_for_queue,
+                        &target_id_clone,
+                        crate::server::people::Refusal::NoModel,
+                    )
+                    .await;
+                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None)
+                        .await;
+                    return;
+                }
+            }
+        }
         let pet = state.manager.get_config_snapshot().await.pet;
         let members = super::members::of_session(&state.manager, &session_id_for_queue).await;
         let asked = turn_model(
@@ -1857,6 +1928,23 @@ pub(crate) async fn start_turn(
                 .filter(|name| policy.is_skill_allowed(name)),
         )
         .await;
+        if let Some(allowed) = policy.allowed_models.as_ref() {
+            if !allowed.iter().any(|m| m == &engine.model_id) {
+                tracing::warn!(
+                    "Resolved model '{}' is no longer allowed after queue",
+                    engine.model_id
+                );
+                super::policy::keep_refusal(
+                    &state_clone,
+                    &session_id_for_queue,
+                    &target_id_clone,
+                    crate::server::people::Refusal::NoModel,
+                )
+                .await;
+                super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
+                return;
+            }
+        }
         if super::members::is_companion(&target_id_clone) {
             crate::server::resident::tune_companion(&mut engine, &pet);
         }
@@ -1883,12 +1971,7 @@ pub(crate) async fn start_turn(
             spec.approval = requested_approval;
         } else if !is_consumer && sender.is_none() && turn_place.skill.is_none() && session_creator == "user"
             && matches!(origin, TurnOrigin::Person) {
-            if let Some(device) = approval_device.as_deref() {
-                let Some(choice) = super::policy::device_approval(device, judged.as_ref(), requested_approval) else {
-                    tracing::warn!("Paired device or account changed while chat was queued");
-                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
-                    return;
-                };
+            if let Some(choice) = paired_approval {
                 spec.approval = Some(choice);
             }
         }
@@ -1905,6 +1988,19 @@ pub(crate) async fn start_turn(
                 .clone();
         }
         spec.apply(&mut engine);
+        let live_authority = if !is_consumer && (approval_device.is_some() || judged.is_some()) {
+            Some(super::policy::live_authority_check(
+                state_clone.clone(),
+                approval_device.clone(),
+                expected_person,
+                level,
+                requested_approval,
+                turn_place.skill.clone(),
+            ))
+        } else {
+            None
+        };
+        engine.set_live_authority(live_authority);
         // A chat turn withholds nothing and names no language of its own
         // (its message may: `(lang en)`); its surface may show the hint.
         // Said aloud while a talk reads replies aloud: answered for the ear.
@@ -1959,6 +2055,7 @@ pub(crate) async fn start_turn(
             (LiveState::ReadAtTheDoor, ModelBy::TheDoorBeforeTheTurn),
         )
         .await;
+        engine.set_live_authority(None);
         if let Some(judged) = judged {
             judged.count(&state_clone, &mut engine).await;
         }

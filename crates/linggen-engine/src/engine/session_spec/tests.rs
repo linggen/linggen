@@ -645,3 +645,276 @@ fn a_live_voice_drives_one_turn_and_no_child() {
     assert!(!next.profile().spoken);
     assert_eq!(SessionSpec::delegated_child(None, true, None, None).driver, Driver::Typed);
 }
+
+#[tokio::test]
+async fn in_flight_downgrade_from_edit_to_chat_blocks_write_and_never_elevates() {
+    use crate::engine::permission::PermissionMode::{Chat, Edit};
+    use crate::engine::session_policy::LiveAuthority;
+    use crate::engine::types::PreExecOutcome;
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Arc, Mutex};
+
+    let dir = tempfile::tempdir().unwrap();
+    let cfg = EngineConfig::from_app_config(
+        &crate::config::Config::default(),
+        dir.path().to_path_buf(),
+        InterfaceMode::Web,
+    );
+    let models = Arc::new(crate::provider::models::ModelManager::new_with_credentials(
+        vec![],
+        &crate::credentials::Credentials::default(),
+    ));
+    let mut e = AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap();
+    e.session_permissions.set_path_mode("*", Edit);
+    let acct = crate::account::data::DataAccount::Account("acct-a".into());
+    let initial_policy = SessionPolicy::person(vec!["app-a".into()], vec!["m".into()], Some(acct.clone()));
+    SessionSpec::unclaimed(Some("user".into()))
+        .typed(initial_policy.clone(), Memory::None, Some(Edit))
+        .apply(&mut e);
+
+    let live_state: Arc<Mutex<Result<LiveAuthority, String>>> = Arc::new(Mutex::new(Ok(LiveAuthority {
+        ceiling: Some(Edit),
+        policy: Some(initial_policy.clone()),
+        approval: Some(Approval::Auto),
+    })));
+    let state_for_cb = Arc::clone(&live_state);
+    e.set_live_authority(Some(Arc::new(move || {
+        let res = state_for_cb.lock().unwrap().clone();
+        Box::pin(async move { res })
+    })));
+
+    async fn run_write(eng: &mut AgentEngine, dir: &std::path::Path, name: &str) -> PreExecOutcome {
+        let path = dir.join(name).to_string_lossy().into_owned();
+        let mut msgs = Vec::new();
+        let mut cache = HashMap::new();
+        let mut reads = HashSet::new();
+        let mut last_sig = String::new();
+        let mut streak = 0;
+        eng.pre_execute_tool(
+            "Write".into(),
+            serde_json::json!({"path": path, "content": "hi"}),
+            &None,
+            &mut msgs,
+            &mut cache,
+            &mut reads,
+            &mut last_sig,
+            &mut streak,
+            None,
+            None,
+        )
+        .await
+    }
+
+    // Initially at Edit: Write is allowed.
+    assert!(matches!(run_write(&mut e, dir.path(), "a.txt").await, PreExecOutcome::Ready(..)));
+
+    // Mid-turn Guest role downgraded to Chat (e.g. during pending model response).
+    *live_state.lock().unwrap() = Ok(LiveAuthority {
+        ceiling: Some(Chat),
+        policy: Some(initial_policy.clone()),
+        approval: Some(Approval::Ask),
+    });
+    assert!(matches!(run_write(&mut e, dir.path(), "b.txt").await, PreExecOutcome::Blocked(..)));
+    assert_eq!(e.session_spec().ceiling, Some(Chat));
+
+    // Even if live authority later raises back to Edit/Admin, this turn MUST NOT elevate.
+    *live_state.lock().unwrap() = Ok(LiveAuthority {
+        ceiling: None,
+        policy: Some(initial_policy),
+        approval: Some(Approval::Auto),
+    });
+    assert!(matches!(run_write(&mut e, dir.path(), "c.txt").await, PreExecOutcome::Blocked(..)));
+    assert_eq!(e.session_spec().ceiling, Some(Chat));
+    assert_eq!(e.session_spec().approval, Some(Approval::Ask));
+}
+
+#[tokio::test]
+async fn live_authority_fails_closed_on_revocation_switch_or_grant_loss() {
+    use crate::engine::permission::PermissionMode::Edit;
+    use crate::engine::session_policy::LiveAuthority;
+    use crate::engine::types::PreExecOutcome;
+    use std::collections::{HashMap, HashSet};
+    use std::sync::Arc;
+
+    let acct_a = crate::account::data::DataAccount::Account("acct-a".into());
+    let acct_b = crate::account::data::DataAccount::Account("acct-b".into());
+
+    // 1. Account switch fails closed.
+    let mut e = engine();
+    let policy_a = SessionPolicy::person(vec!["app-a".into()], vec!["m".into()], Some(acct_a.clone()));
+    SessionSpec::unclaimed(Some("user".into()))
+        .typed(policy_a.clone(), Memory::None, Some(Edit))
+        .apply(&mut e);
+    let policy_b = SessionPolicy::person(vec!["app-a".into()], vec!["m".into()], Some(acct_b));
+    assert!(e
+        .tighten_authority(LiveAuthority {
+            ceiling: Some(Edit),
+            policy: Some(policy_b),
+            approval: None,
+        })
+        .is_err());
+
+    // 2. Active model revoked fails closed.
+    let policy_no_model = SessionPolicy::person(vec!["app-a".into()], vec!["other".into()], Some(acct_a.clone()));
+    assert!(e
+        .tighten_authority(LiveAuthority {
+            ceiling: Some(Edit),
+            policy: Some(policy_no_model),
+            approval: None,
+        })
+        .is_err());
+
+    // 3. App grant removed tightens allowed_skills and blocks Skill tool.
+    let policy_no_app = SessionPolicy::person(vec![], vec!["m".into()], Some(acct_a));
+    e.tighten_authority(LiveAuthority {
+        ceiling: Some(Edit),
+        policy: Some(policy_no_app),
+        approval: None,
+    })
+    .unwrap();
+    assert!(!e.session_spec().policy.as_ref().unwrap().is_skill_allowed("app-a"));
+
+    // 4. Revoked callback fails closed in pre_execute_tool before side effects.
+    e.set_live_authority(Some(Arc::new(|| {
+        Box::pin(async { Err("Paired device was revoked".to_string()) })
+    })));
+    let mut msgs = Vec::new();
+    let mut cache = HashMap::new();
+    let mut reads = HashSet::new();
+    let mut last_sig = String::new();
+    let mut streak = 0;
+    let out = e
+        .pre_execute_tool(
+            "Read".into(),
+            serde_json::json!({"path": "foo.txt"}),
+            &None,
+            &mut msgs,
+            &mut cache,
+            &mut reads,
+            &mut last_sig,
+            &mut streak,
+            None,
+            None,
+        )
+        .await;
+    assert!(matches!(out, PreExecOutcome::Blocked(..)));
+}
+
+#[tokio::test]
+async fn allow_once_prompt_rechecks_live_authority_before_side_effects() {
+    use crate::engine::permission::PermissionMode::{Chat, Edit};
+    use crate::engine::session_policy::LiveAuthority;
+    use crate::engine::types::PreExecOutcome;
+    use std::collections::{HashMap, HashSet};
+    use std::sync::{Arc, Mutex};
+
+    // Under home, as tool_exec's permission tests: a temp dir is writable.
+    let dir = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let cfg = EngineConfig::from_app_config(
+        &crate::config::Config::default(),
+        dir.path().to_path_buf(),
+        InterfaceMode::Web,
+    );
+    let models = Arc::new(crate::provider::models::ModelManager::new_with_credentials(
+        vec![],
+        &crate::credentials::Credentials::default(),
+    ));
+    let mut e = AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap();
+    // Interactive owner-paired turn with no workspace Write grant so Write prompts.
+    SessionSpec::unclaimed(Some("user".into()))
+        .typed(SessionPolicy::owner(), Memory::Full, None)
+        .apply(&mut e);
+    // The workspace at Read, as tool_exec's permission tests set it: a Write
+    // asks. Asked of the caller, whose question offers "Allow" = this one
+    // action (AllowOnce); the person's path question offers only grants.
+    e.session_permissions = crate::engine::permission::SessionPermissions {
+        interactive: false,
+        ask_caller: true,
+        ..Default::default()
+    };
+    e.session_permissions
+        .set_path_mode(&dir.path().to_string_lossy(), crate::engine::permission::PermissionMode::Read);
+
+    let events_tx = crate::engine::event_bus::EventBus::new(16);
+    let pending = Arc::new(tokio::sync::Mutex::new(HashMap::new()));
+    let bridge = Arc::new(crate::engine::tools::AskUserBridge {
+        pending: Arc::clone(&pending),
+        events_tx: events_tx.clone(),
+        session_id: Some("s-prompt".into()),
+    });
+    e.tools.set_ask_user_bridge(bridge);
+
+    let live_state: Arc<Mutex<Result<LiveAuthority, String>>> = Arc::new(Mutex::new(Ok(LiveAuthority {
+        ceiling: None,
+        policy: None,
+        approval: None,
+    })));
+    let state_for_cb = Arc::clone(&live_state);
+    e.set_live_authority(Some(Arc::new(move || {
+        let res = state_for_cb.lock().unwrap().clone();
+        Box::pin(async move { res })
+    })));
+
+    // While the permission card is open, downgrade live authority to Chat, then answer AllowOnce.
+    // Poll the pending cards (as tool_exec's own permission tests do).
+    let pending_ans = Arc::clone(&pending);
+    let state_downgrade = Arc::clone(&live_state);
+    let answerer = tokio::spawn(async move {
+        loop {
+            let next = pending_ans.lock().await.keys().next().cloned();
+            if let Some(id) = next {
+                *state_downgrade.lock().unwrap() = Ok(LiveAuthority {
+                    ceiling: Some(Chat),
+                    policy: None,
+                    approval: Some(Approval::Ask),
+                });
+                let entry = pending_ans.lock().await.remove(&id).unwrap();
+                let _ = entry.sender.send(vec![crate::engine::tools::AskUserAnswer {
+                    question_index: 0,
+                    selected: vec!["Allow".into()],
+                    custom_text: None,
+                }]);
+                return true;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(2)).await;
+        }
+    });
+
+    let path = dir.path().join("after_prompt.txt").to_string_lossy().into_owned();
+    let mut msgs = Vec::new();
+    let mut cache = HashMap::new();
+    let mut reads = HashSet::new();
+    let mut last_sig = String::new();
+    let mut streak = 0;
+    let out = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        e.pre_execute_tool(
+            "Write".into(),
+            serde_json::json!({"path": path, "content": "hi"}),
+            &None,
+            &mut msgs,
+            &mut cache,
+            &mut reads,
+            &mut last_sig,
+            &mut streak,
+            Some("s-prompt"),
+            None,
+        ),
+    )
+    .await
+    .expect("the Write gate never returned");
+    let said: Vec<_> = msgs.iter().map(|m| m.content.clone()).collect();
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(1), answerer)
+            .await
+            .is_ok_and(|asked| asked.unwrap()),
+        "the Write was never asked about"
+    );
+    assert!(
+        matches!(out, PreExecOutcome::Blocked(..)),
+        "Write must be blocked after AllowOnce when live authority dropped to Chat"
+    );
+    assert!(!said.iter().any(|m| m.contains("declined")), "refused as a denial, not by the re-check: {said:?}");
+    assert_eq!(e.session_spec().ceiling, Some(Chat));
+    let _ = Edit;
+}

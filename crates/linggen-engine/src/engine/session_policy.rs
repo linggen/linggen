@@ -180,3 +180,30 @@ impl Default for SessionPolicy {
         Self::owner()
     }
 }
+
+/// Live authority snapshot re-evaluated before each tool dispatch (and after
+/// any async permission prompt or Auto review). Can only tighten a turn's
+/// initial authority — never elevate.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LiveAuthority {
+    /// Current permission ceiling (`None` = no new ceiling). Tightening takes
+    /// the lower of the turn's existing ceiling and this value.
+    pub ceiling: Option<super::permission::PermissionMode>,
+    /// Current policy (apps/models/account). Tightening intersects allowed
+    /// sets and fails closed if the account changed.
+    pub policy: Option<SessionPolicy>,
+    /// Current approval cap (`None` = no change; `Some(a)` caps `spec.approval`
+    /// down to at most `a`, never elevating).
+    pub approval: Option<super::session_spec::Approval>,
+}
+
+/// Engine-side callback supplied by the server to re-check a turn's live
+/// authority without introducing any `engine -> server` dependency.
+/// - `Ok(snapshot)` tightens the turn's spec monotonically.
+/// - `Err(reason)` fails closed before any side effect runs.
+pub type AuthorityCheck = std::sync::Arc<
+    dyn Fn() -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = Result<LiveAuthority, String>> + Send>,
+        > + Send
+        + Sync,
+>;

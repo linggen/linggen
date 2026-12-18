@@ -292,6 +292,9 @@ impl AgentEngine {
             tool_call_id: &tool_call_id,
         };
 
+        if let Some(stop) = self.gate_live_authority(&t, messages).await {
+            return stop;
+        }
         if let Some(stop) = self.gate_pet_scoped(&t, allowed_tools, messages).await {
             return stop;
         }
@@ -597,6 +600,23 @@ impl AgentEngine {
         }
     }
 
+    /// Re-check live authority before side effects (and after async prompts or
+    /// Auto review). No-op for local turns (`live_authority` is `None`).
+    async fn gate_live_authority(
+        &mut self,
+        t: &ToolTurn<'_>,
+        messages: &mut Vec<ChatMessage>,
+    ) -> Option<PreExecOutcome> {
+        if let Err(reason) = self.refresh_live_authority().await {
+            info!("Live authority refused {}: {}", t.canonical, reason);
+            self.record_denial(t, "revoked", &reason);
+            return self
+                .refuse_saved(t, messages, format!("Tool {}: {reason}", t.canonical))
+                .await;
+        }
+        None
+    }
+
     /// Restriction gates (defense-in-depth), in order: the config-level tool
     /// set, tools withheld this turn, a consumer's skill list, and a name no
     /// tool has.
@@ -802,6 +822,9 @@ impl AgentEngine {
 
         let mut last_grant: Option<(String, permission::PermissionMode)> = None;
         loop {
+            if let Some(stop) = self.gate_live_authority(t, messages).await {
+                return Some(stop);
+            }
             // A grant made in another run of this chat (a subagent's prompt,
             // the main chat's, the badge) holds here too.
             self.sync_session_grants();
@@ -935,9 +958,21 @@ impl AgentEngine {
                 ) {
                     match self.review_action(&prepared).await {
                         approval::Decision::Allow => {
-                            // Revalidate after async review: grants, cwd, spec,
-                            // declined scopes, Claude rules, reason/diagnostic,
-                            // or file existence/symlinks may have changed.
+                            // Revalidate live authority and grants after async
+                            // review: role/device level, revocation, grants,
+                            // cwd, spec, declined scopes, Claude rules, or
+                            // file existence/symlinks may have changed.
+                            if let Some(stop) = self.gate_live_authority(t, messages).await {
+                                return Some(stop);
+                            }
+                            if self.live_authority.is_some() {
+                                if let Some(stop) = self.gate_restrictions(t, messages).await {
+                                    return Some(stop);
+                                }
+                                if let Err(why) = self.app_action_of(t).await {
+                                    return self.refuse_saved(t, messages, why).await;
+                                }
+                            }
                             self.sync_session_grants();
                             let re_approval = approval::effective_approval(
                                 &self.session_spec,
@@ -1082,7 +1117,32 @@ impl AgentEngine {
                     self.allowed_reads.push(PathBuf::from(&path));
                     continue;
                 }
-                Some(permission::PermissionAction::AllowOnce) => return None,
+                Some(permission::PermissionAction::AllowOnce) => {
+                    if let Some(stop) = self.gate_live_authority(t, messages).await {
+                        return Some(stop);
+                    }
+                    if self.live_authority.is_some() {
+                        if let Some(stop) = self.gate_restrictions(t, messages).await {
+                            return Some(stop);
+                        }
+                        if let Err(why) = self.app_action_of(t).await {
+                            return self.refuse_saved(t, messages, why).await;
+                        }
+                        if let Some(ceiling) = self.session_spec.ceiling {
+                            if target_mode > ceiling {
+                                let why = format!(
+                                    "Action requires {} mode, capped at {}",
+                                    target_mode, ceiling
+                                );
+                                self.record_denial(t, "blocked", &why);
+                                return self
+                                    .refuse_saved(t, messages, format!("Tool {}: {why}", t.canonical))
+                                    .await;
+                            }
+                        }
+                    }
+                    return None;
+                }
                 Some(permission::PermissionAction::AllowDirectory { all, mode, path: chosen }) => {
                     // Do not use a session grant when persisting it failed.
                     let mut updated = self.session_permissions.clone();

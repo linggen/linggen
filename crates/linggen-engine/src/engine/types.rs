@@ -423,6 +423,10 @@ pub struct AgentEngine {
     /// Where a person's messages sent during this turn wait: each step takes
     /// them in, so they join the running turn instead of ending it.
     pub(crate) inbox: Option<Inbox>,
+    /// Live authority callback re-checked before each tool dispatch (and after
+    /// async prompts/reviews) so mid-turn revocations or downgrades take effect
+    /// immediately without elevating. `None` for local turns.
+    pub(crate) live_authority: Option<super::session_policy::AuthorityCheck>,
     // Plan mode
     pub(crate) plan_mode: bool,
     pub(crate) plan: Option<Plan>,
@@ -818,6 +822,7 @@ impl AgentEngine {
             task_unkept: false,
             words_over_silence: false,
             inbox: None,
+            live_authority: None,
             plan_mode: false,
             plan: None,
             pending_images: Vec::new(),

@@ -9,11 +9,13 @@
 //! the current settings, no more than any level stamped on the request.
 
 use crate::engine::permission::PermissionMode;
-use crate::engine::session_policy::{ConsumerCeiling, SessionPolicy};
+use crate::engine::session_policy::{AuthorityCheck, ConsumerCeiling, LiveAuthority, SessionPolicy};
+use crate::engine::session_spec::Approval;
 use crate::engine::AgentEngine;
 use crate::server::people::{self, People, Refusal};
 use crate::server::person::Person;
 use crate::server::ServerState;
+use std::sync::Arc;
 
 /// Who stands behind a turn, as far as its policy goes.
 #[derive(Debug, Clone, Copy)]
@@ -48,29 +50,134 @@ pub(crate) fn turn_policy(by: TurnBy<'_>) -> SessionPolicy {
     }
 }
 
-/// Re-read the paired device after queueing. A remote request cannot
-/// inherit an owner's local Full Access or switch to a different account.
-pub(super) fn device_approval(
-    id: &str, judged: Option<&PersonTurn>, requested: Option<crate::engine::session_spec::Approval>,
-) -> Option<crate::engine::session_spec::Approval> {
-    use crate::engine::session_spec::Approval;
+fn device_approval_for_row(
+    device: &crate::state_fs::devices::PairedDevice,
+    person: &Person,
+    people: &People,
+    requested: Option<Approval>,
+) -> Option<Approval> {
     use crate::server::people::RoleMode;
-    let device = crate::state_fs::devices::load_devices().into_iter().find(|d| d.id == id)?;
-    let person = crate::server::person::of_row(&device);
-    if !judged.map_or_else(|| person.is_owner(), |turn| turn.person == person) {
-        return None;
-    }
     let (initial, max) = if person.is_owner() {
         (RoleMode::Auto, RoleMode::Auto)
     } else {
-        let people = people::current();
-        let Some(role_id) = people.role_id_of(&person) else {
+        let Some(role_id) = people.role_id_of(person) else {
             return Some(Approval::Ask);
         };
         let role = people.roles().iter().find(|role| role.id == role_id)?;
         (role.default_mode, role.maximum_mode)
     };
-    Some(remote_choice(initial, max, device.settings.get("approval_maximum"), requested))
+    Some(remote_choice(
+        initial,
+        max,
+        device.settings.get("approval_maximum"),
+        requested,
+    ))
+}
+
+fn revalidate_paired_device_in(
+    device: Option<&crate::state_fs::devices::PairedDevice>,
+    standing: &crate::server::person::Standing,
+    expected: &Person,
+    people: &People,
+    stamped_level: Option<PermissionMode>,
+    requested: Option<Approval>,
+) -> Result<(PermissionMode, Approval), String> {
+    let device = device.ok_or_else(|| "Paired device was revoked".to_string())?;
+    if standing.person() != expected {
+        return Err("Paired device account changed".to_string());
+    }
+    let live_level = standing.level();
+    let effective_level = stamped_level.map_or(live_level, |cap| cap.min(live_level));
+    let approval = device_approval_for_row(device, expected, people, requested)
+        .ok_or_else(|| "Paired device role is no longer valid".to_string())?;
+    Ok((effective_level, approval))
+}
+
+/// Revalidate a paired device after queueing or during an in-flight turn.
+/// Fails closed if the device was revoked, switched accounts, or lost its role;
+/// never elevates above `stamped_level`.
+pub(super) fn revalidate_paired_device(
+    id: &str,
+    expected: &Person,
+    stamped_level: Option<PermissionMode>,
+    requested: Option<Approval>,
+) -> Result<(PermissionMode, Approval), String> {
+    let devices = crate::state_fs::devices::load_devices();
+    let device = devices.iter().find(|d| d.id == id);
+    let standing = crate::server::person::standing_of(id);
+    let people = people::current();
+    revalidate_paired_device_in(device, &standing, expected, &people, stamped_level, requested)
+}
+
+/// Evaluate live authority for a paired/household turn without elevating.
+pub(super) async fn evaluate_live_authority(
+    state: &ServerState,
+    device_id: Option<&str>,
+    expected_person: &Person,
+    initial_level: Option<PermissionMode>,
+    requested_approval: Option<Approval>,
+    turn_skill: Option<&str>,
+) -> Result<LiveAuthority, String> {
+    let mut effective_level = initial_level;
+    let mut approval_cap = None;
+    if let Some(id) = device_id {
+        let (dev_level, dev_approval) =
+            revalidate_paired_device(id, expected_person, initial_level, requested_approval)?;
+        effective_level = Some(dev_level);
+        approval_cap = Some(dev_approval);
+    }
+    if !expected_person.is_owner() {
+        // The same door the turn was admitted through (`person_turn`).
+        let judged = person_turn(state, expected_person.clone(), effective_level)
+            .await
+            .map_err(|why| match why {
+                Refusal::NoModel => "No shared model available".to_string(),
+                Refusal::OverLimit => "Daily token limit reached".to_string(),
+            })?;
+        if let Some(skill) = turn_skill {
+            if !judged.policy.is_skill_allowed(skill) {
+                return Err(format!("App '{skill}' is no longer allowed"));
+            }
+        }
+        return Ok(LiveAuthority {
+            ceiling: Some(judged.level).filter(|l| *l < PermissionMode::Admin),
+            policy: Some(judged.policy),
+            approval: approval_cap,
+        });
+    }
+    Ok(LiveAuthority {
+        ceiling: effective_level.filter(|l| *l < PermissionMode::Admin),
+        policy: None,
+        approval: approval_cap,
+    })
+}
+
+/// Build the engine-side live authority callback for a paired or household turn.
+pub(super) fn live_authority_check(
+    state: Arc<ServerState>,
+    device_id: Option<String>,
+    expected_person: Person,
+    initial_level: Option<PermissionMode>,
+    requested_approval: Option<Approval>,
+    turn_skill: Option<String>,
+) -> AuthorityCheck {
+    Arc::new(move || {
+        let state = Arc::clone(&state);
+        let device_id = device_id.clone();
+        let expected_person = expected_person.clone();
+        let turn_skill = turn_skill.clone();
+        Box::pin(async move {
+            evaluate_live_authority(
+                &state,
+                device_id.as_deref(),
+                &expected_person,
+                initial_level,
+                requested_approval,
+                turn_skill.as_deref(),
+            )
+            .await
+        })
+    })
 }
 
 fn remote_choice(
@@ -182,6 +289,30 @@ pub(crate) async fn keep_refusal(state: &ServerState, session: &str, agent: &str
     .await;
 }
 
+/// Record a post-queue access refusal (revoked device, account switch, or
+/// revoked app grant) on the session so the queued turn closes cleanly.
+pub(super) async fn keep_access_refusal(
+    state: &ServerState,
+    session: &str,
+    agent: &str,
+    reason: &str,
+) {
+    let line = format!("Access refused: {reason}");
+    super::helpers::persist_and_emit_with_images(
+        &state.manager.global_sessions,
+        &state.events_tx,
+        agent,
+        ("system", "user", &line),
+        Some(session),
+        false,
+        None,
+        (None, None),
+        &[],
+        false,
+    )
+    .await;
+}
+
 /// What the owner's room config lets a consumer use, read when one asks.
 fn room_ceiling() -> ConsumerCeiling {
     let room = crate::server::rtc::room_config::load_room_config();
@@ -270,5 +401,93 @@ mod tests {
         assert!(
             room.allowed_tools.is_some() && room.allowed_skills.is_some() && room.allowed_models.is_some()
         );
+    }
+
+    #[test]
+    fn revalidate_paired_device_fails_closed_on_revoke_or_switch_and_never_elevates() {
+        use super::revalidate_paired_device_in;
+        use crate::engine::permission::PermissionMode::{Chat, Edit, Read};
+        use crate::engine::session_spec::Approval;
+        use crate::state_fs::devices::{DeviceKind, PairedDevice};
+
+        let mut people = People::default();
+        let standing_edit = crate::server::person::for_test("u-acct-a", Edit);
+        let standing_chat = crate::server::person::for_test("u-acct-a", Chat);
+        let standing_b = crate::server::person::for_test("u-acct-b", Edit);
+        let person_a = standing_edit.person().clone();
+        let device = PairedDevice {
+            id: "dev-a".into(),
+            kind: Some(DeviceKind::Phone),
+            verified_account: Some("u-acct-a".into()),
+            contract: Some(2),
+            ..Default::default()
+        };
+
+        // Revoked device fails closed.
+        assert!(revalidate_paired_device_in(
+            None,
+            &standing_edit,
+            &person_a,
+            &people,
+            Some(Edit),
+            Some(Approval::Auto),
+        )
+        .is_err());
+
+        // Account switch fails closed.
+        assert!(revalidate_paired_device_in(
+            Some(&device),
+            &standing_b,
+            &person_a,
+            &people,
+            Some(Edit),
+            Some(Approval::Auto),
+        )
+        .is_err());
+
+        // Role/device downgrade lowers effective level from stamped Edit -> Chat.
+        let (lvl, appr) = revalidate_paired_device_in(
+            Some(&device),
+            &standing_chat,
+            &person_a,
+            &people,
+            Some(Edit),
+            Some(Approval::Auto),
+        )
+        .unwrap();
+        assert_eq!(lvl, Chat);
+        assert_eq!(appr, Approval::Ask);
+
+        // Upgrade after queueing NEVER elevates above stamped Read.
+        let (lvl, _) = revalidate_paired_device_in(
+            Some(&device),
+            &standing_edit,
+            &person_a,
+            &people,
+            Some(Read),
+            None,
+        )
+        .unwrap();
+        assert_eq!(lvl, Read);
+
+        // Device approval_maximum downgrade caps Auto -> Ask even when role allows Auto.
+        let mut dev_ask = device.clone();
+        dev_ask
+            .settings
+            .insert("approval_maximum".into(), serde_json::json!("ask"));
+        let _ = people.set(
+            &person_a,
+            serde_json::json!({"level": "edit"}).as_object().unwrap(),
+        );
+        let (_, appr) = revalidate_paired_device_in(
+            Some(&dev_ask),
+            &standing_edit,
+            &person_a,
+            &people,
+            Some(Edit),
+            Some(Approval::Auto),
+        )
+        .unwrap();
+        assert_eq!(appr, Approval::Ask);
     }
 }

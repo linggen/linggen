@@ -67,6 +67,18 @@ impl AgentEngine {
             return None;
         }
 
+        if let Err(reason) = self.refresh_live_authority().await {
+            for (i, da) in &delegation_args {
+                let rendered = format!(
+                    "tool_error: tool=Task target={} error={}",
+                    da.target_agent_id, reason
+                );
+                messages.push(tool_msg(self, format!("Tool Task: {reason}"), *i));
+                self.upsert_observation("error", "Task", rendered);
+            }
+            return None;
+        }
+
         // Permission check (once for the whole batch).
         if let Some(allowed) = allowed_tools {
             if !self.is_tool_allowed(allowed, "Task") {
@@ -107,6 +119,7 @@ impl AgentEngine {
             ceiling: Option<crate::engine::permission::PermissionMode>,
             read_origin: crate::engine::permission::ReadOrigin,
             beside_app: Option<Vec<std::path::PathBuf>>,
+            live_authority: Option<crate::engine::session_policy::AuthorityCheck>,
             background: bool,
             started: Option<tokio::sync::oneshot::Sender<String>>,
         }
@@ -143,6 +156,7 @@ impl AgentEngine {
                         ceiling: self.tools.builtins.parent_ceiling,
                         read_origin: self.child_read_origin(),
                         beside_app: self.app_a_subagent_works_beside(),
+                        live_authority: self.live_authority.clone(),
                         background: da.run_in_background,
                         started: None,
                     });
@@ -227,6 +241,7 @@ impl AgentEngine {
                         spawn.read_origin,
                         spawn.beside_app,
                     ),
+                    spawn.live_authority,
                     true,
                     spawn.started,
                 ))
@@ -301,6 +316,7 @@ impl AgentEngine {
                         spawn.read_origin,
                         spawn.beside_app,
                     ),
+                    spawn.live_authority,
                     false,
                     Some(started_tx),
                 ))
@@ -365,7 +381,13 @@ impl AgentEngine {
         session_id: Option<&str>,
     ) -> Option<AgentOutcome> {
         // Phase 1: pre-execute each tool sequentially (needs &mut self).
-        let mut ready: Vec<(usize, ToolCall, ReadyExec)> = Vec::new();
+        let mut ready: Vec<(
+            usize,
+            ToolCall,
+            ReadyExec,
+            Option<crate::engine::permission::PermissionMode>,
+            Option<crate::engine::session_policy::SessionPolicy>,
+        )> = Vec::new();
         for (idx, ToolUse { action, id: tc_id }) in batch.into_iter().enumerate() {
             match self
                 .pre_execute_tool(
@@ -387,7 +409,13 @@ impl AgentEngine {
                 }
                 PreExecOutcome::Blocked(LoopControl::Continue) => {}
                 PreExecOutcome::Ready(call, exec) => {
-                    ready.push((idx, call, exec));
+                    ready.push((
+                        idx,
+                        call,
+                        exec,
+                        self.session_spec.ceiling,
+                        self.session_spec.policy.clone(),
+                    ));
                 }
             }
         }
@@ -395,16 +423,39 @@ impl AgentEngine {
             return None;
         }
 
+        // If a multi-tool batch ran async prompts/reviews during Phase 1, re-check
+        // live authority before Phase 2 so earlier prepared calls cannot bypass a
+        // mid-batch revocation or downgrade.
+        let batch_revoked: Option<String> = if ready.len() > 1 && self.live_authority.is_some() {
+            self.refresh_live_authority().await.err()
+        } else {
+            None
+        };
+        let current_ceiling = self.session_spec.ceiling;
+        let current_policy = self.session_spec.policy.clone();
+
         // Phase 2: execute tools in parallel.
         // Each `tools.execute(call)` future internally `spawn_blocking`s its
         // sync tool body, so awaiting many in parallel naturally fans them
         // out across the blocking pool. WebSearch/WebFetch/AskUser run on
         // the runtime directly.
 
-        let tool_futures = ready.into_iter().map(|(idx, call, exec)| {
+        let tool_futures = ready.into_iter().map(|(idx, call, exec, seen_ceiling, seen_policy)| {
             let tools = self.tools_for_call(&exec);
+            let stale_err = if let Some(ref why) = batch_revoked {
+                Some(format!("Tool {}: {why}", call.tool))
+            } else if self.live_authority.is_some()
+                && (seen_ceiling != current_ceiling || seen_policy != current_policy)
+            {
+                Some(format!("Tool {}: authority was reduced before execution", call.tool))
+            } else {
+                None
+            };
             async move {
-                let result = tools.execute(call).await;
+                let result = match stale_err {
+                    Some(msg) => Err(anyhow::anyhow!(msg)),
+                    None => tools.execute(call).await,
+                };
                 (idx, exec, result)
             }
         });

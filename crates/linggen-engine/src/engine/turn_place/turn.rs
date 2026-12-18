@@ -294,6 +294,7 @@ impl AgentEngine {
         self.task_unkept = false;
         self.words_over_silence = false;
         self.inbox = None;
+        self.live_authority = None;
     }
 
     /// Start the run `run_id` names, kept as the turn's last run after it
@@ -353,6 +354,16 @@ impl AgentEngine {
     /// Where a person's messages sent during this run wait.
     pub fn take_messages_from(&mut self, inbox: Option<crate::engine::types::Inbox>) {
         self.inbox = inbox;
+    }
+
+    /// Re-check callback invoked before each tool dispatch on remote/paired
+    /// turns so mid-turn revocations or downgrades fail closed without
+    /// introducing any `engine -> server` dependency.
+    pub fn set_live_authority(
+        &mut self,
+        check: Option<crate::engine::session_policy::AuthorityCheck>,
+    ) {
+        self.live_authority = check;
     }
 }
 

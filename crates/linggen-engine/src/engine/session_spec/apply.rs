@@ -187,6 +187,117 @@ impl AgentEngine {
             Permission::Unattended
         }
     }
+
+    /// Re-run the turn's live authority callback (if any) and monotonically
+    /// tighten the engine's spec. No-op for local turns (`live_authority` is
+    /// `None`). Returns `Err(reason)` when the turn must fail closed.
+    pub(crate) async fn refresh_live_authority(&mut self) -> Result<(), String> {
+        let Some(check) = self.live_authority.clone() else {
+            return Ok(());
+        };
+        let snapshot = check().await?;
+        self.tighten_authority(snapshot)
+    }
+
+    /// Monotonically tighten `self.session_spec` from `live` via `respec` (the
+    /// single spec writer). Never elevates ceiling, policy grants, or approval.
+    pub(crate) fn tighten_authority(
+        &mut self,
+        live: crate::engine::session_policy::LiveAuthority,
+    ) -> Result<(), String> {
+        use super::Approval;
+        use crate::engine::permission::PermissionMode;
+
+        let approval_rank = |a: Approval| match a {
+            Approval::Ask => 0u8,
+            Approval::Auto => 1,
+            Approval::Full => 2,
+        };
+
+        let mut next = self.session_spec.clone();
+
+        if let Some(live_c) = live.ceiling.filter(|c| *c < PermissionMode::Admin) {
+            next.ceiling = Some(match next.ceiling {
+                Some(cur) => cur.min(live_c),
+                None => live_c,
+            });
+        }
+
+        if let Some(live_p) = live.policy {
+            match &mut next.policy {
+                Some(cur) => {
+                    if cur.whose != live_p.whose {
+                        return Err("Access revoked: account changed".to_string());
+                    }
+                    match (&mut cur.allowed_skills, live_p.allowed_skills) {
+                        (Some(c), Some(l)) => c.retain(|s| l.contains(s)),
+                        (None, Some(l)) => cur.allowed_skills = Some(l),
+                        (_, None) => {}
+                    }
+                    match (&mut cur.allowed_models, live_p.allowed_models) {
+                        (Some(c), Some(l)) => c.retain(|m| l.contains(m)),
+                        (None, Some(l)) => cur.allowed_models = Some(l),
+                        (_, None) => {}
+                    }
+                    match (&mut cur.allowed_tools, live_p.allowed_tools) {
+                        (Some(c), Some(l)) => c.retain(|t| l.contains(t)),
+                        (None, Some(l)) => cur.allowed_tools = Some(l),
+                        (_, None) => {}
+                    }
+                    cur.locked |= live_p.locked;
+                }
+                None => {
+                    next.policy = Some(live_p);
+                }
+            }
+        }
+
+        if let Some(live_a) = live.approval {
+            next.approval = Some(match next.approval {
+                Some(cur) if approval_rank(cur) <= approval_rank(live_a) => cur,
+                _ => live_a,
+            });
+        }
+        if next.ceiling.is_some() && next.approval == Some(Approval::Full) {
+            next.approval = Some(Approval::Ask);
+        }
+
+        if !self.model_id.is_empty() {
+            if let Some(allowed) = next.policy.as_ref().and_then(|p| p.allowed_models.as_ref()) {
+                if !allowed.iter().any(|m| m == &self.model_id) {
+                    return Err(format!(
+                        "Access revoked: model '{}' is no longer allowed",
+                        self.model_id
+                    ));
+                }
+            }
+        }
+
+        let turn_skill = self
+            .tools
+            .builtins
+            .turn_place
+            .as_ref()
+            .and_then(|p| p.skill.as_deref());
+        let active_skill = self.active_skill.as_ref().map(|s| s.name.as_str());
+        for skill in [turn_skill, active_skill].into_iter().flatten() {
+            if next
+                .policy
+                .as_ref()
+                .is_some_and(|p| !p.is_skill_allowed(skill))
+            {
+                return Err(format!(
+                    "Access revoked: app '{}' is no longer allowed",
+                    skill
+                ));
+            }
+        }
+
+        if next != self.session_spec {
+            self.respec(|spec| *spec = next);
+        }
+        Ok(())
+    }
 }
 
 /// The memory scope a turn's place sets on the profile (`turn_place::bind`).
