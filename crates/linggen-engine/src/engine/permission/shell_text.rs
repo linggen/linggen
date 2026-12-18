@@ -22,6 +22,39 @@ pub(super) fn strip_heredoc_bodies(cmd: &str) -> String {
     stripped(cmd).unwrap_or_else(|| cmd.to_string())
 }
 
+/// The command with heredoc bodies removed, even when the program reading
+/// them is not `cat` or `tee`. A body's parentheses are data for that
+/// program (`python3 - <<'EOF'`), not a subshell of the shell that is
+/// about to `cd`. When a body cannot be delimited, the command is
+/// unchanged, so a `cd` stays unfollowed.
+pub(super) fn command_without_heredoc_bodies(cmd: &str) -> String {
+    if !cmd.contains("<<") {
+        return cmd.to_string();
+    }
+    without_bodies(cmd).unwrap_or_else(|| cmd.to_string())
+}
+
+/// Drop every delimited heredoc body. Unlike [`stripped`], the reader
+/// does not have to be a data program: the body is still not this shell's
+/// syntax. `None` when a delimiter cannot be read or a terminator never
+/// comes, or a quote on a command line stays open.
+fn without_bodies(cmd: &str) -> Option<String> {
+    let mut out = String::with_capacity(cmd.len());
+    let mut lines = cmd.split_inclusive('\n');
+    while let Some(line) = lines.next() {
+        let (kept, docs) = split_heredocs(line)?;
+        if docs.is_empty() {
+            out.push_str(line);
+            continue;
+        }
+        for doc in &docs {
+            take_body(&mut lines, doc)?;
+        }
+        out.push_str(&kept);
+    }
+    Some(out)
+}
+
 /// Every line outside a body must be plain and ordinary, heredoc or not:
 /// a body is found by reading the lines around it as the shell does, and
 /// one construct read differently (a comment's apostrophe, `$'…'`, an

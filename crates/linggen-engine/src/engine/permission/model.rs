@@ -7,7 +7,7 @@
 use super::claude_rules::{ClaudeCall, ClaudeRules, Facts};
 use super::classify::{classify_bash, dequote, literal_shell_commands, reads_sed_lines};
 use super::pattern_text::text_words;
-use super::shell_text::strip_heredoc_bodies;
+use super::shell_text::{command_without_heredoc_bodies, strip_heredoc_bodies};
 use super::store::SessionPermissions;
 use super::read_scope::{self, ReadDecision, ReadOrigin, ReadStart};
 pub use crate::permission_mode::PermissionMode;
@@ -2114,7 +2114,11 @@ pub(super) fn is_odd_space(c: char) -> bool {
 /// Parentheses, braces, backticks and `$(` open a scope the shell leaves
 /// again (a subshell's `cd` does not outlive it) — not worth following.
 fn has_subshell_syntax(cmd: &str) -> bool {
-    shell_words(cmd).iter().any(|w| {
+    // Parentheses inside a heredoc belong to the program that reads it.
+    // They must not stop a leading `cd` from applying to the commands
+    // that run before that program.
+    let cmd = command_without_heredoc_bodies(cmd);
+    shell_words(&cmd).iter().any(|w| {
         let t = w.trim();
         let quoted = t.starts_with('"') || t.starts_with('\'');
         !quoted && t.contains(['(', ')', '{', '}', '`'])

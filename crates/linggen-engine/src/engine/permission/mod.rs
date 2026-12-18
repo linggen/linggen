@@ -2012,6 +2012,81 @@ mod tests {
         }
     }
 
+    /// The shell is standing somewhere else. `cd <write_dir> && rm rel` is
+    /// judged inside that folder: the request names the real file, and a
+    /// removal there is not asked.
+    #[test]
+    fn a_relative_removal_after_cd_is_judged_in_that_folder() {
+        let (ws, sp) = granted_workspace("cd-rm");
+        let elsewhere = ws.parent().unwrap().to_path_buf();
+        let rel = "crates/linggen-engine/src/engine/permission/bench_tests.rs";
+        let cmd = format!("cd {} && rm -f {rel}", ws.display());
+        let targets = command_targets(&cmd, &elsewhere);
+        let real = ws.join(rel);
+        assert!(
+            targets.iter().any(|p| p == &real),
+            "from {}: {targets:?}",
+            elsewhere.display()
+        );
+        assert!(
+            matches!(bash(&cmd, &elsewhere, &sp), PermissionCheckResult::Allowed),
+            "{:?}",
+            bash(&cmd, &elsewhere, &sp)
+        );
+        // The same removal outside the grant names that folder. The card
+        // may lead with the `cd` destination; either way it is the folder
+        // the command reaches, not where the shell was standing.
+        let outside = elsewhere.join("other").canonicalize().unwrap();
+        let cmd = format!("cd {} && rm -f secret.txt", outside.display());
+        let real = outside.join("secret.txt");
+        assert!(
+            command_targets(&cmd, &ws).iter().any(|p| p == &real),
+            "{:?}",
+            command_targets(&cmd, &ws)
+        );
+        let path = prompted_path(bash(&cmd, &ws, &sp));
+        assert!(
+            path.starts_with(&outside.display().to_string()),
+            "{path} (shell was {})",
+            ws.display()
+        );
+    }
+
+    /// The command from sess-1797534336-4a91abd0: `cd <write_dir> && rm rel
+    /// && python3 - <<'EOF'`. Parentheses in the heredoc are the program's
+    /// text. They used to freeze the folder, so the removal was shown under
+    /// the cargo registry the shell had stood in earlier.
+    #[test]
+    fn a_heredoc_after_cd_does_not_pin_the_removal_to_the_old_folder() {
+        let (ws, sp) = granted_workspace("cd-heredoc");
+        let elsewhere = ws.parent().unwrap().to_path_buf();
+        let rel = "crates/linggen-engine/src/engine/permission/bench_tests.rs";
+        let cmd = format!(
+            "cd {ws} && rm -f {rel} && python3 - <<'EOF'\n\
+             s=open(p).read()\n\
+             open(p,'w').write(s)\n\
+             EOF\n\
+             git diff --stat",
+            ws = ws.display()
+        );
+        let real = ws.join(rel);
+        let targets = command_targets(&cmd, &elsewhere);
+        assert!(
+            targets.iter().any(|p| p == &real),
+            "from {}: {targets:?}",
+            elsewhere.display()
+        );
+        assert!(
+            targets.iter().all(|p| p != &elsewhere.join(rel)),
+            "pinned to the old folder: {targets:?}"
+        );
+        assert!(
+            matches!(bash(&cmd, &elsewhere, &sp), PermissionCheckResult::Allowed),
+            "{:?}",
+            bash(&cmd, &elsewhere, &sp)
+        );
+    }
+
     #[test]
     fn an_upward_path_after_cd_is_resolved_from_where_the_shell_stands() {
         let (ws, sp) = granted_workspace("after-cd");
