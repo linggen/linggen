@@ -18,6 +18,7 @@ import { contentBlockSummary } from '../components/chat/utils/content-block';
 import type { AskUserAnswer, ChatMessage, ContentBlock } from '../types';
 import { sessionApi, usesApi, workspaceApi } from '../lib/endpoints';
 import { ApiError, apiErrorMessage, apiPost } from '../lib/api';
+import { rememberBang } from '../lib/bangHistory.mts';
 import { isRestartCommand, requestRestart } from '../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../lib/newChatCommand.mts';
 import { isSolveCommand, solveSuggestion } from '../lib/solveCommand.mts';
@@ -203,6 +204,7 @@ export function useChatActions(
 
     // ! prefix — direct bash execution (CC-style)
     if (trimmed.startsWith('!') && trimmed.length > 1) {
+      rememberBang(trimmed);
       const cmd = trimmed.slice(1);
       const ts = new Date();
       chat.addMessage({

@@ -30,6 +30,7 @@ import { language } from '../../lib/i18n';
 import { switchDraft } from '../../lib/chatDrafts.mts';
 import { useUiStore } from '../../stores/uiStore';
 import { replyAddressee } from '../../lib/replyTo.mts';
+import { bangCompletion, readBangHistory, typingBang } from '../../lib/bangHistory.mts';
 import { isRestartCommand, restartSuggestion } from '../../lib/restartCommand.mts';
 import { isNewChatCommand, newChatSuggestion } from '../../lib/newChatCommand.mts';
 import { isSolveCommand, solveSuggestion } from '../../lib/solveCommand.mts';
@@ -458,6 +459,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
   // The list is open only while something matches: with nothing to pick,
   // Enter sends what was typed.
   const slashOpen = showSkillDropdown && skillSuggestions.length > 0;
+  // A phone keyboard has no Tab. The ghost sits behind the field, so it only
+  // shows once `!` is typed — the empty-field hint stays the model's line.
+  const bangFull = !mobile && !slashOpen && !showAgentDropdown && !fileDropdownVisible
+    ? bangCompletion(readBangHistory(), chatInput)
+    : undefined;
+  const bashMode = typingBang(chatInput);
 
   const applySuggestion = useCallback((suggestion: typeof skillSuggestions[number]) => {
     const beforeSlash = chatInput.substring(0, chatInput.lastIndexOf('/'));
@@ -625,8 +632,13 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           onPick={(text) => onSendMessage(text)}
         />
         {voiceBar}
-        <div data-testid="chat-input" data-busy={isRunning ? 'true' : 'false'}
-          className="flex gap-2 bg-white dark:bg-black/20 p-1.5 rounded-xl border border-slate-300/80 dark:border-white/10 relative items-end">
+        <div data-testid="chat-input" data-busy={isRunning ? 'true' : 'false'} data-bash={bashMode ? 'true' : undefined}
+          className={cn(
+            'flex gap-2 p-1.5 rounded-xl border relative items-end',
+            bashMode
+              ? 'bg-amber-50 border-amber-400 dark:bg-amber-950/50 dark:border-amber-500/50'
+              : 'bg-white border-slate-300/80 dark:bg-black/20 dark:border-white/10',
+          )}>
           {slashOpen && (
             <div className="absolute bottom-full left-0 right-0 mb-2 bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/10 rounded-lg shadow-xl max-h-52 overflow-y-auto z-[70]">
               <div className="px-3 py-2 text-[11px] text-slate-500 border-b border-slate-200 dark:border-white/10">
@@ -766,6 +778,19 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               </button>
             </span>
           )}
+          <div className="relative flex-1 min-w-0">
+          {bangFull && (
+            <div
+              aria-hidden
+              className={cn(
+                'pointer-events-none absolute inset-0 overflow-hidden whitespace-pre leading-5',
+                mobile ? 'px-2 py-2.5 text-[16px]' : 'px-1.5 py-1.5 text-[14px]',
+              )}
+            >
+              <span className="invisible">{chatInput}</span>
+              <span data-testid="bang-hint" className="text-amber-700/45 dark:text-amber-200/40">{bangFull.slice(chatInput.length)}</span>
+            </div>
+          )}
           <textarea
             ref={inputRef}
             data-testid="chat-textarea"
@@ -849,7 +874,16 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               // Ignore Enter during IME composition (e.g. Chinese pinyin input)
               if (e.key === 'Enter' && (e.nativeEvent.isComposing || e.keyCode === 229)) return;
               // Tab or → takes the grey hint into the input; Enter then sends it.
-              // The hint shows only on an empty input, so → has nothing else to do.
+              // The model's hint shows only on an empty input, so → has nothing
+              // else to do. A `!` hint shows after what was typed, and → still
+              // moves the caret when it is not already at the end.
+              const atEnd = e.currentTarget.selectionStart === chatInput.length
+                && e.currentTarget.selectionEnd === chatInput.length;
+              if (bangFull && atEnd && !e.shiftKey && (e.key === 'Tab' || e.key === 'ArrowRight')) {
+                e.preventDefault();
+                setChatInput(bangFull);
+                return;
+              }
               if (hint && ((e.key === 'Tab' && !e.shiftKey) || e.key === 'ArrowRight')) {
                 e.preventDefault();
                 setChatInput(hint);
@@ -963,10 +997,12 @@ export const ChatInput: React.FC<ChatInputProps> = ({
               : mobile || addressee ? "Message..." : "Message... (/f files, / skills, Shift+Enter newline)"}
             rows={1}
             className={cn(
-              "flex-1 bg-transparent border-none outline-none resize-none leading-5 overflow-y-hidden",
+              "relative w-full bg-transparent border-none outline-none resize-none leading-5 overflow-y-hidden",
+              bashMode && "text-amber-950 dark:text-amber-100",
               mobile ? "px-2 py-2.5 text-[16px] min-h-[42px] max-h-[160px]" : "px-1.5 py-1.5 text-[14px] min-h-[34px] max-h-[200px]",
             )}
           />
+          </div>
           {isRunning && selectedMainRunningRunId && onCancelAgentRun && (
             <button
               onClick={() => onCancelAgentRun(selectedMainRunningRunId)}
