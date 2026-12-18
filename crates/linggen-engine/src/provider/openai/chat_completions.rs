@@ -9,6 +9,17 @@ use crate::provider::models::{StreamChunk, TokenUsage, ToolCallChunk};
 use anyhow::Result;
 use serde_json::Value;
 
+/// Bound the entire DeepSeek request, even while reasoning bytes keep arriving.
+const DEEPSEEK_CALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(20 * 60);
+
+fn bound_deepseek(client: &OpenAiClient, request: reqwest::RequestBuilder) -> reqwest::RequestBuilder {
+    if OpenAiClient::deepseek_wire(&client.base_url) && !client.linggen_account_live {
+        request.timeout(DEEPSEEK_CALL_LIMIT)
+    } else {
+        request
+    }
+}
+
 /// Gemini's OpenAI-compatible endpoint, which needs a few extra knobs.
 fn is_gemini(client: &OpenAiClient) -> bool {
     OpenAiClient::gemini_wire(&client.base_url)
@@ -38,7 +49,7 @@ pub(super) fn text_request(
     }
     // Apply reasoning effort per provider
     client.apply_effort(&mut req, reasoning_effort, is_gemini, model);
-    client.http.post(url).json(&req)
+    bound_deepseek(client, client.http.post(url).json(&req))
 }
 
 /// A turn with native tool calling.
@@ -72,7 +83,7 @@ pub(super) fn tool_request(
     }
     // Apply reasoning effort per provider
     client.apply_effort(&mut req, reasoning_effort, is_gemini, model);
-    client.http.post(url).json(&req)
+    bound_deepseek(client, client.http.post(url).json(&req))
 }
 
 fn usage_chunk(usage: OaiUsage) -> StreamChunk {
@@ -328,6 +339,33 @@ mod effort_tests {
                 request.get("reasoning_effort").is_none(),
                 "nothing chosen, nothing sent: the site's default"
             );
+        }
+    }
+
+    #[test]
+    fn deepseek_call_limit_bounds_both_requests() {
+        let client = OpenAiClient::new("https://api.deepseek.com/v1".into(), Some("k".into()));
+        let msgs = [ChatMessage::new("user", "hi")];
+        for request in [text_request(&client, "deepseek-flash", &msgs, None), tool_request(&client, "deepseek-flash", &msgs, vec![], None)] {
+            assert_eq!(request.build().unwrap().timeout().copied(), Some(DEEPSEEK_CALL_LIMIT));
+        }
+        let other = OpenAiClient::new("https://api.openai.com/v1".into(), None);
+        assert_eq!(text_request(&other, "gpt-5", &msgs, None).build().unwrap().timeout(), None);
+    }
+
+    #[test]
+    fn deepseek_effort_off_low_and_default() {
+        for request in both("https://api.deepseek.com/v1", "deepseek-flash", Some("off")) {
+            assert_eq!(request["thinking"]["type"], "disabled");
+            assert!(request.get("reasoning_effort").is_none());
+        }
+        for request in both("https://api.deepseek.com/v1", "deepseek-flash", Some("low")) {
+            assert_eq!(request["reasoning_effort"], "low");
+            assert!(request.get("thinking").is_none());
+        }
+        for request in both("https://api.deepseek.com/v1", "deepseek-flash", None) {
+            assert!(request.get("thinking").is_none());
+            assert!(request.get("reasoning_effort").is_none());
         }
     }
 

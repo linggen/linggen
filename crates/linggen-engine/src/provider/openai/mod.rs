@@ -402,6 +402,14 @@ impl OpenAiClient {
         model: &str,
     ) {
         if !self.linggen_account_live {
+            if Self::deepseek_wire(&self.base_url) {
+                match effort {
+                    Some("off") => req["thinking"] = serde_json::json!({"type": "disabled"}),
+                    Some(level @ ("low" | "high" | "max")) => req["reasoning_effort"] = serde_json::json!(level),
+                    _ => {}
+                }
+                return;
+            }
             return Self::apply_reasoning_effort(req, effort, is_gemini, model);
         }
         if let Some(level) = effort {

@@ -114,17 +114,22 @@ pub fn current() -> CloudModels {
         return held;
     }
     let read = read_kept().unwrap_or_else(CloudModels::first_run);
-    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(read.clone());
-    read
+    // Another caller may have filled it while the file was read: theirs stands.
+    let mut slot = CURRENT.write().unwrap_or_else(|e| e.into_inner());
+    slot.get_or_insert(read).clone()
 }
 
 /// A test's own model among the ones in force (memory only, never kept on disk).
 #[cfg(test)]
 pub(crate) fn add_for_test(model: CloudModel) {
-    let mut held = current();
+    let loaded = current();
+    // Read and write under one lock: tests run in parallel, and a read-then-write
+    // lets one test's add drop another's model.
+    let mut slot = CURRENT.write().unwrap_or_else(|e| e.into_inner());
+    let mut held = slot.take().unwrap_or(loaded);
     held.models.retain(|m| m.id != model.id);
     held.models.push(model);
-    *CURRENT.write().unwrap_or_else(|e| e.into_inner()) = Some(held);
+    *slot = Some(held);
 }
 
 /// Take a body the site answered; keep it when it is good. True when it changed.

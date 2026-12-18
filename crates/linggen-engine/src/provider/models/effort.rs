@@ -123,6 +123,7 @@ fn chatgpt_choices(row: &ModelConfig, catalog: &chatgpt_catalog::Snapshot) -> Ve
 
 fn key_choices(row: &ModelConfig) -> Vec<&'static str> {
     let wire: &[&str] = match row.provider_kind() {
+        ProviderKind::OpenAiCompatible if OpenAiClient::deepseek_wire(&row.url) => &["off", "low", "high", "max"],
         ProviderKind::OpenAiCompatible if OpenAiClient::model_supports_reasoning(
             &row.model, OpenAiClient::gemini_wire(&row.url),
         ) => &OpenAiClient::EFFORT_VALUES,
@@ -192,6 +193,10 @@ fn passes_legacy_gate(row: &ModelConfig, value: &str) -> bool {
 pub(super) fn resolve(row: &ModelConfig, ask: &EffortAsk<'_>) -> Resolved {
     let omit = |held_back| Resolved { effort: Effort(None), held_back };
     let by_default = |held_back| {
+        // Own-key DeepSeek thinks by default; with no choice made, send nothing and keep that.
+        if row.sign_in() == SignIn::Key && OpenAiClient::deepseek_wire(&row.url) {
+            return omit(held_back);
+        }
         let level = default_level(row, &choices(row), &chatgpt_catalog::current());
         Resolved { effort: Effort(level.map(str::to_string)), held_back }
     };
@@ -301,6 +306,14 @@ mod tests {
 
     fn sent(row: &ModelConfig, ask: EffortAsk<'_>) -> Option<String> {
         resolve(row, &ask).effort.wire().map(str::to_string)
+    }
+
+    #[test]
+    fn deepseek_effort_choices_keep_the_provider_default() {
+        let r = row("deepseek-flash", "deepseek", "https://api.deepseek.com/v1", None, None);
+        assert_eq!(choices(&r), ["off", "low", "high", "max"]);
+        assert_eq!(sent(&r, EffortAsk::default()), None);
+        assert_eq!(sent(&r, EffortAsk { session: Some("off"), ..EffortAsk::default() }).as_deref(), Some("off"));
     }
 
     #[test]
