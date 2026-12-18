@@ -51,9 +51,10 @@ export const RolesPanel: React.FC<{
               type="button"
               className="ml-auto text-[11px] text-slate-500 underline"
               disabled={busyKey(role.id)}
-              onClick={() => setEditing({ role })}
+              aria-expanded={editing?.role.id === role.id}
+              onClick={() => setEditing(now => (now?.role.id === role.id ? null : { role }))}
             >
-              {WORDS.edit}
+              {editing?.role.id === role.id ? WORDS.collapse : WORDS.edit}
             </button>
           </li>
         ))}
@@ -64,7 +65,8 @@ export const RolesPanel: React.FC<{
           type="button"
           className={chipCls(false)}
           disabled={busyKey('new')}
-          onClick={() => setEditing({ role: emptyRole() })}
+          aria-expanded={editing?.role.id === ''}
+          onClick={() => setEditing(now => (now?.role.id === '' ? null : { role: emptyRole() }))}
         >
           <Plus size={11} className="inline mr-1" />{WORDS.newRole}
         </button>

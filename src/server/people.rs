@@ -17,7 +17,7 @@
 //!   against the day's tokens they have used.
 //!
 //! The owner has no row and no limit. New members inherit the editable
-//! guest preset, initially chat and Lingjing with no shared models.
+//! guest preset, initially chat and Lingjing on Linggen Cloud's model.
 //! Legacy individual rows retain their previous settings. A room's guest keeps the room's own config as its
 //! ceiling (`chat::policy`), the same type, built in the same place.
 
@@ -887,7 +887,7 @@ mod tests {
     }
 
     /// Nobody having set anything: falls back to the `guest` preset (chat,
-    /// `["lingjing"]`, no model).
+    /// `["lingjing"]`, Linggen Cloud's model).
     #[test]
     fn a_person_nobody_set_anything_for_falls_back_to_guest_preset() {
         let people = People::default();
@@ -904,10 +904,10 @@ mod tests {
             people.ceiling_of(&friend(), &installed),
             Ceiling {
                 skills: vec!["lingjing".to_string()],
-                models: vec![]
+                models: vec![crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string()]
             }
         );
-        assert_eq!(people.refusal_for(&friend(), 0), Some(Refusal::NoModel));
+        assert_eq!(people.refusal_for(&friend(), 0), None, "the guest preset starts on Linggen Cloud");
     }
 
     /// Settings are set by key and read back; a bad one changes nothing.
@@ -1009,6 +1009,9 @@ mod tests {
     #[test]
     fn a_turn_is_refused_with_no_model_and_over_the_limit() {
         let mut people = People::default();
+        people
+            .set(&friend(), &settings(serde_json::json!({"models": []})))
+            .unwrap();
         assert_eq!(people.refusal_for(&friend(), 0), Some(Refusal::NoModel));
         people
             .set(
@@ -1323,7 +1326,7 @@ mod tests {
                     "name": "Guest",
                     "level": "chat",
                     "apps": ["lingjing"],
-                    "models": [],
+                    "models": ["qwen3.8-flash"],
                     "daily_tokens": null,
                     "default_mode": "ask",
                     "maximum_mode": "ask"
@@ -1333,7 +1336,7 @@ mod tests {
                     "name": "Family",
                     "level": "chat",
                     "apps": [],
-                    "models": [],
+                    "models": ["qwen3.8-flash"],
                     "daily_tokens": null,
                     "default_mode": "auto",
                     "maximum_mode": "auto"

@@ -45,14 +45,16 @@ pub(crate) struct Role {
 fn no_apps() -> Option<Vec<String>> { Some(Vec::new()) }
 
 /// The editable preset roles seeded for new households and legacy v1 files.
+/// Each starts on Linggen Cloud's model, so a new member can chat at once.
 pub(crate) fn default_roles() -> Vec<Role> {
+    let cloud = || vec![crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string()];
     vec![
         Role {
             id: DEFAULT_ROLE_ID.to_string(),
             name: "Guest".to_string(),
             level: PermissionMode::Chat,
             apps: Some(vec!["lingjing".to_string()]),
-            models: Vec::new(),
+            models: cloud(),
             daily_tokens: None,
             default_mode: RoleMode::Ask,
             maximum_mode: RoleMode::Ask,
@@ -62,7 +64,7 @@ pub(crate) fn default_roles() -> Vec<Role> {
             name: "Family".to_string(),
             level: PermissionMode::Chat,
             apps: Some(Vec::new()),
-            models: Vec::new(),
+            models: cloud(),
             daily_tokens: None,
             default_mode: RoleMode::Auto,
             maximum_mode: RoleMode::Auto,

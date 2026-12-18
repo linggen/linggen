@@ -209,18 +209,21 @@ export function emptyRole(): Role {
   };
 }
 
+/** Linggen Cloud's model (`LINGGEN_CLOUD_MODEL_ID`): what a preset role starts on, so its people can chat at once. */
+export const CLOUD_MODEL_ID = 'qwen3.8-flash';
+
 /** The two roles a household starts from. The name is a label only: what a role allows is
  *  its fields, and what a person may do is never read from a role's name. */
 export const ROLE_PRESETS: readonly { key: 'guest' | 'family'; label: string; role: Role }[] = [
   {
     key: 'guest',
     label: 'Guest',
-    role: { id: '', name: 'Guest', level: 'chat', apps: ['lingjing'], models: [], daily_tokens: null, default_mode: 'ask', maximum_mode: 'ask' },
+    role: { id: '', name: 'Guest', level: 'chat', apps: ['lingjing'], models: [CLOUD_MODEL_ID], daily_tokens: null, default_mode: 'ask', maximum_mode: 'ask' },
   },
   {
     key: 'family',
     label: 'Family',
-    role: { id: '', name: 'Family', level: 'chat', apps: [], models: [], daily_tokens: null, default_mode: 'auto', maximum_mode: 'auto' },
+    role: { id: '', name: 'Family', level: 'chat', apps: [], models: [CLOUD_MODEL_ID], daily_tokens: null, default_mode: 'auto', maximum_mode: 'auto' },
   },
 ];
 
@@ -366,6 +369,7 @@ export const WORDS = {
     kept: 'Signed in: the account already had settings, so those stand.',
   },
   edit: 'Edit',
+  collapse: 'Collapse',
   roles: 'Roles',
   rolesIntro: 'A role is a set of settings the people given it share.',
   noRoles: 'No roles yet. Start from a preset or make one of your own.',

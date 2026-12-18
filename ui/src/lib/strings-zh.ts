@@ -73,6 +73,7 @@ export const ZH: Record<string, string> = {
   'A role is a set of settings the people given it share.': '同一角色的成员共享这组权限设置。',
   'No roles yet. Start from a preset or make one of your own.': '还没有角色。可选择预设或自建角色。',
   'New role': '新建角色',
+  'Collapse': '收起',
   'Add {name}': '添加 {name}',
   'Role': '角色',
   'Their own settings': '个人设置',
