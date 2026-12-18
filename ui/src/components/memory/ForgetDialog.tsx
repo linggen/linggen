@@ -63,7 +63,7 @@ export const ForgetDialog: React.FC<{
         <TextField label="Older than" value={until} placeholder="YYYY-MM-DD" onChange={setUntil} />
       </div>
       <p className="text-xs text-slate-500 dark:text-slate-400" data-testid="forget-count">
-        {!narrowed ? 'Pick a type, a source or a date.' : count === null ? 'Counting…' : `${count} row${count === 1 ? '' : 's'} match.`}
+        {!narrowed ? 'Pick a type, a source or a date.' : count === null ? 'Counting…' : (count === 1 ? '1 row matches.' : `${count} rows match.`)}
       </p>
       {failure && <p role="alert" className="text-xs text-red-600 dark:text-red-400">{failure}</p>}
       <div className="flex justify-end gap-2">
