@@ -34,7 +34,8 @@ impl Tool for TaskTool {
             "properties": {
                 "target_agent_id": {"type": "string", "description": "ID of the agent to delegate to"},
                 "task": {"type": "string", "description": "Task description for the target agent"},
-                "run_in_background": {"type": "boolean", "description": "Run beside the chat and return a task id; you will be told in a new turn when it ends. Use TaskOutput and TaskStop to manage it."}
+                "run_in_background": {"type": "boolean", "description": "Run beside the chat and return a task id; you will be told in a new turn when it ends. Use TaskOutput and TaskStop to manage it."},
+                "model": {"type": "string", "description": "Model id the helper runs on, e.g. a cheaper one for narrow work. Omit to use the agent's own model, else yours. An unknown id is refused with the list."}
             },
             "required": ["target_agent_id", "task"]
         })
@@ -42,7 +43,7 @@ impl Tool for TaskTool {
     fn legacy_schema_entry(&self) -> Value {
         json!({
             "name": "Task",
-            "args": {"target_agent_id": "string", "task": "string", "run_in_background": "bool?"},
+            "args": {"target_agent_id": "string", "task": "string", "run_in_background": "bool?", "model": "string?"},
             "returns": "{agent_outcome}",
             "notes": "Delegates a task to another agent. Subject to max delegation depth."
         })
@@ -70,6 +71,12 @@ mod task_tests {
         assert_eq!(TaskTool.legacy_schema_entry()["args"]["run_in_background"], "bool?");
         let args: TaskArgs = serde_json::from_value(json!({"target_agent_id": "ling", "task": "test"})).unwrap();
         assert!(!args.run_in_background);
+        assert!(args.model.is_none());
+        assert_eq!(schema["properties"]["model"]["type"], "string");
+        assert_eq!(TaskTool.legacy_schema_entry()["args"]["model"], "string?");
+        let args: TaskArgs =
+            serde_json::from_value(json!({"target_agent_id": "ling", "task": "t", "model": "gpt-6-luna"})).unwrap();
+        assert_eq!(args.model.as_deref(), Some("gpt-6-luna"));
     }
 
     /// One entrance: a Task call that reaches `Tools::execute` is refused.

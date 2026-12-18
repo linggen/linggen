@@ -13,6 +13,10 @@ pub(crate) struct TaskArgs {
     /// turn of its own (doc/background-tasks-spec.md).
     #[serde(default)]
     pub(crate) run_in_background: bool,
+    /// The model the helper runs on; none: its agent's own, else the
+    /// parent's (`AgentEngine::run_as_child`).
+    #[serde(default)]
+    pub(crate) model: Option<String>,
 }
 
 #[cfg(test)]
@@ -62,6 +66,7 @@ mod task_tests {
             target_agent_id: "ling".into(),
             task: "test".into(),
             run_in_background: true,
+            model: None,
         };
         let error = tools.validate_delegation(&args).err().unwrap().to_string();
         assert!(error.contains("run_in_background needs a session"), "{error}");
@@ -336,9 +341,8 @@ pub(crate) async fn run_delegation(
     manager: Arc<AgentManager>,
     ws_root: PathBuf,
     caller_id: String,
-    // The model the parent's turn runs on: a child whose agent declares none
-    // runs on it.
-    parent_model: String,
+    // The parent's model and the one the call named, if any.
+    model: crate::engine::model_choice::ChildModel,
     target_agent_id: String,
     task: String,
     parent_run_id: Option<String>,
@@ -447,10 +451,10 @@ pub(crate) async fn run_delegation(
     spec.read_origin = read_origin;
     spec.beside_app = beside_app;
     spec.apply(&mut engine);
-    // The parent's model unless the agent declares its own; under a guest's
-    // policy a model the room shares.
+    // The model the call named; else the parent's unless the agent declares
+    // its own; under a guest's policy a model the room shares.
     engine
-        .run_as_child(&parent_model, &format!("subagent '{target_agent_id}'"))
+        .run_as_child(&model, &format!("subagent '{target_agent_id}'"))
         .await;
     // A separate ceiling survives policy and skill changes in the child.
     engine.cfg.delegated_allowed_tools = parent_allowed_tools;

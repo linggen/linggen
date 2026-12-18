@@ -266,7 +266,12 @@ Their results return to the parent, not the whole working thread. Depth is
 bounded and cancellation cascades. `SendMessage` addresses a running child
 or its parent, not another device. A background task's end can open a turn;
 a delegated job is not finished until its own background work has ended.
-See [background tasks](background-tasks-spec.md). An external `agent_run`
+See [background tasks](background-tasks-spec.md). A helper runs on the
+model its `Task` call names (`model`); else on the model its agent file
+declares; else on the parent's. A named model never gives way to another:
+one this asker may not run is refused before the helper starts, with the
+list it may name — the same check `agent_run`'s `model` passes
+(`model_choice::named`). An external `agent_run`
 is instead a kept session that asks its caller through [MCP](mcp-spec.md#agents-agent_run-agent_status-agent_permit-agent_end).
 
 ## Mission system (scheduler)

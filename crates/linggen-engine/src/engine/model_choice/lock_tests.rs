@@ -42,8 +42,8 @@ const CHECK_CALLERS: &[(&str, usize, &str)] = &[
     ),
     (
         "src/server/mcp_agent.rs",
-        2,
-        "agent_run refuses an unknown model; the model list marks the default",
+        1,
+        "the model list marks the default",
     ),
     (
         "src/server/old_claude.rs",

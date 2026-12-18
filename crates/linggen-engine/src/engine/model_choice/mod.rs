@@ -276,6 +276,33 @@ pub fn live(models: &ModelManager, asker: Asker<'_>, id: &str) -> Result<String,
     is_shared.then_some(live).ok_or(Why::NotShared)
 }
 
+/// A model a caller names for a delegated run (`agent_run`'s `model`, a
+/// `Task`'s `model`): the id it runs as, or a refusal that lists the models
+/// this asker may name. A named model never gives way to another — the
+/// caller asked for this one — so it is refused here, before the run starts.
+pub fn named(models: &ModelManager, asker: Asker<'_>, id: &str) -> Result<String, String> {
+    if let Ok(model) = live(models, asker, id) {
+        return Ok(model);
+    }
+    // A live-voice row is in none of these: the manager's chat models.
+    let mut ids: Vec<String> = match asker {
+        Asker::Owner => models.model_ids(),
+        Asker::Guest(shared) => shared.iter().filter_map(|m| models.resolve_id(m)).collect(),
+    };
+    ids.sort();
+    ids.dedup();
+    Err(format!("unknown model '{id}'. Available: {}", ids.join(", ")))
+}
+
+/// The model a Task child is started with: its parent's, and the one the
+/// call named, if it named one ([`AgentEngine::run_as_child`] decides).
+#[derive(Debug, Clone)]
+pub struct ChildModel {
+    pub parent: String,
+    /// Already checked by [`named`] at the delegation dispatch.
+    pub named: Option<String>,
+}
+
 /// Whether this machine has a model by `id` (or a successor of it).
 pub fn is_here(models: &ModelManager, id: &str) -> bool {
     models.has_model(id)
@@ -501,15 +528,26 @@ impl AgentEngine {
         self.tell_replaced(choice).await;
     }
 
-    /// Start a Task child: it runs on its parent's model, as a Claude Code
-    /// subagent does — unless its agent declares a model of its own
-    /// (`declares_own_model`), which wins. The child is asked as its policy
+    /// The model a `Task` call names, checked for the asker this engine's
+    /// policy names (the child inherits that policy) — or why it is refused.
+    /// The delegation dispatch asks it before a child is spawned.
+    pub(crate) fn task_model(&self, model: Option<&str>) -> anyhow::Result<Option<String>> {
+        let Some(id) = model else { return Ok(None) };
+        let asked_by = self.asked_by();
+        named(&self.model_manager, asked_by.asker(), id)
+            .map(Some)
+            .map_err(|e| anyhow::anyhow!(e))
+    }
+
+    /// Start a Task child. The model the call named wins; else it runs on
+    /// its parent's model, as a Claude Code subagent does — unless its agent
+    /// declares a model of its own (`declares_own_model`). The child is asked as its policy
     /// names: an owner's runs the parent's model, a guest's the parent's too
     /// (the room shares it) or the first the room shares. Whether a model
     /// that cannot run gives way follows the parent's session
     /// ([`Switching::session_allows`]). The one entrance of a Task child is the
     /// delegation dispatch (`dispatch.rs`), which always knows the parent's model.
-    pub async fn run_as_child(&mut self, parent_model: &str, place: &str) {
+    pub async fn run_as_child(&mut self, model: &ChildModel, place: &str) {
         let asker = self
             .tools
             .builtins
@@ -521,7 +559,8 @@ impl AgentEngine {
             asker,
             may_switch: self.switching(session.as_deref()).session_allows(),
         };
-        let asked = Some(parent_model).filter(|_| !self.declares_own_model);
+        let inherited = Some(model.parent.as_str()).filter(|_| !self.declares_own_model);
+        let asked = model.named.as_deref().or(inherited);
         let choice = resolve(&self.model_manager, asked, &self.default_model_id, rule);
         self.run_on(&choice, place).await;
     }

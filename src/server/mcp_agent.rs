@@ -211,21 +211,13 @@ pub async fn run(
     let model = if let Some(model) = model {
         let models = state.manager.models.read().await;
         // A delegated run never falls back: a model this machine lacks is
-        // refused here, before the run starts. Not `model_choice::resolve`'s
-        // answer: `resolve` would give way to a standing model, and the caller
-        // asked for this one by name.
-        let resolved = crate::engine::model_choice::live(
+        // refused here, before the run starts — the one check a `Task`'s
+        // `model` passes too.
+        Some(crate::engine::model_choice::named(
             &models,
             crate::engine::model_choice::Asker::Owner,
             model,
-        )
-        .ok();
-        // The ids it may name: the manager's chat models (a live-voice row
-        // is in none of them).
-        let mut ids = models.model_ids();
-        ids.sort();
-        drop(models);
-        Some(validate_model(model, resolved, &ids)?)
+        )?)
     } else {
         None
     };
@@ -915,10 +907,6 @@ fn validate_options(
         return Err("model cannot be used with session_id".into());
     }
     Ok(())
-}
-
-fn validate_model(model: &str, resolved: Option<String>, ids: &[String]) -> Result<String, String> {
-    resolved.ok_or_else(|| format!("unknown model '{model}'. Available: {}", ids.join(", ")))
 }
 
 /// A delegated run's session. The day's session is none: a host neither
@@ -2135,12 +2123,6 @@ mod tests {
         assert!(require_session::<()>("missing", None)
             .unwrap_err()
             .contains("unknown session"));
-    }
-    #[test]
-    fn mcp_agent_rejects_unknown_model() {
-        assert!(validate_model("bad", None, &["good".into()])
-            .unwrap_err()
-            .contains("good"));
     }
 }
 

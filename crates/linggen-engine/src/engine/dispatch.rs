@@ -89,8 +89,9 @@ impl AgentEngine {
             action_idx: usize,
             manager: Arc<AgentManager>,
             caller_id: String,
-            /// The model the parent's turn runs on now: what the child inherits.
-            parent_model: String,
+            /// The model the parent's turn runs on now, and the one the call
+            /// named (checked here): what the child starts with.
+            model: crate::engine::model_choice::ChildModel,
             target_agent_id: String,
             task: String,
             parent_run_id: Option<String>,
@@ -112,13 +113,21 @@ impl AgentEngine {
         let mut spawns: Vec<DelegationSpawn> = Vec::new();
 
         for (i, da) in delegation_args {
-            match self.tools.builtins.validate_delegation(&da) {
-                Ok((manager, caller_id)) => {
+            let checked = self
+                .tools
+                .builtins
+                .validate_delegation(&da)
+                .and_then(|ok| Ok((ok, self.task_model(da.model.as_deref())?)));
+            match checked {
+                Ok(((manager, caller_id), named)) => {
                     spawns.push(DelegationSpawn {
                         action_idx: i,
                         manager,
                         caller_id,
-                        parent_model: self.model_id.clone(),
+                        model: crate::engine::model_choice::ChildModel {
+                            parent: self.model_id.clone(),
+                            named,
+                        },
                         target_agent_id: da.target_agent_id,
                         task: da.task,
                         parent_run_id: self.run_id.clone(),
@@ -199,7 +208,7 @@ impl AgentEngine {
                     spawn.manager,
                     ws,
                     spawn.caller_id,
-                    spawn.parent_model,
+                    spawn.model,
                     spawn.target_agent_id,
                     spawn.task,
                     spawn.parent_run_id,
@@ -273,7 +282,7 @@ impl AgentEngine {
                     spawn.manager,
                     ws,
                     spawn.caller_id,
-                    spawn.parent_model,
+                    spawn.model,
                     spawn.target_agent_id,
                     spawn.task,
                     spawn.parent_run_id,

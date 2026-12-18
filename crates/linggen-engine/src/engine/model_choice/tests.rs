@@ -253,7 +253,7 @@ async fn an_engine_on_its_own_model_runs_a_shared_one_for_a_guest() {
         .unwrap()
     };
     let mut owner = engine_on("gpt-6-luna");
-    owner.run_as_child("gpt-6.1-terra", "test").await;
+    owner.run_as_child(&from_parent("gpt-6.1-terra"), "test").await;
     assert_eq!(owner.model_id, "gpt-6.1-terra");
 
     let mut child = engine_on("gpt-6.1-terra");
@@ -262,7 +262,7 @@ async fn an_engine_on_its_own_model_runs_a_shared_one_for_a_guest() {
         ..Default::default()
     })
     .apply(&mut child);
-    child.run_as_child("gpt-6.1-terra", "test").await;
+    child.run_as_child(&from_parent("gpt-6.1-terra"), "test").await;
     assert_eq!(child.model_id, "gpt-6.2-sol");
 }
 
@@ -581,13 +581,42 @@ async fn a_task_child_runs_the_parents_model_unless_its_agent_declares_one() {
         let (manager, root) = (manager.clone(), dir.clone());
         async move {
             let mut child = manager.spawn_delegation_engine(&root, agent).await.unwrap();
-            child.run_as_child(parent, "test").await;
+            child.run_as_child(&from_parent(parent), "test").await;
+            child.model_id
+        }
+    };
+    let named_model = |agent: &'static str| {
+        let (manager, root) = (manager.clone(), dir.clone());
+        async move {
+            let mut child = manager.spawn_delegation_engine(&root, agent).await.unwrap();
+            let model = ChildModel { parent: parent.into(), named: Some("gpt-6.2-sol".into()) };
+            child.run_as_child(&model, "test").await;
             child.model_id
         }
     };
     assert_eq!(child_model("plain").await, parent, "no model declared: the parent's");
     assert_eq!(child_model("inheriting").await, parent, "`inherit` declares none");
     assert_eq!(child_model("picky").await, "gpt-6-luna", "a declared model wins");
+    assert_eq!(named_model("plain").await, "gpt-6.2-sol", "a named model beats the parent's");
+    assert_eq!(named_model("picky").await, "gpt-6.2-sol", "a named model beats the agent's");
+}
+
+fn from_parent(parent: &str) -> ChildModel {
+    ChildModel { parent: parent.into(), named: None }
+}
+
+/// A model a caller names (`agent_run`, `Task`) runs as itself or its
+/// successor; an unknown one, or one a guest was not given, is refused with
+/// the list that asker may name.
+#[test]
+fn a_named_model_is_itself_or_refused_with_the_list() {
+    let m = models();
+    assert_eq!(named(&m, Asker::Owner, "gpt-6-sol").unwrap(), "gpt-6.2-sol");
+    let err = named(&m, Asker::Owner, "ghost").unwrap_err();
+    assert!(err.contains("unknown model 'ghost'") && err.contains("gpt-6.1-terra"), "{err}");
+    let shared = vec!["gpt-6-luna".to_string()];
+    let err = named(&m, Asker::Guest(&shared), "gpt-6.1-terra").unwrap_err();
+    assert!(err.ends_with("Available: gpt-6-luna"), "a guest is told only what it was given: {err}");
 }
 
 /// What a failed call says about the model is one of a few kinds, and the
