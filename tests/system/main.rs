@@ -32,6 +32,7 @@ mod frame_account;
 mod held_tasks;
 mod heralds;
 mod home_entries;
+mod kept_moments;
 mod hearing;
 mod mac_tools;
 mod memory_ops;

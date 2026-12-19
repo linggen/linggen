@@ -515,6 +515,9 @@ pub enum Store {
     Identity,
     /// The Linggen Cloud purchases Ling has thanked (`account::purchase`).
     Purchases,
+    /// App moments waiting for Yinyue to tell, kept past a restart
+    /// (`server::yinyue_moments::kept`).
+    Moments,
 }
 
 impl Store {
@@ -531,6 +534,7 @@ impl Store {
             Store::Welcome => "welcome",
             Store::Identity => "identity",
             Store::Purchases => "purchases",
+            Store::Moments => "moments",
         }
     }
 }

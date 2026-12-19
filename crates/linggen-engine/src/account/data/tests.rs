@@ -142,9 +142,10 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
-const STORES: [Store; 9] = [
+const STORES: [Store; 10] = [
     Store::Identity,
     Store::Purchases,
+    Store::Moments,
     Store::Activity,
     Store::Quests,
     Store::Media,
@@ -200,6 +201,7 @@ fn the_home_places_are_where_they_always_were() {
         (Store::Facts, "facts"),
         (Store::Topics, "topics"),
         (Store::Welcome, "welcome"),
+        (Store::Moments, "moments"),
     ] {
         assert_eq!(existing_place(kind).dir(), home.join(name), "{kind:?}");
     }
@@ -476,6 +478,7 @@ const STORE_ASKERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/perception/state.rs", 1, "the other device's reading, as the reader's account"),
     ("crates/linggen-engine/src/account/preferred.rs", 1, "an explicit preferred name, per account"),
     ("src/server/welcome.rs", 1, "the welcome's record, of the account this Mac stands as (or its home account at start)"),
+    ("src/server/yinyue_moments/kept.rs", 1, "the app moments waiting for her, of the account this Mac stands as"),
 ];
 
 /// The forms that decide by who the builder is, not by account: none of the
@@ -492,6 +495,7 @@ fn every_engine_store_door_asks_whose_it_is() {
     }
     let asks: Vec<String> = [
         "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Welcome", "Identity",
+        "Moments",
     ]
     .iter()
     .map(|v| format!("Store::{v}"))

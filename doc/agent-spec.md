@@ -323,7 +323,9 @@ for a quiet pause; big moments settle sooner. A moment visibly happening now
 can be timely; an explicitly asked moment needs an answer, not a cooldown.
 Discard stale moments: after 15 minutes, or after the `keep` its app gave (at
 most 12 hours) for a fact still true later, so it waits for the person to come
-back. A `news` moment is something the person has not seen (a crop ripened
+back. A moment kept past the default 15 minutes survives an engine restart:
+it waits on disk for the account it came under, and only that account hears
+it. A `news` moment is something the person has not seen (a crop ripened
 while they were away): she is asked to tell it, where a moment they watched
 only asks her to be there. She words the line herself or stays silent; engine kickoffs are hidden and event turns use the final `<say>` or `SILENT` contract.
 A moment belongs at the app's table when it names one, subject to presence

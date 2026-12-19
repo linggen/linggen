@@ -34,6 +34,8 @@ use std::time::Duration;
 
 use super::state::ServerState;
 
+mod kept;
+
 /// How often the gate is checked. Cheap: a lock, a few numbers, no model.
 const TICK_SECS: u64 = 5;
 /// The user at the screen with no input this long reads as "quiet for a while".
@@ -58,7 +60,7 @@ const BEAT_FRESH_SECS: u64 = 60;
 /// At least this long between two conversational exchanges in one session.
 const CONVERSE_GAP_SECS: u64 = 120;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct Moment {
     pub app: String,
     pub text: String,
@@ -102,7 +104,21 @@ pub(crate) fn language_of(moments: &[Moment]) -> Option<String> {
     moments.iter().rev().find_map(|m| m.lang.clone())
 }
 
+/// The moments waiting, of the account this Mac stands as. Locked only in
+/// [`queue_change`].
 static MOMENTS: Mutex<VecDeque<Moment>> = Mutex::new(VecDeque::new());
+
+/// Every change to the queue: made the current account's first, then
+/// `change`, then the kept moments on disk brought in line (`kept`) — so a
+/// moment worth keeping is on disk while it waits, from any path that adds
+/// or takes one.
+fn queue_change<R>(change: impl FnOnce(&mut VecDeque<Moment>) -> R) -> R {
+    let mut q = MOMENTS.lock().unwrap_or_else(|e| e.into_inner());
+    kept::follow(&mut q, crate::util::now_ts_secs());
+    let out = change(&mut q);
+    kept::sync(&q);
+    out
+}
 /// When she last said anything aloud — stamped by `emit_speak`, so a line an
 /// app had her say directly counts too.
 static LAST_SPOKE_AT: AtomicU64 = AtomicU64::new(0);
@@ -125,20 +141,21 @@ fn is_repeat_ask(moment: &Moment, queued: &VecDeque<Moment>, in_flight: &[Moment
 }
 
 pub(crate) fn push(moment: Moment) {
-    let mut q = MOMENTS.lock().unwrap_or_else(|e| e.into_inner());
-    let in_flight = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
-    if is_repeat_ask(&moment, &q, &in_flight) {
-        tracing::info!(
-            "[yinyue-moments] the same ask from {} again; one answer covers it",
-            moment.app
-        );
-        return;
-    }
-    drop(in_flight);
-    q.push_back(moment);
-    while q.len() > MAX_MOMENTS {
-        q.pop_front();
-    }
+    queue_change(|q| {
+        let in_flight = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
+        if is_repeat_ask(&moment, q, &in_flight) {
+            tracing::info!(
+                "[yinyue-moments] the same ask from {} again; one answer covers it",
+                moment.app
+            );
+            return;
+        }
+        drop(in_flight);
+        q.push_back(moment);
+        while q.len() > MAX_MOMENTS {
+            q.pop_front();
+        }
+    })
 }
 
 /// What the gate reads of the room — the presence beat, reduced.
@@ -447,10 +464,11 @@ async fn at_the_table(
     let app = app_of(&moments);
     let (mut moments, later) = one_app(moments, app.as_deref());
     if !later.is_empty() {
-        let mut q = MOMENTS.lock().unwrap_or_else(|e| e.into_inner());
-        for m in later.into_iter().rev() {
-            q.push_front(m);
-        }
+        queue_change(|q| {
+            for m in later.into_iter().rev() {
+                q.push_front(m);
+            }
+        });
     }
     let Some(day) = super::day_session::day_for(&state.manager, &crate::server::person::owner(), app.as_deref()).await else {
         return apart_from_the_day(state, moments);
@@ -577,23 +595,25 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
         if wake_in_flight() {
             continue; // one wake at a time; what arrives meanwhile goes next, together
         }
-        let taken = {
-            let mut q = MOMENTS.lock().unwrap_or_else(|e| e.into_inner());
+        let taken = queue_change(|q| {
             q.retain(|m| fresh(m, now));
             if q.is_empty() {
-                continue;
+                return None;
             }
             let last_voice = LAST_SPOKE_AT
                 .load(Ordering::Relaxed)
                 .max(LAST_WAKE_AT.load(Ordering::Relaxed));
             let moments: Vec<Moment> = q.iter().cloned().collect();
             if !ready(now, &room_now(&state, now), &moments, last_voice) {
-                continue;
+                return None;
             }
             let (taken, stay) = take_for_wake(moments);
             q.clear();
             q.extend(stay);
-            taken
+            Some(taken)
+        });
+        let Some(taken) = taken else {
+            continue;
         };
         let pet = state.manager.get_config_snapshot().await.pet;
         if !pet.enabled || !super::resident::here(&state).await {
