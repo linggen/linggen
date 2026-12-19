@@ -2456,6 +2456,57 @@ async fn the_text_side_tells_its_voice_while_a_talk_is_open() {
     w.assert_all_scripted();
 }
 
+/// Where she leads the talk (an app that declares `live.told: asked`)
+/// nothing unasked interrupts her: a correction and what they asked for
+/// reach her quietly, read from the talk's own place; one text is told once
+/// a talk, the same words again refused.
+#[tokio::test]
+async fn where_she_leads_the_talk_unasked_tells_are_quiet() {
+    let correct = json!({"kind": "correct", "text": "It is went, not goed."});
+    let for_them = json!({"kind": "found", "for": "them", "text": "Level B1."});
+    let script = vec![
+        tool("tell_voice", correct.clone()),
+        tool("tell_voice", for_them),
+        tool("tell_voice", correct),
+        text("Told."),
+    ];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let look = action("Look", "read", false, "echo looked");
+    install_app_with(&w, "lesson", "A lesson.", "live:\n  instant: [Look]\n  told: asked\n", &look).await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Lesson", "skill": "lesson"}))
+        .await;
+    let page = Page::open(&w, &sid, Some("lesson"), json!({})).await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "I goed to the park.").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let items = state_items(&page, |items| {
+        items.iter().any(|i| i["section"] == "correction")
+            && items.iter().any(|i| i["section"] == "found")
+    })
+    .await;
+    let weights: Vec<(&str, &str)> = items
+        .iter()
+        .map(|i| (i["section"].as_str().unwrap(), i["weight"].as_str().unwrap()))
+        .collect();
+    assert_eq!(weights, [("found", "quiet"), ("correction", "quiet")], "{items:#?}");
+    page.end().await;
+    let results: Vec<(bool, String)> = w
+        .raw_rows(&sid)
+        .iter()
+        .filter_map(|r| {
+            let text = r["content"].as_str()?.strip_prefix("Tool tell_voice: ")?.to_string();
+            Some((r["failed"] == true, text))
+        })
+        .collect();
+    assert_eq!(results.len(), 3, "{results:?}");
+    assert!(
+        results[2].0 && results[2].1.contains("already told in this talk"),
+        "{results:?}"
+    );
+}
+
 fn told_names(call: &Call) -> Vec<String> {
     told(call).0
 }

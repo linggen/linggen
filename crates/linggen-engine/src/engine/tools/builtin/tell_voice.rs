@@ -8,6 +8,10 @@
 //! (`AgentEngine::tells_a_voice`): Ling's own text side in a session that
 //! takes a live talk, talk or no talk, so the text side's tools do not
 //! change as a talk opens and ends.
+//!
+//! One text is told once in a talk: the same words again are refused
+//! ("already told"), so a look that repeats itself never makes her say it
+//! twice (design-lesson-quality § 1 (b)). Only a tell taken counts.
 
 use super::super::{ToolCall, ToolResult, Tools};
 use super::Tool;
@@ -17,12 +21,40 @@ use anyhow::{bail, Result};
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
 
 /// The tool's name, read by the view that reads its rows.
 pub const TELL_VOICE: &str = "tell_voice";
 
 /// The kinds of thing told: the view's sections they land in.
 const KINDS: [&str; 3] = ["found", "correct", "ask_them"];
+
+/// What a refused repeat answers.
+const ALREADY_TOLD: &str = "already told in this talk: she has it";
+
+/// The texts taken in each session's open talk, with that talk's mark
+/// (`RunningPlaces::mark_number`): a new talk starts with none.
+static TOLD: LazyLock<Mutex<HashMap<String, (u64, HashSet<String>)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Whether `text` is new in the talk `talk` of `session`; when it is, it is
+/// kept as told. Case and spacing do not make a text new.
+fn first_time(session: &str, talk: u64, text: &str) -> bool {
+    let words = text
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    let mut told = TOLD.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let kept = told
+        .entry(session.to_string())
+        .or_insert_with(|| (talk, HashSet::new()));
+    if kept.0 != talk {
+        *kept = (talk, HashSet::new());
+    }
+    kept.1.insert(words)
+}
 
 #[derive(Deserialize)]
 struct Args {
@@ -73,18 +105,40 @@ impl Tool for TellVoiceTool {
             bail!("kind must be found, correct or ask_them, with some text");
         }
         // A talk is open while the voice's turn keeps its place in the
-        // session (`state_fs::running_places`, marked as the talk opens).
-        let open = match (tools.get_manager(), tools.session_id.as_deref()) {
-            (Some(manager), Some(sid)) => manager
-                .global_sessions
-                .running_places
-                .of(sid, Side::Voice)
-                .is_some(),
-            _ => false,
-        };
-        if !open {
+        // session (`state_fs::running_places`, marked as the talk opens);
+        // its mark's number tells this talk from the next.
+        let (Some(manager), Some(sid)) = (tools.get_manager(), tools.session_id.as_deref()) else {
             bail!("no talk is open");
+        };
+        let Some(talk) = manager
+            .global_sessions
+            .running_places
+            .mark_number(sid, Side::Voice)
+        else {
+            bail!("no talk is open");
+        };
+        if !first_time(sid, talk, &args.text) {
+            bail!(ALREADY_TOLD);
         }
         Ok(ToolResult::Success("told".to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A text is told once a talk: the same words again (whatever their
+    /// case or spacing) are refused; another text, another session or the
+    /// next talk take them.
+    #[test]
+    fn a_text_is_told_once_a_talk() {
+        assert!(first_time("tv-s1", 1, "It is went, not goed."));
+        assert!(!first_time("tv-s1", 1, "It is went, not goed."));
+        assert!(!first_time("tv-s1", 1, "  it is WENT,  not goed. "));
+        assert!(first_time("tv-s1", 1, "Level B1."));
+        assert!(first_time("tv-s2", 1, "It is went, not goed."));
+        assert!(first_time("tv-s1", 2, "It is went, not goed."));
+        assert!(!first_time("tv-s1", 2, "It is went, not goed."));
     }
 }

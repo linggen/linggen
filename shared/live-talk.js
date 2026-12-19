@@ -891,7 +891,8 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
         for (const value of item.items ?? []) {
           if (seat.knownItems.has(value.id) || seat.closedCards.has(value.id) || !value.text) continue;
           seat.knownItems.set(value.id, value.text);
-          if (value.section === 'question') seat.notes.push(questionNote(value.id, value.text));
+          // The weight is the engine's (talk_view.rs Section::weight): a question it tells is asked aloud; one it keeps quiet is an aside.
+          if (value.weight === 'tell' && value.section === 'question') seat.notes.push(questionNote(value.id, value.text));
           else if (value.weight === 'tell') seat.notes.push({ text: value.text });
           else if (value.weight === 'quiet') seat.asides.push(value.text);
         }

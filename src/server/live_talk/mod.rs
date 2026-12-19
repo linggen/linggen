@@ -438,6 +438,12 @@ impl Talk {
         self.look(|t| t.run.clone())
     }
 
+    /// Where the talk is held, fixed as it opens: its app's `live:` says
+    /// how its view reaches the voice (`talk_view::Told`).
+    pub(crate) fn place(&self) -> &crate::engine::turn_place::TurnPlace {
+        &self.seat.place
+    }
+
     /// The person said something: what they declined may be asked again.
     fn asked_anew(&self) {
         self.inner.lock_ok().asked_anew = true;

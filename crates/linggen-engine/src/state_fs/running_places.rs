@@ -6,13 +6,18 @@
 use super::side::Side;
 use super::turn_place::TurnPlace;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Each session's running turns' places, by side, while they run.
+/// Each session's running turns' places, by side, while they run, each with
+/// the number of its mark.
 #[derive(Debug, Default, Clone)]
 pub struct RunningPlaces {
-    by_session: Arc<Mutex<HashMap<(String, Side), TurnPlace>>>,
+    by_session: Arc<Mutex<HashMap<(String, Side), (TurnPlace, u64)>>>,
 }
+
+/// The next mark's number: one engine never gives two marks one number.
+static NEXT_MARK: AtomicU64 = AtomicU64::new(1);
 
 /// A running turn's place, kept until this is dropped.
 #[derive(Debug)]
@@ -28,7 +33,7 @@ impl Drop for PlaceMark {
 }
 
 impl RunningPlaces {
-    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<(String, Side), TurnPlace>> {
+    fn map(&self) -> std::sync::MutexGuard<'_, HashMap<(String, Side), (TurnPlace, u64)>> {
         self.by_session
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -43,7 +48,10 @@ impl RunningPlaces {
         if map.contains_key(&key) {
             return None;
         }
-        map.insert(key.clone(), place.clone());
+        map.insert(
+            key.clone(),
+            (place.clone(), NEXT_MARK.fetch_add(1, Ordering::Relaxed)),
+        );
         Some(PlaceMark {
             places: self.clone(),
             key,
@@ -53,7 +61,18 @@ impl RunningPlaces {
     /// The place of `side`'s turn running in `session`, when one is kept:
     /// where a row that side writes stands.
     pub fn of(&self, session: &str, side: Side) -> Option<TurnPlace> {
-        self.map().get(&(session.to_string(), side)).cloned()
+        self.map()
+            .get(&(session.to_string(), side))
+            .map(|(place, _)| place.clone())
+    }
+
+    /// The number of the mark `side`'s running turn holds in `session`: a
+    /// new one at every mark, so what lasts one turn (the voice's: one live
+    /// talk) is told from the next.
+    pub fn mark_number(&self, session: &str, side: Side) -> Option<u64> {
+        self.map()
+            .get(&(session.to_string(), side))
+            .map(|(_, number)| *number)
     }
 
     /// The place a page is told of what runs in `session`: the text side's
@@ -92,5 +111,18 @@ mod tests {
         assert_eq!(places.shown("s"), Some(app("lingyu")));
         drop(talk);
         assert_eq!(places.shown("s"), None);
+    }
+
+    /// Every mark has a number of its own: a talk is told from the next.
+    #[test]
+    fn each_mark_has_its_own_number() {
+        let places = RunningPlaces::default();
+        let first = places.mark("s", Side::Voice, &TurnPlace::home()).unwrap();
+        let one = places.mark_number("s", Side::Voice).unwrap();
+        assert_eq!(places.mark_number("s", Side::Text), None);
+        drop(first);
+        assert_eq!(places.mark_number("s", Side::Voice), None);
+        let _second = places.mark("s", Side::Voice, &TurnPlace::home()).unwrap();
+        assert_ne!(places.mark_number("s", Side::Voice), Some(one));
     }
 }

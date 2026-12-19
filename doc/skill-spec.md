@@ -144,7 +144,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `data` | `per-account`: each account that may use the app keeps its own data of it; absent, the app is the Mac's home account's alone (see "Data per account") |
 | `quests` | Which phone facts stamp which of the skill's quests, and the skill's own writer that stamps them (see "Quests") |
 | `place` | Where the skill's sessions stand for each agent, and whether an agent is there yet (see "Place") |
-| `live` | `instant: [tool, …]`: the skill's tools a live voice calls herself (see "A live talk: `live.instant`") |
+| `live` | `instant: [tool, …]`: the skill's tools a live voice calls herself (see "A live talk: `live.instant`"); `modes`; `told: asked`: only answers to her own asks interrupt her (see "`live.told`") |
 | `senses` | Real-world facts the engine reads for the skill, e.g. `[weather]` (see "Senses") |
 | `activity-verbs` | The verbs it may write to the activity log under its own name, e.g. `[archive, import]`; `POST /api/activity` refuses others. Not the engine's own (`pair`, `connect`, `disconnect`, `restart`, `used`, `hold`) — see `perception-spec.md` §3 |
 | `world-line` | The small file in its folder, and the fields of it, that make the app's one line in the world block (see "World line") |
@@ -302,6 +302,24 @@ live:
 (`session.md` § A talk's two modes): `realtime`, `cascade`, or both. Absent
 (or naming no known mode), both. A lesson that needs the live voice names
 `[realtime]`; an open is refused `mode_not_here` for another.
+
+#### `live.told`
+
+```yaml
+live:
+  told: asked
+```
+
+Where she leads the talk (a lesson), her text side must not interrupt her.
+With `told: asked` only the first item that answers each of her own
+`text_side` asks, and a card waiting for the person's yes, are told aloud;
+everything else her text side finds, does or corrects reaches her quietly,
+into her context with no reply asked (`session.md` § Two sides and the
+shared view). Absent, or any other word: what was asked for, by her or
+aloud by them, is said, as everywhere. Lingyu declares it. Kept as the
+word (`LiveDecl::told`); the view reads it (`server::talk_view::Told`), and
+`Section::weight` alone decides by it. The phone's lesson passes the same
+to its copy of the view.
 
 ### Output budget
 

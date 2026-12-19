@@ -15,7 +15,8 @@
 //! A case's input is in neither side's storage shape: rows are a list of
 //! `{side, person}` lines and `{side, tool, args, result?, failed?, run?,
 //! place?, when?}` calls (a call with no `result` still runs); `live` is the
-//! engine's live facts (`Live`).
+//! engine's live facts (`Live`), with `told` the word the talk's place
+//! declares (`live.told`).
 
 use super::*;
 use crate::server::live_talk::text_side::{Refused, OPS};
@@ -123,6 +124,10 @@ fn live_of(live: &Value) -> Live {
                 .collect(),
             looking: serde_json::from_value(served["looking"].clone()).unwrap_or(None),
         },
+        told: Told::declared(Some(&crate::engine::skill::record::LiveDecl {
+            told: live["told"].as_str().map(str::to_string),
+            ..Default::default()
+        })),
     }
 }
 
@@ -139,7 +144,7 @@ pub(crate) fn outcome(case: &Value) -> Value {
         .items()
         .into_iter()
         .map(|item| {
-            let mut told = item.told();
+            let mut told = item.told(view.told);
             told["open"] = json!(item.open);
             told["answers"] = json!(item.answers);
             told
@@ -193,6 +198,38 @@ fn question(asks: &str, permission: bool) -> Value {
             {"label": "Tea", "description": "hot"}, {"label": "Coffee"}
         ]}),
     }
+}
+
+/// A lesson's talk: her asks answered, once and again, and what the text
+/// side tells unasked; the same rows at a place that declares `told:
+/// asked` and at one that declares nothing.
+fn lesson(told: Option<&str>) -> Value {
+    let rows = json!([
+        {"side": "voice", "person": "I goed to the park yesterday."},
+        ask("ask", "note their level", "a0"),
+        {"side": "text", "tool": "Fact", "args": {"fact": "level B1"}, "result": "kept", "run": "r1", "place": "lingyu"},
+        tell("found", "Kept: level B1.", Some("a0")),
+        tell("found", "They like parks.", None),
+        tell("found", "Drop the drilling and chat.", Some(FOR_THEM)),
+        tell("correct", "It is went, not goed.", None),
+        tell("ask_them", "Do they want a break?", None),
+        ask("ask", "a word for very tired", "a2"),
+        tell("found", "exhausted", Some("a2")),
+        ask("ask", "their weak points", "a4"),
+    ]);
+    let mut live = json!({
+        "app_writes": [["lingyu", "Fact"]],
+        "served": {"asks": {"a0": ["r1", null], "a4": ["r3", false]}},
+        "cards": [{"id": "w1", "asks": "May I write /p/notes.md?", "question": question("May I write /p/notes.md?", true)}],
+    });
+    let name = match told {
+        Some(word) => {
+            live["told"] = json!(word);
+            "a place that declares told: asked says aloud only the first answer to each of her asks, and a card; all else reaches her quietly"
+        }
+        None => "the same lesson at a place that declares nothing: what was asked for, a correction and a question are said aloud",
+    };
+    json!({"name": name, "rows": rows, "live": live})
 }
 
 /// The cases: each part of the view, alone and together.
@@ -261,6 +298,8 @@ fn inputs() -> Vec<Value> {
             .chain((0..7).map(|n| tell("found", &format!("{n}: {long}"), None)))
             .chain((0..4).map(|n| tell("correct", &format!("Wrong {n}."), None)))
             .collect::<Vec<_>>(), "live": quiet}),
+        lesson(Some("asked")),
+        lesson(None),
     ]
 }
 
@@ -284,17 +323,25 @@ fn exported() -> Value {
                 json!(n)
             }
         };
-        let weight = |answers: bool, for_them: bool| {
+        let weight = |answers: bool, for_them: bool, told: Told| {
             let item = Item {
                 answers: answers.then(|| "a0".to_string()),
                 for_them,
                 ..Item::new("x".into(), section, String::new(), 0)
             };
-            section.weight(&item)
+            section.weight(&item, told)
         };
-        json!({"section": section, "items": cap(caps.items), "chars": cap(caps.chars),
-                   "weight": weight(false, false), "weight_answering": weight(true, false),
-                   "weight_for_them": weight(false, true)})
+        let weights = |told: Told| {
+            json!({"weight": weight(false, false, told), "weight_answering": weight(true, false, told),
+                   "weight_for_them": weight(false, true, told)})
+        };
+        let mut out = json!({"section": section, "items": cap(caps.items), "chars": cap(caps.chars)});
+        out.as_object_mut().unwrap().extend(weights(Told::Wanted).as_object().unwrap().clone());
+        out["told_asked"] = weights(Told::declared(Some(&crate::engine::skill::record::LiveDecl {
+            told: Some("asked".into()),
+            ..Default::default()
+        })));
+        out
     })
     .collect();
     let ops: Vec<Value> = OPS

@@ -649,11 +649,18 @@ pub struct LiveDecl {
     /// (`server::live_talk::mode`), the one place that knows the modes.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<String>,
+    /// What of her text side's work is said aloud in a talk here (`told:
+    /// asked`): only what answers her own asks, and a card. Absent: what
+    /// was asked for, by her or aloud by them. Kept as the word the app
+    /// wrote; the view reads it (`server::talk_view::Told`), the one place
+    /// that knows the words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub told: Option<String>,
 }
 
 impl LiveDecl {
     pub fn is_empty(&self) -> bool {
-        self.instant.is_empty() && self.modes.is_empty()
+        self.instant.is_empty() && self.modes.is_empty() && self.told.is_none()
     }
 }
 

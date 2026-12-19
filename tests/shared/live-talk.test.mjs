@@ -482,6 +482,19 @@ test('a card answered aloud before it was asked is asked again, and her next spo
   await r.controller.end();
 });
 
+// Where she leads the talk (an app's live.told: asked) the engine keeps an unasked question quiet: the page follows the weight, a
+// question too (talk_view.rs Section::weight decides; a page never does).
+test('a question the engine keeps quiet goes in as an aside, never asked aloud', async () => {
+  const r = room({ mode: 'realtime' }); await r.controller.start();
+  const s = r.latest();
+  const asked = () => s.sent.filter(f => JSON.stringify(f).includes('Ask this aloud')).length;
+  r.polls[0].take({ events: [{ n: 1, kind: 'state', items: [{ id: 'q9', section: 'question', weight: 'quiet', text: 'asks you to ask them: a break?' }] }] });
+  await settle(); await r.time(1500);
+  assert.equal(asked(), 0, 'not asked aloud');
+  assert.ok(s.sent.some(f => JSON.stringify(f).includes('a break?')), 'it reaches her quietly');
+  await r.controller.end();
+});
+
 test('a card answered aloud that is closed, unknown or already being asked is not asked again', async () => {
   const r = room({ mode: 'realtime' }); await r.controller.start();
   const s = r.latest();

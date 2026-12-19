@@ -10,7 +10,8 @@
 //!   `text_side{read}` (`live_talk::text_side`) and the talk's push of new
 //!   items (`live_talk::turn::follow`).
 //! - [`Section`] is the closed set of its parts; [`Section::weight`] alone
-//!   says how an item reaches the voice (quiet, tell, or only when read).
+//!   says how an item reaches the voice (quiet, tell, or only when read),
+//!   by what its place declares ([`Told`], the app's `live.told`).
 //! - [`TalkView::render`] is the one text of it a voice reads.
 //!
 //! Locks: `server::talk_view::tests` (one builder, one renderer, one weight
@@ -83,6 +84,34 @@ pub(crate) enum Weight {
     Never,
 }
 
+/// What of the text side's work a place lets be said aloud: its app's
+/// `live.told` (`LiveDecl::told`). A closed set, matched in
+/// [`Section::weight`] alone; [`Told::declared`] reads the word.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Told {
+    /// What was asked for, by her or aloud by them, is said; so are a
+    /// correction and a question. What is found or done unasked stays
+    /// quiet (design-one-agent-many-models § 6.1). Every place that
+    /// declares nothing.
+    #[default]
+    Wanted,
+    /// `told: asked` (a lesson, where she leads the talk): only the first
+    /// answer to each of her own asks, and a card, are said; everything
+    /// else reaches her quietly (Hanli 2026-12-19: 「不能打断, 把消息给实时模型就可以了」).
+    Asked,
+}
+
+impl Told {
+    /// What the app of a talk's place declares: `told: asked`, or nothing
+    /// (any other word is nothing).
+    pub(crate) fn declared(decl: Option<&crate::engine::skill::record::LiveDecl>) -> Self {
+        match decl.and_then(|decl| decl.told.as_deref()).map(str::trim) {
+            Some("asked") => Told::Asked,
+            _ => Told::Wanted,
+        }
+    }
+}
+
 /// How many items of a section are shown, and how long each may be.
 struct Caps {
     items: usize,
@@ -105,25 +134,31 @@ impl Section {
         Caps { items, chars }
     }
 
-    /// How `item` of this section reaches the voice: the one place that
-    /// decides it. A page turns a weight into its provider's frames; it never
-    /// decides one.
+    /// How `item` of this section reaches the voice at a place that
+    /// declares `told`: the one place that decides it. A page turns a
+    /// weight into its provider's frames; it never decides one.
     ///
     /// What was asked for is said aloud; what the text side finds or does
     /// unasked stays quiet (Hanli 2026-12-11). Whether a thing answers what
     /// was asked is the text side's judgment, told in `tell_voice`'s `for`
     /// (her ask's id, or [`FOR_THEM`]), or a Did of the run that serves her
-    /// ask; the engine only delivers it.
-    pub(crate) fn weight(self, item: &Item) -> Weight {
+    /// ask; the engine only delivers it. Where she leads the talk
+    /// ([`Told::Asked`]) only her own asks are answered aloud, each once,
+    /// and a card; nothing else interrupts her.
+    pub(crate) fn weight(self, item: &Item, told: Told) -> Weight {
         let asked = item.answers.is_some() || item.for_them;
-        match self {
-            Section::Doing => Weight::Never,
-            Section::Did | Section::Found if asked => Weight::Tell,
-            Section::Did | Section::Found => Weight::Quiet,
-            Section::Correction | Section::Question => Weight::Tell,
+        match (self, told) {
+            (Section::Doing, _) => Weight::Never,
             // An ask is told back by what answers it (a Found or a Did that
             // names it), not by itself.
-            Section::Asked => Weight::Never,
+            (Section::Asked, _) => Weight::Never,
+            // A yes only the person can give: asked aloud everywhere.
+            (Section::Question, _) if item.is_card() => Weight::Tell,
+            (_, Told::Asked) if item.answers.is_some() && !item.again => Weight::Tell,
+            (_, Told::Asked) => Weight::Quiet,
+            (Section::Did | Section::Found, Told::Wanted) if asked => Weight::Tell,
+            (Section::Did | Section::Found, Told::Wanted) => Weight::Quiet,
+            (Section::Correction | Section::Question, Told::Wanted) => Weight::Tell,
         }
     }
 
@@ -157,6 +192,8 @@ pub(crate) struct Item {
     pub(crate) for_them: bool,
     /// A card's tool call (`PendingAskUser::call`).
     pub(crate) call: Option<String>,
+    /// It answers an ask an item before it answered already.
+    pub(crate) again: bool,
     /// Newer is larger: its row's index; live facts are the newest.
     order: usize,
 }
@@ -172,6 +209,7 @@ impl Item {
             answers: None,
             for_them: false,
             call: None,
+            again: false,
             order,
         }
     }
@@ -180,9 +218,16 @@ impl Item {
         Self { open: true, ..self }
     }
 
-    /// The item as a `state` event carries it to the page.
-    fn told(&self) -> Value {
-        let weight = self.section.weight(self);
+    /// An open card of the session (`OpenCard::item`): a yes the person
+    /// gives on the screen.
+    fn is_card(&self) -> bool {
+        self.section == Section::Question && self.id.starts_with("card-")
+    }
+
+    /// The item as a `state` event carries it to the page, at a place that
+    /// declares `told`.
+    fn told(&self, told: Told) -> Value {
+        let weight = self.section.weight(self, told);
         json!({"id": self.id, "section": self.section, "weight": weight, "text": format!("{MARKER} {}", self.text)})
     }
 }
@@ -191,6 +236,8 @@ impl Item {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct TalkView {
     items: Vec<Item>,
+    /// What its place lets be said aloud.
+    told: Told,
 }
 
 impl TalkView {
@@ -202,7 +249,7 @@ impl TalkView {
     /// The open cards it shows, each with the tool call that raised it and
     /// its words (what it asks, the folder or file it names).
     pub(crate) fn shown_cards(&self) -> impl Iterator<Item = (&str, Option<&str>, &str)> {
-        let cards = self.items.iter().filter(|item| item.section == Section::Question && item.id.starts_with("card-"));
+        let cards = self.items.iter().filter(|item| item.is_card());
         cards.map(|item| (item.id.as_str(), item.call.as_deref(), item.text.as_str()))
     }
 
@@ -236,13 +283,17 @@ impl TalkView {
     /// The items to push to a voice told `told` already, as `state` items:
     /// each that reaches a voice unasked, once.
     pub(crate) fn untold(&self, told: &HashSet<String>) -> Vec<(String, Value)> {
-        let pushed =
-            |item: &&Item| item.section.weight(item) != Weight::Never && !told.contains(&item.id);
+        let pushed = |item: &&Item| self.weight(item) != Weight::Never && !told.contains(&item.id);
         self.items()
             .into_iter()
             .filter(pushed)
-            .map(|item| (item.id.clone(), item.told()))
+            .map(|item| (item.id.clone(), item.told(self.told)))
             .collect()
+    }
+
+    /// How `item` reaches the voice here ([`Section::weight`]).
+    pub(crate) fn weight(&self, item: &Item) -> Weight {
+        item.section.weight(item, self.told)
     }
 
     /// What a voice is told as its talk opens (design § 4.3): the items
@@ -250,7 +301,7 @@ impl TalkView {
     /// what was going on before she came; and the ids of the latter, told
     /// with it. `None` when there are none.
     pub(crate) fn at_open(&self) -> Option<(String, Vec<String>)> {
-        let pushed = |item: &Item| item.section.weight(item) != Weight::Never;
+        let pushed = |item: &Item| self.weight(item) != Weight::Never;
         let items: Vec<&Item> = self.items().into_iter().filter(|i| i.open || pushed(i)).collect();
         if items.is_empty() {
             return None;
@@ -286,6 +337,10 @@ pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usiz
     let (_, rows) = store.rows_since(session, from_row).unwrap_or_default();
     let talk = crate::server::resident::running_talk(session);
     let talk_run = talk.as_ref().and_then(|talk| talk.run());
+    let place = match &talk {
+        Some(talk) => crate::server::live_talk::mode::place_of(state, talk.place()).await,
+        None => None,
+    };
     let live = Live {
         text_turn_runs: state.manager.has_pending_turn(session),
         tasks: state
@@ -298,6 +353,7 @@ pub(crate) async fn talk_view(state: &ServerState, session: &str, from_row: usiz
         cards: open_cards(state, session, talk_run.as_deref()).await,
         app_writes: app_writes(state, &rows).await,
         served: talk.map(|talk| talk.served(state)).unwrap_or_default(),
+        told: Told::declared(place.as_ref()),
     };
     build(&rows, from_row, &live)
 }
@@ -422,6 +478,8 @@ struct Live {
     app_writes: HashSet<(String, String)>,
     /// Which run serves each ask, from the talk's watch (`live_talk::watch`).
     served: Served,
+    /// What the talk's place lets be said aloud (its app's `live.told`).
+    told: Told,
 }
 
 /// A call in the rows, with its result once it came.
@@ -452,6 +510,7 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
         if item.section == Section::Did && item.answers.is_none() {
             item.answers = served_by(call, &asks, &live.served, &answered);
         }
+        item.again = item.answers.iter().any(|ask| answered.contains(ask));
         answered.extend(item.answers.clone());
         items.push(item);
     }
@@ -483,7 +542,7 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
     items.extend(doing(&calls, typed, live));
     items.extend(live.cards.iter().filter(|card| !card.voice).map(OpenCard::item));
     let items = capped(items);
-    TalkView { items }
+    TalkView { items, told: live.told }
 }
 
 /// The calls in `rows`, each with its result, and the newest typed line of

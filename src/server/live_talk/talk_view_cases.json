@@ -15,7 +15,12 @@
       "chars": 160,
       "weight": "never",
       "weight_answering": "never",
-      "weight_for_them": "never"
+      "weight_for_them": "never",
+      "told_asked": {
+        "weight": "never",
+        "weight_answering": "never",
+        "weight_for_them": "never"
+      }
     },
     {
       "section": "did",
@@ -23,7 +28,12 @@
       "chars": 200,
       "weight": "quiet",
       "weight_answering": "tell",
-      "weight_for_them": "tell"
+      "weight_for_them": "tell",
+      "told_asked": {
+        "weight": "quiet",
+        "weight_answering": "tell",
+        "weight_for_them": "quiet"
+      }
     },
     {
       "section": "found",
@@ -31,7 +41,12 @@
       "chars": 600,
       "weight": "quiet",
       "weight_answering": "tell",
-      "weight_for_them": "tell"
+      "weight_for_them": "tell",
+      "told_asked": {
+        "weight": "quiet",
+        "weight_answering": "tell",
+        "weight_for_them": "quiet"
+      }
     },
     {
       "section": "correction",
@@ -39,7 +54,12 @@
       "chars": 300,
       "weight": "tell",
       "weight_answering": "tell",
-      "weight_for_them": "tell"
+      "weight_for_them": "tell",
+      "told_asked": {
+        "weight": "quiet",
+        "weight_answering": "tell",
+        "weight_for_them": "quiet"
+      }
     },
     {
       "section": "question",
@@ -47,7 +67,12 @@
       "chars": 700,
       "weight": "tell",
       "weight_answering": "tell",
-      "weight_for_them": "tell"
+      "weight_for_them": "tell",
+      "told_asked": {
+        "weight": "quiet",
+        "weight_answering": "tell",
+        "weight_for_them": "quiet"
+      }
     },
     {
       "section": "asked",
@@ -55,7 +80,12 @@
       "chars": 200,
       "weight": "never",
       "weight_answering": "never",
-      "weight_for_them": "never"
+      "weight_for_them": "never",
+      "told_asked": {
+        "weight": "never",
+        "weight_answering": "never",
+        "weight_for_them": "never"
+      }
     }
   ],
   "ops": [
@@ -1435,6 +1465,589 @@
             "c36",
             "f32",
             "f30"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a place that declares told: asked says aloud only the first answer to each of her asks, and a card; all else reaches her quietly",
+      "rows": [
+        {
+          "side": "voice",
+          "person": "I goed to the park yesterday."
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "note their level",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Fact",
+          "args": {
+            "fact": "level B1"
+          },
+          "result": "kept",
+          "run": "r1",
+          "place": "lingyu"
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Kept: level B1.",
+            "for": "a0"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "They like parks.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Drop the drilling and chat.",
+            "for": "them"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "It is went, not goed.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "ask_them",
+            "text": "Do they want a break?",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "a word for very tired",
+            "asked": "a2"
+          },
+          "result": "taken a2",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "exhausted",
+            "for": "a2"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "their weak points",
+            "asked": "a4"
+          },
+          "result": "taken a4",
+          "failed": false
+        }
+      ],
+      "live": {
+        "app_writes": [
+          [
+            "lingyu",
+            "Fact"
+          ]
+        ],
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ],
+            "a4": [
+              "r3",
+              false
+            ]
+          }
+        },
+        "cards": [
+          {
+            "id": "w1",
+            "asks": "May I write /p/notes.md?",
+            "question": {
+              "question": "May I write /p/notes.md?",
+              "header": "Permission",
+              "permission": {
+                "path": "/p",
+                "mode": "edit"
+              },
+              "options": [
+                {
+                  "label": "Allow",
+                  "description": "Run this one command; it leaves this machine",
+                  "preview": null
+                },
+                {
+                  "label": "Deny",
+                  "description": "Block this action",
+                  "preview": null
+                }
+              ],
+              "multi_select": false
+            }
+          }
+        ],
+        "told": "asked"
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "card-w1",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "ea4",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] done with your ask a4 (\"their weak points\"); anything to show is in the chat",
+            "open": false,
+            "answers": "a4"
+          },
+          {
+            "id": "a4",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"their weak points\" (answered)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f17",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] for your ask a2 (\"a word for very tired\"): exhausted",
+            "open": false,
+            "answers": "a2"
+          },
+          {
+            "id": "a2",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"a word for very tired\" (answered)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "q13",
+            "section": "question",
+            "weight": "quiet",
+            "text": "[your text side] asks you to ask them: Do they want a break?",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "c11",
+            "section": "correction",
+            "weight": "quiet",
+            "text": "[your text side] It is went, not goed. Correct it in your own words.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f9",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] what they asked for: Drop the drilling and chat.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f7",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: They like parks.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f5",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] for your ask a0 (\"note their level\"): Kept: level B1.",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "d3",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] did Fact in lingyu: level B1",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"note their level\" (answered)",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "card-w1",
+          "ea4",
+          "f17",
+          "q13",
+          "c11",
+          "f9",
+          "f7",
+          "f5",
+          "d3"
+        ],
+        "render": "[your text side]\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- asked a4: your ask: \"their weak points\" (answered)\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- asked a2: your ask: \"a word for very tired\" (answered)\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1\n- asked a0: your ask: \"note their level\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1",
+          "ids": [
+            "card-w1",
+            "ea4",
+            "f17",
+            "q13",
+            "c11",
+            "f9",
+            "f7",
+            "f5",
+            "d3"
+          ]
+        }
+      }
+    },
+    {
+      "name": "the same lesson at a place that declares nothing: what was asked for, a correction and a question are said aloud",
+      "rows": [
+        {
+          "side": "voice",
+          "person": "I goed to the park yesterday."
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "note their level",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "Fact",
+          "args": {
+            "fact": "level B1"
+          },
+          "result": "kept",
+          "run": "r1",
+          "place": "lingyu"
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Kept: level B1.",
+            "for": "a0"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "They like parks.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Drop the drilling and chat.",
+            "for": "them"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "correct",
+            "text": "It is went, not goed.",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "ask_them",
+            "text": "Do they want a break?",
+            "for": null
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "a word for very tired",
+            "asked": "a2"
+          },
+          "result": "taken a2",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "exhausted",
+            "for": "a2"
+          },
+          "result": "told",
+          "failed": false
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "their weak points",
+            "asked": "a4"
+          },
+          "result": "taken a4",
+          "failed": false
+        }
+      ],
+      "live": {
+        "app_writes": [
+          [
+            "lingyu",
+            "Fact"
+          ]
+        ],
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ],
+            "a4": [
+              "r3",
+              false
+            ]
+          }
+        },
+        "cards": [
+          {
+            "id": "w1",
+            "asks": "May I write /p/notes.md?",
+            "question": {
+              "question": "May I write /p/notes.md?",
+              "header": "Permission",
+              "permission": {
+                "path": "/p",
+                "mode": "edit"
+              },
+              "options": [
+                {
+                  "label": "Allow",
+                  "description": "Run this one command; it leaves this machine",
+                  "preview": null
+                },
+                {
+                  "label": "Deny",
+                  "description": "Block this action",
+                  "preview": null
+                }
+              ],
+              "multi_select": false
+            }
+          }
+        ]
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "card-w1",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
+            "open": true,
+            "answers": null
+          },
+          {
+            "id": "ea4",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] done with your ask a4 (\"their weak points\"); anything to show is in the chat",
+            "open": false,
+            "answers": "a4"
+          },
+          {
+            "id": "a4",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"their weak points\" (answered)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f17",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] for your ask a2 (\"a word for very tired\"): exhausted",
+            "open": false,
+            "answers": "a2"
+          },
+          {
+            "id": "a2",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"a word for very tired\" (answered)",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "q13",
+            "section": "question",
+            "weight": "tell",
+            "text": "[your text side] asks you to ask them: Do they want a break?",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "c11",
+            "section": "correction",
+            "weight": "tell",
+            "text": "[your text side] It is went, not goed. Correct it in your own words.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f9",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] what they asked for: Drop the drilling and chat.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f7",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] found: They like parks.",
+            "open": false,
+            "answers": null
+          },
+          {
+            "id": "f5",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] for your ask a0 (\"note their level\"): Kept: level B1.",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "d3",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] did Fact in lingyu: level B1",
+            "open": false,
+            "answers": "a0"
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"note their level\" (answered)",
+            "open": false,
+            "answers": null
+          }
+        ],
+        "pushed": [
+          "card-w1",
+          "ea4",
+          "f17",
+          "q13",
+          "c11",
+          "f9",
+          "f7",
+          "f5",
+          "d3"
+        ],
+        "render": "[your text side]\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- asked a4: your ask: \"their weak points\" (answered)\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- asked a2: your ask: \"a word for very tired\" (answered)\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1\n- asked a0: your ask: \"note their level\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1",
+          "ids": [
+            "card-w1",
+            "ea4",
+            "f17",
+            "q13",
+            "c11",
+            "f9",
+            "f7",
+            "f5",
+            "d3"
           ]
         }
       }

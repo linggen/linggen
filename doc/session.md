@@ -350,14 +350,24 @@ sides are Ling: the same soul, memory, place, gate and thread.
   finds or does unasked stays quiet** (2026-12-11). The text side judges which
   (its prompt and the tool's card); the engine only delivers it, through
   `Section::weight`. The cases are in `watch_cases.json` (`told`), which the
-  phone runs too.
+  phone runs too. **Where she leads the talk** (a lesson: the app declares
+  `live.told: asked`, `skill-spec.md`) nothing interrupts her but what she
+  asked for: only the first item that answers each of her own asks, and a
+  card, are told; everything else (a Found, a Did, a correction, `for:
+  them`, an unasked `ask_them`) reaches her quietly (Hanli 2026-12-19:
+  「不能打断, 把消息给实时模型就可以了」). One text is told once in a talk:
+  the same words again are refused, "already told in this talk". The look's
+  note says to tell facts, never orders: she leads her talk.
 - **The view** is `talk_view` (`src/server/talk_view.rs`), built there alone
   and **never stored**: no file is written, in any session. It is read from
   what the session already records: the thread's rows and the engine's live
   facts (running turns, tasks, plan, open cards). Its parts are `Section`:
   `Doing`, `Did`, `Found`, `Correction`, `Question`, `Asked`. `Section::weight`
   alone decides how an item reaches the voice: quiet (into her context, no
-  reply asked), tell (said at a quiet moment), or only when she reads. A `Did`
+  reply asked), tell (said at a quiet moment), or only when she reads, by
+  what the talk's place declares (`Told`); a page follows the weight, a
+  question too, and never decides one. The cases, declared places among
+  them, are in `talk_view_cases.json`, which the phone runs too. A `Did`
   exists only when the call's result row says it succeeded, so "noted" is true.
   A render for her is at most 1,500 characters, open items first.
 - **What the page is told** besides calls: `state` (new view items), `typed`
