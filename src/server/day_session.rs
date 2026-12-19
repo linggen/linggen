@@ -423,8 +423,8 @@ mod tests {
     /// The only files outside this module that make a day's meta.
     const MAKES_A_DAY: &[(&str, usize, &str)] = &[(
         "crates/linggen-engine/src/engine/session_spec/tests.rs",
-        2,
-        "fixtures: the daily preset's row in the spec's table test",
+        3,
+        "fixtures: the daily preset's row in the spec's table test, and a day in a project folder never codes",
     )];
 
     /// Every list of the kept sessions outside the store, and whether it
