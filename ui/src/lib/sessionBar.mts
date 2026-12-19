@@ -48,7 +48,7 @@ export const BAR = {
   autoLine: 'A reviewer model decides instead of asking you; asks only when no reviewer answers.',
   fullLine: 'Whole computer for this chat. Protected rules still apply.',
   /** Full Access tapped on a card holds whatever mode is picked (permission-spec § Approval mode). */
-  fullHeld: 'Full Access was allowed on a card. Remove it under Allowed folders.',
+  fullHeld: 'Full Access was allowed on a card. Remove it from Allowed folders in the folder panel.',
   allowedFolders: 'Allowed folders',
   noAllowedFolders: 'None yet',
   fromAnApp: 'From an app',

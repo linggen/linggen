@@ -652,6 +652,72 @@ async fn a_turn_naming_no_mode_starts_in_the_default_auto() {
     w.assert_all_scripted();
 }
 
+/// A folder allowed on a card is listed and can be taken back
+/// (`DELETE /api/sessions/permission`, Claude Code's `/permissions`): the
+/// live engine forgets it at once, so the next write there asks again; a path
+/// with no grant is a 404.
+#[tokio::test]
+async fn a_removed_folder_grant_asks_again() {
+    let w = World::start(Setup::default().script(
+        Agent::Ling,
+        vec![
+            tool("Write", json!({"path": "a.txt", "content": "a"})),
+            text("Wrote a."),
+            tool("Write", json!({"path": "b.txt", "content": "b"})),
+            text("Left b."),
+        ],
+    ))
+    .await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Grants", "project_root": w.work()}))
+        .await;
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write a.txt.").await;
+    let RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("the first write did not ask");
+    };
+    let folder = card["questions"][0]["options"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|o| o["label"].as_str())
+        .find(|l| l.starts_with("grant:at:"))
+        .expect("a this-folder choice")
+        .to_string();
+    w.api.answer(&card, &folder).await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    let path = folder.splitn(4, ':').nth(3).unwrap().to_string();
+    let listed = w
+        .api
+        .get(&format!("/api/sessions/permission?session_id={sid}"))
+        .await;
+    assert!(listed.to_string().contains(&path), "{listed}");
+
+    let gone = json!({"session_id": sid, "path": path});
+    assert_eq!(
+        w.api
+            .delete_status("/api/sessions/permission", gone.clone())
+            .await,
+        200
+    );
+    assert_eq!(
+        w.api.delete_status("/api/sessions/permission", gone).await,
+        404,
+        "already gone"
+    );
+
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write b.txt.").await;
+    let RunEnd::Asked(again) = w.wait_run(&sid, Agent::Ling, mark).await else {
+        panic!("a removed grant still let the write run");
+    };
+    w.api.answer(&again, "Deny").await;
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    assert!(!w.home.work().join("b.txt").exists());
+    w.assert_all_scripted();
+}
+
 /// A user session's turns keep the world block in the thread: each turn's
 /// model request begins with the whole of the last one's, the blocks stay
 /// in order with their `as of` times, and the history view lists none.

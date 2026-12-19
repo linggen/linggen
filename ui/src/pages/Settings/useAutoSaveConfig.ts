@@ -58,7 +58,7 @@ export function useAutoSaveConfig(enabled = true) {
     const data = await appConfig.get();
     setConfig(data);
     setSaved(data);
-    useServerStore.setState({ defaultModels: data.routing?.default_models ?? [] });
+    useServerStore.setState({ defaultModels: data.routing?.default_models ?? [], defaultApproval: data.agent?.default_approval_mode ?? 'auto' });
   }, [writes]);
 
   useEffect(() => {
@@ -73,7 +73,8 @@ export function useAutoSaveConfig(enabled = true) {
         await appConfig.save(config);
         setSaved(config);
         // The chat's model pickers read the defaults from here.
-        useServerStore.setState({ defaultModels: config.routing?.default_models ?? [] });
+        // The pill shows the saved default at once (engine: page state `default_approval_mode`).
+        useServerStore.setState({ defaultModels: config.routing?.default_models ?? [], defaultApproval: config.agent?.default_approval_mode ?? 'auto' });
         // A new language is the whole page's: reload it into the new words.
         if (config.language !== saved.language) {
           rememberLanguage(config.language ?? null);

@@ -227,6 +227,20 @@ fn coding_follows_the_folder() {
     assert!(!typed_by_spec(&moved, "user").is_coding_session());
     let written = serde_norway::to_string(&code_meta("sess-c", "user", None)).unwrap();
     assert!(!written.contains("work"), "{written}");
+    // In a project folder all the same, an app's, the day's, a companion's
+    // and a mission's session never code.
+    let day = crate::state_fs::day_session::id_for(chrono::NaiveDate::from_ymd_opt(2026, 12, 19).unwrap(), None);
+    let companion = format!("sess-{}", crate::engine::agent::COMPANION_AGENT_ID);
+    for (id, creator, skill) in [
+        (day.as_str(), "user", None),
+        (companion.as_str(), "user", None),
+        ("sess-app", "skill", Some("dice")),
+        ("sess-m", "mission", None),
+    ] {
+        let meta = code_meta(id, creator, skill);
+        assert_eq!(meta.cwd, project);
+        assert!(!codes(&meta), "{id} {creator}");
+    }
 }
 
 #[test]

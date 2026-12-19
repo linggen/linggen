@@ -249,33 +249,6 @@ fn remote_choice(
     }
 }
 
-/// The owner's paired device starts in the owner's default mode, still Ask
-/// or Auto only; another person's starts in their role's.
-#[test]
-fn an_owners_device_starts_in_the_owners_default_mode() {
-    use crate::engine::session_spec::Approval as A;
-    let device = crate::state_fs::devices::PairedDevice {
-        id: "dev-o".into(),
-        ..Default::default()
-    };
-    let owner = crate::server::person::owner();
-    let people = People::default();
-    for (default, want) in [(A::Auto, A::Auto), (A::Ask, A::Ask), (A::Full, A::Ask)] {
-        assert_eq!(
-            device_approval_for_row(&device, &owner, &people, None, default),
-            Some(want)
-        );
-    }
-    assert_eq!(
-        device_approval_for_row(&device, &owner, &people, Some(A::Full), A::Auto),
-        Some(A::Auto)
-    );
-    let mut agent: crate::config::AgentConfig = toml::from_str("max_iters = 5").unwrap();
-    assert_eq!(owner_default_approval(&agent), A::Auto);
-    agent.default_approval_mode = Some(crate::config::DefaultApproval::Ask);
-    assert_eq!(owner_default_approval(&agent), A::Ask);
-}
-
 #[test]
 fn remote_choices_respect_both_caps_and_never_restore_local_full() {
     use crate::engine::session_spec::Approval as A;
@@ -392,6 +365,76 @@ fn room_ceiling() -> ConsumerCeiling {
         tools: room.allowed_tools,
         skills: room.allowed_skills,
         models: room.shared_models,
+    }
+}
+
+#[cfg(test)]
+mod default_mode_tests {
+    use super::*;
+
+    /// The owner's paired device starts in the owner's default mode, still Ask
+    /// or Auto only; another person's starts in their role's.
+    #[test]
+    fn an_owners_device_starts_in_the_owners_default_mode() {
+        use crate::engine::session_spec::Approval as A;
+        let device = crate::state_fs::devices::PairedDevice {
+            id: "dev-o".into(),
+            ..Default::default()
+        };
+        let owner = crate::server::person::owner();
+        let people = People::default();
+        for (default, want) in [(A::Auto, A::Auto), (A::Ask, A::Ask), (A::Full, A::Ask)] {
+            assert_eq!(
+                device_approval_for_row(&device, &owner, &people, None, default),
+                Some(want)
+            );
+        }
+        assert_eq!(
+            device_approval_for_row(&device, &owner, &people, Some(A::Full), A::Auto),
+            Some(A::Auto)
+        );
+        let mut agent: crate::config::AgentConfig = toml::from_str("max_iters = 5").unwrap();
+        assert_eq!(owner_default_approval(&agent), A::Auto);
+        agent.default_approval_mode = Some(crate::config::DefaultApproval::Ask);
+        assert_eq!(owner_default_approval(&agent), A::Ask);
+    }
+
+    /// The owner's default mode is read in one place: only
+    /// `owner_default_approval` reads the setting, and only the chat's admission,
+    /// the live recheck (here) and the page's state call it.
+    #[test]
+    fn the_default_mode_is_read_here_alone() {
+        let code = crate::server::lock_scan::production_code(&["src", "crates/linggen-engine/src"]);
+        let readers = |needle: &str| -> Vec<String> {
+            let mut found: Vec<String> = code
+                .iter()
+                .filter(|(_, c)| {
+                    c.lines()
+                        .filter(|l| !l.trim_start().starts_with("//"))
+                        .any(|l| l.contains(needle))
+                })
+                .map(|(f, _)| f.clone())
+                .collect();
+            found.sort();
+            found
+        };
+        assert_eq!(
+            readers(".default_approval()"),
+            ["src/server/chat/policy.rs"]
+        );
+        assert_eq!(
+            readers("agent.default_approval_mode"),
+            Vec::<String>::new(),
+            "the setting is read through AgentConfig::default_approval"
+        );
+        assert_eq!(
+            readers("owner_default_approval("),
+            [
+                "src/server/chat/handler.rs",
+                "src/server/chat/policy.rs",
+                "src/server/rtc/page_state.rs"
+            ]
+        );
     }
 }
 

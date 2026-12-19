@@ -301,7 +301,7 @@ export const ZH: Record<string, string> = {
   'Runs programs in {folder}': '能在 {folder} 里运行程序',
   'Reads everywhere': '到处都能读',
   'Edits everywhere': '到处都能改',
-  'Full Access was allowed on a card. Remove it under Allowed folders.': '卡片上允许过完全访问。可在“已允许的文件夹”里移除。',
+  'Full Access was allowed on a card. Remove it from Allowed folders in the folder panel.': '卡片上允许过完全访问。可在文件夹面板的“已允许的文件夹”里移除。',
   'Allowed folders': '已允许的文件夹',
   'None yet': '还没有',
   'From an app': '来自应用',
