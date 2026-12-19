@@ -355,7 +355,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
   return (
     <div ref={row} className="relative flex min-w-0 flex-1 items-center gap-1.5">
       <button {...pillProps('where', where.path ?? where.name)} data-testid="session-where"
-        className="inline-flex h-6 min-w-0 shrink-[4] items-center gap-1.5 rounded-md px-1.5 text-[11px] hover:bg-slate-100 dark:hover:bg-white/5">
+        className="inline-flex h-6 min-w-0 shrink-[4] items-center gap-1.5 overflow-hidden rounded-md px-1.5 text-[11px] hover:bg-slate-100 dark:hover:bg-white/5">
         {where.path && <Folder size={12} className="shrink-0 text-slate-400" />}
         <span className="min-w-0 truncate font-semibold" data-no-i18n={where.path ? true : undefined}>{where.name}</span>
         {where.tags.map((tag) => <span key={tag.kind} className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium', TAG[tag.kind])}>{tag.text}</span>)}
@@ -365,7 +365,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
       <span className="flex-1" />
 
       {permission?.kind === 'line' && (
-        <span className={cn(PILL, 'min-w-0 hover:bg-white dark:hover:bg-black/30')} title={permission.reach} data-testid="session-permission" data-kind="line">
+        <span className={cn(PILL, 'min-w-0 shrink hover:bg-white dark:hover:bg-black/30')} title={permission.reach} data-testid="session-permission" data-kind="line">
           {permission.who && <span className={cn('shrink-0', DIM)}>{permission.who}</span>}
           {permission.who && <span className={cn('shrink-0', DIM)}>·</span>}
           <span className="min-w-0 truncate">{permission.reach}</span>
