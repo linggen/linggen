@@ -17,14 +17,32 @@
 use super::{on_this_machine, ModelManager, LINGGEN_CLOUD_MODEL_ID};
 use crate::config::{ModelConfig, ProviderKind};
 
-/// The small, fast model each provider reviews with: (provider, model).
+/// The small, fast model each provider reviews with: (provider, model). ChatGPT's is
+/// [`CHATGPT_SMALL_FAMILY`] instead, read from the catalog.
 const SMALL_MODEL_OF: &[(&str, &str)] = &[
-    ("chatgpt", "gpt-6-luna"),
     ("anthropic", "claude-haiku-5-5"),
     ("gemini", "gemini-3.5-flash-lite"),
     ("deepseek", "deepseek-flash"),
     ("ollama", "qwen4:35b-a3b-nvfp4"),
 ];
+
+/// ChatGPT's small model, as a family of `chatgpt_catalog` — the one place a ChatGPT id is
+/// named — so it follows the family when the backend moves it on.
+const CHATGPT_SMALL_FAMILY: &str = "luna";
+
+/// The small model `row`'s provider reviews with, if it has one.
+fn small_model_of(row: &ModelConfig) -> Option<String> {
+    if row.provider_kind() == ProviderKind::ChatGpt {
+        let catalog = super::chatgpt_catalog::current();
+        return catalog
+            .family(CHATGPT_SMALL_FAMILY)
+            .map(|family| catalog.effective(family).to_string());
+    }
+    SMALL_MODEL_OF
+        .iter()
+        .find(|(provider, _)| *provider == row.provider_name())
+        .map(|(_, model)| model.to_string())
+}
 
 /// A model served on this machine.
 fn runs_here(row: &ModelConfig) -> bool {
@@ -51,11 +69,7 @@ impl ModelManager {
 
         let own = self.models.get(self.key(current).as_ref()).map(|m| &m.config);
         if let Some(row) = own {
-            let small = SMALL_MODEL_OF
-                .iter()
-                .find(|(provider, _)| *provider == row.provider_name())
-                .map(|(_, model)| *model);
-            if let Some(small) = small {
+            if let Some(small) = small_model_of(row) {
                 let mut found: Vec<&str> = self
                     .models
                     .values()
@@ -113,6 +127,17 @@ mod tests {
     }
     fn local_small() -> ModelConfig {
         row("own-small", "ollama", "http://127.0.0.1:11434", "qwen4:35b-a3b-nvfp4")
+    }
+
+    /// ChatGPT's small model is the catalog's Luna, whatever id Luna has now.
+    #[test]
+    fn chatgpt_reviews_with_the_catalogs_luna() {
+        let chatgpt = row("fam-chatgpt", "chatgpt", "https://chatgpt.com/backend-api/codex", "gpt-6.1-terra");
+        let small = small_model_of(&chatgpt).expect("the catalog has Luna");
+        assert!(small.starts_with("gpt-") && small.ends_with("-luna"), "{small}");
+        assert_eq!(small_model_of(&sonnet()).as_deref(), Some("claude-haiku-5-5"));
+        let other = row("own-other", "openai", "https://example.invalid/v1", "some-model");
+        assert_eq!(small_model_of(&other), None);
     }
 
     #[test]
