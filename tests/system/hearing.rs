@@ -1,7 +1,8 @@
 //! Her hearing, through the real route (`/api/stt`): the router, the body
-//! limit and the handlers, as a page's request reaches them. The world is a
-//! machine with 8 GB of memory, which the voice lane's gate refuses: it
-//! cannot hear, and no model fetch can start in a test. What is heard from a
+//! limit and the handlers, as a page's request reaches them. Off a Mac the
+//! hearing is Whisper's, and its lane gate refuses the machine (it is not a
+//! Mac; the world also says 8 GB of memory): it cannot hear, and no model
+//! fetch can start in a test. What is heard from a
 //! clip — the words, the owner's door, the GET beside the POST — is
 //! `api/stt.rs`'s unit tests, with a fake hearing engine.
 
@@ -29,10 +30,11 @@ fn silence(secs: usize) -> Vec<u8> {
     wav
 }
 
-// Whisper's lane gate is what says "no" on a machine that is not a Mac (the tests below that name it); a
+// Whisper's lane gate is what says "no" on a machine that is not a Mac (the tests below that name it), and
+// its first check is the platform (`runtime.rs` `gate`), so the reason is that one whatever the memory; a
 // Mac hears with Apple's own recognition, tested at the end of this file with a stand-in helper.
 #[cfg(not(target_os = "macos"))]
-const NO_MEMORY: &str = "Hearing needs 16 GB of memory, this Mac has 8 GB.";
+const NOT_A_MAC: &str = "Hearing needs a Mac.";
 
 async fn deaf_world() -> World {
     World::start(Setup { machine_memory_gb: Some(8), ..Setup::default().setting_off() }).await
@@ -45,7 +47,7 @@ async fn deaf_world() -> World {
 async fn a_machine_that_cannot_hear_says_so_before_any_clip() {
     let w = deaf_world().await;
     let said = w.api.get("/api/stt").await;
-    assert_eq!(said, json!({ "hears": false, "reason": NO_MEMORY, "fetching": false, "next": "never" }));
+    assert_eq!(said, json!({ "hears": false, "reason": NOT_A_MAC, "fetching": false, "next": "never" }));
 }
 
 /// The POST says the same, silence or not: the reason, never "nothing heard".
@@ -55,7 +57,7 @@ async fn a_silent_clip_on_a_machine_that_cannot_hear_gets_the_reason() {
     let w = deaf_world().await;
     let (status, body) = w.api.post_bytes("/api/stt", "audio/wav", silence(2)).await;
     assert_eq!(status, 503);
-    assert_eq!(body, json!({ "error": "unavailable", "reason": NO_MEMORY, "fetching": false, "next": "never" }));
+    assert_eq!(body, json!({ "error": "unavailable", "reason": NOT_A_MAC, "fetching": false, "next": "never" }));
 }
 
 /// A minute of audio as JSON is over the framework's body limit; this route

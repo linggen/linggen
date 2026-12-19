@@ -672,6 +672,13 @@ fn install_dream(home: &crate::support::home::Home) {
 
 #[tokio::test]
 async fn dream_cannot_report_success_with_unjudged_rows() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "dream_cannot_report_success_with_unjudged_rows",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
     let setup = Setup {
         embedder: true,
         ..Setup::default().script(Agent::Memory, vec![text("DONE")])
@@ -698,6 +705,13 @@ async fn dream_cannot_report_success_with_unjudged_rows() {
 
 #[tokio::test]
 async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "dream_pages_resume_and_small_days_still_finish_in_one_turn",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
     // Fixed expectations lock the daemon's page limit and catch skipped rows.
     const PAGE: usize = 25;
     let day = chrono::Local::now().date_naive() - chrono::Days::new(2);
@@ -791,6 +805,13 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
 /// otherwise show only as promotions that quietly never happen.
 #[tokio::test]
 async fn a_dream_promotion_reaches_long_term_through_the_engines_stamp() {
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "a_dream_promotion_reaches_long_term_through_the_engines_stamp",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
     let day = chrono::Local::now().date_naive() - chrono::Days::new(2);
     let upkeep = |args: Value| tool("mcp__memory__memory_upkeep", args);
     let script = vec![

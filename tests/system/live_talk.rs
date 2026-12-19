@@ -1957,7 +1957,13 @@ async fn a_talk_is_held_only_where_the_page_itself_talks() {
         };
         match busy {
             true => assert_eq!(refused(&plain, None).await, (409, "busy".into()), "{sent}"),
-            false => Page::open(&w, &plain, None, json!({})).await.end().await,
+            // Ended, not waited on here: the typed run's card is still open in this session, so a wait
+            // for the talk's run would see that card first whenever the talk's run ends a moment after
+            // its END is answered. Both runs are waited on below, once the card is answered.
+            false => {
+                let page = Page::open(&w, &plain, None, json!({})).await;
+                assert_eq!(page.post("end", json!({})).await["state"], "ended", "{sent}");
+            }
         }
         w.api.answer(&card, "deny").await;
         // The talk's run ends too, beside the typed one: wait for both.
@@ -2202,9 +2208,12 @@ async fn a_voice_opened_beside_a_running_typed_turn_sees_it() {
 }
 
 /// What the text side keeps reaches the voice as a quiet Did, saying what
-/// happened: kept, or not kept (with no embedding model here, the memory
-/// refuses the write). Each item is told once; what the person types beside
-/// the talk is told to the page too.
+/// happened. Kept either way: with no embedding model here the memory keeps
+/// the write until the model is warm (`linggen-memory` `call/kept.rs`) and
+/// answers that it is kept — a write is never refused for the model. A write
+/// that fails is a "could not keep", held by `talk_view`'s unit tests. Each
+/// item is told once; what the person types beside the talk is told to the
+/// page too.
 #[tokio::test]
 async fn what_the_text_side_keeps_reaches_the_voice_once_as_it_happened() {
     let embeds = crate::support::memory::embedder_available();
@@ -2239,12 +2248,7 @@ async fn what_the_text_side_keeps_reaches_the_voice_once_as_it_happened() {
         .find(|i| i["section"] == "did")
         .unwrap()
         .clone();
-    let words = match embeds {
-        true => "[your text side] kept in memory: \"Alex works night shifts as a nurse.\"",
-        false => {
-            "[your text side] could not keep in memory: \"Alex works night shifts as a nurse.\""
-        }
-    };
+    let words = "[your text side] kept in memory: \"Alex works night shifts as a nurse.\"";
     assert_eq!(
         (kept["text"].as_str().unwrap(), &kept["weight"]),
         (words, &json!("quiet")),

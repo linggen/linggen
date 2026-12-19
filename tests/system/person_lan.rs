@@ -833,7 +833,9 @@ async fn pair_me_lists_the_persons_models() {
 /// A paired phone of another person is held to what the owner chose for
 /// them (doc/permission-spec.md § People): with no model of this Mac shared,
 /// its turn does not start — a fact, nothing kept — and shared, it runs; a
-/// model it was not given is not one its turn runs on.
+/// model it was not given is not one its turn runs on. The preset roles start
+/// on Linggen Cloud's model (`people/roles.rs` `default_roles`), so the person
+/// with no model is made so here, by the owner taking every model away.
 #[tokio::test]
 async fn a_persons_turn_starts_only_on_a_model_they_were_given() {
     use reqwest::Method;
@@ -843,6 +845,7 @@ async fn a_persons_turn_starts_only_on_a_model_they_were_given() {
     wait_for_the_phone(&lan).await;
     let mut wrong = Vec::new();
 
+    set_people(&w, json!({"people": {"u-friend": {"models": []}}})).await;
     let chat = json!({"project_root": w.work(), "message": "FIRST-TRY"});
     let (status, said) = lan.send(Method::POST, "/api/chat", Some(chat.clone())).await;
     if (status, said["status"].as_str()) != (200, Some("no_model")) {
