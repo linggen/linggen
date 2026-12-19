@@ -26,6 +26,14 @@ default_permission_mode?: PermissionMode | null, prompt_loop_breaker: string | n
  */
 compact_threshold?: number | null, 
 /**
+ * Standing instructions added to every compaction summary — the day's
+ * and a run's, automatic and `/compact` (whose focus is added beside
+ * them). Like Claude Code's "Compact instructions". The day takes no
+ * per-page focus, so this is its way to steer its summaries. See
+ * `engine/compaction.rs::summary_prompt`.
+ */
+compact_instructions?: string | null, 
+/**
  * Episodic-memory retention in days. Episodic rows past this age are
  * terminally decided by the user-triggered `dream` mission, then swept
  * by the evict backstop. Default 7. See `memory-spec.md` §2.
