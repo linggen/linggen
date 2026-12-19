@@ -37,13 +37,19 @@ impl Preset {
     }
 
     /// Whether a session of this kind, made by `creator`, takes an approval
-    /// mode (Ask, Auto, Full Access): the owner's own plain chat. Every other
-    /// kind — an app's, the day's, a mission's, a delegated run's, a
+    /// mode (Ask, Auto, Full Access): the owner's own chats — a plain chat
+    /// they made, and their day (made by the engine, but where they talk
+    /// most). Every other kind — an app's, a mission's, a delegated run's, a
     /// hand-off — runs on its grants alone (`permission-spec.md` § Approval
-    /// mode). The chat's admission asks it (`server::chat::handler`), and the
-    /// page is told it for each session (`page_state::session_row`).
+    /// mode). Who may pick still narrows it: the owner, at home, at this Mac
+    /// (`server::chat::handler`); the page is told it for each session
+    /// (`page_state::session_row`).
     pub fn takes_approval(self, creator: &str) -> bool {
-        self == Self::Chat && creator == "user"
+        match self {
+            Self::Chat => creator == "user",
+            Self::Daily => true,
+            _ => false,
+        }
     }
 
     /// Whether the agent that leads a session of this kind talks in it with

@@ -856,6 +856,13 @@ mod tests {
             let row = session_row(in_project(id, creator, skill)).unwrap();
             assert!(row.get("takes_approval").is_none(), "{id}");
         }
+        // The owner's day takes a mode too, though the engine made it.
+        let day_id = crate::state_fs::day_session::id_for(
+            chrono::NaiveDate::from_ymd_opt(2026, 12, 19).unwrap(),
+            None,
+        );
+        let day = session_row(in_project(&day_id, "agent", None)).unwrap();
+        assert_eq!(day["takes_approval"], true);
         let app = session_row(in_project("sess-2-b", "skill", Some("dice"))).unwrap();
         assert!(app.get("coding").is_none());
         let run = session_row(in_project("sess-4-d", "external", None)).unwrap();
