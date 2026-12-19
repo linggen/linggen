@@ -222,8 +222,21 @@ enum SkillsAction {
     },
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// A runtime worker's stack. Tokio's own is 2 MiB, and a turn's future (the agent loop, a tool call
+/// inside it) nests near that in a debug build: on Linux one overflowed it at a tool call of an app's turn
+/// (the CI system tests, 2026-12-19), and with 1 MiB a Mac overflows at a plain turn. 8 MiB is what Linux
+/// and macOS give a main thread.
+const WORKER_STACK: usize = 8 * 1024 * 1024;
+
+fn main() -> Result<()> {
+    tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(WORKER_STACK)
+        .build()?
+        .block_on(run())
+}
+
+async fn run() -> Result<()> {
     let (config, config_path) = Config::load_with_path().unwrap_or_else(|e| {
         eprintln!("Warning: failed to load config, using defaults: {e}");
         (Config::default(), None)
