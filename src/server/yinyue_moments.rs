@@ -46,8 +46,11 @@ const COOLDOWN_SECS: u64 = 600;
 const BIG_SETTLE_SECS: u64 = 6;
 /// …nor a shorter cooldown.
 const BIG_COOLDOWN_SECS: u64 = 180;
-/// A moment older than this is no longer worth a word.
+/// A moment older than this is no longer worth a word — unless its app said
+/// how long it keeps (`keep`), never past `MAX_KEEP_SECS`.
 const STALE_SECS: u64 = 15 * 60;
+/// The longest an app may keep a moment waiting for the person.
+const MAX_KEEP_SECS: u64 = 12 * 3600;
 /// The most moments kept; the oldest go first.
 const MAX_MOMENTS: usize = 24;
 /// A presence beat older than this means no surface is showing the app.
@@ -75,6 +78,19 @@ pub(crate) struct Moment {
     pub converse: bool,
     /// The app's language for her line, when it named one (normalized tag).
     pub lang: Option<String>,
+    /// Seconds after `at` that it stays worth a word (`shelf_life`).
+    pub keep: u64,
+}
+
+/// How long a moment waits for the person: 15 minutes, or what its app says
+/// a fact still true later (a crop that stays ripe) keeps, at most 12 hours.
+pub(crate) fn shelf_life(keep: Option<u64>) -> u64 {
+    keep.map_or(STALE_SECS, |k| k.min(MAX_KEEP_SECS))
+}
+
+/// Whether a moment is still worth a word at `now`. Pure.
+fn fresh(m: &Moment, now: u64) -> bool {
+    now.saturating_sub(m.at) < m.keep
 }
 
 /// The language her wake answers in: the newest moment that names one — an
@@ -537,7 +553,7 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
         }
         let taken = {
             let mut q = MOMENTS.lock().unwrap_or_else(|e| e.into_inner());
-            q.retain(|m| now.saturating_sub(m.at) < STALE_SECS);
+            q.retain(|m| fresh(m, now));
             if q.is_empty() {
                 continue;
             }
@@ -630,6 +646,7 @@ mod tests {
             session: None,
             converse: false,
             lang: None,
+            keep: STALE_SECS,
         }
     }
     const HERE: Room = Room {
@@ -889,6 +906,7 @@ mod tests {
                 session: None,
                 converse: false,
                 lang: None,
+                keep: STALE_SECS,
             },
             Moment {
                 app: "game".into(),
@@ -901,6 +919,7 @@ mod tests {
                 session: None,
                 converse: false,
                 lang: None,
+                keep: STALE_SECS,
             },
         ]);
         assert!(k.starts_with("While the user was in game,"));
@@ -1049,6 +1068,22 @@ mod tests {
             Some("en")
         );
         assert_eq!(language_of(&[en, zh]).as_deref(), Some("zh-Hans"));
+    }
+
+    #[test]
+    fn a_kept_moment_outlives_the_quarter_hour_and_never_twelve_hours() {
+        let plain = m(1000, false);
+        assert!(fresh(&plain, 1000 + STALE_SECS - 1));
+        assert!(!fresh(&plain, 1000 + STALE_SECS));
+        // A ripe crop posted while nobody is there still waits at noon.
+        let kept = Moment {
+            keep: shelf_life(Some(4 * 3600)),
+            ..m(1000, false)
+        };
+        assert!(fresh(&kept, 1000 + 3 * 3600));
+        assert!(!fresh(&kept, 1000 + 4 * 3600));
+        assert_eq!(shelf_life(None), STALE_SECS);
+        assert_eq!(shelf_life(Some(7 * 24 * 3600)), MAX_KEEP_SECS);
     }
 
     fn in_chat(session: Option<&str>, converse: bool) -> Moment {

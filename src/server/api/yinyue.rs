@@ -203,6 +203,11 @@ pub(crate) struct EventRequest {
     /// in another than Linggen's: her line for this moment is in it.
     #[serde(default)]
     pub lang: Option<String>,
+    /// How long, in seconds, the fact stays worth a word while she waits for
+    /// the person (default 15 minutes, at most 12 hours): a fact still true
+    /// later — a crop that stays ripe — keeps until they are back.
+    #[serde(default)]
+    pub keep: Option<u64>,
     /// The sender's person (the channel and the LAN gate set it): with the daily session on, only the builder's moments wake her.
     #[serde(default)]
     pub user_id: Option<String>,
@@ -223,7 +228,7 @@ fn event_language(tag: Option<&str>) -> Option<String> {
 }
 
 /// POST /api/yinyue/event — `{ app, text, big?, asked?, mood?, session?,
-/// converse? }`. An app tells Yinyue what just happened, as a plain fact.
+/// converse?, lang?, keep? }`. An app tells Yinyue what just happened, as a plain fact.
 /// Nothing is said now: the moment waits until the user has gone quiet (or,
 /// `big`, until the screen settles), and then she judges whether a word fits
 /// (server/yinyue_moments.rs). A `session` has her line land in that chat.
@@ -286,6 +291,7 @@ pub(crate) async fn event_handler(
         converse: req.converse && session.is_some(),
         session,
         lang: event_language(req.lang.as_deref()),
+        keep: crate::server::yinyue_moments::shelf_life(req.keep),
     });
     (StatusCode::OK, "ok").into_response()
 }

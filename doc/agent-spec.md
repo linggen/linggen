@@ -321,8 +321,9 @@ or stay silent; a clean or cancelled run is not news. A completed run whose only
 An app reports a fact, not the sentence she should say. Ordinary moments wait
 for a quiet pause; big moments settle sooner. A moment visibly happening now
 can be timely; an explicitly asked moment needs an answer, not a cooldown.
-Discard stale moments. She words the line herself or stays silent; engine
-kickoffs are hidden and event turns use the final `<say>` or `SILENT` contract.
+Discard stale moments: after 15 minutes, or after the `keep` its app gave (at
+most 12 hours) for a fact still true later, so it waits for the person to come
+back. She words the line herself or stays silent; engine kickoffs are hidden and event turns use the final `<say>` or `SILENT` contract.
 A moment belongs at the app's table when it names one, subject to presence
 and privacy. A conversation moment can give the lead one short, tool-free
 reply, never a loop. The moment cannot forward to another agent.
