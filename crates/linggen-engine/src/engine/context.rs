@@ -854,7 +854,9 @@ impl AgentEngine {
             .iter()
             .filter(|m| !crate::engine::prompt::world::is_world_note(m))
             .map(|m| {
+                let earlier = super::compaction::is_summary_text(&m.content);
                 let who = match m.role.as_str() {
+                    _ if earlier => super::compaction::EARLIER_SUMMARY,
                     "assistant" => me,
                     "tool" => "tool result",
                     role => role,

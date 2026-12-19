@@ -1094,6 +1094,23 @@ mod tests {
         items.iter().map(|s| s.to_string()).collect()
     }
 
+    /// An engine takes the standing compaction instruction trimmed, at
+    /// build and when the config changes; a blank one is none.
+    #[test]
+    fn an_engine_takes_the_standing_compact_instructions() {
+        let mut config = crate::config::Config::default();
+        config.agent.compact_instructions = Some("  Keep the paths.  ".into());
+        let mut engine =
+            EngineConfig::from_app_config(&config, PathBuf::from("/tmp"), InterfaceMode::Web);
+        assert_eq!(
+            engine.compact_instructions.as_deref(),
+            Some("Keep the paths.")
+        );
+        config.agent.compact_instructions = Some("   ".into());
+        engine.apply_settings(&config);
+        assert_eq!(engine.compact_instructions, None);
+    }
+
     /// A new engine falls back as a config with no word on it does: the
     /// default is decided once, by `RoutingConfig::default`.
     #[test]

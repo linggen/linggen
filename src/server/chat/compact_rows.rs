@@ -53,6 +53,7 @@ pub(crate) fn transcript(rows: &[ChatMsg]) -> String {
             let who = match (r.is_observation, r.author()) {
                 (true, RowAuthor::System) => format!("tool result for {}", r.to_id),
                 (true, from) => format!("{} tool call", from.id()),
+                (false, RowAuthor::Compaction) => compaction::EARLIER_SUMMARY.to_string(),
                 (false, from) => from.id().to_string(),
             };
             transcript_line(&who, &r.content)
@@ -304,6 +305,15 @@ mod tests {
 
         let (rows, ok) = summary_onto(Vec::new(), &made_from[..2], summary());
         assert!(!ok && rows.is_empty(), "the session was cleared meanwhile");
+    }
+
+    /// The summary a span opens with is named for what it is, so the next
+    /// summary carries it forward.
+    #[test]
+    fn the_transcript_names_an_earlier_summary() {
+        let earlier = row(COMPACTION_SENDER, &compaction::summary_row_text(2, "S"));
+        let t = transcript(&[earlier, row("user", "hi")]);
+        assert!(t.starts_with("[earlier summary] [Context compacted"), "{t}");
     }
 
     #[test]

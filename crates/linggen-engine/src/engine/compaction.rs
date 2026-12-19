@@ -124,7 +124,10 @@ You are writing the summary that stands in for the older part of a thread, so th
 can go on in less context. The thread is between a person and Ling, sometimes with other \
 members such as Yinyue, and can span several apps and tasks. Each line opens with its \
 speaker in brackets: [user] is the person, a name is a member, and tool calls and tool \
-results are marked as such. The entries below are folded into this summary; the newest \
+results are marked as such. [earlier summary] is the summary of what came before: carry \
+forward what in it still holds. [system] lines are notes the thread was handed, not \
+anyone's words; a [user] line that opens with a member's tag (\"[Ling]: ...\") is that \
+member's. The entries below are folded into this summary; the newest \
 entries stay verbatim after it.
 
 Write what whoever reads this thread next needs to carry on, under these headings, \
@@ -196,11 +199,24 @@ pub fn transcript_line(who: &str, text: &str) -> String {
     format!("[{who}] {head}...[truncated]")
 }
 
+/// The opening of every summary row's header.
+const SUMMARY_HEADER: &str = "[Context compacted — ";
+
 /// A summary row's text: the header the chat shows as the divider
 /// (`CompactionMessage.tsx` reads its first line), then the summary.
 pub fn summary_row_text(count: usize, summary: &str) -> String {
-    format!("[Context compacted — {count} messages summarized]\n\n{summary}")
+    format!("{SUMMARY_HEADER}{count} messages summarized]\n\n{summary}")
 }
+
+/// Whether a message is an earlier summary ([`summary_row_text`]'s), which a
+/// transcript names `EARLIER_SUMMARY`.
+pub fn is_summary_text(text: &str) -> bool {
+    text.starts_with(SUMMARY_HEADER)
+}
+
+/// The speaker a transcript gives an earlier summary; the prompt says what
+/// it is.
+pub const EARLIER_SUMMARY: &str = "earlier summary";
 
 /// The pseudo-sender a compaction summary is kept under (the store's, which
 /// reads the summary as no place's row).
@@ -579,6 +595,10 @@ mod tests {
             "the next step",
             // members and memory
             "never fold members into one",
+            // an earlier summary carried forward; notes and tagged lines
+            "[earlier summary] is the summary of what came before",
+            "[system] lines are notes",
+            "a [user] line that opens with a member's tag",
             "memory holds those",
             "You do not write memory",
         ] {
@@ -606,5 +626,11 @@ mod tests {
         assert!(line.starts_with("[ling] 字") && line.ends_with("...[truncated]"));
         assert_eq!(line.chars().filter(|c| *c == '字').count(), LINE_CHARS);
         assert_eq!(transcript_line("user", "hi"), "[user] hi");
+    }
+
+    #[test]
+    fn an_earlier_summary_is_known_by_its_header() {
+        assert!(is_summary_text(&summary_row_text(3, "S")));
+        assert!(!is_summary_text("[Ling]: hi"));
     }
 }
