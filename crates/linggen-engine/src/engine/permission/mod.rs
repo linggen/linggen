@@ -1152,41 +1152,29 @@ mod tests {
     #[test]
     fn test_check_permission_bash_relative_escape_gated() {
         // End-to-end: a `..` arg that leaves the granted cwd must prompt, not
-        // pass at cwd's tier. Uses the real home dir as cwd so `..` resolves
-        // on disk (normalize_path collapses it against an existing directory).
-        if let Some(home) = dirs::home_dir() {
-            let mut sp = SessionPermissions::default();
-            sp.set_path_mode(&home.to_string_lossy(), PermissionMode::Read);
+        // pass at cwd's tier. The cwd is a real folder so `..` resolves on disk
+        // (normalize_path collapses it against an existing directory). Not the
+        // home folder: its parent holds other users' homes (`/home`, `/Users`),
+        // which a read grant on the parent never opens (`sensitive` OtherHome).
+        // Not the OS temp dir either: reads there are judged as scratch.
+        let root = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let cwd = root.path().join("granted");
+        std::fs::create_dir_all(&cwd).unwrap();
+        let mut sp = SessionPermissions::default();
+        sp.set_path_mode(&cwd.to_string_lossy(), PermissionMode::Read);
 
-            let escape = check_permission(
-                "Bash",
-                Some("cat ../other-xyz/id_rsa"),
-                None,
-                &home,
-                &sp,
-                None,
-            );
-            assert!(
-                matches!(escape, PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { .. })),
-                "cat ../other-xyz/id_rsa must prompt — it climbs out of the granted cwd. got {escape:?}",
-            );
+        let escape = check_permission("Bash", Some("cat ../other-xyz/id_rsa"), None, &cwd, &sp, None);
+        assert!(
+            matches!(escape, PermissionCheckResult::NeedsPrompt(PromptKind::ExceedsCeiling { .. })),
+            "cat ../other-xyz/id_rsa must prompt — it climbs out of the granted cwd. got {escape:?}",
+        );
 
-            if let Some(parent) = home.parent() {
-                sp.set_path_mode(&parent.to_string_lossy(), PermissionMode::Read);
-                let granted = check_permission(
-                    "Bash",
-                    Some("cat ../other-xyz/id_rsa"),
-                    None,
-                    &home,
-                    &sp,
-                    None,
-                );
-                assert!(
-                    matches!(granted, PermissionCheckResult::Allowed),
-                    "with read on the parent, the escaped read should pass. got {granted:?}"
-                );
-            }
-        }
+        sp.set_path_mode(&root.path().to_string_lossy(), PermissionMode::Read);
+        let granted = check_permission("Bash", Some("cat ../other-xyz/id_rsa"), None, &cwd, &sp, None);
+        assert!(
+            matches!(granted, PermissionCheckResult::Allowed),
+            "with read on the parent, the escaped read should pass. got {granted:?}"
+        );
     }
 
     #[test]

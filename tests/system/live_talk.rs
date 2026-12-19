@@ -1674,6 +1674,8 @@ async fn a_task_end_waiting_through_a_switch_to_cascade_is_answered_for_the_ear(
         .to_string_lossy()
         .to_string();
     let _ = std::fs::remove_file(&gate);
+    // A fresh machine (a CI runner) may have no ~/.cache yet.
+    std::fs::create_dir_all(std::path::Path::new(&gate).parent().unwrap()).unwrap();
     let background = tool(
         "Bash",
         json!({"cmd": format!("while [ ! -f '{gate}' ]; do sleep 0.1; done; echo TASK-DONE"), "run_in_background": true}),

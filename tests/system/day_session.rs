@@ -820,11 +820,12 @@ async fn herald_while_away(app: &str, question: &str) -> String {
         assert!(std::time::Instant::now() < deadline, "she never heralded; log:\n{}", w.engine.log());
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     };
-    let spoke = w.events_when(|e| e.iter().skip(greeted).any(|x| x["kind"] == "pet_speak")).await;
-    assert!(spoke.iter().any(|x| x["kind"] == "pet_speak"), "her line was not spoken");
-    // Her bubble carries the waiting card.
-    let cue = spoke.iter().skip(greeted).find(|x| x["kind"] == "pet_speak").expect("her notice's cue");
-    assert!(cue["data"]["question_id"].is_string(), "{cue}");
+    // Her bubble carries the waiting card. The "reply ready" notice may be spoken before it (either order,
+    // as above), so the cue is the bubble that carries a card, not the first one.
+    let carries_card = |x: &Value| x["kind"] == "pet_speak" && x["data"]["question_id"].is_string();
+    let spoke = w.events_when(|e| e.iter().skip(greeted).any(carries_card)).await;
+    let bubbles: Vec<&Value> = spoke.iter().skip(greeted).filter(|x| x["kind"] == "pet_speak").collect();
+    assert!(bubbles.iter().any(|x| carries_card(x)), "no bubble of hers carries the waiting card: {bubbles:?}");
     // Her notice, a light turn while the day's turn waits, draws nothing on
     // a page: no status, no run, no row of hers.
     let drawn: Vec<String> = w
