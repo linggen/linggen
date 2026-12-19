@@ -384,11 +384,15 @@ mod tests {
             "game is the owner's alone, cfo is not theirs, home-only keeps no data per account"
         );
         assert!(friend.allowed_tools.is_none() && !friend.locked, "tools are the level's, not the policy's");
-        // Guest has no shared model and none of the installed fixture apps.
+        // Guest has only the preset's model (Linggen Cloud's, since the presets start there) and none of the
+        // installed fixture apps.
         let stranger = policy_for(Some("u-stranger"), &people);
-        assert_eq!(stranger.allowed_models, Some(vec![]));
+        assert_eq!(
+            stranger.allowed_models,
+            Some(vec![crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string()])
+        );
         assert_eq!(stranger.allowed_skills.map(|s| s.len()), Some(0));
-        // A request that names no one is no one: the defaults, not the owner.
+        // A request that names no one is no one: the defaults, not the owner, and no model at all.
         assert_eq!(policy_for(None, &people).allowed_models, Some(vec![]));
     }
 

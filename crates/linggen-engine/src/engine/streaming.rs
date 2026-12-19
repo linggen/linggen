@@ -1340,8 +1340,10 @@ mod fallback_window_tests {
             said.starts_with(crate::provider::error::NO_FALLBACK_MARK),
             "{said}"
         );
+        // Named as the picker names it (`ModelManager::failed_without_switching`): this row's wire model,
+        // not its config id.
         assert!(
-            said.contains(&format!("'{primary}'")),
+            said.contains("model 'primary' failed") && !said.contains(primary.as_str()),
             "names the model: {said}"
         );
         assert!(
