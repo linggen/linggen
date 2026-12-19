@@ -156,6 +156,7 @@ impl AgentEngine {
         self.last_assistant_text = None;
         self.run_usage = Default::default();
         self.run_faults = Default::default();
+        self.refills = Default::default();
         self.made_sound = false;
         let TurnSettings {
             person_spoke,

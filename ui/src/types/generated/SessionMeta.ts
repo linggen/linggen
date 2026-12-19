@@ -49,7 +49,8 @@ mission_id?: string | null,
 user_id?: string | null, 
 /**
  * Per-session override of the auto-compaction trigger fraction of
- * `context_window_tokens`. None = use engine default (0.95). Set via
+ * `context_window_tokens`. None = the engine default, the window less a
+ * headroom (`engine::compaction::trigger_tokens`). Set via
  * POST /api/chat/compact_config; persisted so it survives engine restart.
  */
 compact_threshold?: number | null, 

@@ -407,7 +407,7 @@ pub(crate) async fn compact_chat_api(
 /// skills replay this call on iframe load (same pattern as runtime grants).
 ///
 /// Both fields are independently optional:
-/// - `threshold: Some(f)` overrides the default 0.95 trigger fraction.
+/// - `threshold: Some(f)` overrides the default trigger (the window less a headroom).
 /// - `threshold: None` keeps whatever override is currently active (no-op for that field).
 /// - `focus: Some(s)` sets the per-session summarization focus hint.
 /// - `focus: None` keeps whatever focus is currently active.

@@ -167,8 +167,9 @@ pub struct EngineConfig {
     /// When set, restricts available skills for proxy room consumers.
     pub consumer_allowed_skills: Option<std::collections::HashSet<String>>,
     /// Global default auto-compaction trigger as a fraction of context_window_tokens.
-    /// 0.10–0.99. None = hardcoded fallback (0.95). Per-session `compact_threshold`
-    /// on the `AgentEngine` still takes precedence over this.
+    /// 0.10–0.99. None = the window less a headroom
+    /// (`compaction::trigger_tokens`). Per-session `compact_threshold` on the
+    /// `AgentEngine` still takes precedence over this.
     pub compact_threshold_default: Option<f32>,
     /// Per-row relevance floor for per-turn auto-recall — ling-mem gates
     /// its hybrid score (cosine + keyword boost) against this. Rows
@@ -548,7 +549,8 @@ pub struct AgentEngine {
     /// changes between turns reads its window again.
     pub context_window_model: Option<String>,
     /// Per-session override of the auto-compact trigger fraction of
-    /// `context_window_tokens`. None = use default (0.95). Set runtime-only
+    /// `context_window_tokens`. None = `agent.compact_threshold`, else the
+    /// window less a headroom (`compaction::trigger_tokens`). Set runtime-only
     /// via POST /api/chat/compact_config. Skills replay on iframe load.
     pub(crate) compact_threshold: Option<f32>,
     /// Per-session hint passed to the summarization model on every
@@ -566,6 +568,10 @@ pub struct AgentEngine {
     /// record what failed (`run_faults`). Like `run_usage`, a delegated
     /// agent's failures are its own engine's.
     pub(crate) run_faults: crate::engine::run_faults::RunFaults,
+    /// This turn's compactions and answered model calls, to stop a turn
+    /// whose context refills right after each compaction
+    /// (`compaction::RefillWatch`). Started again with each turn.
+    pub(crate) refills: crate::engine::compaction::RefillWatch,
     /// A call has made this Mac play sound since a live voice last asked
     /// (`live_loop`): it must not hear it.
     pub(crate) made_sound: bool,
@@ -869,6 +875,7 @@ impl AgentEngine {
             last_token_usage: None,
             run_usage: Default::default(),
             run_faults: Default::default(),
+            refills: Default::default(),
             made_sound: false,
             suggest_followups: false,
             last_call: None,

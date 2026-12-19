@@ -60,7 +60,7 @@ Redesign of the plan feature, aligned with Claude Code. Separates planning (read
 - **Direct plan editing** — user can edit plan markdown before approving (Web UI: inline editor).
 - **Approval UI** — inline: "Start building" / "Reject" / custom feedback. Web UI: approve endpoint with `clear_context` option.
 - **Short plan prompts** — plan-mode prompt asks for a scannable plan: context, files, steps, Verification.
-- **Compaction guard** — context compaction is skipped when plan status is `Approved` or `Executing`, ensuring the model retains full tool-result context during plan execution.
+- **Compaction guard** — context compaction is skipped when plan status is `Approved` or `Executing`, ensuring the model retains full tool-result context during plan execution. A request the provider refuses as too long is compacted all the same (`session.md` § Compaction).
 
 ## Lifecycle
 

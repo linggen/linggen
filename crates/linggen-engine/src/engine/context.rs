@@ -3,12 +3,13 @@ use crate::message::ChatMessage;
 use futures_util::StreamExt;
 
 // ---------------------------------------------------------------------------
-// Adaptive context window thresholds
+// Context window and compaction inside a run
 // ---------------------------------------------------------------------------
 //
 // The session file stays the scrollback. A compaction writes one summary row
-// into it; the next turn rebuilds its thread from that row. See
-// doc/session.md.
+// into it; the next turn rebuilds its thread from that row. When to compact,
+// what stays verbatim and where the summary goes are `engine::compaction`'s;
+// see doc/session.md § Compaction.
 
 impl AgentEngine {
     pub(crate) async fn refresh_context_window(&mut self) {
@@ -29,9 +30,19 @@ impl AgentEngine {
         self.compact_focus = focus;
     }
 
-    /// The session's trigger fraction, when it set one.
+    /// The trigger fraction asked for: the session's, else
+    /// `agent.compact_threshold`. `None` is the default trigger, the window
+    /// less a headroom (`compaction::trigger_tokens`).
     pub fn compact_threshold(&self) -> Option<f32> {
         self.compact_threshold
+            .or(self.cfg.compact_threshold_default)
+    }
+
+    /// Note a compaction of this turn's thread made before the run (the
+    /// day's, `chat::compact_rows`), so a turn that refills at once stops
+    /// (`compaction::RefillWatch`).
+    pub fn note_compaction(&mut self) {
+        self.refills.compacted();
     }
 
     /// The session's summary hint, when it set one.
@@ -44,38 +55,26 @@ impl AgentEngine {
         self.cached_system_prompt.as_ref().map(|c| c.content.as_str())
     }
 
+    /// The context size past which this run compacts: the session's or the
+    /// global fraction of this model's window, else the window less a
+    /// headroom (`compaction::trigger_tokens`, which the day's trigger asks
+    /// too).
     pub(crate) fn context_soft_token_limit(&self) -> usize {
-        // Three layers, highest to lowest:
-        //   1. Per-session override (POST /api/chat/compact_config)
-        //   2. Global default from app config (`agent.compact_threshold` in linggen.toml)
-        //   3. Hardcoded engine default (0.95)
-        // Range clamp keeps wild values from breaking the trigger.
-        let frac = self
-            .compact_threshold
-            .or(self.cfg.compact_threshold_default)
-            .map(|t| t.clamp(0.1, 0.99) as f64)
-            .unwrap_or(0.95);
-        self.context_window_tokens
-            .map(|cw| (cw as f64 * frac) as usize)
-            .unwrap_or(120_000)
+        super::compaction::trigger_tokens(self.context_window_tokens, self.compact_threshold())
     }
 
     pub(crate) fn context_soft_message_limit(&self) -> usize {
-        // Message-count limit is a safety net, not the primary trigger.
-        // Primary compaction should be token-driven (aligned with CC at 95%).
+        // Message-count limit is a safety net, not the primary trigger,
+        // which is the token count against `context_soft_token_limit`.
         self.context_window_tokens
             .map(|cw| (cw / 200).clamp(200, 800))
             .unwrap_or(200)
     }
 
-    /// Token budget for the verbatim recent tail kept after a summary.
-    /// A token budget — not a message count. The previous impl compared a
-    /// token-derived value against `messages.len()`, so the window guard
-    /// never opened; see doc/compaction-spec.md.
+    /// Token budget for the verbatim recent tail kept after a summary
+    /// (`compaction::tail_budget`).
     pub(crate) fn context_tail_token_budget(&self) -> usize {
-        self.context_window_tokens
-            .map(|cw| (cw as f64 * 0.15) as usize)
-            .unwrap_or(16_000)
+        super::compaction::tail_budget(self.context_window_tokens)
     }
 
     // Persistence + event helpers (writes to session files + emits UI events)
@@ -475,12 +474,14 @@ impl AgentEngine {
         .await;
     }
 
-    // Compaction
+    // Compaction inside a run (doc/session.md § Compaction)
     //
-    // Two tiers, aligned with Claude Code (see doc/compaction-spec.md):
+    // Two tiers, aligned with Claude Code:
     //   Tier 1 — evict stale tool_result bodies in place (cheap, no model call)
     //   Tier 2 — one structured-summary pass over the middle of the transcript
-    // No per-message importance, no tool-pair reconciliation, no multi-pass loop.
+    // No per-message importance, no tool-pair reconciliation, no multi-pass
+    // loop. A pass runs when the context passes the trigger (`Pass::Due`) or
+    // after the provider refused the request as too long (`Pass::Overflow`).
 
     const TOOL_EVICTED_PLACEHOLDER: &'static str =
         "[tool output evicted to free context — re-run the tool if its result is needed]";
@@ -556,12 +557,13 @@ impl AgentEngine {
     /// Auto-compaction, run once per loop iteration. Token-driven trigger
     /// (see `context_soft_token_limit`). Tier 1 first (cheap, in place); only
     /// if still over budget does Tier 2 (one structured summary) run. Returns
-    /// the number of summaries produced (0 or 1).
+    /// the number of summaries produced (0 or 1); an error when the turn's
+    /// context refills right after each compaction (`RefillWatch`).
     pub(crate) async fn maybe_compact_model_messages(
         &mut self,
         messages: &mut Vec<ChatMessage>,
         stage: &str,
-    ) -> usize {
+    ) -> anyhow::Result<usize> {
         let soft_token_limit = self.context_soft_token_limit();
         let soft_message_limit = self.context_soft_message_limit();
 
@@ -573,12 +575,11 @@ impl AgentEngine {
         // reached ~670 KB with the check stuck under the 64k threshold and
         // the provider killed the run. One pass over message strings per
         // loop iteration is negligible next to the model call.
-        let mut token_est = Self::estimate_tokens_for_messages(messages);
+        let token_est = Self::estimate_tokens_for_messages(messages);
         self.accumulated_token_estimate = token_est;
 
-        let over = |t: usize, n: usize| t > soft_token_limit || n > soft_message_limit;
-        if !over(token_est, messages.len()) {
-            return 0;
+        if token_est <= soft_token_limit && messages.len() <= soft_message_limit {
+            return Ok(0);
         }
 
         tracing::info!(
@@ -586,26 +587,78 @@ impl AgentEngine {
              msgs={}/{soft_message_limit}",
             messages.len(),
         );
+        let (summaries, _) = self
+            .compact_model_messages(messages, stage, Pass::Due)
+            .await?;
+        Ok(summaries)
+    }
+
+    /// The provider refused the request as bigger than the model's window:
+    /// the estimate ran low (it counts characters / 4). Compact now —
+    /// whatever the trigger says, and even while a plan runs, since the
+    /// request cannot go out as it is — and shorten tool results to half the
+    /// trigger. True when the request got smaller, so it is worth sending
+    /// once more.
+    pub(crate) async fn make_room_after_overflow(
+        &mut self,
+        messages: &mut Vec<ChatMessage>,
+    ) -> anyhow::Result<bool> {
+        tracing::info!(
+            "[compact] the provider refused ~{} tokens as too long — compacting",
+            Self::estimate_tokens_for_messages(messages)
+        );
+        let (_, changed) = self
+            .compact_model_messages(messages, "overflow", Pass::Overflow)
+            .await?;
+        Ok(changed)
+    }
+
+    /// One compaction pass over the run's messages, written into the
+    /// session file when it summarized. Returns the summaries made (0 or 1)
+    /// and whether `messages` changed.
+    async fn compact_model_messages(
+        &mut self,
+        messages: &mut Vec<ChatMessage>,
+        stage: &str,
+        pass: Pass,
+    ) -> anyhow::Result<(usize, bool)> {
+        let soft_token_limit = self.context_soft_token_limit();
+        let soft_message_limit = self.context_soft_message_limit();
+        let live_limit = match pass {
+            Pass::Due => soft_token_limit,
+            Pass::Overflow => soft_token_limit / 2,
+        };
+        let over = |t: usize, n: usize| t > soft_token_limit || n > soft_message_limit;
+        let mut changed = false;
 
         // Tier 1: evict stale tool_result bodies before the verbatim tail.
         let head = Self::head_len(messages);
         let tail_start = Self::tail_start_index(messages, head, self.context_tail_token_budget());
         let reclaimed = Self::evict_old_tool_results(messages, head, tail_start);
+        let mut token_est = Self::estimate_tokens_for_messages(messages);
         if reclaimed > 0 {
-            token_est = Self::estimate_tokens_for_messages(messages);
+            changed = true;
             tracing::info!("[compact] tier1 reclaimed ~{reclaimed} tokens, now {token_est}");
         }
 
-        // Tier 2: if still over budget, one structured-summary pass. The
-        // summary is written into the session, so the next turn starts
-        // there instead of reloading the span this pass just dropped.
-        let mut summary_count = 0usize;
+        // Tier 2: one structured-summary pass when still over budget, or
+        // always after a refusal. The summary is written into the session,
+        // so the next turn starts there instead of reloading the span this
+        // pass just dropped.
         let mut summary = None;
-        if over(token_est, messages.len()) {
+        let summarize = match pass {
+            Pass::Due => over(token_est, messages.len()),
+            Pass::Overflow => true,
+        };
+        if summarize {
+            if !self.refills.may_compact() {
+                return Err(self.refilling_error());
+            }
             let focus = self.compact_focus.clone();
             if let Some(text) = self.compact_once(messages, stage, focus).await {
+                self.refills.compacted();
                 summary = Some(text);
-                summary_count = 1;
+                changed = true;
                 token_est = Self::estimate_tokens_for_messages(messages);
                 tracing::info!(
                     "[compact] tier2 summarized; now tokens={token_est} msgs={}",
@@ -617,8 +670,8 @@ impl AgentEngine {
         // A kept tool result can be larger than the window by itself. Shorten
         // those until the request fits; the same cut is applied to the file
         // tail below so a reload does not bring the full body back.
-        let shrunk = Self::shrink_tool_messages(messages, soft_token_limit);
-        if shrunk {
+        if Self::shrink_tool_messages(messages, live_limit) {
+            changed = true;
             token_est = Self::estimate_tokens_for_messages(messages);
             tracing::info!("[compact] tail truncated; now tokens={token_est}");
         }
@@ -628,20 +681,40 @@ impl AgentEngine {
         // picks up tool rows written after this cut. Copying `messages`
         // into `chat_history` here would drop those rows — the next sync
         // treats this side's own rows as held already.
+        let summaries = usize::from(summary.is_some());
         if summary.is_some() {
             let system = messages
                 .first()
                 .filter(|m| m.role == "system")
                 .map(|m| Self::estimate_tokens_for_text(&m.content))
                 .unwrap_or(0);
-            let live_budget = soft_token_limit.saturating_sub(system).max(1);
+            let live_budget = live_limit.saturating_sub(system).max(1);
             if self.commit_compacted_thread(summary, live_budget) {
                 self.reload_thread = true;
             }
         }
 
         self.accumulated_token_estimate = token_est;
-        summary_count
+        Ok((summaries, changed))
+    }
+
+    /// The error a turn ends on when its context refills right after each
+    /// compaction (`compaction::RefillWatch`); the watch starts again, so
+    /// the next run of this engine may compact.
+    fn refilling_error(&mut self) -> anyhow::Error {
+        use crate::provider::error::{ProviderError, ProviderErrorKind};
+        tracing::warn!(
+            "[compact] {} compactions in a row refilled at once — stopping the turn",
+            super::compaction::MAX_REFILLS_IN_A_ROW
+        );
+        self.refills = Default::default();
+        let err = ProviderError::new(
+            ProviderErrorKind::ContextTooLong,
+            super::compaction::REFILLING_WORDS.to_string(),
+        )
+        .into();
+        self.note_cannot_run(&err);
+        err
     }
 
     /// Write this pass into the session file: the summary row where the
@@ -827,6 +900,14 @@ impl AgentEngine {
     }
 }
 
+/// Why a run compacts: its context passed the trigger, or the provider
+/// refused the request as too long for the model's window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Pass {
+    Due,
+    Overflow,
+}
+
 /// One summary of `prompt` by `model_id`; what the provider counted goes into
 /// `spent`, kept even when the summary fails. `None` when the
 /// model call fails or yields nothing — the caller then keeps the transcript
@@ -945,7 +1026,8 @@ mod window_tests {
             assert_eq!(engine.context_window_tokens, Some(limit));
             assert_eq!(
                 engine.context_soft_token_limit(),
-                (limit as f64 * 0.95) as usize
+                crate::engine::compaction::trigger_tokens(Some(limit), None),
+                "a run compacts where the day does, on its own window"
             );
         }
         engine.model_id = "missing".into();

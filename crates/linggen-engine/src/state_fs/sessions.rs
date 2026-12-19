@@ -166,7 +166,8 @@ pub struct SessionMeta {
     #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
     pub mac_account: Option<crate::account::data::DataAccount>,
     /// Per-session override of the auto-compaction trigger fraction of
-    /// `context_window_tokens`. None = use engine default (0.95). Set via
+    /// `context_window_tokens`. None = the engine default, the window less a
+    /// headroom (`engine::compaction::trigger_tokens`). Set via
     /// POST /api/chat/compact_config; persisted so it survives engine restart.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_threshold: Option<f32>,

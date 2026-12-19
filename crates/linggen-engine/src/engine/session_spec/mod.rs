@@ -222,7 +222,8 @@ pub enum Permission {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Context {
     /// Its own thread, compacted past `threshold` of the window (`None`:
-    /// the session's, else the config's, else 0.95).
+    /// the session's, else the config's, else the window less a headroom,
+    /// `compaction::trigger_tokens`).
     Own { threshold: Option<f32> },
     /// The day's one thread, a new one from 04:00 local.
     Daily,

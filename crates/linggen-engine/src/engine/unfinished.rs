@@ -12,7 +12,7 @@
 //! change rebuilds it from the file, without the results.
 //!
 //! Kept only for a run whose failure was noted as a reason it cannot go on
-//! (`AgentEngine::stream_with_fallback`) — never a Stop or another error —
+//! (`AgentEngine::call_failed`, `streaming.rs`) — never a Stop or another error —
 //! and only when the thread can take it: the run did not compact, and every
 //! call kept has its results.
 //!

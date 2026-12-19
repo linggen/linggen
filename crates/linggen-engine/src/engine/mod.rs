@@ -27,6 +27,8 @@ pub(crate) mod light_turn;
 pub mod live_loop;
 pub mod mission;
 pub mod model_choice;
+#[cfg(test)]
+mod overflow_loop_tests;
 pub mod page_pictures;
 pub mod permission;
 pub mod picture_sheet;
@@ -663,7 +665,9 @@ impl AgentEngine {
             }
 
             // Skip compaction while executing an approved plan — the model
-            // needs full tool-result context to track progress against plan steps.
+            // needs full tool-result context to track progress against plan
+            // steps. A request the provider refuses as too long is compacted
+            // all the same (`stream_making_room`).
             let executing_plan = self
                 .plan
                 .as_ref()
@@ -673,7 +677,7 @@ impl AgentEngine {
                 0
             } else {
                 self.maybe_compact_model_messages(&mut state.messages, "loop_iter")
-                    .await
+                    .await?
             };
             self.emit_context_usage_event("loop_iter", &state.messages, summary_count)
                 .await;
@@ -687,7 +691,7 @@ impl AgentEngine {
 
             // Ask model for the next action, streaming thinking tokens.
             let stream_result = self
-                .stream_with_fallback(&state.messages, native_tools.clone())
+                .stream_making_room(&mut state.messages, native_tools.clone())
                 .await?;
             if stream_result.steered {
                 // Steer: keep what was said, then the loop top takes the

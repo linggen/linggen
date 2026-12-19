@@ -101,7 +101,7 @@ export const SessionTab: React.FC<{
           </Field>
           <Field
             label="Auto-compact at (%)"
-            hint="Summarize the chat when context fills this much. Blank = 95%."
+            hint="Summarize the chat when context fills this much. Blank = near full, leaving room to reply."
             details="A fraction of the model's window. A chat's own setting (Pulse uses 50%) wins. Applies to new chats."
           >
             <CompactThreshold value={a.compact_threshold} onCommit={(v) => set({ compact_threshold: v })} />

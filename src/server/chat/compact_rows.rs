@@ -8,43 +8,38 @@
 //! no member's thread reaches past the newest summary.
 //!
 //! It runs before a turn when the thread outgrows the **smallest** member's
-//! window × the session's threshold — so no member overflows on its turn —
-//! and on `/compact`. The session's default member's model writes it. Where
-//! the summary row goes and how the tail is shortened is `engine::compaction`.
+//! trigger — so no member overflows on its turn — and on `/compact`. The
+//! session's default member's model writes it. When to compact, where the
+//! summary row goes and how the tail is shortened are `engine::compaction`'s,
+//! which a long run's own compaction asks too.
 
 use crate::state_fs::RowAuthor;
 use super::ChatRunCtx;
 use crate::engine::agent::AgentManager;
-use crate::engine::compaction::{since_compaction, tail_cut, with_summary, COMPACTION_SENDER};
+use crate::engine::compaction::{
+    self, since_compaction, summary_cut, with_summary, COMPACTION_SENDER,
+};
 use crate::engine::AgentEngine;
 use crate::state_fs::sessions::{ChatMsg, SessionMember};
 use std::path::Path;
 
-/// A context window assumed for a model that names none.
-const UNKNOWN_WINDOW: usize = 128_000;
-/// The share of the smallest window the verbatim tail keeps.
-const TAIL_SHARE: f64 = 0.15;
-/// The default trigger fraction (`agent.compact_threshold` overrides it,
-/// the session's own threshold over that).
-const DEFAULT_THRESHOLD: f32 = 0.95;
 /// A row's text in the transcript the summarizer reads, cut to this.
 const ROW_CHARS: usize = 2000;
 
 /// The thread size, in tokens, past which the session compacts: the
-/// smallest member window × the threshold.
-pub(crate) fn trigger_tokens(windows: &[Option<usize>], threshold: f32) -> usize {
-    let smallest = smallest_window(windows);
-    (smallest as f64 * threshold.clamp(0.1, 0.99) as f64) as usize
+/// smallest member window's trigger (`compaction::trigger_tokens`).
+pub(crate) fn trigger_tokens(windows: &[Option<usize>], threshold: Option<f32>) -> usize {
+    compaction::trigger_tokens(Some(smallest_window(windows)), threshold)
 }
 
 /// The smallest of the members' windows (an unknown one counts as
-/// [`UNKNOWN_WINDOW`]).
+/// `compaction::assumed_window` says).
 fn smallest_window(windows: &[Option<usize>]) -> usize {
     windows
         .iter()
-        .map(|w| w.unwrap_or(UNKNOWN_WINDOW))
+        .map(|w| compaction::assumed_window(*w))
         .min()
-        .unwrap_or(UNKNOWN_WINDOW)
+        .unwrap_or_else(|| compaction::assumed_window(None))
 }
 
 /// The rows a summary stands for, as one transcript: each line names its
@@ -138,7 +133,9 @@ pub(crate) async fn session_models(
 }
 
 /// Compact the session's thread into one summary row. Returns the summary
-/// when one was written.
+/// when one was written. The cut is `compaction::summary_cut`'s: where the
+/// tail budget opens the verbatim tail, else everything before the latest
+/// person's line.
 pub(crate) async fn compact_session(
     manager: &AgentManager,
     session_id: &str,
@@ -147,8 +144,8 @@ pub(crate) async fn compact_session(
 ) -> Option<String> {
     let store = &manager.global_sessions;
     let rows = store.get_chat_history(session_id).ok()?;
-    let tail_budget = (smallest_window(&models.windows) as f64 * TAIL_SHARE) as usize;
-    let cut = tail_cut(&rows, tail_budget)?;
+    let tail_budget = compaction::tail_budget(Some(smallest_window(&models.windows)));
+    let cut = summary_cut(&rows, tail_budget)?;
     let base = rows.len() - since_compaction(&rows).len();
     let span = &rows[base..cut];
     let model_manager = manager.models.read().await.clone();
@@ -227,8 +224,10 @@ fn summary_onto(now: Vec<ChatMsg>, made_from: &[ChatMsg], summary: ChatMsg) -> (
 }
 
 /// Before a turn: when the speaking member's thread has outgrown the
-/// smallest member's window × the session's threshold, compact the session
-/// and rebuild the thread from the summary on. True when it compacted.
+/// smallest member's trigger, compact the session and rebuild the thread
+/// from the summary on. True when it compacted. The compaction is noted on
+/// the turn (`AgentEngine::note_compaction`), so a turn whose context then
+/// refills at once stops.
 pub(super) async fn compact_if_due(engine: &mut AgentEngine, ctx: &ChatRunCtx) -> bool {
     let Some(sid) = ctx.session_id.as_deref() else {
         return false;
@@ -238,11 +237,7 @@ pub(super) async fn compact_if_due(engine: &mut AgentEngine, ctx: &ChatRunCtx) -
     let Some(models) = session_models(&ctx.manager, &ctx.root, &members, by.asker()).await else {
         return false;
     };
-    let threshold = engine
-        .compact_threshold()
-        .or(engine.cfg.compact_threshold_default)
-        .unwrap_or(DEFAULT_THRESHOLD);
-    let limit = trigger_tokens(&models.windows, threshold);
+    let limit = trigger_tokens(&models.windows, engine.compact_threshold());
     // The system prompt as last built (rebuilding it here would fetch the
     // core block again); a first turn counts the thread alone.
     let system = engine
@@ -262,6 +257,7 @@ pub(super) async fn compact_if_due(engine: &mut AgentEngine, ctx: &ChatRunCtx) -
     {
         return false;
     }
+    engine.note_compaction();
     super::thread::rebuild(engine, ctx).await;
     let _ = ctx.events_tx.send(crate::server::ServerEvent::StateUpdated);
     true
@@ -291,15 +287,30 @@ mod tests {
         }
     }
 
-    /// The trigger is the smallest member's window × the threshold — so
-    /// no member overflows on its turn; an unknown window counts as the
-    /// default.
+    /// The trigger is the smallest member's window's — so no member
+    /// overflows on its turn; an unknown window counts as the default. It is
+    /// the one a long run compacts at (`compaction::trigger_tokens`).
     #[test]
     fn the_trigger_is_the_smallest_members_window() {
-        assert_eq!(trigger_tokens(&[Some(400_000), Some(100_000)], 0.5), 50_000);
-        assert_eq!(trigger_tokens(&[Some(400_000)], 0.5), 200_000);
-        assert_eq!(trigger_tokens(&[Some(400_000), None], 0.5), 64_000);
-        assert_eq!(trigger_tokens(&[], 0.5), 64_000);
+        assert_eq!(
+            trigger_tokens(&[Some(400_000), Some(100_000)], Some(0.5)),
+            50_000
+        );
+        assert_eq!(trigger_tokens(&[Some(400_000)], Some(0.5)), 200_000);
+        assert_eq!(trigger_tokens(&[Some(400_000), None], Some(0.5)), 64_000);
+        assert_eq!(trigger_tokens(&[], Some(0.5)), 64_000);
+        for w in [32_000, 128_000, 200_000, 1_000_000] {
+            assert_eq!(
+                trigger_tokens(&[Some(w), Some(2_000_000)], None),
+                compaction::trigger_tokens(Some(w), None),
+                "the day's trigger is a run's, on the smallest window"
+            );
+        }
+        assert_eq!(
+            trigger_tokens(&[Some(200_000)], None),
+            167_000,
+            "headroom, not 95%"
+        );
     }
 
     /// The summarizer reads who said what — each member under its name.

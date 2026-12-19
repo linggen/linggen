@@ -230,6 +230,11 @@ const LOOP_CALLERS: &[(&str, usize, &str)] = &[
         1,
         "a test",
     ),
+    (
+        "crates/linggen-engine/src/engine/overflow_loop_tests.rs",
+        1,
+        "a test",
+    ),
 ];
 
 fn is_ident(c: char) -> bool {

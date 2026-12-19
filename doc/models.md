@@ -163,7 +163,7 @@ Anthropic requires an output limit on every request, and a coding run is cut whe
 - **A model the host cannot describe** (another host behind the same wire, an unknown id, no network): 8,192. A lookup that failed is asked again on a later request; a final "not found" is not.
 - **`max_output_tokens` in the model's config** replaces both numbers, still clamped to the cap.
 
-The window counts input and limit together, and a context is compacted only at 95% of it, so a request can overflow it. The refusal names the input it counted; the engine sends the request once more with the room left (when at least 1,024 tokens), and any other refusal is the caller's. The limit does not change the cached prefix.
+The window counts input and limit together, and a context is compacted when it leaves less than a headroom of the window (`session.md` § Compaction), so a request can still overflow it. The refusal names the input it counted; the engine sends the request once more with the room left (when at least 1,024 tokens); a run whose request is refused as too long otherwise compacts and sends it once more; any other refusal is the caller's. The limit does not change the cached prefix.
 
 When a reply is cut at the limit the model is told what was cut (`agentic-loop.md`). Other providers set no output limit of their own, except the 65,536 `max_completion_tokens` Chat Completions asks for a reasoning model; the one cut note and the one three-cuts rule serve them all.
 

@@ -486,17 +486,47 @@ impl AgentEngine {
         messages: &[ChatMessage],
         tools: Option<Vec<serde_json::Value>>,
     ) -> Result<StreamResult> {
-        match self.stream_on_chain(messages, tools).await {
-            Ok(streamed) => Ok(streamed),
-            Err(e) => {
-                self.note_cannot_run(&e);
-                Err(crate::engine::model_choice::say_next_step(
-                    e,
-                    &self.model_manager,
-                    self.model_asker(),
-                ))
+        self.stream_on_chain(messages, tools)
+            .await
+            .map_err(|e| self.call_failed(e))
+    }
+
+    /// A loop step's model call ([`stream_with_fallback`](Self::stream_with_fallback)),
+    /// which makes room once when the provider refuses the request as bigger
+    /// than the model's window: the run's messages are compacted
+    /// (`make_room_after_overflow`) and the call is sent again. A second
+    /// refusal, or nothing left to compact, ends the call on the refusal.
+    /// The run is noted as unable to go on only when the call finally fails.
+    pub(crate) async fn stream_making_room(
+        &mut self,
+        messages: &mut Vec<ChatMessage>,
+        tools: Option<Vec<serde_json::Value>>,
+    ) -> Result<StreamResult> {
+        let first = self.stream_on_chain(messages, tools.clone()).await;
+        let result = match first {
+            Err(e) if is_too_long(&e) => {
+                if self.make_room_after_overflow(messages).await? {
+                    self.stream_on_chain(messages, tools).await
+                } else {
+                    Err(e)
+                }
             }
+            other => other,
+        };
+        match result {
+            Ok(streamed) => {
+                self.refills.answered();
+                Ok(streamed)
+            }
+            Err(e) => Err(self.call_failed(e)),
         }
+    }
+
+    /// A model call that failed for good: noted on the run as why it cannot
+    /// go on, and worded with the next step the person can take.
+    fn call_failed(&self, e: anyhow::Error) -> anyhow::Error {
+        self.note_cannot_run(&e);
+        crate::engine::model_choice::say_next_step(e, &self.model_manager, self.model_asker())
     }
 
     /// Why a failed model call means the run cannot go on, typed here where
@@ -852,6 +882,12 @@ mod tests {
         let input = "<think>\nThe user said hi.\nI should respond.\n</think>\nHi! How can I help?";
         assert_eq!(strip_think_tags(input), "\nHi! How can I help?");
     }
+}
+
+/// The provider refused the request as bigger than the model's window.
+fn is_too_long(err: &anyhow::Error) -> bool {
+    use crate::provider::error::{kind_of, ProviderErrorKind};
+    kind_of(err) == ProviderErrorKind::ContextTooLong
 }
 
 /// A bad request from a model this call switched to: the conversation it was

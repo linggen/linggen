@@ -490,11 +490,35 @@ as another member's.
 ### Compaction
 
 One summary belongs to the whole table, not an app or a member. The smallest
-member's context window sets the trigger, using the configured threshold;
-the default responder's model writes the summary. Every member reads it and
-the verbatim tail; older rows remain as scrollback. A long run can trim old
-tool results and compact before its next model call. The day does not fold
-its model context by app, and uses the global threshold without a focus hint.
+member's context window sets the trigger; the default responder's model
+writes the summary. Every member reads it and the verbatim tail; older rows
+remain as scrollback. The day does not fold its model context by app, and
+uses the global threshold without a focus hint.
+
+- **When.** Before a typed turn, when the thread passes the trigger; inside a
+  long run, before its next model call (old tool results are trimmed first,
+  and a summary is written only when that is not enough). The trigger is the
+  window less a headroom of 33K tokens, at most a fifth of a small window
+  (200K → 167K, 1M → 967K, 128K → 102K), which leaves room for the reply and
+  a small drift of the estimate; a large undercount is caught below. A fraction the session or
+  `agent.compact_threshold` sets is kept as given.
+- **Where the cut goes.** The verbatim tail keeps the newest rows within 15%
+  of the window, starting at a person's line. When the newest exchange alone
+  is over that (a long run of tool calls since the person last spoke), the
+  last resort summarizes everything before the person's latest line and
+  keeps that line and what followed. `/compact` cuts the same way.
+- **Too long anyway.** When the provider refuses a request as longer than
+  the model's window (after the model chain, if the session may switch), the
+  run compacts at once — even while a plan runs — and sends the smaller
+  request once more. A second refusal, or nothing left to compact, ends the
+  turn on the refusal.
+- **Refilling.** Three compactions in one turn, each within three model
+  calls of the one before, mean the context refills at once (a result too
+  big for the window). The next one is not made: the turn ends saying the
+  context refilled right after each compaction.
+
+`engine/compaction.rs` decides the trigger, the tail, the cut and when to
+stop; the day (`chat/compact_rows.rs`) and a run (`engine/context.rs`) ask it.
 
 ## Working folder
 

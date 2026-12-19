@@ -424,9 +424,9 @@ pub struct AgentConfig {
     #[serde(default = "default_max_delegation_depth")]
     pub max_delegation_depth: usize,
     /// Global auto-compaction trigger as a fraction of context_window_tokens.
-    /// 0.10–0.99. None = use hardcoded engine default (0.95). Per-session
+    /// 0.10–0.99. None = the window less a fixed headroom. Per-session
     /// override (set via POST /api/chat/compact_config) takes precedence.
-    /// See `engine/context.rs::context_soft_token_limit`.
+    /// See `engine/compaction.rs::trigger_tokens`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_threshold: Option<f32>,
     /// Episodic-memory retention in days. Episodic rows past this age are
