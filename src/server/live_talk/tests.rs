@@ -574,3 +574,50 @@ fn an_open_ends_its_sessions_talk_and_its_persons_never_another_accounts() {
         "a signed-out Mac's is its own"
     );
 }
+
+/// Her question that names a card's folder or file asks it, whichever came
+/// first: the card shown to her, or her question (she learns of a card from
+/// the text side's answer, before its note reaches her: cardJ / cardK runs,
+/// 2026-12-18). Hanli 2026-12-19 「可以」.
+#[test]
+fn her_question_naming_a_cards_folder_asks_it_in_either_order() {
+    let card = "May I read the folder /Users/alex/work/lingyu-flow-real?";
+    let asked = |talk: &Talk| talk.look(|t| t.cards.get("card-1").and_then(|c| c.asked_at));
+
+    let (talk, _) = Talk::new("s-named-1", "ling", 0, Default::default(), Default::default());
+    talk.change(|t| t.saw_card("card-1", Some("c1"), card));
+    talk.change(|t| t.she_asked("Can I open lingyu-flow-real for you?", 7));
+    assert_eq!(asked(&talk), Some(7), "the card first, then her naming question");
+
+    let (talk, _) = Talk::new("s-named-2", "ling", 0, Default::default(), Default::default());
+    talk.change(|t| t.she_asked("要我看看 lingyu-flow-real 这个文件夹吗？", 5));
+    talk.change(|t| t.saw_card("card-1", Some("c1"), card));
+    assert_eq!(asked(&talk), Some(5), "her naming question first, then the card");
+}
+
+/// A question that names nothing the card offers never asks it: with a card
+/// open, "How was your day?" and then "yes" must not grant file access
+/// (ca508efd). A line that names it but asks nothing never reaches here
+/// (`Line::her_question`).
+#[test]
+fn a_question_that_names_nothing_on_the_card_asks_nothing() {
+    let (talk, _) = Talk::new("s-named-3", "ling", 0, Default::default(), Default::default());
+    talk.change(|t| t.she_asked("How was your day?", 3));
+    talk.change(|t| t.saw_card("card-1", None, "May I edit notes.txt in /Users/alex/work?"));
+    talk.change(|t| t.she_asked("Shall we go on with the lesson?", 4));
+    assert_eq!(talk.look(|t| t.cards.get("card-1").and_then(|c| c.asked_at)), None);
+
+    let line = |text: &str| -> rows::Line {
+        serde_json::from_value(json!({"id": "l", "who": "ling", "text": text})).unwrap()
+    };
+    assert_eq!(line("I've asked to edit notes.txt.").her_question(), None, "names it, asks nothing");
+    assert!(line("May I edit notes.txt?").her_question().is_some());
+}
+
+/// A card's words name the last part of each path and each file name.
+#[test]
+fn a_cards_words_name_its_folders_and_files() {
+    assert_eq!(card_names("May I read the folder /Users/alex/work/lingyu-flow-real?"), ["lingyu-flow-real"]);
+    assert_eq!(card_names("Edit notes.txt in ~/work/site/ (可以吗？)"), ["notes.txt", "site"]);
+    assert!(card_names("Run npm test?").is_empty(), "a command names no folder");
+}

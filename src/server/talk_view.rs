@@ -196,13 +196,14 @@ pub(crate) struct TalkView {
 impl TalkView {
     /// The ids of the open cards it shows (`card-…`).
     pub(crate) fn cards(&self) -> impl Iterator<Item = &str> {
-        self.shown_cards().map(|(card, _)| card)
+        self.shown_cards().map(|(card, _, _)| card)
     }
 
-    /// The open cards it shows, each with the tool call that raised it.
-    pub(crate) fn shown_cards(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+    /// The open cards it shows, each with the tool call that raised it and
+    /// its words (what it asks, the folder or file it names).
+    pub(crate) fn shown_cards(&self) -> impl Iterator<Item = (&str, Option<&str>, &str)> {
         let cards = self.items.iter().filter(|item| item.section == Section::Question && item.id.starts_with("card-"));
-        cards.map(|item| (item.id.as_str(), item.call.as_deref()))
+        cards.map(|item| (item.id.as_str(), item.call.as_deref(), item.text.as_str()))
     }
 
     /// The items, open first, then newest.

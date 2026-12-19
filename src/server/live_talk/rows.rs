@@ -56,11 +56,15 @@ impl Line {
     /// permission card (seen 2026-12-18). Not asked: her spoken answer is
     /// refused and the page asks again (`card_unasked`).
     pub(super) fn asked_card(&self) -> Option<&str> {
+        let hers = self.her_question().is_some();
+        self.asks.as_deref().map(str::trim).filter(|_| hers)
+    }
+
+    /// Hers, putting a question: her words, which may name a card she was
+    /// shown (`Talk::she_asked`) whether or not the page marked them.
+    pub(super) fn her_question(&self) -> Option<&str> {
         let puts_a_question = self.text.contains(['?', '？', '吗']);
-        self.asks
-            .as_deref()
-            .map(str::trim)
-            .filter(|_| self.who == Who::Ling && puts_a_question)
+        (self.who == Who::Ling && puts_a_question).then_some(self.text.as_str())
     }
 }
 
@@ -117,10 +121,13 @@ impl Talk {
                 kept = Err(Refusal::NotSaved);
                 break;
             }
-            if let Some(card) = line.asked_card() {
+            if let Some(question) = line.her_question() {
                 // Unread, no mark: a mark at row 0 would let any earlier word answer.
                 if let Ok((rows, _)) = state.manager.global_sessions.rows_since(&self.session, usize::MAX) {
-                    self.card_asked(card, rows);
+                    if let Some(card) = line.asked_card() {
+                        self.card_asked(card, rows);
+                    }
+                    self.she_asked(question, rows);
                 }
             }
             said.kept.insert(line.id.trim().to_string());

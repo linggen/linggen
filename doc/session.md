@@ -365,7 +365,11 @@ sides are Ling: the same soul, memory, place, gate and thread.
   the engine answers it through the one place a card is answered
   (`tool_exec::answer_card`), as a tap is: the first answer wins. It is refused
   when she never asked it aloud (the page marks her heard line that asked it;
-  the engine keeps `asked_at` per card), when no person row came after she
+  the engine keeps `asked_at` per card; a question of hers that names a
+  folder or file the card offers asks it too, marked or not, and so does
+  one heard up to a minute before the card reached her — she often learns
+  of a card from the text side before its note comes, Hanli 2026-12-19;
+  a question that names nothing on the card never asks it), when no person row came after she
   asked it (not after it opened), when the choice is not one the card offers,
   or when the choice is a tap only (`permission::answer_is_a_tap`). Her call
   comes inside her reply, before the page keeps the person's line, so it waits

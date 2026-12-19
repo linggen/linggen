@@ -169,6 +169,9 @@ struct Inner {
     told: HashSet<String>,
     /// The cards the voice has been shown (`card-…`).
     cards: HashMap<String, ShownCard>,
+    /// Her questions heard, newest last, at most [`HEARD_QUESTIONS`]: one
+    /// that names a card shown after it asked that card (`saw_card`).
+    heard: VecDeque<HeardQuestion>,
     /// The mode of the talk that ended this one by an open in the other
     /// mode (a switch): what its last look speaks to.
     handed_to: Option<Mode>,
@@ -186,6 +189,48 @@ struct ShownCard {
     /// reaches several folders raises one card after another, with the same
     /// words: the person's yes to the first stands for the next (`saw_cards`).
     call: Option<String>,
+    /// The folders and files its words name ([`card_names`]): her question
+    /// that names one asked it, marked by the page or not.
+    names: Vec<String>,
+}
+
+/// Her question as it was heard: the session's row count after it.
+#[derive(Debug, Clone)]
+struct HeardQuestion {
+    row: usize,
+    at: Instant,
+    text: String,
+}
+
+/// How many of her questions are kept for a card shown after them.
+const HEARD_QUESTIONS: usize = 8;
+/// How long before a card is shown her question naming it still asks it:
+/// she learns of a card from the text side's answer, before its note
+/// reaches her (about 10 s on 2026-12-18).
+const NAMED_BEFORE: Duration = Duration::from_secs(60);
+
+/// The folders and files a card's words name, lower case: the last part of
+/// each path, and each word that is a file name (`notes.txt`). A name under
+/// three characters names nothing. A card that names none (a command) is
+/// asked only by the page's mark.
+fn card_names(text: &str) -> Vec<String> {
+    let edge = |c: char| !(c.is_alphanumeric() || "_-./~".contains(c));
+    let mut names: Vec<String> = Vec::new();
+    for word in text.split(|c: char| c.is_whitespace() || "「」『』\"'`()（）,，:：;；?？!！".contains(c)) {
+        let word = word.trim_matches(edge);
+        let last = word.trim_end_matches(['/', '.']).rsplit('/').next().unwrap_or_default().to_lowercase();
+        let named = word.contains('/') || last.contains('.');
+        if named && last.chars().count() >= 3 && !names.contains(&last) {
+            names.push(last);
+        }
+    }
+    names
+}
+
+/// Her question names one of `names`.
+fn names_one(question: &str, names: &[String]) -> bool {
+    let question = question.to_lowercase();
+    names.iter().any(|name| question.contains(name.as_str()))
 }
 
 /// What a page opens its voice with.
@@ -530,6 +575,15 @@ impl Talk {
         });
     }
 
+    /// Her question `text`, heard and kept with the session at `row` rows:
+    /// it asks every open card shown to her that it names (a folder or file
+    /// the card offers), and a card shown soon after that it names. Hanli
+    /// 2026-12-19: her ask often comes before the card's note reaches her,
+    /// and the page then marks a later line that asks nothing.
+    fn she_asked(&self, text: &str, row: usize) {
+        self.change(|t| t.she_asked(text, row));
+    }
+
     /// The voice answered the card `card` aloud but never asked it aloud as
     /// the page marks it (`text_side`): told once per refusal, as
     /// `card_unasked`, so the page asks it again and her next line is marked.
@@ -604,14 +658,37 @@ impl Inner {
     /// to the wording she asked, is not asked again for every card. Only
     /// within one call; a card of another call starts unasked.
     fn saw_cards(&mut self, view: &crate::server::talk_view::TalkView) {
-        for (card, call) in view.shown_cards() {
-            if self.cards.contains_key(card) {
-                continue;
-            }
-            let same_call = |shown: &&ShownCard| call.is_some() && shown.call.as_deref() == call;
-            let asked_at = self.cards.values().filter(same_call).filter_map(|shown| shown.asked_at).max();
-            let call = call.map(str::to_string);
-            self.cards.insert(card.to_string(), ShownCard { asked_at, closed: false, call });
+        for (card, call, text) in view.shown_cards() {
+            self.saw_card(card, call, text);
+        }
+    }
+
+    /// One card shown, with the call that raised it and its words: asked
+    /// already when a card of the same call was, or when a question of hers
+    /// heard in the last [`NAMED_BEFORE`] names it.
+    fn saw_card(&mut self, card: &str, call: Option<&str>, text: &str) {
+        if self.cards.contains_key(card) {
+            return;
+        }
+        let same_call = |shown: &&ShownCard| call.is_some() && shown.call.as_deref() == call;
+        let names = card_names(text);
+        let recent = |q: &&HeardQuestion| q.at.elapsed() <= NAMED_BEFORE && names_one(&q.text, &names);
+        let named = self.heard.iter().rev().find(recent).map(|q| q.row);
+        let asked_at = self.cards.values().filter(same_call).filter_map(|shown| shown.asked_at).max().max(named);
+        let call = call.map(str::to_string);
+        self.cards.insert(card.to_string(), ShownCard { asked_at, closed: false, call, names });
+    }
+
+    /// Her question heard at `row`: kept for a card shown after it, and the
+    /// asking of each open card it names.
+    fn she_asked(&mut self, text: &str, row: usize) {
+        if self.heard.len() == HEARD_QUESTIONS {
+            self.heard.pop_front();
+        }
+        self.heard.push_back(HeardQuestion { row, at: Instant::now(), text: text.to_string() });
+        let named = |shown: &&mut ShownCard| !shown.closed && names_one(text, &shown.names);
+        for shown in self.cards.values_mut().filter(named) {
+            shown.asked_at = Some(row);
         }
     }
 
