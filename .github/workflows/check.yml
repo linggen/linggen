@@ -15,7 +15,9 @@ concurrency:
 jobs:
   rust:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 90, not 40: no run had finished since 2026-12 began, so rust-cache never saved and every run built from
+    # nothing (~40 min) and was cut at the limit. With a saved cache a run is far shorter.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: System deps
@@ -26,6 +28,8 @@ jobs:
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true # a red run still saves the build, so the next one starts warm
       - name: cargo test
         run: |
           mkdir -p ui/dist
@@ -44,7 +48,9 @@ jobs:
   # skipped here.
   system:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # 90, not 40: no run had finished since 2026-12 began, so rust-cache never saved and every run built from
+    # nothing (~40 min) and was cut at the limit. With a saved cache a run is far shorter.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: System deps
@@ -53,6 +59,8 @@ jobs:
           sudo apt-get install -y libssl-dev pkg-config cmake libclang-dev protobuf-compiler lsof
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          cache-on-failure: true # a red run still saves the build, so the next one starts warm
       - uses: taiki-e/install-action@nextest
       - name: System tests
         run: ./scripts/check.sh system
