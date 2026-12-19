@@ -466,8 +466,11 @@ pub(crate) async fn compact_config_api(
 }
 
 /// The day's session is every place's: a page's compaction settings set
-/// nothing there — the day compacts at the global threshold with no focus.
-/// It answers success, so a page needs no change.
+/// nothing there — one app does not steer the summary of the whole day. The
+/// day compacts at the global threshold, steered by the standing
+/// `agent.compact_instructions` (`compaction::summary_prompt`), and a
+/// `/compact <focus>` adds its focus for that one summary. It answers
+/// success, so a page needs no change.
 fn days_compaction() -> axum::response::Response {
     Json(serde_json::json!({ "ok": true, "threshold": null, "focus": null })).into_response()
 }

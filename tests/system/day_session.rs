@@ -1350,3 +1350,50 @@ async fn in_the_day_a_pages_compact_config_sets_nothing() {
     let summarizer = summarizer.expect("the summarizer's call");
     assert!(!summarizer.text().contains("Keep every dice roll"), "the day's summary followed the page's focus");
 }
+
+/// The day's way to steer its summaries is the standing
+/// `agent.compact_instructions`: its automatic compaction takes it.
+#[tokio::test]
+async fn the_days_automatic_summary_takes_the_standing_instruction() {
+    use crate::shared_table::filler;
+    let setup = Setup::default()
+        .script(Agent::Ling, vec![text("OK."), text("Fine."), text("Still here.")])
+        .extra("context compaction assistant", "SUMMARY: the day so far.");
+    let (w, _) = day_world_at(12, setup).await;
+    set_agent(&w, json!({ "compact_instructions": "Keep every dice roll.", "compact_threshold": 0.1 })).await;
+    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    let mark = w.mark();
+    turn_at(&w, &day, None, &format!("Ignore this filler.\n{}", filler()), Agent::Ling).await;
+    turn_at(&w, &day, None, "Short one.", Agent::Ling).await;
+    turn_at(&w, &day, None, "Still there?", Agent::Ling).await;
+
+    assert!(w.rows(&day).iter().any(|r| r.from_id == "compaction"), "the day did not compact");
+    let log = w.engine.log_since(mark);
+    assert!(log.contains("tokens over 3200 — compacting"), "not the day's compaction before a turn:\n{log}");
+    let summarizer = w.model.calls().into_iter().find(|c| c.text().contains("context compaction assistant"));
+    let summarizer = summarizer.expect("the summarizer's call").text();
+    assert!(summarizer.contains("Standing instructions for every summary: Keep every dice roll."), "{summarizer}");
+}
+
+/// `/compact <focus>` in the day adds its focus beside the standing
+/// instruction, never instead of it.
+#[tokio::test]
+async fn a_days_compact_focus_is_added_beside_the_standing_instruction() {
+    use crate::shared_table::filler;
+    let setup = Setup::default()
+        .script(Agent::Ling, vec![text("OK."), text("Fine.")])
+        .extra("context compaction assistant", "SUMMARY: the day so far.");
+    let (w, _) = day_world_at(12, setup).await;
+    set_agent(&w, json!({ "compact_instructions": "Keep every dice roll." })).await;
+    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    turn_at(&w, &day, None, &format!("Ignore this filler.\n{}", filler()), Agent::Ling).await;
+    turn_at(&w, &day, None, "Short one.", Agent::Ling).await;
+
+    let ask = json!({"session_id": day, "project_root": w.work(), "focus": "the trip to Linzi"});
+    let resp = w.api.post("/api/chat/compact", ask).await;
+    assert_eq!(resp["compacted"], true, "not compacted: {resp}");
+    let summarizer = w.model.calls().into_iter().find(|c| c.text().contains("context compaction assistant"));
+    let summarizer = summarizer.expect("the summarizer's call").text();
+    assert!(summarizer.contains("Standing instructions for every summary: Keep every dice roll."), "{summarizer}");
+    assert!(summarizer.contains("focus especially on: the trip to Linzi"), "{summarizer}");
+}

@@ -171,6 +171,11 @@ pub struct EngineConfig {
     /// (`compaction::trigger_tokens`). Per-session `compact_threshold` on the
     /// `AgentEngine` still takes precedence over this.
     pub compact_threshold_default: Option<f32>,
+    /// `agent.compact_instructions`, trimmed; `None` when unset or blank.
+    /// Added to every summary this engine's runs write
+    /// (`compaction::summary_prompt`); the day's compaction reads the same
+    /// setting from the config (`chat::compact_rows::compact_session`).
+    pub compact_instructions: Option<String>,
     /// Per-row relevance floor for per-turn auto-recall — ling-mem gates
     /// its hybrid score (cosine + keyword boost) against this. Rows
     /// below the floor are dropped by ling-mem before reaching the
@@ -210,6 +215,7 @@ impl EngineConfig {
             delegated_allowed_tools: None,
             consumer_allowed_skills: None,
             compact_threshold_default: config.agent.compact_threshold,
+            compact_instructions: None,
             memory_inject_min_score: config.agent.memory_inject_min_score,
             memory_recall_count: config.agent.memory_recall_count,
             recall_tuned: false,
@@ -230,6 +236,7 @@ impl EngineConfig {
         self.write_safety_mode = config.agent.write_safety_mode;
         self.prompt_loop_breaker = config.agent.prompt_loop_breaker.clone();
         self.compact_threshold_default = config.agent.compact_threshold;
+        self.compact_instructions = config.agent.standing_compact_instructions();
         if !self.recall_tuned {
             self.memory_inject_min_score = config.agent.memory_inject_min_score;
             self.memory_recall_count = config.agent.memory_recall_count;

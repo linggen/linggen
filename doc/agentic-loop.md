@@ -78,7 +78,7 @@ A skill declaring `closing-ask` hands each turn its question in its tools' resul
 - Context is built from system prompt + conversation history + tool observations.
 - Before each model call, a context past the trigger (the window less a headroom) is compacted: old tool results are replaced by a placeholder first; if still over, one model-written summary replaces the older messages and is written into the session. A failed summary leaves the messages as they were — there is no deterministic fallback, and no message is kept for its importance. See `session.md` § Compaction.
 - A request the provider refuses as too long is compacted and sent once more; three compactions in a turn that refill at once end the turn.
-- `/compact [focus]` command forces compaction regardless of budget. Optional focus parameter guides the summarizer to emphasize specific topics.
+- `/compact [focus]` command forces compaction regardless of budget. Optional focus parameter guides the summarizer to emphasize specific topics, beside the standing `agent.compact_instructions` (`session.md` § Compaction).
 - Tool results are trimmed to fit within limits.
 - The read cache (`Read`/`Grep`/`Glob`) is dropped after any other tool runs — a Write, a shell command or a skill tool may have changed what the reads saw.
 

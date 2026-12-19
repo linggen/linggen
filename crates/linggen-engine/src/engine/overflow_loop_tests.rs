@@ -20,6 +20,8 @@ const EARLY: &str = "the early page";
 struct Fake {
     turn: Arc<Mutex<Vec<serde_json::Value>>>,
     summaries: Arc<Mutex<usize>>,
+    /// Each summary request's messages, as sent.
+    summary_asks: Arc<Mutex<Vec<String>>>,
     refusals: usize,
 }
 
@@ -36,6 +38,7 @@ fn sse(text: &str) -> String {
 async fn chat(State(fake): State<Fake>, Json(body): Json<serde_json::Value>) -> Response {
     if body.to_string().contains("context compaction assistant") {
         *fake.summaries.lock().unwrap() += 1;
+        fake.summary_asks.lock().unwrap().push(sent_text(&body));
         return sse(SUMMARY).into_response();
     }
     let n = {
@@ -97,6 +100,42 @@ async fn a_too_long_refusal_compacts_and_sends_once_more() {
     );
     assert!(again.len() < first.len(), "the request got smaller");
     assert_eq!(engine.last_assistant_text.as_deref(), Some("Done."));
+}
+
+/// A run's summary is asked with the one prompt, the standing
+/// `agent.compact_instructions` and the session's focus beside it, its own
+/// replies under its member's name.
+#[tokio::test]
+async fn a_runs_summary_takes_the_one_prompt_and_the_standing_instruction() {
+    let fake = Fake {
+        refusals: 1,
+        ..Default::default()
+    };
+    let (mut engine, _root) = engine_on(fake.clone()).await;
+    engine.cfg.compact_instructions = Some("Keep every page number.".into());
+    engine.set_compaction(None, Some("the early pages".into()));
+    engine.chat_history = long_thread();
+
+    run(&mut engine).await.expect("answered after compacting");
+
+    let asks = fake.summary_asks.lock().unwrap().clone();
+    assert_eq!(asks.len(), 1);
+    for kept in [
+        "Standing instructions for every summary: Keep every page number.",
+        "focus especially on: the early pages",
+        "ENTRIES TO SUMMARIZE",
+        "keep exact file paths",
+    ] {
+        assert!(
+            asks[0].contains(kept),
+            "the run's summary lost {kept:?}: {}",
+            asks[0]
+        );
+    }
+    assert!(
+        !asks[0].contains("[assistant]"),
+        "a reply is under its member's name"
+    );
 }
 
 /// Refused again after compacting: the turn ends on the refusal, typed, after

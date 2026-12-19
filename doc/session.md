@@ -497,7 +497,9 @@ One summary belongs to the whole table, not an app or a member. The smallest
 member's context window sets the trigger; the default responder's model
 writes the summary. Every member reads it and the verbatim tail; older rows
 remain as scrollback. The day does not fold its model context by app, and
-uses the global threshold without a focus hint.
+uses the global threshold; a page's own compaction settings set nothing
+there, so the standing instruction below is how the day's summaries are
+steered.
 
 - **When.** Before a typed turn, when the thread passes the trigger; inside a
   long run, before its next model call (old tool results are trimmed first,
@@ -520,9 +522,23 @@ uses the global threshold without a focus hint.
   calls of the one before, mean the context refills at once (a result too
   big for the window). The next one is not made: the turn ends saying the
   context refilled right after each compaction.
+- **What the summary keeps.** One prompt, for the day and a run alike: who
+  asked what, of whom and in which app; what each member said, promised or
+  is still doing, under its name; decisions; files and paths, commands and
+  errors (exact, when the thread is coding work); what is pending and the
+  next step; how the person seemed to feel. It does not restate what memory
+  already holds about the person, and it is not memory: a summary writes
+  nothing there.
+- **Steering it.** `agent.compact_instructions`, a standing instruction like
+  Claude Code's "Compact instructions", goes into every summary, automatic
+  or `/compact`, the day's and a run's. `/compact <focus>` (or a session's
+  `compact_focus`, which the day does not take) adds a focus beside it for
+  that summary.
 
-`engine/compaction.rs` decides the trigger, the tail, the cut and when to
-stop; the day (`chat/compact_rows.rs`) and a run (`engine/context.rs`) ask it.
+`engine/compaction.rs` decides the trigger, the tail, the cut, when to stop
+and the summary prompt; the day (`chat/compact_rows.rs`) and a run
+(`engine/context.rs`) ask it. A lock test (`structure_lock_tests.rs`) fails
+on a second summary prompt.
 
 ## Working folder
 

@@ -429,6 +429,13 @@ pub struct AgentConfig {
     /// See `engine/compaction.rs::trigger_tokens`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_threshold: Option<f32>,
+    /// Standing instructions added to every compaction summary — the day's
+    /// and a run's, automatic and `/compact` (whose focus is added beside
+    /// them). Like Claude Code's "Compact instructions". The day takes no
+    /// per-page focus, so this is its way to steer its summaries. See
+    /// `engine/compaction.rs::summary_prompt`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compact_instructions: Option<String>,
     /// Episodic-memory retention in days. Episodic rows past this age are
     /// terminally decided by the user-triggered `dream` mission, then swept
     /// by the evict backstop. Default 7. See `memory-spec.md` §2.
@@ -473,6 +480,16 @@ pub struct AgentConfig {
 pub const DAILY_SESSION_DEFAULT: bool = true;
 
 impl AgentConfig {
+    /// `compact_instructions` as every summary takes it: trimmed, and `None`
+    /// when unset or blank.
+    pub fn standing_compact_instructions(&self) -> Option<String> {
+        self.compact_instructions
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string)
+    }
+
     pub fn daily_session_enabled(&self) -> bool {
         self.daily_session_with_default(DAILY_SESSION_DEFAULT)
     }
@@ -968,6 +985,7 @@ impl Default for Config {
                 prompt_loop_breaker: None,
                 max_delegation_depth: default_max_delegation_depth(),
                 compact_threshold: None,
+                compact_instructions: None,
                 episodic_ttl_days: default_episodic_ttl_days(),
                 memory_inject_min_score: default_memory_inject_min_score(),
                 memory_recall_count: default_memory_recall_count(),

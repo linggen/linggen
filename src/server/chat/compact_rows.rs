@@ -10,21 +10,19 @@
 //! It runs before a turn when the thread outgrows the **smallest** member's
 //! trigger — so no member overflows on its turn — and on `/compact`. The
 //! session's default member's model writes it. When to compact, where the
-//! summary row goes and how the tail is shortened are `engine::compaction`'s,
-//! which a long run's own compaction asks too.
+//! summary row goes, how the tail is shortened and what the summarizer is
+//! asked are `engine::compaction`'s, which a long run's own compaction asks
+//! too.
 
 use crate::state_fs::RowAuthor;
 use super::ChatRunCtx;
 use crate::engine::agent::AgentManager;
 use crate::engine::compaction::{
-    self, since_compaction, summary_cut, with_summary, COMPACTION_SENDER,
+    self, since_compaction, summary_cut, transcript_line, with_summary, COMPACTION_SENDER,
 };
 use crate::engine::AgentEngine;
 use crate::state_fs::sessions::{ChatMsg, SessionMember};
 use std::path::Path;
-
-/// A row's text in the transcript the summarizer reads, cut to this.
-const ROW_CHARS: usize = 2000;
 
 /// The thread size, in tokens, past which the session compacts: the
 /// smallest member window's trigger (`compaction::trigger_tokens`).
@@ -57,40 +55,10 @@ pub(crate) fn transcript(rows: &[ChatMsg]) -> String {
                 (true, from) => format!("{} tool call", from.id()),
                 (false, from) => from.id().to_string(),
             };
-            format!("[{who}] {}", cut(&r.content, ROW_CHARS))
+            transcript_line(&who, &r.content)
         })
         .collect::<Vec<_>>()
         .join("\n")
-}
-
-fn cut(text: &str, max: usize) -> String {
-    if text.chars().count() <= max {
-        return text.to_string();
-    }
-    let head: String = text.chars().take(max).collect();
-    format!("{head}...[truncated]")
-}
-
-/// What the summarizer is asked.
-fn summary_prompt(count: usize, transcript: &str, focus: Option<&str>) -> String {
-    let focus = match focus.filter(|f| !f.is_empty()) {
-        Some(f) => format!("\n\nIMPORTANT: Focus especially on: {f}\n"),
-        None => String::new(),
-    };
-    format!(
-        "You are summarizing a conversation between a user and one or more assistants \
-         sharing one thread; each line names its speaker. The following {count} entries \
-         are being compacted to free up context space.\n\n\
-         Summarize them into a concise working state that preserves:\n\
-         - What the user asked for, of whom, and current progress\n\
-         - What each assistant said and did that still matters, under its name\n\
-         - Key decisions made and why\n\
-         - Files, tools and results that matter (with paths and names)\n\
-         - Errors encountered and how they were resolved\n\
-         - Pending work and the next step\n\n\
-         Be concise but complete. Use bullet points.{focus}\n\n\
-         --- ENTRIES TO SUMMARIZE ---\n{transcript}"
-    )
 }
 
 /// The session's members' windows and its default member's model.
@@ -135,7 +103,9 @@ pub(crate) async fn session_models(
 /// Compact the session's thread into one summary row. Returns the summary
 /// when one was written. The cut is `compaction::summary_cut`'s: where the
 /// tail budget opens the verbatim tail, else everything before the latest
-/// person's line.
+/// person's line. The prompt is `compaction::summary_prompt`'s, with the
+/// standing `agent.compact_instructions` read here — so the day's automatic
+/// compaction and `/compact` both take it — and `focus` beside it.
 pub(crate) async fn compact_session(
     manager: &AgentManager,
     session_id: &str,
@@ -149,7 +119,9 @@ pub(crate) async fn compact_session(
     let base = rows.len() - since_compaction(&rows).len();
     let span = &rows[base..cut];
     let model_manager = manager.models.read().await.clone();
-    let prompt = summary_prompt(span.len(), &transcript(span), focus);
+    let standing = manager.get_config_snapshot().await.agent.standing_compact_instructions();
+    let prompt =
+        compaction::summary_prompt(span.len(), &transcript(span), standing.as_deref(), focus);
     let mut spent = crate::engine::spend::CallSpend::default();
     let text = crate::engine::summarize_text(
         &model_manager,
@@ -168,10 +140,7 @@ pub(crate) async fn compact_session(
         &spent,
     );
     let text = text?;
-    let summary = format!(
-        "[Context compacted — {} messages summarized]\n\n{text}",
-        span.len()
-    );
+    let summary = compaction::summary_row_text(span.len(), &text);
     let row = ChatMsg {
         run_id: None,
         via: None,

@@ -8,8 +8,8 @@ use futures_util::StreamExt;
 //
 // The session file stays the scrollback. A compaction writes one summary row
 // into it; the next turn rebuilds its thread from that row. When to compact,
-// what stays verbatim and where the summary goes are `engine::compaction`'s;
-// see doc/session.md § Compaction.
+// what stays verbatim, where the summary goes and what the summarizer is
+// asked are `engine::compaction`'s; see doc/session.md § Compaction.
 
 impl AgentEngine {
     pub(crate) async fn refresh_context_window(&mut self) {
@@ -832,10 +832,11 @@ impl AgentEngine {
         Some(summary)
     }
 
-    /// Summarize a span of messages into a structured working-state summary
-    /// via the model. Returns None if the model call fails or yields nothing
-    /// — the caller then leaves the transcript uncompacted rather than
-    /// silently degrading to a low-fidelity extract.
+    /// Summarize a span of messages with the one summary prompt
+    /// (`compaction::summary_prompt`), the standing
+    /// `agent.compact_instructions` and `focus` added. Returns None if the
+    /// model call fails or yields nothing — the caller then leaves the
+    /// transcript uncompacted rather than silently degrading.
     async fn summarize_span(
         &mut self,
         dropped: &[&ChatMessage],
@@ -844,39 +845,29 @@ impl AgentEngine {
         if dropped.is_empty() {
             return None;
         }
-        let mut transcript = String::new();
         // Kept world blocks are readings as of a past moment: dropped with
-        // the span, never repeated by the summary.
-        for msg in dropped.iter().filter(|m| !crate::engine::prompt::world::is_world_note(m)) {
-            let content = if msg.content.chars().count() > 2000 {
-                let head: String = msg.content.chars().take(2000).collect();
-                format!("{head}...[truncated]")
-            } else {
-                msg.content.clone()
-            };
-            transcript.push_str(&format!("[{}] {}\n", msg.role, content));
-        }
-
-        let focus_instruction = match focus {
-            Some(f) if !f.is_empty() => format!("\n\nIMPORTANT: Focus especially on: {}\n", f),
-            _ => String::new(),
-        };
-
-        let prompt = format!(
-            "You are summarizing a conversation between a user and a coding assistant. \
-             The following {} messages are being compacted to free up context space.\n\n\
-             Summarize them into a concise working state that preserves:\n\
-             - What the user asked for and current progress\n\
-             - Key decisions made and why\n\
-             - Files created, modified, or read (with paths)\n\
-             - Errors encountered and how they were resolved\n\
-             - Pending work and the next step\n\n\
-             Be concise but complete. Use bullet points. Do not lose file paths, \
-             function names, or error messages.{}\n\n\
-             --- MESSAGES TO SUMMARIZE ---\n{}",
+        // the span, never repeated by the summary. This run's own replies
+        // are under its member's name, as the day's transcript has them
+        // (`chat::compact_rows::transcript`).
+        let me = self.agent_id.as_deref().unwrap_or("ling");
+        let transcript = dropped
+            .iter()
+            .filter(|m| !crate::engine::prompt::world::is_world_note(m))
+            .map(|m| {
+                let who = match m.role.as_str() {
+                    "assistant" => me,
+                    "tool" => "tool result",
+                    role => role,
+                };
+                super::compaction::transcript_line(who, &m.content)
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+        let prompt = super::compaction::summary_prompt(
             dropped.len(),
-            focus_instruction,
-            transcript
+            &transcript,
+            self.cfg.compact_instructions.as_deref(),
+            focus,
         );
 
         let mut spent = crate::engine::spend::CallSpend::default();
@@ -892,11 +883,7 @@ impl AgentEngine {
         let model_id = self.model_id.clone();
         self.note_call(&model_id, &spent);
         let result = summary?;
-        Some(format!(
-            "[Context compacted — {} messages summarized]\n\n{}",
-            dropped.len(),
-            result
-        ))
+        Some(super::compaction::summary_row_text(dropped.len(), &result))
     }
 }
 
@@ -911,21 +898,18 @@ enum Pass {
 /// One summary of `prompt` by `model_id`; what the provider counted goes into
 /// `spent`, kept even when the summary fails. `None` when the
 /// model call fails or yields nothing — the caller then keeps the transcript
-/// as it was rather than degrading it silently.
+/// as it was rather than degrading it silently. The prompt is
+/// `compaction::summary_prompt`'s, the only maker of a [`SummaryPrompt`].
+///
+/// [`SummaryPrompt`]: super::compaction::SummaryPrompt
 pub async fn summarize_text(
     models: &crate::provider::models::ModelManager,
     model_id: &str,
     (effort, app): (crate::provider::models::EffortAsk<'_>, Option<&str>),
-    prompt: String,
+    prompt: super::compaction::SummaryPrompt,
     spent: &mut crate::engine::spend::CallSpend,
 ) -> Option<String> {
-    let summarize_msgs = vec![
-        ChatMessage::new(
-            "system",
-            "You are a context compaction assistant. Produce a concise summary.",
-        ),
-        ChatMessage::new("user", prompt),
-    ];
+    let summarize_msgs = prompt.into_messages();
     let mut stream = match models
         .chat_text_stream(model_id, &summarize_msgs, effort, app)
         .await

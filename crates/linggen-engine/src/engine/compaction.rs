@@ -9,14 +9,18 @@
 //! - **Where the summary goes:** [`summary_cut`], with a last resort when
 //!   the tail budget opens no cut.
 //! - **When to stop:** [`RefillWatch`] — compactions that refill at once.
+//! - **What the summarizer is asked:** [`summary_prompt`], the one prompt,
+//!   with the standing `agent.compact_instructions` and a focus added; its
+//!   [`SummaryPrompt`] is the only thing `engine::summarize_text` sends.
 //!
 //! The summary is written under a pseudo-sender ([`COMPACTION_SENDER`]) that
 //! every member reads as a system note. It goes where the verbatim tail
 //! begins; the rows before it stay in the file for the person to scroll back
-//! to, but no member's thread reaches past the newest summary. The
-//! summarizer call is each path's own.
+//! to, but no member's thread reaches past the newest summary. Each path
+//! builds its own transcript (rows or messages) from [`transcript_line`].
 
 use crate::engine::AgentEngine;
+use crate::message::ChatMessage;
 use crate::state_fs::sessions::ChatMsg;
 
 /// A context window assumed for a model that names none.
@@ -104,6 +108,99 @@ impl RefillWatch {
 /// Words a turn stopped by [`RefillWatch`] ends on (the user-facing line).
 pub const REFILLING_WORDS: &str =
     "Context refilled right after each compaction; stopped so it does not loop. A tool result may be too large.";
+
+/// A line's text in the transcript the summarizer reads, cut to this.
+const LINE_CHARS: usize = 2000;
+
+/// The system line of every summary request. Test fakes answer a summary
+/// request by this phrase ("context compaction assistant").
+const SUMMARIZER_ROLE: &str = "You are a context compaction assistant. Produce a concise summary.";
+
+/// What the summarizer is told, whichever path compacts: written for a
+/// person and Ling (and other members) across a day's apps, and still
+/// keeping what a coding run needs to go on.
+const SUMMARY_ASK: &str = "\
+You are writing the summary that stands in for the older part of a thread, so the thread \
+can go on in less context. The thread is between a person and Ling, sometimes with other \
+members such as Yinyue, and can span several apps and tasks. Each line opens with its \
+speaker in brackets: [user] is the person, a name is a member, and tool calls and tool \
+results are marked as such. The entries below are folded into this summary; the newest \
+entries stay verbatim after it.
+
+Write what whoever reads this thread next needs to carry on, under these headings, \
+leaving out a heading with nothing under it:
+- Asked: what the person asked for, of whom, in which app or place, and where each request stands.
+- Said and doing: what each member said or did that still matters, under its name \
+— above all what it promised or is still doing.
+- Decided: decisions made, and why.
+- Work: files and paths touched (as paths), commands run, tools used and what they \
+returned, errors and how they were resolved.
+- Pending: what is still open, and the next step.
+- The person: how they seemed to feel (pleased, tired, in a hurry, upset), when the thread shows it.
+
+Rules:
+- Keep who said what: name each member; never fold members into one \"assistant\".
+- When the thread is coding work, keep exact file paths, function names, commands and \
+error messages: the next step depends on them.
+- Do not restate lasting facts about the person (who they are, their family, their \
+preferences): memory holds those. Write only what this thread adds. You do not write \
+memory; this summary is only the thread's working state.
+- Write in the language the thread is mostly in.
+- Be concise but complete. Use bullet points.";
+
+/// A summary request, made only by [`summary_prompt`]: the field is private,
+/// so no caller sends a summarizer a prompt of its own.
+pub struct SummaryPrompt(String);
+
+impl SummaryPrompt {
+    /// The request's messages: the summarizer's system line, then the ask.
+    pub(crate) fn into_messages(self) -> Vec<ChatMessage> {
+        vec![
+            ChatMessage::new("system", SUMMARIZER_ROLE),
+            ChatMessage::new("user", self.0),
+        ]
+    }
+}
+
+/// The one summary prompt, for the day's compaction and a run's alike.
+/// `standing` is `agent.compact_instructions`, added to every compaction;
+/// `focus` is this one's (`/compact <focus>`, or a session's
+/// `compact_focus`), added beside it, never instead of it.
+pub fn summary_prompt(
+    count: usize,
+    transcript: &str,
+    standing: Option<&str>,
+    focus: Option<&str>,
+) -> SummaryPrompt {
+    fn said(s: Option<&str>) -> Option<&str> {
+        s.map(str::trim).filter(|s| !s.is_empty())
+    }
+    let mut steer = String::new();
+    if let Some(s) = said(standing) {
+        steer.push_str(&format!("\n\nStanding instructions for every summary: {s}"));
+    }
+    if let Some(f) = said(focus) {
+        steer.push_str(&format!("\n\nFor this summary, focus especially on: {f}"));
+    }
+    SummaryPrompt(format!(
+        "{SUMMARY_ASK}{steer}\n\n--- {count} ENTRIES TO SUMMARIZE ---\n{transcript}"
+    ))
+}
+
+/// One transcript line: its speaker, then its text cut to [`LINE_CHARS`].
+pub fn transcript_line(who: &str, text: &str) -> String {
+    if text.chars().count() <= LINE_CHARS {
+        return format!("[{who}] {text}");
+    }
+    let head: String = text.chars().take(LINE_CHARS).collect();
+    format!("[{who}] {head}...[truncated]")
+}
+
+/// A summary row's text: the header the chat shows as the divider
+/// (`CompactionMessage.tsx` reads its first line), then the summary.
+pub fn summary_row_text(count: usize, summary: &str) -> String {
+    format!("[Context compacted — {count} messages summarized]\n\n{summary}")
+}
 
 /// The pseudo-sender a compaction summary is kept under (the store's, which
 /// reads the summary as no place's row).
@@ -456,5 +553,58 @@ mod tests {
         let rows = vec![row("user", "hi"), row("ling", "hello")];
         let out = commit_compaction(rows.clone(), None, "ling", 1000, 1000);
         assert_eq!(out, rows);
+    }
+
+    fn ask(standing: Option<&str>, focus: Option<&str>) -> String {
+        let messages = summary_prompt(3, "[user] hi", standing, focus).into_messages();
+        assert_eq!(messages[0].content, SUMMARIZER_ROLE);
+        messages[1].content.clone()
+    }
+
+    /// The one prompt is a person's and Ling's thread, and still keeps what a
+    /// coding run goes on with.
+    #[test]
+    fn the_summary_prompt_keeps_the_person_ling_and_the_work() {
+        let text = ask(None, None);
+        for kept in [
+            // who asked what, where, what was promised, how they felt
+            "what the person asked for, of whom, in which app",
+            "what it promised or is still doing",
+            "how they seemed to feel",
+            // a coding run's working state
+            "files and paths touched (as paths)",
+            "commands run",
+            "errors and how they were resolved",
+            "exact file paths, function names, commands and error messages",
+            "the next step",
+            // members and memory
+            "never fold members into one",
+            "memory holds those",
+            "You do not write memory",
+        ] {
+            assert!(text.contains(kept), "the prompt lost {kept:?}");
+        }
+        assert!(
+            text.ends_with("--- 3 ENTRIES TO SUMMARIZE ---\n[user] hi"),
+            "{text}"
+        );
+    }
+
+    /// The standing instruction goes into every summary; a focus is added
+    /// beside it, never instead; blank ones add nothing.
+    #[test]
+    fn the_standing_instruction_and_a_focus_are_both_added() {
+        let both = ask(Some(" Keep every dice roll. "), Some("the trip"));
+        assert!(both.contains("Standing instructions for every summary: Keep every dice roll."));
+        assert!(both.contains("For this summary, focus especially on: the trip"));
+        assert_eq!(ask(Some("  "), Some("")), ask(None, None));
+    }
+
+    #[test]
+    fn a_long_line_is_cut() {
+        let line = transcript_line("ling", &"字".repeat(LINE_CHARS + 5));
+        assert!(line.starts_with("[ling] 字") && line.ends_with("...[truncated]"));
+        assert_eq!(line.chars().filter(|c| *c == '字').count(), LINE_CHARS);
+        assert_eq!(transcript_line("user", "hi"), "[user] hi");
     }
 }

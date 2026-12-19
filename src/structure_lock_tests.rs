@@ -51,6 +51,14 @@
 //!   words (a `match` arm or an array of `claude-code` / `codex` /
 //!   `antigravity` / `claude`).
 //!
+//! - What a summarizer is asked is written once, in `engine::compaction`
+//!   (`summary_prompt`, its system line): no other production literal
+//!   addresses a summarizer ("you are" … "summar…"), and only the two paths
+//!   that compact — the day's `compact_rows::compact_session` and a run's
+//!   `context::summarize_span` — call `summary_prompt`. (The compiler holds
+//!   the rest: `summarize_text` takes only a `SummaryPrompt`, which only
+//!   `summary_prompt` makes.)
+//!
 //! The module walk is the same as `permission_lock_tests.rs`'s; new locks of
 //! this kind are added to this walker, not a third one.
 
@@ -97,6 +105,13 @@ const SIDE_WRITERS: [&str; 4] = [
 const HOSTS_DECIDER: &str = "crates/linggen-engine/src/host_plugins.rs";
 /// The one place a host's permission-mode words are written.
 const HOST_WORDS_DECIDER: &str = "src/server/mcp_agent.rs::word";
+/// The one place a summarizer's prompt is written.
+const SUMMARY_PROMPT_MAKER: &str = "crates/linggen-engine/src/engine/compaction.rs";
+/// The two compactions that ask for a summary: the day's, a run's.
+const SUMMARY_ASKERS: [&str; 2] = [
+    "crates/linggen-engine/src/engine/context.rs::summarize_span",
+    "src/server/chat/compact_rows.rs::compact_session",
+];
 
 fn test_only(attrs: &[Attribute]) -> bool {
     attrs.iter().any(|attr| {
@@ -153,6 +168,11 @@ struct Found {
     /// `file::fn` of every production `match` arm or array naming hosts by
     /// their words.
     host_lists: Vec<String>,
+    /// `file::fn` of every production literal (or macro body) that addresses
+    /// a summarizer.
+    summarizer_words: Vec<String>,
+    /// `file::fn` of every production call of `summary_prompt`.
+    summary_prompts: Vec<String>,
 }
 
 /// Where hosts keep their record of Linggen's plugin, the installer, the id.
@@ -161,6 +181,12 @@ const PLUGIN_RECORD_WORDS: [&str; 5] =
 
 /// The words a host goes by: its sighting key, its installer word.
 const HOST_WORDS: [&str; 5] = ["claude-code", "claude", "codex", "antigravity", "cursor"];
+
+/// Words that address a summarizer: a summary prompt.
+fn addresses_a_summarizer(text: &str) -> bool {
+    let text = text.to_lowercase();
+    text.contains("you are") && text.contains("summar")
+}
 
 fn holds_plugin_record(text: &str) -> bool {
     PLUGIN_RECORD_WORDS.iter().any(|w| text.contains(w))
@@ -309,6 +335,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             if maker {
                 let here = self.here();
                 self.found.stores.push(here);
+            }
+            if names.last().is_some_and(|n| n == "summary_prompt") {
+                let here = self.here();
+                self.found.summary_prompts.push(here);
             }
         }
         visit::visit_expr_call(self, call);
@@ -464,6 +494,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             let here = self.here();
             self.found.plugin_records.push(here);
         }
+        if addresses_a_summarizer(&lit.value()) {
+            let here = self.here();
+            self.found.summarizer_words.push(here);
+        }
     }
 
     fn visit_macro(&mut self, mac: &'ast syn::Macro) {
@@ -476,6 +510,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if holds_plugin_record(&mac.tokens.to_string()) {
             let here = self.here();
             self.found.plugin_records.push(here);
+        }
+        if addresses_a_summarizer(&mac.tokens.to_string()) {
+            let here = self.here();
+            self.found.summarizer_words.push(here);
         }
         visit::visit_macro(self, mac);
     }
@@ -583,6 +621,26 @@ fn the_hosts_their_records_and_the_installer_are_named_in_one_place() {
     assert!(
         lists.is_empty(),
         "use `host_plugins::Host` instead of a second list of host words: {lists:#?}"
+    );
+}
+
+#[test]
+fn a_summarizer_is_asked_with_one_prompt() {
+    let found = production();
+    let elsewhere: Vec<String> = found
+        .summarizer_words
+        .into_iter()
+        .filter(|at| !at.starts_with(SUMMARY_PROMPT_MAKER))
+        .collect();
+    assert!(
+        elsewhere.is_empty(),
+        "a second summary prompt: use `compaction::summary_prompt` (add to it, or pass a focus) instead: {elsewhere:#?}"
+    );
+    let mut asks = found.summary_prompts;
+    asks.sort();
+    assert_eq!(
+        asks, SUMMARY_ASKERS,
+        "only the day's and a run's compaction ask `compaction::summary_prompt`"
     );
 }
 
@@ -733,6 +791,23 @@ fn the_scan_finds_an_open_count_but_not_other_verbs() {
         .visit_file(&parsed);
     assert_eq!(found.app_opens, ["lib.rs::a"]);
     assert_eq!(found.unlabelled_opens, ["lib.rs::a"]);
+}
+
+#[test]
+fn the_scan_finds_a_summary_prompt_and_its_callers_but_not_test_fixtures() {
+    let parsed = syn::parse_file(
+        r#"const ASK: &str = "You are writing the summary of a thread.";
+           fn a(n: usize) -> String { format!("You are summarizing {n} messages.\n") }
+           fn b() { let p = compaction::summary_prompt(1, t, None, None); let s = "summarize status"; }
+           fn c() { tracing::info!("you are here"); }
+           #[test] fn t() { let p = "You are a summarizer"; summary_prompt(1, t, None, None); }"#,
+    )
+    .unwrap();
+    let mut found = Found::default();
+    Scan { root: Path::new(""), file: Path::new("lib.rs"), modules: Path::new(""), func: String::new(), found: &mut found }
+        .visit_file(&parsed);
+    assert_eq!(found.summarizer_words, ["lib.rs::", "lib.rs::a"]);
+    assert_eq!(found.summary_prompts, ["lib.rs::b"]);
 }
 
 #[test]
