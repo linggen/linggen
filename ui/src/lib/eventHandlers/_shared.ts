@@ -6,23 +6,6 @@ import { useSessionStore } from '../../stores/sessionStore';
 import { bashLabel } from '../bashLabel.mts';
 
 // ---------------------------------------------------------------------------
-// Permission suppress — prevents page_state from overwriting optimistic mode changes
-// ---------------------------------------------------------------------------
-
-let _permissionSuppressedUntil = 0;
-
-/** Call after a user-initiated permission mode change to suppress page_state
- *  overwrites for a short window (3s, enough for the PATCH to propagate). */
-export function suppressPermissionSync(): void {
-  _permissionSuppressedUntil = Date.now() + 3000;
-}
-
-/** True while the suppression window is active. */
-export function isPermissionSuppressed(): boolean {
-  return Date.now() < _permissionSuppressedUntil;
-}
-
-// ---------------------------------------------------------------------------
 // Session-id resolution
 // ---------------------------------------------------------------------------
 

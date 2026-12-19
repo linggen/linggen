@@ -22,29 +22,25 @@ pub(crate) fn delegate_session(w: &World) -> String {
     made.remove(0)
 }
 
+/// A delegated run codes where its folder is a project — a write run's own
+/// folder, and here a read run's too (the engine's launch folder is the
+/// project): the coding section is in what the model was sent, and nothing
+/// is stored on the session.
 #[tokio::test]
-async fn work_agent_run_switches() {
-    for (write, requested, expected) in [(true, None, Some("code")), (true, Some("none"), None), (false, None, None), (false, Some("code"), Some("code"))] {
-        let w = World::start(Setup::default().script(Agent::Ling, vec![text("Done."), text("Again.")])).await;
+async fn a_delegated_run_codes_by_its_folder() {
+    for write in [true, false] {
+        let w = World::start(Setup::default().script(Agent::Ling, vec![text("Done.")])).await;
         let mut args = json!({"prompt":"Say done."});
         if write { args["write_dir"] = json!(w.work()); }
-        if let Some(value) = requested { args["work"] = json!(value); }
-        let call = |args| json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":"agent_run", "arguments":args}});
-        let result = w.api.post("/mcp", call(args)).await;
+        let call = json!({"jsonrpc":"2.0", "id":1, "method":"tools/call", "params":{"name":"agent_run", "arguments":args}});
+        let result = w.api.post("/mcp", call).await;
         assert_eq!(result["result"]["content"][0]["text"], "Done.", "{result}");
         let sid = delegate_session(&w);
         let path = w.home.linggen_home().join("sessions").join(&sid).join("session.yaml");
-        let read = || -> Value { serde_norway::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
-        assert_eq!(read()["work"].as_str(), expected);
-        // What the run itself was sent — not an export of the session: the
-        // section is in the prompt the model saw exactly when the work is code.
+        let kept: Value = serde_norway::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(kept.get("work").is_none(), "{kept:?}");
         let sent = w.model.calls_of(Agent::Ling);
-        let saw = sent.iter().any(|c| c.body.to_string().contains("## Working on code"));
-        assert_eq!(saw, expected.is_some(), "write {write}, asked {requested:?}");
-        let other = if expected.is_some() { "none" } else { "code" };
-        let result = w.api.post("/mcp", call(json!({"prompt":"Again", "session_id":sid, "work":other}))).await;
-        assert_eq!(result["result"]["content"][0]["text"], "Again.", "{result}");
-        assert_eq!(read()["work"].as_str(), expected);
+        assert!(sent.iter().any(|c| c.body.to_string().contains("## Working on code")), "write {write}");
     }
 }
 

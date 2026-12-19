@@ -733,7 +733,7 @@ pub fn check_permission(
 }
 
 /// [`check_permission`] for a session that is, or is not, a coding session
-/// (`work: code`): one runs its programs where it may edit, without asking
+/// (its folder a project, `preset::codes`): one runs its programs where it may edit, without asking
 /// ([`super::classify`]'s `coding_class` says which); and for a turn under a
 /// `ceiling` (`SessionSpec::ceiling`, the level of the device that sent it):
 /// an action that needs more is refused, never asked for, whatever the

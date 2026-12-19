@@ -26,7 +26,6 @@ import { useServerStore } from '../stores/serverStore';
 import { pageSkillName } from '../stores/sessionStore';
 import { pagePlace, streamsHere } from './dayFold.mts';
 
-export { suppressPermissionSync } from './eventHandlers/_shared';
 export { handleAskUser } from './eventHandlers';
 
 export function dispatchEvent(item: UiEvent, sessionIdOverride?: string): void {

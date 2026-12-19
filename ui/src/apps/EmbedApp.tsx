@@ -97,7 +97,7 @@ export const EmbedApp: React.FC = () => {
     if (!s.isSkillSession || s.activeSkillName !== pinnedSkill) return false;
     const session = s.allSessions.find((item) => item.id === s.activeSessionId)
       ?? s.appSessions.find((item) => item.id === s.activeSessionId);
-    return session?.work !== 'code' && session?.creator !== 'mission' && session?.creator !== 'external';
+    return !session?.coding && session?.creator !== 'mission' && session?.creator !== 'external';
   });
   const [opened, setOpened] = React.useState<Set<string>>(() => new Set());
   const toolFolds = useMemo(() => foldAppTools ? {

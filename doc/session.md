@@ -13,7 +13,7 @@ guide: |
 - A session is the table: one thread, its members and its permissions.
 - A turn stands in a place: its app or home. It borrows that place's context, then puts it back.
 - One person gets one daily session on the Mac. Each ordinary app chat is a stretch of it.
-- Work that needs its own thread or boundaries stays apart. `work: code` adds a discipline, not a new session type.
+- Work that needs its own thread or boundaries stays apart. Coding follows the folder: a discipline, not a new session type.
 - The world says what is true now; memory carries what should outlast the thread.
 - A page follows the engine's session, run and place labels; it does not infer them from the text.
 
@@ -43,15 +43,22 @@ withheld tools stay withheld in every place and in children. See
 [Effective tools and permissions](agent-spec.md#effective-tools-and-permissions)
 and the [permission spec](permission-spec.md).
 
-### work: code
+### Coding follows the folder
 
-A person or delegate caller can tag a chat, hand-off or delegated session
-`work: code`. It adds coding guidance and a larger step budget; `Task`
-children inherit it. It lets the session run programs in its own folder where
-it has edit access, not bypass the deny floor or checks on outward commands
-and other paths. It neither grants tools nor changes memory. New `agent_run`
-sessions default to this tag with a write folder. Removing the tag stops the
-extra allowance at the next permission check. See
+A chat, hand-off or delegated session codes when its folder is a project:
+any folder but none, the home folder (or one above it) and Linggen's default
+workspace (`preset::codes`, `preset::is_project_folder`; Hanli 2026-12-19,
+aligned with Claude Code, which has no coding switch). It is judged at each
+turn's start from the session's folder and stored nowhere: a session moved
+into or out of a project changes at its next turn. Coding adds coding
+guidance; the step budget is the same for every session
+(`agentic-loop.md` § Step limit). `Task` children inherit it. It lets the
+session run programs in its own folder where it has edit access, not bypass
+the deny floor or checks on outward commands and other paths. It neither
+grants tools nor changes memory. An app's session, the daily session, a
+companion's and a mission never code. A `work: code` key an older session
+kept is ignored and dropped at the next write; there is no switch, route or
+`agent_run` parameter for it. See
 [Coding sessions](permission-spec.md#coding-sessions).
 
 ## A turn's place
@@ -119,9 +126,9 @@ tools, the calls' names), **the talk itself, in the engine** (§ A live talk),
 **the text side that watches beside it** (§ Two sides and the shared view),
 **and the first page that holds one**, the language lesson on the Mac.
 **Not built:** the phone. A live voice model is another way to
-assemble the same session, as a change of model or the `work` tag is; it is
+assemble the same session, as a change of model or of folder is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
-the thread and the tag are the same. While a talk is open the session's text
+the thread and the folder are the same. While a talk is open the session's text
 model is not shut out: it watches beside the voice and answers what is typed
 (§ Two sides and the shared view). The driver decides three things only: a
 leaner prompt (one row of the prompt profile), which tools are
@@ -282,7 +289,7 @@ place that knows them):
 What a place takes is its app's `live.modes`
 ([skill-spec](skill-spec.md#a-live-talk-liveinstant); absent: both). A
 session starts in the mode last opened there (a switch sticks:
-`SessionMeta::talk_mode`), else cascade for a coding session (`work: code`),
+`SessionMeta::talk_mode`), else cascade for a coding session (§ Coding follows the folder),
 else realtime. A page is told both in its state, `takes_talk {default,
 allowed}`, from the same judgment the open door asks (`mode::takes_talk`);
 absent where no talk may be held.

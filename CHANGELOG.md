@@ -2,6 +2,17 @@
 
 ## [Unreleased]
 
+- **Three modes, like Claude Code.** The chat's permission menu shows only
+  Ask, Auto and Full Access. A new chat or a reloaded page starts in Auto
+  (Settings → Session → Default mode; Ask or Auto). Folders you allowed on a
+  card are listed in the chat's folder panel, each with a remove. A sent task,
+  a mission or an app's chat shows one line of what it may do.
+- **Coding follows the folder.** No Coding switch: a chat in a project folder
+  codes, one in your home folder or Linggen's workspace does not. Every
+  session has the same step limit (`agent.max_iters`, now 1000 by default;
+  an old `coding_max_iters` is folded in). `agent_run` drops its `work`
+  parameter.
+
 - **Cursor follows the task wall.** Installing Linggen also installs Cursor's
   hooks: a new agent session gets the task rules, and a commit whose message
   ends with `Task: <id>` or `Task: <id> close` is written onto that task.

@@ -30,32 +30,6 @@ pub struct SessionStore {
     pub running_places: super::running_places::RunningPlaces,
 }
 
-/// The kind of work a session is for (`work: code` in `session.yaml`): it
-/// adds a section to the session's prompt (`engine::prompt::work`) and lets
-/// the session run programs in its folder without asking
-/// (`AgentEngine::is_coding_session`, `permission-spec.md` § Coding sessions).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS), ts(export))]
-#[serde(rename_all = "snake_case")]
-pub enum Work {
-    Code,
-}
-
-/// The work tag the `session.yaml` in `session_dir` holds now; none when
-/// it holds none, or is missing or unreadable.
-pub fn stored_work(session_dir: &std::path::Path) -> Option<Work> {
-    let text = fs::read_to_string(session_dir.join("session.yaml")).ok()?;
-    serde_norway::from_str::<SessionMeta>(&text).ok()?.work
-}
-
-/// A work tag this engine does not know reads as none; it never fails the load.
-fn deserialize_work<'de, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<Work>, D::Error> {
-    let value = serde_norway::Value::deserialize(deserializer)?;
-    Ok(serde_norway::from_value(value).ok())
-}
-
 fn default_creator() -> String {
     "user".to_string()
 }
@@ -101,13 +75,6 @@ pub struct SessionMeta {
     pub id: String,
     #[serde(default, skip_serializing_if = "SessionRuntime::is_linggen")]
     pub runtime: SessionRuntime,
-    /// The kind of work the session is for, if any ([`Work`]).
-    #[serde(
-        default,
-        skip_serializing_if = "Option::is_none",
-        deserialize_with = "deserialize_work"
-    )]
-    pub work: Option<Work>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent_session_id: Option<String>,
     pub title: String,
@@ -1351,7 +1318,6 @@ mod tests {
     fn test_session_crud() {
         let (store, _dir) = temp_store();
         let meta = SessionMeta {
-            work: None,
             runtime: Default::default(),
             parent_session_id: None,
             id: "sess-1000-abcd1234".into(),
@@ -1443,7 +1409,6 @@ mod tests {
         for (id, ts) in [("s1", 100u64), ("s2", 300), ("s3", 200)] {
             store
                 .add_session(&SessionMeta {
-                    work: None,
                     runtime: Default::default(),
                     parent_session_id: None,
                     id: id.into(),
@@ -1486,7 +1451,6 @@ mod tests {
     fn test_chat_messages_roundtrip() {
         let (store, _dir) = temp_store();
         let meta = SessionMeta {
-            work: None,
             runtime: Default::default(),
             parent_session_id: None,
             id: "s1".into(),
@@ -1595,7 +1559,6 @@ mod tests {
         let (store, _dir) = temp_store();
         store
             .add_session(&SessionMeta {
-                work: None,
                 runtime: Default::default(),
                 parent_session_id: None,
                 id: "s1".into(),
@@ -1680,7 +1643,6 @@ mod tests {
         let (store, _dir) = temp_store();
         store
             .add_session(&SessionMeta {
-                work: None,
                 runtime: Default::default(),
                 parent_session_id: None,
                 id: "s1".into(),
@@ -1740,7 +1702,6 @@ mod tests {
         let (store, _dir) = temp_store();
         store
             .add_session(&SessionMeta {
-                work: None,
                 runtime: Default::default(),
                 parent_session_id: None,
                 id: "s1".into(),
@@ -1800,7 +1761,6 @@ mod tests {
         let (store, _dir) = temp_store();
         assert!(store
             .add_session(&SessionMeta {
-                work: None,
                 runtime: Default::default(),
                 parent_session_id: None,
                 id: "../escape".into(),
@@ -1829,7 +1789,6 @@ mod tests {
             .is_err());
         assert!(store
             .add_session(&SessionMeta {
-                work: None,
                 runtime: Default::default(),
                 parent_session_id: None,
                 id: "a/b".into(),
@@ -1858,7 +1817,6 @@ mod tests {
             .is_err());
         assert!(store
             .add_session(&SessionMeta {
-                work: None,
                 runtime: Default::default(),
                 parent_session_id: None,
                 id: "".into(),

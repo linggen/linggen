@@ -152,7 +152,6 @@ pub async fn run(
     host: Option<&str>,
     model_fallback: Option<bool>,
     effort: Option<&str>,
-    work: Option<&str>,
     grants: Option<&serde_json::Value>,
     read_origin: crate::engine::permission::ReadOrigin,
 ) -> Result<String, String> {
@@ -301,11 +300,8 @@ pub async fn run(
         model_fallback,
     );
     meta.set_effort(effort.map(str::to_string));
-    // A run given a folder to write is a coding session unless its caller
-    // says otherwise.
-    if let Some(word) = work.or(write.is_some().then_some("code")) {
-        crate::engine::session_spec::ask_work(&mut meta, word).map_err(str::to_string)?;
-    }
+    // A run is a coding session when its folder is a project
+    // (the folder rule, `preset::codes`): a write run's own folder usually is.
     meta.set_cwd(&root_str);
     if write.is_some() {
         record_write_dir(&mut meta, &root_str);
@@ -792,7 +788,6 @@ fn delegate_meta(
     model_fallback: Option<bool>,
 ) -> crate::state_fs::sessions::SessionMeta {
     let mut meta = crate::state_fs::sessions::SessionMeta {
-        work: None,
         runtime: Default::default(),
         parent_session_id: None,
         id: id.to_string(),

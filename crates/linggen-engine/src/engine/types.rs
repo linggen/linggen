@@ -140,8 +140,6 @@ impl std::fmt::Display for InterfaceMode {
 pub struct EngineConfig {
     pub ws_root: PathBuf,
     pub max_iters: usize,
-    /// The step limit of a coding session (`AgentEngine::step_limit`).
-    pub coding_max_iters: usize,
     pub write_safety_mode: crate::config::WriteSafetyMode,
     /// Default permission mode (chat/read/edit/admin). See permission-spec.md.
     pub permission_mode: crate::engine::permission::PermissionMode,
@@ -203,7 +201,6 @@ impl EngineConfig {
         let mut cfg = Self {
             ws_root,
             max_iters: config.agent.max_iters,
-            coding_max_iters: config.agent.coding_max_iters,
             write_safety_mode: config.agent.write_safety_mode,
             // Taken once, here: a changed default applies to new sessions.
             permission_mode: config.agent.default_permission_mode.unwrap_or_default(),
@@ -232,7 +229,6 @@ impl EngineConfig {
     pub fn apply_settings(&mut self, config: &crate::config::Config) {
         self.model_effort.clone_from(&config.uses.model_effort);
         self.max_iters = config.agent.max_iters;
-        self.coding_max_iters = config.agent.coding_max_iters;
         self.write_safety_mode = config.agent.write_safety_mode;
         self.prompt_loop_breaker = config.agent.prompt_loop_breaker.clone();
         self.compact_threshold_default = config.agent.compact_threshold;

@@ -66,7 +66,7 @@ impl AgentEngine {
         out
     }
 
-    /// The project a coding session (`work: code`) is in, by its folder's
+    /// The project a coding session (its folder a project, `preset::codes`) is in, by its folder's
     /// name: the one line a realtime voice is told of it.
     fn coding_project(&self) -> Option<String> {
         self.session_spec().work?;

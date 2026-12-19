@@ -884,6 +884,20 @@ impl AgentManager {
         !engines.is_empty()
     }
 
+    /// Take back the grant on exactly `path` in every live engine of
+    /// `session_id` (the session's own place), as [`Self::apply_runtime_grant`]
+    /// adds one: the disk file alone would leave a running engine's copy.
+    pub async fn remove_runtime_grant(&self, session_id: &str, path: &str) {
+        for engine_arc in &self.session_engines_of(session_id).await {
+            let mut engine = engine_arc.lock().await;
+            if engine.session_permissions.place.is_none()
+                && engine.session_permissions.remove_path_mode(path)
+            {
+                engine.sync_session_grants();
+            }
+        }
+    }
+
     /// Create a fresh, uncached `AgentEngine` for a single delegation call.
     ///
     /// Unlike `get_or_create_session_agent`, the returned engine is **not** cached.  It is intended for one-shot delegation tasks that run concurrently — each

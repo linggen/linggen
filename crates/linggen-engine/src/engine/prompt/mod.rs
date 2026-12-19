@@ -340,7 +340,7 @@ impl AgentEngine {
             self.soul_body(&soul),
             self.place_section().unwrap_or_default(),
         ]);
-        // What the session's work adds (`work: code`), for the model it runs on.
+        // What the session's work adds (its folder a project, `preset::codes`), for the model it runs on.
         if let Some(section) = self.work_section() {
             prompt.push_str("\n\n");
             prompt.push_str(&section);

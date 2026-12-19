@@ -133,28 +133,16 @@ impl AgentEngine {
     }
 
     /// Whether this engine runs a coding session: its spec's work is `code`
-    /// (a preset that takes the tag, or a `Task` child of such a session),
-    /// and the session's stored tag still says so — turning Coding off takes
-    /// effect at the next permission check, not only at the next turn.
+    /// (a session in a project folder, as its turn began — `codes` — or a
+    /// `Task` child of one).
     pub(crate) fn is_coding_session(&self) -> bool {
-        if self.session_spec.work != Some(Work::Code) {
-            return false;
-        }
-        match self.session_dir.as_deref() {
-            Some(dir) => crate::state_fs::sessions::stored_work(dir) == Some(Work::Code),
-            None => true,
-        }
+        self.session_spec.work == Some(Work::Code)
     }
 
     /// How many steps (a model reply and its tool calls) one turn of this
-    /// engine may take: a coding session's own limit, else the chat limit.
-    /// The one place that says so; the loop reads it once per turn.
+    /// engine may take: one limit for every session (`agent.max_iters`).
     pub(crate) fn step_limit(&self) -> usize {
-        if self.is_coding_session() {
-            self.cfg.coding_max_iters
-        } else {
-            self.cfg.max_iters
-        }
+        self.cfg.max_iters
     }
 
     /// Whether the stored settings call for a default path grant. This

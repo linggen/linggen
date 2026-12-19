@@ -95,7 +95,7 @@ supports_tools = true
 
 async fn run_on(w: &World, model: &str) -> String {
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "agent_run",
-        "arguments": {"prompt": "Say done.", "write_dir": w.work(), "work": "none", "model": model}}});
+        "arguments": {"prompt": "Say done.", "write_dir": w.work(), "model": model}}});
     let reply = w.api.post("/mcp", call).await;
     let said = reply["result"]["content"][0]["text"]
         .as_str()
@@ -226,7 +226,7 @@ async fn a_local_models_calls_are_listed_but_are_no_spend() {
     use crate::support::model::{text, Agent};
     let w = World::start(Setup::default().script(Agent::Ling, vec![text("Done.")])).await;
     let call = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "agent_run",
-        "arguments": {"prompt": "Say done.", "write_dir": w.work(), "work": "none"}}});
+        "arguments": {"prompt": "Say done.", "write_dir": w.work()}}});
     w.api.post("/mcp", call).await;
     let dir = w.home.linggen_home().join("sessions");
     let sid = std::fs::read_dir(&dir)

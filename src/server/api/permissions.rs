@@ -120,6 +120,55 @@ async fn grant_session_permission(
     StatusCode::OK
 }
 
+#[derive(Deserialize)]
+pub(crate) struct RemovePermissionRequest {
+    session_id: String,
+    path: String,
+}
+
+/// DELETE /api/sessions/permission — take back one grant of the session's own
+/// place, exactly as listed (`path` as GET gave it): the person's 「已允许的
+/// 文件夹」 list, like Claude Code's `/permissions`. Admin, as the PATCH that
+/// adds one (`routes/classes.rs`). 404 when the session holds no such grant.
+pub(crate) async fn remove_session_permission(
+    State(state): State<Arc<ServerState>>,
+    Json(req): Json<RemovePermissionRequest>,
+) -> axum::response::Response {
+    use crate::engine::permission::SessionPermissions;
+    let meta = state
+        .manager
+        .global_sessions
+        .get_session_meta(&req.session_id)
+        .ok()
+        .flatten();
+    match meta {
+        None => return StatusCode::NOT_FOUND.into_response(),
+        Some(m) if m.is_old_claude() => {
+            return (StatusCode::GONE, crate::server::old_claude::READ_ONLY).into_response()
+        }
+        Some(_) => {}
+    }
+    let session_dir = crate::paths::global_sessions_dir().join(&req.session_id);
+    let mut removed = false;
+    if let Err(error) = SessionPermissions::default().edit_saved(&session_dir, |perms| {
+        removed = perms.remove_path_mode(&req.path)
+    }) {
+        tracing::warn!(%error, "Permission grant could not be removed");
+        return StatusCode::INTERNAL_SERVER_ERROR.into_response();
+    }
+    if !removed {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    state
+        .manager
+        .remove_runtime_grant(&req.session_id, &req.path)
+        .await;
+    let _ = state
+        .events_tx
+        .send(crate::server::ServerEvent::StateUpdated);
+    StatusCode::OK.into_response()
+}
+
 #[cfg(test)]
 mod tests {
     use crate::engine::permission::PermissionMode;

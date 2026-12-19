@@ -1,10 +1,6 @@
 //! Tests of a talk's modes (`mode`).
 
 use super::*;
-use crate::state_fs::sessions::Work;
-
-/// A coding session's tag.
-const CODE: Option<Work> = Some(Work::Code);
 use crate::engine::session_spec::{preset_of, Preset};
 use crate::server::resident::Origin;
 use crate::state_fs::sessions::SessionMember;
@@ -76,10 +72,12 @@ fn every_preset() -> Vec<SessionMeta> {
 fn the_default_is_the_pick_then_the_work_then_realtime() {
     let realtime_only = decl(&["realtime"]);
     let cascade_only = decl(&["cascade"]);
-    let coding = SessionMeta {
-        work: CODE,
-        ..meta("sess-1-code", "user", None)
+    let project = tempfile::tempdir().unwrap();
+    let in_project = |m: SessionMeta| SessionMeta {
+        cwd: project.path().to_string_lossy().into(),
+        ..m
     };
+    let coding = in_project(meta("sess-1-code", "user", None));
     let plain = meta("sess-1-chat", "user", None);
     let both = vec![Mode::Realtime, Mode::Cascade];
     let at = |m: &SessionMeta, place: Option<&LiveDecl>| Modes::at(m, place);
@@ -132,16 +130,14 @@ fn the_default_is_the_pick_then_the_work_then_realtime() {
         at(&picked(&plain, "nonsense"), None).default,
         Mode::Realtime
     );
-    // A work tag on a kind that takes none is no coding session.
-    let app = SessionMeta {
-        work: CODE,
-        ..meta("sess-1-app", "user", Some("dice"))
-    };
+    // A project folder on a kind that takes no work is no coding session.
+    let app = in_project(meta("sess-1-app", "user", Some("dice")));
     assert_eq!(at(&app, None).default, Mode::Realtime);
 }
 
-/// Every preset × work tag × place: the default is one the place takes,
-/// cascade only where the work is code and the place takes it.
+/// Every preset × folder × place: the default is one the place takes,
+/// cascade only in a coding session (a project folder) where the place
+/// takes it.
 #[test]
 fn every_preset_work_and_place_has_a_default_it_allows() {
     let places = [
@@ -150,16 +146,18 @@ fn every_preset_work_and_place_has_a_default_it_allows() {
         Some(decl(&["cascade"])),
         Some(decl(&["realtime", "cascade"])),
     ];
+    let project = tempfile::tempdir().unwrap();
+    let project = project.path().to_string_lossy().to_string();
     for base in every_preset() {
-        for work in [None, CODE] {
+        for work in [String::new(), project.clone()] {
             for place in &places {
                 let m = SessionMeta {
-                    work,
+                    cwd: work.clone(),
                     ..base.clone()
                 };
                 let modes = Modes::at(&m, place.as_ref());
                 assert!(modes.allows(modes.default), "{} {work:?} {place:?}", m.id);
-                let codes = preset_of(&m).takes_work() && work.is_some();
+                let codes = preset_of(&m).takes_work() && !work.is_empty();
                 let want = match (codes, modes.allows(Mode::Realtime)) {
                     (true, _) if modes.allows(Mode::Cascade) => Mode::Cascade,
                     (_, true) => Mode::Realtime,

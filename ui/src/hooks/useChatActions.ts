@@ -1,4 +1,5 @@
-import { localChat, useApproval } from '../lib/chatApproval';
+import { useApproval } from '../lib/chatApproval';
+import { picksMode } from '../lib/sessionBar.mts';
 /**
  * Chat action callbacks — sendChatMessage, clearChat, plan actions, copyChat.
  * All state is read via getState() — only scrollToBottom and projectRoot are injected.
@@ -367,8 +368,10 @@ export function useChatActions(
       const data = await getTransport().sendChat({
         project_root: root,
         agent_id: addressed,
-        ...(sid && !skillName && !isMissionSession && localChat(sid, useSessionStore.getState().allSessions.find(s => s.id === sid)?.creator)
-          ? { approval_mode: useApproval.getState().choices.get(sid) ?? 'auto' } : {}),
+        // A mode only once this page picked one; else the engine starts the turn in its default mode.
+        ...(sid && useApproval.getState().choices.has(sid)
+          && picksMode(useSessionStore.getState().allSessions.find(s => s.id === sid), !!skillName || isMissionSession)
+          ? { approval_mode: useApproval.getState().choices.get(sid) } : {}),
         message: userMessage,
         session_id: sid,
         ...(isMissionSession && activeMissionId ? { mission_id: activeMissionId } : {}),

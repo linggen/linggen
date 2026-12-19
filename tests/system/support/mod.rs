@@ -37,7 +37,10 @@ pub fn skipped(test: &str, why: &str) {
     // One write per line: tests run in parallel, and an appended write this
     // short lands whole.
     let line = format!("{test} — {why}\n");
-    let opened = std::fs::OpenOptions::new().create(true).append(true).open(file);
+    let opened = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(file);
     if let Ok(mut out) = opened {
         let _ = out.write_all(line.as_bytes());
     }
@@ -95,6 +98,9 @@ pub struct Setup {
     /// Rooms switched on (`rooms_on = true` in `room_config.toml`) before the
     /// engine starts; off, as on a machine that never set it, when unset.
     pub rooms_on: bool,
+    /// The fixture's `agent.default_approval_mode = "ask"` taken out before the
+    /// engine starts, so the owner's chat starts in the engine's own default.
+    pub engine_default_mode: bool,
 }
 
 impl Setup {
@@ -116,6 +122,13 @@ impl Setup {
         self
     }
 
+    /// The owner's chat starts in the engine's own default mode, not the
+    /// fixture's Ask.
+    pub fn engine_default_mode(mut self) -> Self {
+        self.engine_default_mode = true;
+        self
+    }
+
     pub fn extra(mut self, system_contains: &'static str, reply: &'static str) -> Self {
         self.extras.push(Extra {
             system_contains,
@@ -128,16 +141,37 @@ impl Setup {
 /// Write `agent.daily_session = on` into the rendered config's `[agent]`.
 fn save_daily_session(home: &Home, on: bool) {
     let config = std::fs::read_to_string(home.config_path()).expect("config");
-    assert!(config.contains("\n[agent]\n"), "the fixture's config has no [agent]");
-    let config = config.replacen("\n[agent]\n", &format!("\n[agent]\ndaily_session = {on}\n"), 1);
+    assert!(
+        config.contains("\n[agent]\n"),
+        "the fixture's config has no [agent]"
+    );
+    let config = config.replacen(
+        "\n[agent]\n",
+        &format!("\n[agent]\ndaily_session = {on}\n"),
+        1,
+    );
     std::fs::write(home.config_path(), config).expect("config");
+}
+
+/// Take the fixture's `agent.default_approval_mode` out of the rendered config.
+fn forget_default_mode(home: &Home) {
+    const FIXTURE: &str = "default_approval_mode = \"ask\"\n";
+    let config = std::fs::read_to_string(home.config_path()).expect("config");
+    assert!(
+        config.contains(FIXTURE),
+        "the fixture's config has no default mode line"
+    );
+    std::fs::write(home.config_path(), config.replacen(FIXTURE, "", 1)).expect("config");
 }
 
 /// Write `routing.default_models = [model]` over the fixture's.
 fn save_default_model(home: &Home, model: &str) {
     const FIXTURE: &str = "default_models = [\"fake-ling\"]";
     let config = std::fs::read_to_string(home.config_path()).expect("config");
-    assert!(config.contains(FIXTURE), "the fixture's config has no default model line");
+    assert!(
+        config.contains(FIXTURE),
+        "the fixture's config has no default model line"
+    );
     let config = config.replacen(FIXTURE, &format!("default_models = [\"{model}\"]"), 1);
     std::fs::write(home.config_path(), config).expect("config");
 }
@@ -176,14 +210,20 @@ impl World {
             if let Some(model) = setup.default_model {
                 save_default_model(&home, model);
             }
+            if setup.engine_default_mode {
+                forget_default_mode(&home);
+            }
             let config = std::fs::read_to_string(home.config_path()).expect("config");
             guard::config_text(&config);
         }
         prepare(&home);
         guard::home_files(&home.home(), &home.model_cache());
         if setup.rooms_on {
-            std::fs::write(home.linggen_home().join("room_config.toml"), "rooms_on = true\n")
-                .expect("room_config.toml");
+            std::fs::write(
+                home.linggen_home().join("room_config.toml"),
+                "rooms_on = true\n",
+            )
+            .expect("room_config.toml");
         }
         if setup.signed_out {
             let _ = std::fs::remove_file(home.linggen_home().join("codex_auth.json"));
@@ -194,10 +234,21 @@ impl World {
         }
         // No world reaches Apple's recognition: its helper is nowhere, unless a test names a stand-in
         // (`Setup::env`, set after this). A world that downloaded a language model would be a test with a side effect on the machine.
-        extra_env.push(("LINGGEN_HEARING_HELPER".to_string(), "/nonexistent/ling-hear".to_string()));
+        extra_env.push((
+            "LINGGEN_HEARING_HELPER".to_string(),
+            "/nonexistent/ling-hear".to_string(),
+        ));
         extra_env.extend(setup.env.iter().map(|(k, v)| (k.to_string(), v.clone())));
         let host = setup.lan.then_some("0.0.0.0");
-        let engine = Engine::start(&home, port, !setup.no_config, &extra_env, host, setup.fetch_fixture).await;
+        let engine = Engine::start(
+            &home,
+            port,
+            !setup.no_config,
+            &extra_env,
+            host,
+            setup.fetch_fixture,
+        )
+        .await;
         let memory = Memory::hosted(engine.port);
         if let Some(file) = setup.memory_rows {
             memory.seed(file, &vars).await;

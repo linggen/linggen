@@ -62,7 +62,7 @@ vars = ["now", "zone"]
 text = "\n\nThis talk was opened on {now} ({zone})."
 
 [project]
-description = "A realtime talk in a coding session (`work: code`): the project it is about"
+description = "A realtime talk in a coding session (its folder a project, `preset::codes`): the project it is about"
 vars = ["project"]
 text = "\n\nThis is a coding session, on the project {project}. Your text side does the work in it: give it what they ask, and tell them what it did in a sentence. Never read code, paths or output aloud."
 

@@ -1,12 +1,12 @@
-//! A turn's step limit (`doc/agentic-loop.md`): a coding session has its own,
-//! far higher, and a turn that ends at its limit says so as a fact a caller
-//! reads, and the same session continues it.
+//! A turn's step limit (`doc/agentic-loop.md`): one limit for every session,
+//! a coding one included, and a turn that ends at its limit says so as a
+//! fact a caller reads, and the same session continues it.
 
 use crate::support::model::{Agent, Reply};
 use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
 
-/// The fixture config's chat limit (`tests/fixtures/home/config`).
+/// The fixture config's step limit (`tests/fixtures/home/config`).
 const CHAT_LIMIT: usize = 12;
 
 /// `n` distinct reads, each a step, then `last`.
@@ -46,9 +46,10 @@ fn only_session(w: &World) -> String {
     made.remove(0)
 }
 
-/// A chat turn stops at the chat limit and says what happened: the limit,
-/// as a typed reason with the work kept — not a failure to refine — and the
-/// same session goes on from the reading it had done.
+/// A turn stops at the limit and says what happened: the limit, as a typed
+/// reason with the work kept — not a failure to refine — and the same
+/// session goes on from the reading it had done. The run works in a project
+/// folder, so it is a coding session: it has the same limit as any other.
 #[tokio::test]
 async fn a_turn_at_its_limit_is_a_fact_the_session_continues_from() {
     let w = World::start(
@@ -58,7 +59,7 @@ async fn a_turn_at_its_limit_is_a_fact_the_session_continues_from() {
 
     let ran = w
         .api
-        .post("/mcp", agent_run(json!({"prompt": "Read every page.", "write_dir": w.work(), "work": "none"})))
+        .post("/mcp", agent_run(json!({"prompt": "Read every page.", "write_dir": w.work()})))
         .await;
 
     let said = ran["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
@@ -83,23 +84,4 @@ async fn a_turn_at_its_limit_is_a_fact_the_session_continues_from() {
     let continued = w.model.calls_of(Agent::Ling).pop().unwrap().body.to_string();
     assert!(continued.contains("page-0.txt") && continued.contains("page-11.txt"), "the reading was lost");
     assert_eq!(status(&w, &sid).await["cannot_run"], Value::Null);
-}
-
-/// A coding session takes the same script past the chat limit and finishes.
-#[tokio::test]
-async fn a_coding_session_passes_the_chat_limit() {
-    let w = World::start(
-        Setup::default().script(Agent::Ling, reads_then(CHAT_LIMIT + 3, text("Finished the pages."))),
-    )
-    .await;
-
-    let ran = w
-        .api
-        .post("/mcp", agent_run(json!({"prompt": "Read every page.", "write_dir": w.work(), "work": "code"})))
-        .await;
-
-    assert_eq!(ran["result"]["content"][0]["text"], "Finished the pages.", "{ran}");
-    assert_eq!(w.model.calls_of(Agent::Ling).len(), CHAT_LIMIT + 4);
-    let fact = status(&w, &only_session(&w)).await;
-    assert_eq!(fact["cannot_run"], Value::Null, "{fact}");
 }

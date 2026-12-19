@@ -42,10 +42,13 @@ fn meta(id: &str, creator: &str, skill: Option<&str>) -> SessionMeta {
     }
 }
 
+/// `meta` working in a project folder: a coding session where its kind
+/// takes work (`codes`).
 fn code_meta(id: &str, creator: &str, skill: Option<&str>) -> SessionMeta {
-    let plain = meta(id, creator, skill);
-    let yaml = format!("{}\nwork: code\n", serde_norway::to_string(&plain).unwrap());
-    serde_norway::from_str(&yaml).unwrap()
+    SessionMeta {
+        cwd: std::env::temp_dir().join("a-project").to_string_lossy().into(),
+        ..meta(id, creator, skill)
+    }
 }
 
 #[test]
@@ -176,7 +179,7 @@ fn work_code_makes_a_coding_session_only_where_the_preset_takes_it() {
     // An app's session, the daily session and a mission never are.
     let mut mission_meta =
         crate::extensions::missions::scheduler::mission_session_meta(&mission(), "sess-9-m");
-    mission_meta.work = Some(Work::Code);
+    mission_meta.cwd = code_meta("x", "user", None).cwd;
     for m in [
         code_meta("sess-day-2026-11-17", "agent", None),
         code_meta("sess-app", "skill", Some("dice")),
@@ -199,36 +202,44 @@ fn work_code_a_task_child_of_a_coding_session_is_one() {
     }
 }
 
-/// Turning Coding off is seen at the next check, not only the next turn.
+/// Coding follows the folder: a project folder codes; none, the home folder
+/// (or one above it) and the default workspace do not. A session that moves
+/// follows its folder at its next turn; nothing is stored.
 #[test]
-fn work_code_turned_off_is_seen_at_the_next_check() {
-    let dir = tempfile::tempdir().unwrap();
-    let store = crate::state_fs::sessions::SessionStore::with_sessions_dir(dir.path().into());
-    let m = code_meta("sess-c", "user", None);
-    store.add_session(&m).unwrap();
-    let mut e = typed_by_spec(&m, "user");
-    e.session_dir = Some(store.session_dir("sess-c"));
-    assert!(e.is_coding_session());
-    store.edit("sess-c", |meta| ask_work(meta, "none")).unwrap().unwrap();
-    assert!(!e.is_coding_session());
-    // Back on: this turn's spec still says code. A session whose spec was
-    // made without the tag is not one until its next turn's spec is.
-    store.edit("sess-c", |meta| ask_work(meta, "code")).unwrap().unwrap();
-    assert!(e.is_coding_session());
-    let mut plain = typed_by_spec(&meta("sess-c", "user", None), "user");
-    plain.session_dir = Some(store.session_dir("sess-c"));
-    assert!(!plain.is_coding_session());
+fn coding_follows_the_folder() {
+    let home = dirs::home_dir().unwrap();
+    let workspace = crate::paths::default_workspace();
+    let project = code_meta("p", "user", None).cwd;
+    for (folder, codes) in [
+        (String::new(), false),
+        (home.to_string_lossy().to_string(), false),
+        (home.parent().unwrap().to_string_lossy().to_string(), false),
+        ("/".to_string(), false),
+        (workspace.to_string_lossy().to_string(), false),
+        (project.clone(), true),
+        (home.join("code/app").to_string_lossy().to_string(), true),
+    ] {
+        assert_eq!(super::preset::is_project_folder(&folder), codes, "{folder:?}");
+    }
+    let mut moved = code_meta("sess-c", "user", None);
+    assert!(typed_by_spec(&moved, "user").is_coding_session());
+    moved.cwd = workspace.to_string_lossy().into();
+    assert!(!typed_by_spec(&moved, "user").is_coding_session());
+    let written = serde_norway::to_string(&code_meta("sess-c", "user", None)).unwrap();
+    assert!(!written.contains("work"), "{written}");
 }
 
 #[test]
-fn work_code_preset_table_and_unknown_value() {
+fn work_code_preset_table_and_an_old_tag() {
     for (preset, accepts) in [
         (Preset::Chat, true), (Preset::Delegate, true), (Preset::Handoff, true),
         (Preset::App, false), (Preset::OneOff, false), (Preset::Daily, false),
         (Preset::Companion, false), (Preset::Mission, false), (Preset::OldClaude, false),
     ] { assert_eq!(preset.takes_work(), accepts, "{preset:?}"); }
-    let value: SessionMeta = serde_norway::from_str("id: x\ntitle: x\ncreated_at: 0\nwork: future\n").unwrap();
-    assert_eq!(value.work, None);
+    // A session.yaml written with the old switch reads, and its tag decides
+    // nothing: the folder does.
+    let old: SessionMeta = serde_norway::from_str("id: x\ntitle: x\ncreated_at: 0\ncreator: user\nwork: code\n").unwrap();
+    assert!(!codes(&old));
 }
 
 fn mission() -> crate::engine::mission::record::Mission {

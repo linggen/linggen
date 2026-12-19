@@ -83,6 +83,9 @@ interface UiState {
   sessionMode: string | null;
   /** The mode of the session's all-folders grant (`*`), or null when it has none. */
   sessionAllMode: string | null;
+  /** The open session's grants as its permission file keeps them (page state `session_permission.path_modes`):
+   *  the remembered card answers the where panel lists, each removable. */
+  sessionGrants: { path: string; mode: string; declared?: boolean }[];
 
   // Chat UI
   verboseMode: boolean;
@@ -135,6 +138,7 @@ interface UiState {
   setReplyTo: (agent: string | null) => void;
   setSessionMode: (mode: string | null) => void;
   setSessionAllMode: (mode: string | null) => void;
+  setSessionGrants: (grants: { path: string; mode: string; declared?: boolean }[]) => void;
   setShowAgentSpecEditor: (show: boolean) => void;
 
   setSelectedFileContent: (content: string | null) => void;
@@ -159,6 +163,7 @@ export const useUiStore = create<UiState>((set) => ({
   replyTo: null,
   sessionMode: null,
   sessionAllMode: null,
+  sessionGrants: [],
   showAgentSpecEditor: false,
   selectedFileContent: null,
   selectedFilePath: null,
@@ -259,6 +264,7 @@ export const useUiStore = create<UiState>((set) => ({
   setReplyTo: (agent) => set({ replyTo: agent }),
   setSessionMode: (mode: string | null) => set({ sessionMode: mode }),
   setSessionAllMode: (mode: string | null) => set({ sessionAllMode: mode }),
+  setSessionGrants: (grants) => set({ sessionGrants: grants }),
   setShowAgentSpecEditor: (show) => set({ showAgentSpecEditor: show }),
 
   setSelectedFileContent: (content) => set({ selectedFileContent: content }),

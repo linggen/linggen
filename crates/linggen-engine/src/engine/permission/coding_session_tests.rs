@@ -1,4 +1,4 @@
-//! A coding session (`work: code`) runs any program in its own folder
+//! A coding session (its folder a project, `preset::codes`) runs any program in its own folder
 //! without asking (`permission-spec.md` § Coding sessions): what the tables
 //! would ask admin for is judged at edit, except what acts beyond the
 //! folder, indirect runners and unreadable shell syntax.

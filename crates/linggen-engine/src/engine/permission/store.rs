@@ -81,9 +81,15 @@ impl PermissionFile {
     /// than the session's own leaves the top as it was.
     fn with(mut self, perms: &SessionPermissions) -> Self {
         match perms.place.as_deref() {
-            None => self.own = SessionPermissions { place: None, ..perms.clone() },
+            None => {
+                self.own = SessionPermissions {
+                    place: None,
+                    ..perms.clone()
+                }
+            }
             Some(key) => {
-                self.places.insert(key.to_string(), perms.path_modes.clone());
+                self.places
+                    .insert(key.to_string(), perms.path_modes.clone());
             }
         }
         self
@@ -146,19 +152,19 @@ impl SessionPermissions {
 
     /// Persist an approval, reporting failure to the caller before it is used.
     pub fn try_save(&self, session_dir: &Path) -> io::Result<()> {
-        self.edit_saved(session_dir, |saved| *saved = self.clone()).map(drop)
+        self.edit_saved(session_dir, |saved| *saved = self.clone())
+            .map(drop)
     }
 
     /// Apply a change to the latest grants of this place, returning them only
     /// once the new file is in place. A new file starts with this view.
-    pub fn edit_saved(
-        &self,
-        session_dir: &Path,
-        edit: impl FnOnce(&mut Self),
-    ) -> io::Result<Self> {
+    pub fn edit_saved(&self, session_dir: &Path, edit: impl FnOnce(&mut Self)) -> io::Result<Self> {
         fs::create_dir_all(session_dir)?;
         // Lock a separate inode: the permission file itself is replaced.
-        let lock = fs::OpenOptions::new().write(true).create(true).truncate(false)
+        let lock = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
             .open(session_dir.join("permission.lock"))?;
         lock.lock()?;
         let path = session_dir.join("permission.json");
@@ -168,7 +174,9 @@ impl SessionPermissions {
                 let saved = file.clone().view(self.place.as_deref());
                 (file, saved)
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => (PermissionFile::default(), self.clone()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => {
+                (PermissionFile::default(), self.clone())
+            }
             Err(e) => return Err(e),
         };
         saved.own_dir = Some(session_dir.to_path_buf());
@@ -207,7 +215,22 @@ impl SessionPermissions {
         self.path_modes.retain(|pm| {
             pm.path == "*" || !Path::new(&super::model::normalize_path(&pm.path)).starts_with(&path)
         });
-        self.path_modes.push(PathMode { path, mode, declared: false });
+        self.path_modes.push(PathMode {
+            path,
+            mode,
+            declared: false,
+        });
+    }
+
+    /// Take back the grant written for exactly `path` (as it is kept: the
+    /// person removes a row of the list they were shown). Nothing else
+    /// changes: a narrower grant it had replaced stays gone, and what the
+    /// path falls back to is the next grant that covers it, else chat.
+    /// True when a grant was removed.
+    pub fn remove_path_mode(&mut self, path: &str) -> bool {
+        let before = self.path_modes.len();
+        self.path_modes.retain(|pm| pm.path != path);
+        self.path_modes.len() != before
     }
 
     /// A grant a person gives in answer to a question: written like any grant, but it never lowers the folder the
@@ -230,13 +253,34 @@ mod answer_grant_tests {
     use super::*;
 
     #[test]
+    fn a_removed_grant_is_gone_and_the_rest_stand() {
+        let mut perms = SessionPermissions::default();
+        perms.set_path_mode("*", PermissionMode::Admin);
+        perms.set_path_mode("/w", PermissionMode::Edit);
+        let at = |p: &SessionPermissions, path: &str| {
+            super::super::model::effective_mode_for_path(&p.path_modes, Path::new(path))
+        };
+        assert!(!perms.remove_path_mode("/nowhere"));
+        assert!(perms.remove_path_mode("*"));
+        assert_eq!(perms.path_modes.len(), 1);
+        assert_eq!(at(&perms, "/elsewhere"), None);
+        assert_eq!(at(&perms, "/w/x"), Some(PermissionMode::Edit));
+        assert!(perms.remove_path_mode("/w"));
+        assert!(perms.path_modes.is_empty());
+    }
+
+    #[test]
     fn an_answer_on_a_holding_folder_never_lowers_the_sessions_own_folder() {
         let own = Path::new("/home/u/.linggen/workspace");
         let mut perms = SessionPermissions::default();
         perms.set_path_mode("*", PermissionMode::Admin);
         perms.grant_from_answer("/home/u/.linggen", PermissionMode::Read, own);
-        let at = |p: &str| super::super::model::effective_mode_for_path(&perms.path_modes, Path::new(p));
-        assert_eq!(at("/home/u/.linggen/workspace/notes.md"), Some(PermissionMode::Admin));
+        let at =
+            |p: &str| super::super::model::effective_mode_for_path(&perms.path_modes, Path::new(p));
+        assert_eq!(
+            at("/home/u/.linggen/workspace/notes.md"),
+            Some(PermissionMode::Admin)
+        );
         assert_eq!(at("/home/u/.linggen/memory"), Some(PermissionMode::Read));
         assert_eq!(at("/elsewhere"), Some(PermissionMode::Admin));
     }
@@ -247,6 +291,9 @@ mod answer_grant_tests {
         let mut perms = SessionPermissions::default();
         perms.set_path_mode("/w", PermissionMode::Read);
         perms.grant_from_answer("/w", PermissionMode::Edit, own);
-        assert_eq!(super::super::model::effective_mode_for_path(&perms.path_modes, own), Some(PermissionMode::Edit));
+        assert_eq!(
+            super::super::model::effective_mode_for_path(&perms.path_modes, own),
+            Some(PermissionMode::Edit)
+        );
     }
 }

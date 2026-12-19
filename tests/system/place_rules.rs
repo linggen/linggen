@@ -40,7 +40,7 @@ async fn place_rules_reach_the_model_before_the_change_and_only_there() {
 
     let ran = w
         .api
-        .post("/mcp", agent_run(json!({"prompt": "Make the UI file.", "write_dir": w.work(), "work": "code"})))
+        .post("/mcp", agent_run(json!({"prompt": "Make the UI file.", "write_dir": w.work()})))
         .await;
     assert_eq!(ran["result"]["content"][0]["text"], "Done.", "{ran}");
 

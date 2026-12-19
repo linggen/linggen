@@ -515,14 +515,6 @@
             ],
             "description": "Your current permission mode; plan is read-only, default/acceptEdits grant edit, auto/bypassPermissions grant admin in write_dir only. New sessions only."
           },
-          "work": {
-            "type": "string",
-            "enum": [
-              "code",
-              "none"
-            ],
-            "description": "New sessions: code adds coding guidance and lets the run run programs where it may edit without asking (outward commands still ask you); defaults to code with write_dir, otherwise none; ignored on continuation."
-          },
           "write_dir": {
             "type": "string",
             "description": "For code changes, create a git worktree first and pass its existing absolute path. The grant follows permission_mode; other paths stay read-only, and an action beyond that waits for your agent_permit. Omit for read-only; new sessions only (a continued session keeps its grant)."

@@ -395,7 +395,7 @@ async fn the_published_surface_is_locked() {
         ("memory_delete", "1237fd6a0622faa7"),
         ("memory_upkeep", "554ccccf28863154"),
         ("task_get", "f00f4eb810a55212"),
-        ("agent_run", "b4cbfd4c8250e006"),
+        ("agent_run", "7fe6805d93e6a36d"),
         ("agent_status", "5f770bfb5765280f"),
         ("agent_permit", "da375d9cdd613884"),
         ("agent_end", "289a89471b91f423"),

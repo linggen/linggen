@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
-import { BAR, LOW_BELOW, NARROW_BELOW, barView, contextNote, shortModelName, usageFigures, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
+import { APPROVAL_MODES, BAR, LOW_BELOW, NARROW_BELOW, barView, contextNote, picksMode, shortModelName, usageFigures, type BarFacts, type BarModel } from '../src/lib/sessionBar.mts';
 import { translateFrom } from '../src/lib/i18nMatch.mts';
 
 const ZH: Record<string, string> = new Function(
@@ -18,9 +18,10 @@ const NARROW = 270;
 
 const facts = (over: Partial<BarFacts> = {}): BarFacts => ({
   width: WIDE,
-  session: { id: 'sess-1790000002-c0ac7ed2', cwd: '/Users/a/work/skills-wt', creator: 'external', skill: null, takes_work: true, work: 'code' },
+  session: { id: 'sess-1790000002-c0ac7ed2', cwd: '/Users/a/work/skills-wt', creator: 'external', skill: null, coding: true },
   appName: null, consumer: false, models: [terra, flat], pickedModel: null, engineDefault: 'terra', routing: ['terra', 'local'],
-  mode: 'admin', roomPermission: 'read', allMode: 'admin', windows: [], context: null, ...over,
+  mode: 'edit', roomPermission: 'read', allMode: null, picksMode: false, pickedApproval: null, defaultApproval: 'auto',
+  windows: [], context: null, ...over,
 });
 
 test('wide: where, a permission pill and a model pill, the level right after the model', () => {
@@ -29,17 +30,17 @@ test('wide: where, a permission pill and a model pill, the level right after the
   assert.equal(v.where.name, 'skills-wt');
   assert.equal(v.where.path, '/Users/a/work/skills-wt');
   assert.deepEqual(v.where.tags, [{ kind: 'origin', text: BAR.originExternal }, { kind: 'coding', text: BAR.coding }]);
-  assert.deepEqual([v.permission?.mode, v.permission?.scope], ['admin', BAR.allFolders]);
+  assert.deepEqual(v.permission, { kind: 'line', who: BAR.sentTask, reach: 'Edits only in skills-wt' });
   assert.equal(v.model?.name, 'gpt-6.1-terra');
   assert.deepEqual(v.model?.thinking, { level: 'medium', word: 'Medium effort', prefixed: true });
   assert.equal(v.model?.context, null, 'no turn yet: no context figure');
 });
 
-test('narrow: the same three things, names shortened, tags and scope left to the panels', () => {
+test('narrow: the same three things, names shortened, tags and who left to the panels', () => {
   const v = barView(facts({ width: NARROW }));
   assert.equal(v.narrow, true);
   assert.deepEqual(v.where.tags, []);
-  assert.equal(v.permission?.scope, null);
+  assert.deepEqual(v.permission, { kind: 'line', who: null, reach: 'Edits only in skills-wt' });
   assert.equal(v.model?.name, 'terra');
   assert.equal(v.model?.fullName, 'gpt-6.1-terra');
   assert.equal(v.model?.thinking?.level, 'medium');
@@ -50,15 +51,37 @@ test('a width not measured yet is the wide form', () => {
   assert.equal(barView(facts({ width: 0 })).narrow, false);
 });
 
-test('the scope is shown only when a grant on every folder exists', () => {
-  assert.equal(barView(facts({ allMode: null })).permission?.scope, null);
+const OWNERS = { id: 's', cwd: '/Users/a/notes', creator: 'user', takes_approval: true };
+
+test('the owner\'s own chat: only Ask / Auto / Full Access, starting from the engine\'s default', () => {
+  assert.deepEqual(APPROVAL_MODES.map((m) => m.value), ['ask', 'auto', 'full']);
+  const owner = (over: Partial<BarFacts>) => barView(facts({ session: OWNERS, picksMode: true, ...over })).permission;
+  assert.deepEqual(owner({}), { kind: 'modes', mode: 'auto', heldByCard: false }, 'a fresh page: the default');
+  assert.deepEqual(owner({ defaultApproval: 'ask' }), { kind: 'modes', mode: 'ask', heldByCard: false });
+  assert.deepEqual(owner({ defaultApproval: null }), { kind: 'modes', mode: 'ask', heldByCard: false }, 'not told yet: the least');
+  assert.deepEqual(owner({ pickedApproval: 'full' }), { kind: 'modes', mode: 'full', heldByCard: false }, 'a pick wins');
+  assert.deepEqual(owner({ pickedApproval: 'ask', allMode: 'admin' }), { kind: 'modes', mode: 'full', heldByCard: true },
+    'a card\'s Full Access holds whatever is picked');
+  assert.deepEqual(owner({ consumer: true }).kind, 'line', 'a room consumer never picks');
 });
 
-test('a whole computer weaker than the folder shows its own mode, never 「admin · 整台电脑」 alone', () => {
-  const p = barView(facts({ mode: 'admin', allMode: 'read' })).permission;
-  assert.deepEqual([p?.mode, p?.scope, p?.scopeMode], ['admin', BAR.allFolders, 'read']);
-  assert.equal(barView(facts()).permission?.scopeMode, null, 'the same mode is said once');
-  assert.equal(barView(facts({ width: NARROW, allMode: 'read' })).permission?.scopeMode, null);
+test('a session that takes no mode: one read-only line of what its grants allow', () => {
+  const line = (over: Partial<BarFacts>) => barView(facts(over)).permission;
+  assert.deepEqual(line({ allMode: 'admin' }), { kind: 'line', who: BAR.sentTask, reach: BAR.allFolders });
+  assert.deepEqual(line({ mode: 'read' }), { kind: 'line', who: BAR.sentTask, reach: 'Reads only in skills-wt' });
+  assert.deepEqual(line({ mode: 'chat', allMode: 'read' }), { kind: 'line', who: BAR.sentTask, reach: BAR.readsEverywhere });
+  assert.deepEqual(line({ session: { id: 's', cwd: '/m/n', creator: 'mission' }, mode: 'admin' }),
+    { kind: 'line', who: BAR.originMission, reach: 'Runs programs in n' });
+  assert.deepEqual(line({ session: { id: 's', cwd: '/m/n', creator: 'skill' }, mode: 'chat' }), { kind: 'line', who: null, reach: BAR.chatOnly });
+  assert.equal(translateFrom(ZH, 'Edits only in skills-wt'), '只在 skills-wt 里能改');
+});
+
+test('only the owner\'s own chat, at its home place, on a page at this Mac, picks a mode', () => {
+  assert.equal(picksMode(OWNERS, false, 'localhost'), true);
+  assert.equal(picksMode(OWNERS, true, 'localhost'), false, 'an app\'s or a mission\'s panel');
+  assert.equal(picksMode(OWNERS, false, 'mac.local'), false, 'a page from elsewhere');
+  assert.equal(picksMode({ takes_approval: false }, false, 'localhost'), false, 'a sent task, a mission, an app chat');
+  assert.equal(picksMode(null, false, 'localhost'), false);
 });
 
 test('an app panel names the app, not the folder; the folder stays in the panel', () => {
@@ -67,13 +90,12 @@ test('an app panel names the app, not the folder; the folder stays in the panel'
   assert.equal(v.where.path, '/Users/a/work/skills-wt');
 });
 
-test('a coding session carries the tag and the switch is on; a kind without work has no switch', () => {
-  assert.deepEqual(barView(facts()).permission?.coding, { on: true });
-  const plain = { id: 's', cwd: '/x/y', takes_work: true, work: null };
-  const v = barView(facts({ session: plain }));
-  assert.deepEqual(v.permission?.coding, { on: false });
+test('a coding session carries the tag (its folder is a project, engine session_spec::codes); the bar has no switch for it', () => {
+  assert.deepEqual(barView(facts()).where.tags.at(-1), { kind: 'coding', text: BAR.coding });
+  const v = barView(facts({ session: { id: 's', cwd: '/x/y', coding: false } }));
   assert.deepEqual(v.where.tags, []);
-  assert.equal(barView(facts({ session: { id: 's', cwd: '/x/y' } })).permission?.coding, null);
+  const bar = readFileSync(new URL('../src/components/chat/SessionBar.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(bar, /setSessionCoding|setSessionAllFolders|BAR\.coding\b.*Switch/);
 });
 
 test('a model that offers no levels has no thinking part and no slider', () => {
@@ -179,7 +201,7 @@ test('a room consumer: no path, a read-only mode, the first shared model is the 
   const v = barView(facts({ consumer: true, mode: null, roomPermission: 'read', engineDefault: null, models: [flat, terra] }));
   assert.equal(v.where.path, null);
   assert.equal(v.where.name, BAR.session);
-  assert.deepEqual([v.permission?.mode, v.permission?.readOnly], ['read', true]);
+  assert.deepEqual(v.permission, { kind: 'line', who: null, reach: BAR.canRead });
   assert.equal(v.model?.name, 'local-llama');
 });
 
@@ -225,7 +247,7 @@ test('each control has one caller of its API call, and the bar draws no select o
     walk('');
     return found;
   };
-  for (const call of ['sessionApi.setModelFallback(', 'sessionApi.setWork(', 'sessionApi.setPermission(']) {
+  for (const call of ['sessionApi.setModelFallback(', 'sessionApi.removePermission(']) {
     assert.deepEqual(callers(call), ['components/chat/sessionBarActions.ts'], call);
   }
   assert.deepEqual(callers('sessionApi.setEffort('), ['components/chat/sessionBarActions.ts', 'hooks/useChatActions.ts']);

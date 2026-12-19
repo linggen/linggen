@@ -15,7 +15,7 @@ fn agent_run(args: Value) -> Value {
 async fn run(w: &World) -> String {
     let ran = w
         .api
-        .post("/mcp", agent_run(json!({"prompt": "Do the work.", "write_dir": w.work(), "work": "none"})))
+        .post("/mcp", agent_run(json!({"prompt": "Do the work.", "write_dir": w.work()})))
         .await;
     ran["result"]["content"][0]["text"].as_str().unwrap_or_else(|| panic!("{ran}")).to_string()
 }

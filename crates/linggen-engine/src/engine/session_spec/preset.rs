@@ -29,11 +29,21 @@ pub enum Preset {
 }
 
 impl Preset {
-    /// Whether a session of this kind may carry a work tag: the ones a
-    /// person or a caller makes for a job of their own. Every other kind
-    /// ignores a tag its file holds.
+    /// Whether a session of this kind may be a coding session ([`codes`]):
+    /// the ones a person or a caller makes for a job of their own. An app's,
+    /// the day's, a companion's and a mission's never are.
     pub fn takes_work(self) -> bool {
         matches!(self, Self::Chat | Self::Delegate | Self::Handoff)
+    }
+
+    /// Whether a session of this kind, made by `creator`, takes an approval
+    /// mode (Ask, Auto, Full Access): the owner's own plain chat. Every other
+    /// kind — an app's, the day's, a mission's, a delegated run's, a
+    /// hand-off — runs on its grants alone (`permission-spec.md` § Approval
+    /// mode). The chat's admission asks it (`server::chat::handler`), and the
+    /// page is told it for each session (`page_state::session_row`).
+    pub fn takes_approval(self, creator: &str) -> bool {
+        self == Self::Chat && creator == "user"
     }
 
     /// Whether the agent that leads a session of this kind talks in it with
@@ -61,9 +71,30 @@ pub fn takes_a_live_talk(meta: &SessionMeta) -> bool {
 }
 
 /// Whether the session `meta` keeps is a coding session: a kind that takes
-/// a work tag, tagged `code` (what its spec's `work` reads).
+/// work ([`Preset::takes_work`]) working in a project folder
+/// ([`is_project_folder`]). The one rule — its spec's `work` reads it at each
+/// turn, and the page is told it (`doc/session.md` § Coding follows the
+/// folder). Nothing is stored: a session moved to another folder follows it.
 pub fn codes(meta: &SessionMeta) -> bool {
-    preset_of(meta).takes_work() && meta.work == Some(super::Work::Code)
+    preset_of(meta).takes_work() && is_project_folder(&meta.cwd)
+}
+
+/// Whether `folder` is one a person picked for a job: not none, not the home
+/// folder or a folder above it, not the default workspace (where a chat
+/// with no folder of its own works).
+pub fn is_project_folder(folder: &str) -> bool {
+    let folder = folder.trim();
+    if folder.is_empty() {
+        return false;
+    }
+    let path = crate::util::resolve_path(std::path::Path::new(folder));
+    if path == crate::util::resolve_path(&crate::paths::default_workspace()) {
+        return false;
+    }
+    match dirs::home_dir() {
+        Some(home) => !crate::util::resolve_path(&home).starts_with(&path),
+        None => path.parent().is_some(),
+    }
 }
 
 /// The id prefix of a hand-off's session.

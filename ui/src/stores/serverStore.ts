@@ -39,6 +39,8 @@ interface ServerState {
   runtimeModelsFailed: boolean;
   refreshRuntimeModels: () => Promise<void>;
   defaultModels: string[];
+  /** The owner's chat's starting mode, as page state says (`default_approval_mode`); null until told. */
+  defaultApproval: 'ask' | 'auto' | 'full' | null;
   skills: SkillInfo[];
   agentRuns: AgentRunInfo[];
   /** Run id → the place the engine told its turn stands in (a day's
@@ -128,6 +130,7 @@ export const useServerStore = create<ServerState>((set, get) => ({
   models: [],
   modelsLoaded: false,
   defaultModels: [],
+  defaultApproval: null,
   skills: [],
   skillsLoaded: false,
   agentRuns: [],

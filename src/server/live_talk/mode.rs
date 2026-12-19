@@ -10,7 +10,7 @@
 //!
 //! What a place takes is its app's `live.modes` (absent: both); what a
 //! session starts in is the mode last opened there (a switch sticks), else
-//! cascade for a coding session (`work: code`), else realtime
+//! cascade for a coding session (its folder a project, `preset::codes`), else realtime
 //! ([`Modes::at`]). Whether a talk may be held at all is [`takes_talk`],
 //! asked by the open door and by the page's state alike. Whether a turn is
 //! listened to is [`answers_aloud`].

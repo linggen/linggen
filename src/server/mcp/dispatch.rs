@@ -115,7 +115,6 @@ async fn agent(deps: &McpDeps<'_>, op: AgentOp, args: Value) -> Value {
                 field("host"),
                 args.get("model_fallback").and_then(Value::as_bool),
                 field("effort"),
-                field("work"),
                 args.get("grants"),
                 deps.read_origin,
             )

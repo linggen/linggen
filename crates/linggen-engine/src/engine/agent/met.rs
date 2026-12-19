@@ -440,7 +440,6 @@ mod tests {
 
     fn session(store: &SessionStore, id: &str, seated: &[&str], rows: &[ChatMsg]) {
         let mut meta = SessionMeta {
-            work: None,
             runtime: Default::default(),
             parent_session_id: None,
             id: id.into(),

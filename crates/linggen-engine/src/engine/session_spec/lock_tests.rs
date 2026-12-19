@@ -179,8 +179,8 @@ const GRANTS: &[&str] = &["set_path_mode(", "declare_path_mode(", "apply_grants(
 const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/permission/store.rs",
-        7,
-        "the writers themselves: the person's answer (grant_from_answer keeps the session's own folder), a skill's block, and their tests",
+        9,
+        "the writers themselves: the person's answer (grant_from_answer keeps the session's own folder), a skill's block, and their tests (a removed grant's too)",
     ),
     (
         "crates/linggen-engine/src/engine/permission/manifest.rs",
@@ -295,38 +295,28 @@ fn preset_grants_are_written_in_one_place() {
     }
 }
 
-/// What sets a session's work tag. The tag lets a session run programs in
-/// its folder without asking, so a session must never give it to itself.
-const WORK_WRITES: &[&str] = &["ask_work(", ".work = ", "work: Some(", "Work::Code"];
+/// What makes a session a coding session. Coding lets a session run
+/// programs in its folder without asking, so one rule decides it — the
+/// folder (`preset::codes`), read into the spec here in `session_spec` —
+/// and nothing else names it: no route, no tool, no caller's word.
+const WORK_WRITES: &[&str] = &["Work::Code", "work: Some(", ".work = ", "session_spec::codes", "codes(&"];
 
-/// Who may set it, by file: the person's create and Coding switch (`POST`
-/// and `PATCH /api/sessions`), and an `agent_run` caller for the run it
-/// makes. No tool and no engine path is here.
+/// Who names it outside `session_spec`, by file: readers only.
 const WORK_WRITERS: &[(&str, usize, &str)] = &[
-    (
-        "src/server/api/sessions.rs",
-        2,
-        "a new session, the Coding switch",
-    ),
-    (
-        "src/server/mcp_agent.rs",
-        1,
-        "an agent_run caller's new run",
-    ),
-    (
-        "src/server/old_claude.rs",
-        1,
-        "the person's Continue in Linggen on an old Claude session",
-    ),
     (
         "crates/linggen-engine/src/engine/prompt/work.rs",
         1,
-        "reads the tag (a match arm)",
+        "reads the work (a match arm)",
     ),
     (
-        "src/server/live_talk/mode_tests.rs",
+        "src/server/live_talk/mode.rs",
         1,
-        "a test: a coding session's talk starts in cascade",
+        "a coding session's talk starts in cascade",
+    ),
+    (
+        "src/server/rtc/page_state.rs",
+        1,
+        "tells the page a session codes",
     ),
 ];
 
@@ -354,7 +344,7 @@ fn a_session_never_sets_its_own_work_tag() {
             .map_or(0, |e| e.1);
         assert_eq!(
             found, want,
-            "{rel} sets a session's work tag: only a person or a run's caller may"
+            "{rel} decides whether a session codes: only its folder does (`preset::codes`)"
         );
     }
     assert!(WORK_WRITERS

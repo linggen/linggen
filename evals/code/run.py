@@ -338,7 +338,9 @@ def preflight_linggen(args):
     if "agent_end" not in tools:
         raise McpError("this engine's /mcp has no agent_end (older than the one door; update Linggen)")
     if "work" not in run_tool.get("inputSchema", {}).get("properties", {}):
-        raise McpError("this engine's agent_run has no `work` option (older than 3.0)")
+        # Since 2026-12-19 coding follows the run's folder (doc/session.md § Coding follows the folder):
+        # a write_dir run always codes, so the plain arm has no lever until this eval is redone.
+        raise McpError("this engine's agent_run has no `work` option: coding follows the folder now, so the plain arm cannot run")
     if args.model:
         text, _ = mcp.call("agent_status", {"op": "models"}, timeout=ASK_TIMEOUT_S)
         if args.model not in text:

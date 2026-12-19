@@ -142,6 +142,7 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("PATCH", "/api/sessions", At(Admin)),
     ("POST", "/api/sessions/continue", At(Admin)),
     ("PATCH", "/api/sessions/permission", At(Admin)),
+    ("DELETE", "/api/sessions/permission", At(Admin)),
     ("GET", "/api/sessions/running", At(Admin)),
     ("GET", "/api/agent/wait", At(Admin)),
     ("GET", "/api/chat/system-prompt", At(Admin)),

@@ -1,4 +1,3 @@
-import { approvalLabels, localChat, useApproval, type ApprovalMode } from '../../lib/chatApproval';
 /**
  * The chat's top bar: three things on one row — where (folder or app, origin),
  * what it may do (permission), who answers (model and its thinking). What each
@@ -6,9 +5,10 @@ import { approvalLabels, localChat, useApproval, type ApprovalMode } from '../..
  * panel for each. Every control calls the one action of sessionBarActions.ts.
  */
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Check, ChevronDown, Copy, Folder, Settings, Star } from 'lucide-react';
+import { Check, ChevronDown, Copy, Folder, Settings, Star, X } from 'lucide-react';
 import { cn } from '../../lib/cn';
-import { BAR, PERMISSION_MODES, barView, type BarView, type ModelChoice, type WhereTag } from '../../lib/sessionBar.mts';
+import { approvalLabels, useApproval } from '../../lib/chatApproval';
+import { APPROVAL_MODES, BAR, barView, picksMode, type BarView, type ModelChoice, type WhereTag } from '../../lib/sessionBar.mts';
 import { buildModelMenu } from '../../lib/modelMenu.mts';
 import { placeName } from '../../lib/dayFold.mts';
 import { EffortSlider } from '../models/EffortSlider';
@@ -22,16 +22,17 @@ import { useOnChatGpt } from '../../hooks/useOnChatGpt';
 import { useOpenSettings } from '../../hooks/useOpenSettings';
 import { SessionContextUse } from './SessionStats';
 import { SessionSpend } from './SessionSpend';
-import { makeDefaultModel, pickSessionEffort, pickSessionMode, pickSessionModel, setSessionAllFolders, setSessionCoding, setSessionFallback } from './sessionBarActions';
+import { makeDefaultModel, pickSessionEffort, pickSessionModel, removeSessionGrant, setSessionFallback } from './sessionBarActions';
 import type { SessionInfo } from '../../types';
 
 type PanelId = 'where' | 'permission' | 'model';
 
+/** A grant's level, as the allowed-folders list names it. */
+const LEVEL_TITLE: Record<string, string> = { chat: 'Chat', read: 'Read', edit: 'Edit', admin: 'Admin' };
 const MODE_TONE: Record<string, string> = {
-  chat: 'text-slate-500 dark:text-slate-400',
-  read: 'text-emerald-600 dark:text-emerald-400',
-  edit: 'text-blue-600 dark:text-blue-400',
-  admin: 'text-amber-600 dark:text-amber-400',
+  ask: 'text-slate-600 dark:text-slate-300',
+  auto: 'text-blue-600 dark:text-blue-400',
+  full: 'text-amber-600 dark:text-amber-400',
 };
 
 const PILL = 'inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border border-slate-200 bg-white px-2.5 text-[11px] hover:bg-slate-50 dark:border-white/10 dark:bg-black/30 dark:hover:bg-white/5';
@@ -84,6 +85,9 @@ function useBarView(sessionId: string, width: number): BarView {
   const roomPermission = useUserStore((s) => s.userPermission);
   const session = useSessionStore((s) => s.allSessions.find((item) => item.id === sessionId) ?? s.appSessions.find((item) => item.id === sessionId));
   const appSkill = useSessionStore((s) => (s.isSkillSession ? s.activeSkillName : null));
+  const atAPlace = useSessionStore((s) => s.isSkillSession || s.isMissionSession);
+  const pickedApproval = useApproval((s) => s.choices.get(sessionId) ?? null);
+  const defaultApproval = useServerStore((s) => s.defaultApproval);
   const consumer = userType === 'consumer';
   const engineDefault = useSessionDefaultModel(consumer ? null : sessionId, engineDefaultChanged(defaultModels, models, session));
   const onChatGpt = useOnChatGpt();
@@ -91,6 +95,7 @@ function useBarView(sessionId: string, width: number): BarView {
   return barView({
     width, session: session ?? null, appName: appSkill ? placeName(appSkill, skills) : null, consumer, models,
     pickedModel, engineDefault, routing: defaultModels, mode, roomPermission, allMode,
+    picksMode: picksMode(session, atAPlace), pickedApproval, defaultApproval,
     windows: onChatGpt ? windows.map((w) => ({ seconds: w.limit_window_seconds, usedPercent: w.used_percent })) : [],
     context: agentContext ? { tokens: agentContext.tokens, limit: agentContext.tokenLimit ?? 0 } : null,
   });
@@ -144,7 +149,38 @@ const CopyId: React.FC<{ id: string; short?: boolean; className?: string }> = ({
   );
 };
 
-const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
+/** The session's allowed folders: its grants as the permission file keeps them — remembered card answers — each
+ *  removable (like Claude Code's `/permissions`). One the app's own block wrote is named so and is not removed here:
+ *  the app writes it again when it is taken up. */
+const AllowedFolders: React.FC<{ sessionId: string; canRemove: boolean }> = ({ sessionId, canRemove }) => {
+  const grants = useUiStore((s) => s.sessionGrants).filter((grant) => grant.mode !== 'chat');
+  return (
+    <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10" data-testid="allowed-folders">
+      <div className={cn('pb-1', DIM)}>{BAR.allowedFolders}</div>
+      {grants.length === 0 && <div className={cn('text-[11px]', DIM)}>{BAR.noAllowedFolders}</div>}
+      {grants.map((grant) => (
+        <div key={grant.path} className="flex items-start justify-between gap-2 py-0.5">
+          <span className="min-w-0 break-all font-mono text-[11px]">
+            {grant.path === '*' ? <span className="font-sans">{BAR.allFolders}</span> : <span data-no-i18n>{grant.path}</span>}
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5">
+            <span className={DIM}>{LEVEL_TITLE[grant.mode] ?? grant.mode}</span>
+            {grant.declared ? <span className={cn('text-[10px]', DIM)}>{BAR.fromAnApp}</span>
+              : canRemove && (
+                <button type="button" title={BAR.remove} aria-label={BAR.remove} data-testid="remove-grant"
+                  onClick={() => removeSessionGrant(sessionId, grant.path)}
+                  className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-red-600 dark:hover:bg-white/10">
+                  <X size={12} />
+                </button>
+              )}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+const WherePanel: React.FC<{ where: BarView['where']; sessionId: string; grants: boolean; canRemove: boolean }> = ({ where, sessionId, grants, canRemove }) => {
   return (
     <>
       {where.path && <Row label={BAR.folder}><span className="break-all font-mono text-[11px]" data-no-i18n>{where.path}</span></Row>}
@@ -158,65 +194,27 @@ const WherePanel: React.FC<{ where: BarView['where'] }> = ({ where }) => {
         </Row>
       )}
       {where.parentId && <Row label=""><a href={`/?session=${where.parentId}`} className="text-blue-500">{BAR.parentChat}</a></Row>}
+      {grants && <AllowedFolders sessionId={sessionId} canRemove={canRemove} />}
     </>
   );
 };
 
-const choices = {
-  ask: 'Ask before going beyond current grants.',
-  auto: 'A reviewer model decides instead of asking you; asks only when no reviewer answers.',
-  full: 'Whole computer for this chat. Protected rules still apply.',
-};
-
-function Approvals({ sessionId }: { sessionId: string }) {
-  const mode = useApproval(s => s.choices.get(sessionId) ?? 'auto');
-  return <div className="max-w-72 space-y-1 pb-2">
-    {(Object.keys(choices) as ApprovalMode[]).map(value => (
-      <button key={value} type="button" aria-pressed={mode === value}
+/** The owner's own chat's three modes; the one in force pressed. A pick lives in this page only (lib/chatApproval.ts). */
+const PermissionPanel: React.FC<{ sessionId: string; mode: string; heldByCard: boolean }> = ({ sessionId, mode, heldByCard }) => (
+  <div role="group" aria-label={BAR.permissionMode} className="max-w-72 space-y-1">
+    {APPROVAL_MODES.map(({ value, line }) => (
+      <button key={value} type="button" aria-pressed={mode === value} data-mode={value}
         className="block w-full rounded-lg p-2 text-left hover:bg-slate-100 aria-pressed:bg-blue-500/10 dark:hover:bg-white/5"
         onClick={() => useApproval.getState().pick(sessionId, value)}>
-        <b>{approvalLabels[value]}</b>
-        <span className="block text-xs text-slate-500">{choices[value]}</span>
+        <span className="flex items-center justify-between gap-2">
+          <b className={MODE_TONE[value]}>{approvalLabels[value]}</b>
+          {mode === value && <Check size={12} className="text-blue-600" />}
+        </span>
+        <span className="block text-xs text-slate-500">{line}</span>
       </button>
     ))}
-  </div>;
-}
-
-const PermissionPanel: React.FC<{ permission: NonNullable<BarView['permission']>; sessionId: string; local: boolean }> = ({ permission, sessionId, local }) => (
-  <>
-    {local && <Approvals sessionId={sessionId} />}
-    <details open={!local}>
-    <summary className="cursor-pointer py-1 text-xs text-slate-500">Folder permissions</summary>
-    <div role="group" aria-label={BAR.permissionMode} className="space-y-0.5">
-      {PERMISSION_MODES.map((m) => (
-        <button key={m.value} type="button" aria-pressed={permission.mode === m.value} onClick={() => pickSessionMode(m.value)}
-          className={cn('flex w-full items-center justify-between rounded-lg px-2 py-1 text-left hover:bg-slate-100 dark:hover:bg-white/5', permission.mode === m.value && 'bg-blue-50 dark:bg-blue-500/10')}>
-          <span><span className={cn('font-semibold', MODE_TONE[m.value])}>{m.value}</span> <span className={DIM}>{m.line}</span></span>
-          {permission.mode === m.value && <Check size={12} className="text-blue-600" />}
-        </button>
-      ))}
-    </div>
-    <div className="mt-2 border-t border-slate-200 pt-2 dark:border-white/10">
-      <div className="flex items-center justify-between gap-3 py-1">
-        <span><span className={DIM}>{BAR.scope}</span> <span>{permission.allMode ? BAR.allFolders : BAR.thisFolderOnly}</span>
-          {permission.allMode && permission.allMode !== permission.mode && <> <span className={cn('font-semibold', MODE_TONE[permission.allMode])}>{permission.allMode}</span></>}</span>
-        <Switch on={Boolean(permission.allMode)} label={BAR.allFolders} onToggle={() => { void setSessionAllFolders(!permission.allMode); }} />
-      </div>
-      {permission.allMode === 'admin' && <p className={cn('max-w-[18rem] text-[11px]', DIM)}>{BAR.allFoldersHint}</p>}
-      {permission.coding && (
-        // The switch sits beside the title, the hint on its own line under them: the panel has no fixed width, so a hint
-        // beside the switch set the panel's width by itself and pushed the switch out of sight (2026-12-16).
-        <div className="py-1">
-          <div className="flex items-center justify-between gap-3">
-            <span className="font-semibold">{BAR.coding}</span>
-            <Switch on={permission.coding.on} label={BAR.coding} onToggle={() => setSessionCoding(sessionId, !permission.coding?.on)} />
-          </div>
-          <p className={cn('mt-0.5 max-w-[18rem] text-[11px]', DIM)}>{BAR.codingHint}</p>
-        </div>
-      )}
-    </div>
-    </details>
-  </>
+    {heldByCard && <p className={cn('px-2 text-[11px]', DIM)}>{BAR.fullHeld}</p>}
+  </div>
 );
 
 /** One model in the panel: pick it for this chat, and a star that makes it the
@@ -322,8 +320,7 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
   const row = useRef<HTMLDivElement>(null);
   const width = useWidth(row);
   const view = useBarView(sessionId, width);
-  const local = useSessionStore(s => !s.isSkillSession && !s.isMissionSession && localChat(sessionId, s.allSessions.find(item => item.id === sessionId)?.creator));
-  const approval = useApproval(s => s.choices.get(sessionId) ?? 'auto');
+  const consumer = useUserStore((s) => s.userType === 'consumer');
   const [open, setOpen] = useState<PanelId | null>(null);
   const pills = { where: useRef<HTMLButtonElement>(null), permission: useRef<HTMLButtonElement>(null), model: useRef<HTMLButtonElement>(null) };
 
@@ -363,23 +360,26 @@ export const SessionBar: React.FC<{ sessionId: string }> = ({ sessionId }) => {
         <span className="min-w-0 truncate font-semibold" data-no-i18n={where.path ? true : undefined}>{where.name}</span>
         {where.tags.map((tag) => <span key={tag.kind} className={cn('shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium', TAG[tag.kind])}>{tag.text}</span>)}
       </button>
-      {open === 'where' && <Panel id="bar-panel-where" anchor={pills.where} row={row}><WherePanel where={where} /></Panel>}
+      {open === 'where' && <Panel id="bar-panel-where" anchor={pills.where} row={row}><WherePanel where={where} sessionId={sessionId} grants={!!permission && !consumer} canRemove={!consumer} /></Panel>}
       {where.sessionId && <CopyId id={where.sessionId} short className={cn('h-6 shrink-0 items-center rounded-md px-1.5 hover:bg-slate-100 dark:hover:bg-white/5', DIM)} />}
       <span className="flex-1" />
 
-      {permission && (permission.readOnly
-        ? <span className={cn(PILL, 'hover:bg-white dark:hover:bg-black/30')} title={`${BAR.permissionMode}: ${permission.mode}`} data-testid="session-permission">
-          <b className={cn('font-semibold', MODE_TONE[permission.mode])}>{permission.mode}</b>
+      {permission?.kind === 'line' && (
+        <span className={cn(PILL, 'min-w-0 hover:bg-white dark:hover:bg-black/30')} title={permission.reach} data-testid="session-permission" data-kind="line">
+          {permission.who && <span className={cn('shrink-0', DIM)}>{permission.who}</span>}
+          {permission.who && <span className={cn('shrink-0', DIM)}>·</span>}
+          <span className="min-w-0 truncate">{permission.reach}</span>
         </span>
-        : <>
-          <button {...pillProps('permission', BAR.permissionMode)} data-testid="session-permission" className={PILL}>
-            {local ? <b>{approvalLabels[approval]}</b> : <><b className={cn('font-semibold', MODE_TONE[permission.mode])}>{permission.mode}</b>
-            {permission.scope && <span className={DIM}>· {permission.scope}</span>}
-            {permission.scopeMode && <span className={cn('font-semibold', MODE_TONE[permission.scopeMode])}>{permission.scopeMode}</span>}</>}
+      )}
+      {permission?.kind === 'modes' && (
+        <>
+          <button {...pillProps('permission', BAR.permissionMode)} data-testid="session-permission" data-kind="modes" data-mode={permission.mode} className={PILL}>
+            <b className={MODE_TONE[permission.mode]}>{approvalLabels[permission.mode]}</b>
             <ChevronDown size={10} className="text-slate-400" />
           </button>
-          {open === 'permission' && <Panel id="bar-panel-permission" anchor={pills.permission} row={row}><PermissionPanel local={local} permission={permission} sessionId={sessionId} /></Panel>}
-        </>)}
+          {open === 'permission' && <Panel id="bar-panel-permission" anchor={pills.permission} row={row}><PermissionPanel sessionId={sessionId} mode={permission.mode} heldByCard={permission.heldByCard} /></Panel>}
+        </>
+      )}
 
       {model && (
         <>

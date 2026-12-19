@@ -7,6 +7,9 @@ url = "127.0.0.1:{{ENGINE_PORT}}"
 
 [agent]
 max_iters = 12
+# The owner's chat starts in Ask, so a gated call asks with a card and no
+# test scripts a reviewer; `Setup::engine_default_mode` leaves the engine's own.
+default_approval_mode = "ask"
 # No follow-up buttons: a test turn makes only the model calls it scripts.
 suggest_followups = false
 

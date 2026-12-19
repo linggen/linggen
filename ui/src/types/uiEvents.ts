@@ -84,6 +84,8 @@ export interface PageState {
   all_sessions?: SessionInfo[];
   models?: ModelInfo[];
   default_models?: string[];
+  /** The mode the owner's own chat starts in when the page picked none (engine `agent.default_approval_mode`). */
+  default_approval_mode?: 'ask' | 'auto' | 'full';
   skills?: SkillInfo[];
   missions?: unknown[];
   pending_ask_user?: Array<{ question_id: string; agent_id?: string; questions?: AskUserQuestion[]; session_id?: string | null; place?: string | null; told_aloud_at?: number; told_aloud_line?: string }>;
@@ -106,7 +108,7 @@ export interface PageState {
   queued?: Array<{ agent_id?: string; items?: QueuedChatItem[] }>;
   tasks?: BackgroundTask[];
   sessions?: SessionInfo[];
-  session_permission?: { effective_mode?: string; path_modes?: { path: string; mode: string }[] } | null;
+  session_permission?: { effective_mode?: string; path_modes?: { path: string; mode: string; declared?: boolean }[] } | null;
 }
 
 /** Who this peer is (server/rtc/peer `user_info_msg`), sent when the control

@@ -85,6 +85,12 @@ pub struct PageState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default_models: Option<Vec<String>>,
 
+    /// The mode the owner's own chat starts in when the page has picked none
+    /// (`agent.default_approval_mode`, read by `chat::policy::owner_default_approval`):
+    /// the page shows it in the bar and sends no mode of its own until one is picked.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub default_approval_mode: Option<&'static str>,
+
     #[serde(skip_serializing_if = "Option::is_none")]
     pub skills: Option<Vec<serde_json::Value>>,
 
@@ -207,21 +213,27 @@ fn queued_entries(
 /// One row of the session list. `updated_at` is #[serde(skip)] so it never
 /// lands in session.yaml — the derived value is put in by hand for the UI
 /// (grouping/sort key on last activity). The day's session is marked
-/// `day: true` (`doc/session.md` § Linggen's daily session), and a
-/// session of a kind that may carry a work tag `takes_work: true` — the
-/// rule is the spec's (`Preset::takes_work`), told to the page so it does
-/// not keep a copy.
+/// `day: true` (`doc/session.md` § Linggen's daily session), a coding session
+/// `coding: true` (`preset::codes`: it follows the folder), and a
+/// session that takes an approval mode `takes_approval: true`
+/// (`Preset::takes_approval`) — the rules are the spec's, told to the page
+/// so it does not keep a copy.
 fn session_row(s: crate::state_fs::sessions::SessionMeta) -> Option<serde_json::Value> {
+    use crate::engine::session_spec::{codes, preset_of};
     let updated_at = s.updated_at;
     let day = crate::server::day_session::is_day(&s.id);
-    let takes_work = crate::engine::session_spec::preset_of(&s).takes_work();
+    let coding = codes(&s);
+    let takes_approval = preset_of(&s).takes_approval(&s.creator);
     let mut v = serde_json::to_value(s).ok()?;
     v["updated_at"] = serde_json::Value::from(updated_at);
-    if day {
-        v["day"] = serde_json::Value::Bool(true);
-    }
-    if takes_work {
-        v["takes_work"] = serde_json::Value::Bool(true);
+    for (key, on) in [
+        ("day", day),
+        ("coding", coding),
+        ("takes_approval", takes_approval),
+    ] {
+        if on {
+            v[key] = serde_json::Value::Bool(true);
+        }
     }
     Some(v)
 }
@@ -319,6 +331,7 @@ pub async fn build_page_state(
         all_sessions: None,
         models: None,
         default_models: None,
+        default_approval_mode: None,
         skills: None,
         missions: None,
         pending_ask_user: None,
@@ -434,6 +447,13 @@ pub async fn build_page_state(
         if is_admin {
             if let Ok((config, _)) = crate::config::Config::load_with_path() {
                 ps.default_models = Some(config.routing.default_models.clone());
+                ps.default_approval_mode = Some(
+                    match crate::server::chat::policy::owner_default_approval(&config.agent) {
+                        crate::engine::session_spec::Approval::Ask => "ask",
+                        crate::engine::session_spec::Approval::Auto => "auto",
+                        crate::engine::session_spec::Approval::Full => "full",
+                    },
+                );
             }
         }
 
@@ -800,28 +820,46 @@ mod tests {
         assert!(session_row(other).unwrap().get("day").is_none());
     }
 
-    /// The page is told which sessions may carry a work tag; it keeps no
-    /// copy of the rule.
+    /// The page is told which sessions take an approval mode and which are
+    /// coding sessions (their folder is a project); it keeps no copy of
+    /// either rule.
     #[test]
-    fn a_row_says_whether_its_session_takes_a_work_tag() {
+    fn a_row_says_whether_its_session_takes_a_mode_and_codes() {
         use crate::state_fs::sessions::SessionMeta;
-        let chat = SessionMeta {
-            id: "sess-1-a".into(),
+        let project = tempfile::tempdir().unwrap();
+        let in_project = |id: &str, creator: &str, skill: Option<&str>| SessionMeta {
+            id: id.into(),
+            creator: creator.into(),
+            skill: skill.map(str::to_string),
+            cwd: project.path().to_string_lossy().into(),
             ..Default::default()
         };
-        assert_eq!(session_row(chat).unwrap()["takes_work"], true);
-        let app = SessionMeta {
-            id: "sess-2-b".into(),
-            skill: Some("dice".into()),
+        let chat = session_row(in_project("sess-1-a", "user", None)).unwrap();
+        assert_eq!(
+            (chat["takes_approval"].clone(), chat["coding"].clone()),
+            (true.into(), true.into())
+        );
+        let plain = SessionMeta {
+            id: "sess-1-b".into(),
+            creator: "user".into(),
+            cwd: crate::paths::default_workspace().to_string_lossy().into(),
             ..Default::default()
         };
-        assert!(session_row(app).unwrap().get("takes_work").is_none());
-        let mission = SessionMeta {
-            id: "sess-3-c".into(),
-            creator: "mission".into(),
-            ..Default::default()
-        };
-        assert!(session_row(mission).unwrap().get("takes_work").is_none());
+        let plain = session_row(plain).unwrap();
+        assert_eq!(plain["takes_approval"], true);
+        assert!(plain.get("coding").is_none());
+        for (id, creator, skill) in [
+            ("sess-2-b", "skill", Some("dice")),
+            ("sess-3-c", "mission", None),
+            ("sess-4-d", "external", None),
+        ] {
+            let row = session_row(in_project(id, creator, skill)).unwrap();
+            assert!(row.get("takes_approval").is_none(), "{id}");
+        }
+        let app = session_row(in_project("sess-2-b", "skill", Some("dice"))).unwrap();
+        assert!(app.get("coding").is_none());
+        let run = session_row(in_project("sess-4-d", "external", None)).unwrap();
+        assert_eq!(run["coding"], true);
     }
 
     #[test]

@@ -206,10 +206,9 @@ export const sessionApi = {
   /** The conversation's thinking effort (`''`: back to the chat default). `agentId`: the member whose model must offer it. */
   setEffort: (sessionId: string, effort: string, agentId?: string) =>
     apiPatch<void>('/api/sessions', { session_id: sessionId, effort, ...(agentId ? { agent_id: agentId } : {}) }),
-  setWork: (sessionId: string, work: 'code' | 'none') =>
-    apiPatch<void>('/api/sessions', { session_id: sessionId, work }),
-  setPermission: (sessionId: string, path: string, mode: string) =>
-    apiPatch<void>('/api/sessions/permission', { session_id: sessionId, path, mode }),
+  /** Take back the grant kept for exactly `path` (`*`: the whole computer). */
+  removePermission: (sessionId: string, path: string) =>
+    apiDelete<void>('/api/sessions/permission', { session_id: sessionId, path }),
   pendingAskUser: () =>
     apiGet<Array<import('./askQueue.mts').ListedAsk & { session_id?: string | null }>>('/api/pending-ask-user'),
   /** Drop one queued message; it comes back (text + pictures) for an Edit. */

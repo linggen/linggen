@@ -15,7 +15,11 @@ pub use sign_in::{AuthMode, ProviderKind, SignIn};
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, Clone)]
 #[serde(default, deny_unknown_fields)]
 pub struct Uses {
-    #[serde(rename = "live", skip_serializing, deserialize_with = "ignore_preference")]
+    #[serde(
+        rename = "live",
+        skip_serializing,
+        deserialize_with = "ignore_preference"
+    )]
     _retired_live: (),
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speak: Option<String>,
@@ -24,11 +28,19 @@ pub struct Uses {
     #[serde(rename = "chat_effort", skip_serializing)]
     legacy_chat_effort: Option<String>,
     // Retired preference: accept any old value without retaining it.
-    #[serde(rename = "apps", skip_serializing, deserialize_with = "ignore_preference")]
+    #[serde(
+        rename = "apps",
+        skip_serializing,
+        deserialize_with = "ignore_preference"
+    )]
     _retired_apps: (),
     // Retired 3.2 with the drawing choice (pictures are Linggen Cloud's only):
     // a saved `draw` must not stop the engine from starting.
-    #[serde(rename = "draw", skip_serializing, deserialize_with = "ignore_preference")]
+    #[serde(
+        rename = "draw",
+        skip_serializing,
+        deserialize_with = "ignore_preference"
+    )]
     _retired_draw: (),
 }
 
@@ -37,7 +49,10 @@ pub struct Uses {
 fn started_once<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::Error> {
     #[derive(Deserialize)]
     #[serde(untagged)]
-    enum Started { Now(bool), Before(Vec<String>) }
+    enum Started {
+        Now(bool),
+        Before(Vec<String>),
+    }
     Ok(match Started::deserialize(value)? {
         Started::Now(done) => done,
         Started::Before(keys) => keys.iter().any(|k| k == "linggen-cloud"),
@@ -107,7 +122,12 @@ pub struct Config {
     pub outside_apps: Vec<String>,
     /// Whether Linggen Cloud's starter was ticked once (`cloud_tick::settle`).
     /// Read also from the `family_starts` list an earlier build wrote.
-    #[serde(default, alias = "family_starts", deserialize_with = "started_once", skip_serializing_if = "std::ops::Not::not")]
+    #[serde(
+        default,
+        alias = "family_starts",
+        deserialize_with = "started_once",
+        skip_serializing_if = "std::ops::Not::not"
+    )]
     #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
     pub cloud_started: bool,
     /// The ChatGPT families (sol, terra, luna) the person unticked on the
@@ -400,20 +420,33 @@ fn parse_addr(raw: &str) -> Option<(String, u16)> {
 /// (`server::lan_gate`). Elsewhere (a Linux server) it stays on loopback
 /// until its owner opens it. Settings → Phone → Phone access changes it.
 fn default_server_host() -> String {
-    if cfg!(target_os = "macos") { "0.0.0.0" } else { "127.0.0.1" }.to_string()
+    if cfg!(target_os = "macos") {
+        "0.0.0.0"
+    } else {
+        "127.0.0.1"
+    }
+    .to_string()
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS), ts(export))]
 pub struct AgentConfig {
-    /// Most steps (a model reply and the tool calls in it) one turn may take.
-    /// A coding session has [`coding_max_iters`](Self::coding_max_iters).
+    /// Most steps (a model reply and the tool calls in it) one turn may take,
+    /// in every session (a coding one included).
     pub max_iters: usize,
-    /// The same limit for a coding session (`work: code`): a long job is
-    /// many steps, and a limit tuned for chat ends it half done. Defaults to
-    /// the most the config allows ([`MAX_ITERS_CEILING`]).
-    #[serde(default = "default_coding_max_iters")]
-    pub coding_max_iters: usize,
+    /// The separate coding limit of a config written before one limit held
+    /// for every session: read once, folded into `max_iters`
+    /// ([`AgentConfig::fold_retired_coding_limit`]), never written.
+    #[serde(default, rename = "coding_max_iters", skip_serializing)]
+    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
+    retired_coding_max_iters: Option<usize>,
+    /// The mode the owner's own chat starts in when the page has picked none
+    /// (Claude Code's `defaultMode`): Ask or Auto, Auto when unset. Full
+    /// Access is never a default — a chat picks it itself
+    /// (`permission-spec.md` § Approval mode).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(any(test, feature = "test-support"), ts(optional))]
+    pub default_approval_mode: Option<DefaultApproval>,
     #[serde(default)]
     pub write_safety_mode: WriteSafetyMode,
     /// Default permission for new sessions (chat/read/edit/admin). Defaults to read.
@@ -479,6 +512,16 @@ pub struct AgentConfig {
 /// by the builder 2026-11-18).
 pub const DAILY_SESSION_DEFAULT: bool = true;
 
+/// The modes a chat may start in by default (`agent.default_approval_mode`).
+#[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Default)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS), ts(export))]
+pub enum DefaultApproval {
+    Ask,
+    #[default]
+    Auto,
+}
+
 impl AgentConfig {
     /// `compact_instructions` as every summary takes it: trimmed, and `None`
     /// when unset or blank.
@@ -488,6 +531,19 @@ impl AgentConfig {
             .map(str::trim)
             .filter(|s| !s.is_empty())
             .map(str::to_string)
+    }
+
+    /// The mode the owner's own chat starts in (unset: Auto).
+    pub fn default_approval(&self) -> DefaultApproval {
+        self.default_approval_mode.unwrap_or_default()
+    }
+
+    /// An older config's separate coding limit, folded into the one limit:
+    /// the larger of the two, so a coding run keeps the steps it had.
+    fn fold_retired_coding_limit(&mut self) {
+        if let Some(coding) = self.retired_coding_max_iters.take() {
+            self.max_iters = self.max_iters.max(coding.min(MAX_ITERS_CEILING));
+        }
     }
 
     pub fn daily_session_enabled(&self) -> bool {
@@ -513,10 +569,6 @@ fn default_memory_recall_count() -> usize {
 
 /// The most steps any limit may be set to.
 pub const MAX_ITERS_CEILING: usize = 1000;
-
-fn default_coding_max_iters() -> usize {
-    MAX_ITERS_CEILING
-}
 
 fn default_max_delegation_depth() -> usize {
     2
@@ -644,8 +696,16 @@ impl Config {
         config.server.migrated_legacy_addr = config.server.migrate_legacy_fields();
         config.migrate_retired_chatgpt_builtins();
         config.migrate_retired_claude_default();
-        if let (Some(model), Some(value)) = (config.routing.default_models.first(), config.uses.legacy_chat_effort.take()) {
-            config.uses.model_effort.entry(model.clone()).or_insert(value);
+        config.agent.fold_retired_coding_limit();
+        if let (Some(model), Some(value)) = (
+            config.routing.default_models.first(),
+            config.uses.legacy_chat_effort.take(),
+        ) {
+            config
+                .uses
+                .model_effort
+                .entry(model.clone())
+                .or_insert(value);
         }
         Ok(config)
     }
@@ -671,9 +731,8 @@ impl Config {
             self.routing.default_models.clone(),
             self.pet.model.clone(),
         );
-        self.models.retain(|m| {
-            !(catalog.is_former(&m.id) && m.auth_mode == Some(AuthMode::ChatgptOauth))
-        });
+        self.models
+            .retain(|m| !(catalog.is_former(&m.id) && m.auth_mode == Some(AuthMode::ChatgptOauth)));
 
         let surviving: std::collections::HashSet<String> =
             self.models.iter().map(|m| m.id.clone()).collect();
@@ -718,7 +777,11 @@ impl Config {
     /// A live-voice model in a place that runs chat turns — the default
     /// chain, the companion's model, an agent's model — is refused at save.
     fn check_no_live_voice_model_in_chat_places(&self) -> Result<()> {
-        let chain = self.routing.default_models.iter().map(|id| ("routing.default_models", id));
+        let chain = self
+            .routing
+            .default_models
+            .iter()
+            .map(|id| ("routing.default_models", id));
         let pet = std::iter::once(("pet.model", &self.pet.model));
         let agents = self
             .agents
@@ -738,7 +801,10 @@ impl Config {
     /// place a row's id is made for a person (a ticked family, a typed model).
     pub fn fresh_model_id(&self, prefix: &str) -> String {
         loop {
-            let id = format!("{prefix}-{}", &uuid::Uuid::new_v4().simple().to_string()[..10]);
+            let id = format!(
+                "{prefix}-{}",
+                &uuid::Uuid::new_v4().simple().to_string()[..10]
+            );
             if !self.models.iter().any(|row| row.id == id) {
                 return id;
             }
@@ -780,7 +846,9 @@ impl Config {
                     path.display()
                 ));
             }
-            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else { continue };
+            let (Some(dir), Some(name)) = (path.parent(), path.file_name()) else {
+                continue;
+            };
             let prefix = format!("{}{UNREADABLE_MARK}", name.to_string_lossy());
             let kept = std::fs::read_dir(dir).into_iter().flatten().flatten();
             for entry in kept.filter(|e| e.file_name().to_string_lossy().starts_with(&prefix)) {
@@ -877,12 +945,6 @@ impl Config {
         if self.agent.max_iters > MAX_ITERS_CEILING {
             anyhow::bail!("Agent max_iters must not exceed {MAX_ITERS_CEILING}");
         }
-        if self.agent.coding_max_iters == 0 {
-            anyhow::bail!("Agent coding_max_iters must be greater than 0");
-        }
-        if self.agent.coding_max_iters > MAX_ITERS_CEILING {
-            anyhow::bail!("Agent coding_max_iters must not exceed {MAX_ITERS_CEILING}");
-        }
         // A 0-day TTL would evict episodic rows immediately on the next
         // dream pass, before the user has had a chance to inspect them.
         if self.agent.episodic_ttl_days == 0 {
@@ -904,8 +966,7 @@ impl Config {
         // Warn (log) if default_models references non-existent model IDs.
         // Built-in models (injected at ModelManager build) are valid defaults.
         for dm in &self.routing.default_models {
-            if crate::provider::models::chatgpt_catalog::is_builtin(dm)
-            {
+            if crate::provider::models::chatgpt_catalog::is_builtin(dm) {
                 continue;
             }
             if !seen_ids.contains(&dm) {
@@ -938,14 +999,20 @@ fn set_aside_if_unloadable(path: &Path) -> Result<()> {
     let bytes = match fs::read(path) {
         Ok(bytes) => bytes,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => anyhow::bail!("{} cannot be read ({e}); nothing was written over it", path.display()),
+        Err(e) => anyhow::bail!(
+            "{} cannot be read ({e}); nothing was written over it",
+            path.display()
+        ),
     };
     let loads = String::from_utf8(bytes).is_ok_and(|text| Config::from_toml(&text).is_ok());
     if loads {
         return Ok(());
     }
     let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!("{UNREADABLE_MARK}{}", chrono::Utc::now().timestamp()));
+    name.push(format!(
+        "{UNREADABLE_MARK}{}",
+        chrono::Utc::now().timestamp()
+    ));
     let aside = path.with_file_name(name);
     fs::rename(path, &aside).map_err(|e| {
         anyhow::anyhow!(
@@ -977,8 +1044,9 @@ impl Default for Config {
                 open_lan: false,
             },
             agent: AgentConfig {
-                max_iters: 200,
-                coding_max_iters: default_coding_max_iters(),
+                max_iters: MAX_ITERS_CEILING,
+                retired_coding_max_iters: None,
+                default_approval_mode: None,
                 write_safety_mode: WriteSafetyMode::default(),
                 default_permission_mode: None,
                 reviewer_model: None,
@@ -1085,7 +1153,10 @@ mod tests {
             }
         }
         let mut found = Vec::new();
-        walk(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut found);
+        walk(
+            &Path::new(env!("CARGO_MANIFEST_DIR")).join("src"),
+            &mut found,
+        );
         assert!(
             found.is_empty(),
             "a value that equals today's default is still the person's choice; hold it in `Explicit<T>` and skip it with `Explicit::is_unset`:\n{}",
@@ -1100,7 +1171,11 @@ mod tests {
         for (legacy, current, expected) in [
             ("auto", "", PermissionMode::Read),
             ("not_a_mode", "", PermissionMode::Read),
-            ("auto", "default_permission_mode = 'chat'", PermissionMode::Chat),
+            (
+                "auto",
+                "default_permission_mode = 'chat'",
+                PermissionMode::Chat,
+            ),
         ] {
             let mut file = toml::Value::try_from(Config::default()).unwrap();
             file["agent"] = toml::from_str(&format!(
@@ -1108,9 +1183,12 @@ mod tests {
             ))
             .unwrap();
             let cfg: Config = toml::from_str(&toml::to_string(&file).unwrap()).unwrap();
-            let engine = EngineConfig::from_app_config(&cfg, Default::default(), InterfaceMode::Web);
+            let engine =
+                EngineConfig::from_app_config(&cfg, Default::default(), InterfaceMode::Web);
             assert_eq!(engine.permission_mode, expected);
-            assert!(!toml::to_string(&cfg).unwrap().contains("tool_permission_mode"));
+            assert!(!toml::to_string(&cfg)
+                .unwrap()
+                .contains("tool_permission_mode"));
         }
     }
 
@@ -1181,11 +1259,19 @@ mod tests {
             Config::from_toml(&format!("{head}[routing]\n{routing}{tail}")).unwrap()
         };
         let only = file("claude_default_model = \"claude-sonnet-5-5\"\n");
-        assert_eq!(only.routing.default_models, vec!["claude-sonnet-5-5".to_string()]);
-        assert!(!toml::to_string(&only).unwrap().contains("claude_default_model"));
-        let both = file("default_models = [\"m1\"]\nclaude_default_model = \"claude-sonnet-5-5\"\n");
+        assert_eq!(
+            only.routing.default_models,
+            vec!["claude-sonnet-5-5".to_string()]
+        );
+        assert!(!toml::to_string(&only)
+            .unwrap()
+            .contains("claude_default_model"));
+        let both =
+            file("default_models = [\"m1\"]\nclaude_default_model = \"claude-sonnet-5-5\"\n");
         assert_eq!(both.routing.default_models, vec!["m1".to_string()]);
-        assert!(!toml::to_string(&both).unwrap().contains("claude_default_model"));
+        assert!(!toml::to_string(&both)
+            .unwrap()
+            .contains("claude_default_model"));
     }
 
     /// Settings → Agents writes Ling's pick to the front of the default chain
@@ -1275,7 +1361,10 @@ mod tests {
         config.routing.default_models.clear();
         config.make_default("a");
         assert_eq!(config.routing.default_models, ["a"]);
-        config.routing.default_models.extend(["b".into(), "c".into()]);
+        config
+            .routing
+            .default_models
+            .extend(["b".into(), "c".into()]);
         config.make_default("d");
         assert_eq!(config.routing.default_models, ["d", "b", "c"]);
         config.make_default("b");
@@ -1422,20 +1511,43 @@ mode = "pinned"
         let loaded = Config::from_toml(old).expect("an old config loads");
         loaded.validate().unwrap();
         assert!(loaded.problems.is_empty(), "{:?}", loaded.problems);
-        let rows: Vec<(&str, &str)> = loaded.models.iter().map(|m| (m.id.as_str(), m.model.as_str())).collect();
-        assert_eq!(rows, [("fam-opus", "claude-opus-5-5"), ("own-1", "my-model"), ("qwen3.8-flash", "qwen3.8-flash")]);
+        let rows: Vec<(&str, &str)> = loaded
+            .models
+            .iter()
+            .map(|m| (m.id.as_str(), m.model.as_str()))
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                ("fam-opus", "claude-opus-5-5"),
+                ("own-1", "my-model"),
+                ("qwen3.8-flash", "qwen3.8-flash")
+            ]
+        );
         assert_eq!(loaded.routing.default_models, ["fam-opus", "own-1"]);
-        assert!(loaded.cloud_started, "Linggen Cloud's starter was ticked before");
+        assert!(
+            loaded.cloud_started,
+            "Linggen Cloud's starter was ticked before"
+        );
         // Saved now, none of the dropped fields come back.
         let text = toml::to_string(&loaded).unwrap();
-        for gone in ["family_binding", "price", "spend_caps", "model_catalog", "family_starts"] {
+        for gone in [
+            "family_binding",
+            "price",
+            "spend_caps",
+            "model_catalog",
+            "family_starts",
+        ] {
             assert!(!text.contains(gone), "{gone}: {text}");
         }
         assert!(text.contains("cloud_started = true"), "{text}");
         let again = Config::from_toml(&text).unwrap();
         assert_eq!(again.models.len(), 3);
         // A family_starts list without Linggen Cloud's connection is not started.
-        let fresh = Config::from_toml(&old.replace(r#"["linggen-cloud", "anthropic"]"#, r#"["anthropic"]"#)).unwrap();
+        let fresh = Config::from_toml(
+            &old.replace(r#"["linggen-cloud", "anthropic"]"#, r#"["anthropic"]"#),
+        )
+        .unwrap();
         assert!(!fresh.cloud_started);
     }
 
@@ -1448,12 +1560,18 @@ mode = "pinned"
         let broken = b"[server\nurl = \"127.0.0.1:9\" # the person's own models are below\n";
         std::fs::write(&path, broken).unwrap();
         valid_config().save_runtime(Some(dir.path())).unwrap();
-        let aside: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten()
+        let aside: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
             .map(|e| e.file_name().to_string_lossy().to_string())
             .filter(|n| n.starts_with("linggen.runtime.toml.unreadable-"))
             .collect();
         assert_eq!(aside.len(), 1, "{aside:?}");
-        assert_eq!(std::fs::read(dir.path().join(&aside[0])).unwrap(), broken, "the original bytes are kept");
+        assert_eq!(
+            std::fs::read(dir.path().join(&aside[0])).unwrap(),
+            broken,
+            "the original bytes are kept"
+        );
         Config::from_toml(&std::fs::read_to_string(&path).unwrap()).expect("the new file loads");
     }
 
@@ -1463,8 +1581,11 @@ mode = "pinned"
         let dir = tempfile::tempdir().unwrap();
         valid_config().save_runtime(Some(dir.path())).unwrap();
         valid_config().save_runtime(Some(dir.path())).unwrap();
-        let names: Vec<_> = std::fs::read_dir(dir.path()).unwrap().flatten()
-            .map(|e| e.file_name().to_string_lossy().to_string()).collect();
+        let names: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().to_string())
+            .collect();
         assert_eq!(names, ["linggen.runtime.toml"], "{names:?}");
     }
 
@@ -1476,11 +1597,22 @@ mode = "pinned"
         let path = Config::runtime_config_path(Some(dir.path()));
         std::fs::write(&path, "[server").unwrap();
         let lines = Config::health_lines(&[path.clone()]);
-        assert!(lines.iter().any(|l| l.contains("could not be read") && l.contains("linggen.runtime.toml")), "{lines:?}");
+        assert!(
+            lines
+                .iter()
+                .any(|l| l.contains("could not be read") && l.contains("linggen.runtime.toml")),
+            "{lines:?}"
+        );
         valid_config().save_runtime(Some(dir.path())).unwrap();
         let lines = Config::health_lines(&[path]);
-        assert!(lines.iter().any(|l| l.contains(".unreadable-")), "{lines:?}");
-        assert!(!lines.iter().any(|l| l.contains("could not be read")), "{lines:?}");
+        assert!(
+            lines.iter().any(|l| l.contains(".unreadable-")),
+            "{lines:?}"
+        );
+        assert!(
+            !lines.iter().any(|l| l.contains("could not be read")),
+            "{lines:?}"
+        );
     }
 
     #[test]
@@ -1506,20 +1638,34 @@ mode = "pinned"
     /// chat turn runs: the chain, the companion's model, an agent's model.
     #[test]
     fn a_live_voice_row_is_refused_where_a_chat_turn_runs() {
-        with_live_voice_row().validate().expect("the row alone is fine");
+        with_live_voice_row()
+            .validate()
+            .expect("the row alone is fine");
         let mut cfg = with_live_voice_row();
         cfg.routing.default_models = vec!["voice".into(), "test-model".into()];
-        assert!(cfg.validate().unwrap_err().to_string().contains("live-voice"));
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("live-voice"));
         let mut cfg = with_live_voice_row();
         cfg.pet.model = "voice".into();
-        assert!(cfg.validate().unwrap_err().to_string().contains("pet.model"));
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("pet.model"));
         let mut cfg = with_live_voice_row();
         cfg.agents.push(AgentSpecRef {
             id: "ling".into(),
             spec_path: "agents/ling.md".into(),
             model: Some("voice".into()),
         });
-        assert!(cfg.validate().unwrap_err().to_string().contains("agents[].model"));
+        assert!(cfg
+            .validate()
+            .unwrap_err()
+            .to_string()
+            .contains("agents[].model"));
         let mut cfg = with_live_voice_row();
         cfg.routing.default_models = vec!["test-model".into()];
         cfg.validate().expect("a chat model in the chain is fine");
@@ -1557,23 +1703,35 @@ mode = "pinned"
         assert!(err.to_string().contains("max_iters must be greater than 0"));
     }
 
-    /// A chat turn keeps its 200 steps; a coding session has its own key,
-    /// at the most the config allows, which an older config file without it
-    /// gets too.
+    /// One step limit for every session, at the most the config allows; an
+    /// older file's separate coding limit is folded in as the larger of the
+    /// two and never written again.
     #[test]
-    fn a_coding_session_has_its_own_step_limit_key() {
-        let cfg = Config::default();
-        assert_eq!((cfg.agent.max_iters, cfg.agent.coding_max_iters), (200, 1000));
-        let old: AgentConfig = toml::from_str("max_iters = 5").unwrap();
-        assert_eq!(old.coding_max_iters, 1000);
-        let set: AgentConfig = toml::from_str("max_iters = 5\ncoding_max_iters = 300").unwrap();
-        assert_eq!(set.coding_max_iters, 300);
+    fn one_step_limit_for_every_session() {
+        assert_eq!(Config::default().agent.max_iters, 1000);
+        let written = toml::to_string(&Config::default()).unwrap();
+        assert!(written.contains("max_iters = 1000\n"), "{written}");
+        let with = |limits: &str| {
+            Config::from_toml(&written.replacen("max_iters = 1000\n", limits, 1)).unwrap()
+        };
+        let old = with("max_iters = 200\ncoding_max_iters = 1000\n");
+        assert_eq!(old.agent.max_iters, 1000);
+        assert!(!toml::to_string(&old).unwrap().contains("coding_max_iters"));
+        assert_eq!(with("max_iters = 300\ncoding_max_iters = 50\n").agent.max_iters, 300);
+    }
 
-        let mut cfg = valid_config();
-        cfg.agent.coding_max_iters = 0;
-        assert!(cfg.validate().unwrap_err().to_string().contains("coding_max_iters must be greater than 0"));
-        cfg.agent.coding_max_iters = 1001;
-        assert!(cfg.validate().unwrap_err().to_string().contains("coding_max_iters must not exceed 1000"));
+    /// The owner's chat starts in Auto unless the config says Ask; Full Access
+    /// is never a default.
+    #[test]
+    fn the_default_approval_mode_is_auto_and_never_full() {
+        let unset: AgentConfig = toml::from_str("max_iters = 5").unwrap();
+        assert_eq!(unset.default_approval(), DefaultApproval::Auto);
+        let ask: AgentConfig =
+            toml::from_str("max_iters = 5\ndefault_approval_mode = 'ask'").unwrap();
+        assert_eq!(ask.default_approval(), DefaultApproval::Ask);
+        assert!(
+            toml::from_str::<AgentConfig>("max_iters = 5\ndefault_approval_mode = 'full'").is_err()
+        );
     }
 
     #[test]
@@ -1696,7 +1854,13 @@ mode = "pinned"
         use crate::provider::models::chatgpt_catalog::{tests::measured_list, Listed, Snapshot};
         let mut snap = Snapshot::seed();
         snap.listed = measured_list();
-        snap.listed.insert(0, Listed { slug: "gpt-7-sol".into(), ..Listed::default() });
+        snap.listed.insert(
+            0,
+            Listed {
+                slug: "gpt-7-sol".into(),
+                ..Listed::default()
+            },
+        );
         let mut cfg = Config::default();
         cfg.routing.default_models = vec!["gpt-6.2-sol".into(), "gpt-6.1-sol".into()];
         cfg.pet.model = "gpt-6.2-sol".into();
@@ -1725,7 +1889,13 @@ mode = "pinned"
         use crate::provider::models::chatgpt_catalog::{tests::measured_list, Listed, Snapshot};
         let mut snap = Snapshot::seed();
         snap.listed = measured_list();
-        snap.listed.insert(0, Listed { slug: "gpt-7-sol".into(), ..Listed::default() });
+        snap.listed.insert(
+            0,
+            Listed {
+                slug: "gpt-7-sol".into(),
+                ..Listed::default()
+            },
+        );
         let mut cfg = valid_config();
         cfg.models[0].id = "gpt-7-sol".into();
         cfg.models[0].auth_mode = Some("chatgpt_oauth".into());
@@ -1743,17 +1913,37 @@ mode = "pinned"
         cfg.routing.default_models = vec!["deepseek-v4-flash".into(), "deepseek-flash".into()];
         cfg.pet.model = "deepseek-flash".into();
         assert!(crate::provider::models::settle_cloud(&mut cfg));
-        assert_eq!(cfg.routing.default_models, vec!["deepseek-v4.1-flash".to_string()]);
+        assert_eq!(
+            cfg.routing.default_models,
+            vec!["deepseek-v4.1-flash".to_string()]
+        );
         assert_eq!(cfg.pet.model, "deepseek-v4.1-flash");
-        let ticked: Vec<_> = cfg.models.iter().map(|m| (m.id.as_str(), m.model.as_str(), m.sign_in())).collect();
-        assert!(ticked.contains(&("deepseek-v4.1-flash", "deepseek-v4.1-flash", SignIn::LinggenAccount)), "{ticked:?}");
-        assert!(!crate::provider::models::settle_cloud(&mut cfg), "settled once");
+        let ticked: Vec<_> = cfg
+            .models
+            .iter()
+            .map(|m| (m.id.as_str(), m.model.as_str(), m.sign_in()))
+            .collect();
+        assert!(
+            ticked.contains(&(
+                "deepseek-v4.1-flash",
+                "deepseek-v4.1-flash",
+                SignIn::LinggenAccount
+            )),
+            "{ticked:?}"
+        );
+        assert!(
+            !crate::provider::models::settle_cloud(&mut cfg),
+            "settled once"
+        );
 
         let mut own = valid_config();
         own.models[0].id = "deepseek-v4-flash".into();
         own.routing.default_models = vec!["deepseek-v4-flash".into()];
         crate::provider::models::settle_cloud(&mut own);
-        assert_eq!(own.routing.default_models, vec!["deepseek-v4-flash".to_string()]);
+        assert_eq!(
+            own.routing.default_models,
+            vec!["deepseek-v4-flash".to_string()]
+        );
     }
 
     /// `url` is authored, so it wins outright — a stale legacy pair left in the
@@ -1792,7 +1982,11 @@ mode = "pinned"
     /// systems stay on loopback.
     #[test]
     fn a_mac_listens_on_the_wifi_by_default() {
-        let want = if cfg!(target_os = "macos") { "0.0.0.0" } else { "127.0.0.1" };
+        let want = if cfg!(target_os = "macos") {
+            "0.0.0.0"
+        } else {
+            "127.0.0.1"
+        };
         assert_eq!(default_server_host(), want);
     }
 

@@ -15,7 +15,6 @@ import { interruptedResend, INTERRUPTED_TEXT } from '../interruptedTurn.mts';
 import { stillOn } from '../sessionLoad.mts';
 import { sessionRootOf } from '../sessionRoot.mts';
 import { isOldClaude } from '../oldClaude.mts';
-import { isPermissionSuppressed } from './_shared';
 import { listedAsk, settleAsks } from '../askQueue.mts';
 import { noteUiBuild, type PageFacts } from '../uiBuild.mts';
 import { toldPlaces } from '../dayFold.mts';
@@ -86,6 +85,7 @@ function applyGlobalLists(ps: PageState): void {
   }
   if (ps.models) useServerStore.setState({ models: ps.models, modelsLoaded: true });
   if (ps.default_models) useServerStore.setState({ defaultModels: ps.default_models });
+  if (ps.default_approval_mode) useServerStore.setState({ defaultApproval: ps.default_approval_mode });
   if (ps.skills) useServerStore.setState({ skills: ps.skills, skillsLoaded: true });
   if (ps.missions) useUiStore.getState().bumpMissionRefreshKey();
 }
@@ -157,12 +157,10 @@ function applyScopedState(ps: PageState): void {
   if (!ps.session_permission || !scopedForOpen(ps)) return;
   const perm = ps.session_permission;
   const all = perm.path_modes?.find((grant) => grant.path === '*');
-  // A `*` grant at chat is the all-folders switch turned off (sessionBarActions setSessionAllFolders).
+  // A `*` grant at chat reaches no further than chat.
   useUiStore.getState().setSessionAllMode(all && all.mode !== 'chat' ? all.mode : null);
-  // A mode the user just picked wins until its PATCH has propagated.
-  if (perm.effective_mode && !isPermissionSuppressed()) {
-    useUiStore.getState().setSessionMode(perm.effective_mode);
-  }
+  useUiStore.getState().setSessionGrants(perm.path_modes ?? []);
+  if (perm.effective_mode) useUiStore.getState().setSessionMode(perm.effective_mode);
 }
 
 /** The runs settle the visible session's subagent rows only when the push

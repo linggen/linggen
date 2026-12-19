@@ -1,7 +1,9 @@
 // What the chat's top bar shows, as data — the one place that decides it
 // (components/chat/SessionBar.tsx only draws it). Three things on one row:
 //   where   — the folder (or, in an app's panel, the app), its origin and coding tags;
-//   permission — the mode, and the scope beside it when there is room;
+//             its panel lists the session's allowed folders (remembered card answers);
+//   permission — the owner's own chat: Ask / Auto / Full Access (Claude Code's modes);
+//             any other session: one read-only line of what its grants let it do;
 //   model   — the model's short name, then "Thinking <level>", and a short red
 //             the allowance figures ("5h 6%", share left) and a note when the context is nearly full.
 // Pure: the facts come in, a view goes out. Every word is English and is put
@@ -31,13 +33,26 @@ export const BAR = {
   /** A session the engine made itself — the day's session (the builder: 「系统自建每日会话」). */
   originAgent: 'Made by Linggen',
   permissionMode: 'Permission mode',
-  scope: 'Scope',
   allFolders: 'Whole computer',
-  /** What `*` covers (engine permission/model.rs effective_mode_for_path) and what it does not (permission/sensitive.rs). */
-  allFoldersHint: 'Includes paths outside the working folder. More specific folder rules take precedence.',
-  thisFolderOnly: 'This folder only',
+  /** The tag of a coding session: its folder is a project (engine `session_spec::codes`). */
   coding: 'Coding',
-  codingHint: 'Adds how to work on code, and lets this chat run programs in its folder without asking.',
+  /** A read-only pill's who, before what its grants allow (Hanli's example: 「派来的任务 · 只在 <folder> 里能改」). */
+  sentTask: 'Sent task',
+  readsIn: 'Reads only in {folder}',
+  editsIn: 'Edits only in {folder}',
+  runsIn: 'Runs programs in {folder}',
+  readsEverywhere: 'Reads everywhere',
+  editsEverywhere: 'Edits everywhere',
+  /** The modes' own lines in the menu. */
+  askLine: 'Ask before going beyond current grants.',
+  autoLine: 'A reviewer model decides instead of asking you; asks only when no reviewer answers.',
+  fullLine: 'Whole computer for this chat. Protected rules still apply.',
+  /** Full Access tapped on a card holds whatever mode is picked (permission-spec § Approval mode). */
+  fullHeld: 'Full Access was allowed on a card. Remove it under Allowed folders.',
+  allowedFolders: 'Allowed folders',
+  noAllowedFolders: 'None yet',
+  fromAnApp: 'From an app',
+  remove: 'Remove',
   thinking: W.thinking,
   thisChatOnly: 'This chat only',
   fallback: 'Auto-switch',
@@ -66,13 +81,13 @@ const ORIGIN_WORD: Record<string, string> = {
   mission: BAR.originMission, skill: BAR.originSkill, external: BAR.originExternal, agent: BAR.originAgent,
 };
 
-/** The four permission modes, weakest first, each with its plain line. */
-export const PERMISSION_MODES = [
-  { value: 'chat', line: BAR.chatOnly },
-  { value: 'read', line: BAR.canRead },
-  { value: 'edit', line: BAR.canEdit },
-  { value: 'admin', line: BAR.canRun },
+/** The three modes of the owner's own chat, each with its line (Claude Code's default / auto / bypass). */
+export const APPROVAL_MODES = [
+  { value: 'ask', line: BAR.askLine },
+  { value: 'auto', line: BAR.autoLine },
+  { value: 'full', line: BAR.fullLine },
 ] as const;
+export type ApprovalWord = (typeof APPROVAL_MODES)[number]['value'];
 
 export interface BarSession {
   id: string;
@@ -82,8 +97,10 @@ export interface BarSession {
   cwd?: string;
   skill?: string | null;
   parent_session_id?: string | null;
-  takes_work?: boolean;
-  work?: string | null;
+  /** A coding session (engine `session_spec::codes`: its folder is a project). */
+  coding?: boolean;
+  /** The owner's own chat, which takes a mode (engine `Preset::takes_approval`). */
+  takes_approval?: boolean;
   effort?: string | null;
   /** false: a failed model call is not answered by another model (absent = true). */
   model_fallback?: boolean;
@@ -122,6 +139,12 @@ export interface BarFacts {
   roomPermission: string;
   /** The mode of the grant on every folder, when there is one. */
   allMode: string | null;
+  /** This page picks a mode for the session (lib/chatApproval.ts `picksMode`). */
+  picksMode: boolean;
+  /** The mode this page picked for the session, else null. */
+  pickedApproval: ApprovalWord | null;
+  /** The engine's starting mode (page state `default_approval_mode`); null until told. */
+  defaultApproval: ApprovalWord | null;
   /** The ChatGPT windows, only while this chat runs on a ChatGPT model. */
   windows: readonly UsageWindow[];
   context: { tokens: number; limit: number } | null;
@@ -163,17 +186,19 @@ export interface BarView {
   };
   /** Null when the session has no permission of its own (an old Claude session). */
   permission: null | {
-    mode: string;
-    /** A consumer's mode is read-only. */
-    readOnly: boolean;
-    /** The word shown beside the mode, only when there is room and a grant on every folder exists. */
-    scope: string | null;
-    /** The whole computer's own mode beside the scope, only when it is not the folder's mode
-     *  (a folder at admin with `*` at read must not read as 「admin · 整台电脑」). */
-    scopeMode: string | null;
-    allMode: string | null;
-    /** The coding switch exists for this kind of session. */
-    coding: null | { on: boolean };
+    /** The owner's own chat at this Mac: the three modes, the one in force pressed. */
+    kind: 'modes';
+    /** The pick, else the engine's default; Full Access while a card's Full Access holds. */
+    mode: ApprovalWord;
+    /** A card's Full Access (`*` at admin) holds whatever mode is picked. */
+    heldByCard: boolean;
+  } | {
+    /** Any other session: no picker, one line of what its grants let it do. */
+    kind: 'line';
+    /** Who it works for, before the line (a sent task, a mission), else null. */
+    who: string | null;
+    /** What its grants let it do, as one translatable text. */
+    reach: string;
   };
   /** Null when the session has no model control (an old Claude session). */
   model: null | {
@@ -260,7 +285,7 @@ function whereOf(f: BarFacts, narrow: boolean): BarView['where'] {
   const folder = f.consumer ? '' : sessionFolderLabel(s);
   const tags: WhereTag[] = [];
   if (!narrow && creator) tags.push({ kind: creator === 'mission' ? 'mission' : 'origin', text: origin });
-  if (!narrow && s?.work === 'code') tags.push({ kind: 'coding', text: BAR.coding });
+  if (!narrow && s?.coding) tags.push({ kind: 'coding', text: BAR.coding });
   return {
     name: f.appName || folder || (isOldClaude(s) ? BAR.claudeSession : BAR.session),
     path, tags, origin, skill: s?.skill ?? null, parentId: s?.parent_session_id ?? null, sessionId: s?.id ?? null,
@@ -269,14 +294,46 @@ function whereOf(f: BarFacts, narrow: boolean): BarView['where'] {
 
 function permissionOf(f: BarFacts, narrow: boolean): BarView['permission'] {
   if (isOldClaude(f.session)) return null;
-  const mode = f.consumer ? (f.mode || f.roomPermission) : (f.mode || 'chat');
-  return {
-    mode, readOnly: f.consumer, allMode: f.allMode,
-    scope: !narrow && f.allMode ? BAR.allFolders : null,
-    scopeMode: !narrow && f.allMode && f.allMode !== mode ? f.allMode : null,
-    coding: f.session?.takes_work ? { on: f.session.work === 'code' } : null,
-  };
+  if (f.picksMode && !f.consumer) {
+    const heldByCard = f.allMode === 'admin';
+    // Before page state names the default, the pill says the least: Ask.
+    const mode = heldByCard ? 'full' : (f.pickedApproval ?? f.defaultApproval ?? 'ask');
+    return { kind: 'modes', mode, heldByCard };
+  }
+  const creator = f.session?.creator;
+  const who = narrow || f.consumer ? null : creator === 'external' ? BAR.sentTask : creator === 'mission' ? BAR.originMission : null;
+  return { kind: 'line', who, reach: reachOf(f) };
 }
+
+const AT_THIS_MAC = ['localhost', '127.0.0.1', '[::1]'];
+
+/** Whether this page picks a mode (Ask / Auto / Full Access) for the session: the owner's own chat
+ *  (`takes_approval`, engine `Preset::takes_approval`), at its home place (not an app's or a mission's
+ *  panel), on a page at this Mac — the only turns the engine takes a page's mode for (`TurnStart::accepts_approval`).
+ *  The one place the page decides it: the bar and the chat request both ask here. */
+export function picksMode(
+  session: { takes_approval?: boolean } | null | undefined,
+  atAPlace: boolean,
+  hostname: string = typeof location === 'undefined' ? '' : location.hostname,
+): boolean {
+  return !!session?.takes_approval && !atAPlace && AT_THIS_MAC.includes(hostname);
+}
+
+/** What a session's grants let it do, in one line: the whole computer, else the mode on its own folder named by
+ *  the folder's last part, else the mode everywhere. A room consumer's is its room's level, with no folder. */
+export function reachOf(f: Pick<BarFacts, 'consumer' | 'mode' | 'roomPermission' | 'allMode' | 'session'>): string {
+  if (f.consumer) return LEVEL_WORD[f.mode || f.roomPermission] ?? BAR.chatOnly;
+  if (f.allMode === 'admin') return BAR.allFolders;
+  const mode = f.mode || 'chat';
+  const folder = sessionFolderLabel(f.session);
+  const inFolder = IN_FOLDER[mode];
+  if (inFolder && folder) return say(inFolder, { folder });
+  return EVERYWHERE[f.allMode ?? ''] ?? LEVEL_WORD[mode] ?? BAR.chatOnly;
+}
+
+const LEVEL_WORD: Record<string, string> = { chat: BAR.chatOnly, read: BAR.canRead, edit: BAR.canEdit, admin: BAR.canRun };
+const IN_FOLDER: Record<string, string> = { read: BAR.readsIn, edit: BAR.editsIn, admin: BAR.runsIn };
+const EVERYWHERE: Record<string, string> = { read: BAR.readsEverywhere, edit: BAR.editsEverywhere };
 
 /** The session's pick, while this machine still has that model. A session
  *  on a model that was removed follows the default — the engine's rule

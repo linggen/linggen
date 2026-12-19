@@ -9,7 +9,9 @@
 //! the current settings, no more than any level stamped on the request.
 
 use crate::engine::permission::PermissionMode;
-use crate::engine::session_policy::{AuthorityCheck, ConsumerCeiling, LiveAuthority, SessionPolicy};
+use crate::engine::session_policy::{
+    AuthorityCheck, ConsumerCeiling, LiveAuthority, SessionPolicy,
+};
 use crate::engine::session_spec::Approval;
 use crate::engine::AgentEngine;
 use crate::server::people::{self, People, Refusal};
@@ -39,7 +41,11 @@ pub(crate) enum TurnBy<'a> {
 /// The policy a turn of `by` runs under.
 pub(crate) fn turn_policy(by: TurnBy<'_>) -> SessionPolicy {
     match by {
-        TurnBy::Person { person, people, installed } if !person.is_owner() => {
+        TurnBy::Person {
+            person,
+            people,
+            installed,
+        } if !person.is_owner() => {
             let ceiling = people.ceiling_of(person, installed);
             SessionPolicy::person(ceiling.skills, ceiling.models, person.data_account())
         }
@@ -50,15 +56,36 @@ pub(crate) fn turn_policy(by: TurnBy<'_>) -> SessionPolicy {
     }
 }
 
+/// The mode the owner's turn starts in when its page or device names none:
+/// `agent.default_approval_mode` (Claude Code's `defaultMode`; Auto when
+/// unset, never Full Access). The one place that reads it — the owner's own
+/// chat at this Mac (`handler`) and the owner's paired devices
+/// ([`device_approval_for_row`]) both ask here.
+pub(crate) fn owner_default_approval(agent: &crate::config::AgentConfig) -> Approval {
+    match agent.default_approval() {
+        crate::config::DefaultApproval::Ask => Approval::Ask,
+        crate::config::DefaultApproval::Auto => Approval::Auto,
+    }
+}
+
+/// [`owner_default_approval`] as a role's mode: Full Access is never one.
+fn role_mode_of(approval: Approval) -> people::RoleMode {
+    match approval {
+        Approval::Auto => people::RoleMode::Auto,
+        Approval::Ask | Approval::Full => people::RoleMode::Ask,
+    }
+}
+
 fn device_approval_for_row(
     device: &crate::state_fs::devices::PairedDevice,
     person: &Person,
     people: &People,
     requested: Option<Approval>,
+    owner_default: Approval,
 ) -> Option<Approval> {
     use crate::server::people::RoleMode;
     let (initial, max) = if person.is_owner() {
-        (RoleMode::Auto, RoleMode::Auto)
+        (role_mode_of(owner_default), RoleMode::Auto)
     } else {
         let Some(role_id) = people.role_id_of(person) else {
             return Some(Approval::Ask);
@@ -81,6 +108,7 @@ fn revalidate_paired_device_in(
     people: &People,
     stamped_level: Option<PermissionMode>,
     requested: Option<Approval>,
+    owner_default: Approval,
 ) -> Result<(PermissionMode, Approval), String> {
     let device = device.ok_or_else(|| "Paired device was revoked".to_string())?;
     if standing.person() != expected {
@@ -88,25 +116,35 @@ fn revalidate_paired_device_in(
     }
     let live_level = standing.level();
     let effective_level = stamped_level.map_or(live_level, |cap| cap.min(live_level));
-    let approval = device_approval_for_row(device, expected, people, requested)
+    let approval = device_approval_for_row(device, expected, people, requested, owner_default)
         .ok_or_else(|| "Paired device role is no longer valid".to_string())?;
     Ok((effective_level, approval))
 }
 
 /// Revalidate a paired device after queueing or during an in-flight turn.
 /// Fails closed if the device was revoked, switched accounts, or lost its role;
-/// never elevates above `stamped_level`.
+/// never elevates above `stamped_level`. `owner_default`: the owner's
+/// starting mode ([`owner_default_approval`]).
 pub(super) fn revalidate_paired_device(
     id: &str,
     expected: &Person,
     stamped_level: Option<PermissionMode>,
     requested: Option<Approval>,
+    owner_default: Approval,
 ) -> Result<(PermissionMode, Approval), String> {
     let devices = crate::state_fs::devices::load_devices();
     let device = devices.iter().find(|d| d.id == id);
     let standing = crate::server::person::standing_of(id);
     let people = people::current();
-    revalidate_paired_device_in(device, &standing, expected, &people, stamped_level, requested)
+    revalidate_paired_device_in(
+        device,
+        &standing,
+        expected,
+        &people,
+        stamped_level,
+        requested,
+        owner_default,
+    )
 }
 
 /// Evaluate live authority for a paired/household turn without elevating.
@@ -121,8 +159,15 @@ pub(super) async fn evaluate_live_authority(
     let mut effective_level = initial_level;
     let mut approval_cap = None;
     if let Some(id) = device_id {
-        let (dev_level, dev_approval) =
-            revalidate_paired_device(id, expected_person, initial_level, requested_approval)?;
+        let owner_default =
+            owner_default_approval(&state.manager.get_config_snapshot().await.agent);
+        let (dev_level, dev_approval) = revalidate_paired_device(
+            id,
+            expected_person,
+            initial_level,
+            requested_approval,
+            owner_default,
+        )?;
         effective_level = Some(dev_level);
         approval_cap = Some(dev_approval);
     }
@@ -202,6 +247,33 @@ fn remote_choice(
         RoleMode::Ask => Approval::Ask,
         RoleMode::Auto => Approval::Auto,
     }
+}
+
+/// The owner's paired device starts in the owner's default mode, still Ask
+/// or Auto only; another person's starts in their role's.
+#[test]
+fn an_owners_device_starts_in_the_owners_default_mode() {
+    use crate::engine::session_spec::Approval as A;
+    let device = crate::state_fs::devices::PairedDevice {
+        id: "dev-o".into(),
+        ..Default::default()
+    };
+    let owner = crate::server::person::owner();
+    let people = People::default();
+    for (default, want) in [(A::Auto, A::Auto), (A::Ask, A::Ask), (A::Full, A::Ask)] {
+        assert_eq!(
+            device_approval_for_row(&device, &owner, &people, None, default),
+            Some(want)
+        );
+    }
+    assert_eq!(
+        device_approval_for_row(&device, &owner, &people, Some(A::Full), A::Auto),
+        Some(A::Auto)
+    );
+    let mut agent: crate::config::AgentConfig = toml::from_str("max_iters = 5").unwrap();
+    assert_eq!(owner_default_approval(&agent), A::Auto);
+    agent.default_approval_mode = Some(crate::config::DefaultApproval::Ask);
+    assert_eq!(owner_default_approval(&agent), A::Ask);
 }
 
 #[test]
@@ -343,7 +415,12 @@ mod tests {
         for app in ["pa-music", "pa-cfo", "pa-game"] {
             crate::account::data::declare_for_test(app);
         }
-        vec!["pa-music".into(), "pa-cfo".into(), "pa-game".into(), "home-only".into()]
+        vec![
+            "pa-music".into(),
+            "pa-cfo".into(),
+            "pa-game".into(),
+            "home-only".into(),
+        ]
     }
 
     fn household() -> People {
@@ -365,7 +442,10 @@ mod tests {
             assert_eq!(turn_policy(by), SessionPolicy::owner(), "{by:?}");
         }
         let owners_phone = crate::server::person::Person::test_owner().wire();
-        assert_eq!(policy_for(Some(&owners_phone), &household()), SessionPolicy::owner());
+        assert_eq!(
+            policy_for(Some(&owners_phone), &household()),
+            SessionPolicy::owner()
+        );
     }
 
     /// A paired phone that is not the owner's, and a request that names no
@@ -376,20 +456,31 @@ mod tests {
         let people = household();
         let friend = policy_for(Some("u-friend"), &people);
         // A share of a retired Linggen Cloud id also shares the model it became.
-        assert_eq!(friend.allowed_models, Some(vec!["deepseek-flash".to_string(), "deepseek-v4.1-flash".to_string()]));
+        assert_eq!(
+            friend.allowed_models,
+            Some(vec![
+                "deepseek-flash".to_string(),
+                "deepseek-v4.1-flash".to_string()
+            ])
+        );
         let skills = friend.allowed_skills.clone().expect("apps are held");
         assert_eq!(skills.len(), 1, "{skills:?}");
         assert!(
             skills.contains("pa-music"),
             "game is the owner's alone, cfo is not theirs, home-only keeps no data per account"
         );
-        assert!(friend.allowed_tools.is_none() && !friend.locked, "tools are the level's, not the policy's");
+        assert!(
+            friend.allowed_tools.is_none() && !friend.locked,
+            "tools are the level's, not the policy's"
+        );
         // Guest has only the preset's model (Linggen Cloud's, since the presets start there) and none of the
         // installed fixture apps.
         let stranger = policy_for(Some("u-stranger"), &people);
         assert_eq!(
             stranger.allowed_models,
-            Some(vec![crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string()])
+            Some(vec![
+                crate::provider::models::LINGGEN_CLOUD_MODEL_ID.to_string()
+            ])
         );
         assert_eq!(stranger.allowed_skills.map(|s| s.len()), Some(0));
         // A request that names no one is no one: the defaults, not the owner, and no model at all.
@@ -403,7 +494,9 @@ mod tests {
         let room = turn_policy(TurnBy::Consumer);
         assert!(room.locked);
         assert!(
-            room.allowed_tools.is_some() && room.allowed_skills.is_some() && room.allowed_models.is_some()
+            room.allowed_tools.is_some()
+                && room.allowed_skills.is_some()
+                && room.allowed_models.is_some()
         );
     }
 
@@ -435,6 +528,7 @@ mod tests {
             &people,
             Some(Edit),
             Some(Approval::Auto),
+            Approval::Auto,
         )
         .is_err());
 
@@ -446,6 +540,7 @@ mod tests {
             &people,
             Some(Edit),
             Some(Approval::Auto),
+            Approval::Auto,
         )
         .is_err());
 
@@ -457,6 +552,7 @@ mod tests {
             &people,
             Some(Edit),
             Some(Approval::Auto),
+            Approval::Auto,
         )
         .unwrap();
         assert_eq!(lvl, Chat);
@@ -470,6 +566,7 @@ mod tests {
             &people,
             Some(Read),
             None,
+            Approval::Auto,
         )
         .unwrap();
         assert_eq!(lvl, Read);
@@ -490,6 +587,7 @@ mod tests {
             &people,
             Some(Edit),
             Some(Approval::Auto),
+            Approval::Auto,
         )
         .unwrap();
         assert_eq!(appr, Approval::Ask);

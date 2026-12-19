@@ -3,7 +3,6 @@
 
 use crate::engine::agent::{AgentRunRecord, AgentRunStatus};
 use crate::engine::events::BackgroundTask;
-use crate::engine::session_spec::ask_work;
 use crate::server::chat::run_calls;
 use crate::server::ServerState;
 use axum::{
@@ -23,8 +22,6 @@ pub(crate) struct CreateSessionRequest {
     #[serde(default)]
     project_root: Option<String>,
     title: String,
-    #[serde(default)]
-    work: Option<String>,
     // No `runtime`: every new session is a Linggen session. A 2.5.1 client
     // asking for `claude_agent_sdk` gets one too (the key is ignored), so a
     // Claude model chosen for it runs natively.
@@ -42,17 +39,6 @@ pub(crate) struct CreateSessionRequest {
     /// params (`SessionMeta::params`). Only with `skill`; checked here.
     #[serde(default)]
     params: crate::engine::skill::params::SessionParams,
-}
-
-/// A work word the session could not take: 400 with the reason.
-fn work_error(reason: &str) -> axum::response::Response {
-    let body = Json(serde_json::json!({"reason": reason}));
-    (StatusCode::BAD_REQUEST, body).into_response()
-}
-
-/// Whether the request asks for a kind of work (`"none"` asks for none).
-fn asks_for_work(work: Option<&str>) -> bool {
-    work.is_some_and(|word| word != "none")
 }
 
 /// Why a session can't be bound to `params`: no skill to declare them, or
@@ -118,12 +104,8 @@ pub(crate) async fn create_session(
     State(state): State<Arc<ServerState>>,
     Json(req): Json<CreateSessionRequest>,
 ) -> impl IntoResponse {
-    // A session made for a kind of work is the person's own: it never joins
-    // Linggen's daily session.
-    if !asks_for_work(req.work.as_deref()) {
-        if let Some(day) = day_for_new_chat(&state, &req).await {
-            return day.into_response();
-        }
+    if let Some(day) = day_for_new_chat(&state, &req).await {
+        return day.into_response();
     }
     let id = format!(
         "sess-{}-{}",
@@ -140,7 +122,6 @@ pub(crate) async fn create_session(
     let cwd = session_cwd(skill.as_ref(), req.project_root.as_deref());
     let is_skill = req.skill.is_some();
     let mut meta = crate::state_fs::sessions::SessionMeta {
-        work: None,
         runtime: Default::default(),
         parent_session_id: None,
         id: id.clone(),
@@ -175,11 +156,6 @@ pub(crate) async fn create_session(
         talk_mode: None,
         params: req.params,
     };
-    if let Some(word) = req.work.as_deref() {
-        if let Err(reason) = ask_work(&mut meta, word) {
-            return work_error(reason);
-        }
-    }
     meta.set_cwd(&cwd);
 
     match state.manager.global_sessions.add_session(&meta) {
@@ -484,8 +460,6 @@ fn is_the_apps_own(state: &ServerState, req: &RemoveSkillSessionRequest) -> bool
 pub(crate) struct RenameSessionRequest {
     session_id: String,
     #[serde(default)]
-    work: Option<String>,
-    #[serde(default)]
     title: Option<String>,
     #[serde(default)]
     model_id: Option<String>,
@@ -586,14 +560,6 @@ pub(crate) async fn rename_session_api(
 ) -> impl IntoResponse {
     if let Some(refused) = effort_refusal(&state, &req).await {
         return refused;
-    }
-    if let Some(word) = req.work.as_deref() {
-        let sessions = &state.manager.global_sessions;
-        match sessions.edit(&req.session_id, |meta| ask_work(meta, word)) {
-            Ok(Ok(())) => {}
-            Ok(Err(reason)) => return work_error(reason),
-            Err(_) => return StatusCode::NOT_FOUND.into_response(),
-        }
     }
     if let Ok(Some(meta)) = state
         .manager

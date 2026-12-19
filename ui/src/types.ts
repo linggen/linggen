@@ -282,7 +282,7 @@ export interface AppConfig {
   language?: string | null;
   /** `url` is "host:port"; `host`/`port` are the legacy pair. Use lib/serverAddr. */
   server: { url?: string | null; port?: number; host?: string };
-  agent: { max_iters: number; write_safety_mode: string; default_permission_mode?: PermissionMode | null; reviewer_model?: string | null; prompt_loop_breaker?: string | null; compact_threshold?: number | null; memory_inject_min_score?: number; memory_recall_count?: number; suggest_followups?: boolean; daily_session?: boolean };
+  agent: { max_iters: number; write_safety_mode: string; default_permission_mode?: PermissionMode | null; default_approval_mode?: 'ask' | 'auto' | null; reviewer_model?: string | null; prompt_loop_breaker?: string | null; compact_threshold?: number | null; memory_inject_min_score?: number; memory_recall_count?: number; suggest_followups?: boolean; daily_session?: boolean };
   logging: { level?: string | null; directory?: string | null; retention_days?: number | null };
   agents: { id: string; spec_path: string; model?: string | null }[];
   routing?: { default_models?: string[]; model_fallback?: boolean };
@@ -333,8 +333,8 @@ export interface SessionInfo {
   params?: Record<string, string> | null; // the values a skill session is bound to (its session params)
   effort?: string | null;   // the conversation's thinking effort; absent = the chat default
   model_fallback?: boolean; // false: a failed model call is not answered by another model (absent = true)
-  work?: import('./types/generated/Work').Work | null;
-  takes_work?: boolean;     // server-derived: this kind of session may carry a work tag
+  coding?: boolean;         // server-derived: a coding session — its folder is a project (engine session_spec::codes)
+  takes_approval?: boolean; // server-derived: the owner's own chat, which takes Ask / Auto / Full Access (engine Preset::takes_approval)
   day?: boolean;            // server-derived: the day's session (doc/session.md § Linggen's daily session)
 }
 

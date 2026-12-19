@@ -24,8 +24,17 @@ pub use preset::{
 use super::permission::PermissionMode;
 use super::session_policy::SessionPolicy;
 use crate::state_fs::sessions::SessionMeta;
-pub use crate::state_fs::sessions::Work;
 use std::collections::HashSet;
+
+/// The kind of work a session does, as its folder says ([`codes`]): `Code`
+/// adds a section to its prompt (`engine::prompt::work`) and lets it run
+/// programs in its folder without asking (`AgentEngine::is_coding_session`,
+/// `permission-spec.md` § Coding sessions). Never stored: it follows the
+/// session's folder at each turn (`doc/session.md` § Coding follows the folder).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Work {
+    Code,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -88,23 +97,6 @@ pub struct SessionSpec {
     /// ([`SessionSpec::seed`]); a skill's and a mission's are stamped as
     /// they are taken up (`AgentEngine::stamp_grants`).
     pub grants: PresetGrants,
-}
-
-/// A caller's word for a session's work: `"code"` turns the coding section
-/// on, `"none"` turns it off. The one rule every way in asks — creating a
-/// session, changing one, `agent_run`: only a kind of session that takes a
-/// work tag ([`Preset::takes_work`]) may be given one.
-pub fn ask_work(meta: &mut SessionMeta, word: &str) -> Result<(), &'static str> {
-    let work = match word {
-        "code" => Some(Work::Code),
-        "none" => None,
-        _ => return Err("unknown work: use \"code\" or \"none\""),
-    };
-    if work.is_some() && !preset_of(meta).takes_work() {
-        return Err("this kind of session does not take a work tag");
-    }
-    meta.work = work;
-    Ok(())
 }
 
 /// Who leads a session.
@@ -317,7 +309,7 @@ impl SessionSpec {
         let policy = matches!(row.framing, Framing::Turn).then(SessionPolicy::owner);
         Self {
             preset,
-            work: if preset.takes_work() { meta.work } else { None },
+            work: codes(meta).then_some(Work::Code),
             seat: row.seat,
             folder: row.folder,
             tools,

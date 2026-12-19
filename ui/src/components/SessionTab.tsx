@@ -56,16 +56,15 @@ export const SessionTab: React.FC<{
     <div className="space-y-6">
       <Section title="Session" desc="Defaults for new chats. A chat can change its own.">
         <Grid>
-          <Field label="Permission mode" hint="What a new chat may do without asking." details="Change it per chat from the chat header.">
+          {/* Like Claude Code's `defaultMode`; Full Access is picked per chat, never a default (engine config `DefaultApproval`). */}
+          <Field label="Default mode" hint="The mode a new chat or a reloaded page starts in." details="Change it per chat from the chat header.">
             <select
               className={inputCls}
-              value={a.default_permission_mode ?? 'read'}
-              onChange={(e) => set({ default_permission_mode: e.target.value as AgentCfg['default_permission_mode'] })}
+              value={a.default_approval_mode ?? 'auto'}
+              onChange={(e) => set({ default_approval_mode: e.target.value as 'ask' | 'auto' })}
             >
-              <option value="chat">Chat</option>
-              <option value="read">Read (default)</option>
-              <option value="edit">Edit</option>
-              <option value="admin">Admin</option>
+              <option value="ask">Ask</option>
+              <option value="auto">Auto (default)</option>
             </select>
           </Field>
           <Field
@@ -109,6 +108,18 @@ export const SessionTab: React.FC<{
         </Grid>
         <MoreGroup label="Advanced">
           <Grid>
+            <Field label="Folder access" hint="What a new chat may do in its folder without asking.">
+              <select
+                className={inputCls}
+                value={a.default_permission_mode ?? 'read'}
+                onChange={(e) => set({ default_permission_mode: e.target.value as AgentCfg['default_permission_mode'] })}
+              >
+                <option value="chat">Chat</option>
+                <option value="read">Read (default)</option>
+                <option value="edit">Edit</option>
+                <option value="admin">Admin</option>
+              </select>
+            </Field>
             <Field label="Max iterations" hint="Most tool steps in one reply before it stops.">
               <NumberInput integer min={1} value={a.max_iters} onCommit={(v) => set({ max_iters: v })} />
             </Field>

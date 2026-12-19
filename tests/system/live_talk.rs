@@ -1964,7 +1964,11 @@ async fn a_talk_is_held_only_where_the_page_itself_talks() {
             // its END is answered. Both runs are waited on below, once the card is answered.
             false => {
                 let page = Page::open(&w, &plain, None, json!({})).await;
-                assert_eq!(page.post("end", json!({})).await["state"], "ended", "{sent}");
+                assert_eq!(
+                    page.post("end", json!({})).await["state"],
+                    "ended",
+                    "{sent}"
+                );
             }
         }
         w.api.answer(&card, "deny").await;
@@ -2972,13 +2976,13 @@ async fn told_event(page: &Page<'_>, kind: &str, card: &str) {
     loop {
         let all = page.post("next", json!({"after": 0})).await;
         let events = all["events"].as_array().cloned().unwrap_or_default();
-        if events
-            .iter()
-            .any(|e| e["kind"] == kind && e["id"] == card)
-        {
+        if events.iter().any(|e| e["kind"] == kind && e["id"] == card) {
             return;
         }
-        assert!(Instant::now() < deadline, "never told {kind} of {card}: {all}");
+        assert!(
+            Instant::now() < deadline,
+            "never told {kind} of {card}: {all}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
 }
@@ -3169,7 +3173,10 @@ async fn a_calls_next_card_takes_the_yes_said_to_its_first() {
     // The same call reaches its second folder: a new card, shown to the voice.
     let second = next_card(&w, &sid, &first).await;
     let second_id = format!("card-{}", second["question_id"].as_str().unwrap());
-    state_items(&page, |items| items.iter().any(|i| i["id"] == second_id.as_str())).await;
+    state_items(&page, |items| {
+        items.iter().any(|i| i["id"] == second_id.as_str())
+    })
+    .await;
     let again = page
         .call(
             "v2",
@@ -3181,7 +3188,10 @@ async fn a_calls_next_card_takes_the_yes_said_to_its_first() {
     // Another call's card starts unasked.
     let third = next_card(&w, &sid, &second).await;
     let third_id = format!("card-{}", third["question_id"].as_str().unwrap());
-    state_items(&page, |items| items.iter().any(|i| i["id"] == third_id.as_str())).await;
+    state_items(&page, |items| {
+        items.iter().any(|i| i["id"] == third_id.as_str())
+    })
+    .await;
     let other = page
         .call(
             "v3",
@@ -3264,12 +3274,11 @@ async fn a_tap_only_allow_is_never_answered_aloud() {
         text("Left as it is."),
     ];
     let w = World::start(Setup::default().script(Agent::Ling, script)).await;
-    let sid = w
-        .api
-        .create_session(json!({"title": "Chat", "project_root": w.work()}))
-        .await;
+    // In the default workspace: no coding session, where `rm` in its own
+    // folder needs edit only (permission-spec § Coding sessions).
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
     let mark = w.mark();
-    w.api.chat(&sid, &w.work(), "Remove the old folder.").await;
+    w.api.chat(&sid, "", "Remove the old folder.").await;
     let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await
     else {
         panic!("not asked")
@@ -3526,9 +3535,10 @@ async fn a_cascade_talk_answers_its_lines_said_aloud_for_the_ear() {
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
         .await;
     let state = session_state(&w, &sid, None).await;
+    // A chat in a project folder codes, so its talk starts as cascade.
     assert_eq!(
         state["takes_talk"],
-        json!({"default": "realtime", "allowed": ["realtime", "cascade"]}),
+        json!({"default": "cascade", "allowed": ["realtime", "cascade"]}),
         "{state}"
     );
 
@@ -3664,7 +3674,7 @@ async fn a_switch_is_an_open_and_a_person_holds_one_talk() {
 }
 
 /// A place takes the modes its app declares (`live.modes`), and a coding
-/// session's talk starts in cascade.
+/// session's talk (a chat in a project folder) starts in cascade.
 #[tokio::test]
 async fn a_place_takes_the_modes_its_app_declares_and_code_starts_in_cascade() {
     let w = World::start(Setup::default()).await;
@@ -3692,7 +3702,7 @@ async fn a_place_takes_the_modes_its_app_declares_and_code_starts_in_cascade() {
 
     let code = w
         .api
-        .create_session(json!({"title": "Code", "project_root": w.work(), "work": "code"}))
+        .create_session(json!({"title": "Code", "project_root": w.work()}))
         .await;
     assert_eq!(
         session_state(&w, &code, None).await["takes_talk"]["default"],
@@ -3713,10 +3723,8 @@ async fn a_place_takes_the_modes_its_app_declares_and_code_starts_in_cascade() {
         "{said}"
     );
     assert_eq!(voice.post("end", json!({})).await["state"], "ended");
-    let plain = w
-        .api
-        .create_session(json!({"title": "Plain", "project_root": w.work()}))
-        .await;
+    // A chat in no project of its own (the default workspace) is none.
+    let plain = w.api.create_session(json!({"title": "Plain"})).await;
     let chat = Page::open(&w, &plain, None, json!({})).await;
     assert!(!chat.opened["instruction"]
         .as_str()

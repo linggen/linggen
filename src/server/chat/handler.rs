@@ -252,7 +252,6 @@ async fn ensure_session(
 
     let (project, project_name) = crate::state_fs::sessions::project_of(project_root_str);
     let make_meta = |id: String| crate::state_fs::sessions::SessionMeta {
-        work: None,
         runtime: Default::default(),
         parent_session_id: None,
         id,
@@ -1816,6 +1815,11 @@ pub(crate) async fn start_turn(
         let expected_person = household
             .clone()
             .unwrap_or_else(crate::server::person::owner);
+        // The owner's starting mode when the page or device names none
+        // (`policy::owner_default_approval`, the one place that reads it).
+        let owner_default = super::policy::owner_default_approval(
+            &state_clone.manager.get_config_snapshot().await.agent,
+        );
         let (effective_device_level, paired_approval) = if !is_consumer {
             if let Some(device) = approval_device.as_deref() {
                 match super::policy::revalidate_paired_device(
@@ -1823,6 +1827,7 @@ pub(crate) async fn start_turn(
                     &expected_person,
                     req_level,
                     requested_approval,
+                    owner_default,
                 ) {
                     Ok((dev_level, choice)) => (Some(dev_level), Some(choice)),
                     Err(why) => {
@@ -1963,12 +1968,11 @@ pub(crate) async fn start_turn(
             (session_creator, level),
         );
         let owners_own_chat = !is_consumer
-            && session_creator == "user"
             && turn_place.skill.is_none()
-            && spec.preset == crate::engine::session_spec::Preset::Chat;
+            && spec.preset.takes_approval(session_creator);
         let start = super::TurnStart::of_chat(origin, sender.is_some(), owners_own_chat);
         if start.accepts_approval() && spec.ceiling.is_none() && policy.is_unlimited() {
-            spec.approval = requested_approval;
+            spec.approval = Some(requested_approval.unwrap_or(owner_default));
         } else if !is_consumer && sender.is_none() && turn_place.skill.is_none() && session_creator == "user"
             && matches!(origin, TurnOrigin::Person) {
             if let Some(choice) = paired_approval {
