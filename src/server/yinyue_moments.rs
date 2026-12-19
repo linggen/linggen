@@ -80,6 +80,9 @@ pub(crate) struct Moment {
     pub lang: Option<String>,
     /// Seconds after `at` that it stays worth a word (`shelf_life`).
     pub keep: u64,
+    /// Something the person has not seen (a crop ripened while they were
+    /// away): she is asked to tell it, not only to be there (`kickoff`).
+    pub news: bool,
 }
 
 /// How long a moment waits for the person: 15 minutes, or what its app says
@@ -220,19 +223,42 @@ const YOURS_ALONE: &str = "This is yours alone: your line is all you give, and i
 /// The kickoff she is woken with. The app's facts, oldest first, and what she
 /// is there for — never an instruction to speak.
 pub(crate) fn kickoff(moments: &[Moment]) -> String {
-    format!(
-        "While the user was in {}, this happened (oldest first):\n{}\n\n\
-         They are at the screen and have been quiet for a while. You are beside them in \
-         this — not a narrator. If a word from you fits, say ONE short line in your own voice, \
-         in the language these notes are written in: comfort after a loss or a wound, gladness \
-         at something hard-won, a little courage before what's ahead, or just being there. \
-         Never repeat what is already on their screen, never tell them what to do next, never \
-         mention these notes or that you were told. If nothing is worth a word, say nothing. {}",
-        app_names(moments),
-        fact_lines(moments),
-        YOURS_ALONE
-    )
+    let (news, happened): (Vec<Moment>, Vec<Moment>) =
+        moments.iter().cloned().partition(|m| m.news);
+    let app = app_names(moments);
+    let mut out = String::new();
+    if !happened.is_empty() {
+        out += &format!(
+            "While the user was in {app}, this happened (oldest first):\n{}\n\n",
+            fact_lines(&happened)
+        );
+    }
+    if !news.is_empty() {
+        out += &format!(
+            "News from {app} they have not seen yet (oldest first):\n{}\n\n",
+            fact_lines(&news)
+        );
+    }
+    let ask = if news.is_empty() { WITH_THEM } else { TELL_NEWS };
+    format!("{out}{ask} {YOURS_ALONE}")
 }
+
+/// Her ask for what happened while they were in the app, watching.
+const WITH_THEM: &str = "They are at the screen and have been quiet for a while. You are \
+     beside them in this — not a narrator. If a word from you fits, say ONE short line in \
+     your own voice, in the language these notes are written in: comfort after a loss or a \
+     wound, gladness at something hard-won, a little courage before what's ahead, or just \
+     being there. Never repeat what is already on their screen, never tell them what to do \
+     next, never mention these notes or that you were told. If nothing is worth a word, say \
+     nothing.";
+
+/// Her ask when a moment is news (`Moment::news`): something they have not
+/// seen, which the app gave her to tell — the reason she speaks at all.
+const TELL_NEWS: &str = "They are at the screen and have been quiet for a while. The news \
+     is why you are speaking: tell it in ONE short line, in your own voice and in the \
+     language it is written in, as you would mention it in passing — what it is, plainly; a \
+     word of your own is welcome. Don't read the note out word for word, and never mention \
+     these notes or that you were told. If it is already on their screen, say nothing.";
 
 /// The kickoff when the user asked her for something: answer it, in her
 /// voice. Worded for the answer contract (`resident::wake_asked`): the
@@ -647,6 +673,7 @@ mod tests {
             converse: false,
             lang: None,
             keep: STALE_SECS,
+            news: false,
         }
     }
     const HERE: Room = Room {
@@ -907,6 +934,7 @@ mod tests {
                 converse: false,
                 lang: None,
                 keep: STALE_SECS,
+                news: false,
             },
             Moment {
                 app: "game".into(),
@@ -920,12 +948,34 @@ mod tests {
                 converse: false,
                 lang: None,
                 keep: STALE_SECS,
+                news: false,
             },
         ]);
         assert!(k.starts_with("While the user was in game,"));
         assert!(k.find("打赢了夔").unwrap() < k.find("气血只剩 6").unwrap());
         assert!(k.contains("say nothing"));
         assert_eq!(mood_of(&[m(1, false)]), "neutral");
+    }
+
+    /// News is told; what happened in view is only kept company — the ripe
+    /// crop she was given on 2026-12-19 went unsaid under the "never tell
+    /// them what to do" ask.
+    #[test]
+    fn news_is_asked_to_be_told_and_kept_apart_from_what_happened() {
+        let ripe = Moment {
+            text: "灵田可收获：白芍 1 块".into(),
+            news: true,
+            ..m(2, false)
+        };
+        let k = kickoff(&[m(1, false), ripe.clone()]);
+        assert!(k.contains("News from game they have not seen yet"));
+        assert!(k.find("雷神放出雷霆").unwrap() < k.find("News from").unwrap());
+        assert!(k.contains("tell it in ONE short line"));
+        assert!(!k.contains("never tell them what to do"));
+        let only = kickoff(&[ripe]);
+        assert!(!only.contains("this happened"));
+        assert!(only.ends_with(YOURS_ALONE));
+        assert!(!kickoff(&[m(1, false)]).contains("News from"));
     }
 
     /// Both kickoffs say her line is the whole answer — never something to
