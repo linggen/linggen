@@ -354,6 +354,24 @@ fn a_line_that_asks_a_card_names_it() {
     assert_eq!(plain.asks, None);
 }
 
+/// Only her line that puts a question asked the card it is marked with: a "yes"
+/// after "It's already done." answers no permission card (seen 2026-12-18).
+#[test]
+fn only_a_line_that_puts_a_question_asks_its_card() {
+    let line = |who: &str, text: &str| -> rows::Line {
+        serde_json::from_value(json!({"id": "l", "who": who, "text": text, "asks": "card-1"})).unwrap()
+    };
+    let contract: rows::Line =
+        serde_json::from_value(page_cases()["asks_a_card"]["line"].clone()).unwrap();
+    assert_eq!(contract.asked_card(), Some("card-1"), "the page contract's line asks");
+    assert_eq!(line("ling", "May I edit notes.txt?").asked_card(), Some("card-1"));
+    assert_eq!(line("ling", "可以帮你改吗").asked_card(), Some("card-1"));
+    assert_eq!(line("ling", "要我改这个文件？").asked_card(), Some("card-1"));
+    assert_eq!(line("ling", "It's already done.").asked_card(), None);
+    assert_eq!(line("ling", "Great, noted.").asked_card(), None);
+    assert_eq!(line("person", "Can you?").asked_card(), None, "only hers");
+}
+
 /// The voice goes on by the newest words: whole rows, in their order.
 #[test]
 fn the_newest_rows_that_fit_are_told() {

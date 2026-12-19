@@ -630,6 +630,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     const question = previous && previous.text === text && previous.asks !== line.question.id
       ? null : line.question;
     if (question && !seat.closedCards.has(question.id)) {
+      // Marked here; whether the line asked the card is decided once, by the engine (rows.rs Line::asked_card: it puts a question).
       if (text) seat.askedCards.add(question.id);
       if (!text || part?.unheard || !line.whole) seat.notes.unshift(question);
     }

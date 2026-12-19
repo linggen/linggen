@@ -47,6 +47,23 @@ pub(super) struct Line {
     pub(super) asks: Option<String>,
 }
 
+impl Line {
+    /// The card this line asked aloud: hers, marked by the page, and putting
+    /// a question. THE ONE place that says a line asked a card, for every
+    /// page (shared/live-talk.js, 灵语's live.js, the phone's live_talk.dart
+    /// mark any reply to the card's note): "It's already done." or "Great,
+    /// noted." asked nothing, and a "yes" after it must never answer a
+    /// permission card (seen 2026-12-18). Not asked: her spoken answer is
+    /// refused and the page asks again (`card_unasked`).
+    pub(super) fn asked_card(&self) -> Option<&str> {
+        let puts_a_question = self.text.contains(['?', '？', '吗']);
+        self.asks
+            .as_deref()
+            .map(str::trim)
+            .filter(|_| self.who == Who::Ling && puts_a_question)
+    }
+}
+
 /// The rows of a talk's session.
 #[derive(Default)]
 pub(super) struct Said {
@@ -100,10 +117,10 @@ impl Talk {
                 kept = Err(Refusal::NotSaved);
                 break;
             }
-            if let Some(card) = line.asks.as_deref().filter(|_| line.who == Who::Ling) {
+            if let Some(card) = line.asked_card() {
                 // Unread, no mark: a mark at row 0 would let any earlier word answer.
                 if let Ok((rows, _)) = state.manager.global_sessions.rows_since(&self.session, usize::MAX) {
-                    self.card_asked(card.trim(), rows);
+                    self.card_asked(card, rows);
                 }
             }
             said.kept.insert(line.id.trim().to_string());
