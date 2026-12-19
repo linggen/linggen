@@ -33,8 +33,9 @@ jobs:
       - name: cargo test
         run: |
           mkdir -p ui/dist
-          # tests/system runs in its own job below.
-          cargo test --lib --bins --test rtc_link_bench
+          # tests/system runs in its own job below. --no-fail-fast: every test binary runs and reports, not
+          # only those before the first that fails.
+          cargo test --no-fail-fast --lib --bins --test rtc_link_bench
       - name: Generated TS types are current
         run: ./scripts/gen-types.sh --check
       - name: clippy (reported, not enforced)
@@ -64,6 +65,19 @@ jobs:
       - uses: taiki-e/install-action@nextest
       - name: System tests
         run: ./scripts/check.sh system
+      # A failed test keeps its world (tests/system/support): its engine's log is what says why, and a CI
+      # failure that does not happen on a Mac can be read from nothing else.
+      - name: Kept worlds' engine logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: system-kept-worlds
+          path: |
+            /var/tmp/linggen-system-tests/*/engine.log
+            /var/tmp/linggen-system-tests/*/home/.linggen/logs/
+          if-no-files-found: ignore
+          include-hidden-files: true # the logs folder is under home/.linggen
+          retention-days: 7
 
   ui:
     runs-on: ubuntu-latest
