@@ -195,6 +195,10 @@ impl BrowserTool {
 
 #[async_trait]
 impl Tool for BrowserTool {
+    // This Mac's own browser.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         self.name
     }

@@ -11,6 +11,10 @@ use std::time::Duration;
 pub struct AskUserTool;
 #[async_trait]
 impl Tool for AskUserTool {
+    // Asks the person.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "AskUser"
     }

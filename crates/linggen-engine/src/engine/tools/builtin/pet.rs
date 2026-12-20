@@ -53,6 +53,10 @@ static PET_INTENTS: LazyLock<Vec<PetIntent>> = LazyLock::new(|| {
 pub struct ExpressTool;
 #[async_trait]
 impl Tool for ExpressTool {
+    // The companion's body.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "Express"
     }
@@ -171,6 +175,10 @@ struct VoiceArgs {
 pub struct VoiceTool;
 #[async_trait]
 impl Tool for VoiceTool {
+    // The companion's voice.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "Voice"
     }

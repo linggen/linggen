@@ -349,6 +349,10 @@ fn folded(text: &str) -> String {
 pub struct AnswerPromptTool;
 #[async_trait]
 impl Tool for AnswerPromptTool {
+    // Answers the person's own question.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "answer_prompt"
     }

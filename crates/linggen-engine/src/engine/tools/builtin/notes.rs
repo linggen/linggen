@@ -32,6 +32,10 @@ struct DoneArgs {
 pub struct NoteWriteTool;
 #[async_trait]
 impl Tool for NoteWriteTool {
+    // The agent's notes are this Mac's account's.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         notes::WRITE_TOOL
     }
@@ -86,6 +90,10 @@ impl Tool for NoteWriteTool {
 pub struct NoteDoneTool;
 #[async_trait]
 impl Tool for NoteDoneTool {
+    // The agent's notes are this Mac's account's.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         notes::DONE_TOOL
     }

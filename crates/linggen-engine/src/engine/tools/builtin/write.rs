@@ -11,6 +11,10 @@ use serde_json::{json, Value};
 pub struct WriteTool;
 #[async_trait]
 impl Tool for WriteTool {
+    // This Mac's files.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Write"
     }
@@ -49,6 +53,10 @@ impl Tool for WriteTool {
 pub struct EditTool;
 #[async_trait]
 impl Tool for EditTool {
+    // This Mac's files.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Edit"
     }
@@ -92,6 +100,10 @@ impl Tool for EditTool {
 pub struct LockPathsTool;
 #[async_trait]
 impl Tool for LockPathsTool {
+    // This Mac's files.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "lock_paths"
     }
@@ -120,6 +132,10 @@ impl Tool for LockPathsTool {
 pub struct UnlockPathsTool;
 #[async_trait]
 impl Tool for UnlockPathsTool {
+    // This Mac's files.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "unlock_paths"
     }

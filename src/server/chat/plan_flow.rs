@@ -433,15 +433,23 @@ async fn run_approved_plan_task(
     let manager = state.manager.clone();
     let events_tx = state.events_tx.clone();
     let sid_default = session_id.as_deref().unwrap_or("default").to_string();
+    // The plan runs for whoever's session it is in, as the turn that made it did.
+    let judged = match super::policy::session_turn(&state, &sid_default).await {
+        Ok(judged) => judged,
+        Err(why) => {
+            super::policy::keep_refusal(&state, &sid_default, &agent_id, why).await;
+            return;
+        }
+    };
+    judged.type_engine(&state, &sid_default, &mut engine);
 
     // Where it runs, kept before anything of the run is written: in a day's
     // session its rows are the place it was made in (`turn_place::keep_in_day`).
     let place = plan_place(&manager, &sid_default, &stamp);
     let _place = super::turn_place::keep_in_day(&manager, &sid_default, &place);
     // Plan execution only calls run_agent_loop (no skill dispatch); ctx.policy
-    // is consulted only for the place's skill. Engine-level restrictions
-    // (consumer_allowed_tools, locked) are already set from the original
-    // chat request.
+    // is consulted only for the place's skill; the engine's spec is typed
+    // above for a person's session.
     let ctx = ChatRunCtx {
         state: state.clone(),
         manager: manager.clone(),
@@ -451,7 +459,7 @@ async fn run_approved_plan_task(
         session_id: session_id.clone(),
         clean_msg: String::new(),
         images: Vec::new(),
-        policy: super::policy::turn_policy(super::policy::TurnBy::Engine),
+        policy: super::policy::turn_policy(super::policy::TurnBy::InSession(&judged)),
         sender: None,
         via: None,
         start: super::TurnStart::Engine,

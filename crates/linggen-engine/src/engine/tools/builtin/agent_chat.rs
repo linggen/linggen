@@ -23,6 +23,10 @@ struct AgentChatArgs {
 pub struct AgentChatTool;
 #[async_trait]
 impl Tool for AgentChatTool {
+    // Wakes another agent, which runs as this Mac's own use.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "agent_chat"
     }

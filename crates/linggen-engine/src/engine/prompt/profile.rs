@@ -63,6 +63,18 @@ impl PromptProfile {
         }
     }
 
+    /// A person of the household — the owner's sections less what tells of
+    /// this Mac's host: no environment (its folders, shell, platform) and no
+    /// project context (its files). Their memory is off under their ceiling
+    /// (`SessionSpec::typed`).
+    pub fn person() -> Self {
+        Self {
+            include_environment: false,
+            include_project_context: false,
+            ..Self::owner()
+        }
+    }
+
     /// Consumer — restricted prompt, no owner-private sections.
     pub fn consumer() -> Self {
         Self {

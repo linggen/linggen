@@ -12,6 +12,10 @@ use std::time::Duration;
 pub struct TaskTool;
 #[async_trait]
 impl Tool for TaskTool {
+    // A delegate holds the host's tools.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Task"
     }
@@ -96,6 +100,10 @@ mod task_tests {
 pub struct SkillTool;
 #[async_trait]
 impl Tool for SkillTool {
+    // An app, judged by whose data the turn carries.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "Skill"
     }
@@ -140,6 +148,10 @@ impl Tool for SkillTool {
 pub struct RunAppTool;
 #[async_trait]
 impl Tool for RunAppTool {
+    // An app, judged by whose data the turn carries.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "RunApp"
     }

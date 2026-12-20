@@ -35,6 +35,9 @@ pub(crate) struct RightNow {
     pub elsewhere: Vec<crate::engine::agent::presence::HostActivity>,
     /// Whose data the reader carries, for the world's app lines.
     pub account: Option<crate::account::data::DataAccount>,
+    /// Whether the reader may be told this Mac's own readings
+    /// (`Tools::host_is_theirs`); without it, none of them is gathered.
+    pub host: bool,
     pub now: u64,
 }
 
@@ -71,6 +74,7 @@ impl RightNow {
         let runs_today = runs.iter().filter(|r| r.started_at >= today_start).count();
 
         let hour = lt.hour();
+        let host = tools.host_is_theirs();
         Some(Self {
             state,
             focused: p.focused,
@@ -87,10 +91,16 @@ impl RightNow {
                 17..=21 => "evening",
                 _ => "night",
             },
-            front: manager.presence_front(now),
-            mac_input_seconds: crate::engine::agent::mac_input::seconds_since_input(),
-            elsewhere: manager.presence_elsewhere(),
+            front: manager.presence_front(now).filter(|_| host),
+            mac_input_seconds: crate::engine::agent::mac_input::seconds_since_input()
+                .filter(|_| host),
+            elsewhere: if host {
+                manager.presence_elsewhere()
+            } else {
+                Vec::new()
+            },
             account: tools.data_account(),
+            host,
             now,
         })
     }
@@ -104,6 +114,7 @@ impl RightNow {
             front: Some(self.front.clone()),
             told_fault: false,
             account: self.account.clone(),
+            host: self.host,
             now: self.now,
         }
     }
@@ -144,6 +155,10 @@ impl RightNow {
 pub struct SenseTool;
 #[async_trait]
 impl Tool for SenseTool {
+    // Its readings are the reader's own (`Look::host`).
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "sense"
     }
@@ -193,6 +208,10 @@ impl Tool for SenseTool {
 pub struct RecentActivityTool;
 #[async_trait]
 impl Tool for RecentActivityTool {
+    // The log of the reader's own account.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "recent_activity"
     }

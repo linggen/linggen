@@ -1,5 +1,6 @@
 mod builtin;
 use crate::util::LockExt;
+pub use builtin::builtin_reaches_host;
 pub use builtin::builtin_tier;
 pub use builtin::{TELL_VOICE, TEXT_SIDE};
 pub(crate) use builtin::builtin_card;
@@ -699,6 +700,12 @@ impl Tools {
     /// The account whose data this run carries (`session_policy::account_under`).
     pub fn data_account(&self) -> Option<crate::account::data::DataAccount> {
         crate::engine::session_policy::account_under(self.session_policy.as_ref())
+    }
+
+    /// Whether this turn may reach this Mac's host — its tools and its own
+    /// readings (`session_policy::host_is_theirs`).
+    pub fn host_is_theirs(&self) -> bool {
+        crate::engine::session_policy::host_is_theirs(self.session_policy.as_ref())
     }
 
     /// Where a call stands: the running turn's place, else — a call no turn

@@ -82,6 +82,13 @@ pub trait Tool: Send + Sync {
     /// tool can run.
     fn tier(&self) -> PermissionMode;
 
+    /// Whether this tool reaches this Mac's host: its files, shell,
+    /// processes, network or the owner's own things on it. A turn whose
+    /// data is not this Mac's account's never holds one
+    /// (`session_policy::host_is_theirs`). No default: every tool answers,
+    /// and a new one does not compile until it does.
+    fn reaches_host(&self) -> bool;
+
     /// JSON Schema for the tool's arguments — for the native
     /// function-calling `tools` API parameter.
     fn args_schema(&self) -> Value;
@@ -203,6 +210,15 @@ pub(super) fn lookup_all(name: &str) -> impl Iterator<Item = &'static Arc<dyn To
     registry()
         .iter()
         .filter(move |t| t.name() == name || t.aliases().contains(&name))
+}
+
+/// Whether the built-in tool `name` (or alias) reaches this Mac's host
+/// ([`Tool::reaches_host`]); `None` when no built-in has the name.
+pub fn builtin_reaches_host(name: &str) -> Option<bool> {
+    let mut found = lookup_all(name).peekable();
+    found.peek()?;
+    // An old name several tools answer to reaches the host if any of them does.
+    Some(found.any(|t| t.reaches_host()))
 }
 
 /// Public tier lookup used by `engine::permission::tool_action_tier`.

@@ -31,6 +31,21 @@ impl ToolRegistry {
             || self.skill_tools.contains_key(name)
     }
 
+    /// Whether the tool `name` reaches this Mac's host
+    /// (`session_policy::host_is_theirs`): a built-in answers itself
+    /// (`Tool::reaches_host`); an app's own tool does not — it runs in the
+    /// root of the account the turn carries, judged at each call
+    /// (`Tools::reach_app`). Anything else — an MCP server's tool, a tool no
+    /// app owns, a name nothing has — does: closed unless known.
+    pub fn reaches_host(&self, name: &str) -> bool {
+        if let Some(host) = tools::builtin_reaches_host(name) {
+            return host;
+        }
+        self.skill_tools
+            .get(name)
+            .is_none_or(|tool| tool.skill_name.is_none())
+    }
+
     pub async fn execute(&self, call: ToolCall) -> Result<ToolResult> {
         // 1. Built-in engine tools (Read, Edit, Bash, ...). Memory is not
         //    among them — it is an MCP server, routed by qualified name in

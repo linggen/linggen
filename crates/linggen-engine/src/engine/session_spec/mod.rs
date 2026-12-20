@@ -384,10 +384,13 @@ impl SessionSpec {
         if !keeps_caller {
             self.tools = Tools::Lead;
         }
+        // The store is this Mac's account's: a turn that is not its own use
+        // carries none of it, whatever its level (`host_is_theirs`).
+        let owners = crate::engine::session_policy::host_is_theirs(Some(&policy));
         self.policy = Some(policy);
-        self.memory = match ceiling {
-            Some(_) => Memory::None,
-            None => memory,
+        self.memory = match (ceiling, owners) {
+            (None, true) => memory,
+            _ => Memory::None,
         };
         self.framing = Framing::Turn;
         self.driver = Driver::Typed;

@@ -12,6 +12,10 @@ use std::time::Duration;
 pub struct BashTool;
 #[async_trait]
 impl Tool for BashTool {
+    // This Mac's shell.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "Bash"
     }

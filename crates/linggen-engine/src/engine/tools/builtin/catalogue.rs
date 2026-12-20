@@ -12,6 +12,10 @@ pub struct UseTool;
 
 #[async_trait]
 impl Tool for FindTools {
+    // A directory: each tool it names is judged itself.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str { "find_tools" }
     fn description(&self) -> &'static str { "Find a tool of yours, or read how to use one. Leave `what` out for the directory, or give a tool's name, a folder, or a few words." }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }
@@ -39,6 +43,10 @@ fn listed(entries: &[Entry]) -> String {
 
 #[async_trait]
 impl Tool for UseTool {
+    // Runs a tool by name: that tool is judged itself.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str { "use_tool" }
     fn description(&self) -> &'static str { "Run one of your tools by its name from the directory." }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }

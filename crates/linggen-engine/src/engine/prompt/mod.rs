@@ -1500,6 +1500,7 @@ impl AgentEngine {
         // tools, reach no app from outside the one they stand in.
         let held_to_app = self.is_app_session() && self.place_tools() == PlaceTools::AppOnly;
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
+            || self.off_host(name)
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
             || self.not_in_a_voices_hand(name)
             || self.kept_from_her(name)

@@ -691,8 +691,10 @@ async fn in_flight_downgrade_from_edit_to_chat_blocks_write_and_never_elevates()
     ));
     let mut e = AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap();
     e.session_permissions.set_path_mode("*", Edit);
-    let acct = crate::account::data::DataAccount::Account("acct-a".into());
-    let initial_policy = SessionPolicy::person(vec!["app-a".into()], vec!["m".into()], Some(acct.clone()));
+    // Another account's turn holds no Write at all (`host_is_theirs`): the
+    // downgrade is shown on a turn that does, this Mac's own use under a
+    // device's ceiling.
+    let initial_policy = SessionPolicy::owner();
     SessionSpec::unclaimed(Some("user".into()))
         .typed(initial_policy.clone(), Memory::None, Some(Edit))
         .apply(&mut e);

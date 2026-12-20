@@ -26,6 +26,10 @@ fn scope(tools: &Tools) -> Result<(std::sync::Arc<crate::engine::agent::AgentMan
 pub struct TaskListTool;
 #[async_trait]
 impl Tool for TaskListTool {
+    // This Mac's background tasks.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str { "TaskList" }
     fn description(&self) -> &'static str { "List background tasks you started in this session." }
     fn tier(&self) -> PermissionMode { PermissionMode::Read }
@@ -41,6 +45,10 @@ impl Tool for TaskListTool {
 pub struct TaskOutputTool;
 #[async_trait]
 impl Tool for TaskOutputTool {
+    // This Mac's background tasks.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "TaskOutput"
     }
@@ -90,6 +98,10 @@ impl Tool for TaskOutputTool {
 pub struct TaskStopTool;
 #[async_trait]
 impl Tool for TaskStopTool {
+    // This Mac's background tasks.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "TaskStop"
     }

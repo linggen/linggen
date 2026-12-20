@@ -38,7 +38,9 @@ memory decisions called out below. A listed tool still needs permission.
 
 The table sets the baseline; it cannot widen a caller's standing. Path grants
 are checked under the current place. A device below owner level has a hard
-ceiling: it cannot ask past it or borrow the owner's memory. Session-wide
+ceiling: it cannot ask past it or borrow the owner's memory. A turn whose data
+is another account's holds none of this Mac's host's tools and is told none of
+its own readings, at any level ([the Mac's host is its account's](permission-spec.md#people)). Session-wide
 withheld tools stay withheld in every place and in children. See
 [Effective tools and permissions](agent-spec.md#effective-tools-and-permissions)
 and the [permission spec](permission-spec.md).
@@ -662,6 +664,13 @@ are not shown, and switching back finds them as they were. Nothing is moved,
 merged or deleted by a switch; a run under way finishes in its own session.
 One rule decides it, `server::day_session::may_enter`
 ([permission spec](permission-spec.md#a-paired-devices-standing-follows-its-account)).
+
+A turn's policy is its session's person's. A typed turn takes its sender's;
+a turn nobody typed — a task end, a delivered agent message, her turn told in
+a session, a restart's continue turn, a plan run, a light reply — takes the
+policy of whoever's session it runs in (`chat::policy::session_turn`): the
+owner's in the owner's own sessions, and in another person's that person's,
+with their level and limit, as their typed turn would.
 
 ### Old Claude sessions
 

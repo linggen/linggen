@@ -52,6 +52,11 @@ pub struct Look<'a> {
     /// account reaches the app, and the other device and the doorbell are
     /// this account's (`None`: none of them).
     pub account: Option<crate::account::data::DataAccount>,
+    /// Whether the reader may be told this Mac's own readings — its disk,
+    /// the devices connected to it, the Linggen page in front of it: only a
+    /// reader whose data is this Mac's account's
+    /// (`engine::session_policy::host_is_theirs`).
+    pub host: bool,
     /// Unix seconds.
     pub now: u64,
 }
@@ -59,8 +64,12 @@ pub struct Look<'a> {
 /// The groups in the order they are shown.
 pub fn groups(look: &Look) -> Vec<Group> {
     let mut out: Vec<Group> = Vec::new();
-    out.extend(Group::of(Keep::Always, super::state::own_lines()));
-    let front = look.front.as_ref().map(|f| {
+    // This Mac's own readings are its account's alone (lock:
+    // `world::tests::the_macs_own_readings_are_read_here_alone`).
+    if look.host {
+        out.extend(Group::of(Keep::Always, super::state::own_lines()));
+    }
+    let front = look.front.as_ref().filter(|_| look.host).map(|f| {
         front_line(
             f.as_ref(),
             super::stretch::in_front(look.now),

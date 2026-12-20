@@ -13,6 +13,8 @@ pub(crate) mod open_lan;
 pub(crate) mod live_talk;
 #[cfg(test)]
 mod lock_scan;
+#[cfg(test)]
+mod host_lock;
 mod mac_tools;
 mod mcp;
 mod mcp_agent;

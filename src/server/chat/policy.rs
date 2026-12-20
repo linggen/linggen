@@ -32,8 +32,10 @@ pub(crate) enum TurnBy<'a> {
     Consumer,
     /// A typed turn from the owner, including their own paired devices.
     Owner,
-    /// The engine's own turns, including task ends in the owner's sessions.
-    Engine,
+    /// A turn nobody typed — a task end, a delivered message, her turn told
+    /// there, a plan run, a light reply — judged by whose session it runs in
+    /// ([`session_turn`]): never the owner's policy in another person's.
+    InSession(&'a SessionTurn),
     /// The prompt export: what the owner's turn at the page's place sends.
     Export,
 }
@@ -50,9 +52,11 @@ pub(crate) fn turn_policy(by: TurnBy<'_>) -> SessionPolicy {
             SessionPolicy::person(ceiling.skills, ceiling.models, person.data_account())
         }
         TurnBy::Consumer => SessionPolicy::consumer(room_ceiling()),
-        TurnBy::Person { .. } | TurnBy::Owner | TurnBy::Engine | TurnBy::Export => {
-            SessionPolicy::owner()
-        }
+        TurnBy::InSession(SessionTurn::Persons(turn)) => turn.policy.clone(),
+        TurnBy::Person { .. }
+        | TurnBy::Owner
+        | TurnBy::InSession(SessionTurn::Owners)
+        | TurnBy::Export => SessionPolicy::owner(),
     }
 }
 
@@ -268,6 +272,7 @@ fn remote_choices_respect_both_caps_and_never_restore_local_full() {
 
 /// A household turn admitted under its person's current settings. Its use
 /// is charged to the same person that the decision was made for.
+#[derive(Debug)]
 pub(crate) struct PersonTurn {
     person: Person,
     pub policy: SessionPolicy,
@@ -309,6 +314,85 @@ pub(crate) async fn person_turn(
         policy,
         level: device_level.map_or(level, |stamp| stamp.min(level)),
     })
+}
+
+/// Whose session a turn nobody typed runs in, and so what it runs under
+/// (`TurnBy::InSession`).
+#[derive(Debug)]
+pub(crate) enum SessionTurn {
+    /// The owner's own session, or no stored one: this Mac's own use.
+    Owners,
+    /// A household person's session: judged as their typed turn is, by their
+    /// current settings and at their level.
+    Persons(PersonTurn),
+}
+
+/// The turn nobody typed in `session`, judged by whose session it is — the
+/// one door every such turn passes (`TurnBy::InSession`). A person's session
+/// gives their policy and level, or their refusal (no shared model, over
+/// their limit); any other session is the owner's.
+pub(crate) async fn session_turn(
+    state: &ServerState,
+    session: &str,
+) -> Result<SessionTurn, Refusal> {
+    let Some(person) = people::household_person_of_session(state, session) else {
+        return Ok(SessionTurn::Owners);
+    };
+    person_turn(state, person, None)
+        .await
+        .map(SessionTurn::Persons)
+}
+
+impl SessionTurn {
+    /// The person's turn, when the session is a person's.
+    pub(crate) fn person(&self) -> Option<&PersonTurn> {
+        match self {
+            Self::Owners => None,
+            Self::Persons(turn) => Some(turn),
+        }
+    }
+
+    /// The ceiling the turn stands under: the person's level in theirs.
+    pub(crate) fn ceiling(&self) -> Option<PermissionMode> {
+        self.person().map(|turn| turn.level)
+    }
+
+    /// Type `engine`'s spec for this turn in `session`: in a person's
+    /// session their policy under their level, as their typed turn is
+    /// (`chat::typed_spec`); the owner's session keeps the spec it has.
+    pub(crate) fn type_engine(
+        &self,
+        state: &Arc<ServerState>,
+        session: &str,
+        engine: &mut AgentEngine,
+    ) {
+        let Some(turn) = self.person() else {
+            return;
+        };
+        let creator = state
+            .manager
+            .global_sessions
+            .get_session_meta(session)
+            .ok()
+            .flatten()
+            .map(|meta| meta.creator)
+            .unwrap_or_default();
+        super::typed_spec(
+            state,
+            session,
+            engine,
+            &turn.policy,
+            (&creator, Some(turn.level)),
+        )
+        .apply(engine);
+    }
+
+    /// Count the turn's use to its person, when it is a person's.
+    pub(crate) async fn count(&self, state: &ServerState, engine: &mut AgentEngine) {
+        if let Some(turn) = self.person() {
+            turn.count(state, engine).await;
+        }
+    }
 }
 
 /// An unattended or already queued turn has no HTTP reply. Keep its refusal
@@ -477,11 +561,12 @@ mod tests {
         people
     }
 
-    /// The engine's own turns and the export are the owner's; so is a
-    /// request typed as the owner's, or by the owner's own phone.
+    /// A turn nobody typed in the owner's session, the export, and a request
+    /// typed as the owner's, or by the owner's own phone, are the owner's.
     #[test]
-    fn the_engine_the_export_and_the_owner_run_under_the_owners_policy() {
-        for by in [TurnBy::Engine, TurnBy::Export, TurnBy::Owner] {
+    fn the_owners_session_the_export_and_the_owner_run_under_the_owners_policy() {
+        let owners = super::SessionTurn::Owners;
+        for by in [TurnBy::InSession(&owners), TurnBy::Export, TurnBy::Owner] {
             assert_eq!(turn_policy(by), SessionPolicy::owner(), "{by:?}");
         }
         let owners_phone = crate::server::person::Person::test_owner().wire();

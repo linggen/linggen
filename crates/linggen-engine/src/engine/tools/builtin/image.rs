@@ -16,6 +16,10 @@ use std::time::Duration;
 pub struct GenerateImageTool;
 #[async_trait]
 impl Tool for GenerateImageTool {
+    // Writes a file on this Mac.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "GenerateImage"
     }

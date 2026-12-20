@@ -34,6 +34,8 @@ pub(crate) async fn reply_in_session(
     let place = crate::engine::turn_place::TurnPlace::of_session(Some(&meta));
     let _mark = state.manager.global_sessions.running_places.mark(session_id, crate::engine::side::Side::Text, &place);
     let mut engine = engine.lock().await;
+    let judged = super::policy::session_turn(&state, session_id).await.ok()?;
+    judged.type_engine(&state, session_id, &mut engine);
     let ctx = ChatRunCtx {
         state: state.clone(),
         manager: state.manager.clone(),
@@ -43,7 +45,7 @@ pub(crate) async fn reply_in_session(
         session_id: Some(session_id.to_string()),
         clean_msg: String::new(),
         images: Vec::new(),
-        policy: super::policy::turn_policy(super::policy::TurnBy::Engine),
+        policy: super::policy::turn_policy(super::policy::TurnBy::InSession(&judged)),
         sender: None,
         via: None,
         // Not a turn of hers: another agent's, answered as any is.
@@ -85,6 +87,8 @@ pub(crate) async fn reply_now(
     let root = crate::util::resolve_path(std::path::Path::new(&meta.cwd));
     let engine = state.manager.get_or_create_session_agent(session_id, &root, agent).await.ok()?;
     let mut engine = engine.lock().await;
+    let judged = super::policy::session_turn(&state, session_id).await.ok()?;
+    judged.type_engine(&state, session_id, &mut engine);
     let ctx = ChatRunCtx {
         state: state.clone(),
         manager: state.manager.clone(),
@@ -94,7 +98,7 @@ pub(crate) async fn reply_now(
         session_id: Some(session_id.to_string()),
         clean_msg: String::new(),
         images: Vec::new(),
-        policy: super::policy::turn_policy(super::policy::TurnBy::Engine),
+        policy: super::policy::turn_policy(super::policy::TurnBy::InSession(&judged)),
         sender: None,
         via: None,
         // Not a turn of hers: another agent's, answered as any is.

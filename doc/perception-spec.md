@@ -59,6 +59,17 @@ page is in front and since when (`in front: the notes page since 14:02 (25 min)`
 ever named); one line per app; the phone's lines under its name and age (§ 6);
 the doorbell (§ 4). Only the disk and device lines are published to the phone.
 
+**The Mac's own readings are its account's.** Its disk, the devices connected
+to it and the page in front of it are told only to a reader whose data is this
+Mac's account's (`perception::world::Look::host`, from
+`engine::session_policy::host_is_theirs`; `permission-spec.md` § The Mac's host
+is its account's). Another account's turn — or no account's — is given its own
+app lines, its own devices and its own doorbell, and none of these; `sense`
+reads the same `Look`, and leaves out the Mac's input and the coding tools'
+activity too. Only the world block (behind `look.host`) and `state::share` (the
+publish to this account's own devices) read them, a lock holds
+(`server::host_lock`).
+
 **Budget.** At most 1,600 characters, bullets included. Over it, app lines go
 first (oldest reading first), then the phone's lines as one group; machine, front
 line and doorbell stay. No line is cut. Compaction leaves old blocks out of its

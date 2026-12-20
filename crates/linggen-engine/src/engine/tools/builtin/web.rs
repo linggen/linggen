@@ -11,6 +11,10 @@ use serde_json::{json, Value};
 pub struct WebSearchTool;
 #[async_trait]
 impl Tool for WebSearchTool {
+    // The cloud's search.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "WebSearch"
     }
@@ -90,6 +94,10 @@ fn search_error_code(msg: &str) -> &'static str {
 pub struct WebFetchTool;
 #[async_trait]
 impl Tool for WebFetchTool {
+    // Reaches this Mac's network (LAN, loopback).
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "WebFetch"
     }

@@ -30,6 +30,10 @@ struct AppToolArgs {
 pub struct AppTool;
 #[async_trait]
 impl Tool for AppTool {
+    // An app, judged by whose data the turn carries.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         "AppTool"
     }

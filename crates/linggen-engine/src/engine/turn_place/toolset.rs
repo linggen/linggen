@@ -291,10 +291,20 @@ impl AgentEngine {
     /// Why a call `is_withheld` refuses was kept from this turn, as its
     /// result says: a live voice is sent to her text side.
     pub(crate) fn why_withheld(&self, name: &str) -> &'static str {
+        if self.off_host(name) {
+            return "this Mac's own tools are its account's, not this turn's";
+        }
         match self.session_spec.driver == Driver::LiveVoice && !self.in_hand(name) {
             true => "not in your hand: ask your text side (text_side, op ask)",
             false => "withheld: not available on this turn",
         }
+    }
+
+    /// A tool of this Mac's host in a turn whose data is not this Mac's
+    /// account's (`session_policy::host_is_theirs`): never offered, and
+    /// refused if named (`is_withheld`), at any level.
+    pub(crate) fn off_host(&self, name: &str) -> bool {
+        !self.tools.builtins.host_is_theirs() && self.tools.reaches_host(name)
     }
 
     /// Whether this turn may tell a live voice (`tell_voice`): Ling's own

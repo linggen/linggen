@@ -6,8 +6,9 @@
 //!
 //! Three kinds of asker (the server's `chat::policy::turn_policy` picks):
 //! - **Owner**: no restrictions, full prompt, full control.
-//! - **Person** of the household (another paired phone): the owner's session
-//!   and prompt, held to the apps and models the owner gave them.
+//! - **Person** of the household (another paired phone): their own session,
+//!   held to the apps and models the owner gave them, and to none of this
+//!   Mac's host ([`host_is_theirs`]).
 //! - **Consumer** (a room's guest): room_config ceiling, locked session, restricted prompt.
 //!
 //! Session mode (admin/edit/read/chat) is a separate axis — it controls what
@@ -87,6 +88,25 @@ pub fn account_under(policy: Option<&SessionPolicy>) -> Option<DataAccount> {
     }
 }
 
+/// Whether a run under `policy` may reach this Mac's host: its files, shell,
+/// processes and network, its own readings (disk, connected devices, the page
+/// in front) and the owner's memory. These are the account this Mac is signed
+/// in to's (`doc/permission-spec.md` § The Mac's host is its account's), so
+/// only a run that carries this Mac's own use does (`None` for policy: a run
+/// no person claimed — a mission, a delegate). Another account's turn, one
+/// that named no account, and a room's guest never do, at any level.
+///
+/// The one place this is decided; the toolset (`AgentEngine::is_withheld`),
+/// the world (`perception::world::Look::host`) and the memory a turn carries
+/// (`SessionSpec::typed`) ask it through `Tools::host_is_theirs` or here.
+pub fn host_is_theirs(policy: Option<&SessionPolicy>) -> bool {
+    let Some(policy) = policy else {
+        return true;
+    };
+    // A room's guest is locked: the readings are the owner's.
+    policy.whose == Whose::ThisMac && !policy.locked
+}
+
 impl SessionPolicy {
     /// Owner policy — no restrictions, full prompt.
     pub fn owner() -> Self {
@@ -112,9 +132,10 @@ impl SessionPolicy {
         }
     }
 
-    /// A household person's policy — the owner's session and prompt, held to
-    /// the apps and the models the owner gave them. Their tools are decided by
-    /// the level their turn stands at (`SessionSpec::typed`), not here.
+    /// A household person's policy — held to the apps and the models the
+    /// owner gave them, with a prompt that tells nothing of this Mac's host.
+    /// Their tools are the level's their turn stands at (`SessionSpec::typed`),
+    /// less every tool that reaches this Mac's host ([`host_is_theirs`]).
     /// `account`: theirs (`None`: they named none, and reach no app).
     pub fn person(skills: Vec<String>, models: Vec<String>, account: Option<DataAccount>) -> Self {
         Self {
@@ -122,7 +143,7 @@ impl SessionPolicy {
             allowed_skills: Some(skills.into_iter().collect()),
             allowed_models: Some(models),
             locked: false,
-            prompt_profile: super::prompt::profile::PromptProfile::owner(),
+            prompt_profile: super::prompt::profile::PromptProfile::person(),
             whose: account.map_or(Whose::NoAccount, Whose::Account),
         }
     }
@@ -207,3 +228,36 @@ pub type AuthorityCheck = std::sync::Arc<
         > + Send
         + Sync,
 >;
+
+#[cfg(test)]
+mod host_tests {
+    use super::*;
+
+    /// Only this Mac's own use reaches its host: the owner's turns and a run
+    /// no person claimed. Another account's person, one who named none, and
+    /// a room's guest never do — whatever account the person names.
+    #[test]
+    fn only_this_macs_own_use_reaches_its_host() {
+        assert!(host_is_theirs(None), "a mission or a delegate");
+        assert!(host_is_theirs(Some(&SessionPolicy::owner())));
+        let friend = DataAccount::Account("u-friend".into());
+        for person in [
+            SessionPolicy::person(vec![], vec![], Some(friend)),
+            SessionPolicy::person(vec![], vec![], None),
+            // Even one naming this Mac's account: a person is never its use.
+            SessionPolicy::person(vec![], vec![], Some(crate::account::data::this_mac())),
+            SessionPolicy::consumer(ConsumerCeiling::default()),
+        ] {
+            assert!(!host_is_theirs(Some(&person)), "{person:?}");
+        }
+    }
+
+    /// A person's prompt tells nothing of this Mac: no environment, no
+    /// project files.
+    #[test]
+    fn a_persons_prompt_tells_nothing_of_the_host() {
+        let profile = SessionPolicy::person(vec![], vec![], None).prompt_profile;
+        assert!(!profile.include_environment && !profile.include_project_context);
+        assert!(SessionPolicy::owner().prompt_profile.include_environment);
+    }
+}

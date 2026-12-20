@@ -633,12 +633,21 @@ pub(super) async fn deliver_to_chat_agent(
 
     {
         let mut engine = agent.lock().await;
+        // Delivered in a person's session, it runs for that person.
+        let judged = match crate::server::chat::policy::session_turn(&state, &session_id).await {
+            Ok(judged) => judged,
+            Err(why) => {
+                crate::server::chat::policy::keep_refusal(&state, &session_id, &to, why).await;
+                return;
+            }
+        };
         // Loop-break: this turn was reached via agent_chat → it can't agent_chat
         // onward. Mark/clear INSIDE the engine lock so the flag's lifetime matches
         // exactly the turn that owns the engine — a concurrent turn on the same
         // session can't observe or clear another turn's mark.
         state.manager.mark_agent_chat_session(&session_id);
         engine.set_parent_agent(None);
+        judged.type_engine(&state, &session_id, &mut engine);
         let ctx = crate::server::chat::ChatRunCtx {
             via: None,
             state: state.clone(),
@@ -649,7 +658,9 @@ pub(super) async fn deliver_to_chat_agent(
             session_id: Some(session_id.clone()),
             clean_msg: message,
             images: Vec::new(),
-            policy: crate::server::chat::policy::turn_policy(crate::server::chat::policy::TurnBy::Engine),
+            policy: crate::server::chat::policy::turn_policy(
+                crate::server::chat::policy::TurnBy::InSession(&judged),
+            ),
             sender: Some(from.clone()),
             start: crate::server::chat::TurnStart::Engine,
             place: delivered_place(&state, &session_id, app.as_deref()),
@@ -663,6 +674,7 @@ pub(super) async fn deliver_to_chat_agent(
             (crate::engine::turn_place::entrance::LiveState::Read, crate::server::chat::ModelBy::TheMembersKeptModel),
         )
         .await;
+        judged.count(&state, &mut engine).await;
         state.manager.clear_agent_chat_session(&session_id);
     }
 

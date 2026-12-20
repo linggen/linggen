@@ -13,6 +13,10 @@ pub struct SendMessageTool;
 
 #[async_trait]
 impl Tool for SendMessageTool {
+    // This Mac's background tasks.
+    fn reaches_host(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "SendMessage"
     }

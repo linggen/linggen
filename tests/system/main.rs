@@ -30,6 +30,7 @@ mod drawing;
 mod fixtures;
 mod frame_account;
 mod held_tasks;
+mod host_gate;
 mod heralds;
 mod home_entries;
 mod kept_moments;

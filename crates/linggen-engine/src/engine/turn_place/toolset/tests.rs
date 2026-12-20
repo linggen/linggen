@@ -311,3 +311,53 @@ fn the_voices_hand_is_instant_but_one_search() {
     engine.active_skill.set(Some(app("")));
     assert!(!engine.is_instant("Look"), "an app names its instant tools, or has none");
 }
+
+/// Another account's turn holds none of this Mac's host's tools, at any
+/// level: its files, shell, background tasks, MCP servers (the owner's
+/// memory among them) and a name nothing knows are withheld — offered never,
+/// refused if named — while its apps' own tools, its cloud search and its
+/// question to the person stay. The owner's turn holds them all.
+#[test]
+fn another_accounts_turn_holds_none_of_the_hosts_tools() {
+    let app_tool = |skill: Option<&str>| -> crate::engine::skill_tool::SkillToolDef {
+        let def = serde_json::json!({ "name": "Look", "description": "d", "cmd": "sh look.sh" });
+        let mut def: crate::engine::skill_tool::SkillToolDef = serde_json::from_value(def).unwrap();
+        def.skill_name = skill.map(str::to_string);
+        def
+    };
+    let host = [
+        "Bash",
+        "Read",
+        "Write",
+        "Edit",
+        "Glob",
+        "Grep",
+        "Task",
+        "WebFetch",
+        "agent_chat",
+        "TaskOutput",
+        "mcp__memory__memory_search",
+        "NoSuchTool",
+        "Loose",
+    ];
+    let kept = ["AppTool", "Skill", "WebSearch", "AskUser", "sense", "Look", "use_tool"];
+    let account = crate::account::data::DataAccount::Account("u-friend".into());
+    let friend = SessionPolicy::person(vec!["zz-app".into()], vec!["m".into()], Some(account));
+    for level in [PermissionMode::Chat, PermissionMode::Read, PermissionMode::Edit] {
+        let mut engine = turn_of("ling", &meta("sess-day-2026-11-16-p-75"), friend.clone(), Some(level));
+        engine.tools.skill_tools.insert("Look".into(), app_tool(Some("zz-app")));
+        engine.tools.skill_tools.insert("Loose".into(), app_tool(None));
+        for tool in host {
+            assert!(engine.is_withheld(tool), "{level:?}: {tool} offered to another account");
+        }
+        for tool in kept {
+            assert!(!engine.is_withheld(tool), "{level:?}: {tool} withheld from another account");
+        }
+        assert_eq!(engine.why_withheld("Bash"), "this Mac's own tools are its account's, not this turn's");
+    }
+    let mut owner = turn_of("ling", &meta("sess-day-2026-11-16"), SessionPolicy::owner(), None);
+    owner.tools.skill_tools.insert("Look".into(), app_tool(Some("zz-app")));
+    for tool in ["Bash", "Read", "Write", "Task", "WebFetch", "mcp__memory__memory_search", "Look"] {
+        assert!(!owner.is_withheld(tool), "{tool} withheld from the owner");
+    }
+}

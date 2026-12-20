@@ -21,6 +21,10 @@ const OPS: [&str; 5] = ["read", "ask", "remember", "drop", "answer"];
 pub struct TextSideTool;
 #[async_trait]
 impl Tool for TextSideTool {
+    // The turn's own text side.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         TEXT_SIDE
     }

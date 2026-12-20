@@ -227,6 +227,15 @@ async fn run_at(
     let Turn {
         session_id, root, ..
     } = turn;
+    // Her turn runs as whoever's session it is told in: in another
+    // person's, theirs (`chat::policy::session_turn`).
+    let judged = match crate::server::chat::policy::session_turn(state, session_id).await {
+        Ok(judged) => judged,
+        Err(why) => {
+            tracing::info!("[yinyue] no turn in {session_id}: {}", why.status());
+            return None;
+        }
+    };
     // An engine-authored kickoff is a hidden row (a person's words are left
     // alone); the speaking contract is attached as the turn reads it
     // (`ChatRunCtx::labeled_msg`).
@@ -281,7 +290,7 @@ async fn run_at(
         if origin == Origin::AgentChat {
             state.manager.mark_agent_chat_session(session_id);
         }
-        let (policy, cap) = prepare_her_engine(state, &mut engine, turn, pet).await;
+        let (policy, cap) = prepare_her_engine(state, &mut engine, turn, pet, &judged).await;
 
         let ctx = crate::server::chat::ChatRunCtx {
             via: None,
@@ -310,6 +319,7 @@ async fn run_at(
         )
         .await;
 
+        judged.count(state, &mut engine).await;
         if origin == Origin::AgentChat {
             state.manager.clear_agent_chat_session(session_id);
         }
@@ -339,8 +349,9 @@ async fn prepare_her_engine(
     engine: &mut crate::engine::AgentEngine,
     turn: &Turn,
     pet: &crate::config::PetConfig,
+    judged: &crate::server::chat::policy::SessionTurn,
 ) -> (crate::engine::session_policy::SessionPolicy, Option<usize>) {
-    let policy = ready_for_turn(engine, turn, pet);
+    let policy = ready_for_turn(engine, turn, pet, judged);
     apply_her_model(state, engine, &turn.session_id, pet).await;
     // At an app's table the session's recall policy is the app's: no
     // biography, no core block (`chat::turn_place::turn_creator`).
@@ -361,13 +372,14 @@ async fn prepare_her_engine(
 /// `agent_run` continued in her session, a restart's continue turn — in
 /// whatever session it is told: prepared as her own door prepares an
 /// engine-started turn (`prepare_her_engine`), her recall and her model
-/// among it. `place`: where the turn stands. The policy it runs under, and
-/// her live-message cap.
+/// among it, as `judged` says whose session it is. `place`: where the turn
+/// stands. The policy it runs under, and her live-message cap.
 pub(crate) async fn prepare_told_turn(
     state: &Arc<ServerState>,
     engine: &mut crate::engine::AgentEngine,
     (session_id, root, place): (&str, &std::path::Path, &crate::engine::turn_place::TurnPlace),
     language: Option<String>,
+    judged: &crate::server::chat::policy::SessionTurn,
 ) -> (crate::engine::session_policy::SessionPolicy, Option<usize>) {
     let pet = state.manager.get_config_snapshot().await.pet;
     let turn = Turn {
@@ -379,7 +391,7 @@ pub(crate) async fn prepare_told_turn(
         heard: None,
         place: place.clone(),
     };
-    prepare_her_engine(state, engine, &turn, &pet).await
+    prepare_her_engine(state, engine, &turn, &pet, judged).await
 }
 
 /// Her place in the session's turn line, with the admission gate to hold
@@ -566,20 +578,25 @@ fn turn_settings(turn: &Turn, origin: Origin) -> crate::engine::turn_place::Turn
 
 /// Set her engine up for one turn. Idempotent — her engine outlives the
 /// turn, and this picks up live settings edits. Returns the policy the turn
-/// runs under.
+/// runs under: whose session it is told in says (`judged`).
 fn ready_for_turn(
     engine: &mut crate::engine::AgentEngine,
     turn: &Turn,
     pet: &crate::config::PetConfig,
+    judged: &crate::server::chat::policy::SessionTurn,
 ) -> crate::engine::session_policy::SessionPolicy {
+    use crate::server::chat::policy::{turn_policy, TurnBy};
     engine.set_parent_agent(None);
 
-    // Her turn is a person's session, not a task: the owner policy's
-    // profile, applied to the engine (a fresh engine's default profile
-    // frames the turn as an autonomous task — a second "Task:" message).
-    let policy = crate::server::chat::policy::turn_policy(crate::server::chat::policy::TurnBy::Engine);
+    // Her turn is a person's session, not a task: its policy's profile,
+    // applied to the engine (a fresh engine's default profile frames the
+    // turn as an autonomous task — a second "Task:" message). In the
+    // owner's session the owner's, with the owner's memory; in another
+    // person's theirs, under their level, with none of it.
+    let policy = turn_policy(TurnBy::InSession(judged));
     let typed = policy.clone();
-    engine.respec(|spec| *spec = spec.clone().typed(typed, crate::engine::session_spec::Memory::Full, None));
+    let ceiling = judged.ceiling();
+    engine.respec(|spec| *spec = spec.clone().typed(typed, crate::engine::session_spec::Memory::Full, ceiling));
 
     // Her memory tools act for the session she speaks in: a write is stamped
     // with it (`source_session`), and a table whose skill keeps memory holds
@@ -623,10 +640,14 @@ pub(crate) fn resolve_pet_model(setting: &str) -> Option<String> {
 mod tests {
     use super::*;
 
+    /// Her turns here are told in the owner's own session.
+    const OWNERS: crate::server::chat::policy::SessionTurn =
+        crate::server::chat::policy::SessionTurn::Owners;
+
     /// Her engine as her turn starts: made ready, and begun with what the
     /// turn sets for itself (`run_session_turn` begins it).
     fn ready(engine: &mut crate::engine::AgentEngine, turn: &Turn) {
-        ready_for_turn(engine, turn, &Default::default());
+        ready_for_turn(engine, turn, &Default::default(), &OWNERS);
         engine.begin_turn(turn_settings(turn, Origin::Person));
     }
 
@@ -635,7 +656,7 @@ mod tests {
     fn begun(start: crate::server::chat::TurnStart) -> crate::engine::turn_place::TurnSettings {
         let mut engine = her_engine();
         let turn = turn(true);
-        ready_for_turn(&mut engine, &turn, &Default::default());
+        ready_for_turn(&mut engine, &turn, &Default::default(), &OWNERS);
         engine.begin_turn(start.settings(turn_settings(&turn, start.origin())));
         engine.turn_settings()
     }
@@ -667,7 +688,7 @@ mod tests {
         let heard = |start: TurnStart, words: Option<&str>| {
             let mut engine = her_engine();
             let turn = Turn { heard: words.map(str::to_string), ..turn(true) };
-            ready_for_turn(&mut engine, &turn, &Default::default());
+            ready_for_turn(&mut engine, &turn, &Default::default(), &OWNERS);
             engine.begin_turn(start.settings(turn_settings(&turn, start.origin())));
             engine.turn_settings().heard
         };

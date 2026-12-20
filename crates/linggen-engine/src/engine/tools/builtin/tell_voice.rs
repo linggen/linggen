@@ -65,6 +65,10 @@ struct Args {
 pub struct TellVoiceTool;
 #[async_trait]
 impl Tool for TellVoiceTool {
+    // The turn's own live voice.
+    fn reaches_host(&self) -> bool {
+        false
+    }
     fn name(&self) -> &'static str {
         TELL_VOICE
     }

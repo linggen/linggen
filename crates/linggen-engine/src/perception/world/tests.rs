@@ -162,3 +162,38 @@ fn what_is_in_front_and_since_when_or_that_nothing_is() {
         "no Linggen page in front"
     );
 }
+
+/// This Mac's own readings — its disk, its devices, the page in front of
+/// it — are told only to a reader whose data is this Mac's account's
+/// (`Look::host`); another account's reader is told none of them.
+#[test]
+fn the_macs_own_readings_go_only_to_its_own_account() {
+    let look = |host: bool| Look {
+        session_id: None,
+        mark: false,
+        door: false,
+        front: Some(None),
+        told_fault: false,
+        account: Some(crate::account::data::DataAccount::Account(
+            "u-friend".into(),
+        )),
+        host,
+        now: 1_000_000,
+    };
+    let theirs = read_lines(&look(false));
+    let macs = [
+        "this Mac's disk",
+        "connected now",
+        "paired device",
+        "in front",
+    ];
+    assert!(
+        theirs.iter().all(|l| !macs.iter().any(|m| l.contains(m))),
+        "another account was told this Mac's readings: {theirs:?}"
+    );
+    let own = read_lines(&look(true));
+    assert!(
+        own.iter().any(|l| l == "no Linggen page in front"),
+        "{own:?}"
+    );
+}

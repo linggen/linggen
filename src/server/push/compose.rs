@@ -128,12 +128,12 @@ async fn her_soul(state: &Arc<ServerState>) -> Result<String, String> {
 }
 
 /// The model her turns run on, as `members::model_of` names it: her Pet
-/// setting when this Mac has it, else her own chain. A push line is asked
-/// as her own turn is, by the policy the engine's turns run under.
+/// setting when this Mac has it, else her own chain. A push line is no turn
+/// in any session: it is this Mac's own use, asked as the owner's.
 async fn her_model(state: &Arc<ServerState>) -> Option<String> {
     use crate::server::chat::policy::{turn_policy, TurnBy};
     let her = SessionMember::new(COMPANION);
-    let policy = turn_policy(TurnBy::Engine);
+    let policy = turn_policy(TurnBy::Owner);
     let asker = policy.asker();
     let choice = crate::server::chat::members::model_of(&state.manager, &her_root(), &her, asker).await?;
     Some(choice.model().to_string())
