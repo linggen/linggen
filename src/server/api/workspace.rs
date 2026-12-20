@@ -348,11 +348,11 @@ pub(crate) async fn get_workspace_state(
             }
             let cleaned = match silent {
                 true => String::new(),
-                false => sanitize_message_for_ui(&m.from_id, &m.content)?,
+                false => super::row_meta::words(&m.from_id, sanitize_message_for_ui(&m.from_id, &m.content)?),
             };
             let images = std::mem::take(&mut m.images);
             let place = day.as_ref().and_then(|d| m.place_of(d));
-            let heard = m.heard;
+            let marks = super::row_meta::Marks::of(&m);
             let meta = crate::state_fs::StateFile::Message {
                 id: format!("msg-{}", m.timestamp),
                 from: m.from_id,
@@ -370,11 +370,8 @@ pub(crate) async fn get_workspace_state(
             if let Some(place) = place {
                 meta["place"] = serde_json::Value::from(place);
             }
-            // Said aloud and heard: the page draws its small mark (left out
-            // when not; the same in `sessions::get_skill_session_state`).
-            if heard {
-                meta["heard"] = true.into();
-            }
+            // Its marks (heard, her offers): the same in `sessions::get_skill_session_state`.
+            marks.onto(&mut meta);
             let meta = crate::state_fs::session_images::with_urls(meta, sid, &images);
             Some((
                 run_calls::with_tools(meta, m.run_id.as_deref(), calls),

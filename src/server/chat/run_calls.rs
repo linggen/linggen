@@ -482,6 +482,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         }
     }
     fn user(text: &str, ts: u64) -> ChatMsg {

@@ -196,6 +196,7 @@ pub(crate) async fn persist_and_emit_message(
             via: None,
             via_note: None,
             images: Vec::new(),
+            offers: Vec::new(),
         });
     }
     persist_message_only(
@@ -299,6 +300,7 @@ pub(crate) async fn persist_and_emit_with_images(
         place: None,
         heard: heard_mark(heard, from, via),
         side: None,
+        offers: Vec::new(),
     };
     keep_and_show((store, events_tx), session_id, msg, images)
 }
@@ -392,6 +394,7 @@ fn keep_and_show(
         via: msg.via,
         via_note: msg.via_note,
         images,
+        offers: Vec::new(),
     });
     true
 }
@@ -452,6 +455,7 @@ fn chat_row(
         place: None,
         heard: false,
         side: None,
+        offers: Vec::new(),
     }
 }
 
@@ -574,6 +578,7 @@ pub(crate) async fn emit_outcome_event(
                 via: None,
                 via_note: None,
                 images: Vec::new(),
+                offers: Vec::new(),
             });
         }
         AgentOutcome::PlanApproved(plan) => {
@@ -592,6 +597,7 @@ pub(crate) async fn emit_outcome_event(
                 via: None,
                 via_note: None,
                 images: Vec::new(),
+                offers: Vec::new(),
             });
             let _ = events_tx.send(ServerEvent::PlanUpdate {
                 agent_id: from_id.to_string(),

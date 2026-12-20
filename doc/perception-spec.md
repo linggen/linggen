@@ -255,9 +255,35 @@ label; no sentence the person reads comes from code.
 
 **Shown and tapped.** On the phone her peek carries one or two chips beside "Not
 now"; on the Mac her bubble does (`pet_speak` carries `problem` and `offers`; her
-labels ride her reply as `[offer N: label]`, stripped before voice, kept on the
-row). A problem with offers she labelled none of is put off on the phone (stays
-due); on the Mac it is said without buttons. A tap is the person's button: it runs
+labels ride her reply as `[offer N: label]`, stripped before voice). Her row keeps
+the offers beside her words, not in them: `ChatMsg.offers` (written only by her
+row writer, `resident::spoken::keep_row`; served as `offers` on the row's meta and
+the live `message` by `api::row_meta`, locked in `structure_lock_tests.rs`), and the
+row's `content` is her words alone. Rows before 2026-12-20 hold the markers in
+`content`; the history readers strip them as they serve the row, so no surface (a
+3.0 phone among them) shows one. She no longer reads `[offer N: …]` in her own past
+rows — intended: the phone keeps `offered` off the model's wire the same way. A
+problem with offers she labelled none of is put off on the phone (stays due); on
+the Mac it is said without buttons.
+
+**On a chat row.** The Mac chat draws a row's `open` offers as buttons under her
+line (`ui` `RowOffers`, `rowOffers`); a tool offer is never tappable from a row (it
+stays on the live bubble). A row tap only opens: it records nothing and starts no
+turn. One tap function serves the bubble and the row (`tapOffer`,
+`ui/src/lib/petOffers.mts`); only a tap on a condition's line (it has a `problem`)
+is answered on `/api/yinyue/answer`. The phone's Mac-session viewer draws no row
+buttons (3.2).
+
+**On an app moment.** An app moment may name one of its own app's offer keys
+(`POST /api/yinyue/event {…, offers: "<key>"}`, agent-spec § App moments): the key
+resolves among that skill's own declarations only, places to open only
+(`perception::offer::declared_by` — another skill's declaration under the same key
+and any `tool` are never offered). Her wake lists them (`offer::listed`) with the
+labelling contract; her labelled line carries them on the bubble and the row. A
+moment raises no condition: no `problem`, no "Not now", no page-in-front gate, no
+told record, no result turn after the tap. It joins the one offer path
+(`resident::triggers::wake_and_offer`, `Offered { offers, condition }`): only
+`condition` brings a condition's rules. A tap is the person's button: it runs
 the registry tool (a tool above `read` asks once more; destructive on the phone
 gets a confirm card) or opens the route; the answer — `not_now`, `done`, `failed`,
 `declined` — is kept on the record (`POST /api/yinyue/answer` on the Mac).

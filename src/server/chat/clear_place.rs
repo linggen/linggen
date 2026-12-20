@@ -98,6 +98,7 @@ mod tests {
             place: place.map(str::to_string),
             heard: false,
             side: None,
+            offers: Vec::new(),
         }
     }
 

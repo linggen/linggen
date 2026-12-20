@@ -831,6 +831,7 @@ async fn dispatch_turn(
             via: None,
             via_note: None,
             images: Vec::new(),
+            offers: Vec::new(),
         });
         return;
     }

@@ -26,6 +26,7 @@ fn a_message_names_its_role_and_keeps_null_routing_keys() {
         via: None,
         via_note: None,
         images: Vec::new(),
+        offers: Vec::new(),
     });
     assert_eq!(
         d,
@@ -46,6 +47,7 @@ fn a_persons_message_echoes_its_client_id() {
         via: None,
         via_note: None,
         images: Vec::new(),
+        offers: Vec::new(),
     });
     assert_eq!(d["client_id"], json!("c-1-ab"));
 }
@@ -64,6 +66,7 @@ fn a_pictured_message_carries_its_picture_urls() {
         via: None,
         via_note: None,
         images: vec![url.clone()],
+        offers: Vec::new(),
     });
     assert_eq!(d["images"], json!([url]));
 }
@@ -185,6 +188,7 @@ fn every_run_event_carries_its_run_id() {
             via: None,
             via_note: None,
             images: Vec::new(),
+            offers: Vec::new(),
         },
         ServerEvent::TurnComplete {
             agent_id: "ling".into(),
@@ -240,6 +244,7 @@ fn a_top_level_message_keeps_its_run_out_of_the_subagent_key() {
         via: None,
         via_note: None,
         images: Vec::new(),
+        offers: Vec::new(),
     };
     let top = map(msg(None), 1).expect("mapped");
     assert_eq!(top.run_id.as_deref(), Some("r1"));

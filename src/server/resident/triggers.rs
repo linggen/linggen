@@ -94,7 +94,7 @@ fn on_agent_chat(
                         said.line.text().len()
                     );
                     let stage = Stage::of(&state, None).await;
-                    spoken::publish(&state, said, &stage, Some("neutral".to_string()), None).await;
+                    spoken::publish(&state, said, &stage, Some("neutral".to_string()), spoken::Buttons::default()).await;
                 }
             }
         });
@@ -324,15 +324,19 @@ pub(super) async fn wake_fault(state: Arc<ServerState>, fact: String) -> Option<
 /// user asked her for this — the same spoken final paragraph, under the
 /// contract that offers no SILENT. Sealed either way: her line is the whole
 /// of her answer (`Reach::Sealed`). `table`: the app chat the moment names —
-/// her turn runs there.
+/// her turn runs there. `offers`: what the moment's app declared under the
+/// key it named (`perception::offer::declared_by`) — her line may carry them
+/// as buttons, under her labels; they raise no condition. Returns her line
+/// and the buttons it carried.
 pub(crate) async fn wake_for_moment(
     state: Arc<ServerState>,
     moment: (String, Option<Table>),
-    emotion: &str,
-    origin: Origin,
+    (emotion, origin): (&str, Origin),
     language: Option<String>,
-) -> Option<Line> {
-    wake_and_speak(state, moment, emotion, origin, Reach::Sealed, language).await
+    offers: &[crate::perception::offer::Offer],
+) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
+    let offered = Offered { offers, condition: None };
+    wake_and_offer(state, moment, (emotion, origin), Reach::Sealed, language, offered).await
 }
 
 /// Wake her, and speak her line. Returns the line she said aloud — `None`
@@ -345,34 +349,42 @@ pub(super) async fn wake_and_speak(
     reach: Reach,
     language: Option<String>,
 ) -> Option<Line> {
-    wake_and_offer(state, moment, (emotion, origin), reach, language, None).await
+    let said = wake_and_offer(state, moment, (emotion, origin), reach, language, Offered::NONE).await;
+    said.map(|(line, _)| line)
 }
 
-/// A problem her line raises, with what can be offered for it.
-pub(super) struct Raised<'a> {
-    pub problem: &'a str,
+/// What her line may offer, and whether it raises a condition. Offers alone
+/// (an app moment's) take the normal path of any line of hers; only a
+/// `condition` brings the condition's rules — published only with a Linggen
+/// page in front, never while a turn holds its row back, told when published,
+/// and its key on the cue and the answer.
+#[derive(Clone, Copy)]
+pub(super) struct Offered<'a> {
     pub offers: &'a [crate::perception::offer::Offer],
-    /// The condition behind the line. It is published only with a Linggen
-    /// page in front to show it, and marked told at that publication — here,
-    /// nowhere else: audio alone never spends a notice.
-    pub notice: &'a crate::perception::conditions::Notice,
+    pub condition: Option<(&'a str, &'a crate::perception::conditions::Notice)>,
 }
 
-/// [`wake_and_speak`] for a line that raises a problem: the kickoff asks her
-/// to label one or two of its offers, and the bubble carries them as buttons.
-/// A line she labelled no offer on is still said, bare: a problem raised
-/// with no button is a lesser thing than a problem kept from the person.
+impl Offered<'_> {
+    /// A line that offers nothing and raises nothing.
+    pub const NONE: Offered<'static> = Offered { offers: &[], condition: None };
+}
+
+/// [`wake_and_speak`] for a line that may offer something: when there are
+/// offers the kickoff asks her to label one or two of them, and the bubble
+/// and her row carry them as buttons. A line she labelled no offer on is
+/// still said, bare: a line with no button is a lesser thing than a line
+/// kept from the person.
 pub(super) async fn wake_and_offer(
     state: Arc<ServerState>,
     (kickoff, table): (String, Option<Table>),
     (emotion, origin): (&str, Origin),
     reach: Reach,
     language: Option<String>,
-    raised: Option<Raised<'_>>,
-) -> Option<Line> {
-    let kickoff = match &raised {
-        Some(r) if !r.offers.is_empty() => format!("{kickoff} {}", super::offer_labels::CONTRACT),
-        _ => kickoff,
+    offered: Offered<'_>,
+) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
+    let kickoff = match offered.offers.is_empty() {
+        false => format!("{kickoff} {}", super::offer_labels::CONTRACT),
+        true => kickoff,
     };
     // The app chat it is said at.
     let said_in = table.clone();
@@ -395,31 +407,31 @@ pub(super) async fn wake_and_offer(
     // Unsaid or unpublished for any reason — silence, a page that left, the
     // quiet hours, a row not kept — the fact the turn carried is held for the
     // next one: it is never lost.
-    let line = deliver(&state, reply.as_ref(), said_in.as_ref(), (emotion, origin, reach), raised).await;
-    if line.is_none() {
+    let said = deliver(&state, reply.as_ref(), said_in.as_ref(), (emotion, origin, reach), offered).await;
+    if said.is_none() {
         if let Some(f) = rode {
             super::run_fault::hold(f);
         }
     }
-    line
+    said
 }
 
-/// What a turn's reply comes to: finalized, checked, published. `None`: nothing
-/// was published.
+/// What a turn's reply comes to: finalized, checked, published — her line and
+/// the buttons it carried. `None`: nothing was published.
 async fn deliver(
     state: &Arc<ServerState>,
     reply: Option<&Turned>,
     said_in: Option<&Table>,
     (emotion, origin, reach): (&str, Origin, Reach),
-    raised: Option<Raised<'_>>,
-) -> Option<Line> {
+    offered: Offered<'_>,
+) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
     let said = reply.and_then(Turned::finalize);
     let (shown, unlabelled) = super::offer_labels::shown(
-        raised.as_ref().map(|r| r.offers),
+        Some(offered.offers),
         said.as_ref().map(|e| e.labels.as_slice()),
     );
     if unlabelled {
-        tracing::warn!("[yinyue-watch] a problem's offers were left unlabelled — said without buttons");
+        tracing::warn!("[yinyue-watch] a line's offers were left unlabelled — said without buttons");
     }
     let said = said?;
     let source = unprompted_source(reach, origin);
@@ -436,23 +448,25 @@ async fn deliver(
     // A condition is published only where a page will show it. The last thing
     // before publication, for the person may have left meanwhile; what is left
     // of the window (the row's own awaits) is accepted: the worst is a line a
-    // moment late.
-    if raised.is_some() && !a_page_is_in_front(state) {
+    // moment late. An app moment's offers take no such gate.
+    if offered.condition.is_some() && !a_page_is_in_front(state) {
         tracing::info!("[yinyue-watch] a condition's line has no page to show on — held, not told");
         return None;
     }
-    let notice = raised.as_ref().map(|r| r.notice);
-    let problem = raised.as_ref().map(|r| (r.problem.to_string(), shown));
-    let line = spoken::publish(state, said, &stage, Some(emotion.to_string()), problem).await;
+    let buttons = spoken::Buttons {
+        problem: offered.condition.map(|(key, _)| key.to_string()),
+        shown: shown.clone(),
+    };
+    let line = spoken::publish(state, said, &stage, Some(emotion.to_string()), buttons).await?;
     // Counted against the hour's ceiling only when a line went out.
-    if line.is_some() && source.is_some_and(|s| s.counts()) {
+    if source.is_some_and(|s| s.counts()) {
         super::guard::spoke_unprompted();
     }
     // Told only when the line was published — its row kept.
-    if let (Some(notice), Some(_)) = (notice, &line) {
+    if let Some((_, notice)) = offered.condition {
         crate::perception::conditions::spoken(notice);
     }
-    line
+    Some((line, shown))
 }
 
 /// What woke an unprompted turn of hers — `None` for a reply: her ordinary

@@ -1398,6 +1398,7 @@ impl AgentEngine {
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             )
             .await;

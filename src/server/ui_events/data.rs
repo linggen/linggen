@@ -44,6 +44,11 @@ pub(super) struct MessageData {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(test, ts(optional = nullable))]
     pub images: Vec<String>,
+    /// A line of hers: its offers, each a button under her label — the same
+    /// buttons a saved row's meta carries (`offers`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub offers: Vec<OfferButton>,
 }
 
 /// `token` carrying a reasoning token.

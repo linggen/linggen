@@ -357,6 +357,12 @@ only asks her to be there. She words the line herself or stays silent; engine ki
 A moment belongs at the app's table when it names one, subject to presence
 and privacy. A conversation moment can give the lead one short, tool-free
 reply, never a loop. The moment cannot forward to another agent.
+A moment may name one of its own app's `offers:` keys (`offers: "<key>"`, a key,
+never an offer): her wake is shown those places to open, and a line she labels
+carries them as buttons on her bubble and her row; a tap opens the page at its
+view and nothing more. Only the app's own places — never a tool, never another
+app's declaration — and never on an asked moment, whose answer the turn keeps
+itself. See [perception](perception-spec.md) §5 "On an app moment".
 
 ### Notices
 

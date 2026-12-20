@@ -365,6 +365,7 @@ pub(crate) fn commit_compaction(
         place: None,
         heard: false,
         side: None,
+        offers: Vec::new(),
     };
     rows = with_summary(rows, cut, row);
     // The summary sits at `cut`. Only the tail after it is shortened; the
@@ -394,6 +395,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         }
     }
 

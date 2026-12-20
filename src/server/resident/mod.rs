@@ -33,6 +33,7 @@ mod herald;
 pub(crate) use herald::{mark_rows, root_run, wait_told};
 mod look_again;
 mod offer_labels;
+pub(crate) use offer_labels::strip as without_offer_markers;
 pub(crate) mod offer_outcome;
 mod run_fault;
 mod session_roll;

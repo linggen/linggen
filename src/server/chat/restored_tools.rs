@@ -231,6 +231,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         }
     }
     fn call(name: &str) -> ChatMsg {

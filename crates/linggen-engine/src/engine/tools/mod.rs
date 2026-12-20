@@ -1005,6 +1005,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         };
         let mut history = vec![
             msg("user", "[HIDDEN] [scene] opened", false),
@@ -1060,6 +1061,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         };
         for msg in [
             row("user", "hello", false),

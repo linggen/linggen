@@ -32,19 +32,22 @@ pub struct SaidAt<'a> {
 /// Push a speak cue to the user's surfaces. The single producer — the
 /// event-reactive watch loop calls this when Yinyue reacts.
 pub(crate) fn emit_speak(state: &Arc<ServerState>, line: Line, emotion: Option<String>, at: SaidAt<'_>) {
-    emit_speak_offering(state, line, emotion, at, None);
+    emit_speak_offering(state, line, emotion, at, None, Vec::new());
 }
 
-/// A line that raised a problem, with its offers under her labels — the
-/// buttons the bubble shows (`problem`: its key, what answers are kept on).
+/// A line with its offers under her labels — the buttons the bubble shows —
+/// and, when it raised a condition, its key (`problem`): what a "not now" or a
+/// tapped offer's outcome is kept on. Offers without a problem (an app
+/// moment's) only open what they name.
 pub(crate) fn emit_speak_offering(
     state: &Arc<ServerState>,
     line: Line,
     emotion: Option<String>,
     at: SaidAt<'_>,
-    problem: Option<(String, Vec<crate::perception::offer::Shown>)>,
+    problem: Option<String>,
+    offers: Vec<crate::perception::offer::Shown>,
 ) {
-    emit(state, line, emotion, at, problem, None);
+    emit(state, line, emotion, at, (problem, offers), None);
 }
 
 /// A notice of Ling's work, said on her own stage (`resident::herald`): its
@@ -54,7 +57,7 @@ pub(crate) fn emit_speak_offering(
 /// notice nobody heard leaves no mark.
 pub(crate) fn emit_notice(state: &Arc<ServerState>, line: Line, emotion: &str, question_id: Option<String>) -> bool {
     let held = state.yinyue_line_holder(None).is_some();
-    emit(state, line, Some(emotion.to_string()), SaidAt::default(), None, question_id) && held
+    emit(state, line, Some(emotion.to_string()), SaidAt::default(), (None, Vec::new()), question_id) && held
 }
 
 /// The one cue of her line; true when it was said aloud.
@@ -63,7 +66,7 @@ fn emit(
     line: Line,
     emotion: Option<String>,
     at: SaidAt<'_>,
-    problem: Option<(String, Vec<crate::perception::offer::Shown>)>,
+    (problem, offers): (Option<String>, Vec<crate::perception::offer::Shown>),
     question_id: Option<String>,
 ) -> bool {
     // Not met yet: there is no one to speak.
@@ -79,10 +82,6 @@ fn emit(
     // waits for — a line an app had her say directly counts too.
     crate::server::yinyue_moments::note_spoke();
     // Err only means no surface is currently connected — nothing to hear her.
-    let (problem, offers) = match problem {
-        Some((key, offers)) => (Some(key), offers),
-        None => (None, Vec::new()),
-    };
     let _ = state.events_tx.send(ServerEvent::PetSpeak {
         text: line.text().to_string(),
         emotion,
@@ -214,9 +213,24 @@ pub(crate) struct EventRequest {
     /// The sender's person (the channel and the LAN gate set it): with the daily session on, only the builder's moments wake her.
     #[serde(default)]
     pub user_id: Option<String>,
+    /// A key of the app's own `offers:` declarations (its SKILL.md): her line
+    /// may carry those places as buttons. A key, never an offer — what it
+    /// opens is what the skill declared (`perception::offer::declared_by`).
+    #[serde(default)]
+    pub offers: Option<String>,
 }
 
 const EVENT_TEXT_MAX: usize = 300;
+
+/// What a moment of `app` may offer, by the key it named: the app's own
+/// declared places to open. A key not fit to be one (empty, over 32, with a
+/// `/`, which names another device's) offers nothing — dropped, not refused.
+fn moment_offers(app: &str, key: Option<&str>) -> Vec<crate::perception::offer::Offer> {
+    let Some(key) = key.map(str::trim).filter(|k| !k.is_empty() && k.len() <= 32 && !k.contains('/')) else {
+        return Vec::new();
+    };
+    crate::perception::offer::declared_by(app, key)
+}
 
 /// An app's language tag, cut to what Linggen writes by (`language::normalize`);
 /// anything that is not a short tag is dropped, not refused.
@@ -231,7 +245,7 @@ fn event_language(tag: Option<&str>) -> Option<String> {
 }
 
 /// POST /api/yinyue/event — `{ app, text, big?, asked?, mood?, session?,
-/// converse?, lang?, keep?, news? }`. An app tells Yinyue what just happened, as a plain fact.
+/// converse?, lang?, keep?, news?, offers? }`. An app tells Yinyue what just happened, as a plain fact.
 /// Nothing is said now: the moment waits until the user has gone quiet (or,
 /// `big`, until the screen settles), and then she judges whether a word fits
 /// (server/yinyue_moments.rs). A `session` has her line land in that chat.
@@ -296,6 +310,7 @@ pub(crate) async fn event_handler(
         lang: event_language(req.lang.as_deref()),
         keep: crate::server::yinyue_moments::shelf_life(req.keep),
         news: req.news,
+        offers: moment_offers(app, req.offers.as_deref()),
     });
     (StatusCode::OK, "ok").into_response()
 }

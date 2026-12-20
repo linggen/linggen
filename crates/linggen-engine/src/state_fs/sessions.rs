@@ -451,6 +451,13 @@ pub struct ChatMsg {
     /// before sides. Read through [`ChatMsg::side`] alone.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side: Option<super::side::Side>,
+    /// Her offers on this line of hers, each under her label: buttons a page
+    /// draws under her words (`doc/perception-spec.md` §5). Written by her one
+    /// row writer (`resident::spoken::keep_row`) and read for the wire by
+    /// `api::row_meta` alone (`structure_lock_tests.rs`). Rows before
+    /// 2026-12-20 kept her labels as `[offer N: label]` text in `content`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<crate::perception::offer::Shown>,
 }
 
 pub use super::row_author::COMPACTION_SENDER;
@@ -1494,6 +1501,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         };
         let msg2 = ChatMsg {
             run_id: None,
@@ -1511,6 +1519,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         };
         store.add_chat_message("s1", &msg1).unwrap();
         store.add_chat_message("s1", &msg2).unwrap();
@@ -1541,6 +1550,7 @@ mod tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         };
         let kept = serde_json::to_string(&row(Some("c-1-ab"))).unwrap();
         let back: ChatMsg = serde_json::from_str(&kept).unwrap();
@@ -1605,6 +1615,7 @@ mod tests {
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             )
             .unwrap();
@@ -1627,6 +1638,7 @@ mod tests {
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             )
             .unwrap();
@@ -1688,6 +1700,7 @@ mod tests {
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             )
             .unwrap();
@@ -1747,6 +1760,7 @@ mod tests {
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             )
             .unwrap();
@@ -1868,6 +1882,7 @@ mod tests {
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             )
             .unwrap();
