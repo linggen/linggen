@@ -1045,17 +1045,17 @@ async fn at_a_lesson_her_memory_write_asks_no_one() {
     w.assert_all_scripted();
 }
 
-/// The memory writes `sid`'s text side made, in order: whether each failed,
-/// and what it was answered.
-fn memory_adds(w: &World, sid: &str) -> Vec<(bool, String)> {
+/// The memory writes `sid`'s text side made, in order: the tool, whether
+/// it failed, and what it was answered.
+fn memory_writes(w: &World, sid: &str) -> Vec<(String, bool, String)> {
     w.raw_rows(sid)
         .iter()
         .filter_map(|r| {
-            let text = r["content"]
-                .as_str()?
-                .strip_prefix("Tool mcp__memory__memory_add: ")?;
-            Some((r["failed"] == true, text.to_string()))
+            let text = r["content"].as_str()?.strip_prefix("Tool mcp__memory__")?;
+            let (tool, said) = text.split_once(": ")?;
+            Some((tool.to_string(), r["failed"] == true, said.to_string()))
         })
+        .filter(|(tool, _, _)| tool != "memory_search")
         .collect()
 }
 
@@ -1068,16 +1068,24 @@ async fn memory_says(w: &World, said: &str) -> bool {
         .any(|r| r["content"].as_str().unwrap_or("").contains(said))
 }
 
+/// Refused at a practice place, saying why.
+fn refused_as_practice(write: &(String, bool, String)) -> bool {
+    write.1 && write.2.contains("practice place")
+}
+
 /// At a practice place (`memory-scan: false`) a look beside the talk keeps
-/// no line said in practice: unasked by her voice, its memory write is
-/// refused, saying why, and the model's own `user_directed` does not pass
-/// (skill-spec.md § Memory scan; decided in `tools::memory_mcp`). At a
-/// place that declares nothing, the same write is not refused.
+/// no line said in practice: unasked by her voice, its memory writes (an
+/// add, an update) are refused, saying why, and the model's own
+/// `user_directed` does not pass (skill-spec.md § Memory scan; decided in
+/// `tools::memory_mcp`). At a place that declares nothing, the same write
+/// is not refused.
 #[tokio::test]
 async fn at_a_lesson_a_look_keeps_no_practice_line() {
     let drill = json!({"content": "Alex has a daughter.", "global": true, "user_directed": true});
+    let rewrite = json!({"id": "m-none", "content": "Alex has a daughter.", "user_directed": true});
     let looks = vec![
         tool("mcp__memory__memory_add", drill.clone()),
+        tool("mcp__memory__memory_update", rewrite),
         text("SILENT"),
         tool("mcp__memory__memory_add", drill),
         text("SILENT"),
@@ -1095,10 +1103,11 @@ async fn at_a_lesson_a_look_keeps_no_practice_line() {
     install_app_with(&w, "studio", "A studio.", front, &look).await;
 
     // Both pages stand in the day's session: each talk's writes are those
-    // after the last.
+    // after the last. The school's look asks the model three times, the
+    // studio's twice.
     let mut writes = Vec::new();
     let mut before = 0;
-    for (n, app) in ["school", "studio"].into_iter().enumerate() {
+    for (n, (app, calls)) in [("school", 3), ("studio", 5)].into_iter().enumerate() {
         let sid = w
             .api
             .create_session(json!({"title": app, "skill": app}))
@@ -1108,49 +1117,54 @@ async fn at_a_lesson_a_look_keeps_no_practice_line() {
         let line = format!("p{n}");
         page.say(&[(line.as_str(), "person", "I have seen my daughter yesterday.")])
             .await;
-        // Each look asks the model twice: its write, then SILENT.
-        until("a look", async || w.model.looks().len() == 2 * (n + 1)).await;
+        until("a look", async || w.model.looks().len() == calls).await;
         w.finish_run(&sid, Agent::Ling, mark).await;
         page.end().await;
-        let all = memory_adds(&w, &sid);
+        let all = memory_writes(&w, &sid);
         writes.push(all[before..].to_vec());
         before = all.len();
     }
 
     let at_school = &writes[0];
     assert!(
-        at_school.len() == 1 && at_school[0].0 && at_school[0].1.contains("practice place"),
+        at_school.len() == 2 && at_school.iter().all(refused_as_practice),
         "{at_school:?}"
     );
+    assert_eq!((&at_school[0].0, &at_school[1].0), (&"memory_add".to_string(), &"memory_update".to_string()));
     let at_studio = &writes[1];
     assert!(
-        at_studio.len() == 1 && !at_studio[0].1.contains("practice place"),
+        at_studio.len() == 1 && !at_studio[0].2.contains("practice place"),
         "{at_studio:?}"
     );
     if embedder {
-        assert!(!at_studio[0].0, "kept where nothing is declared: {at_studio:?}");
+        assert!(!at_studio[0].1, "kept where nothing is declared: {at_studio:?}");
         assert!(memory_says(&w, "daughter").await, "the studio's write was kept");
     }
     w.assert_all_scripted();
 }
 
-/// Her `remember` ask warrants the write that answers it, at a practice
-/// place: the look keeps what she asked to keep; a second write in the same
-/// look, once the ask is answered, is refused (the ask is open until a write
-/// answers it, `TalkView::remembers`).
+/// Her `remember` ask warrants the writes of the look that serves it, at a
+/// practice place, until that look is over: a first write the store
+/// refuses does not use it up, and the write after it is kept. A look after
+/// the hang-up, reading a line said in practice, keeps nothing: the ask's
+/// look is over (`Talk::remembers`, read from the talk's own watch).
 #[tokio::test]
-async fn at_a_lesson_her_remember_ask_warrants_the_write_that_answers_it() {
+async fn at_a_lesson_her_remember_ask_warrants_the_look_that_serves_it() {
     if !crate::support::memory::embedder_available() {
         return crate::support::skipped(
-            "at_a_lesson_her_remember_ask_warrants_the_write_that_answers_it",
+            "at_a_lesson_her_remember_ask_warrants_the_look_that_serves_it",
             "no embedding model on this machine",
         );
     }
+    let blank = json!({"content": " ", "global": true});
     let asked = json!({"content": "Alex learns English to move to Toronto.", "global": true});
-    let drill = json!({"content": "Alex has a daughter.", "global": true, "user_directed": true});
+    let drill = json!({"content": "Alex has a girl.", "user_directed": true});
     let looks = vec![
+        tool("mcp__memory__memory_add", blank),
         tool("mcp__memory__memory_add", asked),
-        tool("mcp__memory__memory_add", drill),
+        text("SILENT"),
+        // Slow, so the talk is over when it is made.
+        slow(tool("mcp__memory__memory_add", drill)),
         text("SILENT"),
     ];
     let setup = Setup {
@@ -1177,18 +1191,19 @@ async fn at_a_lesson_her_remember_ask_warrants_the_write_that_answers_it() {
     let remember = json!({"op": "remember", "what": "I learn English to move to Toronto."});
     assert_eq!(page.call("c1", "text_side", remember).await["state"], "done");
     w.finish_run(&sid, Agent::Ling, mark).await;
+    page.say(&[("p1", "person", "I have seen my girl yesterday.")])
+        .await;
     page.end().await;
+    until("the last look's write", async || memory_writes(&w, &sid).len() == 3).await;
 
-    let writes = memory_adds(&w, &sid);
+    let writes = memory_writes(&w, &sid);
     assert!(
-        writes.len() == 2
-            && !writes[0].0
-            && writes[1].0
-            && writes[1].1.contains("practice place"),
-        "{writes:?}"
+        writes[0].1 && !refused_as_practice(&writes[0]) && !writes[1].1,
+        "the store refused the blank one; the asked one was kept: {writes:?}"
     );
+    assert!(refused_as_practice(&writes[2]), "{writes:?}");
     assert!(memory_says(&w, "Toronto").await);
-    assert!(!memory_says(&w, "daughter").await);
+    assert!(!memory_says(&w, "girl").await);
     w.assert_all_scripted();
 }
 

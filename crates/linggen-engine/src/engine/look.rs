@@ -10,16 +10,14 @@
 //! The talk's asks are the server's record, so it is asked at the moment of
 //! the write: an ask may join a look that is already running.
 
-use async_trait::async_trait;
 use std::sync::Arc;
 
 /// What a look reads of its talk.
-#[async_trait]
 pub trait TalkAsks: Send + Sync {
     /// Her voice asked her text side to keep something (`text_side`
-    /// `remember`), and that ask is still open: not dropped, not yet
-    /// answered.
-    async fn remember_is_open(&self) -> bool;
+    /// `remember`), and that ask is still open: not dropped, and the run
+    /// serving it not over.
+    fn remember_is_open(&self) -> bool;
 }
 
 /// The talk beside a look, as its turn's settings carry it.
@@ -28,8 +26,8 @@ pub struct Look(pub Arc<dyn TalkAsks>);
 
 impl Look {
     /// Whether a `remember` ask of her voice's is open now.
-    pub async fn remember_is_open(&self) -> bool {
-        self.0.remember_is_open().await
+    pub fn remember_is_open(&self) -> bool {
+        self.0.remember_is_open()
     }
 }
 

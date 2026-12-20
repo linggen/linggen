@@ -21,9 +21,8 @@ fn engine() -> AgentEngine {
 /// the same turn.
 struct NoAsks;
 
-#[async_trait::async_trait]
 impl crate::engine::look::TalkAsks for NoAsks {
-    async fn remember_is_open(&self) -> bool {
+    fn remember_is_open(&self) -> bool {
         false
     }
 }

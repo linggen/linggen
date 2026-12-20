@@ -128,6 +128,9 @@ struct Serving {
     by: By,
     /// Over, and whether it failed.
     over: Option<bool>,
+    /// A `remember` ask, not dropped: while it is not over, it warrants a
+    /// look's memory writes at a practice place ([`Talk::remembers`]).
+    remember: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -205,7 +208,14 @@ impl Talk {
             By::Look(st.looks + 1)
         });
         let look = matches!(by, By::Look(_)) && st.look == Look::Idle;
-        st.asks.insert(id.to_string(), Serving { by, over: None });
+        st.asks.insert(
+            id.to_string(),
+            Serving {
+                by,
+                over: None,
+                remember,
+            },
+        );
         if look {
             self.start_look(state, &mut st);
         }
@@ -215,18 +225,24 @@ impl Talk {
     /// step. A look still waiting reads it in the thread.
     pub(super) fn dropped(&self, state: &ServerState, id: &str) {
         let (serving, look) = {
-            let st = self.watch.0.lock_ok();
+            let mut st = self.watch.0.lock_ok();
+            // Dropped, it warrants no write.
+            if let Some(ask) = st.asks.get_mut(id) {
+                ask.remember = false;
+            }
             (st.asks.get(id).cloned(), st.look)
         };
         let run = match serving {
             Some(Serving {
                 by: By::Run(run),
                 over: None,
+                ..
             }) => run,
             // The look for it holds the turn: its own run, or not yet begun.
             Some(Serving {
                 by: By::Look(n),
                 over: None,
+                ..
             }) if look == Look::Running(n) => {
                 let mut st = self.watch.0.lock_ok();
                 st.batched.retain(|(ask, _)| ask != id);
@@ -253,6 +269,17 @@ impl Talk {
             Look::Idle if rest => self.look_soon(state, &mut st),
             Look::Idle => {}
         }
+    }
+
+    /// Whether a `remember` ask of the voice's is open: not dropped, and the
+    /// run serving it not over. Read when a look writes memory at a practice
+    /// place (`engine::look`); the whole run that serves it may write.
+    fn remembers(&self, state: &ServerState) -> bool {
+        let mut st = self.watch.0.lock_ok();
+        settle_joined(state, &self.session, &mut st.asks);
+        st.asks
+            .values()
+            .any(|ask| ask.remember && ask.over.is_none())
     }
 
     /// Which run serves each ask, as the view reads it.
@@ -583,19 +610,17 @@ async fn look(
 }
 
 /// The talk beside a look, as its memory writes read it (`engine::look`):
-/// whether a `remember` ask of the voice's is open, as the talk's view has
-/// it, at the moment of the write. Made for a look alone, here.
+/// whether a `remember` ask of the voice's is open, from this talk's own
+/// watch, at the moment of the write — after the hang-up too, when the talk
+/// is no longer running. Made for a look alone, here.
 struct TalkOfALook {
     state: Arc<ServerState>,
     talk: Arc<Talk>,
 }
 
-#[async_trait::async_trait]
 impl TalkAsks for TalkOfALook {
-    async fn remember_is_open(&self) -> bool {
-        crate::server::talk_view::talk_view(&self.state, &self.talk.session, self.talk.from_row)
-            .await
-            .remembers()
+    fn remember_is_open(&self) -> bool {
+        self.talk.remembers(&self.state)
     }
 }
 

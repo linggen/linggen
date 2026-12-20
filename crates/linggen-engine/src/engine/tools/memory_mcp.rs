@@ -178,7 +178,7 @@ async fn practice_place_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) 
     if !takes.stamps("writer_session", args) || !at_a_practice_place(tools).await {
         return Ok(());
     }
-    if look.remember_is_open().await {
+    if look.remember_is_open() {
         return Ok(());
     }
     anyhow::bail!(PRACTICE_PLACE)
