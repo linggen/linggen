@@ -74,15 +74,18 @@ impl RightNow {
         let runs_today = runs.iter().filter(|r| r.started_at >= today_start).count();
 
         let hour = lt.hour();
+        // Presence at this Mac and its work are its account's: another
+        // account's reader is told none of them.
         let host = tools.host_is_theirs();
+        let mac = |n: u64| if host { n } else { 0 };
         Some(Self {
-            state,
-            focused: p.focused,
-            typing: p.typing,
-            idle_seconds: idle,
-            beat_age_seconds: beat_age,
-            active_runs,
-            runs_today,
+            state: if host { state } else { "unknown" },
+            focused: host && p.focused,
+            typing: host && p.typing,
+            idle_seconds: mac(idle),
+            beat_age_seconds: mac(beat_age),
+            active_runs: mac(active_runs as u64) as usize,
+            runs_today: mac(runs_today as u64) as usize,
             local_time: lt.format("%H:%M").to_string(),
             hour,
             part_of_day: match hour {

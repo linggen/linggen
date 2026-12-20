@@ -354,8 +354,10 @@ async fn prepare_her_engine(
     let policy = ready_for_turn(engine, turn, pet, judged);
     apply_her_model(state, engine, &turn.session_id, pet).await;
     // At an app's table the session's recall policy is the app's: no
-    // biography, no core block (`chat::turn_place::turn_creator`).
-    if !turn.home && table_is_not_a_persons(state, turn) {
+    // biography, no core block (`chat::turn_place::turn_creator`). In
+    // another person's session she carries none of the owner's memory.
+    let owners = judged.person().is_none();
+    if owners && !turn.home && table_is_not_a_persons(state, turn) {
         engine.respec(|spec| spec.memory = crate::engine::session_spec::Memory::CoreAndApp);
     }
     // First turn of a freshly rolled session: bridge the day/size roll with
@@ -828,6 +830,30 @@ mod tests {
             heard: None,
             place: crate::engine::turn_place::TurnPlace::home(),
         }
+    }
+
+    /// Her turn told in another person's session is theirs: their policy,
+    /// under their level, with none of the owner's memory and none of this
+    /// Mac's host's tools; in the owner's own, the owner's.
+    #[test]
+    fn her_turn_in_another_persons_session_is_theirs() {
+        use crate::engine::permission::PermissionMode::Edit;
+        use crate::engine::session_spec::Memory;
+        use crate::server::chat::policy::{PersonTurn, SessionTurn};
+        let account = crate::account::data::DataAccount::Account("u-friend".into());
+        let policy = crate::engine::session_policy::SessionPolicy::person(vec![], vec!["m".into()], Some(account));
+        let person = crate::server::person::asking(Some("u-friend"));
+        let theirs = SessionTurn::Persons(PersonTurn::for_test(person, policy.clone(), Edit));
+        let mut engine = her_engine();
+        let ran = ready_for_turn(&mut engine, &turn(false), &Default::default(), &theirs);
+        assert_eq!(ran, policy);
+        assert_eq!(engine.session_spec().memory, Memory::None);
+        assert_eq!(engine.session_spec().ceiling, Some(Edit));
+        assert!(engine.is_withheld("Bash") && engine.is_withheld("mcp__memory__memory_search"));
+        let mut engine = her_engine();
+        ready_for_turn(&mut engine, &turn(false), &Default::default(), &OWNERS);
+        assert_eq!(engine.session_spec().memory, Memory::Full);
+        assert!(!engine.is_withheld("Bash"));
     }
 
     /// Her turn is a person's: the request ends on the message itself, never

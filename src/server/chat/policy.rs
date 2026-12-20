@@ -280,6 +280,16 @@ pub(crate) struct PersonTurn {
 }
 
 impl PersonTurn {
+    /// A person's turn as a test judges one.
+    #[cfg(test)]
+    pub(crate) fn for_test(person: Person, policy: SessionPolicy, level: PermissionMode) -> Self {
+        Self {
+            person,
+            policy,
+            level,
+        }
+    }
+
     pub(crate) async fn count(&self, state: &ServerState, engine: &mut AgentEngine) {
         let (usage, _) = engine.take_spend();
         people::record_turn(state, &self.person, (usage.prompt + usage.output) as u64).await;

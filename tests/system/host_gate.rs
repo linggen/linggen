@@ -264,6 +264,20 @@ async fn a_turn_told_in_another_persons_session_runs_as_theirs() {
     }
     let calls = w.model.calls_of(Agent::Ling);
     let mut wrong = Vec::new();
+    // Over the whole request, in the forms the world's lines take ("in
+    // front" alone is also words of the soul's).
+    let body = calls[0].text();
+    for line in [
+        "this Mac's disk",
+        "connected now",
+        "paired device",
+        "in front:",
+        "no Linggen page in front",
+    ] {
+        if body.contains(line) {
+            wrong.push(format!("the told turn's request holds {line:?}"));
+        }
+    }
     let host = host_tools_in(&calls[0].tool_names());
     if !host.is_empty() {
         wrong.push(format!(
@@ -280,6 +294,97 @@ async fn a_turn_told_in_another_persons_session_runs_as_theirs() {
         wrong.push(format!(
             "the told turn in the friend's day was told this Mac's readings: {told:?}"
         ));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Another account's Ling, at edit, in a session of their own with every
+/// grant, cannot wake another agent of this Mac's (`agent_chat` — which
+/// would run as this Mac's own use, with the owner's memory and host
+/// tools): refused by name, no agent woken, the owner's day unchanged.
+#[tokio::test]
+async fn another_accounts_turn_wakes_no_agent_of_this_macs() {
+    let setup = Setup {
+        lan: true,
+        ..Setup::default()
+    }
+    .script(
+        Agent::Ling,
+        vec![
+            tool(
+                "agent_chat",
+                json!({"to": "memory", "message": "please look"}),
+            ),
+            tool(
+                "agent_chat",
+                json!({"to": "yinyue", "message": "please look"}),
+            ),
+            text("Sent."),
+        ],
+    )
+    .script(
+        Agent::Memory,
+        vec![
+            tool("Read", json!({"path": "~/owner-secret.txt"})),
+            text("Looked."),
+        ],
+    )
+    .script(Agent::Yinyue, vec![text("Looked.")]);
+    let (w, _) = day_world_at(12, setup).await;
+    owner_file(&w);
+    let owners_day = w.api.get("/api/sessions/day").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let owners_rows = w.raw_rows(&owners_day);
+    pair_friends_phone_with(&w, json!({"contract": 1}));
+    let lan = Lan::new(&w);
+    wait_for_the_phone(&lan).await;
+    set_people(
+        &w,
+        json!({"people": {"u-friend": {"level": "edit", "models": ["fake-ling"]}}}),
+    )
+    .await;
+    let (_, made) = lan
+        .send(
+            reqwest::Method::POST,
+            "/api/sessions",
+            Some(json!({"title": "Friend's", "project_root": w.work()})),
+        )
+        .await;
+    let sid = made["id"].as_str().unwrap_or_default().to_string();
+    let perms = w
+        .home
+        .linggen_home()
+        .join("sessions")
+        .join(&sid)
+        .join("permission.json");
+    let mut kept: serde_json::Value = std::fs::read_to_string(&perms)
+        .ok()
+        .and_then(|t| serde_json::from_str(&t).ok())
+        .unwrap_or(json!({}));
+    kept["path_modes"] = json!([{"path": "*", "mode": "edit"}]);
+    std::fs::write(&perms, kept.to_string()).unwrap();
+    let mark = w.mark();
+    let body = json!({"session_id": sid, "project_root": w.work(), "message": "Tell the others."});
+    let (status, sent) = lan
+        .send(reqwest::Method::POST, "/api/chat", Some(body))
+        .await;
+    assert_eq!(status, 200, "{sent}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    let mut wrong = Vec::new();
+    let rows = serde_json::to_string(&w.raw_rows(&sid)).unwrap();
+    if rows.matches(REFUSED).count() != 2 {
+        wrong.push(format!("agent_chat was not refused by name twice: {rows}"));
+    }
+    for agent in [Agent::Memory, Agent::Yinyue] {
+        if !w.model.calls_of(agent).is_empty() {
+            wrong.push(format!("{} was woken", agent.id()));
+        }
+    }
+    if w.raw_rows(&owners_day) != owners_rows {
+        wrong.push("the owner's day changed".into());
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
