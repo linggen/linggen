@@ -11,7 +11,11 @@ status: 3.0 — one door at /mcp; its tools are the catalogue's (`src/server/mcp
 
 One MCP server, on the engine, for **every** outside agent (Claude Code, Codex,
 Antigravity, Cursor and others): `http://127.0.0.1:9527/mcp`, streamable HTTP, stateless
-JSON-RPC (`initialize`, `ping`, `tools/list`, `tools/call`). Its tools come
+JSON-RPC (`initialize`, `ping`, `tools/list`, `tools/call`). At `initialize` it
+mints an `Mcp-Session-Id` naming the client (`clientInfo.name`); a write that
+names no writer of its own is stamped with it (`writer_session` = the session,
+`writer_host` = the client), so a host with no hook, like Cursor, holds its
+tasks as a hooked one does (`src/server/mcp/session.rs`). Its tools come
 from one catalogue (`src/server/mcp/catalog.rs`, composed with memory's
 `crates/linggen-memory/src/catalog/`). The server is named `linggen`; in Claude
 Code a tool is `mcp__plugin_linggen_linggen__<tool>`.
@@ -279,7 +283,8 @@ Claude Code, Codex and Antigravity plugins, one product name: **linggen**.
   the task rules (`hooks/cursor.sh` around `autostart.sh`; Cursor loads no
   rules file before the hook, so the rules are in every start), and
   `afterShellExecution` forwards a commit whose message has `Task:` to
-  `memory_upkeep op=task_commit`. The person's other hooks stay; a second run
+  `memory_upkeep op=task_commit` with no session (its tasks are held by its
+  MCP session, which the door stamps). The person's other hooks stay; a second run
   changes nothing. `install-plugin.sh` runs this when Cursor is on the machine.
 - **Chrome extension** (the `browser_*` tools need it): source in this repo,
   `browser-extension/`

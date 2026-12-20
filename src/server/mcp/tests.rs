@@ -16,6 +16,7 @@ fn deps(hub: &BridgeHub) -> McpDeps<'_> {
         state: None,
         read_origin: Default::default(),
         at_this_mac: true,
+        session: None,
     }
 }
 
@@ -858,4 +859,78 @@ async fn the_host_door_writes_as_the_account_signed_in() {
             assert!(text(&listed).contains("home keeps bees"), "{listed}");
         })
         .await;
+}
+
+/// A host with no hook of its own (Cursor) is stamped by its MCP session:
+/// each `initialize` mints a session naming the client; a write over it
+/// names that session as its writer, a write that names its own keeps it,
+/// two sessions are two writers, and the claim holds between them — B
+/// cannot take or close A's active task, A closes its own; `task_get` shows
+/// A as the holder.
+#[tokio::test]
+async fn a_host_without_a_hook_writes_as_its_mcp_session() {
+    use crate::memory_host::{TestHost, TEST_HOST};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = ling_mem::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+    let hub = hub();
+    let over = |id: &str| McpDeps {
+        session: session::McpSession::of_id(id),
+        ..deps(&hub)
+    };
+    let a_id = session::mint(Some("cursor"));
+    let b_id = session::mint(Some("cursor"));
+    let (a, b, bare) = (over(&a_id), over(&b_id), deps(&hub));
+    let a_session = a_id.split_once('.').unwrap().0.to_string();
+    async fn on(deps: &McpDeps<'_>, name: &str, args: Value) -> Value {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        handle_rpc(deps, View::Local, &msg).await.unwrap()
+    }
+    let fact = |res: &Value| -> Value {
+        assert_eq!(res["result"]["isError"], false, "{res}");
+        serde_json::from_str::<Value>(text(res)).unwrap()
+    };
+    TEST_HOST
+        .scope(TestHost::Store(store.clone()), async {
+            // A's write carries A's session and client.
+            let added = fact(&on(&a, "memory_add", json!({"content": "Ship the stamp\n[2026-12-19 10:00] opened", "status": "todo"})).await);
+            let id = added["fact"]["id"].as_str().unwrap().to_string();
+            assert_eq!(added["fact"]["writer_session"], a_session.as_str(), "{added}");
+            assert_eq!(added["fact"]["writer_host"], "cursor", "{added}");
+            // A write that names its writer keeps it (the hooks' stamp).
+            let hooked = fact(&on(&b, "memory_add", json!({"content": "A hooked note", "writer_session": "cc-1", "writer_host": "claude-code"})).await);
+            assert_eq!(hooked["fact"]["writer_session"], "cc-1", "{hooked}");
+            assert_eq!(hooked["fact"]["writer_host"], "claude-code", "{hooked}");
+            // A request with no session writes as no session, as before.
+            let plain = fact(&on(&bare, "memory_add", json!({"content": "A plain note"})).await);
+            assert!(plain["fact"].get("writer_session").is_none(), "{plain}");
+
+            // A takes the task; B cannot take or close it.
+            on(&a, "memory_update", json!({"id": id, "status": "active", "log_line": "taking it"})).await;
+            let refused = on(&b, "memory_update", json!({"id": id, "status": "close", "log_line": "done"})).await;
+            assert_eq!(refused["result"]["isError"], true, "{refused}");
+            assert!(text(&refused).contains(&format!("cursor session {}", &a_session[..8])), "{refused}");
+            // task_get shows A as the holder.
+            let listed = fact(&on(&b, "task_get", json!({})).await);
+            let item = listed["tasks"].as_array().unwrap().iter().find(|t| t["id"] == id.as_str()).unwrap();
+            let writer = &item["writer"];
+            assert_eq!((writer["host"].as_str(), writer["session"].as_str()), (Some("cursor"), Some(a_session.as_str())), "{listed}");
+            // A closes its own.
+            let closed = fact(&on(&a, "memory_update", json!({"id": id, "status": "close", "log_line": "done"})).await);
+            assert_eq!(closed["status"], "close", "{closed}");
+        })
+        .await;
+}
+
+/// `initialize` gets a new session id naming the client; no other request does.
+#[test]
+fn initialize_mints_a_session_naming_the_client() {
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "cursor-vscode", "version": "1"}}});
+    let id = minted_session(&init).unwrap();
+    let id = id.to_str().unwrap();
+    assert!(id.ends_with(".cursor-vscode"), "{id}");
+    assert!(session::McpSession::of_id(id).is_some(), "{id}");
+    assert_ne!(minted_session(&init).unwrap().to_str().unwrap(), id, "a new session each time");
+    let list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
+    assert!(minted_session(&list).is_none());
 }

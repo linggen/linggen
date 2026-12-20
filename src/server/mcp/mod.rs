@@ -1,6 +1,7 @@
 //! Linggen's one MCP door: `POST /mcp`, a minimal streamable-HTTP MCP
 //! server (stateless JSON-RPC 2.0: `initialize`, `ping`, `tools/list`,
-//! `tools/call`) for third-party hosts — Claude Code, Codex, Cursor, … —
+//! `tools/call`; the session id it mints at `initialize` only says who is
+//! writing, `session`) for third-party hosts — Claude Code, Codex, Cursor, … —
 //! publishing fourteen tools from one catalogue (`catalog`): memory 6,
 //! agents 4, browser 3, apps 1.
 //!
@@ -30,6 +31,7 @@ use crate::server::ServerState;
 mod app;
 mod catalog;
 mod dispatch;
+mod session;
 
 use catalog::{catalog, Render};
 use ling_mem::catalog::{Resolved, Retired, View};
@@ -141,6 +143,9 @@ struct McpDeps<'a> {
     /// The caller is the owner at this Mac itself — not a device, not a
     /// tunnelled peer: what the `app` tool asks before it looks at an app.
     at_this_mac: bool,
+    /// The MCP session the request names (`session`): the writer a host
+    /// without a hook of its own is stamped with.
+    session: Option<session::McpSession>,
 }
 
 /// The view a caller gets: this machine everything, an approved computer
@@ -179,7 +184,10 @@ async fn call_tool(
         Resolved::Retired(op) => Ok(upgrade(&op)),
         Resolved::Refused(why) if !sent_op && needs_op(view, name) => Ok(old_shape(name, &why)),
         Resolved::Refused(why) => Ok(tool_content(why, true)),
-        Resolved::Call { branch, args } => Ok(dispatch::run(deps, branch, args).await),
+        Resolved::Call { branch, mut args } => {
+            session::stamp_writer(deps.session.as_ref(), branch, &mut args);
+            Ok(dispatch::run(deps, branch, args).await)
+        }
     }
 }
 
@@ -415,14 +423,29 @@ pub(crate) async fn post_handler(
         state: Some(&state),
         read_origin: if at_this_mac { ReadStart::HostAtThisMac } else { ReadStart::NoStanding }.standing(),
         at_this_mac,
+        session: session::of(&headers),
     };
     match handle_rpc(&deps, view, &body).await {
         Some(response) => {
             note_old_plugin(&headers, &response);
-            one_shot(Json(response).into_response())
+            let mut resp = Json(response).into_response();
+            if let Some(id) = minted_session(&body) {
+                resp.headers_mut().insert(session::HEADER, id);
+            }
+            one_shot(resp)
         }
         None => one_shot(StatusCode::ACCEPTED.into_response()),
     }
+}
+
+/// At `initialize`, a new session id naming the client (`session::mint`);
+/// every other request keeps the one it sent.
+fn minted_session(body: &Value) -> Option<HeaderValue> {
+    if body.get("method").and_then(Value::as_str) != Some("initialize") {
+        return None;
+    }
+    let client = body["params"]["clientInfo"]["name"].as_str();
+    HeaderValue::from_str(&session::mint(client)).ok()
 }
 
 /// The plugin's recall hook marks the call a person's turn sent with

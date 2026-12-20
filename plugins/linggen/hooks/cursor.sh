@@ -42,12 +42,15 @@ session_start() {
 }
 
 # The store records the commit. This event's stdout is not shown to the agent.
+# It goes with no session: Cursor's task writes are held by its MCP session,
+# which the door stamps (src/server/mcp/session.rs) and this hook cannot
+# know — the conversation id would be another session, and the store would
+# hold the commit off Cursor's own active task.
 commit_task() {
   local translated
   translated="$(printf '%s' "$input" | jq -c '{
     tool_input: {command: (.command // "")},
-    cwd: (.cwd // .workspace_roots[0] // ""),
-    session_id: (.conversation_id // .session_id // "")
+    cwd: (.cwd // .workspace_roots[0] // "")
   }' 2>/dev/null)" || { echo '{}'; return; }
   printf '%s' "$translated" | LINGGEN_CLIENT=cursor "$here/commit-task.sh" >/dev/null 2>&1 || true
   echo '{}'

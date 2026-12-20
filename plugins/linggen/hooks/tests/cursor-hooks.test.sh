@@ -74,7 +74,7 @@ payload="$(jq -nc --arg d "$repo" '{hook_event_name:"afterShellExecution", conve
 out="$(hook "$payload")"
 [ "$out" = '{}' ] || fail "afterShellExecution should not inject context: $out"
 call="$(grep '"op": "task_commit"' "$tmp/calls.log" | tail -1)"
-printf '%s' "$call" | jq -e --arg s "$sha" '.sha == $s and .writer_session == "commit1" and .writer_host == "cursor" and (.message | contains("Task: abcdefghij close"))' >/dev/null \
+printf '%s' "$call" | jq -e --arg s "$sha" '.sha == $s and (has("writer_session") | not) and (has("writer_host") | not) and (.message | contains("Task: abcdefghij close"))' >/dev/null \
   || fail "commit not forwarded: $call"
 count="$(grep -c 'memory_upkeep/task_commit' "$tmp/calls.log")"
 [ "$(hook '{"hook_event_name":"afterShellExecution","command":"ls -la","cwd":"/tmp"}')" = '{}' ] || fail "non-git command produced output"

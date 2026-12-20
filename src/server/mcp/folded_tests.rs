@@ -19,6 +19,7 @@ fn deps(hub: &BridgeHub) -> McpDeps<'_> {
         state: None,
         read_origin: Default::default(),
         at_this_mac: true,
+        session: None,
     }
 }
 

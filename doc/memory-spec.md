@@ -549,7 +549,10 @@ must be easy to write, hard to miss, and visible to the person.
   - A row remembers its last writer, `writer_host` + `writer_session`, set by
     every write that has a session, from the call's host-filled identity (the
     engine's stamp, the plugin hooks' stamp in `stamp-cwd.sh` and
-    `commit-task.sh`; a model's own value is taken off first). A row written
+    `commit-task.sh`; a model's own value is taken off first). A host with no
+    hook (Cursor) is stamped by the MCP door from its MCP session — the id the
+    door mints at `initialize`, naming the client — when its call names no
+    writer (`src/server/mcp/session.rs`, built 2026-12-19). A row written
     before the field reads its `host` + `source_session`. `source_session`
     keeps its meaning: the session that created the row.
   - A write that changes a row whose status is `active`, from a session that
