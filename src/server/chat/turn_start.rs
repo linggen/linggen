@@ -635,6 +635,16 @@ mod structure_lock {
             outside("TurnStart::BesideTheTalk"),
             [want("src/server/live_talk/watch.rs", 1)]
         );
+        // A look's talk rides on its turn's settings (`engine::look`), set
+        // there alone: it is what tells the memory door a write comes from
+        // a look (`tools::memory_mcp::practice_place_refuses`).
+        for set in ["look: Some(", "impl TalkAsks for"] {
+            assert_eq!(
+                outside(set),
+                [want("src/server/live_talk/watch.rs", 1)],
+                "`{set}`"
+            );
+        }
     }
 
     /// The words a person spoke reach the one place that weighs a spoken

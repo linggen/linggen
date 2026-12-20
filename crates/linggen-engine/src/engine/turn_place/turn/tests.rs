@@ -17,8 +17,22 @@ fn engine() -> AgentEngine {
     AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap()
 }
 
+/// A talk beside a look that holds no ask: one handle, so two moments are
+/// the same turn.
+struct NoAsks;
+
+#[async_trait::async_trait]
+impl crate::engine::look::TalkAsks for NoAsks {
+    async fn remember_is_open(&self) -> bool {
+        false
+    }
+}
+
+static TALK: std::sync::LazyLock<crate::engine::look::Look> =
+    std::sync::LazyLock::new(|| crate::engine::look::Look(std::sync::Arc::new(NoAsks)));
+
 /// A moment's turn: quiet, in another language, telling a fault, with a
-/// mission's kickoff waiting.
+/// mission's kickoff waiting, a look beside a talk.
 fn moment() -> TurnSettings {
     TurnSettings {
         person_spoke: true,
@@ -38,6 +52,7 @@ fn moment() -> TurnSettings {
             fresh: true,
             then: [("MORE".to_string(), vec!["again".to_string()])].into(),
         },
+        look: Some(TALK.clone()),
     }
 }
 
@@ -57,6 +72,7 @@ fn an_ended_turn_leaves_nothing_of_its_settings() {
     engine.end_turn();
     assert_eq!(engine.turn_settings(), TurnSettings::default());
     assert!(!engine.is_withheld("agent_chat"));
+    assert!(engine.tools.builtins.look.is_none(), "the next turn is no look");
 }
 
 /// The words a person spoke are the turn's, and only the turn's: put back at

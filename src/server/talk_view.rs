@@ -238,9 +238,18 @@ pub(crate) struct TalkView {
     items: Vec<Item>,
     /// What its place lets be said aloud.
     told: Told,
+    /// A `remember` ask of the voice's is open: not dropped, not answered.
+    remembers: bool,
 }
 
 impl TalkView {
+    /// Whether a `remember` ask of the voice's is open: the one warrant for
+    /// a look's memory write at a practice place (`engine::look`, decided in
+    /// `tools::memory_mcp`).
+    pub(crate) fn remembers(&self) -> bool {
+        self.remembers
+    }
+
     /// The ids of the open cards it shows (`card-…`).
     pub(crate) fn cards(&self) -> impl Iterator<Item = &str> {
         self.shown_cards().map(|(card, _, _)| card)
@@ -534,6 +543,9 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
         items.push(ask.ended(*failed, behind.map(|task| task.title.as_str())));
         answered.insert(ask.id.clone());
     }
+    let remembers = asks
+        .values()
+        .any(|ask| ask.remember && !ask.dropped && !answered.contains(&ask.id));
     items.extend(keep_asked(
         asks.values()
             .map(|ask| ask.item(answered.contains(&ask.id)))
@@ -542,7 +554,7 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
     items.extend(doing(&calls, typed, live));
     items.extend(live.cards.iter().filter(|card| !card.voice).map(OpenCard::item));
     let items = capped(items);
-    TalkView { items, told: live.told }
+    TalkView { items, told: live.told, remembers }
 }
 
 /// The calls in `rows`, each with its result, and the newest typed line of

@@ -17,6 +17,8 @@ yaml_field() {
 }
 
 # Whether app <name> stays out: `memory-scan: false`, or no SKILL.md to ask.
+# The engine reads the same word, exactly `false`, as `Skill::practice`
+# (extensions/skills/mod.rs): a look in a live talk there keeps no memory unasked.
 stays_out() {
   local skill_md="${LINGGEN_HOME:-$HOME/.linggen}/skills/$1/SKILL.md"
   [ -f "$skill_md" ] || return 0

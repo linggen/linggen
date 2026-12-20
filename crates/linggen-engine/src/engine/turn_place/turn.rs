@@ -71,6 +71,9 @@ pub struct TurnSettings {
     pub followups: bool,
     /// A mission run's kickoff items after the first.
     pub kickoff: Kickoff,
+    /// The turn is a look beside a live talk, and this is its talk
+    /// (`engine::look`). Set by the talk's watch alone.
+    pub look: Option<crate::engine::look::Look>,
 }
 
 /// A mission's kickoff (`Mission.kickoff[1..]` and its rules), drained one
@@ -171,9 +174,11 @@ impl AgentEngine {
             fault,
             followups,
             kickoff,
+            look,
         } = turn;
         self.tools.builtins.person_spoke = person_spoke;
         self.tools.builtins.heard_aloud = heard;
+        self.tools.builtins.look = look;
         self.turn_aloud = aloud;
         self.turn_unheard = unheard
             .filter(|_| aloud)
@@ -229,12 +234,14 @@ impl AgentEngine {
                 fresh: self.kickoff_fresh,
                 then: self.kickoff_then.clone(),
             },
+            look: self.tools.builtins.look.clone(),
         }
     }
 
     fn put_back_turn_settings(&mut self) {
         self.tools.builtins.person_spoke = false;
         self.tools.builtins.heard_aloud = None;
+        self.tools.builtins.look = None;
         self.turn_aloud = false;
         self.turn_unheard = None;
         self.withheld_tools.clear();

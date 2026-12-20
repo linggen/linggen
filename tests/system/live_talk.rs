@@ -978,9 +978,10 @@ async fn a_slow_call_comes_late_runs_once_and_holds_up_no_row() {
 /// What she keeps of the person at a lesson is hers, spoken or typed: at an
 /// app that names its tools and keeps its talk from the nightly scan
 /// (`memory-scan: false`), her memory write runs without a card — a spoken
-/// "remember" by her text side's look — and a row about the person stands
-/// about the person (doc/session.md § Beside the turn; permission-spec.md:
-/// the memory server is not gated).
+/// "remember" by her text side's look, which her ask warrants there, and
+/// the after-class turn — and a row about the person stands about the
+/// person (doc/session.md § Beside the turn; permission-spec.md: the memory
+/// server asks for no card).
 #[tokio::test]
 async fn at_a_lesson_her_memory_write_asks_no_one() {
     if !crate::support::memory::embedder_available() {
@@ -1041,6 +1042,153 @@ async fn at_a_lesson_her_memory_write_asks_no_one() {
             "about the person, not the lesson's folder: {row}"
         );
     }
+    w.assert_all_scripted();
+}
+
+/// The memory writes `sid`'s text side made, in order: whether each failed,
+/// and what it was answered.
+fn memory_adds(w: &World, sid: &str) -> Vec<(bool, String)> {
+    w.raw_rows(sid)
+        .iter()
+        .filter_map(|r| {
+            let text = r["content"]
+                .as_str()?
+                .strip_prefix("Tool mcp__memory__memory_add: ")?;
+            Some((r["failed"] == true, text.to_string()))
+        })
+        .collect()
+}
+
+/// Whether a row of memory says `said`.
+async fn memory_says(w: &World, said: &str) -> bool {
+    let rows = w.memory.call("list", json!({"limit": 50})).await;
+    rows.as_array()
+        .into_iter()
+        .flatten()
+        .any(|r| r["content"].as_str().unwrap_or("").contains(said))
+}
+
+/// At a practice place (`memory-scan: false`) a look beside the talk keeps
+/// no line said in practice: unasked by her voice, its memory write is
+/// refused, saying why, and the model's own `user_directed` does not pass
+/// (skill-spec.md § Memory scan; decided in `tools::memory_mcp`). At a
+/// place that declares nothing, the same write is not refused.
+#[tokio::test]
+async fn at_a_lesson_a_look_keeps_no_practice_line() {
+    let drill = json!({"content": "Alex has a daughter.", "global": true, "user_directed": true});
+    let looks = vec![
+        tool("mcp__memory__memory_add", drill.clone()),
+        text("SILENT"),
+        tool("mcp__memory__memory_add", drill),
+        text("SILENT"),
+    ];
+    let embedder = crate::support::memory::embedder_available();
+    let setup = Setup {
+        embedder,
+        ..Setup::default()
+    }
+    .looks(looks);
+    let w = World::start(setup).await;
+    let look = action("Look", "read", false, "echo looked {{what}}");
+    let front = "allowed-tools: [Look]\n";
+    install_app_with(&w, "school", "A lesson.", &format!("{front}memory-scan: false\n"), &look).await;
+    install_app_with(&w, "studio", "A studio.", front, &look).await;
+
+    // Both pages stand in the day's session: each talk's writes are those
+    // after the last.
+    let mut writes = Vec::new();
+    let mut before = 0;
+    for (n, app) in ["school", "studio"].into_iter().enumerate() {
+        let sid = w
+            .api
+            .create_session(json!({"title": app, "skill": app}))
+            .await;
+        let page = Page::open(&w, &sid, Some(app), json!({})).await;
+        let mark = w.mark();
+        let line = format!("p{n}");
+        page.say(&[(line.as_str(), "person", "I have seen my daughter yesterday.")])
+            .await;
+        // Each look asks the model twice: its write, then SILENT.
+        until("a look", async || w.model.looks().len() == 2 * (n + 1)).await;
+        w.finish_run(&sid, Agent::Ling, mark).await;
+        page.end().await;
+        let all = memory_adds(&w, &sid);
+        writes.push(all[before..].to_vec());
+        before = all.len();
+    }
+
+    let at_school = &writes[0];
+    assert!(
+        at_school.len() == 1 && at_school[0].0 && at_school[0].1.contains("practice place"),
+        "{at_school:?}"
+    );
+    let at_studio = &writes[1];
+    assert!(
+        at_studio.len() == 1 && !at_studio[0].1.contains("practice place"),
+        "{at_studio:?}"
+    );
+    if embedder {
+        assert!(!at_studio[0].0, "kept where nothing is declared: {at_studio:?}");
+        assert!(memory_says(&w, "daughter").await, "the studio's write was kept");
+    }
+    w.assert_all_scripted();
+}
+
+/// Her `remember` ask warrants the write that answers it, at a practice
+/// place: the look keeps what she asked to keep; a second write in the same
+/// look, once the ask is answered, is refused (the ask is open until a write
+/// answers it, `TalkView::remembers`).
+#[tokio::test]
+async fn at_a_lesson_her_remember_ask_warrants_the_write_that_answers_it() {
+    if !crate::support::memory::embedder_available() {
+        return crate::support::skipped(
+            "at_a_lesson_her_remember_ask_warrants_the_write_that_answers_it",
+            "no embedding model on this machine",
+        );
+    }
+    let asked = json!({"content": "Alex learns English to move to Toronto.", "global": true});
+    let drill = json!({"content": "Alex has a daughter.", "global": true, "user_directed": true});
+    let looks = vec![
+        tool("mcp__memory__memory_add", asked),
+        tool("mcp__memory__memory_add", drill),
+        text("SILENT"),
+    ];
+    let setup = Setup {
+        embedder: true,
+        ..Setup::default()
+    }
+    .looks(looks);
+    let w = World::start(setup).await;
+    let look = action("Look", "read", false, "echo looked {{what}}");
+    install_app_with(
+        &w,
+        "school",
+        "A lesson.",
+        "allowed-tools: [Look]\nmemory-scan: false\n",
+        &look,
+    )
+    .await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Lesson", "skill": "school"}))
+        .await;
+    let page = Page::open(&w, &sid, Some("school"), json!({})).await;
+    let mark = w.mark();
+    let remember = json!({"op": "remember", "what": "I learn English to move to Toronto."});
+    assert_eq!(page.call("c1", "text_side", remember).await["state"], "done");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.end().await;
+
+    let writes = memory_adds(&w, &sid);
+    assert!(
+        writes.len() == 2
+            && !writes[0].0
+            && writes[1].0
+            && writes[1].1.contains("practice place"),
+        "{writes:?}"
+    );
+    assert!(memory_says(&w, "Toronto").await);
+    assert!(!memory_says(&w, "daughter").await);
     w.assert_all_scripted();
 }
 

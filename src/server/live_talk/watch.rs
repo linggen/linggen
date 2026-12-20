@@ -45,6 +45,7 @@
 
 use super::Talk;
 use crate::engine::agent::AgentRunStatus;
+use crate::engine::look::TalkAsks;
 use crate::engine::permission::PermissionMode;
 use crate::engine::side::Side;
 use crate::engine::turn_place::entrance::LiveState;
@@ -547,6 +548,10 @@ async fn look(
         // The last look after a switch to cascade speaks to the ear.
         turn: TurnSettings {
             aloud: super::mode::answers_aloud(START, false, Some(talk.floor_mode())),
+            look: Some(crate::engine::look::Look(Arc::new(TalkOfALook {
+                state: state.clone(),
+                talk: talk.clone(),
+            }))),
             ..Default::default()
         },
     };
@@ -575,6 +580,23 @@ async fn look(
         .await;
     }
     Some(ended)
+}
+
+/// The talk beside a look, as its memory writes read it (`engine::look`):
+/// whether a `remember` ask of the voice's is open, as the talk's view has
+/// it, at the moment of the write. Made for a look alone, here.
+struct TalkOfALook {
+    state: Arc<ServerState>,
+    talk: Arc<Talk>,
+}
+
+#[async_trait::async_trait]
+impl TalkAsks for TalkOfALook {
+    async fn remember_is_open(&self) -> bool {
+        crate::server::talk_view::talk_view(&self.state, &self.talk.session, self.talk.from_row)
+            .await
+            .remembers()
+    }
 }
 
 /// A look's reply, held (`TurnStart::holds_its_reply`): a SILENT one leaves

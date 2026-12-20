@@ -25,6 +25,7 @@ pub mod image_search;
 mod instruction_files;
 pub(crate) mod light_turn;
 pub mod live_loop;
+pub mod look;
 pub mod mission;
 pub mod model_choice;
 #[cfg(test)]

@@ -334,7 +334,10 @@ sides are Ling: the same soul, memory, place, gate and thread.
   reply is kept in the chat. One look runs at a time; rows and asks that come
   meanwhile reach it at its next step, and one more look follows. Typed words
   never join a look, steered or not: they wait and run as their own turn
-  (`TurnStart::holds_its_reply`). After a
+  (`TurnStart::holds_its_reply`). A look's turn carries its talk
+  (`TurnSettings::look`, `engine/look.rs`): at a place that declares
+  `memory-scan: false` its memory writes are refused unless her voice's
+  `remember` ask is open ([skill-spec](skill-spec.md#memory-scan)). After a
   rate-limit refusal person rows wait `WATCH_FLOOR` (30 s); an ask never
   waits. At hang-up one last look reads the rest and finishes what was asked
   or promised aloud.
@@ -678,9 +681,12 @@ new native coding session with a carryover summary and leaves the record alone.
 - **Built (system-tested, `tests/system/welcome.rs`):** the first open's
   welcome — greeted once, its guide fetch asks nothing, an existing home is
   never welcomed, a line no model could answer leaves it.
-- **Not built:** memory for Yinyue in every place. What a
-  game or a lesson says in play is kept from the nightly scan by the app's
-  [`memory-scan: false`](skill-spec.md#memory-scan); in the talk itself no rule
-  of the engine tells it from a fact, and the app's own text must say it.
+- **Not built:** memory for Yinyue in every place.
+- **Built (system-tested, `tests/system/live_talk.rs`):** what a game or a
+  lesson says in play is kept from the nightly scan by the app's
+  [`memory-scan: false`](skill-spec.md#memory-scan), and in a live talk there
+  a look writes memory only under her voice's open `remember` ask. A typed
+  turn and the after-class turn are not looks: there the app's own text must
+  still tell practice from a fact.
 - **Not checked:** all restart and rollover edge cases, nightly scan
   eligibility, and end-to-end delivery across surfaces.

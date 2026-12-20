@@ -391,6 +391,10 @@ struct SkillFrontmatter {
     /// Whether outside agents need the owner's switch.
     #[serde(default, rename = "outside-agents")]
     outside_agents: crate::engine::skill::record::OutsideAgents,
+    /// `memory-scan: false` — see `Skill::practice`. The scan's script reads
+    /// the same word (`linggen_rows.sh` `stays_out`): exactly `false`.
+    #[serde(default, rename = "memory-scan")]
+    memory_scan: Option<bool>,
     /// Whose its data is (`data: per-account`) — see `Skill::data`.
     #[serde(default)]
     data: Option<crate::engine::skill::DataScope>,
@@ -838,6 +842,7 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
         closing_ask: frontmatter.closing_ask,
         queue: frontmatter.queue,
         outside_agents: frontmatter.outside_agents,
+        practice: frontmatter.memory_scan == Some(false),
         data,
         quests: frontmatter.quests,
         notices,
@@ -1340,6 +1345,23 @@ This is the skill content."#;
         assert!(why.contains("'Play'") && why.contains("page_only") && why.contains("anywhere"), "{why}");
         let page = parse_skill_text(&tools("    page_only: true\n"), SkillSource::Global);
         assert!(page.is_ok(), "page_only alone is as it was");
+    }
+
+    /// `memory-scan: false` makes the app a practice place; absent or
+    /// `true`, it is not.
+    #[test]
+    fn a_skill_declares_a_practice_place() {
+        let parse = |extra: &str| {
+            parse_skill_text(
+                &format!("---\nname: school\ndescription: d\n{extra}---\nBody"),
+                SkillSource::Global,
+            )
+            .unwrap()
+            .practice
+        };
+        assert!(parse("memory-scan: false\n"));
+        assert!(!parse("memory-scan: true\n"));
+        assert!(!parse(""));
     }
 
     #[test]

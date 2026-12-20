@@ -585,6 +585,14 @@ pub struct Skill {
     /// Whether outside agents require the owner's switch to use this app.
     #[serde(default)]
     pub outside_agents: OutsideAgents,
+    /// `memory-scan: false`: what is said in the app's turns is practice or
+    /// play, not fact. A look beside a live talk there writes memory only
+    /// under her own `remember` ask (`tools::memory_mcp`, the one place that
+    /// decides); the nightly scan reads the same word in its own script
+    /// (`linggen-memory/scan/linggen_rows.sh` `stays_out`). See
+    /// `doc/skill-spec.md` § Memory scan.
+    #[serde(default)]
+    pub practice: bool,
     /// Whose its data is — see [`DataScope`]. Installed skills only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub data: Option<DataScope>,

@@ -97,6 +97,7 @@ async fn augment_in(
         return Ok(args);
     };
     let takes = Takes::of(&tool, &args);
+    practice_place_refuses(tools, &takes, &args).await?;
 
     // The writing session, so a later scan knows this content is already
     // stored. Only when the model didn't supply one — the dream's promote path
@@ -155,6 +156,45 @@ async fn augment_in(
     stamp_dream(tools, &takes, &mut args);
     guard_user_voice_in(reg, tools, &tool.server, takes.field("user_directed"), &mut args).await?;
     Ok(args)
+}
+
+/// What a look's write refused at a practice place is told.
+pub(crate) const PRACTICE_PLACE: &str = "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one.";
+
+/// At a practice place (`Skill::practice`, `memory-scan: false`), a look
+/// beside a live talk (`engine::look`) changes memory only while her voice's
+/// own `remember` ask is open: a sentence said to practise a tense is not a
+/// fact about the person. The one place that decides it, for every memory
+/// call an engine agent makes. A typed turn, a spoken turn of a cascade talk
+/// and the after-class turn are no looks, and write as ever.
+///
+/// A write is read off the call's branch, not the tool's name: every op that
+/// changes a row takes the writer stamp (`stamp_writer`). Nothing the model
+/// sets passes it: `user_directed` is the model's to type, so it is not read.
+async fn practice_place_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) -> Result<()> {
+    let Some(look) = &tools.look else {
+        return Ok(());
+    };
+    if !takes.stamps("writer_session", args) || !at_a_practice_place(tools).await {
+        return Ok(());
+    }
+    if look.remember_is_open().await {
+        return Ok(());
+    }
+    anyhow::bail!(PRACTICE_PLACE)
+}
+
+/// Whether the running turn's place is an app that declares `memory-scan:
+/// false`.
+async fn at_a_practice_place(tools: &Tools) -> bool {
+    let (Some(manager), Some(skill)) = (tools.get_manager(), tools.place().skill) else {
+        return false;
+    };
+    manager
+        .skills
+        .reload_one(&skill)
+        .await
+        .is_some_and(|skill| skill.practice)
 }
 
 /// The fields the call that will run takes, as its server advertised them.

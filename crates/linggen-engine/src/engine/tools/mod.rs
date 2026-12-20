@@ -417,6 +417,10 @@ pub struct Tools {
     /// on a spoken turn (`TurnSettings::heard`). What `answer_prompt` weighs
     /// is these, never the model's rendering of them.
     pub(crate) heard_aloud: Option<String>,
+    /// The running turn is a look beside a live talk, and this is its talk
+    /// (`TurnSettings::look`): what its memory writes read at a practice
+    /// place (`memory_mcp`). Set with the turn's settings, put back with them.
+    pub(crate) look: Option<crate::engine::look::Look>,
     /// The turn's ceiling, carried to `Task` children (set by
     /// `SessionSpec::apply`).
     pub(crate) parent_ceiling: Option<super::permission::PermissionMode>,
@@ -497,6 +501,7 @@ impl Tools {
             person_spoke: false,
             companion_asked: false,
             heard_aloud: None,
+            look: None,
             parent_ceiling: None,
             parent_read_origin: Default::default(),
             parent_allowed_tools: None,

@@ -437,7 +437,7 @@ fn the_caps_hold_and_the_render_fits() {
 #[test]
 fn opening_marks_only_rendered_items_told() {
     let items = (0..8).map(|n| Item::new(format!("d{n}"), Section::Did, "x".repeat(200), n)).collect();
-    let view = TalkView { items, told: Told::Wanted };
+    let view = TalkView { items, told: Told::Wanted, ..TalkView::default() };
     let (opening, ids) = view.at_open().unwrap();
     assert!(ids.len() < 8);
     for id in &ids { assert!(opening.contains(&format!("did {id}:"))); }

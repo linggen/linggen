@@ -140,7 +140,7 @@ Three groups of fields. Standard fields work across tools; the others are extens
 | `closing-ask` | `true`: the skill's tools hand each turn its closing question; the engine asks it when the model doesn't (see "Closing question") |
 | `queue` | `steer` (default) or `after-turn`: whether a message sent mid-turn steers the turn or waits for it (see "Queue") |
 | `outside-agents` | `closed`: outside agents need the owner's per-app switch; default `open` (see `mcp-spec.md` § The app tool) |
-| `memory-scan` | `false`: what is said in this app's turns is practice or play, not fact, so the nightly scan does not read it (see "Memory scan") |
+| `memory-scan` | `false`: what is said in this app's turns is practice or play, not fact, so the nightly scan does not read it, and a look in a live talk there writes memory only under her `remember` ask (see "Memory scan") |
 | `data` | `per-account`: each account that may use the app keeps its own data of it; absent, the app is the Mac's home account's alone (see "Data per account") |
 | `quests` | Which phone facts stamp which of the skill's quests, and the skill's own writer that stamps them (see "Quests") |
 | `place` | Where the skill's sessions stand for each agent, and whether an agent is there yet (see "Place") |
@@ -428,9 +428,11 @@ A message sent while a session's agent is mid-turn is queued. What happens to th
 
 ## Memory scan
 
-`memory-scan: false` says that what is said in the app's turns is practice or play: a sentence said to use a tense is not a fact about the person. The nightly scan then leaves out every row whose place is the app, in whatever session it stands, so a day with a lesson in it is read without the lesson; a chat of the app's own is not read at all. What Ling saves with her memory tools during such a turn is kept like any other. Nothing else changes: the app joins the day.
+`memory-scan: false` says that what is said in the app's turns is practice or play: a sentence said to use a tense is not a fact about the person. The nightly scan then leaves out every row whose place is the app, in whatever session it stands, so a day with a lesson in it is read without the lesson; a chat of the app's own is not read at all. Nothing else changes: the app joins the day.
 
-An app that is not installed stays out the same way. The one place that decides it is `stays_out` in `crates/linggen-memory/scan/linggen_rows.sh`.
+During a live talk there, her text side's look (`session.md` § Two sides) writes memory only while her voice's own `remember` ask is open, until a write answers it; any other look's write is refused ("practice place: not kept"), whatever the model claims (`user_directed` does not pass). Facts are kept after class, by a turn that is not a look, as anywhere: what Ling saves with her memory tools in a typed turn or the after-class turn is kept like any other (decided 2026-12-19, design-lesson-quality § 3). The one place that decides it is `practice_place_refuses` in `engine/tools/memory_mcp.rs`.
+
+An app that is not installed stays out of the scan the same way. The one place that decides what the scan reads is `stays_out` in `crates/linggen-memory/scan/linggen_rows.sh`; the engine reads the same word as `Skill::practice` (exactly `false`, as the script does).
 
 ## Data per account
 
