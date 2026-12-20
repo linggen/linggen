@@ -901,6 +901,9 @@ async fn a_host_without_a_hook_writes_as_its_mcp_session() {
             let hooked = fact(&on(&b, "memory_add", json!({"content": "A hooked note", "writer_session": "cc-1", "writer_host": "claude-code"})).await);
             assert_eq!(hooked["fact"]["writer_session"], "cc-1", "{hooked}");
             assert_eq!(hooked["fact"]["writer_host"], "claude-code", "{hooked}");
+            // A blank writer names nothing: the session's stamp goes on.
+            let blank = fact(&on(&a, "memory_add", json!({"content": "A blank-writer note", "writer_session": " "})).await);
+            assert_eq!(blank["fact"]["writer_session"], a_session.as_str(), "{blank}");
             // A request with no session writes as no session, as before.
             let plain = fact(&on(&bare, "memory_add", json!({"content": "A plain note"})).await);
             assert!(plain["fact"].get("writer_session").is_none(), "{plain}");

@@ -17,6 +17,10 @@
 //! Antigravity hooks) is left as it is. A request with no id, or an id
 //! not of the door's shape, gets no stamp: it writes as "no session", as
 //! every host did before.
+//!
+//! Not a guard against the model: at this door a writer a model types
+//! itself survives (only a blank one is replaced), as the hooks' own stamp
+//! does; the hooks take a model's value off before the call reaches here.
 
 use axum::http::HeaderMap;
 use ling_mem::catalog::Branch;
@@ -87,6 +91,14 @@ fn parse(id: &str) -> Option<McpSession> {
     })
 }
 
+/// Whether the call names `field`: a blank value names nothing, as the
+/// store reads it (`claim::Writer::of`).
+fn names(args: &Value, field: &str) -> bool {
+    args.get(field)
+        .and_then(Value::as_str)
+        .is_some_and(|v| !v.trim().is_empty())
+}
+
 /// Fill the writer on a call of `branch` that names none, from `session`.
 /// The one place the door decides this; nothing here names a tool.
 pub(super) fn stamp_writer<D: Copy + 'static>(
@@ -97,10 +109,10 @@ pub(super) fn stamp_writer<D: Copy + 'static>(
     let Some(session) = session else {
         return;
     };
-    if !branch.host_fills("writer_session", args) || args.get("writer_session").is_some() {
+    if !branch.host_fills("writer_session", args) || names(args, "writer_session") {
         return;
     }
-    let host = branch.host_fills("writer_host", args) && args.get("writer_host").is_none();
+    let host = branch.host_fills("writer_host", args) && !names(args, "writer_host");
     let Some(obj) = args.as_object_mut() else {
         return;
     };

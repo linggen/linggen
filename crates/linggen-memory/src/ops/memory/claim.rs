@@ -9,7 +9,9 @@
 //!
 //! - **Who is writing** is the call's host-filled `writer_host` and
 //!   `writer_session` (the engine's and the plugin hooks' stamp, which a
-//!   model's own value never survives), never a model's words.
+//!   model's own value never survives; for a host with no hook, the MCP
+//!   door's stamp from its MCP session, `src/server/mcp/session.rs`),
+//!   never a model's words.
 //! - **Refused**: a write to a row whose status is `active` whose last
 //!   writer ([`Row::last_writer`]) is another session. The message names
 //!   the holder and how long ago the row was last written.
