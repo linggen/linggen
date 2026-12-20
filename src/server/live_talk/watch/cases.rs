@@ -16,13 +16,17 @@
 //! rate limit's floor holds; how what a look tells or does reaches the
 //! voice (`told`: what was asked for is said aloud, what is found or done
 //! unasked stays quiet, built through the view, `talk_view::Section::weight`;
-//! the whole view is held by `talk_view_cases.json`). Not in it: the order of looks (one at a time,
+//! the whole view is held by `talk_view_cases.json`); whether a look's
+//! memory write is kept at a practice place (`practice`: the words, and
+//! the rule `engine::look::practice_refusal` over the talk's asks, read as
+//! `Talk::remembers` reads them). Not in it: the order of looks (one at a time,
 //! what comes meanwhile), and where an ask goes — the phone differs there on
 //! purpose (`talk_watch.dart`'s header).
 
 use super::super::rows::Who;
 use super::*;
 use crate::cannot_run::CannotRun;
+use crate::engine::look::{practice_refusal, PRACTICE_PLACE};
 use crate::provider::error::ProviderErrorKind;
 use crate::server::talk_view::{FOR_THEM, TELL_VOICE, TEXT_SIDE};
 use serde_json::{json, Value};
@@ -228,10 +232,98 @@ fn told_item(case: &Value) -> Value {
     json!({"section": item["section"], "weight": item["weight"], "text": item["text"]})
 }
 
+/// Whether a look's memory write is kept (Hanli 2026-12-19: a line said in
+/// practice is not a fact about them). Each case: the place (`practice`: it
+/// declares `memory-scan: false`; `other`: nothing), and the voice's asks
+/// in this talk, `a1` on, each a `remember` or a plain `ask`, maybe
+/// `dropped`, and `over` once the run serving it ended (`failed` or not;
+/// null: still served). A typed turn and the after-class turn are no looks,
+/// and are not here: they write as ever.
+fn practice() -> Vec<Value> {
+    let ask = |op: &str, dropped: bool, over: Option<bool>| json!({"op": op, "dropped": dropped, "over": over});
+    let case = |name: &str, place: &str, asks: Vec<Value>| json!({"name": name, "place": place, "asks": asks});
+    let open = |op| ask(op, false, None);
+    vec![
+        case(
+            "at a practice place a look's write is refused",
+            "practice",
+            vec![],
+        ),
+        case(
+            "a plain ask of hers warrants no write",
+            "practice",
+            vec![open("ask")],
+        ),
+        case(
+            "her remember ask, still served, warrants the write",
+            "practice",
+            vec![open("remember")],
+        ),
+        case(
+            "her remember ask, dropped, warrants nothing",
+            "practice",
+            vec![ask("remember", true, None)],
+        ),
+        case(
+            "her remember ask whose run is over warrants nothing",
+            "practice",
+            vec![ask("remember", false, Some(false))],
+        ),
+        case(
+            "her remember ask whose run failed warrants nothing",
+            "practice",
+            vec![ask("remember", false, Some(true))],
+        ),
+        case(
+            "one remember ask open among closed ones warrants the write",
+            "practice",
+            vec![
+                ask("remember", false, Some(false)),
+                open("ask"),
+                open("remember"),
+            ],
+        ),
+        case(
+            "a place that declares nothing keeps the write",
+            "other",
+            vec![],
+        ),
+        case(
+            "a place that declares nothing needs no ask",
+            "other",
+            vec![ask("remember", true, None)],
+        ),
+    ]
+    .into_iter()
+    .map(|mut case| {
+        case["gets"] = json!({"kept": practice_kept(&case)});
+        case
+    })
+    .collect()
+}
+
+/// Whether one `practice` case's write is kept: its asks as the watch holds
+/// them, read through the engine's own rule.
+fn practice_kept(case: &Value) -> bool {
+    let mut asks = HashMap::new();
+    for (n, ask) in case["asks"].as_array().unwrap().iter().enumerate() {
+        let mut serving = Serving {
+            by: By::Look(1),
+            over: ask["over"].as_bool(),
+            remember: ask["op"] == "remember",
+        };
+        if ask["dropped"] == true {
+            serving.dropped();
+        }
+        asks.insert(format!("a{}", n + 1), serving);
+    }
+    practice_refusal(case["place"] == "practice", || remember_open(&asks)).is_none()
+}
+
 /// The file as the engine says it now.
 fn exported() -> Value {
     json!({
-        "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet.",
+        "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet. practice: whether a look's memory write is kept (engine/look.rs practice_refusal), at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served); refused: what a refused write is told.",
         "floor_secs": WATCH_FLOOR.as_secs(),
         "said_chars": SAID_CHARS,
         "lines": lines(),
@@ -239,6 +331,7 @@ fn exported() -> Value {
         "quotes": quotes(),
         "floor": floor(),
         "told": told(),
+        "practice": {"refused": PRACTICE_PLACE, "cases": practice()},
     })
 }
 

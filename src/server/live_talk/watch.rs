@@ -133,6 +133,20 @@ struct Serving {
     remember: bool,
 }
 
+impl Serving {
+    /// Dropped by the voice, it warrants no write.
+    fn dropped(&mut self) {
+        self.remember = false;
+    }
+}
+
+/// Whether a `remember` ask is open among `asks`: not dropped, and the run
+/// serving it not over ([`Talk::remembers`], exported for the phone by
+/// `cases.rs`).
+fn remember_open(asks: &HashMap<String, Serving>) -> bool {
+    asks.values().any(|ask| ask.remember && ask.over.is_none())
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum By {
     /// The look of this number: it reads the ask in the thread.
@@ -226,9 +240,8 @@ impl Talk {
     pub(super) fn dropped(&self, state: &ServerState, id: &str) {
         let (serving, look) = {
             let mut st = self.watch.0.lock_ok();
-            // Dropped, it warrants no write.
             if let Some(ask) = st.asks.get_mut(id) {
-                ask.remember = false;
+                ask.dropped();
             }
             (st.asks.get(id).cloned(), st.look)
         };
@@ -277,9 +290,7 @@ impl Talk {
     fn remembers(&self, state: &ServerState) -> bool {
         let mut st = self.watch.0.lock_ok();
         settle_joined(state, &self.session, &mut st.asks);
-        st.asks
-            .values()
-            .any(|ask| ask.remember && ask.over.is_none())
+        remember_open(&st.asks)
     }
 
     /// Which run serves each ask, as the view reads it.

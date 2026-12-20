@@ -41,6 +41,7 @@
 //! them.
 
 use super::Tools;
+use crate::engine::look::practice_refusal;
 use crate::mcp_client::{qualify, registry, AdvertisedTool, McpRegistry, BUILTIN_MEMORY};
 use ling_mem::catalog::{memory::catalog, Branch, View};
 use anyhow::Result;
@@ -158,15 +159,14 @@ async fn augment_in(
     Ok(args)
 }
 
-/// What a look's write refused at a practice place is told.
-pub(crate) const PRACTICE_PLACE: &str = "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one.";
-
 /// At a practice place (`Skill::practice`, `memory-scan: false`), a look
 /// beside a live talk (`engine::look`) changes memory only while her voice's
 /// own `remember` ask is open: a sentence said to practise a tense is not a
 /// fact about the person. The one place that decides it, for every memory
-/// call an engine agent makes. A typed turn, a spoken turn of a cascade talk
-/// and the after-class turn are no looks, and write as ever.
+/// call an engine agent makes; the rule and its words are
+/// [`practice_refusal`] (`engine::look`), which the phone keeps too. A typed
+/// turn, a spoken turn of a cascade talk and the after-class turn are no
+/// looks, and write as ever.
 ///
 /// A write is read off the call's branch, not the tool's name: every op that
 /// changes a row takes the writer stamp (`stamp_writer`). Nothing the model
@@ -175,13 +175,14 @@ async fn practice_place_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) 
     let Some(look) = &tools.look else {
         return Ok(());
     };
-    if !takes.stamps("writer_session", args) || !at_a_practice_place(tools).await {
+    if !takes.stamps("writer_session", args) {
         return Ok(());
     }
-    if look.remember_is_open() {
-        return Ok(());
+    let practice = at_a_practice_place(tools).await;
+    match practice_refusal(practice, || look.remember_is_open()) {
+        Some(why) => anyhow::bail!(why),
+        None => Ok(()),
     }
-    anyhow::bail!(PRACTICE_PLACE)
 }
 
 /// Whether the running turn's place is an app that declares `memory-scan:

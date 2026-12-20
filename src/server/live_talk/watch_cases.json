@@ -1,5 +1,5 @@
 {
-  "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet.",
+  "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet. practice: whether a look's memory write is kept (engine/look.rs practice_refusal), at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served); refused: what a refused write is told.",
   "floor_secs": 30,
   "said_chars": 600,
   "lines": [
@@ -300,5 +300,134 @@
         "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3"
       }
     }
-  ]
+  ],
+  "practice": {
+    "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one.",
+    "cases": [
+      {
+        "name": "at a practice place a look's write is refused",
+        "place": "practice",
+        "asks": [],
+        "gets": {
+          "kept": false
+        }
+      },
+      {
+        "name": "a plain ask of hers warrants no write",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "ask",
+            "dropped": false,
+            "over": null
+          }
+        ],
+        "gets": {
+          "kept": false
+        }
+      },
+      {
+        "name": "her remember ask, still served, warrants the write",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": null
+          }
+        ],
+        "gets": {
+          "kept": true
+        }
+      },
+      {
+        "name": "her remember ask, dropped, warrants nothing",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": true,
+            "over": null
+          }
+        ],
+        "gets": {
+          "kept": false
+        }
+      },
+      {
+        "name": "her remember ask whose run is over warrants nothing",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": false
+          }
+        ],
+        "gets": {
+          "kept": false
+        }
+      },
+      {
+        "name": "her remember ask whose run failed warrants nothing",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": true
+          }
+        ],
+        "gets": {
+          "kept": false
+        }
+      },
+      {
+        "name": "one remember ask open among closed ones warrants the write",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": false
+          },
+          {
+            "op": "ask",
+            "dropped": false,
+            "over": null
+          },
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": null
+          }
+        ],
+        "gets": {
+          "kept": true
+        }
+      },
+      {
+        "name": "a place that declares nothing keeps the write",
+        "place": "other",
+        "asks": [],
+        "gets": {
+          "kept": true
+        }
+      },
+      {
+        "name": "a place that declares nothing needs no ask",
+        "place": "other",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": true,
+            "over": null
+          }
+        ],
+        "gets": {
+          "kept": true
+        }
+      }
+    ]
+  }
 }
