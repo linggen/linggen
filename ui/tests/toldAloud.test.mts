@@ -46,6 +46,8 @@ test('a cue that tells of a wait carries its question for the bubble\'s card', (
   assert.deepEqual(speechAbout({ question_id: 'q-1' }), { questionId: 'q-1' });
   assert.deepEqual(speechAbout({ problem: 'p', offers: [1] }), { raised: { problem: 'p', offers: [1] } });
   assert.equal(speechAbout({ problem: null, offers: [], question_id: null }), undefined);
+  // An app moment's line: offers without a problem still reach the bubble.
+  assert.deepEqual(speechAbout({ problem: null, offers: [1] }), { raised: { offers: [1] } });
   const permission = { questionId: 'q', agentId: 'ling', questions: [{ question: 'Bash ls', header: 'Permission', options: [], multi_select: false }] };
   assert.ok(isPermissionAsk(permission as never));
 });

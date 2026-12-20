@@ -18,6 +18,7 @@ import { MemoryRecallMessage } from './MemoryRecallMessage';
 import { MemoryStartMessage } from './MemoryStartMessage';
 import { CompactionMessage } from './CompactionMessage';
 import { ChatImages } from './ChatImages';
+import { RowOffers } from './RowOffers';
 import { showsInterruptedNote } from '../../lib/interruptedRun.mts';
 import { foldLabel, foldOthers, pagePlace, placeName } from '../../lib/dayFold.mts';
 
@@ -170,6 +171,8 @@ export const ChatMessageRow = React.memo<{
           <>
             <AgentMessage msg={msg} isExpanded={isExpanded} onToggle={toggle} planProps={planProps} showInterrupted={showInterrupted} />
             <ChatImages images={msg.images} />
+            {/* Her offers on her line: places to open, under her labels. */}
+            <RowOffers offers={msg.offers} />
           </>
         )}
       </div>

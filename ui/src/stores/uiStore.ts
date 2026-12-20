@@ -28,8 +28,8 @@ export interface YinyueSpeech {
   id: string;
   text: string;
   emotion: string;
-  /** The problem this line raised and its offers under her labels — the
-   *  bubble's buttons. Absent for a line that raised nothing. */
+  /** Her offers under her labels — the bubble's buttons — and the problem
+   *  the line raised, if it raised one. Absent for a line with neither. */
   raised?: SpeechRaised;
   /** Telling of a wait: the waiting question, whose own card the bubble
    *  shows (`PendingAskCard`). */
@@ -37,7 +37,8 @@ export interface YinyueSpeech {
 }
 
 export interface SpeechRaised {
-  problem: string;
+  /** A condition's key: absent on an app moment's line, whose offers only open. */
+  problem?: string;
   offers: OfferButton[];
 }
 

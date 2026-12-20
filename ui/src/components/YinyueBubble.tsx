@@ -10,8 +10,8 @@
  */
 import React from 'react';
 import { useUiStore, type SpeechRaised } from '../stores/uiStore';
-import { needsConfirm, offerRequest, outcomeOf } from '../lib/petOffers.mts';
-import { openApp } from '../lib/appHost';
+import { needsConfirm } from '../lib/petOffers.mts';
+import { tapOnPage } from '../lib/offerTap';
 import type { OfferButton } from '../types/generated/OfferButton';
 import type { AskUserAnswer, PendingAskUser } from '../types';
 import { PendingAskCard } from './PendingAskCard';
@@ -107,46 +107,18 @@ function findAsk(queues: Record<string, PendingAskUser[]>, questionId: string): 
   return null;
 }
 
-/** The person answered: kept on the problem's record (and, for a tap, her
- *  result turn — the engine's). */
-async function answer(problem: string, answer: string, result?: unknown, label?: string): Promise<void> {
+/** "Not now" on a condition's line: kept on the problem's record. */
+async function notNow(problem: string): Promise<void> {
   await fetch('/api/yinyue/answer', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ problem, answer, result, label }),
+    body: JSON.stringify({ problem, answer: 'not_now' }),
   }).catch(() => undefined);
 }
 
-/** Run one offer as the person's own tap — the skill-tool route a page
- *  button uses, or the app launch route for a place. */
-async function runOffer(o: OfferButton): Promise<{ ok: boolean; result: unknown }> {
-  const { url, body } = offerRequest(o);
-  try {
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    });
-    const text = await resp.text();
-    let result: unknown = text;
-    try { result = JSON.parse(text); } catch { /* plain text refusal */ }
-    if (resp.ok && o.kind === 'open') openLaunched(o.skill, result);
-    return { ok: resp.ok, result };
-  } catch (e) {
-    return { ok: false, result: String(e) };
-  }
-}
-
-/** The page an offer launched, opened where this window opens apps (lib/appHost.ts).
- *  In the desktop app her bubble is in her own window, which leaves it to the
- *  main window's `app_launched`. */
-function openLaunched(skill: string, result: unknown): void {
-  const url = (result as { url?: string } | null)?.url;
-  if (url) openApp({ skill, url });
-}
-
-/** Her offers as buttons under her labels, and ours: "Not now". A tool that
- *  changes anything asks once more before it runs. */
+/** Her offers as buttons under her labels, and — on a condition's line —
+ *  ours: "Not now". A tool that changes anything asks once more before it
+ *  runs. An app moment's line has no problem: its buttons only open. */
 const Offers: React.FC<{ raised: SpeechRaised; done: () => void }> = ({ raised, done }) => {
   const [asking, setAsking] = React.useState<number | null>(null);
   const [busy, setBusy] = React.useState(false);
@@ -157,8 +129,7 @@ const Offers: React.FC<{ raised: SpeechRaised; done: () => void }> = ({ raised, 
       return;
     }
     setBusy(true);
-    const { ok, result } = await runOffer(o);
-    await answer(raised.problem, outcomeOf(o, ok, result), result, o.label);
+    await tapOnPage(o, raised.problem);
     done();
   };
   const stop = (e: React.MouseEvent) => e.stopPropagation();
@@ -174,11 +145,11 @@ const Offers: React.FC<{ raised: SpeechRaised; done: () => void }> = ({ raised, 
           {asking === i ? `${o.label} ✓?` : o.label}
         </button>
       ))}
-      {/* The other device's problem is answered where it lives. */}
-      {!raised.problem.includes('/') && <button
+      {/* Only a condition is answered; the other device's where it lives. */}
+      {raised.problem && !raised.problem.includes('/') && <button
         disabled={busy}
         onClick={() => {
-          void answer(raised.problem, 'not_now');
+          if (raised.problem) void notNow(raised.problem);
           done();
         }}
         className="rounded-full px-2 py-1 text-[12px] text-zinc-400 hover:text-zinc-200"
