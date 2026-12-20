@@ -634,7 +634,7 @@ Skills that want to be hostable by an app shell ship a tiny `app-mode.js` that:
 2. Listens on `window.message` and handles:
    - `{ type: "linggen:show-settings" }` → overlay `settings.html` over the page.
    - `{ type: "linggen:hide-settings" }` → hide the overlay.
-   - `{ type: "linggen:view", view }` → land on one of the page's views, while it is up. A launch naming a view (a tapped offer's `open`) loads a page not up yet at `?view=<view>`; one already up in the desktop app's tabs is told by this message and never reloaded (`ui/src/lib/appView.mts`). What a view means is the page's own; an unknown view is ignored.
+   - `{ type: "linggen:view", view }` → land on one of the page's views, while it is up. A launch naming a view (a tapped offer's `open`) loads a page not up yet at `?view=<view>`; one already up in the desktop app's tabs is told by this message and never reloaded (`ui/src/lib/appView.mts`). In a browser, a tap in the app's own chat on a place of this same app reaches the page the same way: the chat bridge (`/shared/chat-bridge.js`) posts the message to the page's own window. So a page accepts it from the window around it or from itself, same origin only. What a view means is the page's own; an unknown view is ignored.
 
 The shell never reaches into skill DOM; it only posts these messages. Reference: `apple-shifu/scripts/app-mode.js`.
 

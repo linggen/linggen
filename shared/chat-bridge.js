@@ -211,6 +211,13 @@ export async function mount(el, options) {
       connectionStatus = payload?.status || 'disconnected';
       options.onConnectionChange?.(connectionStatus);
     },
+    // A place to open in this app, tapped in its chat in a browser (ui
+    // lib/appHost.ts `openFromEmbed`): the page is told the view the way the
+    // desktop app tells it (skill-spec § App-mode `linggen:view`).
+    view(payload) {
+      if (typeof payload?.view !== 'string') return;
+      window.postMessage({ type: 'linggen:view', view: payload.view }, window.location.origin);
+    },
     session_created(payload) {
       if (!payload?.sessionId) return;
       sessionId = payload.sessionId;

@@ -11,12 +11,15 @@
  * Yinyue made) goes through `openApp`: inside the shell the app's tab comes
  * to the front (apps/AppTabs.tsx registers how) and the window is raised; in a
  * browser the app opens in a new browser tab, through the relay when this page
- * was reached through it. The window is the shell's: shown, unminimized and
+ * was reached through it — save that an app's own chat (`/embed`) hands its
+ * own app's view to the page it sits in. The window is the shell's: shown, unminimized and
  * focused through the shell's IPC, which the shell grants this page for
  * exactly those three (linggen-app shell/capabilities/main-remote.json).
  */
 import type { SkillInfo } from '../types';
 import { useSessionStore } from '../stores/sessionStore';
+import { embedLanding } from './appView.mts';
+import { postToParent } from './parentFrame';
 
 type TauriIpc = { invoke: (cmd: string, args?: Record<string, unknown>) => Promise<unknown> };
 
@@ -83,12 +86,15 @@ function browserUrl(url: string): string {
 /** Open an app where this window opens apps. False when this surface does not
  *  open it (a pet window, an embed, another session's launch, no such tab). */
 export function openApp(launch: AppLaunch): boolean {
+  const where = surface();
+  const event = launch.launchedBy !== undefined;
+  // An app's own chat in a browser opens what the person tapped there itself;
+  // in the desktop app it leaves it to the main window's `app_launched`.
+  if (where === 'embed' && !event && !inShell()) return openFromEmbed(launch);
   // The pet window, embeds and channels leave it to the window that shows
   // apps; a room guest's page opens only what its own skill cards ask for.
-  const where = surface();
-  if (where !== 'main' && !(where === 'consumer' && launch.launchedBy === undefined)) return false;
+  if (where !== 'main' && !(where === 'consumer' && !event)) return false;
   const own = launch.url.startsWith('/');
-  const event = launch.launchedBy !== undefined;
   if (inShell()) {
     // An app's own page is a tab. A launch event opens only an app the bar
     // lists and never a browser; the person's own click may open the rest.
@@ -102,6 +108,20 @@ export function openApp(launch: AppLaunch): boolean {
     return false;
   }
   window.open(browserUrl(launch.url), '_blank');
+  return true;
+}
+
+/** A tap in an app's own chat, in a browser (lib/appView.mts `embedLanding`):
+ *  the app it sits in is told the view through its chat bridge; another app
+ *  opens as a browser tab. */
+function openFromEmbed(launch: AppLaunch): boolean {
+  const pinned = new URLSearchParams(window.location.search).get('skill') || '';
+  const landing = embedLanding(launch, pinned);
+  if (landing.to === 'tab') {
+    window.open(browserUrl(launch.url), '_blank');
+    return true;
+  }
+  if (landing.view) postToParent({ type: 'linggen-skill-event', event: 'view', payload: { view: landing.view } });
   return true;
 }
 
