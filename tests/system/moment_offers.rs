@@ -152,6 +152,10 @@ async fn a_moments_line_carries_her_label_on_its_own_apps_place() {
         shown[0]["offers"],
         json!([{ "label": "Go to the field", "kind": "open", "skill": "garden", "tool": null, "args": null, "tier": null, "view": "field" }])
     );
+    // With the day's session on, her line stands in the app's place: on Linggen's
+    // main page it is folded with the app's stretch (ui `dayFold`), open in the
+    // app's own chat. Pinned here so a change to where it lands is seen.
+    assert_eq!(shown[0]["place"], "garden", "{shown}");
     // The live message of her row carries it too.
     let live = w.events();
     let msg = live

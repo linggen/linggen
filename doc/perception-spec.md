@@ -257,8 +257,9 @@ label; no sentence the person reads comes from code.
 now"; on the Mac her bubble does (`pet_speak` carries `problem` and `offers`; her
 labels ride her reply as `[offer N: label]`, stripped before voice). Her row keeps
 the offers beside her words, not in them: `ChatMsg.offers` (written only by her
-row writer, `resident::spoken::keep_row`; served as `offers` on the row's meta and
-the live `message` by `api::row_meta`, locked in `structure_lock_tests.rs`), and the
+row writer, `resident::spoken::keep_row`; served as `offers` on the row's meta by
+`api::row_meta` alone, locked in `structure_lock_tests.rs`, and on the live
+`message` by `ui_events::chat` from the writer's own event), and the
 row's `content` is her words alone. Rows before 2026-12-20 hold the markers in
 `content`; the history readers strip them as they serve the row, so no surface (a
 3.0 phone among them) shows one. She no longer reads `[offer N: …]` in her own past
