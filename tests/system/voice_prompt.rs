@@ -76,7 +76,8 @@ async fn a_voice_is_given_the_cards_and_one_instruction() {
     assert_eq!(search["parameters"]["required"], json!(["query"]), "the plain form: {search}");
     assert!(voice.get("model_id").is_none(), "the session's text model is not the voice's");
     let said = voice["system_prompt"].as_str().unwrap();
-    for part in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too"] {
+    // Never "I played it" with no tool's answer saying so (build 77, 2026-12-21: she said she played a recording nobody called).
+    for part in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too", "saying it does not do it"] {
         assert!(said.contains(part), "{part}\n{said}");
     }
     assert!(!said.contains("## Your other tools") && !said.contains("find_tools"), "{said}");
