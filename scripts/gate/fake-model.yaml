@@ -7,14 +7,16 @@
 #   answered CANARY-A-REACHED-THIS-TURN, so a turn of B or C that was given
 #   A's data says so in its own thread;
 # - "gate-handoff" is answered by Ling's hand-off tool (continue_on_mac, to the
-#   Mac's own chat, saying gate-handoff-on-mac), then by GATE-HANDED once the
-#   tool has answered (the scenario's state alternates per turn).
+#   Mac's own chat, saying relayed-step-7731 — words that match no fixture
+#   here), then by GATE-HANDED when the request ends with the tool's answer.
+# The higher priority wins: the hand-off pair (30, 31) over the canary (20) over
+# gate-ping (10).
 fixtures:
   - match:
       system_prompt: "CANARY-A-"
     response:
       content: "CANARY-A-REACHED-THIS-TURN"
-    priority: 5
+    priority: 20
   - match:
       user_message: "gate-ping"
     response:
@@ -22,18 +24,17 @@ fixtures:
     priority: 10
   - match:
       user_message: "gate-handoff"
+      body_jsonpath: "$.messages[-1][?@ == 'tool']"
     response:
       content: "GATE-HANDED"
     priority: 31
-    scenario: {name: handoff, required_state: handed, set_state: done}
   - match:
       user_message: "gate-handoff"
     response:
       tool_calls:
         - name: continue_on_mac
-          arguments: {"app": "mac", "message": "gate-handoff-on-mac", "note": "gate"}
+          arguments: {"app": "mac", "message": "relayed-step-7731", "note": "gate"}
     priority: 30
-    scenario: {name: handoff, set_state: handed}
   - response:
       content: "(gate fake model)"
     catch_all: true

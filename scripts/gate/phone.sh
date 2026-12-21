@@ -104,7 +104,8 @@ phone_site_up() {
   SITE_PORT="$(free_port)"
   (cd "$PHONE_SITE" && CI=1 WRANGLER_SEND_METRICS=false exec "$WRANGLER" dev --local --persist-to "$st" --ip 127.0.0.1 --port "$SITE_PORT" \
     --inspector-port 0 --show-interactive-dev-session=false \
-    --var "API_KEY:gate-$(openssl rand -hex 8)" --var "IP_HASH_SALT:gate-$(openssl rand -hex 8)") \
+    --var "API_KEY:gate-$(openssl rand -hex 8)" --var "IP_HASH_SALT:gate-$(openssl rand -hex 8)" \
+    --var "JWT_SECRET:gate-$(openssl rand -hex 16)") \
     >"$dir/site.log" 2>&1 </dev/null &
   PHONE_WRANGLER_PID=$!
   for ((i = 0; i < 90; i++)); do

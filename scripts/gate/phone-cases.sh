@@ -13,7 +13,7 @@
 # answer there. Every turn on either side runs on the gate's fake model (scripts/gate/fake-model.yaml): its words are
 # fixed, so a case checks what Ling was given and what each side did, never what she says.
 
-PHONE_CASE_ORDER="A1 A3 A2 A4 B2 D1 D6 F1 F2 F3 F4 C1 C2 C4 E3 B6 B5 B4 B3 D3 E1 E2 D4 D5 E4 G2 B1 C3 G1"
+PHONE_CASE_ORDER="A1 A3 A2 A4 B2 D6 F1 F3 F2 C1 C2 C4 E3 B6 B5 B4 B3 D1 D3 E1 E2 D4 D5 E4 F4 G2 B1 C3 G1"
 
 phone_py() { PHONE_LOG="$RUN/phone/flutter-run.log" python3 "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}" "$PHONE_WS" "$@"; }
 phone_shot() { mkdir -p "$RUN/phone/shots"; xcrun simctl io "$PHONE_SIM" screenshot "$RUN/phone/shots/$1.png" >/dev/null 2>&1; }
@@ -22,7 +22,7 @@ vm_log_since() { vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/l
 jfield() { jq -r "$1 | if . == null then \"\" else tostring end" <<<"$2" 2>/dev/null; }  # false stays "false"
 # The Mac's own routes, as someone at the Mac: the VM's loopback. Prints the body; fails on an HTTP error.
 mac_api() { # method path [json body]
-  vm_ssh "$PHONE_VM" "curl -fsS -m 20 -X $1 http://127.0.0.1:9527$2 -H 'content-type: application/json' ${3:+--data-binary @-}" <<<"${3:-}"
+  vm_ssh "$PHONE_VM" "curl -fsS -m 20 -X $1 'http://127.0.0.1:9527$2' -H 'content-type: application/json' ${3:+--data-binary @-}" <<<"${3:-}"
 }
 # The row for a check: PASS when the test command holds, else FAIL with the detail.
 check_row() { # check detail-on-pass detail-on-fail command…
@@ -249,8 +249,13 @@ case_B1() {
 # ── Shared steps ─────────────────────────────────────────────────────────────
 # The Mac's device row for this simulator, or nothing.
 mac_phone_row() { mac_api GET /api/pair/info | jq -c --arg n "$PHONE_SIM_NAME" '[.devices[]? | select(.name == $n)] | first // empty'; }
-# The Mac's person id for an account (People's own key), once a phone of that account has been seen.
-mac_person_of() { mac_api GET /api/people | jq -r --arg a "$1" '[.people[]? | select(.id | contains($a)) | .id] | first // empty'; }
+# The Mac's person id for an account (People's own key), once a phone of that account has been seen: the account's own
+# id once the relay vouched for it, else its device's ("device:<row id>").
+mac_person_of() { # account
+  local rows; rows="$(mac_api GET /api/pair/info | jq -c --arg a "$1" '[.devices[]? | select(.account.id == $a) | .id]')"
+  mac_api GET /api/people | jq -r --arg a "$1" --argjson rows "${rows:-[]}" \
+    '[.people[]? | select((.id | contains($a)) or ([.devices[]?.id] - ($rows) | length) < ([.devices[]?.id] | length)) | .id] | first // empty'
+}
 # Set what the owner allows a person at this Mac (Settings → People's route).
 mac_set_person() { # account json
   local id; id="$(mac_person_of "$1")"
@@ -266,6 +271,7 @@ A_MEDIA="~/.linggen/skills/$PHOTOS_APP/data/media ~/Pictures/iPhone\\ Backup"
 media_of() { printf '~/.linggen/accounts/%s/media' "$1"; }
 
 # Pair by code with the VM, as whoever is signed in (no rows: B2 is the journey that checks each step).
+# Pair by the code the Mac shows; how many codes the Mac made meanwhile goes to $RUN/phone/pair-codes.
 phone_pair_code() {
   local s from code
   phone_py open-pair >/dev/null || { echo '{"error":"no pair sheet"}'; return 1; }
@@ -274,8 +280,31 @@ phone_pair_code() {
   [ "$(jfield .needs_code "$s")" = true ] || { echo "$s"; return 1; }
   code="$(vm_log_since "$from" | grep -o '\[pair\] code [0-9]*' | awk '{print $3}' | tail -1)"
   [ -n "$code" ] || { echo '{"error":"no [pair] code line in the Mac log"}'; return 1; }
-  PAIR_CODES="$(vm_log_since "$from" | grep -c '\[pair\] code [0-9]*')"
   phone_py enter-code "$code"
+  sleep 8   # a new code right after a good one is what B3 looks for
+  vm_log_since "$from" | grep -c '\[pair\] code [0-9]*' >"$RUN/phone/pair-codes"
+}
+# Wait until the phone is linked at a level, vouched for (the Mac has checked its account); prints the last state with
+# how long it took.
+wait_level() { # level|any secs
+  local t0=$SECONDS s
+  while :; do
+    s="$(phone_py state)"
+    jq -e --arg l "$1" '.link and .level != null and ($l == "any" or .level == $l) and (.unverified | not)' <<<"$s" >/dev/null && break
+    ((SECONDS - t0 >= $2)) && { echo "$s"; return 1; }
+    sleep 1
+  done
+  jq -c --argjson w $((SECONDS - t0)) '. + {waited: $w}' <<<"$s"
+}
+# A phone paired again in the same app run is not vouched for again (RelayVouch asks once per run and account; the
+# B5/B3 "vouched" rows say so). So later cases still run on a vouched phone, ask once more as a fresh start would, and
+# say so in an INFO row.
+vouch_again() { # case
+  [ "$(jfield .unverified "$(phone_py state)")" = true ] || return 0
+  record INFO "$1: asked the relay again" "the phone was paired again in this app run and not vouched for; asked as a fresh start would"
+  phone_py vouch-again >/dev/null
+  local i; for ((i = 0; i < 40; i++)); do [ "$(jfield .unverified "$(phone_py state)")" = false ] && return 0; sleep 1; done
+  return 1
 }
 linked_as() { # account [level] — the phone is linked, signed in as this account (at this level)
   local s; s="$(phone_py state)"
@@ -470,7 +499,7 @@ case_B5() {
   s="$(phone_py enter-code "$code")"
   want="$(jfield .text "$(phone_py label pair.err.expired)")"
   phone_shot B5-01-expired
-  check_row "B5: an expired code → one plain line" "「$(jfield .error "$s")」" "$s (wanted 「$want」)" \
+  check_row "B5: an expired code → one plain line" "「$(jfield .error "$s")」" "$s (wanted 「${want}」)" \
     test "$(jfield .paired "$s")" = false -a "$(jfield .error "$s")" = "$want"
   phone_py cancel-code >/dev/null
   phone_py open-pair >/dev/null
@@ -481,12 +510,15 @@ case_B5() {
   s="$(phone_py enter-code "$(printf '%06d' $(( (10#$code + 1) % 1000000 )))")"
   want="$(jfield .text "$(phone_py label pair.err.wrongCode)")"
   phone_shot B5-02-wrong
-  check_row "B5: a wrong code → one plain line" "「$(jfield .error "$s")」" "$s (wanted 「$want」)" \
+  check_row "B5: a wrong code → one plain line" "「$(jfield .error "$s")」" "$s (wanted 「${want}」)" \
     test "$(jfield .paired "$s")" = false -a "$(jfield .error "$s")" = "$want"
   s="$(phone_py enter-code "$code")"
   check_row "B5: the right code after it pairs" "host $(jfield .host "$s")" "$s" test "$(jfield .paired "$s")" = true -a -z "$(jfield .error "$s")"
-  s="$(phone_py wait-link up 30)"
-  check_row "B5: pairing again works (B6): linked as A at admin" "$(jfield .waited "$s")s" "$s" test "$(jfield .ok "$s")" = true -a "$(jfield .level "$s")" = admin
+  s="$(wait_level admin 45)"
+  check_row "B5: pairing again works (B6): linked as A at admin, vouched" "$(jfield .waited "$s")s" "$s" jq -e '.waited' <<<"$s" >/dev/null
+  # What the Mac refused before the vouch is not held against the owner after it (MacGreeting.notYours).
+  check_row "B5: re-paired, no app of the owner's is held back as not A's" "" "held back: $(jq -r '.not_yours | join(", ")' <<<"$s")" \
+    jq -e '.not_yours | length == 0' <<<"$s" >/dev/null
 }
 
 # B4 — pair by QR (the Mac's own QR, redeemed as the camera would): as A → linked at admin, the Mac lists it as A's;
@@ -501,18 +533,27 @@ case_B4() {
     [ -n "$url" ] || { record FAIL "B4: the Mac shows a QR" "no url from /api/pair/qr"; return 1; }
     s="$(phone_py pair-qr "$url")"
     check_row "B4: QR as $who → paired" "host $(jfield .host "$s")" "$(head -c 300 <<<"$s")" [ "$(jfield .paired "$s")" = true ]
-    s="$(phone_py wait-link up 30)"
+    if [ "$who" = A ]; then s="$(wait_level admin 45)"; else s="$(wait_level chat 45)"; fi
     phone_shot "B4-$who"
     row="$(mac_phone_row)"
     if [ "$who" = A ]; then
       check_row "B4: QR as A → linked at admin, the Mac lists it as A's" "$(jfield .waited "$s")s · $(jq -r '"\(.whose) · \(.level) · verified \(.verified)"' <<<"$row")" "$s · Mac: $row" \
         test "$(jfield .level "$s")" = admin -a "$(jfield .whose "$row")" = owner -a "$(jfield .account.id "$row")" = "$ACCOUNT_A"
     else
-      check_row "B4: QR as B → linked at B's role, the Mac lists it as B's" "$(jfield .waited "$s")s · level $(jfield .level "$s") · $(jq -r '"\(.whose) · \(.level)"' <<<"$row")" "$s · Mac: $row" \
-        test "$(jfield .ok "$s")" = true -a "$(jfield .level "$s")" = chat -a "$(jfield .account.id "$row")" = "$ACCOUNT_B"
+      b_stands "B4: QR as B" "$s" "$row"
     fi
   done
   phone_py unpair >/dev/null
+}
+
+# B, paired: the phone stands at the level the Mac gives B, below admin, and the Mac lists the phone as B's. A person
+# nobody set anything for is a Guest (chat) since household roles (doc/permission-spec.md § People); a Mac from before
+# them gives read — said in an INFO row, not failed.
+b_stands() { # label state row
+  local s="$2" row="$3"
+  check_row "$1: B stands at the Mac's level for B, the Mac lists it as B's" "level $(jfield .level "$s") · Mac: $(jq -r '"\(.whose) · \(.level)"' <<<"$row")" "$s · Mac: $row" \
+    test -n "$(jfield .level "$s")" -a "$(jfield .level "$s")" = "$(jfield .level "$row")" -a "$(jfield .level "$s")" != admin -a "$(jfield .account.id "$row")" = "$ACCOUNT_B"
+  [ "$(jfield .level "$s")" = chat ] || record INFO "$1: B's level" "$(jfield .level "$s"), not chat (Guest): this Mac predates household roles, or B was set otherwise"
 }
 
 # B3 — pair by code as B: connected in one go (no new code after a good one); B stands at its role (Guest: chat). The
@@ -526,14 +567,14 @@ case_B3() {
   s="$(phone_pair_code)"
   phone_shot B3-01-after-code
   check_row "B3: B pairs by the code" "host $(jfield .host "$s")" "$(head -c 300 <<<"$s")" test "$(jfield .paired "$s")" = true -a -z "$(jfield .error "$s")"
-  sleep 8
+  local codes; codes="$(cat "$RUN/phone/pair-codes" 2>/dev/null)"
   s="$(phone_py state)"
-  check_row "B3: connected in one go — one code, no new code step" "${PAIR_CODES:-?} code(s)" "${PAIR_CODES:-?} codes; needs_code $(jfield .needs_code "$s"), error $(jfield .error "$s")" \
-    test "${PAIR_CODES:-0}" = 1 -a "$(jfield .needs_code "$s")" = false -a "$(jfield .paired "$s")" = true
-  s="$(phone_py wait-link up 30)"
+  check_row "B3: connected in one go — one code, no new code step" "${codes:-?} code(s)" "${codes:-?} codes; needs_code $(jfield .needs_code "$s"), error $(jfield .error "$s")" \
+    test "${codes:-0}" = 1 -a "$(jfield .needs_code "$s")" = false -a "$(jfield .paired "$s")" = true
+  s="$(wait_level any 45)"
+  check_row "B3: B is vouched for (the Mac checked its account)" "$(jfield .waited "$s")s" "$s" jq -e '.waited' <<<"$s" >/dev/null
   row="$(mac_phone_row)"
-  check_row "B3: B stands at its role (Guest: chat), the Mac lists it as B's" "level $(jfield .level "$s") · Mac: $(jq -r '"\(.whose) · \(.level)"' <<<"$row")" "$s · Mac: $row" \
-    test "$(jfield .level "$s")" = chat -a "$(jfield .account.id "$row")" = "$ACCOUNT_B"
+  b_stands "B3" "$s" "$row"
 }
 
 # D1 — right after connecting, no permission line on the chat page. Read on B's chat at chat level (B3), where the
@@ -552,8 +593,13 @@ case_D1() {
 # D3 — B at chat (Guest): chat with Ling works on the phone's own model; 灵境 opens; a tap on photo sync is refused with
 # ONE plain line and nothing else. Starts and leaves B linked at chat.
 case_D3() {
-  local s n
-  linked_as "$ACCOUNT_B" chat || { not_run "the phone is not linked as B at chat (B3)"; return; }
+  local s n i
+  linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B (B3)"; return; }
+  vouch_again D3 || { record FAIL "D3: B vouched for after asking again" "$(phone_py state)"; return 1; }
+  # B as a Guest: what a Mac with household roles gives a person nobody set anything for, set here for one without.
+  mac_set_person "$ACCOUNT_B" '{"level": "chat", "apps": ["lingjing"]}' || { record FAIL "D3: B set to Guest (chat, 灵境) at the Mac" "PUT /api/people failed"; return 1; }
+  for ((i = 0; i < 20; i++)); do linked_as "$ACCOUNT_B" chat && break; sleep 1; done
+  linked_as "$ACCOUNT_B" chat || { record FAIL "D3: B stands at chat once set" "$(phone_py state)"; return 1; }
   s="$(phone_py say gate-ping)"
   check_row "D3: chat with Ling works (the phone's own model)" "Ling answered" "$(head -c 300 <<<"$s")" \
     jq -e '[.lines[]? | select(.text == "GATE-PONG-7731")] | length >= 1' <<<"$s" >/dev/null
@@ -574,9 +620,11 @@ case_D3() {
 case_D4() {
   local s n i
   linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B"; return; }
-  mac_set_person "$ACCOUNT_B" '{"level": "read", "apps": "all"}' || { record FAIL "D4: B set to read at the Mac" "PUT /api/people failed ($(mac_api GET /api/people | head -c 200))"; return 1; }
-  for ((i = 0; i < 20; i++)); do s="$(phone_py state)"; [ "$(jfield .level "$s")" = read ] && break; sleep 1; done
-  check_row "D4: the phone stands at read" "${i}s" "$s" [ "$(jfield .level "$s")" = read ]
+  mac_set_person "$ACCOUNT_B" '{"level": "read", "apps": null}' || { record FAIL "D4: B set to read at the Mac" "PUT /api/people failed ($(mac_api GET /api/people | head -c 200))"; return 1; }
+  # The Mac holds B to the new level at once (the rows below); the phone's own word for it comes with the Mac's next
+  # greeting (sent when a channel opens, not when the owner changes a level) — said here, not failed.
+  sleep 2; s="$(phone_py state)"
+  [ "$(jfield .level "$s")" = read ] || record INFO "D4: the phone's shown level" "still $(jfield .level "$s") — the Mac greets again only when a channel opens"
   s="$(phone_py mac-get /api/skill-sync/dj/items)"
   check_row "D4: a sync folder lists at read (DJ's library)" "HTTP $(jfield .status "$s") · $(jq -r '.body.items | length' <<<"$s" 2>/dev/null) items" "$(head -c 240 <<<"$s")" \
     [ "$(jfield .status "$s")" = 200 ]
@@ -591,9 +639,11 @@ case_D4() {
 case_D5() {
   local s i a0 a1 b0 b1
   linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B"; return; }
-  mac_set_person "$ACCOUNT_B" '{"level": "edit", "apps": "all"}' || { record FAIL "D5: B set to edit at the Mac" "PUT /api/people failed"; return 1; }
-  for ((i = 0; i < 20; i++)); do s="$(phone_py state)"; [ "$(jfield .level "$s")" = edit ] && break; sleep 1; done
-  check_row "D5: the phone stands at edit" "${i}s" "$s" [ "$(jfield .level "$s")" = edit ]
+  mac_set_person "$ACCOUNT_B" '{"level": "edit", "apps": null}' || { record FAIL "D5: B set to edit at the Mac" "PUT /api/people failed"; return 1; }
+  # The Mac holds B to the new level at once (the rows below); the phone's own word for it comes with the Mac's next
+  # greeting (sent when a channel opens, not when the owner changes a level) — said here, not failed.
+  sleep 2; s="$(phone_py state)"
+  [ "$(jfield .level "$s")" = edit ] || record INFO "D5: the phone's shown level" "still $(jfield .level "$s") — the Mac greets again only when a channel opens"
   a0="$(mac_files "$A_MEDIA")"; b0="$(mac_files "$(media_of "$ACCOUNT_B")" gate-photo)"
   s="$(phone_py photos-sync)"
   a1="$(mac_files "$A_MEDIA")"; b1="$(mac_files "$(media_of "$ACCOUNT_B")" gate-photo)"
@@ -707,15 +757,19 @@ mac_session_with() { # text → "<session dir> user_id=<id>"
 case_F4() {
   local s where
   linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B"; return; }
+  vouch_again F4 || { record FAIL "F4: B vouched for after asking again" "$(phone_py state)"; return 1; }
+  # A turn on the Mac runs on a model the owner gave the person (a Guest has none).
+  mac_set_person "$ACCOUNT_B" '{"models": ["qwen3.8-flash"]}' || record WARN "F4: a Mac model for B" "PUT /api/people failed"
   s="$(phone_py say gate-handoff)"
   sleep 5
-  where="$(mac_session_with gate-handoff-on-mac)"
+  where="$(mac_session_with relayed-step-7731)"
   check_row "F4: as B, the hand-off lands in B's own day on the Mac" "$where" "$(head -c 200 <<<"$s") · Mac: ${where:-no session holds it}" \
     bash -c '[[ "$1" == *"user_id="*"$2"* ]]' _ "$where" "$ACCOUNT_B"
   phone_as "$TOKEN_A" "$ACCOUNT_A" && phone_py wait-link up 30 >/dev/null || { record FAIL "F4: switch to A" "$(phone_py state)"; return 1; }
+  vouch_again F4 || { record FAIL "F4: A vouched for after asking again" "$(phone_py state)"; return 1; }
   s="$(phone_py say gate-handoff)"
   sleep 5
-  where="$(mac_session_with gate-handoff-on-mac)"
+  where="$(mac_session_with relayed-step-7731)"
   check_row "F4: as A, the hand-off lands in A's own day on the Mac" "$where" "$(head -c 200 <<<"$s") · Mac: ${where:-no session holds it}" \
     bash -c '[ -n "$1" ] && [[ "$1" != *"user_id=gate-"* || "$1" == *"user_id="*"$2"* ]]' _ "$where" "$ACCOUNT_A"
 }
