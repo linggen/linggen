@@ -40,6 +40,15 @@ use std::sync::Arc;
 pub(crate) const WARNING: &str =
     "Anyone on this network can use this Linggen. Turn it off with: ling open-lan off";
 
+/// What a caller from the network that is not let in is told while the switch
+/// is off. A browser cannot pair — pairing is a phone's — so it is told the one
+/// way in. While the switch is on, a refused caller failed a check the switch
+/// keeps (a public address, a foreign name or origin) and is told nothing more.
+pub(crate) const HOW_TO_OPEN: &str =
+    "Phones pair with this Linggen. To open it in a browser, run `ling open-lan on` on this machine.";
+const HOW_TO_OPEN_ZH: &str =
+    "手机请先配对。要在浏览器里打开，请在这台机器上运行 ling open-lan on。";
+
 /// What the LAN gate holds for the switch.
 #[derive(Clone)]
 pub(crate) struct Gate {
@@ -76,6 +85,33 @@ impl Gate {
             return Err(req);
         }
         Ok(as_this_machine(req, self.port))
+    }
+
+    /// The answer to a caller from the network that is neither paired nor let
+    /// in: `401 pairing_required`, with [`HOW_TO_OPEN`] while the switch is off
+    /// — as a page when a browser asked for one, else in the JSON.
+    pub(crate) fn refusal(&self, wants_page: bool) -> axum::response::Response {
+        use axum::response::IntoResponse;
+        let status = axum::http::StatusCode::UNAUTHORIZED;
+        if (self.on)() {
+            return (
+                status,
+                axum::Json(serde_json::json!({ "error": "pairing_required" })),
+            )
+                .into_response();
+        }
+        if wants_page {
+            let page = format!(
+                "<!doctype html><meta charset=\"utf-8\"><title>Linggen</title>\
+                 <body style=\"font:16px system-ui;margin:3em\"><p>{HOW_TO_OPEN}</p><p>{HOW_TO_OPEN_ZH}</p></body>"
+            );
+            return (status, axum::response::Html(page)).into_response();
+        }
+        (
+            status,
+            axum::Json(serde_json::json!({ "error": "pairing_required", "hint": HOW_TO_OPEN })),
+        )
+            .into_response()
     }
 
     fn admits(&self, req: &Request, peer: IpAddr) -> bool {

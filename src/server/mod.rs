@@ -289,11 +289,17 @@ async fn lan_gate(
         Err(req) => req,
     };
     tracing::info!("[gate] rejected {} {} from {}", req.method(), req.uri().path(), addr);
-    (
-        axum::http::StatusCode::UNAUTHORIZED,
-        axum::Json(serde_json::json!({ "error": "pairing_required" })),
-    )
-        .into_response()
+    open_lan.refusal(wants_page(&req))
+}
+
+/// A browser loading a page: a GET that accepts HTML.
+fn wants_page(req: &axum::extract::Request) -> bool {
+    req.method() == axum::http::Method::GET
+        && req
+            .headers()
+            .get(axum::http::header::ACCEPT)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|a| a.contains("text/html"))
 }
 
 pub async fn start_server(

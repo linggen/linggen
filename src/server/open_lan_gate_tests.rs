@@ -65,6 +65,36 @@ async fn off_a_lan_caller_gets_pairing_required() {
     let (status, body) = call(false, "192.168.1.5", "/echo", &[AT]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"], "pairing_required");
+    assert!(
+        body["hint"]
+            .as_str()
+            .is_some_and(|h| h.contains("ling open-lan on")),
+        "off, the refusal names the one way in: {body}"
+    );
+}
+
+/// A browser opening the page while the switch is off is told, on a page, how to open it.
+#[tokio::test]
+async fn off_a_browser_is_told_to_run_open_lan_on() {
+    let mut req = Request::builder().uri("/");
+    for (k, v) in [AT, ("accept", "text/html,application/xhtml+xml")] {
+        req = req.header(k, v);
+    }
+    let mut req = req.body(Body::empty()).unwrap();
+    req.extensions_mut().insert(ConnectInfo(
+        "192.168.1.5:50000".parse::<SocketAddr>().unwrap(),
+    ));
+    let res = app(false).oneshot(req).await.unwrap();
+    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    let page = String::from_utf8(
+        axum::body::to_bytes(res.into_body(), 1 << 20)
+            .await
+            .unwrap()
+            .to_vec(),
+    )
+    .unwrap();
+    assert!(page.starts_with("<!doctype html>"), "{page}");
+    assert!(page.contains("ling open-lan on"), "{page}");
 }
 
 #[tokio::test]
@@ -100,6 +130,10 @@ async fn on_a_public_address_is_refused() {
     let (status, body) = call(true, "8.8.8.8", "/echo", &[AT]).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(body["error"], "pairing_required");
+    assert!(
+        body["hint"].is_null(),
+        "on, the switch is no answer for a refused caller: {body}"
+    );
 }
 
 #[tokio::test]
