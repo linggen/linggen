@@ -443,7 +443,7 @@ their built lanes.
 | Not while busy | never into a running turn, an open lesson, a voice talk or music being chosen: it waits | never into a running turn; Mac moments wait for a quiet pause; phone notices wait after a touch, while music plays or deep in a screen |
 | Expiry | waits at most 30 min, then dropped — said late is worse than not said | phone wakes 18 h; Mac moments 15 min, or up to 12 h by the app's `keep` |
 | Where | the chat, on the device where it happened; in-app only, no push | chat, lock screen, Mac bubble or stage, push |
-| No model, consent or allowance | dropped; L8, L9 and L11 keep a plain status row as the floor | rules lines and her phrasebook still reach the person |
+| No model, consent or allowance | dropped; L4, L8, L9 and L11 keep a plain status row as the floor (L4: signed out, there is often no model) | rules lines and her phrasebook still reach the person |
 | Pairs | the newest of a pair wins (connected, then disconnected before she spoke: only disconnected) | once per key a day |
 | Language | the person's app language | the same |
 | Account | queued and keyed per account: account A's scene never speaks under B | the same: the phone's wake queue is the account's, and a kept Mac moment speaks only to the account it came under |
