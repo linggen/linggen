@@ -220,7 +220,8 @@ The gate runs it after the play bot, before the VMs (a FAIL stops it; `--skip-pa
 runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row there, not a second run. Alone:
 `just release-test [--part <name>]… [--quick] [--list]` (`--quick`: logic only, SLOW=0). The `release-test` skill
 (`.claude/skills/release-test`, once `playtest`) runs it, reviews each lane's screenshots and reports per part.
-Next: the phone and phone ↔ Mac lane (`sim`, `pair`), then each app's missing journeys, one app at a time.
+Design: `~/.cache/linggen-tasks/phone-mac-e2e/design.md` § 0 (the rest of it is the phone and phone ↔ Mac lane,
+`sim` and `pair`, built next); then each app's missing journeys, one app at a time.
 
 **First install** (fresh VM, no `~/.linggen`):
 1. The public paths: app drag-to-Applications (copy the same release bundle),

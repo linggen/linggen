@@ -55,6 +55,13 @@ cat >"$S/good/release-test.json" <<'EOF'
     "run": "read -t 1 x; [ \"$HOME\" != \"$REAL\" ] && [ \"$LINGGEN_HOME\" = \"$HOME/.linggen\" ] && [ -d \"$OUT\" ] && [ \"$PART\" = good ] && [ \"$LINGJING_CLOUD\" = 0 ] && [ \"$CHECK_JOBS\" = 2 ] && [ \"$(pwd -P)\" = \"$SKILLS_REPO/good\" ]" }
 ] }
 EOF
+mkdir -p "$S/rev"; printf -- '---\nname: rev\n---\n' >"$S/rev/SKILL.md"
+cat >"$S/rev/release-test.json" <<'EOF'
+{ "part": "rev", "tests": [
+  { "id": "shots", "kind": "journey", "where": "host", "timeout_s": 30, "report": "$OUT",
+    "run": "echo '{\"findings\":[]}' >\"$OUT/findings.json\"; printf '{\"run_id\":\"%s\",\"verdict\":\"pending\"}' \"$RUN_ID\" >\"$OUT/review.json\"" }
+] }
+EOF
 printf '{ "part": "wrong", "tests": [ { "id": "x", "kind": "logic", "run": null, "where": "host", "timeout_s": 1 } ] }\n' >"$S/bad/release-test.json"
 
 GH="$T/gate"
@@ -73,7 +80,7 @@ check "--list: the engine and the phone are parts" bash -c "grep -q '^engine ' '
 
 run_rt "$T/alone.txt" --part good,nofile,bad,phone
 rc=$?
-R="$(ls -d "$GH"/release-test/*/ | tail -1)results.tsv"
+R="$(ls -dt "$GH"/release-test/*/ | head -1)results.tsv"
 check "exit 1 when a test fails" [ "$rc" = 1 ]
 check "pass → PASS" row "$R" PASS good pass
 check "exit 3 → FAIL with its output" bash -c "awk -F'\t' '\$1==\"good\" && \$2==\"fail\" && \$3==\"FAIL\" && \$4 ~ /boom/' '$R' | grep -q ."
@@ -90,8 +97,16 @@ check "a declaration of the wrong shape → FAIL" row "$R" FAIL bad release-test
 check "a missing checkout → GAP" row "$R" GAP phone release-test.json
 check "a timed-out test's children are stopped too" bash -c "c=\$(cat '$GH'/release-test/*/parts/good-slow/child) && [ -n \"\$c\" ] && ! kill -0 \"\$c\" 2>/dev/null"
 
+# A test with a report: its review is a row of its own, pending until reviewed, and --verdict can re-read it.
+run_rt "$T/rev.txt" --part rev
+rc=$?
+D="$(ls -dt "$GH"/release-test/*/ | head -1)"
+check "a report: PASS for the run, REVIEW for its pending review" bash -c "awk -F'\t' '\$2==\"shots\" && \$3==\"PASS\"' '${D}results.tsv' | grep -q . && awk -F'\t' '\$2==\"review: rev/shots\" && \$3==\"REVIEW\"' '${D}results.tsv' | grep -q ."
+check "a pending review keeps the run from green (exit 1)" [ "$rc" = 1 ]
+check "the review is listed for --verdict (label, folder, run id, check)" bash -c "awk -F'\t' 'NF==4 && \$1==\"rev/shots\" && \$3 ~ /^rt-/ && \$4==\"review: rev/shots\"' '${D}reviews.tsv' | grep -q ."
+
 run_rt "$T/quick.txt" --part good --quick
-R="$(ls -d "$GH"/release-test/*/ | tail -1)results.tsv"
+R="$(ls -dt "$GH"/release-test/*/ | head -1)results.tsv"
 check "--quick: a journey is not run" row "$R" INFO good walk
 check "--quick: a gap is still shown" row "$R" GAP good notyet
 

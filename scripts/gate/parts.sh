@@ -202,8 +202,8 @@ parts_main() {
     case " $known" in *" $p "*) ;; *) echo "release-test: no part $p (parts: $known)" >&2; exit 2 ;; esac
   done
   [ "$local_list" = 1 ] && { parts_list; exit 0; }
-  RUN="$GATE_HOME/release-test/$(date +%Y%m%d-%H%M%S)"
-  mkdir -p "$RUN"
+  mkdir -p "$GATE_HOME/release-test"
+  RUN="$(mktemp -d "$GATE_HOME/release-test/$(date +%Y%m%d-%H%M%S)-XXXX")"
   RESULTS="$RUN/results.tsv"; : >"$RESULTS"
   say "Release test ($RUN)"
   parts_lane
