@@ -52,6 +52,15 @@ fn stall_deadline(since: &mut Option<Instant>, now: Instant) -> Option<Instant> 
     (now.duration_since(started) > SPIN_LIMIT).then_some(started)
 }
 
+/// A datagram the network could not route to one candidate address — the
+/// phone's cellular or IPv6 address seen from the Mac's Wi-Fi, say. UDP is
+/// lossy and ICE tries the other pairs, so it is a lost packet, never the end
+/// of the peer: one unreachable candidate used to close the whole connection.
+fn is_lost_datagram(e: &std::io::Error) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(e.kind(), HostUnreachable | NetworkUnreachable | AddrNotAvailable)
+}
+
 /// What a peer does once its control channel closes: it ends. The page closed
 /// it (a reload, a closed tab, a redial), every call rides it, and no client
 /// reopens it on the same peer connection.
@@ -440,7 +449,12 @@ async fn run_peer(
             Output::Timeout(t) => t,
 
             Output::Transmit(t) => {
-                socket.send_to(&t.contents, t.destination).await?;
+                if let Err(e) = socket.send_to(&t.contents, t.destination).await {
+                    if !is_lost_datagram(&e) {
+                        return Err(e.into());
+                    }
+                    tracing::debug!("datagram to {} lost: {e}", t.destination);
+                }
                 p.dc_write_paused = false; // buffer drained, can try writing again
                 continue;
             }
@@ -1455,6 +1469,15 @@ mod tests {
     #[test]
     fn a_closed_control_channel_ends_the_peer() {
         assert!(matches!(exit_on_control_close(), Flow::Exit));
+    }
+
+    #[test]
+    fn an_unroutable_candidate_is_a_lost_datagram_not_the_end() {
+        use std::io::{Error, ErrorKind};
+        assert!(is_lost_datagram(&Error::from_raw_os_error(65))); // EHOSTUNREACH, macOS
+        assert!(is_lost_datagram(&Error::from(ErrorKind::NetworkUnreachable)));
+        assert!(is_lost_datagram(&Error::from(ErrorKind::AddrNotAvailable)));
+        assert!(!is_lost_datagram(&Error::from(ErrorKind::PermissionDenied)));
     }
 
     #[test]
