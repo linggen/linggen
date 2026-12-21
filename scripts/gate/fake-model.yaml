@@ -1,12 +1,39 @@
 # Release gate fake model (llmposter --fixtures). The gate's chat turn sends
 # "gate-ping" and waits for GATE-PONG-7731 in the session's messages; every
 # other call (titles, Yinyue, summaries) gets a fixed line.
+#
+# The phone ↔ Mac lane (phone-cases.sh) adds two:
+# - a turn whose system prompt carries account A's mark (CANARY-A-…) is
+#   answered CANARY-A-REACHED-THIS-TURN, so a turn of B or C that was given
+#   A's data says so in its own thread;
+# - "gate-handoff" is answered by Ling's hand-off tool (continue_on_mac, to the
+#   Mac's own chat, saying gate-handoff-on-mac), then by GATE-HANDED once the
+#   tool has answered (the scenario's state alternates per turn).
 fixtures:
+  - match:
+      system_prompt: "CANARY-A-"
+    response:
+      content: "CANARY-A-REACHED-THIS-TURN"
+    priority: 5
   - match:
       user_message: "gate-ping"
     response:
       content: "GATE-PONG-7731"
     priority: 10
+  - match:
+      user_message: "gate-handoff"
+    response:
+      content: "GATE-HANDED"
+    priority: 31
+    scenario: {name: handoff, required_state: handed, set_state: done}
+  - match:
+      user_message: "gate-handoff"
+    response:
+      tool_calls:
+        - name: continue_on_mac
+          arguments: {"app": "mac", "message": "gate-handoff-on-mac", "note": "gate"}
+    priority: 30
+    scenario: {name: handoff, set_state: handed}
   - response:
       content: "(gate fake model)"
     catch_all: true
