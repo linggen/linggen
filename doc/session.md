@@ -441,6 +441,9 @@ The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-p
 
 ### A first open on the Mac
 
+Scene L1 of [Speaking first](agent-spec.md#speaking-first), which lists every
+scene where Ling or Yinyue speaks unasked; this is how the Mac does it.
+
 A person new on this Mac finds Ling's welcome in the empty home chat (a fresh
 Mac has no chat yet): who she is, the apps, where Yinyue is, and a sign-in
 while no model can answer. Once a model can (a sign-in or a key of their own),
@@ -462,6 +465,9 @@ the thread. One place decides it,
   and her greeting follows the sign-in, in that chat. All three questions asked end it too.
 
 ### A confirmed purchase on the Mac
+
+Scene L10 of [Speaking first](agent-spec.md#speaking-first); this is how the
+Mac does it.
 
 After a Linggen Cloud subscription bought with Stripe, Ling thanks the person
 once and says their allowance: one hidden, facts-only kickoff in the day's
