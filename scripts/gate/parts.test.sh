@@ -50,6 +50,7 @@ cat >"$S/good/release-test.json" <<'EOF'
   { "id": "notool", "kind": "logic", "run": "echo 'no frobnicator here'; exit 77", "where": "host", "timeout_s": 30 },
   { "id": "walk", "kind": "journey", "run": "true", "where": "host", "timeout_s": 30 },
   { "id": "laned", "kind": "logic", "run": "true", "where": "host", "timeout_s": 30, "lane": "playbot" },
+  { "id": "aloneonly", "kind": "journey", "run": "true", "where": "host", "timeout_s": 30, "gate": false },
   { "id": "vmlane", "kind": "journey", "run": null, "where": "vm", "timeout_s": 30, "lane": "upgrade" },
   { "id": "scratch", "kind": "logic", "where": "host", "timeout_s": 30,
     "run": "read -t 1 x; [ \"$HOME\" != \"$REAL\" ] && [ \"$LINGGEN_HOME\" = \"$HOME/.linggen\" ] && [ -d \"$OUT\" ] && [ \"$PART\" = good ] && [ \"$LINGJING_CLOUD\" = 0 ] && [ \"$CHECK_JOBS\" = 2 ] && [ \"$(pwd -P)\" = \"$SKILLS_REPO/good\" ]" }
@@ -120,6 +121,9 @@ check "--quick: a gap is still shown" row "$R" GAP good notyet
   parts_lane >/dev/null
   [ "$PHASE" = x ]
 ) || no "gate mode: the lane keeps the gate's PHASE"
+check "gate mode: a release-test-only test (gate: false) is one INFO row, not run" bash -c "awk -F'\t' '\$2==\"aloneonly\" && \$3==\"INFO\" && \$4 ~ /release-test only/' '$T/gate.tsv' | grep -q ."
+check "alone: a gate:false test runs as usual" row "$(ls -dt "$GH"/release-test/*/ | tail -1)results.tsv" PASS good aloneonly
+check "a gate field that is not a boolean is refused" bash -c ". '$HERE/parts.sh'; printf '{\"part\":\"x\",\"tests\":[{\"id\":\"a\",\"kind\":\"logic\",\"run\":\"true\",\"where\":\"host\",\"timeout_s\":1,\"gate\":\"no\"}]}' >'$T/g.json'; parts_shape_errors '$T/g.json' x | grep -q 'gate must be'"
 check "gate mode: a test another lane runs is an INFO pointer" bash -c "awk -F'\t' '\$2==\"laned\" && \$3==\"INFO\" && \$4 ~ /playbot lane/' '$T/gate.tsv' | grep -q ."
 
 # The real declarations of this repo, read by the one reader.

@@ -41,7 +41,8 @@ Never point anything at `~/.linggen`, ports 9527/9528, Hanli's saves or his Chro
 
 A new app brings its own `release-test.json` (the skills repo's `tests/release-test.test.mjs` fails without one);
 the runner does not change. A test: `{id, kind: logic|journey, run, where: host|vm|sim|pair, timeout_s}`, plus
-`gap` (why `run` is null), `lane` (a gate lane already runs it) or `report` (a review folder). It runs in the part's
+`gap` (why `run` is null), `lane` (a gate lane already runs it), `gate: false` (release-test only — a tool's own
+selftest; the gate shows one INFO row) or `report` (a review folder). It runs in the part's
 folder with `PART OUT RUN_ID ENGINE_REPO SKILLS_REPO MOBILE_REPO FLUTTER LING_BIN CHECK_JOBS=2 SLOW LINGJING_CLOUD=0`;
 exit 77 = GAP, its last line the reason. Only `host` tests run today; `vm`/`sim`/`pair` are GAP rows until their
 lanes exist. Every bug found by hand becomes a test or a seeded case the same day.
@@ -93,7 +94,8 @@ page's Verb door as `node rules.mjs` against a scratch data folder, and drives t
 
 ### Selftest — the seeded bugs
 
-`just playbot --selftest` (the `playbot-selftest` test of `lingjing`) replays `seeded-bugs.json`: each a skills ref
+`just playbot --selftest` (the `playbot-selftest` test of `lingjing`; `gate: false`, so `just release-test` runs it and
+the gate does not) replays `seeded-bugs.json`: each a skills ref
 (or a ref + a patch under `seeded/`) that holds one of the bugs found since 2026-11-04, and the finding the bot must
 raise for it:
 

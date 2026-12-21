@@ -217,7 +217,8 @@ that discovers parts (`scripts/gate/parts.test.sh`, run by `check.sh gate`, fail
 host tests on a scratch home, each in its own process group with its time limit — one row per test (part · test ·
 status · detail) in `results.tsv`; exit 77 is a GAP; `vm`/`sim`/`pair` tests are GAP rows until those lanes exist.
 The gate runs it after the play bot, before the VMs (a FAIL stops it; `--skip-parts` is a GAP); a test another lane
-runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row there, not a second run. Alone:
+runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row there, not a second run; a test marked
+`"gate": false` (the play bot's own selftest) is run by `just release-test` only. Alone:
 `just release-test [--part <name>]… [--quick] [--list]` (`--quick`: logic only, SLOW=0). The `release-test` skill
 (`.claude/skills/release-test`, once `playtest`) runs it, reviews each lane's screenshots and reports per part.
 Design: `~/.cache/linggen-tasks/phone-mac-e2e/design.md` § 0 (the rest of it is the phone and phone ↔ Mac lane,

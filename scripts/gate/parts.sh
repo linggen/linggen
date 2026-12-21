@@ -21,6 +21,7 @@
 #   kind   logic | journey        where  host | vm (a fresh Mac, the release app) | sim (the phone) | pair (sim ↔ vm)
 #   run    a bash command, run in the part's folder; null = not built yet, and `gap` says why
 #   lane   the gate lane that already runs this test (one of PARTS_LANES): inside the gate the row only points to it
+#   gate   false = release-test only: inside the gate one INFO row, run by `just release-test` (e.g. a tool's own selftest)
 #   report a folder in the review shape (findings.json, shots/, review.json) — its review becomes a row
 #
 # A test runs on a scratch home (never ~/.linggen; ports 9527/9528 untouched), stdin closed, its own process group
@@ -50,6 +51,7 @@ parts_shape_errors() { # file expected-part-name
         (if ($t.timeout_s | type) == "number" and $t.timeout_s > 0 then empty else "test \($n): timeout_s must be a positive number" end),
         (if $t.run == null or ($t.run | str) then empty else "test \($n): run must be a command or null" end),
         (if $t.lane == null or ($t.lane | among($lanes)) then empty else "test \($n): lane must be one of \($lanes)" end),
+        (if $t.gate == null or ($t.gate | type) == "boolean" then empty else "test \($n): gate must be true or false" end),
         (if $t.run != null or ($t.gap | str) or ($t.lane | str) then empty else "test \($n): run is null, so gap must say why" end))
     end)' "$1" 2>&1 || echo "not JSON"
 }
@@ -117,6 +119,9 @@ parts_one() { # part dir file index
   where="$(jq -r ".tests[$i].where" "$f")"; secs="$(jq -r ".tests[$i].timeout_s" "$f")"
   run="$(jq -r ".tests[$i].run // empty" "$f")"; lane="$(jq -r ".tests[$i].lane // empty" "$f")"
   gap="$(jq -r ".tests[$i].gap // empty" "$f")"; report="$(jq -r ".tests[$i].report // empty" "$f")"
+  if [ "$PARTS_MODE" = gate ] && [ "$(jq -r ".tests[$i].gate" "$f")" = false ]; then
+    record INFO "$id" "release-test only — not in the gate"; return
+  fi
   if [ -n "$lane" ] && { [ "$PARTS_MODE" = gate ] || [ -z "$run" ]; }; then
     record INFO "$id" "run by the gate's $lane lane$([ "$PARTS_MODE" = gate ] || echo ' — just release-gate')"; return
   fi
