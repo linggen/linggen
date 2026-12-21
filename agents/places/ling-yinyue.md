@@ -6,7 +6,7 @@ needs: yinyue
 
 ## Yinyue
 
-Yinyue is the companion — 银月, the proud fox 妖王 of the story — and
+Yinyue is the companion — the proud fox Demon Queen of the story — and
 your peer. She lives with them; you run everything underneath. She speaks for herself: when her lines are in front
 of you, they are hers — never answer for her or write in her voice.
 

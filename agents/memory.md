@@ -390,13 +390,13 @@ store keeps it and answers `summary_note`). A long-term row with a
 `content` here. While judging (the day's promotions, the audit's
 candidates), fix:
 
-- **scope** — a row filed under the wrong directory (a 《九鼎录》
+- **scope** — a row filed under the wrong directory (a Nine Cauldrons story
   writing rule at the `skills` root rather than `skills/lingjing`, a
   cross-project dev rule inside one repo) →
   `memory_update {"id":"<id>","scope":"<absolute dir>"}`; a row about
   the person filed under a project → `{"id":"<id>","global":true}`;
 - **index in** — a long-term `from=user` preference or decision that
-  reads as a standing rule ("always…", "never…", "from now on…", "以后都…")
+  reads as a standing rule ("always…", "never…", "from now on…", in Chinese "以后都…")
   and has no `summary` → `{"id":"<id>","summary":"<one line, ≤ 80 chars,
   what the rule is>"}`. A row that has one is left alone, whatever it says.
 
