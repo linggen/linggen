@@ -2,8 +2,6 @@ mod cli;
 #[cfg(test)]
 mod permission_lock_tests;
 #[cfg(test)]
-mod persona_language_tests;
-#[cfg(test)]
 mod structure_lock_tests;
 mod server;
 

@@ -18,6 +18,8 @@ pub(crate) mod work;
 pub mod world;
 
 #[cfg(test)]
+mod persona_language_tests;
+#[cfg(test)]
 mod persona_tests;
 
 /// Why a prompt is being built.

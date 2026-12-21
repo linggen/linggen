@@ -364,7 +364,7 @@ fn today_tip(j: &Journey, world: &TipWorld) -> Option<TipView> {
 fn tip_kickoff(tip: &TipView, world: &TipWorld) -> String {
     let what = match (&tip.door, tip.topic.as_str()) {
         (Door::App { .. }, "lingjing") => {
-            "Lingjing (灵境) is the story game on this Mac; Yinyue is found there and has not yet been met.".to_string()
+            "Lingjing (in Chinese, 灵境) is the story game on this Mac; Yinyue is found there and has not yet been met.".to_string()
         }
         (Door::App { skill }, _) => format!("The app `{skill}` is on this Mac and has not been opened yet."),
         (Door::ChatGpt, _) => "ChatGPT sign-in is available in Settings → Models and the person is not signed in.".to_string(),

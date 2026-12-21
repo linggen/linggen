@@ -61,7 +61,7 @@ fn chinese_where_it_should_not_be(text: &str) -> Vec<String> {
 }
 
 fn persona_files() -> Vec<std::path::PathBuf> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("agents");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../agents");
     let mut files = Vec::new();
     for dir in [root.clone(), root.join("places"), root.join("shared")] {
         for entry in std::fs::read_dir(&dir).unwrap() {
