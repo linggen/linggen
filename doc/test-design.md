@@ -224,6 +224,22 @@ runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row the
 Design: `~/.cache/linggen-tasks/phone-mac-e2e/design.md` § 0 (the rest of it is the phone and phone ↔ Mac lane,
 `sim` and `pair`, built next); then each app's missing journeys, one app at a time.
 
+**Phone ↔ Mac** (`scripts/gate/phone.sh`, step 1 built 2026-12-21; alone: `bash scripts/gate/phone.sh --app
+<linggen-X-darwin-arm64.tar.gz>`). Three things on this Mac, all torn down at the end: a local linggensite under
+`wrangler dev --local` (its own D1 and KV in the run folder, test accounts A and B made per run as rows — never the
+live site, never a real account) for sign-in, the relay's signaling and its vouch, with no TURN, so the link comes up on
+host candidates; a fresh VM with the release Linggen.app opened through LaunchServices (`open --env
+LINGGEN_SITE_URL=…`, the site through a reverse tunnel, linggen.dev blocked in the VM's `/etc/hosts`), signed in to A;
+a new simulator with a debug build of the phone (`SITE_URL`, `LLM_BASE_URL` at llmposter, `LINGJING_CLOUD=0`) driven
+by the mobile repo's `tool/simdrive.py` and `tool/regress/phone.py` (the phone's side; the Mac's side — its code, its
+device list, its log — is read here). Journey B2 (pair by code as A, through the pair sheet): signed in, the sheet
+names the VM's Mac, one code, paired, the link up and the phone at admin within 30 s, the relay's vouch through the
+local site, the Mac lists the phone as A's at admin, no ERROR or panic on either side. B1 (查找 Mac) is a reading.
+Limits: a simulator is not a phone; the sim's address is the VM's gateway, which macOS's Local Network privacy lets
+through, so a Mac app that may not reach its local network still links here — the Mac app's Local Network standing is
+a row of its own, read from mDNSResponder; the Mac's screen is not captured (no screen recording over SSH); the
+phone's notification prompt stays on screen in the shots.
+
 **First install** (fresh VM, no `~/.linggen`):
 1. The public paths: app drag-to-Applications (copy the same release bundle),
    `install.sh`, and the Claude Code and Codex plugins — pointed at draft assets.
@@ -271,8 +287,8 @@ Design: `~/.cache/linggen-tasks/phone-mac-e2e/design.md` § 0 (the rest of it is
 4. Fail when: a TCC prompt appears on the first-run path — `log stream` of
    tccd; a Linggen request with `preflight=no` that a person answered, timed
    out or never answered is a prompt.
-5. Not yet checked: the pair dialog, the Local Network prompt (not tccd),
-   one real Linggen Cloud turn.
+5. Not yet checked: the pair dialog on screen (the phone lane reads its code from the engine's log), the Local
+   Network prompt (not tccd; the phone lane reads the app's standing from mDNSResponder), one real Linggen Cloud turn.
 
 **Upgrade** (old-user VM `linggen-prev`: previous release + fixtures home with
 sessions, config, saves, a memory store in the old schema, the Claude Code
