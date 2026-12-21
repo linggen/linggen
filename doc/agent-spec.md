@@ -431,19 +431,22 @@ The phone's lanes are in linggen-mobile `doc/yinyue.md`; the Mac's in
 
 ### One rule set, two speakers
 
+Ling's column is her event lines (L1–L12, L15). L13, L14, L16 and L17 keep
+their built lanes.
+
 | Rule | Ling | Yinyue |
 |---|---|---|
 | Speaks | always: the whole reply is her line | may stay `SILENT`; only the final paragraph is said |
 | Needs | a model the person can use | to be met, and a model |
-| Budget | outside Yinyue's; once per its key (install, version, purchase, crossing) per account; the Mac link debounced (L5, L6) | phone: wakes 6 a day, notices 1 per 10 min, lock-screen lines 2 a day; Mac: glances 6 per rolling hour, moments a 10-min cooldown; push 2 a day. Warnings are exempt |
+| Budget | outside Yinyue's; once per its key (install, version, purchase, crossing) per account; the Mac link debounced (L5, L6) | phone: wakes 6 a day, notices 1 per 10 min, lock-screen lines 2 a day; Mac: one hourly ceiling shared by glances, unasked moments and woken notes ([Speaking unprompted](#speaking-unprompted)), moments a 10-min cooldown; push 2 a day. Warnings are exempt |
 | Quiet hours | none: she speaks only in the app, in front | Mac 23:00–07:00 ([Speaking unprompted](#speaking-unprompted)); lock screen and push by their own lanes |
-| Not while busy | never into a running turn, an open lesson, a voice talk or music being chosen: it waits | the same; Mac moments wait for a quiet pause, phone notices wait after a touch, while music plays or deep in a screen |
+| Not while busy | never into a running turn, an open lesson, a voice talk or music being chosen: it waits | never into a running turn; Mac moments wait for a quiet pause; phone notices wait after a touch, while music plays or deep in a screen |
 | Expiry | waits at most 30 min, then dropped — said late is worse than not said | phone wakes 18 h; Mac moments 15 min, or up to 12 h by the app's `keep` |
 | Where | the chat, on the device where it happened; in-app only, no push | chat, lock screen, Mac bubble or stage, push |
 | No model, consent or allowance | dropped; L8, L9 and L11 keep a plain status row as the floor | rules lines and her phrasebook still reach the person |
 | Pairs | the newest of a pair wins (connected, then disconnected before she spoke: only disconnected) | once per key a day |
 | Language | the person's app language | the same |
-| Account | queued and keyed per account: account A's scene never speaks under B | the same: wakes, moments and push belong to the account they came under |
+| Account | queued and keyed per account: account A's scene never speaks under B | the same: the phone's wake queue is the account's, and a kept Mac moment speaks only to the account it came under |
 
 ### One entry per device
 
