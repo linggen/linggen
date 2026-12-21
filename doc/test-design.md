@@ -224,8 +224,9 @@ runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row the
 Design: `~/.cache/linggen-tasks/phone-mac-e2e/design.md` § 0 (the rest of it is the phone and phone ↔ Mac lane,
 `sim` and `pair`, built next); then each app's missing journeys, one app at a time.
 
-**Phone ↔ Mac** (`scripts/gate/phone.sh`, step 1 built 2026-12-21; alone: `bash scripts/gate/phone.sh --app
-<linggen-X-darwin-arm64.tar.gz>`). Three things on this Mac, all torn down at the end: a local linggensite under
+**Phone ↔ Mac** (`scripts/gate/phone.sh`, step 1 built 2026-12-21). The gate runs it after the first install, on
+the mirror's Linggen.app (`--skip-phone` is a GAP; the phone's `pair` test points to it, lane `phone`); alone:
+`bash scripts/gate/phone.sh --app <linggen-X-darwin-arm64.tar.gz>`. Three things on this Mac, all torn down at the end: a local linggensite under
 `wrangler dev --local` (its own D1 and KV in the run folder, test accounts A and B made per run as rows — never the
 live site, never a real account) for sign-in, the relay's signaling and its vouch, with no TURN, so the link comes up on
 host candidates; a fresh VM with the release Linggen.app opened through LaunchServices (`open --env

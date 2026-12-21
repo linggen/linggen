@@ -242,8 +242,14 @@ vm_run() { # vm script [VAR=value…]
     | tar -xzf - -C "$RUN/vm-$vm" 2>/dev/null || true
 }
 
+# What a lane starts beyond VMs and PIDS (a simulator, a worktree, a server's children) is stopped by the function it
+# adds here (phone.sh: phone_teardown); cleanup, and gate.sh's --keep cleanup, run them first.
+CLEANUP_HOOKS=()
+run_cleanup_hooks() { local h; for h in "${CLEANUP_HOOKS[@]+"${CLEANUP_HOOKS[@]}"}"; do "$h" || true; done; }
+
 cleanup() {
   local rc=$? vm p
+  run_cleanup_hooks
   vm_untunnel
   for vm in "${SCRATCH_VMS[@]+"${SCRATCH_VMS[@]}"}"; do
     tart stop "$vm" >/dev/null 2>&1 || true

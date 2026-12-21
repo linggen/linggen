@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Release gate — the phone ↔ Mac lane (doc/test-design.md § 4.6). Sourced by gate.sh, or run alone:
+# Release gate — the phone ↔ Mac lane (doc/test-design.md § 4, "Phone ↔ Mac"). Sourced by gate.sh, or run alone:
 #
 #   bash scripts/gate/phone.sh [--app <linggen-X-darwin-arm64.tar.gz>] [--keep]
 #
@@ -12,7 +12,9 @@
 #   - a new iOS simulator with a DEBUG build of the phone (simdrive needs the VM service's expression compiler) pointed
 #     at the local site (SITE_URL) and the fake model (LLM_BASE_URL), LINGJING_CLOUD=0.
 # Then journey B2 (pair by code as A) through the pair sheet, and B1's discovery as a reading. Rows go to the gate's
-# results.tsv (phase "phone"); screenshots and the Mac's device list to $RUN/phone/shots.
+# results.tsv (phase "phone"); screenshots and the Mac's device list to $RUN/phone/shots. In the gate it runs after the
+# first install, on the mirror's Linggen.app (`--skip-phone` is a GAP); the phone's release declaration points its
+# `pair` test here (lane "phone").
 #
 # The phone's side (which library holds what, the sheet's labels) is the mobile repo's tool/regress/phone.py and
 # tool/simdrive.py, from the mobile checkout under test; the Mac's side (its code, its device list, its log) is read
@@ -28,6 +30,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
 else
   PHONE_ALONE=0
 fi
+CLEANUP_HOOKS+=(phone_teardown)
 
 SITE_REPO="${GATE_SITE_REPO:-$WS/linggensite}"
 WRANGLER="${GATE_WRANGLER:-$GATE_HOME/wrangler/node_modules/.bin/wrangler}"
@@ -157,8 +160,9 @@ phone_sim_up() {
   PHONE_MOB="$dir/mobile"
   git -C "$MOBILE_REPO" worktree add -q --detach "$PHONE_MOB" "${GATE_MOBILE_REF:-HEAD}" >/dev/null 2>&1 \
     || { record FAIL "phone: build" "git worktree add failed"; PHONE_MOB=""; return 1; }
-  # The generated asset packs the build ships (never committed), from the skills under test.
-  (cd "$PHONE_MOB" && tool/lingjing_assets.sh "$SKILLS_REPO" && tool/lingyu_assets.sh "$SKILLS_REPO") >"$dir/assets.log" 2>&1 \
+  # The generated asset packs the build ships (never committed), from the skills under test: every tool/*_assets.sh
+  # the phone has (no list of apps here — parts.sh is the one that knows them).
+  (cd "$PHONE_MOB" && for a in tool/*_assets.sh; do "$a" "$SKILLS_REPO" || exit 1; done) >"$dir/assets.log" 2>&1 \
     || { record FAIL "phone: build" "asset packs failed (see $dir/assets.log)"; return 1; }
   rt="$PHONE_SIM_RUNTIME"
   [ -n "$rt" ] || rt="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | sort_by(.version | split(".") | map(tonumber)) | first | .identifier')"
@@ -304,9 +308,7 @@ if [ "$PHONE_ALONE" = 1 ]; then
   mkdir -p "$RUN/phone"
   RESULTS="$RUN/results.tsv"; : >"$RESULTS"
   ensure_key
-  # The run's own exit status survives the teardown: cleanup (lib.sh) exits with the status it is handed.
-  phone_exit() { local rc=$?; phone_teardown; (exit "$rc"); cleanup; }
-  trap phone_exit EXIT
+  trap cleanup EXIT
   trap 'exit 130' INT TERM
   phone_lane
   PHASE=summary

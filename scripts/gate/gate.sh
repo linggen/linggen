@@ -19,6 +19,7 @@
 #   --skip-host-checks              don't run check.sh all + e2e first (a GAP)
 #   --skip-playbot                  don't play 灵境 on the released skills (a GAP)
 #   --skip-parts                    don't run the parts' declared tests (parts.sh; a GAP)
+#   --skip-phone                    don't run the phone ↔ Mac lane (phone.sh; a GAP)
 #   --verdict <run dir>             re-read that run's play-bot reviews (review.json)
 #                                   and re-draw its table; exit 0 only when green
 #   --keep                          leave the scratch VMs (stopped) for a look
@@ -33,11 +34,12 @@ set -uo pipefail
 . "$GATE_SRC/mirror.sh"
 . "$GATE_SRC/playbot.sh"
 . "$GATE_SRC/parts.sh"
+. "$GATE_SRC/phone.sh"
 
-usage() { echo "release-gate: $*" >&2; sed -n '2,29p' "$0" >&2; exit 2; }
+usage() { echo "release-gate: $*" >&2; sed -n '2,30p' "$0" >&2; exit 2; }
 needs_arg() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || usage "$1 needs a value"; }
 
-SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1 PARTS_RUN=1
+SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1 PARTS_RUN=1 PHONE_RUN=1
 read -ra EXTRA_PREVS <<<"${GATE_PREV_VMS:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -47,6 +49,7 @@ while [ $# -gt 0 ]; do
     --skip-host-checks) HOST_CHECKS=0; shift ;;
     --skip-playbot) PLAYBOT_RUN=0; shift ;;
     --skip-parts) PARTS_RUN=0; shift ;;
+    --skip-phone) PHONE_RUN=0; shift ;;
     --verdict) needs_arg "$@"; verdict_of "$2"; exit $? ;;
     --public) SOURCE=public; UPGRADE=0; shift ;;
     --first-only) UPGRADE=0; shift ;;
@@ -54,7 +57,7 @@ while [ $# -gt 0 ]; do
     --rebuild-prev) REBUILD_PREV=1; shift ;;
     --save-prev) SAVE_PREV=1; shift ;;
     --keep) KEEP=1; shift ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) usage "unknown flag $1" ;;
   esac
 done
@@ -65,7 +68,7 @@ mkdir -p "$RUN"
 RESULTS="$RUN/results.tsv"; : >"$RESULTS"
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-[ "$KEEP" = 1 ] && cleanup() { local rc=$? p; vm_untunnel; for vm in "${SCRATCH_VMS[@]+"${SCRATCH_VMS[@]}"}"; do tart stop "$vm" >/dev/null 2>&1; done; for p in "${PIDS[@]+"${PIDS[@]}"}"; do kill "$p" 2>/dev/null; done; exit "$rc"; }
+[ "$KEEP" = 1 ] && cleanup() { local rc=$? p; run_cleanup_hooks; vm_untunnel; for vm in "${SCRATCH_VMS[@]+"${SCRATCH_VMS[@]}"}"; do tart stop "$vm" >/dev/null 2>&1; done; for p in "${PIDS[@]+"${PIDS[@]}"}"; do kill "$p" 2>/dev/null; done; exit "$rc"; }
 
 # ── Preflight ──────────────────────────────────────────────────────────────
 say "Preflight ($RUN)"
@@ -254,6 +257,18 @@ if [ "$FIRST" = 1 ]; then
     vm_shutdown "$vm"
     [ "$KEEP" = 1 ] || { tart delete "$vm" >/dev/null 2>&1; SCRATCH_VMS=("${SCRATCH_VMS[@]/$vm}"); }
   done
+fi
+
+# ── Phone ↔ Mac: a fresh VM with this release's app, a debug phone in a new simulator (scripts/gate/phone.sh) ──
+if [ "$SOURCE" = public ]; then
+  PHASE=phone; record INFO "phone: lane" "not run — --public gates what is already published"
+elif [ "$PHONE_RUN" = 0 ]; then
+  PHASE=phone; record GAP "phone: lane" "skipped (--skip-phone)"
+elif [ -z "${APP_VERSION:-}" ]; then
+  PHASE=phone; record GAP "phone: lane" "no Linggen.app in the mirror"
+else
+  PHONE_APP="$RUN/mirror/good/$APP_REPO/linggen-$APP_VERSION-darwin-arm64.tar.gz" PHONE_KEEP="$KEEP"
+  phone_lane
 fi
 
 # ── Upgrade ────────────────────────────────────────────────────────────────

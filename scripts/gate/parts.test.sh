@@ -35,6 +35,7 @@ for f in "$HERE"/*.sh "$HERE"/vm/* "$REPO_ROOT/justfile"; do
 done
 [ "$lock_ok" = 1 ] && ok "lock: parts.sh is the one place that discovers parts"
 check "lock: gate.sh runs the parts lane" grep -q '^\. "\$GATE_SRC/parts\.sh"' "$HERE/gate.sh"
+check "lock: gate.sh runs the phone lane" grep -q '^\. "\$GATE_SRC/phone\.sh"' "$HERE/gate.sh"
 
 # ── 2. The runner on a made-up skills repo ─────────────────────────────────
 S="$T/skills"

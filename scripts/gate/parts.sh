@@ -30,8 +30,8 @@
 # LINGJING_CLOUD=0. Exit 0 PASS · 77 GAP (its last line says why: a tool or binary is missing) · else FAIL.
 # One row per test into the gate's results.tsv: part · test id · PASS/FAIL/GAP/INFO/REVIEW · detail.
 
-# The gate lanes a declaration may point to (gate.sh: host suites, play bot, the VM halves).
-PARTS_LANES="host-checks playbot first-install upgrade"
+# The gate lanes a declaration may point to (gate.sh: host suites, play bot, the VM halves, phone ↔ Mac).
+PARTS_LANES="host-checks playbot first-install upgrade phone"
 PARTS_KINDS="logic journey"
 PARTS_WHERE="host vm sim pair"
 
