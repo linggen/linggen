@@ -174,7 +174,7 @@ It then plays 灵境 on the skills being released (`scripts/gate/playbot.sh`, `j
 `linggen-app/vendor/skills` holds and the phone pack's (`GATE_PHONE_SKILLS_REF`, else the same). The phone's
 灵境 assets are built from it in a scratch worktree (`tool/lingjing_assets.sh`) and its `lingjing_*` tests run — one
 that still skips is a GAP. A play-bot hard finding FAILs; its vision review shows REVIEW PENDING until the
-reviewer (the deployer Claude via the `playtest` skill, or Hanli) answers the run's `checklist.md` and writes
+reviewer (the deployer Claude via the `release-test` skill, or Hanli) answers the run's `checklist.md` and writes
 `review.json` for that run id, then `just release-gate --verdict <run dir>`. `--skip-playbot` is a GAP.
 
 One-time setup, by hand:

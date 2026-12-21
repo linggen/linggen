@@ -1,0 +1,17 @@
+{
+  "part": "engine",
+  "_about": "The engine's release tests (doc/test-design.md § 4; runner scripts/gate/parts.sh, `just release-test --part engine`). Each check.sh section is one row; inside the gate they are its host-checks lane.",
+  "tests": [
+    { "id": "rust", "kind": "logic", "run": "./scripts/check.sh rust", "where": "host", "timeout_s": 5400, "lane": "host-checks" },
+    { "id": "system", "kind": "logic", "run": "./scripts/check.sh system", "where": "host", "timeout_s": 5400, "lane": "host-checks" },
+    { "id": "ui", "kind": "logic", "run": "./scripts/check.sh ui", "where": "host", "timeout_s": 1200, "lane": "host-checks" },
+    { "id": "js", "kind": "logic", "run": "./scripts/check.sh js", "where": "host", "timeout_s": 600, "lane": "host-checks" },
+    { "id": "plugin", "kind": "logic", "run": "./scripts/check.sh plugin", "where": "host", "timeout_s": 900, "lane": "host-checks" },
+    { "id": "gate", "kind": "logic", "run": "./scripts/check.sh gate", "where": "host", "timeout_s": 300, "lane": "host-checks" },
+    { "id": "web-ui", "kind": "journey", "run": "./scripts/check.sh e2e", "where": "host", "timeout_s": 3600, "lane": "host-checks" },
+    { "id": "first-install", "kind": "journey", "run": null, "where": "vm", "timeout_s": 3600, "lane": "first-install" },
+    { "id": "upgrade", "kind": "journey", "run": null, "where": "vm", "timeout_s": 3600, "lane": "upgrade" },
+    { "id": "mac-pages", "kind": "journey", "run": null, "where": "vm", "timeout_s": 1800,
+      "gap": "the VM's pages are only checked to render — no walk of every page as a person yet" }
+  ]
+}

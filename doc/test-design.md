@@ -208,6 +208,20 @@ Every VM script ends with an exit line; one that dies early or exits
 nonzero FAILs ("ran to the end"). The VM reaches the host's mirror and llmposter through SSH reverse
 tunnels, so nothing on the host listens beyond loopback.
 
+**Parts** (built 2026-12-21; the whole release test in three layers — each part owns its tests, one runner, one
+skill). Every part declares its release tests in `release-test.json` at its root: the engine (this repo), the phone
+(`linggen-mobile`), the skills repo (its repo-wide tests) and every `skills/<app>/` with a SKILL.md — logic suites and
+journeys, `where` host | vm | sim | pair; a journey not built yet is `"run": null` with a `gap`, so it shows. The
+skills repo's `tests/release-test.test.mjs` fails when an app has none. `scripts/gate/parts.sh` is the one place
+that discovers parts (`scripts/gate/parts.test.sh`, run by `check.sh gate`, fails on a second list) and runs their
+host tests on a scratch home, each in its own process group with its time limit — one row per test (part · test ·
+status · detail) in `results.tsv`; exit 77 is a GAP; `vm`/`sim`/`pair` tests are GAP rows until those lanes exist.
+The gate runs it after the play bot, before the VMs (a FAIL stops it; `--skip-parts` is a GAP); a test another lane
+runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row there, not a second run. Alone:
+`just release-test [--part <name>]… [--quick] [--list]` (`--quick`: logic only, SLOW=0). The `release-test` skill
+(`.claude/skills/release-test`, once `playtest`) runs it, reviews each lane's screenshots and reports per part.
+Next: the phone and phone ↔ Mac lane (`sim`, `pair`), then each app's missing journeys, one app at a time.
+
 **First install** (fresh VM, no `~/.linggen`):
 1. The public paths: app drag-to-Applications (copy the same release bundle),
    `install.sh`, and the Claude Code and Codex plugins — pointed at draft assets.

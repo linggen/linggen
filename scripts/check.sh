@@ -15,6 +15,8 @@
 #                               (~1 min with builds; needs Chromium)
 #   ./scripts/check.sh js       node tests for the shared page helpers
 #   ./scripts/check.sh plugin   the plugin's hook tests (plugins/linggen/hooks/tests)
+#   ./scripts/check.sh gate     the release gate's own tests (scripts/gate/parts.test.sh:
+#                               the parts runner, and the lock that it alone discovers parts)
 #   ./scripts/check.sh live [flags]
 #                               the live regression suite against the running
 #                               engine on 9527 (scripts/live-check.sh; --no-model
@@ -95,6 +97,10 @@ if [ "$what" = all ] || [ "$what" = plugin ]; then
   for t in plugins/linggen/hooks/tests/*.test.sh; do
     step bash "$t"
   done
+fi
+
+if [ "$what" = all ] || [ "$what" = gate ]; then
+  step bash scripts/gate/parts.test.sh
 fi
 
 [ "$fail" = 0 ] && echo "all checks passed" || echo "some checks failed"
