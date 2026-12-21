@@ -10,9 +10,8 @@
 # tools/playbot/verdict.mjs (the same module the review page uses); a review of another run does not count. The phone's 灵境 tests run on assets built from the same skills
 # (tool/lingjing_assets.sh, never committed): one that still skips is a GAP.
 
-SKILLS_REPO="${GATE_SKILLS_REPO:-$WS/skills}"
+# SKILLS_REPO and MOBILE_REPO: lib.sh.
 APP_SKILLS="${GATE_APP_SKILLS:-$WS/linggen-app/vendor/skills}"
-MOBILE_REPO="${GATE_MOBILE_REPO:-$WS/linggen-mobile}"
 PLAYBOT="$SKILLS_REPO/lingjing/tools/playbot/run.sh"
 
 # The skills' verdict module (tools/playbot/verdict.mjs, dependency-free): the checkout's, else origin/main's as a
@@ -124,13 +123,15 @@ playbot_checks() {
 verdict_of() { # run-dir
   RUN="$1"; RESULTS="$RUN/results.tsv"
   [ -f "$RESULTS" ] && [ -f "$RUN/reviews.tsv" ] || { echo "release-gate: $RUN holds no play-bot reviews" >&2; exit 2; }
-  local label out id st tmp
-  while IFS=$'\t' read -r label out id; do
+  local label out id check st tmp
+  # A row's fourth column, when there, is its check's name (parts.sh: a part's report); else the play bot's.
+  while IFS=$'\t' read -r label out id check; do
+    [ -n "$check" ] || check="review: play bot ($label)"
     st="$(review_status "$out" "$id")"
     tmp="$(mktemp)"
-    awk -F'\t' -v OFS='\t' -v c="review: play bot ($label)" -v s="${st%%$'\t'*}" -v d="${st#*$'\t'}" '$2==c { $3=s; $4=d } { print }' "$RESULTS" >"$tmp" && mv "$tmp" "$RESULTS"
+    awk -F'\t' -v OFS='\t' -v c="$check" -v s="${st%%$'\t'*}" -v d="${st#*$'\t'}" '$2==c { $3=s; $4=d } { print }' "$RESULTS" >"$tmp" && mv "$tmp" "$RESULTS"
     # The table cuts the detail; which shots wait (or what failed) is said here in full.
-    [ "${st%%$'\t'*}" = PASS ] || printf 'review: play bot (%s) — %s\n' "$label" "${st#*$'\t'}"
+    [ "${st%%$'\t'*}" = PASS ] || printf '%s — %s\n' "$check" "${st#*$'\t'}"
   done <"$RUN/reviews.tsv"
   PHASE=summary
   summary

@@ -18,6 +18,7 @@
 #                                   or GATE_PREV_VMS="a b"); never rolled forward
 #   --skip-host-checks              don't run check.sh all + e2e first (a GAP)
 #   --skip-playbot                  don't play 灵境 on the released skills (a GAP)
+#   --skip-parts                    don't run the parts' declared tests (parts.sh; a GAP)
 #   --verdict <run dir>             re-read that run's play-bot reviews (review.json)
 #                                   and re-draw its table; exit 0 only when green
 #   --keep                          leave the scratch VMs (stopped) for a look
@@ -31,11 +32,12 @@ set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 . "$GATE_SRC/mirror.sh"
 . "$GATE_SRC/playbot.sh"
+. "$GATE_SRC/parts.sh"
 
-usage() { echo "release-gate: $*" >&2; sed -n '2,28p' "$0" >&2; exit 2; }
+usage() { echo "release-gate: $*" >&2; sed -n '2,29p' "$0" >&2; exit 2; }
 needs_arg() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || usage "$1 needs a value"; }
 
-SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1
+SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1 PARTS_RUN=1
 read -ra EXTRA_PREVS <<<"${GATE_PREV_VMS:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,6 +46,7 @@ while [ $# -gt 0 ]; do
     --prev) needs_arg "$@"; EXTRA_PREVS+=("$2"); shift 2 ;;
     --skip-host-checks) HOST_CHECKS=0; shift ;;
     --skip-playbot) PLAYBOT_RUN=0; shift ;;
+    --skip-parts) PARTS_RUN=0; shift ;;
     --verdict) needs_arg "$@"; verdict_of "$2"; exit $? ;;
     --public) SOURCE=public; UPGRADE=0; shift ;;
     --first-only) UPGRADE=0; shift ;;
@@ -51,7 +54,7 @@ while [ $# -gt 0 ]; do
     --rebuild-prev) REBUILD_PREV=1; shift ;;
     --save-prev) SAVE_PREV=1; shift ;;
     --keep) KEEP=1; shift ;;
-    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
     *) usage "unknown flag $1" ;;
   esac
 done
@@ -122,7 +125,8 @@ elif [ "$HOST_CHECKS" = 0 ]; then
 else
   # The suites run on a scratch home (never ~/.linggen, the live engine's
   # store): the Rust and Playwright caches stay the real ones, and the
-  # embedding model is linked in so the memory system test still runs.
+  # embedding model is linked in so the memory system test still runs. parts.sh (parts_env) gives
+  # every declared test the same kind of home; keep the two alike.
   HOST_HOME="$GATE_HOME/host-home"
   rm -rf "$HOST_HOME"; mkdir -p "$HOST_HOME/.linggen/skills" "$HOST_HOME/.cache"
   [ -d "$HOME/.cache/huggingface" ] && ln -s "$HOME/.cache/huggingface" "$HOST_HOME/.cache/huggingface"
@@ -148,6 +152,19 @@ elif [ "$PLAYBOT_RUN" = 0 ]; then
 else
   playbot_checks
   # A hard finding fails the gate before the VMs; a pending review does not stop it (the VMs run while it is read).
+  [ "$(awk -F'\t' '$3=="FAIL"' "$RESULTS" | wc -l | tr -d ' ')" = 0 ] || { PHASE=summary; summary; exit 1; }
+fi
+
+# ── Every part's declared tests: engine, phone, skills, each app (scripts/gate/parts.sh) ──
+# A test another lane runs (host suites, play bot, the VM halves) is a pointer row here, not a second run.
+if [ "$SOURCE" = public ]; then
+  record INFO "host: parts" "not run — --public gates what is already published"
+elif [ "$PARTS_RUN" = 0 ]; then
+  record GAP "host: parts" "skipped (--skip-parts)"
+else
+  PARTS_MODE=gate PARTS_QUICK=0 PARTS_ONLY=""
+  parts_lane
+  # Like the host suites: a red part stops the gate before the VMs.
   [ "$(awk -F'\t' '$3=="FAIL"' "$RESULTS" | wc -l | tr -d ' ')" = 0 ] || { PHASE=summary; summary; exit 1; }
 fi
 

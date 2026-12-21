@@ -12,6 +12,10 @@ REPO="$(cd "$GATE_SRC/../.." && pwd)"
 WS="$(cd "$REPO/.." && pwd)"
 
 GATE_HOME="${LINGGEN_GATE_HOME:-$HOME/.cache/linggen-gate}"
+# The sibling checkouts the gate tests beside this engine: the play bot (playbot.sh) and every part's declared
+# tests (parts.sh) read them from here.
+SKILLS_REPO="${GATE_SKILLS_REPO:-$WS/skills}"
+MOBILE_REPO="${GATE_MOBILE_REPO:-$WS/linggen-mobile}"
 VANILLA_IMAGE=ghcr.io/cirruslabs/macos-tahoe-vanilla:latest
 # The VM image: GATE_IMAGE, else the local linggen-gate-base (vanilla switched
 # by hand to "App Store & Known Developers", doc/release-install.md), else
