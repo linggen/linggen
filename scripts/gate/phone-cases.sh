@@ -100,7 +100,8 @@ case_A1() {
   [ "$(jfield .account "$s")" = "$ACCOUNT_C" ] || { record FAIL "A1: C signs in on a fresh install" "$s"; return 1; }
   # A first run's own asks, as a person meets them: iOS's notification alert, then the usage question (declined).
   sim_alert Allow 15 || record INFO "A1: the notification ask" "no iOS alert showed after the sign-in"
-  phone_py dismiss shell.consent.no >/dev/null
+  s="$(phone_py dismiss --wait 20 shell.consent.no)"
+  [ "$(jq '.closed | length' <<<"$s")" = 1 ] || record INFO "A1: the usage question" "did not show within 20 s"
   sleep 2
   w="$(phone_py welcome)"
   phone_shot A1-01-card
