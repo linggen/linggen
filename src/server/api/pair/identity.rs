@@ -36,7 +36,14 @@ pub(super) fn mac_identity() -> (String, Option<String>) {
     (mac_name, account)
 }
 
+/// The name phones list this machine under: a Mac's Bonjour name (`scutil`),
+/// else the host name's first label. Linux has no `scutil`, so before the
+/// second answer every Linux engine was listed as "Mac".
 pub(super) fn local_host_name() -> Option<String> {
+    scutil_local_host_name().or_else(|| host_label(&gethostname::gethostname().to_string_lossy()))
+}
+
+fn scutil_local_host_name() -> Option<String> {
     let out = std::process::Command::new("scutil")
         .args(["--get", "LocalHostName"])
         .output()
@@ -45,8 +52,31 @@ pub(super) fn local_host_name() -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// `box.lan` → `box`: the label a person named the machine by.
+fn host_label(full: &str) -> Option<String> {
+    let label = full.trim().split('.').next().unwrap_or_default().trim();
+    (!label.is_empty()).then(|| label.to_string())
+}
+
 /// The device token a phone presents on every LAN call — `x-linggen-device`
 /// or `Authorization: Bearer`.
 pub(super) fn device_token_from_headers(headers: &axum::http::HeaderMap) -> Option<String> {
     crate::memory_host::caller::token_from_headers(headers)
+}
+
+#[cfg(test)]
+mod host_name_tests {
+    use super::host_label;
+
+    /// A Linux engine is listed by its own host name, never as "Mac".
+    #[test]
+    fn a_host_name_gives_its_first_label() {
+        assert_eq!(
+            host_label("luffy-desktop.lan").as_deref(),
+            Some("luffy-desktop")
+        );
+        assert_eq!(host_label("box\n").as_deref(), Some("box"));
+        assert_eq!(host_label(""), None);
+        assert_eq!(host_label(".local"), None);
+    }
 }
