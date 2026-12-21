@@ -122,6 +122,11 @@ phone_vm_up() {
   # The live site is out of reach before the app ever starts: a launch that missed the env must fail, not sign in.
   vm_ssh "$PHONE_VM" 'printf "127.0.0.1 linggen.dev www.linggen.dev\n::1 linggen.dev www.linggen.dev\n" | sudo -n tee -a /etc/hosts >/dev/null && sudo -n dscacheutil -flushcache && sudo -n killall -HUP mDNSResponder' \
     || { record FAIL "phone: VM blocks linggen.dev" "could not edit /etc/hosts"; return 1; }
+  line="$(vm_ssh "$PHONE_VM" "dscacheutil -q host -a name linggen.dev | awk '/address:/{print \$2}' | sort -u | tr '\n' ' '")"
+  case " $line" in
+    " 127.0.0.1 "|" ::1 "|" 127.0.0.1 ::1 "|" ::1 127.0.0.1 ") ;;
+    *) record FAIL "phone: VM blocks linggen.dev" "linggen.dev resolves to '${line}' in the VM"; return 1 ;;
+  esac
   vm_scp "$PHONE_VM" "$PHONE_APP" "~/app.tar.gz" || { record FAIL "phone: Mac app installed" "scp failed"; return 1; }
   sed -e "s#{{MODEL_URL}}#http://127.0.0.1:$VM_MODEL_PORT#g" -e 's#^url = "127.0.0.1:9527"#url = "0.0.0.0:9527"#' \
     "$GATE_SRC/vm/gate.runtime.toml" >"$dir/vm-runtime.toml"
@@ -145,6 +150,10 @@ phone_vm_up() {
     || { record FAIL "phone: Mac app runs" "no engine health 90 s after opening Linggen.app"; return 1; }
   sleep 5
   line="$(vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/linggen.* 2>/dev/null | grep -m1 'Configured Models' -A3 | grep -o 'URL: [^ ]*' | tr '\n' ' '")"
+  # The env reached the engine: nothing in its log names the live site.
+  if vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/linggen.* | grep -q 'https://linggen\.dev'"; then
+    record FAIL "phone: Mac signed in to A on the local site" "the engine names https://linggen.dev — LINGGEN_SITE_URL did not reach it ($line)"; return 1
+  fi
   if vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/linggen.* | grep -q 'refused the account key\|registration failed'"; then
     record FAIL "phone: Mac signed in to A on the local site" "the engine's account calls failed — $line"; return 1
   fi
@@ -290,7 +299,8 @@ phone_lane() {
   fi
   phone_teardown
   vm_shutdown "$PHONE_VM"
-  [ "${PHONE_KEEP:-0}" = 1 ] || { tart delete "$PHONE_VM" >/dev/null 2>&1; SCRATCH_VMS=("${SCRATCH_VMS[@]/$PHONE_VM}"); }
+  [ "${PHONE_KEEP:-0}" = 1 ] || tart delete "$PHONE_VM" >/dev/null 2>&1
+  SCRATCH_VMS=("${SCRATCH_VMS[@]/$PHONE_VM}")  # stopped, and kept only with --keep: cleanup must not delete it
 }
 
 if [ "$PHONE_ALONE" = 1 ]; then
