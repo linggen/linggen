@@ -5,15 +5,17 @@
 #   bash scripts/gate/phone.sh --attach <run folder> --cases <ids>      (cases against a setup another run holds)
 #
 # One run brings up, all on this Mac and all torn down at the end:
-#   - a LOCAL linggensite (`wrangler dev --local`, its own D1 + KV under the run folder) with test accounts A and B
-#     made fresh — never the live site, never a real account. It gives the relay's signaling and its vouch; it has no
+#   - a LOCAL linggensite (`wrangler dev --local`, its own D1 + KV under the run folder) with test accounts A, B
+#     and C made fresh (C is never signed in anywhere before the run) — never the live site, never a real account. It gives the relay's signaling and its vouch; it has no
 #     TURN, so the link must come up on host candidates.
 #   - a fresh Tart VM with the release Linggen.app (the tarball the mirror holds, or --app), signed in to A on the local
 #     site (LINGGEN_SITE_URL through a reverse tunnel; linggen.dev itself is blocked in the VM's /etc/hosts).
 #   - a new iOS simulator with a DEBUG build of the phone (simdrive needs the VM service's expression compiler) pointed
 #     at the local site (SITE_URL) and the fake model (LLM_BASE_URL), LINGJING_CLOUD=0.
-# Then journey B2 (pair by code as A) through the pair sheet, and B1's discovery as a reading. Rows go to the gate's
-# results.tsv (phase "phone"); screenshots and the Mac's device list to $RUN/phone/shots. In the gate it runs after the
+# Then the journeys of cases.md, in phone-cases.sh's order (first run, pairing by each road, after connecting by level,
+# data by account, apps across the two, releases); each case's rows carry a shot of its end state and the phone's
+# and the Mac's log lines for it (shots/<id>.png, logs/<id>-*.log). Rows go to the gate's results.tsv (phase
+# "phone"); screenshots and the Mac's device list to $RUN/phone/shots. In the gate it runs after the
 # first install, on the mirror's Linggen.app (`--skip-phone` is a GAP); the phone's release declaration points its
 # `pair` test here (lane "phone").
 #
@@ -257,7 +259,7 @@ if [ "$PHONE_ALONE" = 1 ]; then
       --cases) PHONE_CASES="$2"; shift 2 ;;
       --hold) PHONE_HOLD=1; PHONE_CASES="${PHONE_CASES:-none}"; shift ;;
       --attach) attach="$2"; shift 2 ;;
-      -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
       *) echo "phone.sh: unknown flag $1" >&2; exit 2 ;;
     esac
   done
@@ -273,7 +275,7 @@ if [ "$PHONE_ALONE" = 1 ]; then
     summary
     exit $?
   fi
-  RUN="$GATE_HOME/runs/phone-$(date +%Y%m%d-%H%M%S)"
+  RUN="${GATE_PHONE_RUN:-$GATE_HOME/runs/phone-$(date +%Y%m%d-%H%M%S)}"   # named by a caller that reads it after
   mkdir -p "$RUN/phone"
   RESULTS="$RUN/results.tsv"; : >"$RESULTS"
   trap cleanup EXIT
