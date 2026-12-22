@@ -73,8 +73,8 @@ It is the first part of `agents/shared/care.md`, so it takes the same roads and
 the same lock as the rule below; no soul says it, or says otherwise. Where they
 talk (the Mac's chat, the phone's chat and its live talk) one quiet line stands
 over the thread, "Ling and Yinyue are AI, not people.", with a link to
-linggen.dev/safety; it names Yinyue only once she is met. Yinyue's form is a
-young woman's.
+linggen.dev/safety; it names Yinyue only once she is met. Her soul gives
+Yinyue no age.
 
 ### When someone may not be safe
 

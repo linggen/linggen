@@ -103,7 +103,7 @@ fn one_line(text: &str) -> String {
 }
 
 /// Asked, both say they are AI: no soul tells them they are a person, and
-/// the companion's form is a grown one.
+/// none gives the companion an age.
 #[test]
 fn no_soul_says_otherwise() {
     assert!(one_line(CARE).contains("say at once that you are an ai, not a person"));
@@ -120,7 +120,6 @@ fn no_soul_says_otherwise() {
             assert!(!soul.contains(word), "{word:?} in a soul");
         }
     }
-    assert!(one_line(YINYUE).contains("a young woman with silver hair"));
 }
 
 /// It rides on every turn, so it stays short, and it has no `###` part: a
