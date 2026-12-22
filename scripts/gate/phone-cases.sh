@@ -89,9 +89,9 @@ phone_as() { # token account
 
 # ═══ A. Phone alone (no Mac) ════════════════════════════════════════════════
 
-# A1 — fresh install, signed in as C (never signed in anywhere): the welcome card; its tap → Ling introduces herself
-# and asks the name; with the name given and a question asked, the survey. Starts from the fresh simulator; leaves C
-# signed in, mid-welcome.
+# A1 — fresh install, signed in as C (never signed in anywhere): no card; Ling introduces herself in the thread by
+# itself and asks the name; with the name given and a question asked, the survey. (The card is for an account new to a
+# phone already used: A2, E3.) Starts from the fresh simulator; leaves C signed in, mid-welcome.
 case_A1() {
   local s w
   s="$(phone_py state)"
@@ -104,13 +104,13 @@ case_A1() {
   [ "$(jq '.closed | length' <<<"$s")" = 1 ] || record INFO "A1: the usage question" "did not show within 20 s"
   sleep 2
   w="$(phone_py welcome)"
-  phone_shot A1-01-card
-  check_row "A1: the welcome card shows for C" "card $(jfield .card "$w"), stage $(jfield .stage "$w")" "$w" \
-    [ "$(jfield .card "$w")" = newcomer ]
+  phone_shot A1-01-opening
+  check_row "A1: a first install opens on the thread, no welcome card" "card $(jfield .card "$w"), stage $(jfield .stage "$w")" "$w" \
+    [ "$(jfield .card_on_screen "$w")" = false ]
   s="$(phone_py hear-intro)"
   phone_shot A1-02-intro
-  check_row "A1: the tap → Ling introduces herself" "stage $(jfield .stage "$s") · $(jq -c '[.lines[]? | select(.role != "user") | .speaker] ' <<<"$s")" "$s" \
-    jq -e '.stage == "asking" and ([.lines[]? | select(.role == "yinyue" and (.speaker // "ling") == "ling")] | length) >= 1' <<<"$s" >/dev/null
+  check_row "A1: Ling introduces herself by herself" "stage $(jfield .stage "$s") · $(jq -c '[.lines[]? | select(.role != "user") | .speaker] ' <<<"$s")" "$s" \
+    jq -e '.stage == "asking" and .tapped == false and ([.lines[]? | select(.role == "yinyue" and (.speaker // "ling") == "ling")] | length) >= 1' <<<"$s" >/dev/null
   w="$(phone_py welcome)"
   check_row "A1: then she asks the name" "the name field is offered" "$w" jq -e '.name_offered == true' <<<"$w" >/dev/null
   s="$(phone_py welcome-name 'Gate C')"
