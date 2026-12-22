@@ -34,6 +34,7 @@ clone() {
 clone ui/dist
 clone ui/anim-src
 clone ui/public/anim-baked
+clone ui/public/yinyue-fox.glb # without it the page draws the heavy avatar and browser tests run slow
 clone target/fast
 # The test build too: without it the first `cargo test` here compiles every library again (ten minutes and more
 # when two worktrees do it at once — seen 2026-11-15).

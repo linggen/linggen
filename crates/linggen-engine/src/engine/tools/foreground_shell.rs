@@ -140,13 +140,13 @@ impl Capture {
         if self.log.is_some() {
             return self.log_line(stream, &line, ended);
         }
-        if let Some(tx) = progress {
+        if let (Some(tx), Some(text)) = (progress, self.printed(stream, &line)) {
             let name = if stream == Stream::Stdout {
                 "stdout"
             } else {
                 "stderr"
             };
-            let _ = tx.send(("Bash".to_string(), name.to_string(), line.clone()));
+            let _ = tx.send(("Bash".to_string(), name.to_string(), text.to_string()));
         }
         let acc = if stream == Stream::Stdout {
             &mut self.stdout
@@ -159,21 +159,26 @@ impl Capture {
         }
     }
 
-    /// A moved command's line, without the cwd sentinel and its `pwd`.
-    fn log_line(&mut self, stream: Stream, line: &str, ended: bool) {
-        let mut text = line;
-        if stream == Stream::Stdout {
-            if self.sentinel_seen {
-                return;
-            }
-            if let Some(at) = line.find(CWD_SENTINEL) {
-                self.sentinel_seen = true;
-                text = &line[..at];
-                if text.is_empty() {
-                    return;
-                }
-            }
+    /// What of `line` the command itself printed: none of it once the cwd
+    /// sentinel came, for the chat's live lines and a moved command's file.
+    fn printed<'a>(&mut self, stream: Stream, line: &'a str) -> Option<&'a str> {
+        if stream != Stream::Stdout {
+            return Some(line);
         }
+        if self.sentinel_seen {
+            return None;
+        }
+        let Some(at) = line.find(CWD_SENTINEL) else {
+            return Some(line);
+        };
+        self.sentinel_seen = true;
+        (at > 0).then(|| &line[..at])
+    }
+
+    fn log_line(&mut self, stream: Stream, line: &str, ended: bool) {
+        let Some(text) = self.printed(stream, line) else {
+            return;
+        };
         if let Some(log) = self.log.as_mut() {
             let _ = log.write_all(text.as_bytes());
             if ended {
@@ -735,6 +740,19 @@ mod tests {
         assert_eq!(stdout.trim(), "hi");
         assert_eq!(stderr.trim(), "oops");
         assert!(manager.background.list_owned("s", Some("ling")).is_empty());
+    }
+
+    /// The chat's live lines are what the command printed: never the cwd
+    /// sentinel or the shell's `pwd` after it.
+    #[tokio::test]
+    async fn the_live_lines_leave_out_the_cwd_sentinel() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = Tools::new(dir.path().to_path_buf()).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tools.set_progress_tx(tx);
+        tools.run_command(bash("echo one; echo two")).await.unwrap();
+        let lines: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).map(|(_, _, line)| line).collect();
+        assert_eq!(lines, ["one", "two"]);
     }
 
     /// A shell that ends while a process it put in the background still

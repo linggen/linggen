@@ -1,0 +1,236 @@
+//! The session spec's rows, exported for the phone's.
+//!
+//! The phone runs the same sessions and turns in its own code
+//! (`linggen-mobile` `lib/services/session/`): one table with this engine's
+//! names and rows. What the engine says of them is built here, by calling its
+//! own functions, and kept in `src/server/chat/session_cases.json`. The
+//! phone's tests read a copy of that file and fail when its table says
+//! otherwise, unless the difference is listed there with its reason; this
+//! test fails when the file is not what the engine says now.
+//!
+//! Rewrite it after a change on purpose:
+//! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh chat::session_cases_tests`,
+//! then give the phone its copy (`tool/sync_engine_copies.sh` there).
+//!
+//! Not in it: what a look keeps and a practice place
+//! (`live_talk/watch_cases.json`), and the view a voice's text side keeps
+//! (`live_talk/talk_view_cases.json`).
+
+use super::TurnStart;
+use crate::engine::permission::PermissionMode;
+use crate::engine::session_policy::{ConsumerCeiling, SessionPolicy, Whose};
+use crate::engine::session_spec::{
+    delegate, takes_a_live_talk, Context, Memory, Preset, SessionSpec, HANDOFF_PREFIX,
+};
+use crate::state_fs::sessions::{SessionMeta, SessionRuntime};
+use serde_json::{json, Value};
+
+const FILE: &str = "src/server/chat/session_cases.json";
+
+/// The preset after this one, none after the last: a new preset does not
+/// compile until it is in the file.
+fn next(preset: Preset) -> Option<Preset> {
+    Some(match preset {
+        Preset::Chat => Preset::App,
+        Preset::App => Preset::Daily,
+        Preset::Daily => Preset::Companion,
+        Preset::Companion => Preset::Handoff,
+        Preset::Handoff => Preset::Mission,
+        Preset::Mission => Preset::Delegate,
+        Preset::Delegate => Preset::OneOff,
+        Preset::OneOff => Preset::OldClaude,
+        Preset::OldClaude => return None,
+    })
+}
+
+/// The sessions kept on disk that are `preset`, by what their meta holds.
+fn kept(preset: Preset) -> Vec<(&'static str, SessionMeta)> {
+    let meta = |id: &str, creator: &str| SessionMeta {
+        id: id.into(),
+        creator: creator.into(),
+        ..Default::default()
+    };
+    let at_an_app = |id: &str, creator: &str| SessionMeta {
+        skill: Some("an-app".into()),
+        ..meta(id, creator)
+    };
+    match preset {
+        Preset::Chat => vec![("a person's chat", meta("sess-1", "user"))],
+        Preset::App => vec![("an app's chat", at_an_app("sess-1", "skill"))],
+        Preset::Daily => vec![("the day's session", meta("sess-day-2026-12-22", "user"))],
+        Preset::Companion => vec![("the companion's own thread", meta("sess-yinyue", "user"))],
+        Preset::Handoff => vec![
+            (
+                "a hand-off to an app",
+                at_an_app(&format!("{HANDOFF_PREFIX}1"), "agent"),
+            ),
+            (
+                "a hand-off to home",
+                meta(&format!("{HANDOFF_PREFIX}1"), "agent"),
+            ),
+        ],
+        Preset::Mission => vec![("a mission's run", meta("sess-1", "mission"))],
+        Preset::Delegate => vec![(
+            "an outside caller's run",
+            SessionMeta {
+                params: [(
+                    delegate::TOOLS_PARAM.to_string(),
+                    delegate::toolset_param(false).to_string(),
+                )]
+                .into(),
+                ..meta("sess-1", "external")
+            },
+        )],
+        Preset::OneOff => vec![
+            (
+                "an app's one-off job, tools withheld",
+                SessionMeta {
+                    withheld_tools: vec!["A".into()],
+                    ..at_an_app("sess-1", "skill")
+                },
+            ),
+            (
+                "an app's session bound to its values (a save)",
+                SessionMeta {
+                    params: [("save".to_string(), "1".to_string())].into(),
+                    ..at_an_app("sess-1", "skill")
+                },
+            ),
+        ],
+        Preset::OldClaude => vec![(
+            "an old Claude session",
+            SessionMeta {
+                runtime: SessionRuntime::ClaudeAgentSdk,
+                ..meta("sess-1", "user")
+            },
+        )],
+    }
+}
+
+/// The word of a closed set's value: its variant's name.
+fn word(value: &impl std::fmt::Debug) -> String {
+    let said = format!("{value:?}");
+    said.split(|c: char| !c.is_alphanumeric())
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+fn context(context: Context) -> Value {
+    match context {
+        Context::Own { threshold } => json!({"is": "Own", "threshold": threshold}),
+        Context::Daily => {
+            json!({"is": "Daily", "starts_at_hour": crate::state_fs::day_session::DAY_STARTS_AT_HOUR})
+        }
+        Context::Rolling { fraction, live } => {
+            json!({"is": "Rolling", "fraction": (f64::from(fraction) * 100.0).round() / 100.0, "live": live})
+        }
+    }
+}
+
+fn presets() -> Vec<Value> {
+    std::iter::successors(Some(Preset::Chat), |preset| next(*preset))
+        .flat_map(|preset| {
+            kept(preset)
+                .into_iter()
+                .map(move |(name, meta)| (preset, name, meta))
+        })
+        .map(|(preset, name, meta)| {
+            let spec = SessionSpec::of(&meta);
+            assert_eq!(spec.preset, preset, "{name}: its meta is another preset's");
+            json!({
+                "preset": word(&spec.preset),
+                "name": name,
+                "seat": word(&spec.seat),
+                "folder": word(&spec.folder),
+                "tools": word(&spec.tools),
+                "memory": word(&spec.memory),
+                "framing": word(&spec.framing),
+                "permission": word(&spec.permission),
+                "context": context(spec.context),
+                "takes_work": preset.takes_work(),
+                "is_open_talk": preset.is_open_talk(),
+                "takes_a_live_talk": takes_a_live_talk(&meta),
+            })
+        })
+        .collect()
+}
+
+/// A typed turn of the day's session: who sent it, where it stands, at what
+/// level, and what is left of the row.
+fn narrowed() -> Vec<Value> {
+    let owner = SessionPolicy::owner;
+    let another = || SessionPolicy {
+        whose: Whose::NoAccount,
+        ..SessionPolicy::owner()
+    };
+    let guest = || SessionPolicy::consumer(ConsumerCeiling::default());
+    let rows: Vec<(&str, SessionPolicy, &str, Option<PermissionMode>)> = vec![
+        ("the owner at home", owner(), "user", None),
+        ("the owner at an app", owner(), "skill", None),
+        ("a mission's turn", owner(), "mission", None),
+        (
+            "the owner's device at admin",
+            owner(),
+            "user",
+            Some(PermissionMode::Admin),
+        ),
+        (
+            "a device at edit",
+            owner(),
+            "user",
+            Some(PermissionMode::Edit),
+        ),
+        (
+            "a device at read",
+            owner(),
+            "user",
+            Some(PermissionMode::Read),
+        ),
+        ("another account's turn", another(), "user", None),
+        ("a room's guest", guest(), "user", None),
+    ];
+    let (_, day) = kept(Preset::Daily).remove(0);
+    rows.into_iter()
+        .map(|(name, policy, turn_of, ceiling)| {
+            let spec = SessionSpec::of(&day).typed(policy, Memory::of_turn(turn_of), ceiling);
+            json!({
+                "name": name,
+                "turn_of": turn_of,
+                "level": ceiling.as_ref().map(word),
+                "gets": {
+                    "memory": word(&spec.memory),
+                    "permission": word(&spec.permission),
+                    "ceiling": spec.ceiling.as_ref().map(word),
+                },
+            })
+        })
+        .collect()
+}
+
+/// The file as the engine says it now.
+fn exported() -> Value {
+    let hands: serde_json::Map<String, Value> = crate::engine::turn_place::hands()
+        .iter()
+        .map(|(name, tools)| (name.to_string(), json!(tools)))
+        .collect();
+    json!({
+        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level.",
+        "presets": presets(),
+        "turns": TurnStart::exported(),
+        "hands": hands,
+        "narrowed": narrowed(),
+    })
+}
+
+/// Lock: the case file is what the engine says now.
+#[test]
+fn the_case_file_for_the_phone_is_current() {
+    let now = format!("{}\n", serde_json::to_string_pretty(&exported()).unwrap());
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);
+    if std::env::var_os("LINGGEN_WRITE_CASES").is_some() {
+        std::fs::write(&path, &now).unwrap();
+    }
+    let kept = std::fs::read_to_string(&path).unwrap_or_default();
+    assert!(kept == now, "{FILE} is not what the engine says now: rewrite it (LINGGEN_WRITE_CASES=1) and give the phone its copy");
+}

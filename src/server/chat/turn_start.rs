@@ -375,6 +375,48 @@ impl TurnStart {
     }
 }
 
+/// Every start and what it says, for the phone's case file (`session_cases_tests`).
+#[cfg(test)]
+impl TurnStart {
+    /// The start after this one, none after the last: a new kind of start
+    /// does not compile until it is in the file.
+    fn next(self) -> Option<Self> {
+        Some(match self {
+            Self::OwnerHere => Self::Person,
+            Self::Person => Self::Aloud,
+            Self::Aloud => Self::LiveVoice,
+            Self::LiveVoice => Self::BesideTheTalk,
+            Self::BesideTheTalk => Self::Relayed,
+            Self::Relayed => Self::Resumed,
+            Self::Resumed => Self::Engine,
+            Self::Engine => Self::LingsEvent,
+            Self::LingsEvent => Self::Hers(Origin::Asked),
+            Self::Hers(origin) => Self::Hers(origin.next()?),
+        })
+    }
+
+    pub(super) fn exported() -> Vec<serde_json::Value> {
+        std::iter::successors(Some(Self::OwnerHere), |start| start.next())
+            .map(|start| {
+                serde_json::json!({
+                    "start": match start {
+                        Self::Hers(origin) => format!("Hers({origin:?})"),
+                        other => format!("{other:?}"),
+                    },
+                    "person_spoke": start.person_spoke(),
+                    "asked_aloud": start.asked_aloud(),
+                    "side": format!("{:?}", start.side()),
+                    "driver": start.driver(),
+                    "keeps_its_kickoff": start.keeps_its_kickoff(),
+                    "holds_its_reply": start.holds_its_reply(),
+                    "tells_its_failure": start.tells_its_failure(),
+                    "keeps_words_over_a_silence": start.keeps_words_over_a_silence(),
+                })
+            })
+            .collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

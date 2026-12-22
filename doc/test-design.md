@@ -15,6 +15,8 @@ user upgrades cleanly.
 
 Test harnesses and release-gate runs opt out of telemetry and are never counted as users.
 Gate VMs keep the opt-out file so engines launched by the app are covered too.
+A run that forgets to opt out is caught by the engine itself (`telemetry/own_machine.rs`: cargo's target folder, a
+home under a cache or temporary folder, CI, macOS in a VM); the phone sends only from a build the App Store installed.
 
 ## Layers
 

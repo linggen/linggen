@@ -1,7 +1,7 @@
 import React, { useContext } from 'react';
-import { ChevronRight } from 'lucide-react';
-import { appToolFold } from '../../lib/appToolFold.mts';
-import { AppToolFolds } from './appToolFolds';
+import { foldKinds, liveCall, toolFolds, type ToolFold } from '../../lib/toolFold.mts';
+import { ToolFoldContext } from './toolFoldState';
+import { ToolFoldLine } from './ToolFoldLine';
 import type { ChatMessage, ContentBlock } from '../../types';
 import type { SpecialBlockProps } from './types';
 import { MarkdownContent } from './MarkdownContent';
@@ -87,8 +87,7 @@ export const AgentMessage: React.FC<{
   /** The run stopped before it replied: a short note under its tool calls. */
   showInterrupted?: boolean;
 }> = React.memo(({ msg, isExpanded, onToggle, planProps, showInterrupted }) => {
-  // EmbedApp alone decides whether this chat folds its tool rows.
-  const toolFolds = useContext(AppToolFolds);
+  const foldState = useContext(ToolFoldContext);
   const phase = getMessagePhase(msg);
   const contentBlocks = msg.content || [];
   const hasToolBlocks = contentBlocks.some(b => b.type === 'tool_use');
@@ -102,15 +101,16 @@ export const AgentMessage: React.FC<{
   const showThinking = phase === 'thinking' && !hasAnyActivity;
 
 
-  const segments: Array<{ kind: 'text'; text: string } | { kind: 'tool'; block: ContentBlock; blockIndex: number }> = [];
+  // What the bubble shows, in order: her words (`text`) and her calls (`tool_use`).
+  const segments: ContentBlock[] = [];
   if (hasToolBlocks) {
-    for (const [blockIndex, block] of contentBlocks.entries()) {
-      if (block.type === 'text' && block.text) {
+    for (const block of contentBlocks) {
+      if (block.type === 'text' && block.text?.trim()) {
         if (!isToolStatusText(block.text) && !wordless(block.text)) {
-          segments.push({ kind: 'text', text: block.text });
+          segments.push(block);
         }
       } else if (block.type === 'tool_use') {
-        segments.push({ kind: 'tool', block, blockIndex });
+        segments.push(block);
       }
     }
     // msg.text holds the finalized turn text (set by FINALIZE_MESSAGE). Render
@@ -123,12 +123,12 @@ export const AgentMessage: React.FC<{
     const msgText = visibleMessageText(msg);
     if (msgText && !isTransientStatus(msgText) && !isToolStatusText(msgText) && !wordless(msgText)) {
       const shownText = segments
-        .filter((s): s is { kind: 'text'; text: string } => s.kind === 'text')
-        .map(s => s.text)
+        .filter((s) => s.type === 'text')
+        .map((s) => s.text)
         .join('\n');
       const msgNorm = normalizeMessageTextForDedup(msgText);
       if (msgNorm && !normalizeMessageTextForDedup(shownText).includes(msgNorm)) {
-        segments.push({ kind: 'text', text: msgText });
+        segments.push({ type: 'text', text: msgText });
       }
     }
   }
@@ -178,47 +178,44 @@ export const AgentMessage: React.FC<{
     );
   }
 
-  const fold = appToolFold(contentBlocks, !!toolFolds, !!msg.isGenerating);
-  const foldedIndexes = fold && new Set(fold.indexes);
-  // The live row moves into history on completion. Keep the open state by
-  // run, not by the row's text, placement, or growing list of calls.
-  const foldKey = fold && JSON.stringify([toolFolds?.sessionId, msg.runId ?? [msg.from, msg.timestampMs ?? msg.timestamp, msg.rowOrder]]);
-  const opened = !!foldKey && (toolFolds?.opened.has(foldKey) ?? false);
-  const renderSegment = (seg: typeof segments[number], idx: number) => {
-    // Tools key by block id and text by position, not by the fold's count.
-    const key = seg.kind === 'tool' && seg.block.id ? `tool-${seg.block.id}` : `seg-${idx}`;
-    if (seg.kind === 'text') {
-      const specialBlock = tryRenderSpecialBlock(seg.text, planProps);
-      if (specialBlock) return <React.Fragment key={key}>{specialBlock}</React.Fragment>;
-      return <MarkdownContent key={key} text={seg.text} />;
-    }
-    return <ContentBlockView key={key} block={seg.block} isLast={idx === segments.length - 1} />;
+  const folds = foldState ? toolFolds(segments, foldState.scope, !!msg.isGenerating) : [];
+  const folded = new Set(folds.flatMap((f) => f.indexes));
+  const live = liveCall(segments);
+  // Tools key by block id and text by position, not by the folds' count.
+  const segmentKey = (seg: ContentBlock, idx: number) => (seg.type === 'tool_use' && seg.id ? `tool-${seg.id}` : `seg-${idx}`);
+  const renderSegment = (seg: ContentBlock, idx: number) => {
+    if (seg.type === 'tool_use') return <ContentBlockView block={seg} live={idx === live} />;
+    const text = seg.text || '';
+    return tryRenderSpecialBlock(text, planProps) || <MarkdownContent text={text} />;
   };
-  const isFolded = (seg: typeof segments[number]) => seg.kind === 'tool' && foldedIndexes?.has(seg.blockIndex);
-  const foldLine = fold && toolFolds && foldKey && (
-    <div key={foldKey}>
-      <button
-        type="button"
-        aria-expanded={opened}
-        onClick={() => toolFolds.toggle(foldKey)}
-        className="inline-flex items-center gap-1 rounded px-1 py-0.5 text-xs whitespace-nowrap text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-white/5"
+  const renderFold = (fold: ToolFold) => {
+    // The live row moves into history on completion. Keep the open state by
+    // run and first call, not by the row's text or growing list of calls.
+    const key = JSON.stringify([foldState?.sessionId, msg.runId ?? [msg.from, msg.timestampMs ?? msg.timestamp, msg.rowOrder], segments[fold.first].id]);
+    return (
+      <ToolFoldLine
+        fold={fold}
+        kinds={foldState?.scope === 'stretch' ? foldKinds(segments, fold) : ''}
+        opened={!!foldState?.opened.has(key)}
+        onToggle={() => foldState?.toggle(key)}
       >
-        <ChevronRight aria-hidden size={12} className={opened ? 'rotate-90' : undefined} />
-        {fold.working ? <span>Working… ·</span> : !fold.failed && <span aria-hidden>✓</span>}
-        <span>{fold.indexes.length === 1 ? '1 step' : `${fold.indexes.length} steps`}</span>
-        {!!fold.failed && <span className="text-red-600 dark:text-red-400">{`· ${fold.failed} failed`}</span>}
-      </button>
-      {opened && segments.map((seg, idx) => isFolded(seg) ? renderSegment(seg, idx) : null)}
-    </div>
-  );
+        {fold.indexes.map((i) => <React.Fragment key={segmentKey(segments[i], i)}>{renderSegment(segments[i], i)}</React.Fragment>)}
+      </ToolFoldLine>
+    );
+  };
 
   return (
     <>
       {/* Thinking indicator is now shown as the bottom spinner above the input box */}
 
       {hasToolBlocks && segments.map((seg, idx) => {
-        if (!isFolded(seg)) return renderSegment(seg, idx);
-        return seg.kind === 'tool' && seg.blockIndex === fold?.indexes[0] ? foldLine : null;
+        const fold = folds.find((f) => f.at === idx);
+        return (
+          <React.Fragment key={segmentKey(seg, idx)}>
+            {fold && renderFold(fold)}
+            {!folded.has(idx) && renderSegment(seg, idx)}
+          </React.Fragment>
+        );
       })}
 
       {!hasToolBlocks && !showThinking && fallbackText && !isTransientStatus(fallbackText) && (() => {

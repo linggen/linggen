@@ -91,6 +91,8 @@ pub(crate) mod held;
 pub use held::Held;
 pub mod running;
 pub(crate) mod toolset;
+#[cfg(any(test, feature = "test-support"))]
+pub use toolset::hands;
 pub(crate) use toolset::{InstantElsewhere, PlaceTools, VOICE_HAND};
 pub mod turn;
 pub use turn::{Kickoff, RunSetup, TurnSettings};

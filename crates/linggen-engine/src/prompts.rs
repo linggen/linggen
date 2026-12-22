@@ -23,6 +23,7 @@ pub mod keys {
     pub const VOICE_LINGGEN: &str = "voice.linggen";
     pub const VOICE_APPS: &str = "voice.apps";
     pub const VOICE_MANNER: &str = "voice.manner";
+    pub const VOICE_PROMISE: &str = "voice.promise";
     pub const VOICE_INSTANT: &str = "voice.instant";
     pub const VOICE_NOW: &str = "voice.now";
     pub const VOICE_PROJECT: &str = "voice.project";
@@ -488,6 +489,7 @@ mod tests {
             keys::VOICE_LINGGEN,
             keys::VOICE_APPS,
             keys::VOICE_MANNER,
+            keys::VOICE_PROMISE,
             keys::VOICE_INSTANT,
             keys::VOICE_NOW,
             keys::VOICE_PROJECT,

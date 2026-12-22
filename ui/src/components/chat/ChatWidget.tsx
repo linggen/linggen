@@ -6,6 +6,8 @@
 import React, { useCallback, useMemo } from 'react';
 import { chatAgentOf } from '../../lib/sessionMembers.mts';
 import { ChatPanel } from './ChatPanel';
+import { ToolFoldContext, useToolFoldState } from './toolFoldState';
+import type { FoldScope } from '../../lib/toolFold.mts';
 import { useChatActions } from '../../hooks/useChatActions';
 import { useRunInfo } from '../../hooks/useRunInfo';
 import { useAutoScroll } from '../../hooks/useAutoScroll';
@@ -24,6 +26,8 @@ export interface ChatWidgetProps {
   voiceVisible?: boolean;
   /** Sit flush in the shell rather than as a card (ChatPanel `flush`). */
   flush?: boolean;
+  /** How far one line of folded tool calls reaches (lib/toolFold.mts). */
+  foldScope?: FoldScope;
   /** The shell's right-sidebar toggle, placed in the chat's top row. */
 }
 
@@ -33,7 +37,9 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   mode,
   voiceVisible,
   flush,
+  foldScope = 'stretch',
 }) => {
+  const toolFolds = useToolFoldState(foldScope, sessionId || null);
   // --- Stores ---
   const displayMessages = useChatStore((s) => s.displayMessages);
   const agents = useServerStore((s) => s.agents);
@@ -94,47 +100,49 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   }, []);
 
   return (
-    <ChatPanel
-      chatMessages={displayMessages}
-      queuedMessages={queuedMessages}
-      chatEndRef={chatEndRef}
-      projectRoot={effectiveRoot}
-      sessionId={effectiveSessionId}
-      selectedAgent={selectedAgent}
-      memberIds={memberIds}
-      setSelectedAgent={useServerStore.getState().setSelectedAgent}
-      skills={skills}
-      agents={agents}
-      mainAgents={agents}
-      runningMainRunIds={runningMainRunIds}
-      runningRunIdBySession={runningRunIdBySession}
-      onCancelAgentRun={(id) => useServerStore.getState().cancelAgentRun(id)}
-      isRunning={isRunning}
-      onSendMessage={sendChatMessage}
-      activePlan={activePlan}
-      pendingPlan={pendingPlan}
-      pendingPlanAgentId={pendingPlanAgentId}
-      agentContext={agentContext}
-      onApprovePlan={approvePlan}
-      onRejectPlan={rejectPlan}
-      onEditPlan={editPlan}
-      onResend={resendMessage}
-      pendingAskUser={pendingAskUser}
-      onRespondToAskUser={(questionId, answers) => {
-        if (sessionId === useSessionStore.getState().activeSessionId) void respondToAskUser(questionId, answers);
-      }}
-      overlay={overlay}
-      onDismissOverlay={() => { useUiStore.getState().setOverlay(null); useUiStore.getState().setModelPickerOpen(false); }}
-      modelPickerOpen={modelPickerOpen}
-      models={models}
-      defaultModels={defaultModels}
-      tokensPerSec={tokensPerSec}
-      onSwitchModel={switchModel}
-      mobile={mode === 'mobile'}
-      voiceVisible={voiceVisible}
-      flush={flush}
-      scrollToBottom={scrollToBottom}
-      showScrollButton={showScrollButton}
-    />
+    <ToolFoldContext.Provider value={toolFolds}>
+      <ChatPanel
+        chatMessages={displayMessages}
+        queuedMessages={queuedMessages}
+        chatEndRef={chatEndRef}
+        projectRoot={effectiveRoot}
+        sessionId={effectiveSessionId}
+        selectedAgent={selectedAgent}
+        memberIds={memberIds}
+        setSelectedAgent={useServerStore.getState().setSelectedAgent}
+        skills={skills}
+        agents={agents}
+        mainAgents={agents}
+        runningMainRunIds={runningMainRunIds}
+        runningRunIdBySession={runningRunIdBySession}
+        onCancelAgentRun={(id) => useServerStore.getState().cancelAgentRun(id)}
+        isRunning={isRunning}
+        onSendMessage={sendChatMessage}
+        activePlan={activePlan}
+        pendingPlan={pendingPlan}
+        pendingPlanAgentId={pendingPlanAgentId}
+        agentContext={agentContext}
+        onApprovePlan={approvePlan}
+        onRejectPlan={rejectPlan}
+        onEditPlan={editPlan}
+        onResend={resendMessage}
+        pendingAskUser={pendingAskUser}
+        onRespondToAskUser={(questionId, answers) => {
+          if (sessionId === useSessionStore.getState().activeSessionId) void respondToAskUser(questionId, answers);
+        }}
+        overlay={overlay}
+        onDismissOverlay={() => { useUiStore.getState().setOverlay(null); useUiStore.getState().setModelPickerOpen(false); }}
+        modelPickerOpen={modelPickerOpen}
+        models={models}
+        defaultModels={defaultModels}
+        tokensPerSec={tokensPerSec}
+        onSwitchModel={switchModel}
+        mobile={mode === 'mobile'}
+        voiceVisible={voiceVisible}
+        flush={flush}
+        scrollToBottom={scrollToBottom}
+        showScrollButton={showScrollButton}
+      />
+    </ToolFoldContext.Provider>
   );
 };

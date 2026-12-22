@@ -1720,9 +1720,10 @@ impl AgentEngine {
         LoopControl::Continue
     }
 
-    /// The call's one outcome: true when it failed — an error, or a declared
-    /// tool's non-zero exit. Its card, its saved row and the run's fault
-    /// count all read this. A failure is kept for whoever records the run
+    /// The call's one outcome: true when it failed — an error, or a command's
+    /// non-zero exit. Its card and its saved row read this; so does the run's
+    /// fault count, but for a Bash exit, which is the model's to act on: the
+    /// person sees it failed, the run is not marked. A failure is kept for whoever records the run
     /// (`run_faults` says what counts; a cancel is not kept). The model has
     /// already been handed the result either way.
     fn note_run_fault(&mut self, tool: &str, result: &anyhow::Result<tools::ToolResult>) -> bool {
@@ -1739,6 +1740,15 @@ impl AgentEngine {
                 self.run_faults.note_exit(tool, *exit_code, stderr);
                 true
             }
+            // Exit 1 with nothing printed is an answer, not a failure:
+            // `grep` found nothing, `test` said no.
+            Ok(tools::ToolResult::CommandOutput {
+                exit_code, stdout, stderr,
+            }) if tool == "Bash" => match exit_code {
+                Some(0) => false,
+                Some(1) => !(stdout.trim().is_empty() && stderr.trim().is_empty()),
+                _ => true,
+            },
             _ => false,
         }
     }
@@ -2972,6 +2982,23 @@ mod run_fault_tests {
             "Grep",
             &Ok(tools::ToolResult::Success("(no matches)".into())),
         );
+        assert!(engine.run_faults.is_empty(), "{:?}", engine.run_faults);
+    }
+
+    /// The chat shows a command that failed as failed (its rows fold, so the
+    /// output no longer says it); the run's record stays clean.
+    #[test]
+    fn a_bash_exit_shows_failed_unless_it_only_answers_no() {
+        let mut engine = engine_with_declared("fetch");
+        assert!(engine.note_run_fault("Bash", &output(Some(1), "2 tests failed")));
+        assert!(engine.note_run_fault("Bash", &output(None, "timed out")));
+        assert!(!engine.note_run_fault("Bash", &output(Some(0), "a warning")));
+        let silent = Ok(tools::ToolResult::CommandOutput {
+            exit_code: Some(1),
+            stdout: "\n".into(),
+            stderr: String::new(),
+        });
+        assert!(!engine.note_run_fault("Bash", &silent));
         assert!(engine.run_faults.is_empty(), "{:?}", engine.run_faults);
     }
 

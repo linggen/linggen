@@ -15,7 +15,6 @@ import { pageImages, pageSender } from '../lib/chatImage.mts';
 import { chatAgentOf, defaultResponder, memberModel, type SessionMember } from '../lib/sessionMembers.mts';
 import { Plus } from 'lucide-react';
 import { ChatWidget } from '../components/chat';
-import { AppToolFolds } from '../components/chat/appToolFolds';
 import { ToastContainer } from '../components/ToastContainer';
 import { useSessionStore } from '../stores/sessionStore';
 import { useServerStore, isSessionBusy } from '../stores/serverStore';
@@ -91,7 +90,7 @@ export const EmbedApp: React.FC = () => {
 
   const isRunning = useServerStore((s) => isSessionBusy(s, activeSessionId));
 
-  // Only this surface opts in. A skill session opened in MainApp still shows every tool row.
+  // An app's own chat folds a whole reply's calls into one line (lib/toolFold.mts); any other, stretch by stretch.
   const foldAppTools = useSessionStore((s) => {
     if (!pinnedSession || !pinnedSkill || vscProject || !s.activeSessionId || s.isMissionSession) return false;
     if (!s.isSkillSession || s.activeSkillName !== pinnedSkill) return false;
@@ -99,17 +98,6 @@ export const EmbedApp: React.FC = () => {
       ?? s.appSessions.find((item) => item.id === s.activeSessionId);
     return !session?.coding && session?.creator !== 'mission' && session?.creator !== 'external';
   });
-  const [opened, setOpened] = React.useState<Set<string>>(() => new Set());
-  const toolFolds = useMemo(() => foldAppTools ? {
-    opened,
-    sessionId: activeSessionId,
-    toggle: (key: string) => setOpened((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    }),
-  } : null, [foldAppTools, opened, activeSessionId]);
 
   // An app's chat lists its skill's sessions bound exactly as this one.
   const boundParams = useSessionStore((s) => s.boundParams);
@@ -407,13 +395,12 @@ export const EmbedApp: React.FC = () => {
         )}
 
         <div className="flex-1 min-h-0">
-          <AppToolFolds.Provider value={toolFolds}>
-            <ChatWidget
-              sessionId={activeSessionId}
-              projectRoot={useSessionStore.getState().selectedProjectRoot}
-              mode="compact"
-            />
-          </AppToolFolds.Provider>
+          <ChatWidget
+            sessionId={activeSessionId}
+            projectRoot={useSessionStore.getState().selectedProjectRoot}
+            mode="compact"
+            foldScope={foldAppTools ? 'turn' : 'stretch'}
+          />
         </div>
       </div>
 

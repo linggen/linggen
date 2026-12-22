@@ -54,6 +54,26 @@ pub(crate) enum Origin {
     TaskEnd,
 }
 
+/// Her kinds of turn one after the other, none after the last: a new one does
+/// not compile until it is in the phone's case file (`TurnStart::exported`).
+#[cfg(test)]
+impl Origin {
+    pub(crate) fn next(self) -> Option<Self> {
+        Some(match self {
+            Self::Person => Self::Asked,
+            Self::Asked => Self::Herald,
+            Self::Herald => Self::AgentChat,
+            Self::AgentChat => Self::Fault,
+            Self::Fault => Self::Moment,
+            Self::Moment => Self::InUse,
+            Self::InUse => Self::Glance,
+            Self::Glance => Self::Note,
+            Self::Note => Self::TaskEnd,
+            Self::TaskEnd => return None,
+        })
+    }
+}
+
 impl Origin {
     /// Whether her reply is the finalizer's to decide: nothing of it is
     /// streamed, shown or kept by the turn itself, and nothing joins the turn.

@@ -70,6 +70,32 @@ fn ledger_path(media: &StoreRoot) -> PathBuf {
     media.dir().join("archive.jsonl")
 }
 
+/// The shas this Mac has backed up, as far as it can tell now: the ledger's
+/// rows, less the ones whose file is gone from where it was put. The ONE
+/// reading of the ledger, because "backed up" lets a phone delete its copy, and
+/// a person may empty the backup folder in Finder without the ledger hearing.
+fn backed_up(media: &StoreRoot) -> HashSet<String> {
+    let mut rows = load_jsonl(&ledger_path(media));
+    rows.retain(|r| {
+        r.get("dest")
+            .and_then(Value::as_str)
+            .is_some_and(|dest| !is_gone(Path::new(dest)))
+    });
+    sha_set(&rows)
+}
+
+/// Looked for and not there. A disk that is not plugged in still holds its
+/// copies, and a folder this Mac may not read says nothing about them.
+fn is_gone(dest: &Path) -> bool {
+    let missing = |p: &Path| matches!(std::fs::metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    let disk = dest
+        .strip_prefix("/Volumes")
+        .ok()
+        .and_then(|rest| rest.components().next())
+        .map(|name| Path::new("/Volumes").join(name));
+    missing(dest) && !disk.is_some_and(|d| missing(&d))
+}
+
 fn flags_path(media: &StoreRoot) -> PathBuf {
     media.dir().join("flags.json")
 }
@@ -219,7 +245,7 @@ fn restorable_local_ids<'a>(rows: &'a [Value], archived: &HashSet<String>) -> Ha
 /// minus everything this Mac could not put back.
 fn queue_for_device(media: &StoreRoot, asking: Option<&str>) -> Vec<String> {
     let rows = load_jsonl(&manifest_path(media));
-    let archived = sha_set(&load_jsonl(&ledger_path(media)));
+    let archived = backed_up(media);
     let own = Ownership::new(&rows, asking);
     let restorable = restorable_local_ids(&rows, &archived);
     load_delete_queue(media)
@@ -444,7 +470,7 @@ pub(crate) async fn manifest_handler(
         let media = &place;
         (
             sha_set(&load_jsonl(&manifest_path(media))),
-            sha_set(&load_jsonl(&ledger_path(media))),
+            backed_up(media),
             load_verdicts(media),
         )
     })
@@ -546,7 +572,7 @@ fn queue_deletes(media: &StoreRoot, body: RequestDeleteBody) -> std::io::Result<
     // Saying how many are waiting is the difference between "queued" and
     // "queued, and one of them will not happen until you back up".
     let rows = load_jsonl(&manifest_path(media));
-    let archived = sha_set(&load_jsonl(&ledger_path(media)));
+    let archived = backed_up(media);
     let restorable = restorable_local_ids(&rows, &archived);
     let blocked = queue
         .iter()
@@ -597,10 +623,7 @@ pub(crate) async fn verify_handler(headers: HeaderMap, Json(body): Json<VerifyBo
         Err(refused) => return refused,
     };
     let loaded = tokio::task::spawn_blocking(move || {
-        (
-            load_jsonl(&manifest_path(&media)),
-            sha_set(&load_jsonl(&ledger_path(&media))),
-        )
+        (load_jsonl(&manifest_path(&media)), backed_up(&media))
     })
     .await;
     let Ok((rows, archived)) = loaded else {
@@ -787,7 +810,7 @@ pub(crate) async fn backup_handler(headers: HeaderMap) -> Response {
 fn backup_wireless(media: &StoreRoot) -> anyhow::Result<(usize, usize)> {
     let _one = media_lock();
     let rows = load_jsonl(&manifest_path(media));
-    let archived_shas = sha_set(&load_jsonl(&ledger_path(media)));
+    let archived_shas = backed_up(media);
     // One stamp for the whole run. Reading the clock per file split a long
     // backup across two `<run>` directories when it crossed midnight — the same
     // run, filed under two dates, which is exactly what `<run>` is meant to
@@ -1216,6 +1239,29 @@ mod tests {
         let restorable = restorable_local_ids(&rows, &archived);
         assert!(restorable.contains("a1"));
         assert!(!restorable.contains("a2"), "staged is not backed up");
+    }
+
+    #[test]
+    fn a_copy_removed_from_the_backup_folder_is_no_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let there = dir.path().join("there.heic");
+        std::fs::write(&there, b"x").unwrap();
+        assert!(!is_gone(&there));
+        assert!(is_gone(&dir.path().join("trashed.heic")));
+        assert!(
+            !is_gone(Path::new("/Volumes/No Such Disk 7f3a/a.heic")),
+            "unplugged"
+        );
+    }
+
+    #[test]
+    fn the_ledger_is_read_as_a_backup_in_one_place() {
+        let code = include_str!("media.rs").split("mod tests").next().unwrap();
+        let reads = code.matches("load_jsonl(&ledger_path").count();
+        assert_eq!(
+            reads, 1,
+            "ask backed_up(): a ledger row alone does not say the file is there"
+        );
     }
 
     #[test]

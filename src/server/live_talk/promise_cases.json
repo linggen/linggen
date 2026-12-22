@@ -1,0 +1,261 @@
+{
+  "about": "A promise with no call (doc/session.md): what a client of the voice does after a line of hers, step by step. voice: frames the service sends; wait_ms: time that passes; sent: what the client sent since the step before, but the microphone (check: the silent reply; reply: a request for a spoken one; stop; forget <item>; answer <call>); handed: the asks its text_side was given since. Run by tests/shared/live-talk.test.mjs (shared/live-talk.js) and by the phone (linggen-mobile test/live_promise_test.dart), the same file in both.",
+  "cases": [
+    {
+      "name": "a promise with no call: she is asked silently, her call is run, and she does not speak again",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather in Lisbon."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'm checking the weather."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "s1", "modalities": ["text"]}},
+          {"type": "conversation.item.created", "item": {"id": "i1", "type": "function_call"}},
+          {"type": "response.function_call_arguments.done", "call_id": "k1", "item_id": "i1", "name": "text_side", "arguments": "{\"op\": \"ask\", \"what\": \"the weather in Lisbon\"}"},
+          {"type": "response.done", "response": {"id": "s1", "status": "completed", "modalities": ["text"]}}
+        ] },
+        {"handed": ["the weather in Lisbon"]},
+        {"sent": ["answer k1"]}
+      ]
+    },
+    {
+      "name": "plain talk: the check finds nothing, and leaves nothing in the talk",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "I had a long day."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "That sounds tiring."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "s1", "modalities": ["text"]}},
+          {"type": "conversation.item.created", "item": {"id": "i1", "type": "message", "role": "assistant"}},
+          {"type": "response.text.done", "text": "ok"},
+          {"type": "response.done", "response": {"id": "s1", "status": "completed", "modalities": ["text"]}}
+        ] },
+        {"handed": []},
+        {"sent": ["forget i1"]}
+      ]
+    },
+    {
+      "name": "a line that handed the work over is not checked",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.function_call_arguments.done", "call_id": "k1", "item_id": "i1", "name": "text_side", "arguments": "{\"op\": \"ask\", \"what\": \"the weather\"}"},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"handed": ["the weather"]},
+        {"sent": ["answer k1", "reply"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "r2", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r2", "delta": " I'm checking."},
+          {"type": "response.done", "response": {"id": "r2", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": []}
+      ]
+    },
+    {
+      "name": "a reply that says so and hands the work over is whole: she is not asked to go on",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'll look that up for you."},
+          {"type": "response.function_call_arguments.done", "call_id": "k1", "item_id": "i1", "name": "text_side", "arguments": "{\"op\": \"ask\", \"what\": \"the weather\"}"},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"handed": ["the weather"]},
+        {"sent": ["answer k1"]}
+      ]
+    },
+    {
+      "name": "a line after a call that handed nothing over is checked",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "How did I sleep?"},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.function_call_arguments.done", "call_id": "k1", "item_id": "i1", "name": "text_side", "arguments": "{\"op\": \"read\"}"},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"handed": []},
+        {"sent": ["answer k1", "reply"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "r2", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r2", "delta": "I'll look at your sleep."},
+          {"type": "response.done", "response": {"id": "r2", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]}
+      ]
+    },
+    {
+      "name": "a line that answers no turn of theirs is not checked",
+      "steps": [
+        { "voice": [
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "Good morning."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": []}
+      ]
+    },
+    {
+      "name": "a reply with no words is not checked",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Hm?"},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": []}
+      ]
+    },
+    {
+      "name": "only an ask counts: any other call the check made is let go",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather in Lisbon."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'm checking the weather."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "s1", "modalities": ["text"]}},
+          {"type": "conversation.item.created", "item": {"id": "i1", "type": "function_call"}},
+          {"type": "response.function_call_arguments.done", "call_id": "k1", "item_id": "i1", "name": "text_side", "arguments": "{\"op\": \"remember\", \"what\": \"they like jazz\"}"},
+          {"type": "conversation.item.created", "item": {"id": "i2", "type": "function_call"}},
+          {"type": "response.function_call_arguments.done", "call_id": "k2", "item_id": "i2", "name": "memory_search", "arguments": "{\"query\": \"jazz\"}"},
+          {"type": "response.done", "response": {"id": "s1", "status": "completed", "modalities": ["text"]}}
+        ] },
+        {"handed": []},
+        {"sent": ["forget i1", "forget i2"]}
+      ]
+    },
+    {
+      "name": "what came beside her call is let go",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather in Lisbon."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'm checking the weather."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "s1", "modalities": ["text"]}},
+          {"type": "conversation.item.created", "item": {"id": "i0", "type": "message", "role": "assistant"}},
+          {"type": "conversation.item.created", "item": {"id": "i1", "type": "function_call"}},
+          {"type": "response.function_call_arguments.done", "call_id": "k1", "item_id": "i1", "name": "text_side", "arguments": "{\"op\": \"ask\", \"what\": \"the weather in Lisbon\"}"},
+          {"type": "response.done", "response": {"id": "s1", "status": "completed", "modalities": ["text"]}}
+        ] },
+        {"handed": ["the weather in Lisbon"]},
+        {"sent": ["forget i0", "answer k1"]}
+      ]
+    },
+    {
+      "name": "they speak while it runs: it is stopped, and hands nothing over",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather in Lisbon."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'm checking the weather."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "s1", "modalities": ["text"]}},
+          {"type": "conversation.item.created", "item": {"id": "i1", "type": "message", "role": "assistant"}},
+          {"type": "input_audio_buffer.speech_started"}
+        ] },
+        {"sent": ["stop"]},
+        { "voice": [
+          {"type": "response.done", "response": {"id": "s1", "status": "cancelled", "modalities": ["text"]}}
+        ] },
+        {"handed": []},
+        {"sent": ["forget i1"]}
+      ]
+    },
+    {
+      "name": "refused because another reply is being made: that one is heard as ever, and checked in its turn",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather in Lisbon."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'm checking the weather."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "error", "error": {"param": "response.create"}}
+        ] },
+        {"sent": []},
+        {"wait_ms": 2000},
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "And in Porto?"},
+          {"type": "response.created", "response": {"id": "r2", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r2", "delta": "I'll look there too."},
+          {"type": "response.done", "response": {"id": "r2", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]}
+      ]
+    },
+    {
+      "name": "each turn is checked once",
+      "steps": [
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Look up the weather in Lisbon."},
+          {"type": "response.created", "response": {"id": "r1", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r1", "delta": "I'm checking the weather."},
+          {"type": "response.done", "response": {"id": "r1", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]},
+        { "voice": [
+          {"type": "response.created", "response": {"id": "s1", "modalities": ["text"]}},
+          {"type": "conversation.item.created", "item": {"id": "i1", "type": "message", "role": "assistant"}},
+          {"type": "response.done", "response": {"id": "s1", "status": "completed", "modalities": ["text"]}}
+        ] },
+        {"sent": ["forget i1"]},
+        {"wait_ms": 2000},
+        { "voice": [
+          {"type": "input_audio_buffer.speech_started"},
+          {"type": "input_audio_buffer.committed"},
+          {"type": "conversation.item.input_audio_transcription.completed", "transcript": "Thanks."},
+          {"type": "response.created", "response": {"id": "r2", "modalities": ["text", "audio"]}},
+          {"type": "response.audio_transcript.delta", "response_id": "r2", "delta": "You're welcome."},
+          {"type": "response.done", "response": {"id": "r2", "status": "completed", "modalities": ["text", "audio"]}}
+        ] },
+        {"sent": ["check"]}
+      ]
+    }
+  ]
+}

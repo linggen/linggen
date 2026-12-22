@@ -89,6 +89,12 @@ impl AgentEngine {
         Some(note)
     }
 
+    /// The silent check of a line that handed nothing over. The page sends it
+    /// as one reply's own instruction, so it is never part of hers.
+    pub(crate) fn promise_check(&self) -> String {
+        self.voice_text(keys::VOICE_PROMISE, &[])
+    }
+
     /// The hour the talk is opened, and the world as of then.
     pub(super) fn spoken_now(
         &self,

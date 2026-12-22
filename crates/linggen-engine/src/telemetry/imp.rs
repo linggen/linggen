@@ -6,7 +6,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
-const TRACK_URL: &str = "https://linggen.dev/api/track";
+
+/// The receiver, on the site this engine talks to: a test world pointed at a
+/// local site (`LINGGEN_SITE_URL`) reports there, never to linggen.dev.
+fn track_url() -> String {
+    format!("{}/api/track", crate::account::site_url())
+}
 
 /// Public telemetry handle. Cheap to clone — the inner state is shared
 /// behind an Arc so the server can stash one in app state and clone it
@@ -31,7 +36,7 @@ impl Telemetry {
     /// opt-out flag once. Returns a disabled handle when opt-out is in
     /// effect; all subsequent calls become no-ops.
     pub fn new(product: &'static str, data_dir: &Path) -> Self {
-        let enabled = !is_opted_out(data_dir);
+        let enabled = !is_opted_out(data_dir) && super::own_machine::ours(data_dir).is_none();
         let installation_id = if enabled {
             load_or_create_installation_id(data_dir).unwrap_or_default()
         } else {
@@ -124,6 +129,18 @@ impl Telemetry {
         self.bump(&use_key(app, verb, surface));
     }
 
+    /// Add `seconds` to the time `app` was in front today. Kept on this machine;
+    /// the day's digest carries a bucket (`time.<app>.<bucket>.<surface>`).
+    pub fn spent(&self, app: &str, seconds: u64, surface: crate::telemetry::Surface) {
+        if !self.inner.enabled || self.inner.installation_id.is_empty() {
+            return;
+        }
+        self.inner
+            .digest
+            .spend(&slug(app), surface.as_str(), seconds);
+        self.ship_digests();
+    }
+
     /// Send a one-time milestone, the first time only on this machine: the
     /// latch is saved before the POST, so a crash never sends it twice.
     pub fn step(&self, step: crate::telemetry::Step) {
@@ -161,7 +178,7 @@ impl Telemetry {
         });
         let client = self.inner.client.clone();
         tokio::spawn(async move {
-            let _ = client.post(TRACK_URL).json(&body).send().await;
+            let _ = client.post(track_url()).json(&body).send().await;
         });
     }
 
@@ -188,7 +205,7 @@ impl Telemetry {
             let this = self.clone();
             handle.spawn(async move {
                 let ok = matches!(
-                    client.post(TRACK_URL).json(&body).send().await,
+                    client.post(track_url()).json(&body).send().await,
                     Ok(resp) if resp.status().is_success()
                 );
                 if ok {
@@ -264,7 +281,7 @@ impl Telemetry {
         });
         let client = self.inner.client.clone();
         tokio::spawn(async move {
-            let _ = client.post(TRACK_URL).json(&body).send().await;
+            let _ = client.post(track_url()).json(&body).send().await;
             // Errors are intentionally swallowed — we never want telemetry
             // to surface to the user. Rely on server-side observability.
         });
@@ -490,7 +507,10 @@ mod tests {
         ];
         assert_eq!(
             purposes.map(|p| p.as_str()),
-            ["everyday", "work", "learning", "health", "money", "music", "story", "explore", "other"]
+            [
+                "everyday", "work", "learning", "health", "money", "music", "story", "explore",
+                "other"
+            ]
         );
     }
 

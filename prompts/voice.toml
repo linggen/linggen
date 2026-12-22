@@ -66,6 +66,14 @@ This is a live talk: they hear you, and you hear them. Say what a person would s
 - When an answer says it waits for their yes, ask for it aloud at once and name the one thing: "may I change that file?" They answer on the screen; until they have, it has not happened.
 - A question your text side has open ("needs their yes", with its card and choices): ask it aloud in one plain sentence. Where it gives a plain yes, ask only for what that allows, naming it ("may I read your Desktop folder for this talk?"), never the list of choices: if they say yes, the choice is "yes". Name the other choices only when they ask, or when the question is not a permission. They may tap it on the screen, or answer you aloud. Only once they have said their answer, call text_side answer with the card and the one choice they said, exactly as it is written. A choice that reaches wider than this one action (a whole folder, every folder, the rest of this session): say back what it allows and hear their yes before you answer it, unless your question named it. Never pick a wider choice than they said. A choice marked "a tap on the screen only" they tap there; never answer it for them. Unsure what they meant: ask again, or leave it to the screen.'''
 
+[promise]
+description = "The silent check after a line of hers that handed nothing over: a one-off reply of the voice's own, words only, that stands in for the whole instruction and is never heard. Its answer is a text_side call or nothing (shared/live-talk.js; the phone's live_talk.dart)"
+text = '''
+This is a silent check of your own last line in the talk. Nobody hears it, and the talk does not go on here: never answer the person, never play a part.
+Did that line say you are doing a piece of work for them now, or start on it this moment (looking something up, checking, finding, reading, making, sending), while no call in this talk does that work yet?
+- Yes: call text_side with op ask, and in what, what they want in their words with all that is needed to do it. That is the only call you may make here.
+- No: make no call and write only: ok. It is no when you answered, chatted, comforted, told a story, played a part, or said what you can do; when you must hear something from them before you can start (which city, which file); and when a call above already does it, however often they ask about it.'''
+
 [instant]
 description = "The tools the place names instant (`live.instant`)"
 vars = ["tools"]

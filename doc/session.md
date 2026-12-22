@@ -45,6 +45,11 @@ withheld tools stay withheld in every place and in children. See
 [Effective tools and permissions](agent-spec.md#effective-tools-and-permissions)
 and the [permission spec](permission-spec.md).
 
+The phone keeps the same table in its own code (linggen-mobile
+`lib/services/session/`). A test here writes this one out
+(`src/server/chat/session_cases.json`); the phone's test compares every value
+and holds the closed list of where the phone differs, with the reason.
+
 ### Coding follows the folder
 
 A chat, hand-off or delegated session codes when its folder is a project:
@@ -208,7 +213,8 @@ there), for a session that is theirs:
   none is `realtime`), the page's own text for the place (at
   most 12,000 characters, put after who Ling is, in place of the app's
   SKILL.md: that one guides a typed turn) and lines said before. It gives
-  the instruction, the tools and the last rows of the thread (at most 40 and
+  the instruction, the tools, the text of the silent check
+  (§ Two sides and the shared view, *A promise with no call*) and the last rows of the thread (at most 40 and
   6,000 characters). The session must
   be the one a typed message at that page would land in; an app's session bound
   to a save is one too, with the app's set alone. A talk or an engine-started
@@ -353,6 +359,25 @@ sides are Ling: the same soul, memory, place, gate and thread.
   or `remember`: answered `taken aN` at once, and she talks on. She never
   waits for it. Her instruction (`prompts/voice.toml` `[manner]`) says which
   kinds go there.
+- **A promise with no call** (built 2026-12-22, Mac page and phone). The voice
+  sometimes says "I'm checking" and makes no call; then nothing happens, and
+  wording alone does not end it. The wire says whether a reply made a call;
+  only meaning says whether it promised one, so the voice model itself is
+  asked. After her line to a turn of theirs that gave `text_side` no work,
+  while her sound still plays, the client asks for one **silent reply**: words
+  only, no sound, with `prompts/voice.toml` `[promise]` in place of her whole
+  instruction. She calls `text_side ask` or nothing. A call runs as any call
+  of hers and she says no more, her line having said it (so too when one reply
+  both says it and makes the call: she is not asked to go on); whatever else came is
+  taken out of the talk again. A `remember` is not run: the last look keeps
+  what they asked to have kept. A no to the call is told to her as a note.
+  Their voice stops a check, a reply of the service's own goes before it, and
+  no note is told until it is over (at most 5 s). It is no turn: no row, no
+  look of its own. Who decides: `checkPromise` (`shared/live-talk.js`) and
+  `_checkPromise` (the phone's `live_talk.dart`), held by one case file,
+  `src/server/live_talk/promise_cases.json`; the engine hands a page the text
+  with `open` (`promise_check`), the phone has it baked. **Not built:** the
+  same on 灵语's own Mac page (skills `lingyu/scripts/live.js`).
 - **The text side works quietly.** `live_talk/watch.rs` starts a **look** (a
   `TurnStart::BesideTheTalk` turn, the one place that starts one) only for her
   `ask` or `remember`, and once at hang-up. The look is told only the asks
@@ -681,6 +706,18 @@ an app's scripts receive only their own place's streams and rows. A question
 names its place and the person can answer it from any page of their day.
 Clear affects only that place's rows, not the shared summary or the running
 turn; Stop stops the running turn wherever it stands.
+
+### Tool calls on screen
+
+Finished calls share one line; the call running now stands below it with its
+output. In a chat the line reaches from one piece of the agent's words to the
+next and names the tools used; in an app's own panel it takes the whole reply.
+A failed call is counted on the line, each changed file keeps one row with its
+name (its last change), and a call waiting for the person never folds. A Bash command that exits
+non-zero is a failed call to the person, live and saved (exit 1 with nothing
+printed is an answer, not a failure), and no fault of the run. One rule
+decides, on the page: `ui/src/lib/toolFold.mts`. Live, a finished reply and
+after a reload fold alike, so the rule reads only what a saved call has.
 
 ### Message model
 

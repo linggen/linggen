@@ -7,12 +7,13 @@ import { openStreamingMicrophone } from '../../shared/hold-to-talk.js';
 import { rig } from './live-socket-fake.mjs';
 
 const cases = JSON.parse(readFileSync(new URL('../../src/server/live_talk/page_cases.json', import.meta.url)));
+const promises = JSON.parse(readFileSync(new URL('../../src/server/live_talk/promise_cases.json', import.meta.url)));
 const ok = body => ({ status: 200, body });
 const refused = (status, error) => ({ status, body: { error } });
 const settle = async () => { for (let i = 0; i < 24; i++) await Promise.resolve(); };
 const offer = { default: 'cascade', allowed: ['cascade', 'realtime'] };
 
-function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic } = {}) {
+function room({ mode = 'cascade', door = () => undefined, page = {}, actualChannel = false, openMic, promiseCheck } = {}) {
   const calls = [], polls = [], sockets = [], events = [];
   const timers = new Map();
   let elapsed = 0, seq = 0, id = 0, openedMic = 0, closedMic = 0, consents = 0;
@@ -36,7 +37,7 @@ function room({ mode = 'cascade', door = () => undefined, page = {}, actualChann
         liveSeat = `talk-${++id}`;
         if (old) polls.find(poll => poll.body.talk === old)?.take({ events: [], ended: 'opened_again' });
         return ok({ talk: liveSeat, mode: body.mode, ...(body.mode === 'realtime' ? {
-          instruction: 'Engine instruction', tools: cases.in_hand.map(name => ({ name })), rows: [{ who: 'person', text: 'Earlier words.' }],
+          instruction: 'Engine instruction', promise_check: promiseCheck, tools: cases.in_hand.map(name => ({ name })), rows: [{ who: 'person', text: 'Earlier words.' }],
         } : {}) });
       }
       case 'end': return ok({ state: 'ended', reason: 'ended' });
@@ -558,6 +559,74 @@ test('realtime watchdog nudges once only when the provider took a turn', async (
   await r.time(6000);
   assert.equal(r.controller.view().code, 'no_answer');
   assert.equal(s.sent.filter(f => f.type === 'response.create').length, 1);
+  await r.controller.end();
+});
+
+const inWords = frame => {
+  switch (frame.type) {
+    case 'response.create': return frame.response?.modalities?.join() === 'text' ? 'check' : 'reply';
+    case 'response.cancel': return 'stop';
+    case 'conversation.item.delete': return `forget ${frame.item_id}`;
+    case 'conversation.item.create': return frame.item.type === 'function_call_output' ? `answer ${frame.item.call_id}` : `note ${frame.item.content[0].text}`;
+    default: return frame.type;
+  }
+};
+const PROMISE = 'Did you promise?';
+for (const { name, steps } of promises.cases) test(`a promise with no call: ${name}`, async () => {
+  const r = room({ mode: 'realtime', promiseCheck: PROMISE, door: door => door === 'call' ? ok({ state: 'done', result: 'taken a1' }) : undefined });
+  await r.controller.start();
+  const s = r.latest();
+  let sent = s.sent.length, handed = 0;
+  const asks = () => r.calls.filter(c => c.name === 'call' && c.body.args.op === 'ask').map(c => c.body.args.what);
+  for (const step of steps) {
+    if (step.voice) { for (const frame of step.voice) s.ws.receive(frame); await settle(); }
+    if (step.wait_ms) await r.time(step.wait_ms);
+    if (step.sent) { assert.deepEqual(s.sent.slice(sent).map(inWords), step.sent); sent = s.sent.length; }
+    if (step.handed) { assert.deepEqual(asks().slice(handed), step.handed); handed = asks().length; }
+  }
+  for (const frame of s.sent.filter(f => inWords(f) === 'check')) assert.equal(frame.response.instructions, PROMISE);
+  await r.controller.end();
+});
+
+const promise = [
+  { type: 'input_audio_buffer.committed' }, { type: 'conversation.item.input_audio_transcription.completed', transcript: 'Look it up.' },
+  { type: 'response.created', response: { modalities: ['text', 'audio'] } }, { type: 'response.audio_transcript.delta', delta: "I'm checking." }, { type: 'response.done', response: { status: 'completed' } },
+];
+test('a refused hand-over after the silent check is told to her, so she can take her word back', async () => {
+  const r = room({ mode: 'realtime', promiseCheck: PROMISE, door: door => door === 'call' ? ok({ state: 'refused', result: 'no text side' }) : undefined });
+  await r.controller.start();
+  const s = r.latest();
+  for (const frame of promise) s.ws.receive(frame);
+  s.ws.receive({ type: 'response.created', response: { modalities: ['text'] } });
+  s.ws.receive({ type: 'response.function_call_arguments.done', call_id: 'k', item_id: 'i', name: 'text_side', arguments: '{"op":"ask","what":"it"}' });
+  s.ws.receive({ type: 'response.done', response: { status: 'completed' } });
+  await settle();
+  assert.equal(inWords(s.sent.at(-1)), 'answer k');
+  await r.time(3000);
+  assert.deepEqual(s.sent.slice(-2).map(inWords), ['note Tool text_side (refused): no text side', 'reply']);
+  await r.controller.end();
+});
+
+test('a note waits for the silent check, but not for one that never answers', async () => {
+  const r = room({ mode: 'realtime', promiseCheck: PROMISE });
+  await r.controller.start();
+  const s = r.latest();
+  for (const frame of promise) s.ws.receive(frame);
+  r.polls[0].take({ events: [{ n: 1, kind: 'state', items: [{ id: 'f', section: 'found', weight: 'tell', text: 'It is dry.' }] }] });
+  await settle();
+  await r.time(4000);
+  assert.equal(inWords(s.sent.at(-1)), 'check');
+  await r.time(2000);
+  assert.deepEqual(s.sent.slice(-2).map(inWords), ['note It is dry.', 'reply']);
+  await r.controller.end();
+});
+
+test('an engine that sends no check text gets no check', async () => {
+  const r = room({ mode: 'realtime' });
+  await r.controller.start();
+  const s = r.latest(), before = s.sent.length;
+  for (const frame of promise) s.ws.receive(frame);
+  assert.equal(s.sent.length, before);
   await r.controller.end();
 });
 
