@@ -620,16 +620,16 @@ Every app skill receives a built-in `PageUpdate` data tool — the agent calls i
 
 ### App-mode (`?app_mode=1`)
 
-When a skill page is hosted by a Linggen app shell (e.g. MacShifu.app, LingMem.app), the shell appends `?app_mode=1` to the URL and drives shell-level UI affordances via `window.postMessage`. The skill is otherwise unchanged — the same files run in the public web UI without app_mode and behave identically.
+When a skill page is open as an app tab in Linggen (`ui/src/apps/AppTabs.tsx`), the launcher appends `?app_mode=1` to the URL and drives shell-level UI affordances via `window.postMessage`. The same files run without `app_mode` and behave identically.
 
-Skills that want to be hostable by an app shell ship a tiny `app-mode.js` that:
+A page that wants this loads `/shared/app-mode.js` (one file, never a copy of its own), which:
 
 1. No-ops if `URLSearchParams(location.search).get("app_mode") !== "1"`.
 2. Listens on `window.message` and handles:
    - `{ type: "linggen:show-settings" }` → overlay `settings.html` over the page.
    - `{ type: "linggen:hide-settings" }` → hide the overlay.
 
-The shell never reaches into skill DOM; it only posts these messages. Reference: `apple-shifu/scripts/app-mode.js`.
+The shell never reaches into skill DOM; it only posts these messages.
 
 The page may tell the host one thing back, by `window.parent.postMessage(msg, location.origin)` (same origin only):
 
