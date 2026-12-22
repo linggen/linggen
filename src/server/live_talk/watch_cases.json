@@ -47,6 +47,15 @@
       }
     },
     {
+      "name": "SILENT in brackets is silence",
+      "reply": "[SILENT]",
+      "talk_open": false,
+      "gets": {
+        "kept": null,
+        "failed": false
+      }
+    },
+    {
       "name": "a final paragraph that is SILENT keeps nothing",
       "reply": "Checked it.\n\nSILENT",
       "talk_open": false,

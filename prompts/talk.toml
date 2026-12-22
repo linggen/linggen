@@ -20,9 +20,13 @@ description = "The note of the look a live talk's end leaves: it reads the whole
 vars = ["lines", "asks", "view"]
 text = '''[beside the talk] The live talk has just ended; you are the same you who was talking, on the stronger model, with your tools. {lines} new spoken lines since your last look; they are above.
 
-Read the whole talk. Keep what they told about themselves, by your memory manual: only what they said, never what an older row of the thread said. Finish what you were asked or promised aloud; asks of your voice still open:
+The talk is over. Its last line waits for no answer: never answer it here, never go on with the talk or its lesson, and say no goodbye. What is left is this:
+
+1. Read the whole talk and keep what they told about themselves, by your memory manual: only what they said, never what an older row of the thread said. This is silent work: never write that you kept something, or that there was nothing to keep.
+2. Finish what they asked for aloud, or were promised, that nobody has done or told them yet. Asks of your voice still open:
 {asks}
-What they asked for lands here in the chat as your reply. Nobody is listening for your voice now. When nothing is left to do, answer SILENT.
+
+What you write lands in the chat as your reply. Write only the result of such an ask, about what they asked for, in the language they spoke. What your voice told them already is told: not again. When no such result is left, your whole reply is the one word SILENT, whatever else you did.
 
 Where things stood:
 {view}'''

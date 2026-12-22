@@ -279,8 +279,8 @@ turn does that, and reads the spoken rows in their place.
 
 **Decided 2026-12-08. Built:** the modes, the switch, the heard line answered
 aloud (engine); the Mac pages (the chat's voice controls and the shared page
-client, `shared/live-talk.js`, 2026-12-08). **Not built:** cascade on the
-phone.
+client, `shared/live-talk.js`, 2026-12-08); the phone, as Work mode
+(`lib/services/live/cascade_talk.dart`).
 
 A talk opens in one of two modes, one closed set (`live_talk::mode`, the one
 place that knows them):
@@ -463,6 +463,11 @@ sides are Ling: the same soul, memory, place, gate and thread.
   within one call: one yes answers one call. Once it is used, the questions
   heard before it are spent, and a card of another call, open or still to
   come, is asked aloud again (`Inner::yes_is_spent`).
+  A line of hers asks a card only when it puts a question
+  (`rows::Line::asked_card`): "I'm on it" said to the card's note asks nothing.
+  The phone answers its own cards by the same rules, and both run
+  `live_talk/card_cases.json`. Every card it raises today destroys, so its yes
+  is a tap and its no may be said, in both modes.
 - **Concurrency.** The voice holds the floor; the text side holds the turn
   lock. `RUNNING` and the place stamp are kept per side, so a typed turn at
   home beside a talk at an app stamps its rows right.

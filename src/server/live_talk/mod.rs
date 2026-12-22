@@ -943,4 +943,6 @@ impl LiveTalk for Served {
 }
 
 #[cfg(test)]
+mod card_cases_tests;
+#[cfg(test)]
 mod tests;

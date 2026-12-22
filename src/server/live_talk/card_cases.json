@@ -1,0 +1,67 @@
+{
+  "about": "A card answered aloud (doc/session.md), as cases: built by the engine's test (live_talk::card_cases) through its own rules, and read by the phone's door (linggen-mobile: chat_text_side.dart). asked: a line heard as the reply to a card's note, and whether it asked the card; a yes to a card never asked is refused, and the card is asked again. taps: a kind of card and whether its yes and its no are a tap on the screen only.",
+  "asked": [
+    {
+      "who": "ling",
+      "text": "May I edit notes.txt?",
+      "asked": true
+    },
+    {
+      "who": "ling",
+      "text": "可以帮你改吗",
+      "asked": true
+    },
+    {
+      "who": "ling",
+      "text": "要我改这个文件？",
+      "asked": true
+    },
+    {
+      "who": "ling",
+      "text": "要删掉 Old mix 吗？要删就在屏幕上点一下。",
+      "asked": true
+    },
+    {
+      "who": "ling",
+      "text": "It's already done.",
+      "asked": false
+    },
+    {
+      "who": "ling",
+      "text": "Great, noted.",
+      "asked": false
+    },
+    {
+      "who": "ling",
+      "text": "好的，我这就去写。",
+      "asked": false
+    },
+    {
+      "who": "ling",
+      "text": "好，我去处理。",
+      "asked": false
+    },
+    {
+      "who": "person",
+      "text": "Can you?",
+      "asked": false
+    }
+  ],
+  "taps": [
+    {
+      "card": "destroys",
+      "yes_is_a_tap": true,
+      "no_is_a_tap": false
+    },
+    {
+      "card": "outward",
+      "yes_is_a_tap": true,
+      "no_is_a_tap": false
+    },
+    {
+      "card": "rule",
+      "yes_is_a_tap": true,
+      "no_is_a_tap": false
+    }
+  ]
+}

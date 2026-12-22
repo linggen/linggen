@@ -460,11 +460,11 @@ fn is_punct(c: char) -> bool {
 }
 
 /// One paragraph that is the contract's silence: the word alone, any case,
-/// trailing punctuation aside.
+/// punctuation around it aside (a small model writes `[SILENT]`).
 fn is_silence(paragraph: &str) -> bool {
     paragraph
         .trim()
-        .trim_end_matches(is_punct)
+        .trim_matches(is_punct)
         .eq_ignore_ascii_case(SILENT)
 }
 
