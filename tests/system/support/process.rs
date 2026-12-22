@@ -33,6 +33,8 @@ pub fn hermetic_env(home: &Home) -> Vec<(String, String)> {
         // The watchdog starts with a cleared env, even under scratch-test.sh.
         ("LINGGEN_NO_TELEMETRY", "1".to_string()),
         ("LINGGEN_NO_BONJOUR", "1".to_string()),
+        // A sign-in started here opens no page on this machine's screen.
+        ("LINGGEN_NO_BROWSER", "1".to_string()),
         ("LING_MEM_NO_TELEMETRY", "1".to_string()),
         ("LINGGEN_SITE_URL", DEAD_PROXY.to_string()),
         ("HF_HUB_OFFLINE", "1".to_string()),

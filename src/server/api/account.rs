@@ -110,7 +110,8 @@ pub(crate) async fn post_account_login(State(state): State<Arc<ServerState>>) ->
         urlencoding::encode(&csrf),
         urlencoding::encode(&account::instance_name()),
     );
-    let opened = open::that(&url).is_ok();
+    // `LINGGEN_NO_BROWSER`: a run with no one at its screen (the system tests).
+    let opened = std::env::var_os("LINGGEN_NO_BROWSER").is_none() && open::that(&url).is_ok();
     Json(serde_json::json!({ "ok": true, "opened": opened, "url": url }))
 }
 
@@ -131,6 +132,7 @@ pub(crate) async fn get_account_callback(
     if let Err(e) = account::register_instance().await {
         tracing::warn!("Signed in, but machine registration failed: {e}");
     }
+    crate::server::ling_events::signed_in(&state);
     Html(
         "<html><body><h2>Signed in!</h2><p>You can close this tab and return to the app.</p>\
          <script>window.close()</script></body></html>"
@@ -183,6 +185,9 @@ pub(crate) async fn post_account_logout() -> impl IntoResponse {
     // the key dies unused), so a sign-out here never reaches another device.
     account::revoke_own_token().await;
     let removed = account::delete_account().unwrap_or(false);
+    if removed {
+        crate::server::ling_events::signed_out();
+    }
     Json(serde_json::json!({ "ok": true, "removed": removed }))
 }
 
@@ -289,7 +294,7 @@ mod one_place_tests {
             vec![RULE.to_string(), "src/server/api/account.rs".to_string()],
             "a new reader of the subscription rule: is it asking whether Cloud may be used? Then it asks `cloud_verdict_known`"
         );
-        // The only things that ask whether Cloud may be used: the voice wire, the picture wire and the live lesson's source.
+        // The only things that ask whether Cloud may be used: the voice wire, the picture wire, the live lesson's source, and which model Ling's event line runs on.
         assert_eq!(
             uses_of("cloud_verdict_known("),
             vec![
@@ -297,6 +302,7 @@ mod one_place_tests {
                 "crates/linggen-engine/src/account/cloud_voice.rs".to_string(),
                 RULE.to_string(),
                 "crates/linggen-engine/src/live.rs".to_string(),
+                "src/server/chat/light.rs".to_string(),
             ],
             "a new asker of the verdict: add it here once it is looked at"
         );

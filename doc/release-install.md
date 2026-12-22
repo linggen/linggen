@@ -273,6 +273,9 @@ checks FAIL a draft whose asset is not Developer ID signed.
 - `git status` clean and `HEAD == origin/main`. Tags are created at the
   remote head when a draft is published, never before.
 - `CHANGELOG.md` entry written and committed.
+- `src/server/ling_events/whats-new.json` has an entry for the version to
+  release (features only, English and Chinese): Ling's line on an update reads
+  it, and a test fails once the version is stamped without one.
 - The release candidate is already running on Hanli's Mac (deploy-first:
   swap, restart, use it — "on main" is not "tried").
 - Engine Linux dry run, no upload:

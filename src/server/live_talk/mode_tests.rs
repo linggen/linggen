@@ -217,7 +217,7 @@ fn a_switch_sticks_for_the_session() {
 #[test]
 fn who_is_answered_aloud_is_the_table() {
     use TurnStart as S;
-    let rows: [(TurnStart, bool, bool); 13] = [
+    let rows: [(TurnStart, bool, bool); 14] = [
         (S::Person, true, true),
         (S::Person, false, false),
         (S::OwnerHere, true, true),
@@ -228,6 +228,7 @@ fn who_is_answered_aloud_is_the_table() {
         (S::LiveVoice, true, false),
         (S::Relayed, true, false),
         (S::Resumed, true, false),
+        (S::LingsEvent, false, false),
         (S::Hers(Origin::TaskEnd), false, false),
         (S::Hers(Origin::Glance), true, false),
         (S::told("ling", Origin::TaskEnd), false, true),

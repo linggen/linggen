@@ -83,6 +83,8 @@ impl Home {
         vars.insert("WORK", self.work().display().to_string());
         vars.insert("NOW_RFC3339", now.to_rfc3339());
         vars.insert("NOW", now.timestamp().to_string());
+        // The home of someone who ran this build before (last-version.json).
+        vars.insert("ENGINE_VERSION", env!("CARGO_PKG_VERSION").to_string());
         vars
     }
 

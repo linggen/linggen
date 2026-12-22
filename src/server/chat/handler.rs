@@ -1099,6 +1099,10 @@ pub(crate) enum TurnOrigin {
     Resumed,
     /// An interactive request admitted at this machine.
     LocalPerson,
+    /// Ling speaks first: her greeting or a starter tip
+    /// (`server::ling_events::speak` alone). No one typed it, so it stamps no
+    /// presence and waits behind the turn running.
+    LingsEvent,
 }
 
 /// Where a chat message came from, for the usage count: this Mac's own page,
@@ -1117,7 +1121,7 @@ fn turn_surface(
     }
     match origin {
         TurnOrigin::LocalPerson => Surface::MacUi,
-        TurnOrigin::Person | TurnOrigin::Resumed => Surface::Other,
+        TurnOrigin::Person | TurnOrigin::Resumed | TurnOrigin::LingsEvent => Surface::Other,
     }
 }
 
@@ -1454,8 +1458,9 @@ pub(crate) async fn start_turn(
     req: ChatRequest,
     origin: TurnOrigin,
 ) -> axum::response::Response {
-    if origin != TurnOrigin::Resumed {
-        person_is_here(&state);
+    match origin {
+        TurnOrigin::Person | TurnOrigin::LocalPerson => person_is_here(&state),
+        TurnOrigin::Resumed | TurnOrigin::LingsEvent => {}
     }
     let stood = match stand(&state, req, origin).await {
         Ok(stood) => stood,

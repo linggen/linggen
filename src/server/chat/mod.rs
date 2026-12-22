@@ -57,7 +57,8 @@ pub(crate) use handler::{
     chat_handler, mark_steered, question_open_for_queued, queued_session, run_session_turn, ModelBy,
     say_in_session, start_turn, typed_spec,
 };
-pub(crate) use light::{reply_in_session, reply_now};
+pub(crate) use helpers::keep_status_row;
+pub(crate) use light::{event_line, reply_in_session, reply_now, usable_models};
 pub(crate) use plan_flow::{approve_plan_handler, edit_plan_handler, reject_plan_handler};
 pub(crate) use restored_tools::{tool_row, ToolRow};
 pub(crate) use runtime::{close_turn, close_voice_turn};
