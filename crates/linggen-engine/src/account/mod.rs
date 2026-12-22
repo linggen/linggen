@@ -254,14 +254,6 @@ pub mod preferred;
 pub mod purchase;
 pub mod standing;
 
-/// Write an explicit preferred name through the site, then keep it locally as
-/// this account's settled value. `Err` leaves any pending local edit intact.
-pub async fn set_preferred_name(value: &str) -> Result<String> {
-    let who = data::this_mac();
-    preferred::save(&who, value)?;
-    preferred::sync(&who).await.ok_or_else(|| anyhow!("the site did not accept the name"))
-}
-
 /// The signed-in account's Linggen Cloud purse, as the last entitlement said:
 /// `plan`, `trial`, `developer`, `none`, or `None` when nothing is known.
 pub fn cloud_purse() -> Option<String> {

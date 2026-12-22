@@ -229,17 +229,13 @@ impl Person {
     /// The owner — this Mac's own use — enters only the sessions of the
     /// account it stands as now ([`kept_account`]); anyone else the
     /// sessions made for them; no one none.
-    pub(crate) fn enters_kept(&self, user_id: Option<&str>, mac_account: Option<&DataAccount>) -> bool {
-        self.enters_kept_at((user_id, mac_account), crate::account::data::this_mac())
-    }
-
-    /// [`Self::enters_kept`] with this Mac standing as `mac`.
+    /// `kept`: those two; `mac`: the account this Mac stands as.
     pub(crate) fn enters_kept_at(&self, kept: (Option<&str>, Option<&DataAccount>), mac: DataAccount) -> bool {
         let home = crate::account::data::home();
         self.enters_kept_with(kept, mac, home.as_ref())
     }
 
-    /// [`Self::enters_kept`] with this Mac at `mac` and the home account `home`.
+    /// [`Self::enters_kept_at`] with the home account `home`.
     fn enters_kept_with(
         &self,
         (user_id, mac_account): (Option<&str>, Option<&DataAccount>),

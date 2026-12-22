@@ -122,11 +122,6 @@ impl CannotRun {
         matches!(self, Self::StepLimit { .. })
     }
 
-    /// Hit a usage limit: never retry before its reset.
-    pub fn is_usage_limit(&self) -> bool {
-        matches!(self, Self::UsageLimit { .. })
-    }
-
     /// One plain line on what to do.
     pub fn line(&self) -> String {
         let named = |model: &Option<String>| model.clone().unwrap_or_else(|| "the model".into());
@@ -246,7 +241,6 @@ mod tests {
         };
         assert_eq!(model.as_deref(), Some("gpt-x"));
         assert!((8970..=8973).contains(resets_in_secs), "{resets_in_secs}");
-        assert!(why.is_usage_limit());
         let fact = why.fact();
         assert_eq!(fact["reason"], "usage_limit");
         assert!(fact["resets_at"].is_string());
@@ -344,7 +338,8 @@ mod tests {
             "agents/ling.md",
         ));
         assert_eq!(
-            CannotRun::of_model_error(&missing, None, None).map(|c| c.is_usage_limit()),
+            CannotRun::of_model_error(&missing, None, None)
+                .map(|c| matches!(c, CannotRun::UsageLimit { .. })),
             Some(false),
             "read as a provider's"
         );

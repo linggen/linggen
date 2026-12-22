@@ -11,37 +11,6 @@ pub struct ModelAction {
     pub args: serde_json::Value,
 }
 
-#[allow(dead_code)]
-pub fn parse_first_action(raw: &str) -> Result<ModelAction> {
-    let trimmed = raw.trim();
-
-    // Fast path: a single clean JSON object.
-    if let Ok(value) = serde_json::from_str::<serde_json::Value>(trimmed) {
-        if let Some(action) = value_to_action(value) {
-            return Ok(action);
-        }
-    }
-
-    // Fallback: models sometimes emit prose + one or more JSON objects.
-    // Scan for JSON object starts and return the first valid ModelAction.
-    // IMPORTANT: do not strip angle-bracket content here.
-    // Rust/TS code in tool args can contain generics like `Option<u64>` and
-    // removing `<...>` would corrupt write payloads.
-    let cleaned_trimmed = trimmed;
-
-    for (idx, _) in cleaned_trimmed.match_indices('{') {
-        let candidate = &cleaned_trimmed[idx..];
-        let stream = Deserializer::from_str(candidate).into_iter::<serde_json::Value>();
-        for value in stream.flatten() {
-            if let Some(action) = value_to_action(value) {
-                return Ok(action);
-            }
-        }
-    }
-
-    anyhow::bail!("no valid model action found in response")
-}
-
 /// Parse ALL valid model actions from a response that may contain prose + multiple JSON objects.
 /// Actions are returned in the order they appear in the response.
 pub fn parse_all_actions(raw: &str) -> Result<Vec<ModelAction>> {
@@ -326,16 +295,20 @@ pub fn model_message_log_parts(
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        looks_like_final_answer, parse_all_actions, parse_first_action, text_before_first_json,
-    };
+    use super::{looks_like_final_answer, parse_all_actions, text_before_first_json, ModelAction};
+
+    fn only_action(raw: &str) -> ModelAction {
+        let mut actions = parse_all_actions(raw).expect("parsed");
+        assert_eq!(actions.len(), 1);
+        actions.remove(0)
+    }
 
     #[test]
-    fn parse_first_action_preserves_generic_types_in_write_content() {
+    fn an_action_preserves_generic_types_in_write_content() {
         let raw = r#"I'll apply the fix.
 {"type":"tool","tool":"Write","args":{"path":"src/logging.rs","content":"static LOG_GUARD: OnceLock<WorkerGuard> = OnceLock::new();\npub struct LoggingSettings<'a> { pub level: Option<&'a str>, pub retention_days: Option<u64>, }\n"}} "#;
 
-        let action = parse_first_action(raw).expect("expected tool action");
+        let action = only_action(raw);
         assert_eq!(action.tool, "Write");
         let content = action.args["content"]
             .as_str()
@@ -346,18 +319,18 @@ mod tests {
     }
 
     #[test]
-    fn parse_first_action_handles_wrapped_json_without_stripping() {
+    fn an_action_handles_wrapped_json_without_stripping() {
         let raw =
             "<search_indexing>\n{\"type\":\"tool\",\"tool\":\"Read\",\"args\":{\"path\":\"src/logging.rs\"}}\n</search_indexing>";
-        let action = parse_first_action(raw).expect("expected wrapped tool action");
+        let action = only_action(raw);
         assert_eq!(action.tool, "Read");
         assert_eq!(action.args["path"], "src/logging.rs");
     }
 
     #[test]
-    fn parse_first_action_accepts_edit_tool() {
+    fn an_action_accepts_edit_tool() {
         let raw = r#"{"type":"tool","tool":"Edit","args":{"path":"src/logging.rs","old_string":"foo","new_string":"bar","replace_all":false}}"#;
-        let action = parse_first_action(raw).expect("expected Edit tool action");
+        let action = only_action(raw);
         assert_eq!(action.tool, "Edit");
         assert_eq!(action.args["path"], "src/logging.rs");
         assert_eq!(action.args["old_string"], "foo");
@@ -426,7 +399,7 @@ Now let me also search:
     fn parse_enter_plan_mode_as_tool() {
         // enter_plan_mode is now parsed as a tool call to "EnterPlanMode".
         let raw = r#"{"type":"enter_plan_mode","reason":"complex refactoring needs research"}"#;
-        let action = parse_first_action(raw).expect("expected EnterPlanMode tool action");
+        let action = only_action(raw);
         assert_eq!(action.tool, "EnterPlanMode");
         assert_eq!(action.args["reason"], "complex refactoring needs research");
     }

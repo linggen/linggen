@@ -687,7 +687,7 @@ must be easy to write, hard to miss, and visible to the person.
   ignore itself where `task_get` is absent, so a leftover does no harm.
   Removal: `/linggen:config --remove-rules` (also keeps it out: client.json
   `"rules": false`; `--add-rules` undoes that) and `antigravity.sh remove`.
-  Linggen's prompt carries `RULES_TEXT` (`core_block::owner_block`) and its
+  Linggen's prompt carries `RULES_TEXT` (`core_block::owner_block_with_note`) and its
   reader of rules files leaves the block out (`instruction_files`). Not
   built: a `ling uninstall` (there is none yet; it would call
   `rules-block.sh remove` on the three files).

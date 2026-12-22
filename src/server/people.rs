@@ -324,11 +324,6 @@ impl People {
         over.then_some(Refusal::OverLimit)
     }
 
-    /// The daily limit of `person`, for the budget store's check.
-    pub(crate) fn limit_of(&self, person: &Person) -> Option<u64> {
-        self.settings_of(person).daily_tokens
-    }
-
     /// Set what `patch` names of `person`'s settings (`role_id` to assign a
     /// role, or individual legacy fields); `Err` words the first thing wrong
     /// with it, and nothing is changed.
@@ -1379,7 +1374,7 @@ mod tests {
         assert!(!people.may_use_app(&friend(), "pa-cfo"), "owner mine_only still wins");
         assert!(!people.may_use_app(&friend(), "lingjing"));
         assert!(people.may_run_model(&friend(), "deepseek-flash"));
-        assert_eq!(people.limit_of(&friend()), Some(1000));
+        assert_eq!(people.settings_of(&friend()).daily_tokens, Some(1000));
         assert_eq!(people.refusal_for(&friend(), 999), None);
         assert_eq!(people.refusal_for(&friend(), 1000), Some(Refusal::OverLimit));
 
@@ -1613,7 +1608,7 @@ mod tests {
         assert!(!loaded.may_use_app(&legacy, "lingjing"));
         assert!(!loaded.may_use_app(&legacy, "pa-cfo"));
         assert!(loaded.may_run_model(&legacy, "deepseek-flash"));
-        assert_eq!(loaded.limit_of(&legacy), Some(50_000));
+        assert_eq!(loaded.settings_of(&legacy).daily_tokens, Some(50_000));
 
         let chat_only = Person::for_test(Some("u-chat-only"));
         assert_eq!(loaded.role_id_of(&chat_only), None);
@@ -1660,7 +1655,7 @@ mod tests {
 
         let reloaded = Store::at(path).current(&Nothing);
         assert_eq!(reloaded.role_id_of(&friend()), Some(created_id.as_str()));
-        assert_eq!(reloaded.limit_of(&friend()), Some(10_000));
+        assert_eq!(reloaded.settings_of(&friend()).daily_tokens, Some(10_000));
         assert!(reloaded.may_run_model(&friend(), "deepseek-flash"));
         assert!(
             !reloaded.roles().iter().any(|r| r.id == "family"),

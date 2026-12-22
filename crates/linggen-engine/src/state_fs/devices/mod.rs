@@ -522,11 +522,6 @@ pub fn device_name(id: &str) -> Option<String> {
         .map(|d| d.name)
 }
 
-/// The LAN gate's check: does any paired device own this token?
-pub fn is_valid_device_token(token: &str) -> bool {
-    load_devices().iter().any(|d| token_matches(d, token))
-}
-
 pub fn random_hex(bytes: usize) -> String {
     let mut rng = rand::rng();
     (0..bytes)

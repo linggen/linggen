@@ -238,7 +238,7 @@ impl ModelManager {
             match kind_of(&c) {
                 Kind::Chat => chat.push(c),
                 Kind::LiveVoice => live_rows.push(c),
-                Kind::Speak | Kind::Hear => unreachable!("not configured rows"),
+                Kind::Speak => unreachable!("not configured rows"),
             }
         }
         let configs = chat;
@@ -452,7 +452,7 @@ impl ModelManager {
         match kind {
             Kind::Chat => self.list_models(),
             Kind::LiveVoice => self.live_rows.iter().collect(),
-            Kind::Speak | Kind::Hear => Vec::new(),
+            Kind::Speak => Vec::new(),
         }
     }
 

@@ -114,15 +114,6 @@ impl Tokens {
         self.cache_write += other.cache_write;
     }
 
-    pub fn minus(&self, other: &Tokens) -> Tokens {
-        Tokens {
-            input: self.input.saturating_sub(other.input),
-            output: self.output.saturating_sub(other.output),
-            cache_read: self.cache_read.saturating_sub(other.cache_read),
-            cache_write: self.cache_write.saturating_sub(other.cache_write),
-        }
-    }
-
     pub fn is_zero(&self) -> bool {
         *self == Tokens::default()
     }
