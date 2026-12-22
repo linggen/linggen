@@ -67,7 +67,7 @@ phone_case() { # id
     || record FAIL "$id: the invariants held after every step" "$(cut -c1-600 <<<"$held") (invariants.jsonl)"
   mac_err="$(grep -E ' ERROR |panicked' "$dir/logs/$id-mac.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$mac_err" ] && record PASS "$id: no ERROR or panic in the Mac's log" "" || record FAIL "$id: no ERROR or panic in the Mac's log" "$mac_err (logs/$id-mac.log)"
-  phone_err="$(python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/invariants.py" exceptions "$dir/logs/$id-phone.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
+  phone_err="$( { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/invariants.py" exceptions "$dir/logs/$id-phone.log" || echo "invariants.py could not read it"; } | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$phone_err" ] && record PASS "$id: no exception or overflow in the phone's log" "" || record FAIL "$id: no exception or overflow in the phone's log" "$phone_err (logs/$id-phone.log)"
 }
 
