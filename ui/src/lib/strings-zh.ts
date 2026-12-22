@@ -724,6 +724,8 @@ export const ZH: Record<string, string> = {
   'Allow phones on your Wi-Fi to connect': '允许同一 Wi-Fi 下的手机连接',
   'Every phone must pair first — a code or QR confirmed at this Mac. Off means the daemon only listens on this Mac.': '每台手机都必须先配对 — 在这台 Mac 上确认验证码或二维码。关闭表示守护进程只监听这台 Mac。',
   'This Mac on the network:': '这台 Mac 在网络上：',
+  // macOS's own words for the panes (localNetwork.mts).
+  'Phones on your Wi-Fi can’t find this Mac. Allow Linggen in System Settings › Privacy & Security › Local Network.': '同一 Wi-Fi 的手机找不到这台 Mac。请在“系统设置 › 隐私与安全性 › 本地网络”中允许 Linggen。',
   'Pair a Phone': '配对手机',
   'Scan with the phone\'s Camera app': '用手机的相机扫描',
   'It opens Linggen on the phone and pairs with': '它会在手机上打开 Linggen 并配对',

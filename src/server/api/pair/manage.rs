@@ -52,6 +52,8 @@ pub(crate) async fn get_pair_info(
         .collect();
     Json(serde_json::json!({
         "lan_live": lan_live,
+        // unknown | allowed | blocked: macOS's Local Network permission.
+        "local_network": crate::server::local_network::current(),
         // The host the config asks for, from `url` or the legacy pair.
         "config_host": config.server.addr().0,
         "port": state.port,
@@ -178,7 +180,25 @@ pub(crate) async fn get_pair_me(
     body["instance_id"] = crate::account::resolve_token()
         .and(crate::account::instance_id().ok())
         .into();
+    // A phone that finds no Mac on this Wi-Fi can say why (unknown | allowed |
+    // blocked): macOS's Local Network permission here.
+    body["local_network"] = serde_json::json!(crate::server::local_network::current());
     Json(body).into_response()
+}
+
+/// POST /api/pair/local-network/settings — open System Settings where the
+/// Local Network permission is. Only for someone at this Mac's screen.
+pub(crate) async fn open_local_network_settings(
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+) -> axum::response::Response {
+    if !crate::server::api::ling_mem_connect::is_at_this_mac(peer, &headers) {
+        return err(StatusCode::FORBIDDEN, "only at this Mac");
+    }
+    match crate::server::local_network::open_settings() {
+        Ok(()) => Json(serde_json::json!({ "status": "ok" })).into_response(),
+        Err(e) => err(StatusCode::INTERNAL_SERVER_ERROR, format!("open System Settings: {e}")),
+    }
 }
 
 /// The owner's device keeps its own catalog selection, not a people row.
@@ -513,6 +533,8 @@ mod tests {
             (lan, h(&[("host", "192.168.1.2:9527")])),
         ];
         for (peer, headers) in tries {
+            let opened = open_local_network_settings(ConnectInfo(peer), headers.clone()).await;
+            assert_eq!(opened.status(), StatusCode::FORBIDDEN);
             let body = Json(LevelUpdate {
                 permission: PermissionMode::Edit,
             });

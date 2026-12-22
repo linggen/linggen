@@ -289,6 +289,8 @@ export const agentsApi = {
 export const pairApi = {
   info: <T>() => apiGet<T>('/api/pair/info'),
   qr: <T>(fresh = false) => apiGet<T>(fresh ? '/api/pair/qr?new=true' : '/api/pair/qr'),
+  /** Opens System Settings on this Mac, where the Local Network permission is. */
+  openLocalNetworkSettings: () => apiPost<void>('/api/pair/local-network/settings'),
   keepalive: () => apiPost<{ generation?: number } | null>('/api/pair/window/keepalive'),
   updateDevice: (id: string, patch: Record<string, unknown>) => apiPatch<void>(`/api/pair/devices/${id}`, patch),
   removeDevice: (id: string) => apiDelete<void>(`/api/pair/devices/${id}`),

@@ -65,6 +65,10 @@ pub(super) fn routes() -> Routes {
         .route("/api/pair/me", get(api::pair::get_pair_me))
         .route("/api/pair/qr", get(api::pair::get_pair_qr))
         .route(
+            "/api/pair/local-network/settings",
+            post(api::pair::open_local_network_settings),
+        )
+        .route(
             "/api/pair/devices/{id}",
             patch(api::pair::rename_pair_device).delete(api::pair::delete_pair_device),
         )

@@ -57,6 +57,7 @@ pub fn advertise(port: u16, lan_bound: bool) {
     if !lan_bound || std::env::var_os(NO_BONJOUR_ENV).is_some_and(|v| v == "1") {
         return;
     }
+    crate::server::local_network::watch();
     #[cfg(target_os = "macos")]
     apple::advertise(port);
     #[cfg(not(target_os = "macos"))]

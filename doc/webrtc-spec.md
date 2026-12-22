@@ -342,6 +342,16 @@ TURN credentials are time-limited and issued by linggen.dev's API based on the u
 9. Control channel opens. Bootstrap fetches the full UI (`/index.html`, `/assets/*`) via `http_request` on the control channel.
 10. Full UI loads and takes over. Client creates session data channels as needed.
 
+### macOS's Local Network permission
+
+macOS lets an app reach the machines on its own network only once the person allows it (System Settings › Privacy & Security › Local Network). Until then — the prompt unanswered, or refused — no phone finds this Mac: its Bonjour record is not published. Linggen.app and the engine it runs share one switch; an engine started from Terminal is always let through.
+
+- **One place decides**, `server/local_network.rs`: `unknown`, `allowed` or `blocked`. macOS has no call for it. The sign is a multicast datagram with TTL 0, which never leaves the Mac: refused with "No route to host" it is `blocked`, sent it is `allowed`. A refused send to one machine is not a sign, since a machine that is off gives the same error after about 5 s. A refusal while the Bonjour record stands, or no network, is `unknown`. Seen on macOS 26.6 for the prompt unanswered, refused, allowed and turned off again; a VPN or firewall that blocks local traffic was not tried.
+- Only an engine that announces itself looks: the probe raises macOS's prompt too.
+- **Told** as `local_network` in `GET /api/pair/info` (Settings → Members & devices → Devices shows one line while `blocked`, with a button to System Settings) and in `GET /api/pair/me`, a paired phone's own answer.
+- **After Allow** nothing is restarted: the Bonjour record is registered again within about 5 s of any change (one refused never comes back by itself).
+- **While blocked, a peer lets the other side speak first.** macOS answers a machine that sent first, but one refused send to it also shuts out what it sends to that socket. A relay-signaled peer runs full ICE and used to send first, so a phone on the Mac's own Wi-Fi never connected over the relay. Its checks to an address on this Mac's network now wait until that address is heard from; ICE repeats them. A LAN peer is ICE-lite and only answers.
+
 ### Reconnection
 
 If the peer connection drops:
