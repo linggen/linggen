@@ -256,6 +256,9 @@ impl World {
         )
         .await;
         let memory = Memory::hosted(engine.port);
+        if setup.embedder {
+            memory.until_loaded().await;
+        }
         if let Some(file) = setup.memory_rows {
             memory.seed(file, &vars).await;
         }

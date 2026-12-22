@@ -52,6 +52,31 @@ impl Memory {
         Self { url: url_on(port) }
     }
 
+    /// Wait until the memory has loaded its embedding model. Before that a
+    /// search is refused and a write is kept for later, without an id: on a
+    /// busy machine a test that seeds at once would find no row.
+    pub async fn until_loaded(&self) {
+        let http = reqwest::Client::new();
+        let deadline = std::time::Instant::now() + Duration::from_secs(120);
+        loop {
+            let answer = http
+                .post(format!("{}/api/memory/search", self.url))
+                .json(&json!({"query": "ready"}))
+                .timeout(Duration::from_secs(60))
+                .send()
+                .await;
+            let last = match answer {
+                Ok(resp) => resp.json::<Value>().await.unwrap_or_default(),
+                Err(e) => json!(e.to_string()),
+            };
+            if last["ok"] == json!(true) {
+                return;
+            }
+            assert!(std::time::Instant::now() < deadline, "memory never loaded its model: {last}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
     /// POST one memory verb; the envelope's `data`, or a panic naming why.
     pub async fn call(&self, verb: &str, body: Value) -> Value {
         let resp: Value = reqwest::Client::new()
