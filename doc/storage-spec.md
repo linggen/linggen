@@ -62,6 +62,8 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 │   ├── tts-model.stamp               # Voice model warmed into models/hf-hub (the voice lane is ready)
 │   ├── stt-model.stamp               # Hearing model (Whisper) fetched into models/hf-hub on first use (not on a Mac: it hears with Apple's recognition)
 │   └── bin/ling-hear-<hash>          # A Mac's hearing helper, carried inside `ling` and put here at start (stt_apple.rs)
+├── cache/
+│   └── plugin-latest.json            # The published plugin version, asked for at most once in 24 h (cli.md § status); safe to delete
 ├── models/
 │   ├── hf-hub/hub/                   # The one Hugging Face cache: Qwen3-TTS, Whisper large-v3 turbo (hearing, first use)
 │   └── kokoro-voices/                # no longer used (Kokoro was removed); safe to delete

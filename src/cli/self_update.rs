@@ -199,8 +199,8 @@ pub async fn run(rollback: bool, engine: (String, u16)) -> Result<()> {
 }
 
 /// The plugin step of `ling update`, after the binary step whether or not
-/// the binary changed: hosts whose plugin is older than the engine now in
-/// `dir` get the installer. It only prints; it cannot fail the update.
+/// the binary changed: hosts whose plugin is older than the published one
+/// (not known: than the engine now in `dir`) get the installer. It only prints; it cannot fail the update.
 /// The version is read from the binary just swapped in (this process may
 /// be the one before it), else this build's own.
 async fn update_plugins_after(dir: &Path, swapped: bool) {
@@ -215,7 +215,8 @@ async fn update_plugins_after(dir: &Path, swapped: bool) {
     let Some(home) = crate::host_plugins::home() else {
         return;
     };
-    for line in super::plugins::update_lines(&home, engine, &super::plugins::Installer).await {
+    let newest = super::plugins::newest_for(&home, engine).await;
+    for line in super::plugins::update_lines(&home, newest, &super::plugins::Installer).await {
         println!("{line}");
     }
 }

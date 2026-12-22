@@ -111,10 +111,20 @@ pub async fn run(config: &Config, config_path: Option<&Path>) -> Result<()> {
     check_ling_mem().await;
 
     // 10. The Linggen plugin in each host, and hosts still on an old one
-    check_host_plugins(in_app_bundle);
+    check_host_plugins(in_app_bundle).await;
     check_old_plugins();
 
     println!();
+    Ok(())
+}
+
+/// `ling status --plugins`: the plugin lines alone, for `/linggen:status` —
+/// no model, store or port is touched.
+pub async fn run_plugins() -> Result<()> {
+    let exe = crate::util::resolved_current_exe()?;
+    let in_app_bundle = super::prev_binary::in_app_bundle(exe.parent().unwrap_or(&exe));
+    check_host_plugins(in_app_bundle).await;
+    check_old_plugins();
     Ok(())
 }
 
@@ -125,12 +135,18 @@ fn open_network_line(config: &Config) -> Option<&'static str> {
 }
 
 /// The Linggen plugin in each host that has one: its version, and whether it
-/// matches this engine. Prints nothing when no host has one.
-fn check_host_plugins(in_app_bundle: bool) {
+/// is the newest published (not known: whether it matches this engine).
+/// Prints nothing when no host has one.
+async fn check_host_plugins(in_app_bundle: bool) {
     let Some(engine) = Version::parse(env!("CARGO_PKG_VERSION")) else {
         return;
     };
-    let lines = super::plugins::status_lines(&crate::host_plugins::detect_here(), engine, in_app_bundle);
+    let Some(home) = crate::host_plugins::home() else {
+        return;
+    };
+    let newest = super::plugins::newest_for(&home, engine).await;
+    let found = crate::host_plugins::detect(&home);
+    let lines = super::plugins::status_lines(&found, newest, in_app_bundle);
     if lines.is_empty() {
         return;
     }

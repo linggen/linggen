@@ -6,7 +6,7 @@
 //! anything, and the home folder is passed in so it never reads the real one.
 
 use crate::host_plugins::{
-    detect, install_command, names_of, needing_update, Found, Host, Plugin, Version,
+    detect, install_command, names_of, needing_update, Found, Host, Newest, Plugin, Version,
 };
 use std::path::Path;
 use std::time::Duration;
@@ -49,6 +49,22 @@ impl PluginInstaller for Installer {
     }
 }
 
+/// What the plugins under `home` are compared with, beside an engine at
+/// `engine`. With no plugin on the machine the network is not asked.
+pub async fn newest_for(home: &Path, engine: Version) -> Newest {
+    let any = detect(home)
+        .iter()
+        .any(|f| f.plugin != Plugin::None || f.retired.is_some());
+    if any {
+        super::published_plugin::newest(engine).await
+    } else {
+        Newest {
+            engine,
+            published: None,
+        }
+    }
+}
+
 /// What the plugin step of `ling update` says, one line each: nothing when
 /// no host has an older plugin; otherwise one line per host updated (the
 /// version it is now at, read again from the host's own record), a line
@@ -57,11 +73,11 @@ impl PluginInstaller for Installer {
 /// that did change. Never an error: the binary is already updated.
 pub async fn update_lines(
     home: &Path,
-    engine: Version,
+    newest: Newest,
     installer: &dyn PluginInstaller,
 ) -> Vec<String> {
     let before = detect(home);
-    let hosts = needing_update(&before, engine);
+    let hosts = needing_update(&before, newest);
     if hosts.is_empty() {
         return Vec::new();
     }
@@ -78,7 +94,7 @@ pub async fn update_lines(
     for host in hosts {
         let was = found_of(&before, host).map(was_text).unwrap_or_default();
         match found_of(&after, host).map(|f| f.plugin) {
-            Some(Plugin::At(now)) if now >= engine => {
+            Some(Plugin::At(now)) if now >= newest.version() => {
                 lines.push(format!("[plugin] {}: {was} -> v{now}", host.name()));
                 changed.push(host);
             }
@@ -127,11 +143,11 @@ pub struct Line {
 }
 
 /// The plugins part of `ling status` / `ling doctor`: a line per host that
-/// has a plugin, and none for a host that does not. A plugin behind the
-/// engine is a warning that names the fix. Inside Linggen.app `ling update`
-/// is not the fix (the app updates itself, and `ling update` refuses there),
-/// so the installer's own command is named.
-pub fn status_lines(found: &[Found], engine: Version, in_app_bundle: bool) -> Vec<Line> {
+/// has a plugin, and none for a host that does not. A plugin the installer
+/// would replace (`Found::needs_update`) is a warning that names the fix.
+/// Inside Linggen.app `ling update` is not the fix (the app updates itself,
+/// and `ling update` refuses there), so the installer's own command is named.
+pub fn status_lines(found: &[Found], newest: Newest, in_app_bundle: bool) -> Vec<Line> {
     let mut lines = Vec::new();
     for f in found {
         let label = format!("Plugin [{}]", f.host.name());
@@ -150,11 +166,11 @@ pub fn status_lines(found: &[Found], engine: Version, in_app_bundle: bool) -> Ve
         match f.plugin {
             Plugin::None => {}
             Plugin::Unreadable => line(Tone::Info, "installed, version unreadable".into()),
-            Plugin::At(v) if v < engine => {
-                line(Tone::Warn, format!("v{v} is behind v{engine}; run: {fix}"))
+            Plugin::At(v) if f.needs_update(newest) => {
+                let to = newest.version();
+                line(Tone::Warn, format!("v{v} is behind v{to}; run: {fix}"))
             }
-            Plugin::At(v) if v == engine => line(Tone::Ok, format!("v{v}, matches the engine")),
-            Plugin::At(v) => line(Tone::Ok, format!("v{v}, newer than the engine")),
+            Plugin::At(v) => line(Tone::Ok, format!("v{v}, {}", standing(v, newest))),
         }
         if let Some(old) = &f.retired {
             line(
@@ -164,6 +180,16 @@ pub fn status_lines(found: &[Found], engine: Version, in_app_bundle: bool) -> Ve
         }
     }
     lines
+}
+
+/// How a plugin that needs nothing stands to what it was compared with.
+fn standing(v: Version, newest: Newest) -> String {
+    match newest.published {
+        Some(p) if v == p => "the newest published".into(),
+        Some(p) => format!("newer than the published v{p}"),
+        None if v == newest.engine => "matches the engine".into(),
+        None => "newer than the engine".into(),
+    }
 }
 
 #[cfg(test)]
@@ -176,6 +202,22 @@ mod tests {
 
     fn v(text: &str) -> Version {
         Version::parse(text).unwrap()
+    }
+
+    /// An engine at this version, the published plugin not known.
+    fn beside(engine: &str) -> Newest {
+        Newest {
+            engine: v(engine),
+            published: None,
+        }
+    }
+
+    /// The same, with this plugin version published.
+    fn published(engine: &str, plugin: &str) -> Newest {
+        Newest {
+            engine: v(engine),
+            published: Some(v(plugin)),
+        }
     }
 
     fn claude_at(version: &str) -> String {
@@ -238,7 +280,7 @@ mod tests {
             (ANTIGRAVITY, antigravity_at("3.0.0")),
         ]);
         let fake = Fake::new(h.path(), Ok(vec![(CLAUDE, claude_at("3.0.0"))]));
-        let lines = update_lines(h.path(), v("3.0.0"), &fake).await;
+        let lines = update_lines(h.path(), beside("3.0.0"), &fake).await;
         assert_eq!(fake.asked(), vec![vec![Host::ClaudeCode]]);
         assert_eq!(
             lines,
@@ -262,7 +304,7 @@ mod tests {
         ] {
             let h = home(&files);
             let f = fake(&h);
-            assert!(update_lines(h.path(), v("3.0.0"), &f).await.is_empty());
+            assert!(update_lines(h.path(), beside("3.0.0"), &f).await.is_empty());
             assert!(f.asked().is_empty());
         }
     }
@@ -283,7 +325,7 @@ mod tests {
                 (ANTIGRAVITY, antigravity_at("3.0.0")),
             ]),
         );
-        let lines = update_lines(h.path(), v("3.0.0"), &fake).await;
+        let lines = update_lines(h.path(), beside("3.0.0"), &fake).await;
         assert_eq!(
             fake.asked(),
             vec![vec![Host::ClaudeCode, Host::Antigravity]]
@@ -306,7 +348,7 @@ mod tests {
             (ANTIGRAVITY, antigravity_at("2.7.0")),
         ]);
         let fake = Fake::new(h.path(), Err("no network".into()));
-        let lines = update_lines(h.path(), v("3.0.0"), &fake).await;
+        let lines = update_lines(h.path(), beside("3.0.0"), &fake).await;
         assert_eq!(
             lines,
             vec!["[plugin] Update failed for Claude Code and Antigravity; run: curl -fsSL https://linggen.dev/install-plugin.sh | bash -s -- --hosts claude,antigravity".to_string()]
@@ -318,7 +360,7 @@ mod tests {
     async fn a_host_that_did_not_change_is_not_called_updated() {
         let h = home(&[(CLAUDE, claude_at("2.7.0"))]);
         let fake = Fake::new(h.path(), Ok(vec![]));
-        let lines = update_lines(h.path(), v("3.0.0"), &fake).await;
+        let lines = update_lines(h.path(), beside("3.0.0"), &fake).await;
         assert_eq!(lines.len(), 1, "{lines:?}");
         assert!(
             lines[0].starts_with("[plugin] Claude Code: not updated; run: curl"),
@@ -328,7 +370,12 @@ mod tests {
 
     #[test]
     fn every_line_a_person_reads_is_twenty_words_or_fewer() {
-        let all = [Host::ClaudeCode, Host::Codex, Host::Antigravity, Host::Cursor];
+        let all = [
+            Host::ClaudeCode,
+            Host::Codex,
+            Host::Antigravity,
+            Host::Cursor,
+        ];
         let mut said = vec![
             format!(
                 "[plugin] Update failed for {}; run: {}",
@@ -352,7 +399,7 @@ mod tests {
         };
         for in_bundle in [false, true] {
             said.extend(
-                status_lines(&[found.clone()], v("3.0.0"), in_bundle)
+                status_lines(&[found.clone()], beside("3.0.0"), in_bundle)
                     .into_iter()
                     .map(|l| format!("{}: {}", l.label, l.detail)),
             );
@@ -372,7 +419,7 @@ mod tests {
 
     #[test]
     fn status_lists_hosts_with_a_plugin_and_not_the_rest() {
-        let engine = v("3.0.0");
+        let engine = beside("3.0.0");
         let all = [
             found(Host::ClaudeCode, Plugin::At(v("3.0.0")), None),
             found(Host::Codex, Plugin::None, None),
@@ -406,7 +453,7 @@ mod tests {
 
     #[test]
     fn status_names_the_installer_inside_the_app_and_flags_the_retired_plugin() {
-        let engine = v("3.0.0");
+        let engine = beside("3.0.0");
         let lines = status_lines(
             &[found(Host::Codex, Plugin::None, Some("1.7.26"))],
             engine,
@@ -431,5 +478,47 @@ mod tests {
             false,
         );
         assert_eq!(newer[0].tone, Tone::Ok);
+    }
+
+    /// Hanli 2026-12-22: a person on 3.2.0 was never told of 3.2.1.
+    #[tokio::test]
+    async fn a_newer_published_plugin_is_named_by_status_and_brought_by_update() {
+        for engine in ["3.1.0", "3.2.0"] {
+            let newest = published(engine, "3.2.1");
+            let h = home(&[(CLAUDE, claude_at("3.2.0"))]);
+            let lines = status_lines(&detect(h.path()), newest, false);
+            assert_eq!(lines.len(), 1, "{lines:?}");
+            assert_eq!(lines[0].tone, Tone::Warn);
+            assert_eq!(lines[0].detail, "v3.2.0 is behind v3.2.1; run: ling update");
+
+            let fake = Fake::new(h.path(), Ok(vec![(CLAUDE, claude_at("3.2.1"))]));
+            let said = update_lines(h.path(), newest, &fake).await;
+            assert_eq!(fake.asked(), vec![vec![Host::ClaudeCode]]);
+            assert_eq!(said[0], "[plugin] Claude Code: v3.2.0 -> v3.2.1");
+
+            let after = status_lines(&detect(h.path()), newest, false);
+            assert_eq!(after[0].tone, Tone::Ok);
+            assert_eq!(after[0].detail, "v3.2.1, the newest published");
+        }
+    }
+
+    /// The installer brings the published plugin, so one that is not older
+    /// than it is never replaced — a development engine beside it or not.
+    #[tokio::test]
+    async fn a_plugin_ahead_of_the_published_one_is_never_replaced() {
+        for engine in ["3.2.0", "3.4.0"] {
+            for (plugin, says) in [
+                ("3.3.0", "v3.3.0, newer than the published v3.2.1"),
+                ("3.2.1", "v3.2.1, the newest published"),
+            ] {
+                let newest = published(engine, "3.2.1");
+                let h = home(&[(CLAUDE, claude_at(plugin))]);
+                let fake = Fake::new(h.path(), Err("must not run".into()));
+                assert!(update_lines(h.path(), newest, &fake).await.is_empty());
+                assert!(fake.asked().is_empty());
+                let lines = status_lines(&detect(h.path()), newest, false);
+                assert_eq!((lines[0].tone, lines[0].detail.as_str()), (Tone::Ok, says));
+            }
+        }
     }
 }

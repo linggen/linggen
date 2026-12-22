@@ -25,7 +25,7 @@ ling --port 8080                  # Custom port
 ling --root /path/to/project      # Custom workspace
 
 ling stop                         # Stop background daemon
-ling status                       # Show agent status
+ling status                       # Show agent status (--plugins: the plugin in each host only)
 ling doctor                       # Full health diagnostics
 
 ling auth login                   # Sign in with ChatGPT subscription
@@ -109,7 +109,9 @@ Show agent server status.
 ling status
 ```
 
-Prints: version, config path, agent server port + running state, workspace root, model count, agent count, and memory: the engine that serves it (from the store lock), the store backup and the store. A `Plugins:` part lists each host that has the Linggen plugin with its version and whether it matches the engine (a plugin behind is a `[WARN]` naming `ling update`); a machine with no plugin has no such part.
+Prints: version, config path, agent server port + running state, workspace root, model count, agent count, and memory: the engine that serves it (from the store lock), the store backup and the store. A `Plugins:` part lists each host that has the Linggen plugin with its version and whether it is the newest published (one behind is a `[WARN]` naming `ling update`); a machine with no plugin has no such part. `ling status --plugins` prints that part alone (`/linggen:status` reads it).
+
+The published plugin version is what the plugin installer would bring: `plugins/linggen/VERSION` on this repo's main branch (the hosts' marketplace), or, on a machine without git or with `LINGGEN_RELEASE_BASE` set, the latest release's manifest version. It is asked for at most once in 24 hours, and again when the engine's version changes (`cli/published_plugin.rs`, kept in `~/.linggen/cache/plugin-latest.json`); the request carries nothing about the machine. With no answer within 4 s nothing is said: the plugin is compared with the engine's own version. A plugin at or ahead of the published one (a development checkout) is never replaced.
 
 While the open-network switch is on, `ling status` and `ling doctor` print one `[WARN]` line: anyone on this network can use this Linggen, and `ling open-lan off` turns it off.
 
@@ -194,7 +196,8 @@ ling update --rollback
   `ling`) is left alone and named in the output.
 - Then the plugin step (not on `--rollback`), whether or not the binary changed:
   every coding host (Claude Code, Codex, Antigravity) whose Linggen plugin is
-  older than the engine now installed — or has only the retired
+  older than the published one (§ status; not known: than the engine now
+  installed) — or has only the retired
   `linggen@linggen-memory` — gets the installer, once for all of them:
   `curl -fsSL https://linggen.dev/install-plugin.sh | bash -s -- --hosts <list>`
   (the address is fixed; `LINGGEN_RELEASE_BASE` is passed on in the

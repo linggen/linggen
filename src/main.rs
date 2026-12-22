@@ -73,7 +73,11 @@ enum Command {
     /// Stop background daemon
     Stop,
     /// Show status and diagnose installation health
-    Status,
+    Status {
+        /// Only the Linggen plugin in each coding host, and whether a newer one is published
+        #[arg(long)]
+        plugins: bool,
+    },
     /// Alias for status
     #[command(hide = true)]
     Doctor,
@@ -268,7 +272,10 @@ async fn run() -> Result<()> {
         Some(Command::Stop) => {
             return cli::daemon::stop_agent().await;
         }
-        Some(Command::Status) => {
+        Some(Command::Status { plugins: true }) => {
+            return cli::status::run_plugins().await;
+        }
+        Some(Command::Status { plugins: false }) => {
             return cli::status::run(&config, config_path.as_deref()).await;
         }
         Some(Command::Init) => {
@@ -571,7 +578,7 @@ async fn run() -> Result<()> {
         // Already handled above
         Some(Command::Doctor)
         | Some(Command::Stop)
-        | Some(Command::Status)
+        | Some(Command::Status { .. })
         | Some(Command::Init)
         | Some(Command::Install)
         | Some(Command::Update { .. })

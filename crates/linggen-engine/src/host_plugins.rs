@@ -15,7 +15,6 @@
 //! found. A host that is not on the machine, or has no Linggen plugin, is
 //! [`Plugin::None`] — never an error.
 
-use std::cmp::Ordering;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -149,6 +148,25 @@ pub enum Plugin {
     Unreadable,
 }
 
+/// What an installed plugin is compared with: the engine beside it, and the
+/// version published now when that is known (`cli::published_plugin`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Newest {
+    pub engine: Version,
+    /// `None`: not known (offline, and nothing remembered).
+    pub published: Option<Version>,
+}
+
+impl Newest {
+    /// The version the installer would bring: the published one; not known,
+    /// the engine's own, which was released with a plugin of its version. A
+    /// development engine is ahead of anything published, so it does not
+    /// raise this — the installer would put an older plugin in.
+    pub fn version(self) -> Version {
+        self.published.unwrap_or(self.engine)
+    }
+}
+
 /// What one host has of Linggen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -161,12 +179,13 @@ pub struct Found {
 
 impl Found {
     /// Whether the installer should run for this host: the plugin is older
-    /// than `engine`, or only the retired plugin is there. A plugin of the
-    /// engine's version or newer, no plugin, or one whose version cannot be
+    /// than what the installer would bring ([`Newest::version`]), or only the
+    /// retired plugin is there. A plugin of that version or newer (a
+    /// development checkout), no plugin, or one whose version cannot be
     /// read, is left alone.
-    pub fn needs_update(&self, engine: Version) -> bool {
+    pub fn needs_update(&self, newest: Newest) -> bool {
         match self.plugin {
-            Plugin::At(v) => v.cmp(&engine) == Ordering::Less,
+            Plugin::At(v) => v < newest.version(),
             Plugin::None => self.retired.is_some(),
             Plugin::Unreadable => false,
         }
@@ -174,10 +193,10 @@ impl Found {
 }
 
 /// The hosts whose plugin needs the installer, in `Host::ALL` order.
-pub fn needing_update(found: &[Found], engine: Version) -> Vec<Host> {
+pub fn needing_update(found: &[Found], newest: Newest) -> Vec<Host> {
     found
         .iter()
-        .filter(|f| f.needs_update(engine))
+        .filter(|f| f.needs_update(newest))
         .map(|f| f.host)
         .collect()
 }
@@ -519,10 +538,7 @@ mod tests {
             r#"{"name":"linggen","version":"3.2.0"}"#,
         )]);
         assert_eq!(of(&h, Host::Cursor).plugin, Plugin::At(v("3.2.0")));
-        let unversioned = home(&[(
-            ".cursor/linggen/plugin.json",
-            r#"{"name":"linggen"}"#,
-        )]);
+        let unversioned = home(&[(".cursor/linggen/plugin.json", r#"{"name":"linggen"}"#)]);
         assert_eq!(of(&unversioned, Host::Cursor).plugin, Plugin::Unreadable);
     }
 
@@ -545,7 +561,10 @@ mod tests {
 
     #[test]
     fn only_an_older_plugin_or_the_retired_one_needs_the_installer() {
-        let engine = v("3.0.0");
+        let engine = Newest {
+            engine: v("3.0.0"),
+            published: None,
+        };
         let found = |plugin, retired: Option<&str>| Found {
             host: Host::Codex,
             plugin,
@@ -557,6 +576,15 @@ mod tests {
         assert!(!found(Plugin::None, None).needs_update(engine));
         assert!(found(Plugin::None, Some("1.7.26")).needs_update(engine));
         assert!(!found(Plugin::Unreadable, None).needs_update(engine));
+        // The published version decides when it is known, either way.
+        let published = |p| Newest {
+            engine: v("3.2.0"),
+            published: Some(v(p)),
+        };
+        let at = |p| found(Plugin::At(v(p)), None);
+        assert!(at("3.2.0").needs_update(published("3.2.1")));
+        assert!(!at("3.2.1").needs_update(published("3.2.1")));
+        assert!(!at("3.1.9").needs_update(published("3.1.0")), "never down");
         assert!(v("2.10.0") > v("2.9.0"), "versions compare as numbers");
     }
 

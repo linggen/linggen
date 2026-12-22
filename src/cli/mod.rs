@@ -8,6 +8,7 @@ pub mod memory_rollback;
 pub mod open_lan;
 pub mod plugins;
 pub mod prev_binary;
+pub mod published_plugin;
 pub mod restart;
 pub mod self_update;
 pub mod skills_cmd;

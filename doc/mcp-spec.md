@@ -226,6 +226,11 @@ two days with the update commands for it, and it is a problem Yinyue raises
 (`old-plugin`, perception-spec §5): said once, with those commands, since
 nothing on the Mac updates a host's plugin by itself.
 
+A plugin that still works but is behind the published one is named by
+`ling status`, `ling doctor` and `/linggen:status`, and `ling update` brings
+the newer one. What is newer is decided in `host_plugins.rs`
+(`Found::needs_update`); how the published version is known: `cli.md` § status.
+
 ## Distribution
 
 Claude Code, Codex and Antigravity plugins, one product name: **linggen**.

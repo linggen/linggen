@@ -18,6 +18,10 @@
   an old `coding_max_iters` is folded in). `agent_run` drops its `work`
   parameter.
 
+- **You hear about a newer plugin.** `ling status` and `/linggen:status` say
+  when a newer Linggen plugin is published, and `ling update` brings it. Asked
+  at most once a day.
+
 - **A memory saved while Linggen starts is no longer called failed.** For the
   first seconds after a start, a page or a phone could be told a write failed
   though it was kept, and send it twice. It now hears that it is saved.

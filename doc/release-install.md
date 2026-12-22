@@ -300,7 +300,7 @@ and `plugins/linggen/hooks/tests/*.test.sh`.
 the engine's `X.Y`: `scripts/plugin/build-plugin.sh X.Y.Z+1`, commit, push —
 the marketplace is main. Hosts update an installed plugin only when its
 version changes, so a pushed fix without a new number reaches nobody who has
-it. The next engine release keeps the higher number (`plugin_ahead` in
+it. `ling status` tells people of the new number within a day (`cli.md` § status). The next engine release keeps the higher number (`plugin_ahead` in
 `scripts/plugin/manifests.sh`). Try the hooks against the latest *released*
 engine first: that is what those people run.
 
