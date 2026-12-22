@@ -61,9 +61,9 @@ export function cutAtMessage(bubble: ChatMessage, at: number): ChatMessage {
  */
 export const isSpokenLine = (from: string, clientId?: string | null): boolean => !!clientId && from !== 'user';
 
-/** `msgs` as run `runId` says a line: the run's status bubble gives way to it. */
-export const beforeSpokenLine = (msgs: readonly ChatMessage[], runId?: string): ChatMessage[] =>
-  msgs.filter((m) => !(runId && isRunBubble(m, runId) && !holdsWork(m)));
+/** `msgs` as `agentId` says a line: its runs' bubbles with nothing in them (the talk's, its text side's) give way. */
+export const beforeSpokenLine = (msgs: readonly ChatMessage[], agentId: string): ChatMessage[] =>
+  msgs.filter((m) => !(isRunBubble(m) && m.isGenerating && m.from === agentId && !holdsWork(m)));
 
 /** A saved row of a run (from the history view), or a sealed block. */
 export const isRunRow = (m: ChatMessage): boolean => !!m.runId && !m.live;

@@ -381,15 +381,20 @@ pub(crate) fn title(row: &Row) -> String {
 }
 
 /// The person's requested action — the line `等你: …` (either colon), shared by
-/// validation, task lists and reminders.
+/// validation, task lists and reminders. A model often writes it as the
+/// change's own dated line, or in the 「」 the rules quote it in: with no
+/// line of its own, the newest dated one says it. (2026-12-22: one refused
+/// for that eight times over never came to the person's question.)
 pub(crate) fn waiting_for(content: &str) -> Option<&str> {
-    content.lines().skip(1).filter_map(waiting_mark)
-        .map(str::trim).find(|value| !value.is_empty())
+    let lines = || content.lines().skip(1).map(str::trim);
+    let own = lines().find_map(waiting_mark);
+    own.or_else(|| lines().filter_map(|line| waiting_mark(line.strip_prefix('[')?.split_once(']')?.1)).last())
 }
 
 fn waiting_mark(line: &str) -> Option<&str> {
-    let line = line.trim().trim_start_matches("- ");
-    line.strip_prefix("等你:").or_else(|| line.strip_prefix("等你："))
+    let line = line.trim().trim_start_matches("- ").trim_start_matches('「');
+    let value = line.strip_prefix("等你:").or_else(|| line.strip_prefix("等你："))?;
+    Some(value.trim().trim_end_matches('」')).filter(|value| !value.is_empty())
 }
 
 /// When a todo can start (Hanli 2026-12-17: 「加前置条件在正文」): the line
@@ -747,6 +752,18 @@ mod tests {
 
     /// A card's next step skips a bare heading and a list mark (2026-12-13:
     /// cards read 「下一步 · NOW (2026-12-13):」).
+    #[test]
+    fn the_line_saying_what_it_waits_for_is_read_as_models_write_it() {
+        for line in ["等你: try it", "- 等你：try it", "「等你: try it」", "[2026-12-22 01:45] 等你: try it", "[2026-12-22 01:47] 「等你: try it」"] {
+            assert_eq!(waiting_for(&format!("Task\n{line}\n[2026-12-22 01:50] asked")), Some("try it"), "{line}");
+        }
+        assert_eq!(waiting_for("T\n[2026-12-01] 等你: old\n[2026-12-02] 等你: new"), Some("new"));
+        assert_eq!(waiting_for("T\n等你: now\n[2026-12-02] 等你: then"), Some("now"));
+        for none in ["T\n[2026-12-01] 等你:", "T\n等你: 」", "T\n[2026-12-01] asked, 等你: x", "等你: a title"] {
+            assert_eq!(waiting_for(none), None, "{none}");
+        }
+    }
+
     #[test]
     fn the_next_step_skips_a_heading() {
         let row = task("Hive scale\nNOW (2026-12-13):\n- the second cell is wired\nLeft:\n[2026-12-01] opened", Status::Todo, 0);

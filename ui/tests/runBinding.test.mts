@@ -264,7 +264,7 @@ test("a spoken line is the agent's own row, and the talk's empty bubble gives wa
   assert.equal(isSpokenLine('ling', undefined), false);
   const thinking = bubble('talk', [], { isGenerating: true, isThinking: true, text: 'Thinking...' });
   const working = bubble('talk', [call('Read', 'running')], { isGenerating: true });
-  const other = bubble('other', [], { isGenerating: true, isThinking: true });
-  assert.deepEqual(beforeSpokenLine([user('Hi.', 1), thinking, other], 'talk'), [user('Hi.', 1), other]);
-  assert.deepEqual(beforeSpokenLine([working], 'talk'), [working]);
+  const textSide = bubble('look', [], { isGenerating: true, isThinking: true });
+  const other = { ...textSide, from: 'yinyue' };
+  assert.deepEqual(beforeSpokenLine([user('Hi.', 1), thinking, textSide, other, working], 'ling'), [user('Hi.', 1), other, working]);
 });

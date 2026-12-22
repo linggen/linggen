@@ -37,6 +37,10 @@ const savedStatus = (t: SavedTool, live: boolean): ToolStatus => {
   return s ?? 'failed';
 };
 
+/** Her voice's call to her own text side (`server/live_talk/text_side.rs`): how her two sides work together, kept for
+ *  the model and never drawn. What it does shows by itself: her words, the card, the text side's own calls. */
+const BETWEEN_HER_SIDES = 'text_side';
+
 /** A history row's calls as the tool blocks of its bubble; `key` keeps
  *  their ids apart from other rows'. `live`: the row of the run still going
  *  (`run: "running"`), read by a page loaded mid-run. */
@@ -45,7 +49,7 @@ export function savedToolBlocks(
   key: string | number,
   live = false,
 ): ContentBlock[] {
-  return (tools || []).map((t, i) => ({
+  return (tools || []).filter((t) => t.tool !== BETWEEN_HER_SIDES).map((t, i) => ({
     type: 'tool_use',
     id: `saved-${key}-${i}`,
     tool: t.tool,

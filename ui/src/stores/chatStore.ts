@@ -391,7 +391,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
   finalizeMessage: (agentId, content, to, tsMs, elapsed, ctxTokens, isError, via, viaNote, clientId, images, runId, place) => set(mutate((state) => {
     const spoken = isSpokenLine(agentId, clientId);
     if (spoken) {
-      state = beforeSpokenLine(state, runId);
+      state = beforeSpokenLine(state, agentId);
       runId = undefined;
     }
     const generatingIdx = spoken ? -1 : findLastGeneratingMessageIndex(state, agentId, runId);

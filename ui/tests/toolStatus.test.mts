@@ -55,3 +55,8 @@ test('a turn that ended has no call running: a call left open is failed', () => 
   const settled = endedCalls(blocks)!;
   assert.equal(endedCalls(settled), settled);
 });
+
+test("her voice's calls to her own text side are not drawn", () => {
+  const blocks = savedToolBlocks([{ tool: 'text_side', status: 'done' }, { tool: 'PlayInApp', status: 'done' }], 'x');
+  assert.deepEqual(blocks.map((b) => b.tool), ['PlayInApp']);
+});
