@@ -46,7 +46,7 @@ impl Agent {
     fn marker(self) -> &'static str {
         match self {
             Agent::Ling => "You are Ling — Linggen itself",
-            Agent::Yinyue => "You are Yinyue — 银月",
+            Agent::Yinyue => "You are Yinyue, the fox Demon Queen",
             Agent::Memory => "You are the memory keeper.",
         }
     }
