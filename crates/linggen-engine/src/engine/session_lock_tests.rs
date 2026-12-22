@@ -60,7 +60,7 @@ const LISTED: &[(&str, usize, &str)] = &[
         "a test: a mid-session change to the spec's prompt (`memory_start_chip_tracks_prompt_rebuilds_only`)",
     ),
     // The thread's cache.
-    ("src/server/chat/thread.rs", 13, "the thread module itself; a row's side in its tests (`ChatMsg::side`)"),
+    ("src/server/chat/thread.rs", 14, "the thread module itself; a row's side in its tests (`ChatMsg::side`)"),
     ("src/structure_lock_tests.rs", 2, "a row's side in the side lock's fixture (`ChatMsg::side`, not the engine's)"),
     (
         "src/server/mcp_agent.rs",
