@@ -141,6 +141,20 @@ impl Peer {
         .is_ok()
     }
 
+    /// Open session `sid`'s own channel, as a chat on screen does.
+    pub async fn open_session(&mut self, sid: &str) {
+        let label = format!("sess-{sid}");
+        let mut sdp = self.rtc.sdp_api();
+        sdp.add_channel(label.clone());
+        assert!(sdp.apply().is_none(), "a second channel needs no new offer");
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            self.until(|e| matches!(e, Event::ChannelOpen(_, l) if l == label).then_some(())),
+        )
+        .await
+        .expect("the session's channel opened");
+    }
+
     /// `msg` on the control channel.
     pub fn send(&mut self, msg: Value) {
         let channel = self.control;
