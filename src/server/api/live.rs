@@ -183,10 +183,8 @@ async fn answer(
 
 /// What a page is given for a new socket: the role it is for, the model, the
 /// voice a `speak` socket asks for in its task, and the address with its
-/// short key. Linggen Cloud's lesson terms ride
-/// along only when it names them: the page ends a lesson at its cap
-/// (`max_minutes`); a count of lessons is passed on only if the site sends one
-/// (an older site; the current one sends none, and no page shows it).
+/// short key. A lesson's cap (`max_minutes`) rides along only when Linggen
+/// Cloud names one: the page ends the lesson there.
 fn grant_body(minted: &live::Minted) -> Value {
     let mut grant = json!({
         "provider": minted.provider,
@@ -196,13 +194,8 @@ fn grant_body(minted: &live::Minted) -> Value {
         "token": minted.token.expose(),
         "expires": minted.expires,
     });
-    for (name, value) in [
-        ("max_minutes", minted.max_minutes),
-        ("lessons_left", minted.lessons_left),
-    ] {
-        if let Some(n) = value {
-            grant[name] = json!(n);
-        }
+    if let Some(n) = minted.max_minutes {
+        grant["max_minutes"] = json!(n);
     }
     if let Some(voice) = minted.voice {
         grant["voice"] = json!(voice);
@@ -274,10 +267,10 @@ mod tests {
         );
     }
 
-    /// No lesson count in what a page is given when the site names none; a cap alone still rides along.
+    /// The lesson's cap is told when the site names one, and there is no field for it when not.
     #[test]
-    fn a_grant_carries_no_lesson_count_unless_the_site_named_one() {
-        let minted = |max: Option<u32>, left: Option<u32>| live::Minted {
+    fn a_grant_carries_the_cap_only_when_the_site_named_one() {
+        let minted = |max: Option<u32>| live::Minted {
             provider: "alibaba",
             role: live::Role::Talk,
             model: "m",
@@ -286,17 +279,9 @@ mod tests {
             token: live::Secret::new("t"),
             expires: "2027-01-01T00:00:00Z".into(),
             max_minutes: max,
-            lessons_left: left,
         };
-        let none = grant_body(&minted(Some(20), None));
-        assert_eq!(none["max_minutes"], json!(20));
-        assert!(none.get("lessons_left").is_none(), "{none}");
-        assert!(grant_body(&minted(None, None)).get("max_minutes").is_none());
-        assert_eq!(
-            grant_body(&minted(Some(20), Some(7)))["lessons_left"],
-            json!(7),
-            "an older site's count is passed on as it always was"
-        );
+        assert_eq!(grant_body(&minted(Some(20)))["max_minutes"], json!(20));
+        assert!(grant_body(&minted(None)).get("max_minutes").is_none());
     }
 
     /// Lock: the live routes are exactly these seven, all classed; another

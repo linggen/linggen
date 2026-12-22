@@ -572,9 +572,6 @@ pub struct Minted {
     pub expires: String,
     /// A lesson's length cap in minutes, when Linggen Cloud names one (the page ends the lesson).
     pub max_minutes: Option<u32>,
-    /// Lessons left this month, when Linggen Cloud counts them for this account
-    /// (a count only an older site sends; the current one sends none, and no page shows one).
-    pub lessons_left: Option<u32>,
 }
 
 /// A grant for one new session from whoever pays for it.
@@ -637,7 +634,6 @@ async fn mint_via_cloud(p: &'static Provider) -> Result<Minted, Refusal> {
         token: Secret::new(got.token),
         expires: got.expires,
         max_minutes: got.max_minutes,
-        lessons_left: got.lessons_left,
     })
 }
 
@@ -687,7 +683,6 @@ pub async fn mint(
         token,
         expires,
         max_minutes: None,
-        lessons_left: None,
     })
 }
 
@@ -932,7 +927,6 @@ mod tests {
             token: Secret::new("tok-secret"),
             expires: "x".into(),
             max_minutes: None,
-            lessons_left: None,
         };
         assert!(!format!("{minted:?}").contains("secret"));
     }

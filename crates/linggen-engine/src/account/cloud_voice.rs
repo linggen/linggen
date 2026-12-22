@@ -139,7 +139,6 @@ pub struct Grant {
     pub token: String,
     pub expires: String,
     pub max_minutes: Option<u32>,
-    pub lessons_left: Option<u32>,
 }
 
 static SPEECH_COOL_OFF: Mutex<Option<Instant>> = Mutex::new(None);
@@ -235,7 +234,6 @@ fn read_grant(answer: &Value, provider: &str, role: &str) -> Option<Grant> {
         token: text("token")?,
         expires: text("expires")?,
         max_minutes: count("max_minutes"),
-        lessons_left: count("lessons_left"),
     })
 }
 
@@ -449,10 +447,10 @@ mod tests {
     fn a_grant_is_for_the_provider_asked_and_a_secure_socket() {
         let good = json!({
             "provider": "alibaba", "model": "m", "token": "st-1", "expires": "2027-01-15T08:00:00Z",
-            "ws_url": "wss://h/p?api_key=st-1", "max_minutes": 20, "lessons_left": 11,
+            "ws_url": "wss://h/p?api_key=st-1", "max_minutes": 20,
         });
         let g = read_grant(&good, "alibaba", "talk").unwrap();
-        assert_eq!((g.max_minutes, g.lessons_left), (Some(20), Some(11)));
+        assert_eq!(g.max_minutes, Some(20));
         assert!(
             read_grant(&good, "google", "talk").is_none(),
             "another provider's grant is not this one's"
@@ -473,15 +471,6 @@ mod tests {
         assert!(
             read_grant(&hear, "alibaba", "talk").is_none(),
             "another role's grant is not this one's"
-        );
-        let mut open_ended = good;
-        open_ended["lessons_left"] = Value::Null;
-        assert_eq!(
-            read_grant(&open_ended, "alibaba", "talk")
-                .unwrap()
-                .lessons_left,
-            None,
-            "the developer's lessons are not counted"
         );
     }
 
