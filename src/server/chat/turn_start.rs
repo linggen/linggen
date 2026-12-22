@@ -255,6 +255,25 @@ impl TurnStart {
         }
     }
 
+    /// Whether the chat shows that the turn failed (its error line, the
+    /// sign-in card). A held turn of hers is one nobody asked for: its
+    /// failure is in the log and the run's record, never a line of the chat
+    /// (`helpers::end_failed_turn`). A look beside a talk serves what the
+    /// person asked for aloud, so its failure shows.
+    pub(crate) fn tells_its_failure(self) -> bool {
+        match self {
+            Self::Hers(origin) => !origin.held(),
+            Self::OwnerHere
+            | Self::Person
+            | Self::Aloud
+            | Self::LiveVoice
+            | Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine => true,
+        }
+    }
+
     /// Whether a SILENT after words leaves the words as the turn's reply
     /// (`RunSetup::keeps_words_over_a_silence`): a look beside a talk is told
     /// more at its next steps (its mailbox), and a SILENT then has nothing to
@@ -409,6 +428,8 @@ mod tests {
             );
             let held = start == TurnStart::BesideTheTalk || start.origin().held();
             assert_eq!(start.holds_its_reply(), held, "{start:?}");
+            let unasked = start == TurnStart::Hers(Origin::Glance);
+            assert_eq!(start.tells_its_failure(), !unasked, "{start:?}");
             assert_eq!(
                 start.keeps_words_over_a_silence(),
                 start == TurnStart::BesideTheTalk,

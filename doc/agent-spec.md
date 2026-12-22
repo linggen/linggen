@@ -373,6 +373,10 @@ six). The app in use may get its moment during quiet hours, not over the
 ceiling. Mission faults wait for presence and quiet hours but do not spend
 that ceiling. Replies, asked moments and live work notices have their own
 gates. An unprompted glance speaks or makes an offer; it does not act.
+A turn of hers nobody asked for that fails (no sign-in, no allowance, the
+model down) leaves nothing in the thread: no error line, no sign-in card.
+The log and the run's record keep it. An answer a person asked for still
+shows its failure (`TurnStart::tells_its_failure`).
 See [perception](perception-spec.md) for conditions worth raising.
 Every scene where she or Ling speaks first, on both devices, is listed in
 [Speaking first](#speaking-first).

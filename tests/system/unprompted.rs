@@ -6,7 +6,9 @@
 //! The engine runs on UTC (`support::process`), so quiet hours are a window
 //! around the clock of the test: now is always inside them.
 
+use crate::heralds::every_row;
 use crate::notes::{held, wait_for};
+use crate::support::engine::RunEnd;
 use crate::support::model::Agent;
 use crate::support::{say, Setup, World};
 use serde_json::{json, Value};
@@ -114,4 +116,62 @@ async fn the_hourly_ceiling_still_holds_a_moment_from_the_app_in_use() {
     beat(&w, Some("dice"), 10).await;
     the_app_tells_her(&w).await;
     assert_held_by(&w, "hourly ceiling").await;
+}
+
+/// Nobody asked for the turn, and her model wants a sign-in: it fails and
+/// the chat holds no line of it. The person's own line to her, on the same
+/// model, still leaves the row the page draws as the sign-in card.
+#[tokio::test]
+async fn an_unasked_turn_that_fails_for_sign_in_leaves_no_row_and_a_persons_does() {
+    let w = World::start(Setup {
+        signed_out: true,
+        ..Setup::default()
+    })
+    .await;
+    set_pet(&w, json!({"model": "fake-sol"})).await;
+
+    let mark = w.mark();
+    beat(&w, Some("dice"), 10).await;
+    the_app_tells_her(&w).await;
+    w.wait_agent(Agent::Yinyue, mark).await;
+    wait_for("her failed run", || {
+        w.engine.log().contains("Agent loop failed: AUTH_REQUIRED")
+    })
+    .await;
+    // Past the moment the row of a failed turn is written.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    let rows = every_row(&w);
+    assert!(
+        rows.contains("snake eyes"),
+        "her kickoff is not there: {rows}"
+    );
+    assert!(
+        !rows.contains("AUTH_REQUIRED"),
+        "her failure is a row: {rows}"
+    );
+    let shown = w
+        .events()
+        .iter()
+        .any(|e| e.to_string().contains("Error: AUTH_REQUIRED"));
+    assert!(!shown, "her failure was sent to the pages");
+
+    let root = w.work();
+    let sid = w
+        .api
+        .create_session(json!({"title": "chat", "project_root": root}))
+        .await;
+    let mark = w.mark();
+    w.api.chat(&sid, &root, "@银月 hello?").await;
+    assert!(matches!(
+        w.wait_run(&sid, Agent::Yinyue, mark).await,
+        RunEnd::Finished
+    ));
+    wait_for("the sign-in row", || {
+        w.raw_rows(&sid).iter().any(|r| {
+            r["content"]
+                .as_str()
+                .is_some_and(|c| c.starts_with("Error: AUTH_REQUIRED"))
+        })
+    })
+    .await;
 }

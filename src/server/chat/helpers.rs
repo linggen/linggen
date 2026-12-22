@@ -65,14 +65,16 @@ pub(crate) fn turn_error_row(err: &anyhow::Error) -> Option<String> {
 /// How a chat turn whose run failed ends. A stopped run ends as a run with
 /// nothing to say (its outcome, `None`): no error line, and the outcome
 /// closes its bubble and has the page load the history again, where the
-/// run's calls show as an interrupted run (`run_calls`). Any other failure
-/// leaves its error line.
+/// run's calls show as an interrupted run (`run_calls`). A turn of hers
+/// nobody asked for ends the same way, whatever it failed on
+/// (`TurnStart::tells_its_failure`). Any other failure leaves its error line.
 pub(super) async fn end_failed_turn(
     ctx: &super::ChatRunCtx,
     run_id: Option<&str>,
     err: &anyhow::Error,
 ) {
-    let Some(line) = turn_error_row(err) else {
+    let row = turn_error_row(err).filter(|_| ctx.start.tells_its_failure());
+    let Some(line) = row else {
         emit_outcome_event(ctx, &AgentOutcome::None, run_id).await;
         return;
     };
@@ -289,7 +291,10 @@ pub(crate) async fn persist_and_emit_with_images(
 /// agent, whose words carry the talk's `run_id`, so the calls made before
 /// them are drawn with them as in a typed turn (`run_calls`).
 pub(crate) fn persist_spoken_line(
-    (store, events_tx): (&crate::state_fs::SessionStore, &crate::engine::event_bus::EventBus),
+    (store, events_tx): (
+        &crate::state_fs::SessionStore,
+        &crate::engine::event_bus::EventBus,
+    ),
     (agent_id, from, content): (&str, &str, &str),
     session_id: &str,
     client_id: &str,
@@ -328,19 +333,28 @@ pub(crate) fn persist_voice_call(
     };
     let call = serde_json::json!({"type": "tool", "tool": tool, "args": args}).to_string();
     let call = voices((agent_id, agent_id, "user"), &call, false);
-    let result = voices((agent_id, "system", agent_id), &format!("Tool {tool}: {result}"), failed);
-    [call, result].iter().all(|row| match store.add_chat_message(session_id, row) {
-        Ok(()) => true,
-        Err(e) => {
-            tracing::warn!("A voice's call could not be kept: {e}");
-            false
-        }
-    })
+    let result = voices(
+        (agent_id, "system", agent_id),
+        &format!("Tool {tool}: {result}"),
+        failed,
+    );
+    [call, result]
+        .iter()
+        .all(|row| match store.add_chat_message(session_id, row) {
+            Ok(()) => true,
+            Err(e) => {
+                tracing::warn!("A voice's call could not be kept: {e}");
+                false
+            }
+        })
 }
 
 /// Saved before it is shown: a page never shows what a reload would not.
 fn keep_and_show(
-    (store, events_tx): (&crate::state_fs::SessionStore, &crate::engine::event_bus::EventBus),
+    (store, events_tx): (
+        &crate::state_fs::SessionStore,
+        &crate::engine::event_bus::EventBus,
+    ),
     session_id: Option<&str>,
     msg: crate::state_fs::sessions::ChatMsg,
     images: Vec<String>,

@@ -96,7 +96,7 @@ async fn a_silent_turn_that_used_a_tool_shows_nothing_after_a_reload() {
 }
 
 /// Every row of every session's thread, as one text.
-fn every_row(w: &World) -> String {
+pub(crate) fn every_row(w: &World) -> String {
     let dir = w.home.linggen_home().join("sessions");
     let mut all = String::new();
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
