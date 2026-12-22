@@ -4,7 +4,8 @@
 // never moves one run's calls or words under another message.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absorbRows, afterSealed, bindRuns, bindSealed, bubbleOfRun, claimForRun, isSealed, runBubbleIndex, sealedSegment } from '../src/lib/runBinding.mts';
+import { absorbRows, afterSealed, bindRuns, bindSealed, bubbleOfRun, claimForRun, cutAtMessage, isSealed, runBubbleIndex, sealedSegment } from '../src/lib/runBinding.mts';
+import { sortByTime } from '../src/lib/timeOrder.mts';
 import type { ChatMessage, ContentBlock } from '../src/types.ts';
 
 const call = (tool: string, status: ContentBlock['status'], id = tool): ContentBlock =>
@@ -244,4 +245,23 @@ test("a call settled failed at the turn's end takes the done its rows saved", ()
   const ended = bubble('a', [call('Bash', 'failed'), words('Slept well.')], { isGenerating: false });
   const out = absorbRows(ended, [row('a', 'Slept well.', [call('Bash', 'done', 's0')])]);
   assert.deepEqual(out.content?.map((b) => b.status), ['done', undefined]);
+});
+
+// A live talk is one run, opened before its first word is heard (2026-12-22, a real voice): the person's words come in
+// one by one, each answered in the run's own rows.
+test('a talk: every answer stands under the line it answers, live and after a load', () => {
+  const T = 1_797_915_800_000;
+  const thinking = bubble('talk', [], { isGenerating: true, isThinking: true, text: 'Thinking...', timestampMs: T });
+  const first = user('Hello.', T + 1000), second = user('I had some tea.', T + 9000);
+  const moved = cutAtMessage(thinking, first.timestampMs!);
+  assert.equal(isSealed(moved), false, 'nothing to seal');
+  const answered = { ...moved, isThinking: false, text: '', content: [words('Hello to you.')] };
+  assert.deepEqual(shownIds(sortByTime([answered, first])), ['Hello.', 'Hello to you.']);
+  const sealed = cutAtMessage(answered, second.timestampMs!);
+  assert.equal(isSealed(sealed), true);
+  const live = bubble('talk', [words('Good.')], { isGenerating: true, timestampMs: T + 10_000 });
+  const saved = [first, row('talk', 'Hello to you.', [], { timestampMs: T + 2000 }), second, row('talk', 'Good.', [], { timestampMs: T + 11_000 })];
+  const bound = bindSealed(saved, [sealed]);
+  assert.deepEqual(shownIds(sortByTime([...bound.rows, ...bound.sealed, afterSealed(live, bound.sealed)])),
+    ['Hello.', 'Hello to you.', 'I had some tea.', 'Good.']);
 });

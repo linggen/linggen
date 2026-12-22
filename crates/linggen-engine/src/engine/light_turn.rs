@@ -41,6 +41,14 @@ pub(crate) fn kept_line(reply: &str) -> Option<String> {
     (!line.is_empty() && !crate::engine::context::is_silence(line)).then(|| line.to_string())
 }
 
+/// The reply's words. No tool is offered here, yet a model whose tail holds
+/// an unfinished job may write a call out as text: from there on it is not
+/// words, and never shown or said.
+fn words_of(reply: &str) -> &str {
+    let call = ["<tool_call>", "<function="].iter().filter_map(|mark| reply.find(mark)).min();
+    reply[..call.unwrap_or(reply.len())].trim()
+}
+
 fn cut(text: &str, max: usize) -> String {
     match text.char_indices().nth(max) {
         Some((at, _)) => format!("{}…", &text[..at]),
@@ -95,7 +103,7 @@ impl AgentEngine {
                 return Err(e);
             }
         };
-        let reply = reply.trim();
+        let reply = words_of(&reply);
         Ok((!reply.is_empty()).then(|| reply.to_string()))
     }
 }

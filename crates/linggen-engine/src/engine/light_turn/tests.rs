@@ -215,3 +215,11 @@ fn light_vs_full_prompt_size() {
     );
     assert!(tokens(&light) * 3 < tokens(&system) + tokens(&schemas));
 }
+
+/// Seen from a real model (2026-12-22): the line, then a call written out.
+#[test]
+fn a_call_written_as_text_is_no_words() {
+    assert_eq!(words_of(" The trial is nearly used up.\n<tool_call> <function=Bash> …"), "The trial is nearly used up.");
+    assert_eq!(words_of("<function=Bash> {}"), "");
+    assert_eq!(words_of(" Plain words. "), "Plain words.");
+}

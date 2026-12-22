@@ -182,7 +182,7 @@ export function handleMessage(item: UiEventOf<'message'>): void {
   const sid = getSessionId(item);
   // The person's row ends no run: one sent mid-turn joins it (fold.rs), and
   // the work so far stays above it.
-  if (from === 'user' && to) chatStore.sealRunBubble(to);
+  if (from === 'user' && to) chatStore.sealRunBubble(to, tsMs);
   const { elapsed: msgElapsed, contextTokens: msgCtxTokens } = sid && from !== 'user' ? agentTracker.clearRun(sid) : {};
 
   // Keep the silence marker even if we missed Yinyue's bubble: saved tool

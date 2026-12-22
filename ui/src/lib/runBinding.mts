@@ -37,6 +37,23 @@ export function sealedSegment(bubble: ChatMessage): ChatMessage {
   };
 }
 
+/** The bubble shows work of the run: words, a call, a subagent — not only its status line ("Thinking…"). */
+const holdsWork = (m: ChatMessage): boolean =>
+  !!(m.content?.length || m.segments?.length || m.subagentTree?.length || m.liveText?.trim())
+  || (!m.isThinking && !!m.text.trim());
+
+/**
+ * The run's bubble as the person's message of `at` joins the run: its work so
+ * far, sealed above the message; with none yet there is nothing to seal, and
+ * the bubble goes on below the message. A live talk is one run opened before
+ * the first word is heard: its empty bubble, sealed, took the rows after that
+ * word for its own, and every answer stood above the line it answered.
+ */
+export function cutAtMessage(bubble: ChatMessage, at: number): ChatMessage {
+  if (holdsWork(bubble)) return sealedSegment(bubble);
+  return { ...bubble, timestampMs: Math.max(bubble.timestampMs ?? 0, at + 1) };
+}
+
 /** A saved row of a run (from the history view), or a sealed block. */
 export const isRunRow = (m: ChatMessage): boolean => !!m.runId && !m.live;
 

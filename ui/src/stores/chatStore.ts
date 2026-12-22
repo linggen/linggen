@@ -30,7 +30,7 @@ import { agentTracker } from '../lib/agentTracker';
 import { confirmSent } from '../lib/sentMessage.mts';
 import { markRun, toldOf, type ToldAloud } from '../lib/toldAloud.mts';
 import { isEventEcho } from '../lib/rowIdentity.mts';
-import { bubbleOfRun, claimForRun, isRunBubble, runBubbleIndex, sealedSegment } from '../lib/runBinding.mts';
+import { bubbleOfRun, claimForRun, cutAtMessage, isRunBubble, runBubbleIndex } from '../lib/runBinding.mts';
 import { loadOutcome, stillOn, type LoadSnapshot } from '../lib/sessionLoad.mts';
 import { computeDisplay, mutate, mutateLast } from './chatMutationHelpers';
 import { useSessionStore } from './sessionStore';
@@ -89,7 +89,7 @@ interface ChatState {
   addSubagentToTree: (parentId: string, entry: SubagentTreeEntry, parentRunId?: string | null) => void;
   /** The person's message joined `agentId`'s running turn: the work so far
    *  stays above it as its own block; the run goes on in a new bubble. */
-  sealRunBubble: (agentId: string) => void;
+  sealRunBubble: (agentId: string, at: number) => void;
   /** A native session's subagent rows against its runs (`subagentRuns.mts`). */
   reconcileSubagents: (runs: AgentRunInfo[]) => void;
   /** `place`: a day's row sent from another page, as the engine named it
@@ -360,11 +360,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
     return next;
   })),
 
-  sealRunBubble: (agentId) => set(mutate((msgs) => {
+  sealRunBubble: (agentId, at) => set(mutate((msgs) => {
     const idx = msgs.findIndex((m) => isRunBubble(m) && m.isGenerating && m.from === agentId);
     if (idx < 0) return msgs;
     const next = [...msgs];
-    next[idx] = sealedSegment(next[idx]);
+    next[idx] = cutAtMessage(next[idx], at);
     return next;
   })),
 

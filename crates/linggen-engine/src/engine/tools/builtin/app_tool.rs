@@ -79,10 +79,8 @@ impl Tool for AppTool {
         let Some(app) = app else {
             anyhow::bail!("AppTool: name the `app` whose action '{tool}' to run");
         };
-        let tool_args = args.args.unwrap_or_else(|| json!({}));
-        if !tool_args.is_object() {
-            anyhow::bail!("AppTool: `args` is the action's args, as an object");
-        }
+        let tool_args = object_args(args.args)
+            .ok_or_else(|| anyhow::anyhow!("AppTool: `args` is the action's args, as an object"))?;
         let (skill, _, _) = tools.app_action(app, tool).await.map_err(|r| anyhow::anyhow!(r.to_string()))?;
         let reach = tools
             .reach_app(&skill.name)
@@ -97,6 +95,17 @@ impl Tool for AppTool {
         };
         ran.map_err(|r| anyhow::anyhow!(r.to_string()))
     }
+}
+
+/// The action's args as an object. Some models write the object inside a
+/// string, however often they are refused: it is read as the object it holds.
+fn object_args(args: Option<Value>) -> Option<Value> {
+    let args = match args {
+        None => return Some(json!({})),
+        Some(Value::String(text)) => serde_json::from_str(&text).ok()?,
+        Some(args) => args,
+    };
+    args.is_object().then_some(args)
 }
 
 /// The action an AppTool call names, as the permission gate asks about it.
@@ -487,6 +496,17 @@ mod tests {
         for (who, tools) in [("limited", limited), ("yinyue", yinyue), ("user only", user_only)] {
             assert!(tools_named(&call(&tools, json!({})).await.unwrap()).is_empty(), "{who} is listed it");
             assert!(call(&tools, tune.clone()).await.is_err(), "{who} ran it");
+        }
+    }
+
+    #[test]
+    fn args_written_as_a_string_are_the_object_they_hold() {
+        let object = json!({ "query": "海阔天空" });
+        assert_eq!(object_args(Some(object.clone())), Some(object.clone()));
+        assert_eq!(object_args(Some(json!(object.to_string()))), Some(object));
+        assert_eq!(object_args(None), Some(json!({})));
+        for not_one in [json!("海阔天空"), json!("[1]"), json!([1]), json!(3)] {
+            assert_eq!(object_args(Some(not_one)), None);
         }
     }
 }
