@@ -50,8 +50,8 @@ phone_seed() { # A|B|C — signed in on the phone
   vm_ssh "$PHONE_VM" "mkdir -p $place && printf 'RIFF' > $place/'$m song.wav'" || return 1
   [ "$1" = A ] && [ ! -e "$RUN/phone/seeded-A" ] || return 0   # the Mac's records: once a run
   mac_api POST /api/sessions "{\"title\": \"$m session\"}" >/dev/null &&
-    mac_api POST /api/memory/add "{\"content\": \"$m: a red bicycle in the hall\"}" >/dev/null &&
-    mac_api POST /api/memory/add "{\"content\": \"$m: mend the bicycle\\n[$(date '+%Y-%m-%d %H:%M')] opened by the gate\", \"status\": \"todo\"}" >/dev/null &&
+    mac_remember "{\"content\": \"$m: a red bicycle in the hall\"}" &&
+    mac_remember "{\"content\": \"$m: mend the bicycle\\n[$(date '+%Y-%m-%d %H:%M')] opened by the gate\", \"status\": \"todo\"}" &&
     touch "$RUN/phone/seeded-A"
 }
 

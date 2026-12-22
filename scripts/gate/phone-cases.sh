@@ -25,6 +25,11 @@ jfield() { jq -r "$1 | if . == null then \"\" else tostring end" <<<"$2" 2>/dev/
 mac_api() { # method path [json body]
   vm_ssh "$PHONE_VM" "curl -fsS -m 20 -X $1 'http://127.0.0.1:9527$2' -H 'content-type: application/json' ${3:+--data-binary @-}" <<<"${3:-}"
 }
+# A memory row through the Mac's own route. An engine just started answers 502 until its embedder is warm: a minute and
+# a half on a busy host (seen 2026-12-22).
+mac_remember() { # json body
+  local i; for ((i = 0; i < 18; i++)); do mac_api POST /api/memory/add "$1" >/dev/null 2>&1 && return 0; sleep 10; done; return 1
+}
 # The row for a check: PASS when the test command holds, else FAIL with the detail.
 check_row() { # check detail-on-pass detail-on-fail command…
   local name="$1" good="$2" bad="$3"; shift 3
@@ -481,7 +486,7 @@ case_E3() {
   # A's mark on the Mac: a session of A's (its id kept for E2) and a memory row, through the Mac's own routes.
   s="$(mac_api POST /api/sessions "{\"title\": \"$mark A's session\"}")"
   jfield .id "$s" >"$RUN/phone/a-session"
-  mac_api POST /api/memory/add "{\"content\": \"$mark: A keeps a red bicycle in the hall\"}" >/dev/null \
+  mac_remember "{\"content\": \"$mark: A keeps a red bicycle in the hall\"}" \
     || record WARN "E3: A's mark on the Mac" "could not write A's memory row through the Mac's own route"
   s="$(phone_py mac-get "/api/sessions/permission?session_id=$(cat "$RUN/phone/a-session")")"
   check_row "E3: control — A's phone may open A's session on the Mac" "HTTP $(jfield .status "$s")" "$(head -c 200 <<<"$s")" [ "$(jfield .status "$s")" = 200 ]
