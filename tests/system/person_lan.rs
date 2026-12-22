@@ -1161,3 +1161,39 @@ async fn a_persons_page_reads_and_writes_their_own_root_of_a_per_account_app() {
     assert!(own.exists(), "their table is in their own root");
     assert_eq!(std::fs::read(&builders).unwrap(), kept, "the builder's table is untouched");
 }
+
+/// A phone that unpairs names itself by the install id it paired with
+/// (`device_id`), not the Mac's row id: the Mac forgets that row and its
+/// token stops working. Another device's install id is not its own, and
+/// that row stays.
+#[tokio::test]
+async fn a_phone_unpairs_itself_by_its_install_id() {
+    let w = World::start(Setup { lan: true, ..Setup::default() }).await;
+    let rows = json!([
+        {
+            "id": "phone-friend", "name": "Friend's phone", "secret": TOKEN, "created_at": 0,
+            "kind": "phone", "contract": 1, "device_id": "install-friend",
+            "account": {"id": "u-friend", "name": "Friend"}, "verified_account": "u-friend",
+        },
+        {
+            "id": "phone-other", "name": "Other phone", "secret": "tok-other-phone", "created_at": 0,
+            "kind": "phone", "contract": 1, "device_id": "install-other",
+        },
+    ]);
+    let file = w.home.linggen_home().join("paired-devices.json");
+    std::fs::write(&file, rows.to_string()).unwrap();
+    let lan = Lan::new(&w);
+    wait_for_the_phone(&lan).await;
+    let rows_now = || std::fs::read_to_string(&file).unwrap();
+
+    let (status, body) = lan.send(reqwest::Method::DELETE, "/api/pair/devices/install-other", None).await;
+    assert_eq!(status, 403, "another device's install id: {body}");
+    assert!(rows_now().contains("phone-other"), "the other device's row stays");
+
+    let (status, body) = lan.send(reqwest::Method::DELETE, "/api/pair/devices/install-friend", None).await;
+    assert_eq!(status, 200, "its own install id: {body}");
+    let left = rows_now();
+    assert!(!left.contains("phone-friend"), "its row is gone: {left}");
+    assert!(left.contains("phone-other"), "only its own row goes: {left}");
+    assert_eq!(lan.status("/api/pair/me", Some(TOKEN)).await, 401, "its token no longer opens the Mac");
+}
