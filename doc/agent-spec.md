@@ -144,9 +144,10 @@ index and the skills listing; it is not a fifth way beside them.
   model often did not look things up; with nothing in hand it missed plain
   needs; with `RunApp` in hand it opened the music app instead of playing. So
   opening an app is an entry in the app's own folder.
-- A voice's prompt says in a few lines what Linggen is and where its guide is
-  (`linggen.dev/guide.md`, read with `WebFetch`); without them she said she did
-  not know.
+- A voice's prompt says what Linggen is, what she can do across the apps, and
+  that there is a guide her text side looks in (`linggen.dev/guide.md`: `WebFetch`
+  on the Mac, `linggen_guide` on the phone); without them she said she did not
+  know. On the phone it also says whether the Mac is paired and in reach.
 - **Where an action may be used.** By default Ling may use an app's action
   from any place. An app marks the ones that make sense only inside it (a
   game's moves, a lesson's record); `page_only` ones stay the page's. Two stay
