@@ -125,14 +125,14 @@ when the turn enters it or takes it up, not on every turn at home.
 
 **Decided 2026-12-04. Built: what a live voice is given** (its prompt, its
 tools, the calls' names), **the talk itself, in the engine** (§ A live talk),
-**the text side that watches beside it** (§ Two sides and the shared view),
+**the text side that works beside it** (§ Two sides and the shared view),
 **and the first page that holds one**, the language lesson on the Mac.
 **Not built:** the phone. A live voice model is another way to
 assemble the same session, as a change of model or of folder is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
 the thread and the folder are the same. While a talk is open the session's text
-model is not shut out: it watches beside the voice and answers what is typed
-(§ Two sides and the shared view). The driver decides three things only: a
+model is not shut out: it works beside the voice on what she hands it, and
+answers what is typed (§ Two sides and the shared view). The driver decides three things only: a
 leaner prompt (one row of the prompt profile), which tools are
 [in hand](agent-spec.md#the-tool-catalogue) with short cards, and who runs the
 loop: the voice service asks for a call, the engine runs it.
@@ -317,6 +317,16 @@ works in (`voice.toml` `[project]`).
 
 ### Two sides and the shared view
 
+**Decided 2026-12-21, replacing the 2026-12-11 watch** (Hanli: 「后台文字模型,
+不应该随时回答, 或者不该把所有回答都给语音模型. 只给状态变化等关键信息, 比如调用工具,
+记忆等. 也不能单独给, 触发语音的一轮」; 「语音是辅助的, 而不是主答. 简单对话, 应该用不到
+文字模型, 只有调用工具等才需要发送文字模型」; 「让语音叫文字的, 会延长等待时间. 我们设计时
+打算让文字异步在后台帮忙」; then 「按你说的做」 on the Antigravity-shaped
+proposal, row hBJlH4WvHA). Why: a look on every spoken line told her what she
+had just said, as a note that opened a turn, and she said it again (phone,
+build 77, 16:48: one 「嗯你好能听见吗？」, three times the same answer; the second
+note invented a name from the old thread and memory was written from it).
+
 One Ling, two models in a live talk. `Side` (`engine/side.rs`) is a closed set:
 **Voice** (the realtime model, there during a talk only) and **Text** (the
 session's text model, always there). `Side::facts()` is the one match that says
@@ -324,57 +334,75 @@ what a side decides, as its default driver. `Side` is not `Driver`: `Driver`
 says who runs one turn's loop, `Side` says which part of Ling this is. Both
 sides are Ling: the same soul, memory, place, gate and thread.
 
-- **The voice talks.** Her hand is `text_side`, one `memory_search` and the
-  place's `live.instant` tools. She hears the person and answers inside her
-  reply.
-- **The text side looks.** `live_talk/watch.rs` starts a **look** (a
-  `TurnStart::BesideTheTalk` turn, the one place that starts one) when a
-  person's spoken row is kept, or when she calls `text_side` `ask` or
-  `remember`. The look has her whole set at the place, her manuals and the
-  memory manual. Its note (`prompts/talk.toml`) rides as the run's last
+- **The voice answers by herself**: small talk, questions, comfort, stories.
+  Nothing she hears starts the text side. Her hand is `text_side`, one
+  `memory_search` and the place's `live.instant` tools.
+- **Instant tools** are the app's, declared `live.instant`
+  ([skill-spec](skill-spec.md#a-live-talk-liveinstant)): one step, no search
+  and no thinking, answered within the call door's ~1.5 s (a slower one is
+  answered `working` and its result told later). The engine runs them at once;
+  no text model.
+- **Work that needs thinking** (a search, several steps, a tool she lacks,
+  files, downloads, a memory kept now) she hands off with `text_side` `ask`
+  or `remember`: answered `taken aN` at once, and she talks on. She never
+  waits for it. Her instruction (`prompts/voice.toml` `[manner]`) says which
+  kinds go there.
+- **The text side works quietly.** `live_talk/watch.rs` starts a **look** (a
+  `TurnStart::BesideTheTalk` turn, the one place that starts one) only for her
+  `ask` or `remember`, and once at hang-up. The look is told only the asks
+  it serves (`prompts/talk.toml` `[look]`): the spoken rows above it are
+  context, never words it answers. A look's note rides as the run's last
   message and is never a row; a reply of `SILENT` leaves nothing, any other
-  reply is kept in the chat. One look runs at a time; rows and asks that come
-  meanwhile reach it at its next step, and one more look follows. Typed words
-  never join a look, steered or not: they wait and run as their own turn
-  (`TurnStart::holds_its_reply`). A look's turn carries its talk
-  (`TurnSettings::look`, `engine/look.rs`): at a place that declares
-  `memory-scan: false` its memory writes are refused unless her voice's
-  `remember` ask is open ([skill-spec](skill-spec.md#memory-scan)). After a
-  rate-limit refusal person rows wait `WATCH_FLOOR` (30 s); an ask never
-  waits. At hang-up one last look reads the rest and finishes what was asked
-  or promised aloud.
+  reply is kept in the chat. One look runs at a time; an ask that comes
+  meanwhile joins it at its next step, and one more look follows when it
+  ended first. Typed words never join a look: they run as their own turn
+  (`TurnStart::holds_its_reply`). **While the talk is open a look keeps no
+  memory** but what her `remember` ask hands it (`engine::look`
+  `look_write_refusal`, the one rule, which the phone keeps too): what they
+  said of themselves is kept by the last look. At a place that declares
+  `memory-scan: false` the last look keeps nothing either
+  ([skill-spec](skill-spec.md#memory-scan)). At hang-up one last look reads
+  the whole talk, keeps what they told about themselves, and finishes what
+  was asked or promised aloud; asks and tasks go on after the hang-up.
 - **`text_side {op}`** (the voice's one tool): `read` gives the view;
   `ask {what}` and `remember {what}` hand work over (answered `taken`, with an
-  ask id); `drop {id}` closes an ask; `answer {card, choice}` answers a card.
-- **`tell_voice {kind, text, for?}`** (the text side's tool; `kind` is `found`,
-  `correct` or `ask_them`): what she should know for her next line, in a
-  sentence or two. It is in hand wherever a talk may open
-  (`takes_a_live_talk`) and answers "no talk is open" when none is. `for`
-  says what it answers: her ask's id, or `them` when it is what the person
-  asked for aloud. **What was asked for is said aloud; what the text side
-  finds or does unasked stays quiet** (2026-12-11). The text side judges which
-  (its prompt and the tool's card); the engine only delivers it, through
-  `Section::weight`. The cases are in `watch_cases.json` (`told`), which the
-  phone runs too. **Where she leads the talk** (a lesson: the app declares
-  `live.told: asked`, `skill-spec.md`) nothing interrupts her but what she
-  asked for: only the first item that answers each of her own asks, and a
-  card, are told; everything else (a Found, a Did, a correction, `for:
-  them`, an unasked `ask_them`) reaches her quietly (Hanli 2026-12-19:
-  「不能打断, 把消息给实时模型就可以了」). One text is told once in a talk:
-  the same words again are refused, "already told in this talk". The look's
-  note says to tell facts, never orders: she leads her talk.
+  ask id); `drop {id}` closes an ask; `answer {card, choice}` answers a card;
+  `posted {on}` turns "keep me posted" on or off.
+- **What the text side hands back** is only the result of work she handed
+  off, a card, and memory written (Hanli 2026-12-21). It tells her through
+  **`tell_voice {kind, text, for?}`** (`kind`: `found`, `correct`,
+  `ask_them`; `for`: her ask's id). It never sends her an answer of its own.
+  How an item reaches her is `Section::weight` alone, one rule for every
+  place:
+  - **told** (said once, at a quiet moment): the first item that answers an
+    open ask of hers (a `tell_voice` naming it, a Did of the run that serves
+    it, or the run's end), and a card;
+  - **quiet** (into her context, no reply asked): everything else — memory
+    written, a Did or a Found nobody asked for, a correction, an unasked
+    question, a second answer to an ask, anything told `for: them`;
+  - **only when she reads**: what is under way (`Doing`) and her asks.
+  One text is told once in a talk: the same words again are refused,
+  "already told in this talk". The cases are `talk_view_cases.json` and
+  `watch_cases.json` (`told`), which the phone runs too; the Mac's page client
+  (`shared/live-talk.js`) and the phone turn a weight into frames and never
+  decide one. (The 2026-12-19 `live.told: asked` of a lesson is now every
+  place's rule, so the key is gone.)
+- **"Keep me posted."** When they ask for it she calls `text_side posted {on:
+  true}`. While it is on and an ask of hers is open, what the text side is
+  doing is told every 30 s (`PROGRESS_EVERY`), the same words never twice
+  (`talk_view::progress_due`, cases in `talk_view_cases.json`). Off by
+  default; it ends with the talk.
 - **The view** is `talk_view` (`src/server/talk_view.rs`), built there alone
   and **never stored**: no file is written, in any session. It is read from
   what the session already records: the thread's rows and the engine's live
   facts (running turns, tasks, plan, open cards). Its parts are `Section`:
-  `Doing`, `Did`, `Found`, `Correction`, `Question`, `Asked`. `Section::weight`
-  alone decides how an item reaches the voice: quiet (into her context, no
-  reply asked), tell (said at a quiet moment), or only when she reads, by
-  what the talk's place declares (`Told`); a page follows the weight, a
-  question too, and never decides one. The cases, declared places among
-  them, are in `talk_view_cases.json`, which the phone runs too. A `Did`
-  exists only when the call's result row says it succeeded, so "noted" is true.
-  A render for her is at most 1,500 characters, open items first.
+  `Doing`, `Did`, `Found`, `Correction`, `Question`, `Asked`. A `Did` exists
+  only when the call's result row says it succeeded, so "noted" is true. A
+  render for her is at most 1,500 characters, open items first.
+- **A background task's end** while a talk of its agent is open stands beside
+  the talk; its note (`talk.toml` `[task_ended]`) says to tell her the result
+  with `for:` her ask's id when her ask started it. Anything else it finds
+  reaches her quietly.
 - **What the page is told** besides calls: `state` (new view items), `typed`
   (the person typed beside the talk), `card_closed`, `card_unasked`. The last
   is told when her `answer` is refused for want of a line that asked the card

@@ -1,7 +1,8 @@
 //! A live talk as one open turn of its session (doc/session.md § Typed or
 //! spoken), with no voice service: this test plays the page, which opens the
 //! talk, sends what a voice asks for and what was said, and stands at `next`.
-//! Beside it the text side looks at what is said (`live_talk::watch`): the
+//! Beside it the text side works on what the voice hands it
+//! (`live_talk::watch`): a look starts only for her ask and at hang-up; the
 //! fake model answers every look SILENT unless a test scripts its looks
 //! (`Setup::looks`); every test that has a typed turn counts its calls.
 
@@ -9,7 +10,7 @@ use crate::app_index::{action, install_app_with, unmarked};
 use crate::person_lan::lan_address;
 use crate::support::model::{slow, Agent, Call, ASKS, LOOK};
 use crate::support::peer::Peer;
-use crate::support::{error, text, tool, Setup, World};
+use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
 
@@ -468,6 +469,10 @@ async fn at_an_app_the_talk_has_its_tools_its_text_and_its_place() {
         "done",
         "the talk goes on"
     );
+    // Lock (2026-12-21): an instant tool runs at once, with no text side:
+    // no look, and no model asked at all.
+    assert!(w.model.looks().is_empty(), "an instant tool started a look");
+    assert!(w.model.calls().is_empty(), "a model was asked for an instant tool");
 
     let cards: Vec<Value> = w
         .events()
@@ -1073,19 +1078,31 @@ fn refused_as_practice(write: &(String, bool, String)) -> bool {
     write.1 && write.2.contains("practice place")
 }
 
-/// At a practice place (`memory-scan: false`) a look beside the talk keeps
-/// no line said in practice: unasked by her voice, its memory writes (an
-/// add, an update) are refused, saying why, and the model's own
-/// `user_directed` does not pass (skill-spec.md § Memory scan; decided in
-/// `tools::memory_mcp`). At a place that declares nothing, the same write
-/// is not refused.
+/// Refused while the talk is open, saying why.
+fn refused_while_open(write: &(String, bool, String)) -> bool {
+    write.1 && write.2.contains("while the talk is open")
+}
+
+/// While the talk is open a look keeps no memory, at any place: the look
+/// her plain ask starts has its writes (an add, an update) refused, saying
+/// why, and the model's own `user_directed` does not pass (Hanli
+/// 2026-12-21; decided in `tools::memory_mcp`). After the hang-up the last
+/// look keeps what was said, except at a practice place (`memory-scan:
+/// false`, skill-spec.md § Memory scan), where a line said in practice is
+/// no fact.
 #[tokio::test]
-async fn at_a_lesson_a_look_keeps_no_practice_line() {
+async fn while_the_talk_is_open_a_look_keeps_no_memory_and_at_a_lesson_none_after() {
     let drill = json!({"content": "Alex has a daughter.", "global": true, "user_directed": true});
     let rewrite = json!({"id": "m-none", "content": "Alex has a daughter.", "user_directed": true});
     let looks = vec![
+        // The school: her ask's look, then the last look.
         tool("mcp__memory__memory_add", drill.clone()),
         tool("mcp__memory__memory_update", rewrite),
+        text("SILENT"),
+        tool("mcp__memory__memory_add", drill.clone()),
+        text("SILENT"),
+        // The studio: the same.
+        tool("mcp__memory__memory_add", drill.clone()),
         text("SILENT"),
         tool("mcp__memory__memory_add", drill),
         text("SILENT"),
@@ -1103,23 +1120,26 @@ async fn at_a_lesson_a_look_keeps_no_practice_line() {
     install_app_with(&w, "studio", "A studio.", front, &look).await;
 
     // Both pages stand in the day's session: each talk's writes are those
-    // after the last. The school's look asks the model three times, the
-    // studio's twice.
+    // after the last.
     let mut writes = Vec::new();
     let mut before = 0;
-    for (n, (app, calls)) in [("school", 3), ("studio", 5)].into_iter().enumerate() {
+    for (n, (app, asked, last)) in [("school", 3, 5), ("studio", 7, 9)].into_iter().enumerate() {
         let sid = w
             .api
             .create_session(json!({"title": app, "skill": app}))
             .await;
         let page = Page::open(&w, &sid, Some(app), json!({})).await;
         let mark = w.mark();
+        let ask = json!({"op": "ask", "what": "the French for yesterday"});
+        page.call(&format!("t{n}"), "text_side", ask).await;
+        until("her ask's look", async || w.model.looks().len() == asked).await;
+        w.finish_run(&sid, Agent::Ling, mark).await;
         let line = format!("p{n}");
         page.say(&[(line.as_str(), "person", "I have seen my daughter yesterday.")])
             .await;
-        until("a look", async || w.model.looks().len() == calls).await;
-        w.finish_run(&sid, Agent::Ling, mark).await;
         page.end().await;
+        until("the last look", async || w.model.looks().len() == last).await;
+        until("its write", async || memory_writes(&w, &sid).len() > before + if n == 0 { 2 } else { 1 }).await;
         let all = memory_writes(&w, &sid);
         writes.push(all[before..].to_vec());
         before = all.len();
@@ -1127,18 +1147,20 @@ async fn at_a_lesson_a_look_keeps_no_practice_line() {
 
     let at_school = &writes[0];
     assert!(
-        at_school.len() == 2 && at_school.iter().all(refused_as_practice),
+        at_school.len() == 3 && refused_while_open(&at_school[0]) && refused_while_open(&at_school[1]),
         "{at_school:?}"
     );
     assert_eq!((&at_school[0].0, &at_school[1].0), (&"memory_add".to_string(), &"memory_update".to_string()));
+    assert!(refused_as_practice(&at_school[2]), "{at_school:?}");
     let at_studio = &writes[1];
     assert!(
-        at_studio.len() == 1 && !at_studio[0].2.contains("practice place"),
+        at_studio.len() == 2 && refused_while_open(&at_studio[0]),
         "{at_studio:?}"
     );
+    assert!(!refused_while_open(&at_studio[1]) && !refused_as_practice(&at_studio[1]), "{at_studio:?}");
     if embedder {
-        assert!(!at_studio[0].1, "kept where nothing is declared: {at_studio:?}");
-        assert!(memory_says(&w, "daughter").await, "the studio's write was kept");
+        assert!(!at_studio[1].1, "the last look keeps where nothing is declared: {at_studio:?}");
+        assert!(memory_says(&w, "daughter").await, "the studio's last write was kept");
     }
     w.assert_all_scripted();
 }
@@ -1671,7 +1693,8 @@ async fn stop_in_the_chat_stops_the_text_side_not_the_talk() {
     let page = Page::open(&w, &sid, None, json!({})).await;
     let voice = talk_run_on_page(&w, &sid).await;
     let mark = w.mark();
-    page.say(&[("p1", "person", "Is the oven off?")]).await;
+    page.call("t1", "text_side", json!({"op": "ask", "what": "is the oven off?"}))
+        .await;
     until("a look", async || w.model.looks().len() == 1).await;
     w.api
         .post("/api/agent-cancel", json!({"run_id": voice}))
@@ -1694,8 +1717,10 @@ async fn stop_in_the_chat_stops_the_text_side_not_the_talk() {
 }
 
 /// A background task's end is told beside the talk while it is open (the
-/// text side tells the voice the result: U4), its notice kept as a row a
-/// later typed turn reads; a page's hidden kickoff still waits for the
+/// text side may tell the voice: U4), its notice kept as a row a later
+/// typed turn reads. The task was typed, no ask of hers: what the text side
+/// tells of it reaches her quietly (2026-12-21: the text side never answers
+/// the talk itself); a page's hidden kickoff still waits for the
 /// talk's end, and neither ends it. That her voice is talking is a note
 /// beside the turn, never the notice's row: the chat shows the notice as it
 /// came.
@@ -1737,7 +1762,7 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
         .chat(&sid, &w.work(), "[HIDDEN] The page says good morning.")
         .await;
     // The task ends during the talk: its turn runs now, and what it told
-    // the voice reaches the page while the talk is open, told.
+    // the voice reaches the page while the talk is open, quietly.
     let items = state_items(&page, |items| {
         items
             .iter()
@@ -1750,7 +1775,7 @@ async fn a_task_end_is_told_beside_the_talk_and_a_kickoff_waits_for_it() {
         .unwrap();
     assert_eq!(
         (&found["section"], &found["weight"]),
-        (&json!("found"), &json!("tell")),
+        (&json!("found"), &json!("quiet")),
         "{found}"
     );
     until("the task end's turn over", async || {
@@ -1866,7 +1891,9 @@ async fn a_task_end_waiting_through_a_switch_to_cascade_is_answered_for_the_ear(
         }
     }
     let voice = Page::open(&w, &sid, None, json!({})).await;
-    voice.say(&[("p1", "person", "Tell me a story.")]).await;
+    voice
+        .call("t1", "text_side", json!({"op": "ask", "what": "a story about a heron"}))
+        .await;
     until("a look", async || w.model.looks().len() == 1).await;
     // The task ends while the look holds the turn: its turn waits behind it.
     std::fs::write(&gate, "").unwrap();
@@ -2589,8 +2616,9 @@ async fn the_text_side_tells_its_voice_while_a_talk_is_open() {
         items.iter().any(|i| i["section"] == "correction")
     })
     .await;
+    // Nobody asked for it: it reaches her quietly (2026-12-21).
     let told = items.iter().find(|i| i["section"] == "correction").unwrap();
-    assert_eq!(told["weight"], "tell");
+    assert_eq!(told["weight"], "quiet");
     assert_eq!(
         told["text"],
         "[your text side] The exam is in May, not March. Correct it in your own words."
@@ -2619,12 +2647,12 @@ async fn the_text_side_tells_its_voice_while_a_talk_is_open() {
     w.assert_all_scripted();
 }
 
-/// Where she leads the talk (an app that declares `live.told: asked`)
-/// nothing unasked interrupts her: a correction and what they asked for
-/// reach her quietly, read from the talk's own place; one text is told once
-/// a talk, the same words again refused.
+/// Nothing unasked interrupts her, at any place (the 2026-12-19 lesson rule,
+/// every place's since 2026-12-21): a correction and a find told for them
+/// reach her quietly; one text is told once a talk, the same words again
+/// refused.
 #[tokio::test]
-async fn where_she_leads_the_talk_unasked_tells_are_quiet() {
+async fn unasked_tells_are_quiet_and_one_text_is_told_once() {
     let correct = json!({"kind": "correct", "text": "It is went, not goed."});
     let for_them = json!({"kind": "found", "for": "them", "text": "Level B1."});
     let script = vec![
@@ -2635,7 +2663,7 @@ async fn where_she_leads_the_talk_unasked_tells_are_quiet() {
     ];
     let w = World::start(Setup::default().script(Agent::Ling, script)).await;
     let look = action("Look", "read", false, "echo looked");
-    install_app_with(&w, "lesson", "A lesson.", "live:\n  instant: [Look]\n  told: asked\n", &look).await;
+    install_app_with(&w, "lesson", "A lesson.", "live:\n  instant: [Look]\n", &look).await;
     let sid = w
         .api
         .create_session(json!({"title": "Lesson", "skill": "lesson"}))
@@ -2681,66 +2709,39 @@ fn told_last(w: &World) -> Vec<String> {
     w.model.looks().iter().map(|c| c.last_user()).collect()
 }
 
-/// A person's line starts a look; lines said while it runs reach it at its
-/// next step, and never start a second run beside it. Its reply, not
-/// SILENT, is kept as hers in the chat.
+/// Lock (Hanli 2026-12-21, phone build 77 at 16:48): one line of his and
+/// her one answer, then silence. No spoken line starts the text side, so
+/// nothing is told to her, no turn of hers is asked, and no memory is
+/// written from the talk or the thread before it. The old watch looked at
+/// his line, told her what she had said, and she said it twice more.
 #[tokio::test]
-async fn a_person_row_starts_a_look_and_never_two_run() {
-    let looks = vec![slow(text("The oven was off an hour ago, I can tell them."))];
-    let kept = "The oven was off an hour ago, I can tell them.";
-    let w = World::start(Setup::default().looks(looks)).await;
+async fn a_spoken_line_starts_no_look_and_silence_opens_no_turn() {
+    let w = World::start(Setup::default()).await;
     let sid = w
         .api
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
         .await;
     let page = Page::open(&w, &sid, None, json!({})).await;
-    let mark = w.mark();
-    page.say(&[("p1", "person", "Is the oven off?")]).await;
-    until("a look", async || w.model.looks().len() == 1).await;
-    page.say(&[
-        ("v1", "ling", "Let me think."),
-        ("p2", "person", "And the lights?"),
-    ])
-    .await;
-    page.say(&[("p3", "person", "Hello?")]).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    assert_eq!(
-        w.model.looks().len(),
-        1,
-        "a second look ran beside the first"
-    );
-    until("the notice read", async || w.model.looks().len() == 2).await;
-    w.finish_run(&sid, Agent::Ling, mark).await;
-    tokio::time::sleep(Duration::from_millis(1500)).await;
-    let told = told_last(&w);
-    assert_eq!(told.len(), 2, "{told:#?}");
-    assert!(
-        told[0].starts_with(LOOK) && told[0].contains("1 new spoken lines"),
-        "{}",
-        told[0]
-    );
-    let notice = &w.model.looks()[1].text();
-    assert!(notice.contains("Said aloud meanwhile"), "{notice}");
-    assert!(
-        notice.contains("you, aloud: Let me think.") && notice.contains("them: And the lights?"),
-        "{notice}"
-    );
-    assert!(notice.contains("them: Hello?"), "{notice}");
-    // Told more after it answered, it answered SILENT: its words stand.
-    assert!(
-        w.raw_rows(&sid)
-            .iter()
-            .any(|r| r["content"] == kept && r["from_id"] == "ling"),
-        "not kept"
-    );
+    let before = w.raw_rows(&sid).len();
+    page.say(&[("p1", "person", "嗯你好能听见吗？")]).await;
+    page.say(&[("v1", "ling", "听得见。我是 Ling，银月也在旁边。有什么想问的，或者想让我做点什么？")])
+        .await;
+    // `next` stands its whole wait: nothing is told to her.
+    let told = page.post("next", json!({"after": 0})).await;
+    assert_eq!(told["events"], json!([]), "{told}");
+    assert!(w.model.looks().is_empty(), "a spoken line started a look");
+    assert!(w.model.calls().is_empty(), "a model was asked: {}", w.model.calls().len());
+    let rows = w.raw_rows(&sid);
+    assert_eq!(rows.len(), before + 2, "only the two lines: {:#?}", &rows[before..]);
+    assert!(memory_writes(&w, &sid).is_empty());
     page.end().await;
     w.assert_all_scripted();
 }
 
-/// An ask of the voice starts a look at once; the voice's own lines start
-/// none.
+/// An ask of the voice starts a look at once, told only her ask; no spoken
+/// line starts one, hers or theirs.
 #[tokio::test]
-async fn an_ask_starts_a_look_and_her_own_lines_start_none() {
+async fn an_ask_starts_a_look_and_no_spoken_line_does() {
     let w = World::start(Setup::default()).await;
     let sid = w
         .api
@@ -2749,11 +2750,12 @@ async fn an_ask_starts_a_look_and_her_own_lines_start_none() {
     let page = Page::open(&w, &sid, None, json!({})).await;
     page.say(&[
         ("v1", "ling", "Good evening."),
+        ("p1", "person", "Long day. My sister moved to Halifax."),
         ("v2", "ling", "How was the shift?"),
     ])
     .await;
     tokio::time::sleep(Duration::from_secs(2)).await;
-    assert!(w.model.looks().is_empty(), "her own lines started a look");
+    assert!(w.model.looks().is_empty(), "a spoken line started a look");
     let mark = w.mark();
     let taken = page
         .call(
@@ -2765,9 +2767,10 @@ async fn an_ask_starts_a_look_and_her_own_lines_start_none() {
     assert_eq!(taken["state"], "done", "{taken}");
     until("a look", async || w.model.looks().len() == 1).await;
     w.finish_run(&sid, Agent::Ling, mark).await;
+    let note = w.model.looks()[0].last_user();
     assert!(
-        w.model.looks()[0].text().contains("a Spanish podcast"),
-        "the look reads the ask"
+        note.starts_with(LOOK) && note.contains("a Spanish podcast") && note.contains("never words for you to answer"),
+        "the look is told her ask, and only to do it: {note}"
     );
     page.end().await;
     w.assert_all_scripted();
@@ -2785,16 +2788,18 @@ async fn a_silent_look_and_its_note_leave_nothing() {
         .await;
     w.turn(&sid, &w.work(), "Hello.", Agent::Ling).await;
     let page = Page::open(&w, &sid, None, json!({})).await;
-    let before = w.raw_rows(&sid).len();
-    let mark = w.mark();
     page.say(&[("p1", "person", "Just checking in.")]).await;
+    let mark = w.mark();
+    page.call("t1", "text_side", json!({"op": "ask", "what": "the weather"}))
+        .await;
+    let before = w.raw_rows(&sid).len();
     w.finish_run(&sid, Agent::Ling, mark).await;
     assert_eq!(w.model.looks().len(), 1);
     let rows = w.raw_rows(&sid);
     assert_eq!(
         rows.len(),
-        before + 1,
-        "only the spoken line: {:#?}",
+        before,
+        "the look left a row: {:#?}",
         &rows[before..]
     );
     page.end().await;
@@ -2850,70 +2855,6 @@ async fn a_look_goes_on_after_the_hang_up_and_lands_a_row() {
         told_last(&w).iter().any(|t| t.contains("has just ended"))
     })
     .await;
-    w.assert_all_scripted();
-}
-
-/// A look the rate limit refused holds person lines back for the floor; an
-/// ask still starts one at once.
-#[tokio::test]
-async fn a_rate_limited_look_holds_lines_back_but_not_asks() {
-    let w = World::start(Setup::default().looks(vec![error(429, "slow down")])).await;
-    let sid = w
-        .api
-        .create_session(json!({"title": "Chat", "project_root": w.work()}))
-        .await;
-    let page = Page::open(&w, &sid, None, json!({})).await;
-    let mark = w.mark();
-    page.say(&[("p1", "person", "Is the oven off?")]).await;
-    w.finish_run(&sid, Agent::Ling, mark).await;
-    let refused = w.model.looks().len();
-    assert!(refused >= 1);
-    page.say(&[("p2", "person", "Hello?")]).await;
-    tokio::time::sleep(Duration::from_secs(3)).await;
-    assert_eq!(
-        w.model.looks().len(),
-        refused,
-        "a line started a look under the floor"
-    );
-    page.call(
-        "t1",
-        "text_side",
-        json!({"op": "ask", "what": "the weather"}),
-    )
-    .await;
-    until("a look for the ask", async || {
-        w.model.looks().len() > refused
-    })
-    .await;
-    page.end().await;
-    w.assert_all_scripted();
-}
-
-/// Hung up under the floor: the last look takes its place at once, never
-/// after the floor (a turn that waited for the talk would go first).
-#[tokio::test]
-async fn the_last_look_after_the_hang_up_never_waits_for_the_floor() {
-    let w = World::start(Setup::default().looks(vec![error(429, "slow down")])).await;
-    let sid = w
-        .api
-        .create_session(json!({"title": "Chat", "project_root": w.work()}))
-        .await;
-    let page = Page::open(&w, &sid, None, json!({})).await;
-    let mark = w.mark();
-    page.say(&[("p1", "person", "Is the oven off?")]).await;
-    w.finish_run(&sid, Agent::Ling, mark).await;
-    page.say(&[("p2", "person", "Bye then.")]).await;
-    let ended = Instant::now();
-    assert_eq!(page.post("end", json!({})).await["state"], "ended");
-    until("the last look", async || {
-        told_last(&w).iter().any(|t| t.contains("has just ended"))
-    })
-    .await;
-    assert!(
-        ended.elapsed() < Duration::from_secs(15),
-        "it waited for the floor: {:?}",
-        ended.elapsed()
-    );
     w.assert_all_scripted();
 }
 
@@ -3009,6 +2950,38 @@ async fn an_ask_is_closed_by_what_its_look_did() {
     w.assert_all_scripted();
 }
 
+/// "Keep me posted" (her `text_side posted`, 2026-12-21): off, nothing is
+/// told while her ask runs; on, progress on it is told once 30 s have gone,
+/// with what the text side is doing, and the same words are not told again.
+#[tokio::test]
+async fn keep_me_posted_tells_progress_on_her_ask() {
+    let looks = vec![tool("Bash", json!({"cmd": "sleep 45"})), text("SILENT")];
+    let w = World::start(Setup::default().looks(looks)).await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Chat", "project_root": w.work()}))
+        .await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let posted = page.call("k1", "text_side", json!({"op": "posted", "on": true})).await;
+    assert_eq!(posted["state"], "done", "{posted}");
+    page.call("t1", "text_side", json!({"op": "ask", "what": "download the 90s set"}))
+        .await;
+    let started = Instant::now();
+    let items = state_items(&page, |items| items.iter().any(|i| i["section"] == "doing")).await;
+    assert!(started.elapsed() >= Duration::from_secs(25), "told too soon: {:?}", started.elapsed());
+    let progress: Vec<&Value> = items.iter().filter(|i| i["section"] == "doing").collect();
+    assert_eq!(progress.len(), 1, "{items:#?}");
+    assert_eq!(progress[0]["weight"], "tell");
+    let text = progress[0]["text"].as_str().unwrap();
+    assert!(
+        text.contains("still working on your ask") && text.contains("download the 90s set") && text.contains("Bash"),
+        "{text}"
+    );
+    let off = page.call("k2", "text_side", json!({"op": "posted", "on": false})).await;
+    assert_eq!(off["result"], "posted: off", "{off}");
+    page.end().await;
+}
+
 /// An ask whose look hands the work to a background task it started is
 /// told to go on there, not done: the task carries the run that started it.
 #[tokio::test]
@@ -3064,8 +3037,10 @@ async fn an_ask_joins_the_run_in_flight() {
         .await;
     let page = Page::open(&w, &sid, None, json!({})).await;
     let mark = w.mark();
-    page.say(&[("p1", "person", "Is the oven off?")]).await;
+    page.call("t0", "text_side", json!({"op": "ask", "what": "is the oven off?"}))
+        .await;
     until("a look", async || w.model.looks().len() == 1).await;
+    page.say(&[("p1", "person", "And the lights?")]).await;
     page.call(
         "t1",
         "text_side",
@@ -3127,7 +3102,8 @@ async fn typed_words_are_never_taken_into_a_look() {
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
         .await;
     let page = Page::open(&w, &sid, None, json!({})).await;
-    page.say(&[("p1", "person", "Is the oven off?")]).await;
+    page.call("t1", "text_side", json!({"op": "ask", "what": "is the oven off?"}))
+        .await;
     until("a look", async || w.model.looks().len() == 1).await;
     assert_eq!(
         w.api.chat(&sid, &w.work(), "TYPED-WORDS").await["status"],

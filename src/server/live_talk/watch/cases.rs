@@ -11,23 +11,22 @@
 //! Rewrite it after a change on purpose:
 //! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh live_talk::watch::cases`.
 //!
-//! What is in it: which kept line starts a look; what a look's reply keeps
-//! and whether the look failed; how a notice quotes a spoken line; when the
-//! rate limit's floor holds; how what a look tells or does reaches the
-//! voice (`told`: what was asked for is said aloud, what is found or done
-//! unasked stays quiet, built through the view, `talk_view::Section::weight`;
-//! the whole view is held by `talk_view_cases.json`); whether a look's
-//! memory write is kept at a practice place (`practice`: the words, and
-//! the rule `engine::look::practice_refusal` over the talk's asks, read as
-//! `Talk::remembers` reads them). Not in it: the order of looks (one at a time,
-//! what comes meanwhile), and where an ask goes — the phone differs there on
-//! purpose (`talk_watch.dart`'s header).
+//! What is in it: what a look's reply keeps and whether the look failed;
+//! how what a look tells or does reaches the voice (`told`: only the
+//! result of what she handed off is said aloud, all else reaches her
+//! quietly, built through the view, `talk_view::Section::weight`; the whole
+//! view is held by `talk_view_cases.json`); whether a look's memory write is
+//! kept (`practice`: the words, and the rule
+//! `engine::look::look_write_refusal` over the talk's asks, read as
+//! `Talk::remembers` reads them). No spoken line starts a look any more
+//! (2026-12-21), so there is no rule of it to export: the phone's lock is
+//! its own test, and the 16:48 talk is a case of `talk_view_cases.json`.
+//! Not in it: the order of looks (one at a time, what comes meanwhile), and
+//! where an ask goes — the phone differs there on purpose
+//! (`talk_watch.dart`'s header).
 
-use super::super::rows::Who;
 use super::*;
-use crate::cannot_run::CannotRun;
-use crate::engine::look::{practice_refusal, PRACTICE_PLACE};
-use crate::provider::error::ProviderErrorKind;
+use crate::engine::look::{look_write_refusal, PRACTICE_PLACE, TALK_OPEN};
 use crate::server::talk_view::{FOR_THEM, TELL_VOICE, TEXT_SIDE};
 use serde_json::{json, Value};
 
@@ -36,22 +35,8 @@ const FILE: &str = "src/server/live_talk/watch_cases.json";
 /// The agent a look runs as in the cases.
 const AGENT: &str = "ling";
 
-/// Which kept lines start a look.
-fn lines() -> Vec<Value> {
-    let case = |name: &str, who: Who, word: &str| json!({"name": name, "who": word, "gets": {"looks": who.starts_a_look()}});
-    vec![
-        case("a person's line starts a look", Who::Person, "person"),
-        case(
-            "her own line starts no look: the look would tell her what she said, and she would say it again",
-            Who::Ling,
-            "ling",
-        ),
-    ]
-}
-
-/// How a look ended: its reply (a run that completed), or how its model
-/// refused it. `error`: `failed` (a provider failure), `rate_limit`,
-/// `usage_limit`.
+/// How a look ended: its reply (a run that completed), or that its model
+/// failed it (`error: failed`).
 fn looks() -> Vec<Value> {
     let reply = |name: &str, reply: &str| json!({"name": name, "reply": reply});
     let error = |name: &str, error: &str| json!({"name": name, "error": error});
@@ -73,14 +58,6 @@ fn looks() -> Vec<Value> {
         ),
         reply("SILENT inside a sentence is words", "I will stay silent"),
         error("a provider failure fails the look", "failed"),
-        error(
-            "a rate limit fails the look and holds the next",
-            "rate_limit",
-        ),
-        error(
-            "a used-up allowance fails the look and holds the next",
-            "usage_limit",
-        ),
     ]
     .into_iter()
     .map(|mut case| {
@@ -94,79 +71,21 @@ fn looks() -> Vec<Value> {
 /// loop leaves it (a reply, even none, completes: `held_loop_tests`), then
 /// the watch's own rules.
 fn look_outcome(case: &Value) -> Value {
-    let provider = |kind| CannotRun::Provider { model: None, kind };
-    let (status, why) = match case["error"].as_str() {
-        None => (AgentRunStatus::Completed, None),
-        Some("failed") => (
-            AgentRunStatus::Failed,
-            Some(provider(ProviderErrorKind::Server5xx)),
-        ),
-        Some("rate_limit") => (
-            AgentRunStatus::Failed,
-            Some(provider(ProviderErrorKind::RateLimit)),
-        ),
-        Some("usage_limit") => (
-            AgentRunStatus::Failed,
-            Some(CannotRun::UsageLimit {
-                model: None,
-                resets_at: "later".into(),
-                resets_in_secs: 60,
-            }),
-        ),
+    let status = match case["error"].as_str() {
+        None => AgentRunStatus::Completed,
+        Some("failed") => AgentRunStatus::Failed,
         Some(other) => panic!("no such error: {other}"),
     };
-    let ended = ended_of(Some("r1".into()), Some((status, why)));
+    let ended = ended_of(Some("r1".into()), Some(status));
     let kept = case["reply"]
         .as_str()
         .and_then(|reply| reply_kept(AGENT, reply));
-    json!({"kept": kept, "failed": ended.failed, "rate_limited": ended.rate_limited})
+    json!({"kept": kept, "failed": ended.failed})
 }
 
-/// How a notice quotes a spoken line.
-fn quotes() -> Vec<Value> {
-    let long = "word ".repeat(200);
-    [
-        ("person", "  I moved to Halifax.  "),
-        ("ling", "Since when?"),
-        ("person", long.as_str()),
-    ]
-    .into_iter()
-    .map(|(who, words)| json!({"who": who, "words": words, "gets": quoted(who == "person", words)}))
-    .collect()
-}
-
-/// When a person's row waits for the floor: `ends_in_ms` from now (null:
-/// no floor; 0: it is over now).
-fn floor() -> Vec<Value> {
-    let now = Instant::now();
-    let case = |name: &str, ends_in_ms: Option<u64>, hung_up: bool| {
-        let st = State {
-            floor_until: ends_in_ms.map(|ms| now + Duration::from_millis(ms)),
-            hung_up,
-            ..Default::default()
-        };
-        json!({"name": name, "ends_in_ms": ends_in_ms, "hung_up": hung_up,
-               "gets": {"holds": floor_holds(&st, now).is_some()}})
-    };
-    vec![
-        case("no floor holds nothing", None, false),
-        case(
-            "a floor still ahead holds a person's row",
-            Some(1_000),
-            false,
-        ),
-        case("a floor that is over holds nothing", Some(0), false),
-        case(
-            "the hang-up's last look waits for no floor",
-            Some(1_000),
-            true,
-        ),
-    ]
-}
-
-/// How what a look tells or does reaches the voice (Hanli 2026-12-11: what
-/// the person asked for is said aloud; what the text side finds or does
-/// unasked stays quiet). Each case: what was said and asked, then one thing
+/// How what a look tells or does reaches the voice (Hanli 2026-12-21: only
+/// the result of work she handed off is said aloud; the text side never
+/// answers the talk itself). Each case: what was said and asked, then one thing
 /// of the look's (`look`: a `tell_voice`'s args, or an app's write action
 /// with the run that made it), and the item it becomes, built through the
 /// view (`talk_view::cases::outcome`). `served`: the voice's ask `a1` is
@@ -182,15 +101,15 @@ fn told() -> Vec<Value> {
     };
     vec![
         tell(
-            "a find for what they asked aloud is told",
+            "a find told for them, answering the talk itself, stays quiet",
             "found",
             Some(FOR_THEM),
         ),
         tell("a find for her ask is told", "found", Some("a1")),
         tell("a find nobody asked for stays quiet", "found", None),
         tell("a find for no ask open stays quiet", "found", Some("a9")),
-        tell("a correction is told", "correct", None),
-        tell("a question for them is told", "ask_them", None),
+        tell("a correction nobody asked for stays quiet", "correct", None),
+        tell("a question nobody asked for stays quiet", "ask_them", None),
         did("a thing done for her ask is told, naming it", true),
         did("a thing done unasked stays quiet, naming it", false),
     ]
@@ -233,17 +152,46 @@ fn told_item(case: &Value) -> Value {
 }
 
 /// Whether a look's memory write is kept (Hanli 2026-12-19: a line said in
-/// practice is not a fact about them). Each case: the place (`practice`: it
-/// declares `memory-scan: false`; `other`: nothing), and the voice's asks
-/// in this talk, `a1` on, each a `remember` or a plain `ask`, maybe
-/// `dropped`, and `over` once the run serving it ended (`failed` or not;
-/// null: still served). A typed turn and the after-class turn are no looks,
-/// and are not here: they write as ever.
+/// practice is not a fact about them; 2026-12-21: while the talk is open a
+/// look keeps only what her remember ask hands it). Each case: whether the
+/// talk is still open (`talk_open`; the cases that do not say are the last
+/// look's, after the hang-up), the place (`practice`: it declares
+/// `memory-scan: false`; `other`: nothing), and the voice's asks in this
+/// talk, `a1` on, each a `remember` or a plain `ask`, maybe `dropped`, and
+/// `over` once the run serving it ended (`failed` or not; null: still
+/// served). A typed turn and the after-class turn are no looks, and are not
+/// here: they write as ever.
 fn practice() -> Vec<Value> {
     let ask = |op: &str, dropped: bool, over: Option<bool>| json!({"op": op, "dropped": dropped, "over": over});
-    let case = |name: &str, place: &str, asks: Vec<Value>| json!({"name": name, "place": place, "asks": asks});
+    let case = |name: &str, place: &str, asks: Vec<Value>| json!({"name": name, "place": place, "asks": asks, "talk_open": false});
     let open = |op| ask(op, false, None);
+    let during = |name: &str, place: &str, asks: Vec<Value>| json!({"name": name, "place": place, "asks": asks, "talk_open": true});
     vec![
+        during(
+            "while the talk is open a look's write is refused, at any place",
+            "other",
+            vec![],
+        ),
+        during(
+            "while the talk is open her plain ask warrants no write",
+            "other",
+            vec![open("ask")],
+        ),
+        during(
+            "while the talk is open her remember ask warrants the write",
+            "other",
+            vec![open("remember")],
+        ),
+        during(
+            "while the talk is open her remember ask, dropped, warrants nothing",
+            "other",
+            vec![ask("remember", true, None)],
+        ),
+        during(
+            "while a practice talk is open her remember ask warrants the write",
+            "practice",
+            vec![open("remember")],
+        ),
         case(
             "at a practice place a look's write is refused",
             "practice",
@@ -284,54 +232,56 @@ fn practice() -> Vec<Value> {
             ],
         ),
         case(
-            "a place that declares nothing keeps the write",
+            "after the hang-up a place that declares nothing keeps the last look's write",
             "other",
             vec![],
         ),
         case(
-            "a place that declares nothing needs no ask",
+            "after the hang-up a place that declares nothing needs no ask",
             "other",
             vec![ask("remember", true, None)],
         ),
     ]
     .into_iter()
     .map(|mut case| {
-        case["gets"] = json!({"kept": practice_kept(&case)});
+        let refused = practice_kept(&case);
+        case["gets"] = json!({"kept": refused.is_none(), "refused": refused});
         case
     })
     .collect()
 }
 
-/// Whether one `practice` case's write is kept: its asks as the watch holds
-/// them, read through the engine's own rule.
-fn practice_kept(case: &Value) -> bool {
+/// Whether one `practice` case's write is refused, and with what words
+/// (null: kept): its asks as the watch holds them, read through the
+/// engine's own rule.
+fn practice_kept(case: &Value) -> Option<&'static str> {
     let mut asks = HashMap::new();
     for (n, ask) in case["asks"].as_array().unwrap().iter().enumerate() {
         let mut serving = Serving {
             by: By::Look(1),
             over: ask["over"].as_bool(),
             remember: ask["op"] == "remember",
+            what: String::new(),
         };
         if ask["dropped"] == true {
             serving.dropped();
         }
         asks.insert(format!("a{}", n + 1), serving);
     }
-    practice_refusal(case["place"] == "practice", || remember_open(&asks)).is_none()
+    look_write_refusal(
+        case["talk_open"] == true,
+        case["place"] == "practice",
+        || remember_open(&asks),
+    )
 }
 
 /// The file as the engine says it now.
 fn exported() -> Value {
     json!({
-        "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet. practice: whether a look's memory write is kept (engine/look.rs practice_refusal), at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served); refused: what a refused write is told.",
-        "floor_secs": WATCH_FLOOR.as_secs(),
-        "said_chars": SAID_CHARS,
-        "lines": lines(),
+        "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
         "looks": looks(),
-        "quotes": quotes(),
-        "floor": floor(),
         "told": told(),
-        "practice": {"refused": PRACTICE_PLACE, "cases": practice()},
+        "practice": {"refused": {"talk_open": TALK_OPEN, "practice": PRACTICE_PLACE}, "cases": practice()},
     })
 }
 
@@ -349,18 +299,13 @@ fn the_case_file_for_the_phone_is_current() {
     assert!(kept == now, "{FILE} is not what the engine says now: rewrite it (LINGGEN_WRITE_CASES=1) and give the phone its copy");
 }
 
-/// The two rules the phone broke, said plainly: her line starts no look;
-/// an empty answer is SILENT and no failure.
+/// An empty answer is SILENT and no failure (the phone broke it once,
+/// 2026-12-11).
 #[test]
-fn her_line_starts_no_look_and_an_empty_look_is_silent() {
-    assert!(Who::Person.starts_a_look());
-    assert!(!Who::Ling.starts_a_look());
+fn an_empty_look_is_silent() {
     let empty = looks()
         .into_iter()
         .find(|case| case["reply"] == "")
         .unwrap();
-    assert_eq!(
-        empty["gets"],
-        json!({"kept": null, "failed": false, "rate_limited": false})
-    );
+    assert_eq!(empty["gets"], json!({"kept": null, "failed": false}));
 }

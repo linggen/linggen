@@ -13,10 +13,9 @@
 //! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh talk_view::cases`.
 //!
 //! A case's input is in neither side's storage shape: rows are a list of
-//! `{side, person}` lines and `{side, tool, args, result?, failed?, run?,
+//! `{side, person}` and `{side, ling}` lines and `{side, tool, args, result?, failed?, run?,
 //! place?, when?}` calls (a call with no `result` still runs); `live` is the
-//! engine's live facts (`Live`), with `told` the word the talk's place
-//! declares (`live.told`).
+//! engine's live facts (`Live`).
 
 use super::*;
 use crate::server::live_talk::text_side::{Refused, OPS};
@@ -55,6 +54,10 @@ fn rows_of(lines: &Value) -> Vec<ChatMsg> {
     for line in lines.as_array().unwrap() {
         if let Some(words) = line["person"].as_str() {
             rows.push(row("user", "ling", words, line));
+            continue;
+        }
+        if let Some(words) = line["ling"].as_str() {
+            rows.push(row("ling", "user", words, line));
             continue;
         }
         let tool = line["tool"].as_str().unwrap();
@@ -124,10 +127,6 @@ fn live_of(live: &Value) -> Live {
                 .collect(),
             looking: serde_json::from_value(served["looking"].clone()).unwrap_or(None),
         },
-        told: Told::declared(Some(&crate::engine::skill::record::LiveDecl {
-            told: live["told"].as_str().map(str::to_string),
-            ..Default::default()
-        })),
     }
 }
 
@@ -144,9 +143,10 @@ pub(crate) fn outcome(case: &Value) -> Value {
         .items()
         .into_iter()
         .map(|item| {
-            let mut told = item.told(view.told);
+            let mut told = item.told();
             told["open"] = json!(item.open);
             told["answers"] = json!(item.answers);
+            told["waits"] = json!(item.waits);
             told
         })
         .collect();
@@ -201,9 +201,9 @@ fn question(asks: &str, permission: bool) -> Value {
 }
 
 /// A lesson's talk: her asks answered, once and again, and what the text
-/// side tells unasked; the same rows at a place that declares `told:
-/// asked` and at one that declares nothing.
-fn lesson(told: Option<&str>) -> Value {
+/// side tells unasked. The same at every place (Hanli 2026-12-21: the
+/// 2026-12-19 lesson rule is every place's now).
+fn lesson() -> Value {
     let rows = json!([
         {"side": "voice", "person": "I goed to the park yesterday."},
         ask("ask", "note their level", "a0"),
@@ -217,19 +217,23 @@ fn lesson(told: Option<&str>) -> Value {
         tell("found", "exhausted", Some("a2")),
         ask("ask", "their weak points", "a4"),
     ]);
-    let mut live = json!({
+    let live = json!({
         "app_writes": [["lingyu", "Fact"]],
         "served": {"asks": {"a0": ["r1", null], "a4": ["r3", false]}},
         "cards": [{"id": "w1", "asks": "May I write /p/notes.md?", "question": question("May I write /p/notes.md?", true)}],
     });
-    let name = match told {
-        Some(word) => {
-            live["told"] = json!(word);
-            "a place that declares told: asked says aloud only the first answer to each of her asks, and a card; all else reaches her quietly"
-        }
-        None => "the same lesson at a place that declares nothing: what was asked for, a correction and a question are said aloud",
-    };
+    let name = "only the first answer to each of her asks, and a card, are said aloud; a correction, a question, a find for them and a second answer reach her quietly";
     json!({"name": name, "rows": rows, "live": live})
+}
+
+/// The talk of 2026-12-21 16:48 on the phone (build 77): one line of his,
+/// her answer, then nothing. Nothing the text side holds reaches her, so
+/// nothing opens a turn of hers; the view is empty.
+fn the_1648_talk() -> Value {
+    json!({"name": "his one line and her answer leave nothing to tell her: silence after a reply opens no turn (16:48, build 77)", "empty": true, "rows": [
+        {"side": "voice", "person": "嗯你好能听见吗？"},
+        {"side": "voice", "ling": "听得见。我是 Ling，银月也在旁边。有什么想问的，或者想让我做点什么？"},
+    ], "live": {}})
 }
 
 /// The cases: each part of the view, alone and together.
@@ -268,7 +272,7 @@ fn inputs() -> Vec<Value> {
             {"side": "voice", "tool": TEXT_SIDE, "args": {"op": "ask", "what": "find a flight", "asked": "a4"}, "result": "taken a4", "when": 100},
         ], "live": {"served": {"asks": {"a0": ["r1", false], "a2": ["r2", true], "a4": ["r3", false]}},
                     "tasks": [{"id": "t1", "title": "cargo test", "run": "r1", "started_at": 101_000}]}}),
-        json!({"name": "what they asked for aloud is told, naming it; what is found or done unasked stays quiet; a Did names what it did, with no place on the phone", "rows": [
+        json!({"name": "the text side never answers the talk: a find told for them, a find and a deed nobody asked for all stay quiet; a Did names what it did, with no place on the phone", "rows": [
             {"side": "voice", "person": "Play me 听海."},
             {"side": "text", "tool": "dj_play", "args": {"songs": ["张惠妹 - 听海.mp3"], "shuffle": false}, "result": "playing"},
             tell("found", "Playing 听海 by 张惠妹 now.", Some(FOR_THEM)),
@@ -298,9 +302,69 @@ fn inputs() -> Vec<Value> {
             .chain((0..7).map(|n| tell("found", &format!("{n}: {long}"), None)))
             .chain((0..4).map(|n| tell("correct", &format!("Wrong {n}."), None)))
             .collect::<Vec<_>>(), "live": quiet}),
-        lesson(Some("asked")),
-        lesson(None),
+        json!({"name": "a Did of the run still serving her ask waits for its words; her text side's words, when they come, are the answer and the Did gives way", "rows": [
+            ask("ask", "write my notes", "a0"),
+            {"side": "text", "tool": "Write", "args": {"path": "notes.md"}, "result": "ok", "run": "r1"},
+            ask("ask", "save the draft", "a2"),
+            {"side": "text", "tool": "Edit", "args": {"path": "draft.md"}, "result": "ok", "run": "r2"},
+            tell("found", "The draft is saved.", Some("a2")),
+        ], "live": {"served": {"asks": {"a0": ["r1", null], "a2": ["r2", null]}}}}),
+        json!({"name": "memory kept for her remember ask is quiet: it answers the ask, nothing is said", "rows": [
+            ask("remember", "they like figs", "a0"),
+            {"side": "text", "tool": "mcp__memory__memory_add", "args": {"content": "likes figs"}, "result": "kept", "run": "r1"},
+        ], "live": {"served": {"asks": {"a0": ["r1", null]}}}}),
+        lesson(),
+        the_1648_talk(),
     ]
+}
+
+/// "Keep me posted": what progress says and whether it is told, after
+/// `since_secs` since it was turned on or last told, with `last` the words
+/// told last. Rows and live as the view's cases.
+fn progress_cases() -> Vec<Value> {
+    let rows = json!([
+        ask("ask", "download the 90s set", "a0"),
+        {"side": "text", "tool": "dj_search", "args": {"q": "90s"}, "run": "r1"},
+    ]);
+    let live = json!({"served": {"asks": {"a0": ["r1", null]}}, "tasks": [{"id": "t1", "title": "download 12 songs", "activity": "3 of 12", "run": "r1"}]});
+    let case = |name: &str, rows: &Value, since: u64, last: Option<&str>| json!({"name": name, "rows": rows, "live": live, "since_secs": since, "last": last});
+    let open = "still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)";
+    let answered = json!([
+        ask("ask", "download the 90s set", "a0"),
+        tell("found", "All 12 songs are in.", Some("a0")),
+    ]);
+    vec![
+        case(
+            "with an ask open, progress is told 30 s after it was turned on",
+            &rows,
+            30,
+            None,
+        ),
+        case("not before", &rows, 29, None),
+        case("the same words are never told twice", &rows, 45, Some(open)),
+        case(
+            "new words are told",
+            &rows,
+            45,
+            Some("still working on your ask a0 (\"download the 90s set\")"),
+        ),
+        case(
+            "with no ask open there is nothing to tell",
+            &answered,
+            60,
+            None,
+        ),
+    ]
+    .into_iter()
+    .map(|mut case| {
+        let view = build(&rows_of(&case["rows"]), 0, &live_of(&case["live"]));
+        let since = Duration::from_secs(case["since_secs"].as_u64().unwrap());
+        let due = progress_due(since, view.progress(), case["last"].as_str());
+        let item = due.then(|| view.progress_item(1).unwrap().told());
+        case["gets"] = json!({"line": view.progress(), "due": due, "item": item});
+        case
+    })
+    .collect()
 }
 
 /// The file as the engine says it now.
@@ -323,25 +387,18 @@ fn exported() -> Value {
                 json!(n)
             }
         };
-        let weight = |answers: bool, for_them: bool, told: Told| {
-            let item = Item {
-                answers: answers.then(|| "a0".to_string()),
-                for_them,
-                ..Item::new("x".into(), section, String::new(), 0)
-            };
-            section.weight(&item, told)
+        let weight = |set: fn(&mut Item)| {
+            let mut item = Item::new("x".into(), section, String::new(), 0);
+            set(&mut item);
+            section.weight(&item)
         };
-        let weights = |told: Told| {
-            json!({"weight": weight(false, false, told), "weight_answering": weight(true, false, told),
-                   "weight_for_them": weight(false, true, told)})
-        };
-        let mut out = json!({"section": section, "items": cap(caps.items), "chars": cap(caps.chars)});
-        out.as_object_mut().unwrap().extend(weights(Told::Wanted).as_object().unwrap().clone());
-        out["told_asked"] = weights(Told::declared(Some(&crate::engine::skill::record::LiveDecl {
-            told: Some("asked".into()),
-            ..Default::default()
-        })));
-        out
+        json!({"section": section, "items": cap(caps.items), "chars": cap(caps.chars),
+               "weight": weight(|_| {}),
+               "weight_answering": weight(|i| i.answers = Some("a0".into())),
+               "weight_again": weight(|i| (i.answers, i.again) = (Some("a0".into()), true)),
+               "weight_for_them": weight(|i| i.for_them = true),
+               "weight_memory": weight(|i| (i.answers, i.memory) = (Some("a0".into()), true)),
+               "weight_progress": weight(|i| i.progress = true)})
     })
     .collect();
     let ops: Vec<Value> = OPS
@@ -360,14 +417,15 @@ fn exported() -> Value {
         })
         .collect();
     json!({
-        "about": "The view a voice's text side keeps (src/server/talk_view.rs), as cases: built by the engine's test (talk_view::cases) and read by the phone's text side (linggen-mobile: the same file). Rows: {side, person} lines and {side, tool, args, result?, failed?, run?, place?, when?} calls; live: the engine's live facts. Gets: items open first then newest, each told with the marker; pushed: what reaches a voice unasked; render: what text_side{read} answers; at_open: what a voice is told as it opens.",
+        "about": "The view a voice's text side keeps (src/server/talk_view.rs), as cases: built by the engine's test (talk_view::cases) and read by the phone's text side (linggen-mobile: the same file). Rows: {side, person} lines and {side, tool, args, result?, failed?, run?, place?, when?} calls; live: the engine's live facts. Gets: items open first then newest, each told with the marker; pushed: what reaches a voice unasked; render: what text_side{read} answers; at_open: what a voice is told as it opens. sections: each section's caps and its weight for an item that answers nothing, answers her ask, answers it again, is told for them, is memory kept for her ask, is progress. progress: keep me posted (text_side posted): the line, whether it is due since_secs after it was turned on or last told, with last the words told last, and the item told.",
         "marker": MARKER,
         "render_chars": RENDER_CHARS,
-        "limits": {"doing_tasks": DOING_TASKS, "asked_closed": ASKED_CLOSED, "memory_chars": MEMORY_CHARS, "typed_chars": TYPED_CHARS},
+        "limits": {"doing_tasks": DOING_TASKS, "asked_closed": ASKED_CLOSED, "memory_chars": MEMORY_CHARS, "typed_chars": TYPED_CHARS, "progress_every_secs": PROGRESS_EVERY.as_secs()},
         "sections": sections,
         "ops": ops,
         "refusals": refusals,
         "cases": cases,
+        "progress": progress_cases(),
     })
 }
 
@@ -434,7 +492,12 @@ fn the_ops_are_the_tools_own() {
         assert!(bad_op.contains(op), "{op}");
         let mut args = json!({"op": op});
         for field in fields {
-            args[field] = json!("x");
+            // `posted` takes a yes or no; every other field is words.
+            args[field] = if *field == "on" {
+                json!(true)
+            } else {
+                json!("x")
+            };
         }
         assert!(crate::server::live_talk::text_side::takes(&args), "{args}");
         if let Some(field) = fields.first() {

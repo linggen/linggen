@@ -1,12 +1,13 @@
 {
-  "about": "The view a voice's text side keeps (src/server/talk_view.rs), as cases: built by the engine's test (talk_view::cases) and read by the phone's text side (linggen-mobile: the same file). Rows: {side, person} lines and {side, tool, args, result?, failed?, run?, place?, when?} calls; live: the engine's live facts. Gets: items open first then newest, each told with the marker; pushed: what reaches a voice unasked; render: what text_side{read} answers; at_open: what a voice is told as it opens.",
+  "about": "The view a voice's text side keeps (src/server/talk_view.rs), as cases: built by the engine's test (talk_view::cases) and read by the phone's text side (linggen-mobile: the same file). Rows: {side, person} lines and {side, tool, args, result?, failed?, run?, place?, when?} calls; live: the engine's live facts. Gets: items open first then newest, each told with the marker; pushed: what reaches a voice unasked; render: what text_side{read} answers; at_open: what a voice is told as it opens. sections: each section's caps and its weight for an item that answers nothing, answers her ask, answers it again, is told for them, is memory kept for her ask, is progress. progress: keep me posted (text_side posted): the line, whether it is due since_secs after it was turned on or last told, with last the words told last, and the item told.",
   "marker": "[your text side]",
   "render_chars": 1500,
   "limits": {
     "doing_tasks": 3,
     "asked_closed": 3,
     "memory_chars": 120,
-    "typed_chars": 100
+    "typed_chars": 100,
+    "progress_every_secs": 30
   },
   "sections": [
     {
@@ -15,12 +16,10 @@
       "chars": 160,
       "weight": "never",
       "weight_answering": "never",
+      "weight_again": "never",
       "weight_for_them": "never",
-      "told_asked": {
-        "weight": "never",
-        "weight_answering": "never",
-        "weight_for_them": "never"
-      }
+      "weight_memory": "never",
+      "weight_progress": "tell"
     },
     {
       "section": "did",
@@ -28,12 +27,10 @@
       "chars": 200,
       "weight": "quiet",
       "weight_answering": "tell",
-      "weight_for_them": "tell",
-      "told_asked": {
-        "weight": "quiet",
-        "weight_answering": "tell",
-        "weight_for_them": "quiet"
-      }
+      "weight_again": "quiet",
+      "weight_for_them": "quiet",
+      "weight_memory": "quiet",
+      "weight_progress": "quiet"
     },
     {
       "section": "found",
@@ -41,38 +38,32 @@
       "chars": 600,
       "weight": "quiet",
       "weight_answering": "tell",
-      "weight_for_them": "tell",
-      "told_asked": {
-        "weight": "quiet",
-        "weight_answering": "tell",
-        "weight_for_them": "quiet"
-      }
+      "weight_again": "quiet",
+      "weight_for_them": "quiet",
+      "weight_memory": "tell",
+      "weight_progress": "quiet"
     },
     {
       "section": "correction",
       "items": 3,
       "chars": 300,
-      "weight": "tell",
+      "weight": "quiet",
       "weight_answering": "tell",
-      "weight_for_them": "tell",
-      "told_asked": {
-        "weight": "quiet",
-        "weight_answering": "tell",
-        "weight_for_them": "quiet"
-      }
+      "weight_again": "quiet",
+      "weight_for_them": "quiet",
+      "weight_memory": "tell",
+      "weight_progress": "quiet"
     },
     {
       "section": "question",
       "items": null,
       "chars": 700,
-      "weight": "tell",
+      "weight": "quiet",
       "weight_answering": "tell",
-      "weight_for_them": "tell",
-      "told_asked": {
-        "weight": "quiet",
-        "weight_answering": "tell",
-        "weight_for_them": "quiet"
-      }
+      "weight_again": "quiet",
+      "weight_for_them": "quiet",
+      "weight_memory": "tell",
+      "weight_progress": "quiet"
     },
     {
       "section": "asked",
@@ -80,12 +71,10 @@
       "chars": 200,
       "weight": "never",
       "weight_answering": "never",
+      "weight_again": "never",
       "weight_for_them": "never",
-      "told_asked": {
-        "weight": "never",
-        "weight_answering": "never",
-        "weight_for_them": "never"
-      }
+      "weight_memory": "never",
+      "weight_progress": "never"
     }
   ],
   "ops": [
@@ -117,12 +106,18 @@
         "card",
         "choice"
       ]
+    },
+    {
+      "op": "posted",
+      "fields": [
+        "on"
+      ]
     }
   ],
   "refusals": [
     {
       "why": "bad_op",
-      "text": "op must be read, ask, remember, drop or answer, with what, id, or card and choice"
+      "text": "op must be read, ask, remember, drop, answer or posted, with what, id, card and choice, or on"
     },
     {
       "why": "say_what",
@@ -261,7 +256,8 @@
             "weight": "quiet",
             "text": "[your text side] ran a task: tidy the notes",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d18",
@@ -269,7 +265,8 @@
             "weight": "quiet",
             "text": "[your text side] changed notes.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d16",
@@ -277,7 +274,8 @@
             "weight": "quiet",
             "text": "[your text side] changed a memory: \"m1\"",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d12",
@@ -285,7 +283,8 @@
             "weight": "quiet",
             "text": "[your text side] could not keep in memory: \"moves to Toronto\"",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d10",
@@ -293,7 +292,8 @@
             "weight": "quiet",
             "text": "[your text side] kept in memory: \"works as a nurse\"",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -350,7 +350,8 @@
             "weight": "quiet",
             "text": "[your text side] did Plant in garden",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -464,23 +465,26 @@
             "weight": "never",
             "text": "[your text side] your ask: \"the weather\"",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "q12",
             "section": "question",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] asks you to ask them: Which day suits them?",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "c10",
             "section": "correction",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] The exam is in May. Correct it in your own words.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f8",
@@ -488,7 +492,8 @@
             "weight": "tell",
             "text": "[your text side] for your ask a0 (\"a Spanish podcast\"): Coffee Break Spanish",
             "open": false,
-            "answers": "a0"
+            "answers": "a0",
+            "waits": false
           },
           {
             "id": "a4",
@@ -496,7 +501,8 @@
             "weight": "never",
             "text": "[your text side] to keep: \"they like figs\" (dropped)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "a0",
@@ -504,7 +510,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"a Spanish podcast\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -594,7 +601,8 @@
             "weight": "never",
             "text": "[your text side] background task: cargo test",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "ba0",
@@ -602,7 +610,8 @@
             "weight": "tell",
             "text": "[your text side] your ask a0 (\"run the tests\") goes on in a background task (cargo test); its result is told when it ends",
             "open": false,
-            "answers": "a0"
+            "answers": "a0",
+            "waits": false
           },
           {
             "id": "ea2",
@@ -610,7 +619,8 @@
             "weight": "tell",
             "text": "[your text side] could not finish your ask a2 (\"book a table\")",
             "open": false,
-            "answers": "a2"
+            "answers": "a2",
+            "waits": false
           },
           {
             "id": "ea4",
@@ -618,7 +628,8 @@
             "weight": "tell",
             "text": "[your text side] done with your ask a4 (\"find a flight\"); anything to show is in the chat",
             "open": false,
-            "answers": "a4"
+            "answers": "a4",
+            "waits": false
           },
           {
             "id": "a4",
@@ -626,7 +637,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"find a flight\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "a2",
@@ -634,7 +646,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"book a table\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "a0",
@@ -642,7 +655,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"run the tests\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -662,7 +676,7 @@
       }
     },
     {
-      "name": "what they asked for aloud is told, naming it; what is found or done unasked stays quiet; a Did names what it did, with no place on the phone",
+      "name": "the text side never answers the talk: a find told for them, a find and a deed nobody asked for all stay quiet; a Did names what it did, with no place on the phone",
       "rows": [
         {
           "side": "voice",
@@ -718,15 +732,17 @@
             "weight": "quiet",
             "text": "[your text side] found: They liked 张惠妹 last spring.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f3",
             "section": "found",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] what they asked for: Playing 听海 by 张惠妹 now.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d1",
@@ -734,7 +750,8 @@
             "weight": "quiet",
             "text": "[your text side] did dj_play: 张惠妹 - 听海.mp3",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -795,7 +812,8 @@
             "weight": "tell",
             "text": "[your text side] changed notes.md",
             "open": false,
-            "answers": "a0"
+            "answers": "a0",
+            "waits": true
           },
           {
             "id": "a0",
@@ -803,19 +821,13 @@
             "weight": "never",
             "text": "[your text side] your ask: \"save my notes\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
-        "pushed": [
-          "d2"
-        ],
+        "pushed": [],
         "render": "[your text side]\n- did d2: changed notes.md\n- asked a0: your ask: \"save my notes\" (answered)",
-        "at_open": {
-          "text": "\n\n[your text side] as this talk opens:\n- did d2: changed notes.md",
-          "ids": [
-            "d2"
-          ]
-        }
+        "at_open": null
       }
     },
     {
@@ -865,7 +877,8 @@
             "weight": "never",
             "text": "[your text side] working on \"Clean up the notes folder and tell me what changed\"; now: Glob",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "task-1",
@@ -873,7 +886,8 @@
             "weight": "never",
             "text": "[your text side] background task: job 1 (compiling)",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "task-2",
@@ -881,7 +895,8 @@
             "weight": "never",
             "text": "[your text side] background task: job 2",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "task-3",
@@ -889,7 +904,8 @@
             "weight": "never",
             "text": "[your text side] background task: job 3",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [],
@@ -931,7 +947,8 @@
             "weight": "never",
             "text": "[your text side] working on your ask a0",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "a0",
@@ -939,7 +956,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"the weather\"",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [],
@@ -1047,7 +1065,8 @@
             "weight": "tell",
             "text": "[your text side] needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "card-w2",
@@ -1055,7 +1074,8 @@
             "weight": "tell",
             "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "card-w3",
@@ -1063,7 +1083,8 @@
             "weight": "tell",
             "text": "[your text side] needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -1303,26 +1324,29 @@
           {
             "id": "c40",
             "section": "correction",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] Wrong 3. Correct it in your own words.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "c38",
             "section": "correction",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] Wrong 2. Correct it in your own words.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "c36",
             "section": "correction",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] Wrong 1. Correct it in your own words.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f32",
@@ -1330,7 +1354,8 @@
             "weight": "quiet",
             "text": "[your text side] found: 6: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f30",
@@ -1338,7 +1363,8 @@
             "weight": "quiet",
             "text": "[your text side] found: 5: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f28",
@@ -1346,7 +1372,8 @@
             "weight": "quiet",
             "text": "[your text side] found: 4: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f26",
@@ -1354,7 +1381,8 @@
             "weight": "quiet",
             "text": "[your text side] found: 3: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f24",
@@ -1362,7 +1390,8 @@
             "weight": "quiet",
             "text": "[your text side] found: 2: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f22",
@@ -1370,7 +1399,8 @@
             "weight": "quiet",
             "text": "[your text side] found: 1: a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding about the weather this week, a long finding ab…",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d18",
@@ -1378,7 +1408,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file9.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d16",
@@ -1386,7 +1417,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file8.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d14",
@@ -1394,7 +1426,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file7.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d12",
@@ -1402,7 +1435,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file6.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d10",
@@ -1410,7 +1444,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file5.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d8",
@@ -1418,7 +1453,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file4.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d6",
@@ -1426,7 +1462,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file3.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "d4",
@@ -1434,7 +1471,8 @@
             "weight": "quiet",
             "text": "[your text side] changed file2.md",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -1470,18 +1508,14 @@
       }
     },
     {
-      "name": "a place that declares told: asked says aloud only the first answer to each of her asks, and a card; all else reaches her quietly",
+      "name": "a Did of the run still serving her ask waits for its words; her text side's words, when they come, are the answer and the Did gives way",
       "rows": [
-        {
-          "side": "voice",
-          "person": "I goed to the park yesterday."
-        },
         {
           "side": "voice",
           "tool": "text_side",
           "args": {
             "op": "ask",
-            "what": "note their level",
+            "what": "write my notes",
             "asked": "a0"
           },
           "result": "taken a0",
@@ -1489,75 +1523,19 @@
         },
         {
           "side": "text",
-          "tool": "Fact",
+          "tool": "Write",
           "args": {
-            "fact": "level B1"
+            "path": "notes.md"
           },
-          "result": "kept",
-          "run": "r1",
-          "place": "lingyu"
-        },
-        {
-          "side": "text",
-          "tool": "tell_voice",
-          "args": {
-            "kind": "found",
-            "text": "Kept: level B1.",
-            "for": "a0"
-          },
-          "result": "told",
-          "failed": false
-        },
-        {
-          "side": "text",
-          "tool": "tell_voice",
-          "args": {
-            "kind": "found",
-            "text": "They like parks.",
-            "for": null
-          },
-          "result": "told",
-          "failed": false
-        },
-        {
-          "side": "text",
-          "tool": "tell_voice",
-          "args": {
-            "kind": "found",
-            "text": "Drop the drilling and chat.",
-            "for": "them"
-          },
-          "result": "told",
-          "failed": false
-        },
-        {
-          "side": "text",
-          "tool": "tell_voice",
-          "args": {
-            "kind": "correct",
-            "text": "It is went, not goed.",
-            "for": null
-          },
-          "result": "told",
-          "failed": false
-        },
-        {
-          "side": "text",
-          "tool": "tell_voice",
-          "args": {
-            "kind": "ask_them",
-            "text": "Do they want a break?",
-            "for": null
-          },
-          "result": "told",
-          "failed": false
+          "result": "ok",
+          "run": "r1"
         },
         {
           "side": "voice",
           "tool": "text_side",
           "args": {
             "op": "ask",
-            "what": "a word for very tired",
+            "what": "save the draft",
             "asked": "a2"
           },
           "result": "taken a2",
@@ -1565,204 +1543,163 @@
         },
         {
           "side": "text",
+          "tool": "Edit",
+          "args": {
+            "path": "draft.md"
+          },
+          "result": "ok",
+          "run": "r2"
+        },
+        {
+          "side": "text",
           "tool": "tell_voice",
           "args": {
             "kind": "found",
-            "text": "exhausted",
+            "text": "The draft is saved.",
             "for": "a2"
           },
           "result": "told",
           "failed": false
-        },
-        {
-          "side": "voice",
-          "tool": "text_side",
-          "args": {
-            "op": "ask",
-            "what": "their weak points",
-            "asked": "a4"
-          },
-          "result": "taken a4",
-          "failed": false
         }
       ],
       "live": {
-        "app_writes": [
-          [
-            "lingyu",
-            "Fact"
-          ]
-        ],
         "served": {
           "asks": {
             "a0": [
               "r1",
               null
             ],
-            "a4": [
-              "r3",
-              false
+            "a2": [
+              "r2",
+              null
             ]
           }
-        },
-        "cards": [
-          {
-            "id": "w1",
-            "asks": "May I write /p/notes.md?",
-            "question": {
-              "question": "May I write /p/notes.md?",
-              "header": "Permission",
-              "permission": {
-                "path": "/p",
-                "mode": "edit"
-              },
-              "options": [
-                {
-                  "label": "Allow",
-                  "description": "Run this one command; it leaves this machine",
-                  "preview": null
-                },
-                {
-                  "label": "Deny",
-                  "description": "Block this action",
-                  "preview": null
-                }
-              ],
-              "multi_select": false
-            }
-          }
-        ],
-        "told": "asked"
+        }
       },
       "gets": {
         "items": [
           {
-            "id": "card-w1",
-            "section": "question",
-            "weight": "tell",
-            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
-            "open": true,
-            "answers": null
-          },
-          {
-            "id": "ea4",
-            "section": "did",
-            "weight": "tell",
-            "text": "[your text side] done with your ask a4 (\"their weak points\"); anything to show is in the chat",
-            "open": false,
-            "answers": "a4"
-          },
-          {
-            "id": "a4",
-            "section": "asked",
-            "weight": "never",
-            "text": "[your text side] your ask: \"their weak points\" (answered)",
-            "open": false,
-            "answers": null
-          },
-          {
-            "id": "f17",
+            "id": "f8",
             "section": "found",
             "weight": "tell",
-            "text": "[your text side] for your ask a2 (\"a word for very tired\"): exhausted",
+            "text": "[your text side] for your ask a2 (\"save the draft\"): The draft is saved.",
             "open": false,
-            "answers": "a2"
+            "answers": "a2",
+            "waits": false
+          },
+          {
+            "id": "d6",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] changed draft.md",
+            "open": false,
+            "answers": "a2",
+            "waits": false
           },
           {
             "id": "a2",
             "section": "asked",
             "weight": "never",
-            "text": "[your text side] your ask: \"a word for very tired\" (answered)",
+            "text": "[your text side] your ask: \"save the draft\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
-            "id": "q13",
-            "section": "question",
-            "weight": "quiet",
-            "text": "[your text side] asks you to ask them: Do they want a break?",
-            "open": false,
-            "answers": null
-          },
-          {
-            "id": "c11",
-            "section": "correction",
-            "weight": "quiet",
-            "text": "[your text side] It is went, not goed. Correct it in your own words.",
-            "open": false,
-            "answers": null
-          },
-          {
-            "id": "f9",
-            "section": "found",
-            "weight": "quiet",
-            "text": "[your text side] what they asked for: Drop the drilling and chat.",
-            "open": false,
-            "answers": null
-          },
-          {
-            "id": "f7",
-            "section": "found",
-            "weight": "quiet",
-            "text": "[your text side] found: They like parks.",
-            "open": false,
-            "answers": null
-          },
-          {
-            "id": "f5",
-            "section": "found",
-            "weight": "quiet",
-            "text": "[your text side] for your ask a0 (\"note their level\"): Kept: level B1.",
-            "open": false,
-            "answers": "a0"
-          },
-          {
-            "id": "d3",
+            "id": "d2",
             "section": "did",
             "weight": "tell",
-            "text": "[your text side] did Fact in lingyu: level B1",
+            "text": "[your text side] changed notes.md",
             "open": false,
-            "answers": "a0"
+            "answers": "a0",
+            "waits": true
           },
           {
             "id": "a0",
             "section": "asked",
             "weight": "never",
-            "text": "[your text side] your ask: \"note their level\" (answered)",
+            "text": "[your text side] your ask: \"write my notes\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
-          "card-w1",
-          "ea4",
-          "f17",
-          "q13",
-          "c11",
-          "f9",
-          "f7",
-          "f5",
-          "d3"
+          "f8",
+          "d6"
         ],
-        "render": "[your text side]\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- asked a4: your ask: \"their weak points\" (answered)\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- asked a2: your ask: \"a word for very tired\" (answered)\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1\n- asked a0: your ask: \"note their level\" (answered)",
+        "render": "[your text side]\n- found f8: for your ask a2 (\"save the draft\"): The draft is saved.\n- did d6: changed draft.md\n- asked a2: your ask: \"save the draft\" (answered)\n- did d2: changed notes.md\n- asked a0: your ask: \"write my notes\" (answered)",
         "at_open": {
-          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1",
+          "text": "\n\n[your text side] as this talk opens:\n- found f8: for your ask a2 (\"save the draft\"): The draft is saved.\n- did d6: changed draft.md",
           "ids": [
-            "card-w1",
-            "ea4",
-            "f17",
-            "q13",
-            "c11",
-            "f9",
-            "f7",
-            "f5",
-            "d3"
+            "f8",
+            "d6"
           ]
         }
       }
     },
     {
-      "name": "the same lesson at a place that declares nothing: what was asked for, a correction and a question are said aloud",
+      "name": "memory kept for her remember ask is quiet: it answers the ask, nothing is said",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "remember",
+            "what": "they like figs",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "likes figs"
+          },
+          "result": "kept",
+          "run": "r1"
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        }
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "d2",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] kept in memory: \"likes figs\"",
+            "open": false,
+            "answers": "a0",
+            "waits": true
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] to keep: \"they like figs\" (answered)",
+            "open": false,
+            "answers": null,
+            "waits": false
+          }
+        ],
+        "pushed": [],
+        "render": "[your text side]\n- did d2: kept in memory: \"likes figs\"\n- asked a0: to keep: \"they like figs\" (answered)",
+        "at_open": null
+      }
+    },
+    {
+      "name": "only the first answer to each of her asks, and a card, are said aloud; a correction, a question, a find for them and a second answer reach her quietly",
       "rows": [
         {
           "side": "voice",
@@ -1933,7 +1870,8 @@
             "weight": "tell",
             "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
             "open": true,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "ea4",
@@ -1941,7 +1879,8 @@
             "weight": "tell",
             "text": "[your text side] done with your ask a4 (\"their weak points\"); anything to show is in the chat",
             "open": false,
-            "answers": "a4"
+            "answers": "a4",
+            "waits": false
           },
           {
             "id": "a4",
@@ -1949,7 +1888,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"their weak points\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f17",
@@ -1957,7 +1897,8 @@
             "weight": "tell",
             "text": "[your text side] for your ask a2 (\"a word for very tired\"): exhausted",
             "open": false,
-            "answers": "a2"
+            "answers": "a2",
+            "waits": false
           },
           {
             "id": "a2",
@@ -1965,31 +1906,35 @@
             "weight": "never",
             "text": "[your text side] your ask: \"a word for very tired\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "q13",
             "section": "question",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] asks you to ask them: Do they want a break?",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "c11",
             "section": "correction",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] It is went, not goed. Correct it in your own words.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f9",
             "section": "found",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] what they asked for: Drop the drilling and chat.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f7",
@@ -1997,7 +1942,8 @@
             "weight": "quiet",
             "text": "[your text side] found: They like parks.",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           },
           {
             "id": "f5",
@@ -2005,15 +1951,17 @@
             "weight": "tell",
             "text": "[your text side] for your ask a0 (\"note their level\"): Kept: level B1.",
             "open": false,
-            "answers": "a0"
+            "answers": "a0",
+            "waits": false
           },
           {
             "id": "d3",
             "section": "did",
-            "weight": "tell",
+            "weight": "quiet",
             "text": "[your text side] did Fact in lingyu: level B1",
             "open": false,
-            "answers": "a0"
+            "answers": "a0",
+            "waits": false
           },
           {
             "id": "a0",
@@ -2021,7 +1969,8 @@
             "weight": "never",
             "text": "[your text side] your ask: \"note their level\" (answered)",
             "open": false,
-            "answers": null
+            "answers": null,
+            "waits": false
           }
         ],
         "pushed": [
@@ -2050,6 +1999,287 @@
             "d3"
           ]
         }
+      }
+    },
+    {
+      "name": "his one line and her answer leave nothing to tell her: silence after a reply opens no turn (16:48, build 77)",
+      "empty": true,
+      "rows": [
+        {
+          "side": "voice",
+          "person": "嗯你好能听见吗？"
+        },
+        {
+          "side": "voice",
+          "ling": "听得见。我是 Ling，银月也在旁边。有什么想问的，或者想让我做点什么？"
+        }
+      ],
+      "live": {},
+      "gets": {
+        "items": [],
+        "pushed": [],
+        "render": "[your text side] nothing under way and nothing new.",
+        "at_open": null
+      }
+    }
+  ],
+  "progress": [
+    {
+      "name": "with an ask open, progress is told 30 s after it was turned on",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "download the 90s set",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "dj_search",
+          "args": {
+            "q": "90s"
+          },
+          "run": "r1"
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "download 12 songs",
+            "activity": "3 of 12",
+            "run": "r1"
+          }
+        ]
+      },
+      "since_secs": 30,
+      "last": null,
+      "gets": {
+        "line": "still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)",
+        "due": true,
+        "item": {
+          "id": "progress-1",
+          "section": "doing",
+          "weight": "tell",
+          "text": "[your text side] still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)"
+        }
+      }
+    },
+    {
+      "name": "not before",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "download the 90s set",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "dj_search",
+          "args": {
+            "q": "90s"
+          },
+          "run": "r1"
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "download 12 songs",
+            "activity": "3 of 12",
+            "run": "r1"
+          }
+        ]
+      },
+      "since_secs": 29,
+      "last": null,
+      "gets": {
+        "line": "still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)",
+        "due": false,
+        "item": null
+      }
+    },
+    {
+      "name": "the same words are never told twice",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "download the 90s set",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "dj_search",
+          "args": {
+            "q": "90s"
+          },
+          "run": "r1"
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "download 12 songs",
+            "activity": "3 of 12",
+            "run": "r1"
+          }
+        ]
+      },
+      "since_secs": 45,
+      "last": "still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)",
+      "gets": {
+        "line": "still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)",
+        "due": false,
+        "item": null
+      }
+    },
+    {
+      "name": "new words are told",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "download the 90s set",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "dj_search",
+          "args": {
+            "q": "90s"
+          },
+          "run": "r1"
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "download 12 songs",
+            "activity": "3 of 12",
+            "run": "r1"
+          }
+        ]
+      },
+      "since_secs": 45,
+      "last": "still working on your ask a0 (\"download the 90s set\")",
+      "gets": {
+        "line": "still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)",
+        "due": true,
+        "item": {
+          "id": "progress-1",
+          "section": "doing",
+          "weight": "tell",
+          "text": "[your text side] still working on your ask a0 (\"download the 90s set\"); now: dj_search; background task: download 12 songs (3 of 12)"
+        }
+      }
+    },
+    {
+      "name": "with no ask open there is nothing to tell",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "download the 90s set",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "All 12 songs are in.",
+            "for": "a0"
+          },
+          "result": "told",
+          "failed": false
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        },
+        "tasks": [
+          {
+            "id": "t1",
+            "title": "download 12 songs",
+            "activity": "3 of 12",
+            "run": "r1"
+          }
+        ]
+      },
+      "since_secs": 60,
+      "last": null,
+      "gets": {
+        "line": null,
+        "due": false,
+        "item": null
       }
     }
   ]

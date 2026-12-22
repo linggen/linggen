@@ -1,31 +1,12 @@
 {
-  "about": "The watch beside a live talk (src/server/live_talk/watch.rs, rows.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). lines: which kept line starts a look. looks: a look's last answer (reply: the run completed with these words; error: how the model refused it) and what is kept of it and whether the look failed. quotes: how a notice quotes a spoken line. floor: whether the rate limit's floor holds a person's row back. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): what was asked for is told, what is found or done unasked stays quiet. practice: whether a look's memory write is kept (engine/look.rs practice_refusal), at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served); refused: what a refused write is told.",
-  "floor_secs": 30,
-  "said_chars": 600,
-  "lines": [
-    {
-      "name": "a person's line starts a look",
-      "who": "person",
-      "gets": {
-        "looks": true
-      }
-    },
-    {
-      "name": "her own line starts no look: the look would tell her what she said, and she would say it again",
-      "who": "ling",
-      "gets": {
-        "looks": false
-      }
-    }
-  ],
+  "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
   "looks": [
     {
       "name": "a reply with words is kept whole",
       "reply": "Found it.\n\nThe exam is in May.",
       "gets": {
         "kept": "Found it.\n\nThe exam is in May.",
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -33,8 +14,7 @@
       "reply": "",
       "gets": {
         "kept": null,
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -42,8 +22,7 @@
       "reply": "  \n ",
       "gets": {
         "kept": null,
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -51,8 +30,7 @@
       "reply": "SILENT",
       "gets": {
         "kept": null,
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -60,8 +38,7 @@
       "reply": "Silent.",
       "gets": {
         "kept": null,
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -69,8 +46,7 @@
       "reply": "Checked it.\n\nSILENT",
       "gets": {
         "kept": null,
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -78,8 +54,7 @@
       "reply": "I will stay silent",
       "gets": {
         "kept": "I will stay silent",
-        "failed": false,
-        "rate_limited": false
+        "failed": false
       }
     },
     {
@@ -87,83 +62,13 @@
       "error": "failed",
       "gets": {
         "kept": null,
-        "failed": true,
-        "rate_limited": false
-      }
-    },
-    {
-      "name": "a rate limit fails the look and holds the next",
-      "error": "rate_limit",
-      "gets": {
-        "kept": null,
-        "failed": true,
-        "rate_limited": true
-      }
-    },
-    {
-      "name": "a used-up allowance fails the look and holds the next",
-      "error": "usage_limit",
-      "gets": {
-        "kept": null,
-        "failed": true,
-        "rate_limited": true
-      }
-    }
-  ],
-  "quotes": [
-    {
-      "who": "person",
-      "words": "  I moved to Halifax.  ",
-      "gets": "them: I moved to Halifax."
-    },
-    {
-      "who": "ling",
-      "words": "Since when?",
-      "gets": "you, aloud: Since when?"
-    },
-    {
-      "who": "person",
-      "words": "word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word ",
-      "gets": "them: word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word word "
-    }
-  ],
-  "floor": [
-    {
-      "name": "no floor holds nothing",
-      "ends_in_ms": null,
-      "hung_up": false,
-      "gets": {
-        "holds": false
-      }
-    },
-    {
-      "name": "a floor still ahead holds a person's row",
-      "ends_in_ms": 1000,
-      "hung_up": false,
-      "gets": {
-        "holds": true
-      }
-    },
-    {
-      "name": "a floor that is over holds nothing",
-      "ends_in_ms": 0,
-      "hung_up": false,
-      "gets": {
-        "holds": false
-      }
-    },
-    {
-      "name": "the hang-up's last look waits for no floor",
-      "ends_in_ms": 1000,
-      "hung_up": true,
-      "gets": {
-        "holds": false
+        "failed": true
       }
     }
   ],
   "told": [
     {
-      "name": "a find for what they asked aloud is told",
+      "name": "a find told for them, answering the talk itself, stays quiet",
       "look": {
         "tool": "tell_voice",
         "args": {
@@ -175,7 +80,7 @@
       "served": false,
       "gets": {
         "section": "found",
-        "weight": "tell",
+        "weight": "quiet",
         "text": "[your text side] what they asked for: Playing 听海 now."
       }
     },
@@ -231,7 +136,7 @@
       }
     },
     {
-      "name": "a correction is told",
+      "name": "a correction nobody asked for stays quiet",
       "look": {
         "tool": "tell_voice",
         "args": {
@@ -243,12 +148,12 @@
       "served": false,
       "gets": {
         "section": "correction",
-        "weight": "tell",
+        "weight": "quiet",
         "text": "[your text side] Playing 听海 now. Correct it in your own words."
       }
     },
     {
-      "name": "a question for them is told",
+      "name": "a question nobody asked for stays quiet",
       "look": {
         "tool": "tell_voice",
         "args": {
@@ -260,7 +165,7 @@
       "served": false,
       "gets": {
         "section": "question",
-        "weight": "tell",
+        "weight": "quiet",
         "text": "[your text side] asks you to ask them: Playing 听海 now."
       }
     },
@@ -302,14 +207,93 @@
     }
   ],
   "practice": {
-    "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one.",
+    "refused": {
+      "talk_open": "not kept now: while the talk is open you keep only what your voice asks you to remember. What they told about themselves is kept when the talk ends.",
+      "practice": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one."
+    },
     "cases": [
+      {
+        "name": "while the talk is open a look's write is refused, at any place",
+        "place": "other",
+        "asks": [],
+        "talk_open": true,
+        "gets": {
+          "kept": false,
+          "refused": "not kept now: while the talk is open you keep only what your voice asks you to remember. What they told about themselves is kept when the talk ends."
+        }
+      },
+      {
+        "name": "while the talk is open her plain ask warrants no write",
+        "place": "other",
+        "asks": [
+          {
+            "op": "ask",
+            "dropped": false,
+            "over": null
+          }
+        ],
+        "talk_open": true,
+        "gets": {
+          "kept": false,
+          "refused": "not kept now: while the talk is open you keep only what your voice asks you to remember. What they told about themselves is kept when the talk ends."
+        }
+      },
+      {
+        "name": "while the talk is open her remember ask warrants the write",
+        "place": "other",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": null
+          }
+        ],
+        "talk_open": true,
+        "gets": {
+          "kept": true,
+          "refused": null
+        }
+      },
+      {
+        "name": "while the talk is open her remember ask, dropped, warrants nothing",
+        "place": "other",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": true,
+            "over": null
+          }
+        ],
+        "talk_open": true,
+        "gets": {
+          "kept": false,
+          "refused": "not kept now: while the talk is open you keep only what your voice asks you to remember. What they told about themselves is kept when the talk ends."
+        }
+      },
+      {
+        "name": "while a practice talk is open her remember ask warrants the write",
+        "place": "practice",
+        "asks": [
+          {
+            "op": "remember",
+            "dropped": false,
+            "over": null
+          }
+        ],
+        "talk_open": true,
+        "gets": {
+          "kept": true,
+          "refused": null
+        }
+      },
       {
         "name": "at a practice place a look's write is refused",
         "place": "practice",
         "asks": [],
+        "talk_open": false,
         "gets": {
-          "kept": false
+          "kept": false,
+          "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one."
         }
       },
       {
@@ -322,8 +306,10 @@
             "over": null
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": false
+          "kept": false,
+          "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one."
         }
       },
       {
@@ -336,8 +322,10 @@
             "over": null
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": true
+          "kept": true,
+          "refused": null
         }
       },
       {
@@ -350,8 +338,10 @@
             "over": null
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": false
+          "kept": false,
+          "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one."
         }
       },
       {
@@ -364,8 +354,10 @@
             "over": false
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": false
+          "kept": false,
+          "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one."
         }
       },
       {
@@ -378,8 +370,10 @@
             "over": true
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": false
+          "kept": false,
+          "refused": "practice place: not kept. A line said in practice is not a fact about them; facts are kept after class, or when your voice asks you to remember one."
         }
       },
       {
@@ -402,20 +396,24 @@
             "over": null
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": true
+          "kept": true,
+          "refused": null
         }
       },
       {
-        "name": "a place that declares nothing keeps the write",
+        "name": "after the hang-up a place that declares nothing keeps the last look's write",
         "place": "other",
         "asks": [],
+        "talk_open": false,
         "gets": {
-          "kept": true
+          "kept": true,
+          "refused": null
         }
       },
       {
-        "name": "a place that declares nothing needs no ask",
+        "name": "after the hang-up a place that declares nothing needs no ask",
         "place": "other",
         "asks": [
           {
@@ -424,8 +422,10 @@
             "over": null
           }
         ],
+        "talk_open": false,
         "gets": {
-          "kept": true
+          "kept": true,
+          "refused": null
         }
       }
     ]

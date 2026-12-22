@@ -51,6 +51,9 @@ const ROWS_CHARS: usize = 6_000;
 /// How often a running talk is looked at: for a question on the screen, a
 /// Stop, a page gone quiet, a call to unwind.
 pub(super) const TICK: Duration = Duration::from_millis(200);
+/// How often the view is looked at with no event while "keep me posted"
+/// is on: a few times within `talk_view::PROGRESS_EVERY`.
+const PROGRESS_TICK: Duration = Duration::from_secs(5);
 /// The view of the session is built again at most this often.
 const REBUILD_EVERY: Duration = Duration::from_millis(500);
 
@@ -460,9 +463,20 @@ async fn follow(state: &ServerState, talk: &Talk) -> std::convert::Infallible {
     use tokio::sync::broadcast::error::{RecvError, TryRecvError};
     let mut events = state.events_tx.listen();
     loop {
-        talk.tell_view(&talk_view(state, &talk.session, talk.from_row).await);
+        let view = talk_view(state, &talk.session, talk.from_row).await;
+        talk.tell_view(&view);
+        talk.tell_progress(&view);
         loop {
-            match events.recv().await {
+            // While "keep me posted" is on, the view is built again now and
+            // then with no event, so progress is told on time.
+            let event = match talk.posted() {
+                true => match tokio::time::timeout(PROGRESS_TICK, events.recv()).await {
+                    Ok(event) => event,
+                    Err(_) => break,
+                },
+                false => events.recv().await,
+            };
+            match event {
                 // A card closed is told at once, not at the next build.
                 Ok(crate::server::ServerEvent::WidgetResolved {
                     widget_id,

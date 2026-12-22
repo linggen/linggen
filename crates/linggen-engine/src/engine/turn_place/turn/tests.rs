@@ -22,6 +22,9 @@ fn engine() -> AgentEngine {
 struct NoAsks;
 
 impl crate::engine::look::TalkAsks for NoAsks {
+    fn talk_is_open(&self) -> bool {
+        true
+    }
     fn remember_is_open(&self) -> bool {
         false
     }

@@ -7,6 +7,8 @@
 //!   told (`a57`: the call row's place in the session file), which a
 //!   `tell_voice{for}` answers and a `drop` closes.
 //! - `drop {id}`: the Asked is closed.
+//! - `posted {on}`: "keep me posted" on or off: while on, progress on her
+//!   open asks is told every 30 s (`talk_view::progress_due`).
 //!
 //! - `answer {card, choice}`: a card the voice was shown answered with what
 //!   the person said aloud (design § 11.1), through the one place a card is
@@ -42,17 +44,19 @@ enum Op {
     Remember { what: String },
     Drop { id: String },
     Answer { card: String, choice: String },
+    Posted { on: bool },
 }
 
 /// Every op, with the fields it takes: what a page's (and the phone's) text
 /// side offers the voice. Held to [`Op`] by a test, and exported to the
 /// phone (`talk_view_cases.json`).
-pub(crate) const OPS: [(&str, &[&str]); 5] = [
+pub(crate) const OPS: [(&str, &[&str]); 6] = [
     ("read", &[]),
     ("ask", &["what"]),
     ("remember", &["what"]),
     ("drop", &["id"]),
     ("answer", &["card", "choice"]),
+    ("posted", &["on"]),
 ];
 
 /// Why a call of the voice's is refused: a closed set, its words here alone
@@ -91,7 +95,7 @@ impl Refused {
     pub(crate) fn text(&self) -> String {
         match self {
             Refused::BadOp => {
-                "op must be read, ask, remember, drop or answer, with what, id, or card and choice"
+                "op must be read, ask, remember, drop, answer or posted, with what, id, card and choice, or on"
                     .into()
             }
             Refused::SayWhat => "say what".into(),
@@ -177,6 +181,16 @@ impl Talk {
                 kept["asked"] = json!(asked);
                 answered(CallEnd::Done, format!("taken {asked}"))
             }
+            Ok(Op::Posted { on }) => {
+                self.keep_posted(*on);
+                let said = match on {
+                    true => {
+                        "posted: on. Progress on your asks comes every 30 seconds while they run"
+                    }
+                    false => "posted: off",
+                };
+                answered(CallEnd::Done, said)
+            }
             Ok(Op::Drop { id: asked }) => match talk_view(state, &self.session, self.from_row)
                 .await
                 .asked_is_open(asked)
@@ -211,7 +225,7 @@ impl Talk {
                 (kept["asked"].as_str().unwrap_or_default(), &what, true),
             ),
             Some(Op::Drop { id: asked }) => self.dropped(state, &asked),
-            Some(Op::Read | Op::Answer { .. }) | None => {}
+            Some(Op::Read | Op::Answer { .. } | Op::Posted { .. }) | None => {}
         }
         Ok(told)
     }

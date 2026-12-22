@@ -140,8 +140,11 @@ index and the skills listing; it is not a fifth way beside them.
   `Driver::LiveVoice`) holds `VOICE_HAND` (`turn_place/toolset.rs`), and no
   directory, `find_tools` or `use_tool`:
   - `text_side`, her one tool to her text side: `read`, `ask`, `remember`,
-    `drop`, `answer` ([session](session.md#two-sides-and-the-shared-view)). It
-    is answered at the talk's door and never enters the engine's loop.
+    `drop`, `answer`, `posted` ([session](session.md#two-sides-and-the-shared-view)). It
+    is answered at the talk's door and never enters the engine's loop. The
+    text side works only on what she hands it (2026-12-21): nothing she hears
+    starts it, and it tells her back only the result she asked for, a card,
+    and, quietly, what it kept.
   - `memory_search` (`mcp__memory__memory_search`): local, read-only, under a
     second, so a thing the person mentions is recognised inside her reply. It
     is the one name in her hand that is not instant, and it never needs a yes.

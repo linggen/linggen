@@ -175,6 +175,20 @@ struct Inner {
     /// The mode of the talk that ended this one by an open in the other
     /// mode (a switch): what its last look speaks to.
     handed_to: Option<Mode>,
+    /// "Keep me posted" is on (her `text_side posted`): off by default, it
+    /// ends with the talk.
+    posted: Option<Posted>,
+}
+
+/// Progress told while "keep me posted" is on.
+#[derive(Debug)]
+struct Posted {
+    /// Turned on, or progress last told, then.
+    since: Instant,
+    /// The words told last.
+    last: Option<String>,
+    /// How many were told: each progress item's number.
+    told: u64,
 }
 
 /// A card the voice was shown.
@@ -438,12 +452,6 @@ impl Talk {
         self.look(|t| t.run.clone())
     }
 
-    /// Where the talk is held, fixed as it opens: its app's `live:` says
-    /// how its view reaches the voice (`talk_view::Told`).
-    pub(crate) fn place(&self) -> &crate::engine::turn_place::TurnPlace {
-        &self.seat.place
-    }
-
     /// The person said something: what they declined may be asked again.
     fn asked_anew(&self) {
         self.inner.lock_ok().asked_anew = true;
@@ -551,6 +559,42 @@ impl Talk {
             let (ids, items): (Vec<String>, Vec<Value>) = items.into_iter().unzip();
             t.told.extend(ids);
             t.tell(json!({"kind": "state", "items": items}));
+        });
+    }
+
+    /// "Keep me posted" on or off (her `text_side posted`): while on, progress
+    /// on her open asks is told every `PROGRESS_EVERY`.
+    pub(super) fn keep_posted(&self, on: bool) {
+        let posted = on.then(|| Posted {
+            since: Instant::now(),
+            last: None,
+            told: 0,
+        });
+        self.change(|t| t.posted = posted);
+    }
+
+    /// Whether "keep me posted" is on.
+    pub(super) fn posted(&self) -> bool {
+        self.look(|t| t.posted.is_some())
+    }
+
+    /// Tell the page progress of `view` when it is due
+    /// (`talk_view::progress_due`, the one rule), as a `state` item.
+    fn tell_progress(&self, view: &crate::server::talk_view::TalkView) {
+        use crate::server::talk_view::progress_due;
+        self.change(|t| {
+            let Some(posted) = t.posted.as_mut().filter(|_| t.ended.is_none()) else {
+                return;
+            };
+            if !progress_due(posted.since.elapsed(), view.progress(), posted.last.as_deref()) {
+                return;
+            }
+            posted.told += 1;
+            let Some(item) = view.progress_item(posted.told) else {
+                return;
+            };
+            (posted.since, posted.last) = (Instant::now(), view.progress().map(str::to_string));
+            t.tell(json!({"kind": "state", "items": [item.told()]}));
         });
     }
 
