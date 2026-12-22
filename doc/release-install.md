@@ -296,6 +296,14 @@ retires an old `linggen@linggen-memory`. Before a release that touched the
 plugin: `bash scripts/plugin/plugin-check.sh` (fails when the versions differ)
 and `plugins/linggen/hooks/tests/*.test.sh`.
 
+**A plugin-only fix** may go out between engine releases, as a later patch of
+the engine's `X.Y`: `scripts/plugin/build-plugin.sh X.Y.Z+1`, commit, push —
+the marketplace is main. Hosts update an installed plugin only when its
+version changes, so a pushed fix without a new number reaches nobody who has
+it. The next engine release keeps the higher number (`plugin_ahead` in
+`scripts/plugin/manifests.sh`). Try the hooks against the latest *released*
+engine first: that is what those people run.
+
 ## 2. Engine
 
 Repo `linggen/linggen`, tag `X.Y.Z` (no `v`). `Cargo.toml`, `Cargo.lock`,

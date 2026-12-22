@@ -47,7 +47,8 @@ md5of() { if command -v md5 >/dev/null; then md5 -q "$1"; else md5sum "$1" | cut
 CCP="$REPO/plugins/linggen"
 CC_VER="$(jq -r .version "$CCP/.claude-plugin/plugin.json")"
 
-# ── 0. One version: the engine's, in every file the plugin carries it ───────
+# ── 0. One version in every file the plugin carries it: the engine's, or a
+#      later patch of it (manifests.sh, plugin_ahead) ───────────────────────
 
 ENGINE_VER="$(sed -n '/^\[workspace\.package\]/,/^\[/{s/^version = "\(.*\)"/\1/p;}' "$REPO/Cargo.toml" | head -1)"
 V_FILE="$(tr -d '[:space:]' <"$CCP/VERSION")"
@@ -58,12 +59,12 @@ VER_OK=1
 for m in "${PLUGIN_MANIFESTS[@]}"; do
   v="$(jq -r .version "$REPO/$m")"
   VER_DETAIL="$VER_DETAIL · $(basename "$(dirname "$m")") $v"
-  [ "$v" = "$ENGINE_VER" ] || VER_OK=0
+  [ "v$v" = "$V_FILE" ] || VER_OK=0
 done
-if [ -n "$ENGINE_VER" ] && [ "$VER_OK" = 1 ] && [ "$V_FILE" = "v$ENGINE_VER" ]; then
-  pass "version: plugin = engine" "$ENGINE_VER"
+if [ -n "$ENGINE_VER" ] && [ "$VER_OK" = 1 ] && { [ "$V_FILE" = "v$ENGINE_VER" ] || plugin_ahead "$V_FILE" "$ENGINE_VER"; }; then
+  pass "version: plugin = engine, or a later patch" "$VER_DETAIL"
 else
-  fail "version: plugin = engine" "$VER_DETAIL (scripts/sync-version.sh)"
+  fail "version: plugin = engine, or a later patch" "$VER_DETAIL (scripts/sync-version.sh)"
 fi
 
 # parity NAME SRC DST [find-args…] — files SRC ships, compared by md5.

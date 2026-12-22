@@ -29,7 +29,7 @@
 
 - **A newer plugin works with an older Linggen.** The plugin sends only the
   fields the Linggen it talks to takes. A 3.2.0 plugin on Linggen 3.1.0 had
-  every memory write and task update refused.
+  every memory write and task update refused. Out on its own as plugin 3.2.1.
 
 ## [3.1.1] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
 

@@ -10,6 +10,9 @@
 #
 #   ./scripts/plugin/build-plugin.sh [X.Y.Z]
 #
+# A plugin-only fix: give the next patch (X.Y.Z+1) and push; the plugin may
+# lead the engine by patches (manifests.sh, plugin_ahead).
+#
 # `scripts/plugin/plugin-check.sh` fails when they disagree.
 
 set -euo pipefail
@@ -26,6 +29,14 @@ VERSION="${VERSION#v}"
 ROOT="plugins/linggen"
 # shellcheck source=./manifests.sh
 . scripts/plugin/manifests.sh
+
+# A plugin fix already out ahead of this engine keeps its number: a lower one
+# would never reach the people who have it.
+HAVE="$(tr -d '[:space:]' < "$ROOT/VERSION" 2>/dev/null || true)"
+if plugin_ahead "$HAVE" "$VERSION"; then
+  echo "build-plugin: the plugin is already ${HAVE#v}, ahead of $VERSION — kept"
+  VERSION="${HAVE#v}"
+fi
 
 printf 'v%s\n' "$VERSION" > "$ROOT/VERSION"
 for manifest in "${PLUGIN_MANIFESTS[@]}"; do
