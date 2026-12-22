@@ -70,6 +70,7 @@ phone_teardown() {
 phone_sim_down() {
   [ -n "$PHONE_FLUTTER_PID" ] && { pkill -P "$PHONE_FLUTTER_PID" 2>/dev/null; kill "$PHONE_FLUTTER_PID" 2>/dev/null; }
   if [ -n "$PHONE_SIM" ]; then
+    pkill -f "idb_companion --udid $PHONE_SIM" 2>/dev/null   # idb starts one per simulator and never ends it
     xcrun simctl shutdown "$PHONE_SIM" >/dev/null 2>&1
     [ "${PHONE_KEEP:-0}" = 1 ] || xcrun simctl delete "$PHONE_SIM" >/dev/null 2>&1
   fi
