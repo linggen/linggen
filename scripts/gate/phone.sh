@@ -2,6 +2,7 @@
 # Release gate — the phone ↔ Mac lane (doc/test-design.md § 4, "Phone ↔ Mac"). Sourced by gate.sh, or run alone:
 #
 #   bash scripts/gate/phone.sh [--app <linggen-X-darwin-arm64.tar.gz>] [--keep] [--cases A1,B2,…] [--hold]
+#                              [--quick | --explore full|quick|none|<cells>]
 #   bash scripts/gate/phone.sh --attach <run folder> --cases <ids>      (cases against a setup another run holds)
 #
 # One run brings up, all on this Mac and all torn down at the end:
@@ -15,7 +16,9 @@
 # Then the journeys of cases.md, in phone-cases.sh's order (first run, pairing by each road, after connecting by level,
 # data by account, apps across the two, releases); each case's rows carry a shot of its end state and the phone's
 # and the Mac's log lines for it (shots/<id>.png, logs/<id>-*.log). Rows go to the gate's results.tsv (phase
-# "phone"); screenshots and the Mac's device list to $RUN/phone/shots. In the gate it runs after the
+# "phone"). After them the explorer (phone-explore.sh): every declared screen and the controls it can reach, in each cell
+# of the matrix, the invariants checked after every step of both. --quick: the journeys and one cell; --cases alone
+# runs no explorer. Screenshots and the Mac's device list to $RUN/phone/shots. In the gate it runs after the
 # first install, on the mirror's Linggen.app (`--skip-phone` is a GAP); the phone's release declaration points its
 # `pair` test here (lane "phone").
 #
@@ -30,6 +33,7 @@ if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   PHONE_ALONE=1
   set -uo pipefail
   . "$PHONE_SRC/lib.sh"
+  . "$PHONE_SRC/playbot.sh"   # review_status, the one reading of a review folder
 else
   PHONE_ALONE=0
 fi
@@ -44,25 +48,32 @@ PHONE_SIM_RUNTIME="${GATE_SIM_RUNTIME:-}"
 PHONE_BUNDLE=dev.linggen.linggenMobile
 VM_SITE_PORT=18767
 PHONE_VM=gate-phone
-PHONE_WRANGLER_PID="" PHONE_FLUTTER_PID="" PHONE_TUNNEL_PID="" PHONE_SIM="" PHONE_MOB="" PHONE_SITE=""
+PHONE_WRANGLER_PID="" PHONE_FLUTTER_PID="" PHONE_TUNNEL_PID="" PHONE_SIM="" PHONE_MOB="" PHONE_SITE="" PHONE_SIZE=6.9
+PHONE_MAC_LOG="" PHONE_MACLOG_PID=""
 
 # ── Teardown: what lib.sh's cleanup does not know ────────────────────────────
 phone_teardown() {
   local p
-  [ -n "$PHONE_FLUTTER_PID" ] && { pkill -P "$PHONE_FLUTTER_PID" 2>/dev/null; kill "$PHONE_FLUTTER_PID" 2>/dev/null; }
+  [ -n "$PHONE_MACLOG_PID" ] && kill "$PHONE_MACLOG_PID" 2>/dev/null
   [ -n "$PHONE_TUNNEL_PID" ] && kill "$PHONE_TUNNEL_PID" 2>/dev/null
   # wrangler runs workerd as its child: stop the children, then wrangler.
   if [ -n "$PHONE_WRANGLER_PID" ]; then
     for p in $(pgrep -P "$PHONE_WRANGLER_PID" 2>/dev/null); do pkill -P "$p" 2>/dev/null; kill "$p" 2>/dev/null; done
     kill "$PHONE_WRANGLER_PID" 2>/dev/null
   fi
+  phone_sim_down
+  [ -n "$PHONE_MOB" ] && git -C "$MOBILE_REPO" worktree remove --force "$PHONE_MOB" >/dev/null 2>&1
+  [ -n "$PHONE_SITE" ] && git -C "$SITE_REPO" worktree remove --force "$PHONE_SITE" >/dev/null 2>&1
+  PHONE_WRANGLER_PID="" PHONE_TUNNEL_PID="" PHONE_MACLOG_PID="" PHONE_MOB="" PHONE_SITE=""
+}
+# The phone alone: its app and its simulator (teardown, and before a phone of another size).
+phone_sim_down() {
+  [ -n "$PHONE_FLUTTER_PID" ] && { pkill -P "$PHONE_FLUTTER_PID" 2>/dev/null; kill "$PHONE_FLUTTER_PID" 2>/dev/null; }
   if [ -n "$PHONE_SIM" ]; then
     xcrun simctl shutdown "$PHONE_SIM" >/dev/null 2>&1
     [ "${PHONE_KEEP:-0}" = 1 ] || xcrun simctl delete "$PHONE_SIM" >/dev/null 2>&1
   fi
-  [ -n "$PHONE_MOB" ] && git -C "$MOBILE_REPO" worktree remove --force "$PHONE_MOB" >/dev/null 2>&1
-  [ -n "$PHONE_SITE" ] && git -C "$SITE_REPO" worktree remove --force "$PHONE_SITE" >/dev/null 2>&1
-  PHONE_WRANGLER_PID="" PHONE_FLUTTER_PID="" PHONE_TUNNEL_PID="" PHONE_SIM="" PHONE_MOB="" PHONE_SITE=""
+  PHONE_FLUTTER_PID="" PHONE_SIM=""
 }
 
 phone_gap() { record GAP "$1" "$2"; return 1; }
@@ -126,6 +137,10 @@ phone_vm_up() {
   vm_boot "$PHONE_VM"
   ip="$(vm_ip "$PHONE_VM")"
   PHONE_VM_IP="$ip"
+  # A name of its own: every clone of the base image has the image's, and the phone pairs by name (<name>.local) — with
+  # another clone on this network it would ask that Mac.
+  vm_ssh "$PHONE_VM" "sudo -n scutil --set LocalHostName $PHONE_VM-$$ && sudo -n scutil --set ComputerName $PHONE_VM-$$" \
+    || { record FAIL "phone: the Mac's own name on the network" "scutil refused"; return 1; }
   # The live site is out of reach before the app ever starts: a launch that missed the env must fail, not sign in.
   vm_ssh "$PHONE_VM" 'printf "127.0.0.1 linggen.dev www.linggen.dev\n::1 linggen.dev www.linggen.dev\n" | sudo -n tee -a /etc/hosts >/dev/null && sudo -n dscacheutil -flushcache && sudo -n killall -HUP mDNSResponder' \
     || { record FAIL "phone: VM blocks linggen.dev" "could not edit /etc/hosts"; return 1; }
@@ -161,6 +176,10 @@ phone_vm_up() {
   fi
   grep -q "POST /api/instances 200" "$dir/site.log" \
     || { record FAIL "phone: Mac signed in to A on the local site" "no instance registration at the local site — $line"; return 1; }
+  # The Mac's log as it is written, on this side: the invariants read what each step added.
+  PHONE_MAC_LOG="$dir/mac.log"
+  ssh "${ssh_opts[@]}" "admin@$ip" 'tail -n0 -F ~/.linggen/logs/linggen.* 2>/dev/null' >"$PHONE_MAC_LOG" 2>/dev/null </dev/null &
+  PHONE_MACLOG_PID=$!
   PHONE_MAC_NAME="$(vm_ssh "$PHONE_VM" 'curl -fsS -m 5 http://127.0.0.1:9527/api/pair/info' | jq -r '.mac_name // empty')"
   record PASS "phone: Mac signed in to A on the local site" "Linggen.app $(vm_ssh "$PHONE_VM" 'plutil -extract CFBundleShortVersionString raw /Applications/Linggen.app/Contents/Info.plist') at $ip as '$PHONE_MAC_NAME'"
 }
@@ -177,8 +196,8 @@ phone_mac_names_live_site() {
 }
 
 # ── The phone: a new simulator, a debug build of the phone under test ─────────
-phone_sim_up() {
-  local dir="$RUN/phone" log rt i
+phone_source_up() {
+  local dir="$RUN/phone"
   PHONE_MOB="$dir/mobile"
   git -C "$MOBILE_REPO" worktree add -q --detach "$PHONE_MOB" "${GATE_MOBILE_REF:-HEAD}" >/dev/null 2>&1 \
     || { record FAIL "phone: build" "git worktree add failed"; PHONE_MOB=""; return 1; }
@@ -186,9 +205,12 @@ phone_sim_up() {
   # the phone has (no list of apps here — parts.sh is the one that knows them).
   (cd "$PHONE_MOB" && for a in tool/*_assets.sh; do "$a" "$SKILLS_REPO" || exit 1; done) >"$dir/assets.log" 2>&1 \
     || { record FAIL "phone: build" "asset packs failed (see $dir/assets.log)"; return 1; }
+}
+phone_sim_up() {
+  local dir="$RUN/phone" log rt i
   rt="$PHONE_SIM_RUNTIME"
   [ -n "$rt" ] || rt="$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.platform == "iOS" and .isAvailable)] | sort_by(.version | split(".") | map(tonumber)) | first | .identifier')"
-  PHONE_SIM_NAME="Gate phone $(basename "$RUN")"
+  PHONE_SIM_NAME="Gate phone $(basename "$RUN") $PHONE_SIZE"
   PHONE_SIM="$(xcrun simctl create "$PHONE_SIM_NAME" "$PHONE_SIM_TYPE" "$rt" 2>"$dir/sim.err")" \
     || { record FAIL "phone: simulator" "simctl create failed: $(head -c 200 "$dir/sim.err")"; PHONE_SIM=""; return 1; }
   xcrun simctl boot "$PHONE_SIM" && xcrun simctl bootstatus "$PHONE_SIM" -b >/dev/null 2>&1 \
@@ -201,6 +223,7 @@ w=h=64; raw=b"".join(b"\0"+b"".join(bytes((x*4%256,y*4%256,160)) for x in range(
 open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+c(b"IDAT",zlib.compress(raw))+c(b"IEND",b""))' "$dir/gate-photo.png" \
     && xcrun simctl addmedia "$PHONE_SIM" "$dir/gate-photo.png" >/dev/null 2>&1
   log="$dir/flutter-run.log"
+  [ -f "$log" ] && mv "$log" "$dir/flutter-run-before-$PHONE_SIZE.log" && rm -f "$dir/invariants.jsonl.at"   # the phone before this one
   (cd "$PHONE_MOB" && "$PHONE_FLUTTER" pub get >"$dir/pub-get.log" 2>&1 && exec "$PHONE_FLUTTER" run -d "$PHONE_SIM" --debug \
     --dart-define=SITE_URL="http://127.0.0.1:$SITE_PORT" --dart-define=LINGJING=1 --dart-define=LINGJING_CLOUD=0 --dart-define=LANGUAGE=zh \
     --dart-define=LLM_BASE_URL="http://127.0.0.1:$MODEL_PORT/v1" --dart-define=LLM_MODEL=gate-fake-1) >"$log" 2>&1 </dev/null &
@@ -218,12 +241,13 @@ open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBB
 }
 
 . "$PHONE_SRC/phone-cases.sh"
+. "$PHONE_SRC/phone-explore.sh"
 
 # ── Holding the setup for a person or an agent working on a case ─────────────
 # --hold: after the setup (and the cases asked for, none by default), write what the cases need to held.env and wait
 # until $RUN/phone/release exists; then tear down as usual. --attach <run>: run cases against a held setup, rows into
 # that run's attach-<time>.tsv; nothing is started or stopped. PHONE_DRIVER may name another phone.py meanwhile.
-PHONE_HELD_VARS="RUN SITE_PORT MODEL_PORT TOKEN_A TOKEN_B TOKEN_C ACCOUNT_A ACCOUNT_B ACCOUNT_C PHONE_VM PHONE_VM_IP PHONE_MAC_NAME PHONE_SIM PHONE_SIM_NAME PHONE_WS PHONE_MOB PHONE_APP"
+PHONE_HELD_VARS="RUN SITE_PORT MODEL_PORT TOKEN_A TOKEN_B TOKEN_C ACCOUNT_A ACCOUNT_B ACCOUNT_C PHONE_VM PHONE_VM_IP PHONE_MAC_NAME PHONE_SIM PHONE_SIM_NAME PHONE_WS PHONE_MOB PHONE_APP PHONE_MAC_LOG PHONE_SIZE"
 phone_hold() {
   local f="$RUN/phone/held.env" v
   : >"$f"; chmod 600 "$f"
@@ -238,8 +262,9 @@ phone_lane() {
   say "Phone ↔ Mac: local site, a fresh VM with the release app, a debug phone in a new simulator"
   phone_preflight || return 0
   [ -n "${MODEL_PORT:-}" ] || start_model
-  if phone_site_up && phone_vm_up && phone_sim_up; then
+  if phone_site_up && phone_vm_up && phone_source_up && phone_sim_up; then
     phone_cases
+    phone_explore
   else
     phone_cases_not_run "the lane's setup failed (rows above)"
   fi
@@ -256,10 +281,12 @@ if [ "$PHONE_ALONE" = 1 ]; then
     case "$1" in
       --app) PHONE_APP="$2"; shift 2 ;;
       --keep) PHONE_KEEP=1; shift ;;
-      --cases) PHONE_CASES="$2"; shift 2 ;;
-      --hold) PHONE_HOLD=1; PHONE_CASES="${PHONE_CASES:-none}"; shift ;;
+      --cases) PHONE_CASES="$2"; PHONE_EXPLORE="${PHONE_EXPLORE:-none}"; shift 2 ;;
+      --explore) PHONE_EXPLORE="$2"; shift 2 ;;
+      --quick) PHONE_EXPLORE=quick; shift ;;
+      --hold) PHONE_HOLD=1; PHONE_CASES="${PHONE_CASES:-none}"; PHONE_EXPLORE="${PHONE_EXPLORE:-none}"; shift ;;
       --attach) attach="$2"; shift 2 ;;
-      -h|--help) sed -n '2,26p' "$0"; exit 0 ;;
+      -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
       *) echo "phone.sh: unknown flag $1" >&2; exit 2 ;;
     esac
   done
@@ -271,6 +298,7 @@ if [ "$PHONE_ALONE" = 1 ]; then
     RESULTS="$RUN/attach-$(date +%H%M%S).tsv"; : >"$RESULTS"
     PHASE=phone
     phone_cases
+    phone_explore
     PHASE=summary
     summary
     exit $?
@@ -283,4 +311,5 @@ if [ "$PHONE_ALONE" = 1 ]; then
   phone_lane
   PHASE=summary
   summary
+  exit $?   # bash reads a script as it runs: stop here, so an edit made during a long run is never executed
 fi

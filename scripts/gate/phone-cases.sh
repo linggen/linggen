@@ -6,7 +6,8 @@
 # case), so PHONE_CASE_ORDER is the order they must run in. A case that finds its starting state missing writes one GAP
 # row ("not run: …") instead of a row of FAILs. Every case leaves its evidence under $RUN/phone: shots/<id>.png (the
 # phone's screen at its end), logs/<id>-phone.log and logs/<id>-mac.log (the lines each side's log gained during it),
-# and two rows checked on those lines: no ERROR or panic on the Mac, no exception or overflow on the phone.
+# and three rows: the invariants held after every step (the mobile repo's invariants.py), and on those lines no ERROR or
+# panic on the Mac, no exception or overflow on the phone.
 #
 # The phone's side (what the app holds, its labels and routes) is the mobile repo's tool/regress/phone.py; the Mac's is
 # read here, over SSH on the VM's own loopback — which is "at this Mac" for the engine, so the owner's settings routes
@@ -15,7 +16,7 @@
 
 PHONE_CASE_ORDER="A1 A3 A2 A4 B2 D6 F1 F3 F2 C1 C2 C4 E3 B6 B5 B4 B3 D1 D3 E1 E2 D4 D5 E4 F4 G2 B1 C3 G1"
 
-phone_py() { PHONE_LOG="$RUN/phone/flutter-run.log" python3 "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}" "$PHONE_WS" "$@"; }
+phone_py() { PHONE_LOG="$RUN/phone/flutter-run.log" PHONE_MAC_LOG="$PHONE_MAC_LOG" PHONE_INVARIANTS="$RUN/phone/invariants.jsonl" PHONE_MARKS="$(phone_marks)" python3 -B "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}" "$PHONE_WS" "$@"; }
 phone_shot() { mkdir -p "$RUN/phone/shots"; xcrun simctl io "$PHONE_SIM" screenshot "$RUN/phone/shots/$1.png" >/dev/null 2>&1; }
 vm_log_lines() { vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/linggen.* 2>/dev/null | wc -l" | tr -d ' '; }
 vm_log_since() { vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/linggen.* 2>/dev/null | tail -n +$(( $1 + 1 ))"; }
@@ -45,11 +46,12 @@ phone_wanted() { # id
 
 # One case: its body (case_<id>), then its shot, its log lines and the two log rows.
 phone_case() { # id
-  local id="$1" dir="$RUN/phone" pfrom mfrom rc mac_err phone_err
+  local id="$1" dir="$RUN/phone" pfrom mfrom hfrom rc mac_err phone_err held
   CASE="$id"
   mkdir -p "$dir/shots" "$dir/logs"
   pfrom="$(wc -l <"$dir/flutter-run.log" | tr -d ' ')"
   mfrom="$(vm_log_lines)"
+  hfrom="$(cat "$dir/invariants.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
   say "Case $id"
   "case_$id"
   rc=$?
@@ -57,6 +59,11 @@ phone_case() { # id
   tail -n +"$((pfrom + 1))" "$dir/flutter-run.log" >"$dir/logs/$id-phone.log"
   vm_log_since "${mfrom:-0}" >"$dir/logs/$id-mac.log" 2>/dev/null
   [ "$rc" = 2 ] && return 0
+  # What the step checks of the phone's verbs found (invariants.py); the logs have the two rows below.
+  held="$(tail -n +"$((hfrom + 1))" "$dir/invariants.jsonl" 2>/dev/null | jq -rs '[.[] | .verb as $v | .found[] | select(.kind != "exception" and .kind != "mac-error") | "\(.kind) after \($v): \(.detail)"] | unique | .[:3] | join(" | ")' | tr '\n\t' '  ')"
+  held="${held% }"
+  [ -z "$held" ] && record PASS "$id: the invariants held after every step" "$(tail -n +"$((hfrom + 1))" "$dir/invariants.jsonl" 2>/dev/null | wc -l | tr -d ' ') steps" \
+    || record FAIL "$id: the invariants held after every step" "$(cut -c1-600 <<<"$held") (invariants.jsonl)"
   mac_err="$(grep -E ' ERROR |panicked' "$dir/logs/$id-mac.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$mac_err" ] && record PASS "$id: no ERROR or panic in the Mac's log" "" || record FAIL "$id: no ERROR or panic in the Mac's log" "$mac_err (logs/$id-mac.log)"
   phone_err="$(grep -E 'EXCEPTION CAUGHT|FlutterError|overflowed by|Unhandled Exception' "$dir/logs/$id-phone.log" | head -3 | cut -c1-200 | tr '\n' ' ')"

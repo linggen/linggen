@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The parts runner (scripts/gate/parts.sh) on a made-up skills repo, and the lock that keeps it the one place that
-# discovers parts. Offline, no VM, nothing outside its own temp folder: bash scripts/gate/parts.test.sh
+# The parts runner (scripts/gate/parts.sh) on a made-up skills repo, the lock that keeps it the one place that
+# discovers parts, and the phone lane's exit with its world stubbed. Offline, no VM, nothing outside its own temp folder: bash scripts/gate/parts.test.sh
 # (check.sh runs it as `gate`).
 set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -126,6 +126,36 @@ check "gate mode: a release-test-only test (gate: false) is one INFO row, not ru
 check "alone: a gate:false test runs as usual" row "$(ls -dt "$GH"/release-test/*/ | tail -1)results.tsv" PASS good aloneonly
 check "a gate field that is not a boolean is refused" bash -c ". '$HERE/parts.sh'; printf '{\"part\":\"x\",\"tests\":[{\"id\":\"a\",\"kind\":\"logic\",\"run\":\"true\",\"where\":\"host\",\"timeout_s\":1,\"gate\":\"no\"}]}' >'$T/g.json'; parts_shape_errors '$T/g.json' x | grep -q 'gate must be'"
 check "gate mode: a test another lane runs is an INFO pointer" bash -c "awk -F'\t' '\$2==\"laned\" && \$3==\"INFO\" && \$4 ~ /playbot lane/' '$T/gate.tsv' | grep -q ."
+
+# ── 3. The phone lane: what it finds is what the gate exits with ───────────
+# The lane with its world (site, VM, simulator) and its explorer stubbed: the rows it records, and `summary`, which is
+# gate.sh's last word.
+phone_run() { # name explorer-output [review verdict]
+  (
+    export LINGGEN_GATE_HOME="$GH" GATE_SKILLS_REPO="$T/no-skills" GATE_MOBILE_REPO="$T/no-phone" PHONE_EXPLORE=quick
+    . "$HERE/lib.sh"; . "$HERE/playbot.sh"; . "$HERE/phone.sh"
+    RUN="$T/phone-$1"; mkdir -p "$RUN/phone"; RESULTS="$RUN/results.tsv"; : >"$RESULTS"; MODEL_PORT=1
+    ACCOUNT_A=a ACCOUNT_B=b ACCOUNT_C=c PHONE_CASES=none PHONE_WS=ws
+    for f in phone_preflight phone_site_up phone_vm_up phone_source_up phone_sim_up phone_sim_down phone_cell_ready phone_py mac_engine_signal vm_shutdown tart xcrun; do eval "$f() { :; }"; done
+    [ "$1" = nosetup ] && phone_sim_up() { record FAIL "phone: build" "stub"; return 1; }
+    phone_explorer() {
+      [ "$1" = cell ] && { printf '%b' "$OUTPUT"; return 0; }
+      echo '{"run_id":"x","findings":[]}' >"$RUN/playbot-explorer/findings.json"
+      printf '{"run_id":"gate-%s-explorer","verdict":"%s","reviewer":"t","notes":[],"shots_answered":1,"shots_total":1}' "$(basename "$RUN")" "$VERDICT" >"$RUN/playbot-explorer/review.json"
+    }
+    OUTPUT="$2" VERDICT="${3:-pass}"
+    phone_lane >/dev/null 2>&1
+    PHASE=summary; summary >/dev/null
+  )
+}
+if phone_run green 'RESULT\tPASS\texplore canary: B\t\n'; then ok "phone lane: all PASS and reviewed → the gate exits 0"; else no "phone lane: all PASS and reviewed → the gate exits 0"; fi
+if phone_run red 'RESULT\tFAIL\texplore canary: B\tseen\n'; then no "phone lane: a FAIL of the explorer stops the gate"; else ok "phone lane: a FAIL of the explorer stops the gate"; fi
+check "phone lane: the explorer's line is a row of the gate's" row "$T/phone-red/results.tsv" FAIL phone "explore canary: B"
+if phone_run unread 'RESULT\tPASS\texplore canary: B\t\n' pending; then no "phone lane: a review not done keeps it from green"; else ok "phone lane: a review not done keeps it from green"; fi
+check "phone lane: the review is listed for --verdict" bash -c "awk -F'\t' 'NF==4 && \$4==\"review: phone explorer\"' '$T/phone-unread/reviews.tsv' | grep -q ."
+if phone_run nosetup ''; then no "phone lane: a setup that fails stops the gate"; else ok "phone lane: a setup that fails stops the gate"; fi
+check "phone lane: 42 cells, and the quick one is among them" bash -c "$(printf '. %q; PHONE_EXPLORE=full; [ "$(phone_cells_wanted | sort -u | wc -l | tr -d " ")" = 42 ] && phone_cells | grep -qxF "$PHONE_QUICK_CELLS"' "$HERE/phone-explore.sh")"
+check "lock: gate.sh's last word is summary, whose exit is the gate's" [ "$(grep -v '^[[:space:]]*$' "$HERE/gate.sh" | tail -1)" = summary ]
 
 # The real declarations of this repo, read by the one reader.
 . "$HERE/parts.sh"

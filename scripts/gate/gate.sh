@@ -20,6 +20,8 @@
 #   --skip-playbot                  don't play 灵境 on the released skills (a GAP)
 #   --skip-parts                    don't run the parts' declared tests (parts.sh; a GAP)
 #   --skip-phone                    don't run the phone ↔ Mac lane (phone.sh; a GAP)
+#   --phone-quick                   its journeys and one cell of the explorer, not the whole matrix (hours): for a
+#                                   phone build between releases (a GAP row says the cells not run)
 #   --verdict <run dir>             re-read that run's play-bot reviews (review.json)
 #                                   and re-draw its table; exit 0 only when green
 #   --keep                          leave the scratch VMs (stopped) for a look
@@ -36,7 +38,7 @@ set -uo pipefail
 . "$GATE_SRC/parts.sh"
 . "$GATE_SRC/phone.sh"
 
-usage() { echo "release-gate: $*" >&2; sed -n '2,30p' "$0" >&2; exit 2; }
+usage() { echo "release-gate: $*" >&2; sed -n '2,32p' "$0" >&2; exit 2; }
 needs_arg() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || usage "$1 needs a value"; }
 
 SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1 PARTS_RUN=1 PHONE_RUN=1
@@ -50,6 +52,7 @@ while [ $# -gt 0 ]; do
     --skip-playbot) PLAYBOT_RUN=0; shift ;;
     --skip-parts) PARTS_RUN=0; shift ;;
     --skip-phone) PHONE_RUN=0; shift ;;
+    --phone-quick) PHONE_EXPLORE=quick; shift ;;
     --verdict) needs_arg "$@"; verdict_of "$2"; exit $? ;;
     --public) SOURCE=public; UPGRADE=0; shift ;;
     --first-only) UPGRADE=0; shift ;;
@@ -57,7 +60,7 @@ while [ $# -gt 0 ]; do
     --rebuild-prev) REBUILD_PREV=1; shift ;;
     --save-prev) SAVE_PREV=1; shift ;;
     --keep) KEEP=1; shift ;;
-    -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
     *) usage "unknown flag $1" ;;
   esac
 done

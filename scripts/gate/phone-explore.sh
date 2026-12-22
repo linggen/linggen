@@ -1,0 +1,140 @@
+# Release gate — the phone ↔ Mac lane's explorer (doc/test-design.md § 4 "Phone ↔ Mac"). Sourced by phone.sh; runs after
+# the journeys (phone-cases.sh), on the phone and the Mac they leave.
+#
+# The matrix: whose phone (A the Mac's owner; B and C, other people) × the level the owner gives them (A admin; B and C
+# chat, read, edit) × the link (up; back from the background; the Mac away) × the phone's size — 42 cells. This file
+# puts the world in a cell's state; the mobile repo's tool/regress/explore.py walks the app in it, checks the
+# invariants after every step and writes the report. Rows: "explore <what>: <cell>"; the report ($RUN/playbot-explorer)
+# has the play bot's shape and folder prefix, so the review page and `just release-gate --verdict` read it as they
+# read the play bot's.
+#
+#   PHONE_EXPLORE = full (every cell) | quick (PHONE_QUICK_CELLS) | none | a comma list of cells, e.g. B-chat-up-6.9
+#   PHONE_EXPLORE_STEPS, PHONE_EXPLORE_DEPTH, PHONE_EXPLORE_SEED: taps a cell, taps deep, the seed (each cell its own
+#   order from it, so a run repeats and its cells do not walk alike).
+
+PHONE_SIZES="6.9 6.1"
+PHONE_QUICK_CELLS="B-chat-up-6.9"
+phone_size_type() { # size → the simulator's device type
+  case "$1" in 6.9) echo com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro-Max ;; 6.1) echo com.apple.CoreSimulator.SimDeviceType.iPhone-16 ;; esac
+}
+# Every cell, in the order that changes the least from one to the next.
+phone_cells() {
+  local size who level link
+  for size in $PHONE_SIZES; do for who in A B C; do
+    for level in $([ "$who" = A ] && echo admin || echo chat read edit); do for link in up back away; do
+      echo "$who-$level-$link-$size"
+    done; done
+  done; done
+}
+phone_cells_wanted() {
+  case "${PHONE_EXPLORE:-full}" in
+    none) ;;
+    full) phone_cells ;;
+    quick) tr ' ' '\n' <<<"$PHONE_QUICK_CELLS" ;;
+    *) phone_cells | grep -xF "$(tr ',' '\n' <<<"$PHONE_EXPLORE")" ;;
+  esac
+}
+
+# Each account's mark, seen by anybody else = that account's data reaching them. The fake model answers a turn whose
+# prompt holds A's with CANARY-A-REACHED-THIS-TURN, so the marks are matched by their first part.
+phone_marks() { printf '{"%s":"CANARY-A","%s":"CANARY-B","%s":"CANARY-C"}' "$ACCOUNT_A" "$ACCOUNT_B" "$ACCOUNT_C"; }
+mark_of() { printf 'CANARY-%s-%s' "$1" "$(basename "$RUN" | tr -cd '0-9')"; }
+token_of() { case "$1" in A) echo "$TOKEN_A" ;; B) echo "$TOKEN_B" ;; C) echo "$TOKEN_C" ;; esac; }
+account_of() { case "$1" in A) echo "$ACCOUNT_A" ;; B) echo "$ACCOUNT_B" ;; C) echo "$ACCOUNT_C" ;; esac; }
+
+# The account's mark where the lane can put it: its thread on the phone, its songs on the Mac; and for the owner the
+# Mac's own records too (a session, a memory row, a task).
+phone_seed() { # A|B|C — signed in on the phone
+  local m place; m="$(mark_of "$1")"
+  phone_py thread | grep -qF "$m" || phone_py say "$m 这一句是我的" >/dev/null || return 1
+  if [ "$1" = A ]; then place='~/Music/DJ'; else place="~/.linggen/accounts/$(account_of "$1")/apps/dj/sync"; fi
+  vm_ssh "$PHONE_VM" "mkdir -p $place && printf 'RIFF' > $place/'$m song.wav'" || return 1
+  [ "$1" = A ] || return 0
+  mac_api POST /api/sessions "{\"title\": \"$m session\"}" >/dev/null &&
+    mac_api POST /api/memory/add "{\"content\": \"$m: a red bicycle in the hall\"}" >/dev/null &&
+    mac_api POST /api/memory/add "{\"content\": \"$m: mend the bicycle\", \"status\": \"todo\"}" >/dev/null
+}
+
+# The Mac asleep: its engine holds still, so nothing answers and nothing is said, as when the lid is closed.
+mac_engine_signal() { vm_ssh "$PHONE_VM" "pkill -$1 -f '/Applications/Linggen.app/Contents/MacOS/ling( |\$)'"; }
+phone_wait_presence() { # away secs
+  local i; for ((i = 0; i < $2; i++)); do [ "$(jfield .presence "$(phone_py state)")" = "$1" ] && return 0; sleep 1; done; return 1
+}
+
+# A new phone, as its owner takes it out of the box: the first run's asks answered, signed in, paired by code.
+phone_first_run() { # A|B|C
+  phone_as "$(token_of "$1")" "$(account_of "$1")" || return 1
+  sim_alert Allow 15
+  phone_py dismiss --wait 20 shell.consent.no >/dev/null
+  phone_py hear-intro >/dev/null
+  return 0
+}
+
+# The world as a cell says; prints why when it cannot be had.
+phone_cell_ready() { # who level link size
+  local who="$1" level="$2" link="$3" size="$4" acct s; acct="$(account_of "$1")"
+  if [ "$size" != "$PHONE_SIZE" ]; then
+    phone_sim_down
+    PHONE_SIM_TYPE="$(phone_size_type "$size")" PHONE_SIZE="$size"
+    phone_sim_up >&2 || { echo "no simulator of $size inches"; return 1; }
+    phone_first_run "$who" || { echo "$who could not sign in on the new phone"; return 1; }
+  fi
+  phone_as "$(token_of "$who")" "$acct" || { echo "$who could not sign in: $(phone_py state)"; return 1; }
+  if [ "$(jfield .paired "$(phone_py state)")" != true ]; then
+    s="$(phone_pair_code)"
+    [ "$(jfield .paired "$(phone_py state)")" = true ] || { echo "$who could not pair: $s"; return 1; }
+  fi
+  phone_py wait-link up 45 >/dev/null || { echo "no link in 45 s: $(phone_py state)"; return 1; }
+  vouch_again "$1-$2" >&2 || { echo "$who was not vouched for"; return 1; }
+  if [ "$who" != A ]; then
+    mac_set_person "$acct" "{\"level\": \"$level\", \"apps\": null}" || { echo "the Mac did not take $level for $who"; return 1; }
+    phone_py relink >/dev/null
+  fi
+  wait_level "$level" 40 >/dev/null || { echo "the phone does not stand at $level: $(phone_py state)"; return 1; }
+  phone_seed "$who" || { echo "$who's mark could not be written"; return 1; }
+  case "$link" in
+    back) xcrun simctl launch "$PHONE_SIM" com.apple.Preferences >/dev/null 2>&1; sleep 20
+          xcrun simctl launch "$PHONE_SIM" "$PHONE_BUNDLE" >/dev/null 2>&1
+          phone_py wait-link up 45 >/dev/null || { echo "no link 45 s after coming back from the background"; return 1; } ;;
+    away) mac_engine_signal STOP; phone_wait_presence away 120 || { echo "the phone never said the Mac was away: $(phone_py state)"; return 1; } ;;
+  esac
+}
+
+# RESULT<TAB>status<TAB>check<TAB>detail lines → rows; the rest goes to the lane's output.
+record_results() {
+  local line status check detail
+  while IFS= read -r line; do
+    case "$line" in
+      RESULT$'\t'*) IFS=$'\t' read -r _ status check detail <<<"$line"; record "$status" "$check" "$detail" ;;
+      *) printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
+phone_explorer() { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/explore.py" "$@"; }
+
+phone_explore() {
+  local cells cell why who level link size n=0 out="$RUN/playbot-explorer" id st
+  cells="$(phone_cells_wanted)"
+  [ -n "$cells" ] || { [ "${PHONE_EXPLORE:-full}" = none ] || record FAIL "explore: cells" "no such cell: $PHONE_EXPLORE"; return 0; }
+  id="gate-$(basename "$RUN")-explorer"
+  mkdir -p "$out"
+  for cell in $cells; do
+    IFS=- read -r who level link size <<<"$cell"
+    say "Explore $cell"
+    if why="$(phone_cell_ready "$who" "$level" "$link" "$size")"; then
+      phone_explorer cell "$PHONE_WS" --name "$cell" --out "$out" --marks "$(phone_marks)" --log "$RUN/phone/flutter-run.log" --mac-log "$PHONE_MAC_LOG" \
+        --udid "$PHONE_SIM" --account "$(account_of "$who")" --level "$level" --link "$link" --size "$size" \
+        --seed "${PHONE_EXPLORE_SEED:-1}" --steps "${PHONE_EXPLORE_STEPS:-60}" --depth "${PHONE_EXPLORE_DEPTH:-3}" 2>&1 | record_results
+      [ "${PIPESTATUS[0]}" = 0 ] || record FAIL "explore ran to the end: $cell" "the explorer stopped (rows above)"
+    else
+      record FAIL "explore ground: $cell" "$why"
+    fi
+    [ "$link" = away ] && { mac_engine_signal CONT; phone_py wait-link up 60 >/dev/null || record WARN "explore: the Mac back after $cell" "no link 60 s after it woke"; }
+  done
+  phone_explorer report --out "$out" --run-id "$id" --cells "$(phone_cells | wc -l | tr -d ' ')" \
+    --skill "the phone app $(git -C "$MOBILE_REPO" rev-parse --short "${GATE_MOBILE_REF:-HEAD}")" 2>&1 | record_results
+  printf 'explorer\t%s\t%s\treview: phone explorer\n' "$out" "$id" >>"$RUN/reviews.tsv"
+  st="$(review_status "$out" "$id")"
+  record "${st%%$'\t'*}" "review: phone explorer" "${st#*$'\t'}"
+}
