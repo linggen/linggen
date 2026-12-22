@@ -313,6 +313,23 @@ fn inputs() -> Vec<Value> {
             ask("remember", "they like figs", "a0"),
             {"side": "text", "tool": "mcp__memory__memory_add", "args": {"content": "likes figs"}, "result": "kept", "run": "r1"},
         ], "live": {"served": {"asks": {"a0": ["r1", null]}}}}),
+        json!({"name": "her text side's own \"saved\" after the memory was kept is quiet: she said she would keep it, and says no more", "rows": [
+            ask("remember", "their dentist is Dr. Boyle", "a0"),
+            {"side": "text", "tool": "mcp__memory__memory_add", "args": {"content": "Their dentist is Dr. Boyle."}, "result": "kept", "run": "r1"},
+            tell("found", "Saved it: their dentist is Dr. Boyle.", Some("a0")),
+        ], "live": {"served": {"asks": {"a0": ["r1", null]}}}}),
+        json!({"name": "a remember that was not kept is told, once", "rows": [
+            ask("remember", "they like figs", "a0"),
+            {"side": "text", "tool": "mcp__memory__memory_add", "args": {"content": "likes figs"}, "result": "refused", "failed": true, "run": "r1"},
+            ask("remember", "they like dates", "a2"),
+            {"side": "text", "tool": "mcp__memory__memory_add", "args": {"content": "likes dates"}, "result": "refused", "failed": true, "run": "r2"},
+            tell("found", "I could not keep that they like dates.", Some("a2")),
+        ], "live": {"served": {"asks": {"a0": ["r1", false], "a2": ["r2", false]}}}}),
+        json!({"name": "an ask for work that also keeps a memory still has its result told", "rows": [
+            ask("ask", "find my dentist's number and keep it", "a0"),
+            {"side": "text", "tool": "mcp__memory__memory_add", "args": {"content": "The dentist's number."}, "result": "kept", "run": "r1"},
+            tell("found", "The number is in your contacts.", Some("a0")),
+        ], "live": {"served": {"asks": {"a0": ["r1", false]}}}}),
         lesson(),
         the_1648_talk(),
     ]

@@ -1681,7 +1681,7 @@
             "text": "[your text side] kept in memory: \"likes figs\"",
             "open": false,
             "answers": "a0",
-            "waits": true
+            "waits": false
           },
           {
             "id": "a0",
@@ -1693,9 +1693,329 @@
             "waits": false
           }
         ],
-        "pushed": [],
+        "pushed": [
+          "d2"
+        ],
         "render": "[your text side]\n- did d2: kept in memory: \"likes figs\"\n- asked a0: to keep: \"they like figs\" (answered)",
-        "at_open": null
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- did d2: kept in memory: \"likes figs\"",
+          "ids": [
+            "d2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "her text side's own \"saved\" after the memory was kept is quiet: she said she would keep it, and says no more",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "remember",
+            "what": "their dentist is Dr. Boyle",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "Their dentist is Dr. Boyle."
+          },
+          "result": "kept",
+          "run": "r1"
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "Saved it: their dentist is Dr. Boyle.",
+            "for": "a0"
+          },
+          "result": "told",
+          "failed": false
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              null
+            ]
+          }
+        }
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "f4",
+            "section": "found",
+            "weight": "quiet",
+            "text": "[your text side] for your ask a0 (\"their dentist is Dr. Boyle\"): Saved it: their dentist is Dr. Boyle.",
+            "open": false,
+            "answers": "a0",
+            "waits": false
+          },
+          {
+            "id": "d2",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] kept in memory: \"Their dentist is Dr. Boyle.\"",
+            "open": false,
+            "answers": "a0",
+            "waits": false
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] to keep: \"their dentist is Dr. Boyle\" (answered)",
+            "open": false,
+            "answers": null,
+            "waits": false
+          }
+        ],
+        "pushed": [
+          "f4",
+          "d2"
+        ],
+        "render": "[your text side]\n- found f4: for your ask a0 (\"their dentist is Dr. Boyle\"): Saved it: their dentist is Dr. Boyle.\n- did d2: kept in memory: \"Their dentist is Dr. Boyle.\"\n- asked a0: to keep: \"their dentist is Dr. Boyle\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- found f4: for your ask a0 (\"their dentist is Dr. Boyle\"): Saved it: their dentist is Dr. Boyle.\n- did d2: kept in memory: \"Their dentist is Dr. Boyle.\"",
+          "ids": [
+            "f4",
+            "d2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "a remember that was not kept is told, once",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "remember",
+            "what": "they like figs",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "likes figs"
+          },
+          "result": "refused",
+          "failed": true,
+          "run": "r1"
+        },
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "remember",
+            "what": "they like dates",
+            "asked": "a2"
+          },
+          "result": "taken a2",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "likes dates"
+          },
+          "result": "refused",
+          "failed": true,
+          "run": "r2"
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "I could not keep that they like dates.",
+            "for": "a2"
+          },
+          "result": "told",
+          "failed": false
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              false
+            ],
+            "a2": [
+              "r2",
+              false
+            ]
+          }
+        }
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "f8",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] for your ask a2 (\"they like dates\"): I could not keep that they like dates.",
+            "open": false,
+            "answers": "a2",
+            "waits": false
+          },
+          {
+            "id": "d6",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] could not keep in memory: \"likes dates\"",
+            "open": false,
+            "answers": "a2",
+            "waits": false
+          },
+          {
+            "id": "a2",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] to keep: \"they like dates\" (answered)",
+            "open": false,
+            "answers": null,
+            "waits": false
+          },
+          {
+            "id": "d2",
+            "section": "did",
+            "weight": "tell",
+            "text": "[your text side] could not keep in memory: \"likes figs\"",
+            "open": false,
+            "answers": "a0",
+            "waits": false
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] to keep: \"they like figs\" (answered)",
+            "open": false,
+            "answers": null,
+            "waits": false
+          }
+        ],
+        "pushed": [
+          "f8",
+          "d6",
+          "d2"
+        ],
+        "render": "[your text side]\n- found f8: for your ask a2 (\"they like dates\"): I could not keep that they like dates.\n- did d6: could not keep in memory: \"likes dates\"\n- asked a2: to keep: \"they like dates\" (answered)\n- did d2: could not keep in memory: \"likes figs\"\n- asked a0: to keep: \"they like figs\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- found f8: for your ask a2 (\"they like dates\"): I could not keep that they like dates.\n- did d6: could not keep in memory: \"likes dates\"\n- did d2: could not keep in memory: \"likes figs\"",
+          "ids": [
+            "f8",
+            "d6",
+            "d2"
+          ]
+        }
+      }
+    },
+    {
+      "name": "an ask for work that also keeps a memory still has its result told",
+      "rows": [
+        {
+          "side": "voice",
+          "tool": "text_side",
+          "args": {
+            "op": "ask",
+            "what": "find my dentist's number and keep it",
+            "asked": "a0"
+          },
+          "result": "taken a0",
+          "failed": false
+        },
+        {
+          "side": "text",
+          "tool": "mcp__memory__memory_add",
+          "args": {
+            "content": "The dentist's number."
+          },
+          "result": "kept",
+          "run": "r1"
+        },
+        {
+          "side": "text",
+          "tool": "tell_voice",
+          "args": {
+            "kind": "found",
+            "text": "The number is in your contacts.",
+            "for": "a0"
+          },
+          "result": "told",
+          "failed": false
+        }
+      ],
+      "live": {
+        "served": {
+          "asks": {
+            "a0": [
+              "r1",
+              false
+            ]
+          }
+        }
+      },
+      "gets": {
+        "items": [
+          {
+            "id": "f4",
+            "section": "found",
+            "weight": "tell",
+            "text": "[your text side] for your ask a0 (\"find my dentist's number and keep it\"): The number is in your contacts.",
+            "open": false,
+            "answers": "a0",
+            "waits": false
+          },
+          {
+            "id": "d2",
+            "section": "did",
+            "weight": "quiet",
+            "text": "[your text side] kept in memory: \"The dentist's number.\"",
+            "open": false,
+            "answers": "a0",
+            "waits": false
+          },
+          {
+            "id": "a0",
+            "section": "asked",
+            "weight": "never",
+            "text": "[your text side] your ask: \"find my dentist's number and keep it\" (answered)",
+            "open": false,
+            "answers": null,
+            "waits": false
+          }
+        ],
+        "pushed": [
+          "f4",
+          "d2"
+        ],
+        "render": "[your text side]\n- found f4: for your ask a0 (\"find my dentist's number and keep it\"): The number is in your contacts.\n- did d2: kept in memory: \"The dentist's number.\"\n- asked a0: your ask: \"find my dentist's number and keep it\" (answered)",
+        "at_open": {
+          "text": "\n\n[your text side] as this talk opens:\n- found f4: for your ask a0 (\"find my dentist's number and keep it\"): The number is in your contacts.\n- did d2: kept in memory: \"The dentist's number.\"",
+          "ids": [
+            "f4",
+            "d2"
+          ]
+        }
       }
     },
     {

@@ -167,8 +167,9 @@ loop: the voice service asks for a call, the engine runs it.
   nobody is speaking.
 - Her tools are instant: she calls them with no words around them. What takes
   longer (a save, a lookup beyond one search, a change) goes to her text side
-  through `text_side`; she says "noted" only after it says it kept the thing,
-  and a plain failure when it failed. Code gives the facts; she says the words.
+  through `text_side`. What they ask her to keep she says once she will keep;
+  the save itself is quiet, and only a failed one is told
+  (`talk_view::first_answers`). Code gives the facts; she says the words.
 - What needs the person's yes: only the text side calls tools that need one,
   so the card is the session's ordinary card on the screen. She asks it aloud
   at the next quiet moment, naming the choices the card offers, and the person

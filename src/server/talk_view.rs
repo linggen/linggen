@@ -173,7 +173,8 @@ pub(crate) struct Item {
     pub(crate) call: Option<String>,
     /// It answers an ask an item before it answered already.
     pub(crate) again: bool,
-    /// A memory kept or changed: a Did that is always quiet.
+    /// A memory kept or changed: a Did that is always quiet. One that could
+    /// not be is an ordinary Did, told when it answers her ask.
     pub(crate) memory: bool,
     /// A Did of the run still serving the ask it answers: not pushed until
     /// that run is over, since its own words may follow ([`first_answers`]).
@@ -510,7 +511,7 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
         answered.extend(item.answers.clone());
         items.push(item);
     }
-    first_answers(&mut items, &live.served);
+    first_answers(&mut items, &asks, &live.served);
     // An ask nothing else answered is answered by its run's end.
     let mut ends: Vec<&Ask> = asks
         .values()
@@ -548,7 +549,17 @@ fn build(rows: &[ChatMsg], from_row: usize, live: &Live) -> TalkView {
 /// win over a Did of the run that serves it: they say the result, a Did
 /// only that a tool ran. A Did of a run still serving the ask `waits`: the
 /// words may follow, so it is not pushed until that run is over.
-fn first_answers(items: &mut [Item], served: &Served) {
+///
+/// Her `remember` is answered by the memory kept, quietly: she said she would
+/// keep it, so the text side's own "saved" after it is `again`, or she says
+/// it twice (2026-12-21). One that was not kept is told.
+fn first_answers(items: &mut [Item], asks: &HashMap<String, Ask>, served: &Served) {
+    let kept: HashSet<String> = items
+        .iter()
+        .filter(|item| item.memory)
+        .filter_map(|item| item.answers.clone())
+        .filter(|id| asks.get(id).is_some_and(|ask| ask.remember))
+        .collect();
     let told: HashSet<String> = items
         .iter()
         .filter(|item| item.section != Section::Did)
@@ -557,6 +568,10 @@ fn first_answers(items: &mut [Item], served: &Served) {
     let mut first = HashSet::new();
     for item in items.iter_mut() {
         let Some(ask) = item.answers.clone() else { continue };
+        if kept.contains(&ask) {
+            item.again = true;
+            continue;
+        }
         let did = item.section == Section::Did;
         let gives_way = did && told.contains(&ask);
         item.again = gives_way || first.contains(&ask);
@@ -805,7 +820,7 @@ fn of_a_text_call(call: &Call, live: &Live, asks: &HashMap<String, Ask>) -> Opti
         }
     };
     let text = if *failed { undone } else { done };
-    let memory = call.name.starts_with("mcp__memory__");
+    let memory = !*failed && call.name.starts_with("mcp__memory__");
     let item = Item::new(format!("d{}", call.at), Section::Did, text, call.at);
     Some(Item { memory, ..item })
 }
