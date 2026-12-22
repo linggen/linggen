@@ -72,6 +72,7 @@ const HOME_ENTRIES: &[(&str, Part)] = &[
     ("telemetry", Part::Engine),
     ("installation_id", Part::Engine),
     ("instance_id", Part::Engine),
+    ("last-version.json", Part::Engine),
     ("token_usage.json", Part::Engine),
     ("spend.json", Part::Engine),
     ("chatgpt_models.json", Part::Engine),

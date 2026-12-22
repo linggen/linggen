@@ -120,7 +120,7 @@ pub(super) fn kickoff(event: &LingEvent, w: &World) -> Option<String> {
             let phone = w.phone.as_ref()?;
             frame(
                 "a phone was just paired with this Mac.",
-                std::iter::once(format!("The phone: {}.", data(&phone.name))).chain(whose(&phone.whose)).collect(),
+                std::iter::once(format!("The phone: {}.", data(&phone.name))).chain(what_it_may_do(&phone.whose)).collect(),
                 "Tell them, as Ling: which phone, whose it is as given here, what it may do, and where to change that. Two \
                  or three short lines.",
             )
@@ -212,7 +212,7 @@ fn plan(standing: Option<&Standing>) -> String {
     }
 }
 
-fn whose(whose: &Whose) -> Vec<String> {
+fn what_it_may_do(whose: &Whose) -> Vec<String> {
     const CHANGE: &str =
         "To change what it may do, or remove it: Settings → Members & devices on this Mac.";
     let level = |level: &str| {
