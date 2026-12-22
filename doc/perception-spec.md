@@ -272,8 +272,10 @@ line (`ui` `RowOffers`, `rowOffers`); a tool offer is never tappable from a row 
 stays on the live bubble). A row tap only opens: it records nothing and starts no
 turn. One tap function serves the bubble and the row (`tapOffer`,
 `ui/src/lib/petOffers.mts`); only a tap on a condition's line (it has a `problem`)
-is answered on `/api/yinyue/answer`. The phone's Mac-session viewer draws no row
-buttons (3.2).
+is answered on `/api/yinyue/answer`. In a browser the new tab opens in the click
+itself and shows the page once the launch answers (`openAppLater`,
+`ui/src/lib/appHost.ts`): after a wait the popup blocker would refuse it. The
+phone's Mac-session viewer draws no row buttons (3.2).
 
 **On an app moment.** An app moment may name one of its own app's offer keys
 (`POST /api/yinyue/event {…, offers: "<key>"}`, agent-spec § App moments): the key
@@ -284,7 +286,13 @@ labelling contract; her labelled line carries them on the bubble and the row. A
 moment raises no condition: no `problem`, no "Not now", no page-in-front gate, no
 told record, no result turn after the tap. It joins the one offer path
 (`resident::triggers::wake_and_offer`, `Offered { offers, condition }`): only
-`condition` brings a condition's rules. A tap is the person's button: it runs
+`condition` brings a condition's rules.
+
+On the phone her ripe wake carries a page the same way (`YinyueWake.door`,
+linggen-mobile `lib/services/yinyue/wakes.dart`): that turn her `offer_door`
+names that page alone and asks her words for the button.
+
+**The tap.** A tap is the person's button: it runs
 the registry tool (a tool above `read` asks once more; destructive on the phone
 gets a confirm card) or opens the route; the answer — `not_now`, `done`, `failed`,
 `declined` — is kept on the record (`POST /api/yinyue/answer` on the Mac).

@@ -63,10 +63,13 @@ export function rowOffers<O extends Pick<OfferButtonLike, 'kind'>>(offers: reado
 }
 
 /** What a tap needs from its page: the network, and where this window
- *  opens an app (`lib/appHost.ts`). Passed in, so the rule is tested alone. */
+ *  opens an app (`lib/appHost.ts` `openAppLater`). `open` is asked in the
+ *  click itself, before the launch route answers — a browser gives a new tab
+ *  only then — and what it returns is told the page to show, or null.
+ *  Passed in, so the rule is tested alone. */
 export type TapDeps = {
   post: (url: string, body: unknown) => Promise<{ ok: boolean; text: string }>;
-  open: (skill: string, url: string) => void;
+  open: (skill: string) => (url: string | null) => void;
 };
 
 /** One tap on an offer: run it as the person's own tap, open the page an
@@ -75,6 +78,8 @@ export type TapDeps = {
  *  tap and an app moment's bubble pass no problem: they record nothing. */
 export async function tapOffer(o: OfferButtonLike, problem: string | undefined, deps: TapDeps): Promise<{ ok: boolean; result: unknown }> {
   const { url, body } = offerRequest(o);
+  const land = o.kind === 'open' ? deps.open(o.skill) : null;
+  let launched: string | null = null;
   let ok = false;
   let result: unknown;
   try {
@@ -82,11 +87,11 @@ export async function tapOffer(o: OfferButtonLike, problem: string | undefined, 
     ok = resp.ok;
     result = resp.text;
     try { result = JSON.parse(resp.text); } catch { /* plain text refusal */ }
-    const launched = (result as { url?: string } | null)?.url;
-    if (ok && o.kind === 'open' && launched) deps.open(o.skill, launched);
+    if (ok) launched = (result as { url?: string } | null)?.url ?? null;
   } catch (e) {
     result = String(e);
   }
+  land?.(launched);
   if (problem) {
     await deps.post('/api/yinyue/answer', { problem, answer: outcomeOf(o, ok, result), result, label: o.label }).catch(() => undefined);
   }

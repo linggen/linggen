@@ -39,11 +39,14 @@ test('the embed opens through the one door, and its chat bridge hands the view t
   const embed = host.indexOf("where === 'embed' && !event && !inShell()) return openFromEmbed(launch)");
   const refuse = host.indexOf("if (where !== 'main'");
   assert.ok(embed > 0 && embed < refuse, 'the embed is routed before the refusal');
-  assert.match(host, /embedLanding\(launch, pinned\)/);
+  assert.match(host, /embedLanding\(launch, embedSkill\(\)\)/);
   assert.match(host, /event: 'view', payload: \{ view: landing\.view \}/);
   const bridge = readFileSync(new URL('../../shared/chat-bridge.js', import.meta.url), 'utf8');
   assert.match(bridge, /view\(payload\) \{[\s\S]{0,160}window\.postMessage\(\{ type: 'linggen:view', view: payload\.view \}, window\.location\.origin\)/);
   // The row's tap reaches openApp through the one tap (tapOffer → offerTap's deps).
   const tap = readFileSync(new URL('../src/lib/offerTap.ts', import.meta.url), 'utf8');
-  assert.match(tap, /openApp\(\{ skill, url \}\)/);
+  assert.match(tap, /open: openAppLater,/);
+  // The browser tab is opened in the click, by the one place that opens an app; the page follows (a popup blocker refuses a tab after a wait).
+  assert.match(host, /const tab = opensBrowserTab\(skill\) \? window\.open\('', '_blank'\) : null;/);
+  assert.match(host, /openApp\(\{ skill, url, tab \}\)/);
 });

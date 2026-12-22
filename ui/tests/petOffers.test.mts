@@ -44,13 +44,16 @@ test('a chat row draws only places to open, never a tool', () => {
 
 function deps(answer = '{"ok":true,"url":"/apps/lingjing/index.html?view=lingtian"}') {
   const posts: { url: string; body: unknown }[] = [];
-  const opened: string[] = [];
+  const opened: (string | null)[] = [];
   return {
     posts,
     opened,
     d: {
       post: async (url: string, body: unknown) => { posts.push({ url, body }); return { ok: true, text: answer }; },
-      open: (_skill: string, url: string) => { opened.push(url); },
+      open: () => {
+        assert.equal(posts.length, 0, 'the place is asked for in the click, before the launch goes out');
+        return (url: string | null) => { opened.push(url); };
+      },
     },
   };
 }
@@ -70,4 +73,16 @@ test('a condition\'s tap is answered on its problem with the outcome', async () 
   assert.deepEqual(t.posts.map((p) => p.url), ['/api/skills/apple-shifu/tools/ScanDisk', '/api/yinyue/answer']);
   assert.deepEqual(t.posts[1].body, { problem: 'storage-filling', answer: 'done', result: { exit_code: 0 }, label: 'Look what is big' });
   assert.deepEqual(t.opened, [], 'a tool opens no page');
+});
+
+test('a launch refused or lost tells the waiting tab there is no page', async () => {
+  const field = { ...files, view: 'lingtian' };
+  const refused = deps();
+  refused.d.post = async () => ({ ok: false, text: '{"error":"no skill"}' });
+  await tapOffer(field, undefined, refused.d);
+  assert.deepEqual(refused.opened, [null]);
+  const lost = deps();
+  lost.d.post = async () => { throw new Error('offline'); };
+  await tapOffer(field, undefined, lost.d);
+  assert.deepEqual(lost.opened, [null]);
 });

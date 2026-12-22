@@ -71,6 +71,8 @@ export type AppLaunch = {
   /** Set for an `app_launched` event: the session that launched it. A browser
    *  opens only a launch from the session it shows; the event is broadcast. */
   launchedBy?: string | null;
+  /** A browser tab already open for it (`openAppLater`). */
+  tab?: Window | null;
 };
 
 const surface = () => (window as { __LINGGEN_VIEW__?: string }).__LINGGEN_VIEW__ || 'main';
@@ -107,18 +109,44 @@ export function openApp(launch: AppLaunch): boolean {
   } else if (event && (!launch.launchedBy || launch.launchedBy === 'global' || launch.launchedBy !== useSessionStore.getState().activeSessionId)) {
     return false;
   }
-  window.open(browserUrl(launch.url), '_blank');
+  showInTab(launch);
   return true;
 }
+
+function showInTab({ url, tab }: AppLaunch): void {
+  if (tab && !tab.closed) tab.location.replace(browserUrl(url));
+  else window.open(browserUrl(url), '_blank');
+}
+
+/** Open `skill` at a page the engine is still to name. Call it in the click:
+ *  a browser that would show the app in a new tab opens that tab now, blank,
+ *  since after a wait (Safari: about a second) it refuses one. Then tell it
+ *  the page, or null when there is none — the blank tab goes. */
+export function openAppLater(skill: string): (url: string | null) => void {
+  const tab = opensBrowserTab(skill) ? window.open('', '_blank') : null;
+  return (url) => {
+    if (!url || !openApp({ skill, url, tab })) tab?.close();
+  };
+}
+
+/** Whether a tap here on a page of `skill` ends in a new browser tab, by the
+ *  same surfaces as `openApp`. */
+function opensBrowserTab(skill: string): boolean {
+  if (inShell()) return false;
+  const where = surface();
+  return where === 'main' || where === 'consumer' || (where === 'embed' && skill !== embedSkill());
+}
+
+/** The app an `/embed` chat sits in. */
+const embedSkill = () => new URLSearchParams(window.location.search).get('skill') || '';
 
 /** A tap in an app's own chat, in a browser (lib/appView.mts `embedLanding`):
  *  the app it sits in is told the view through its chat bridge; another app
  *  opens as a browser tab. */
 function openFromEmbed(launch: AppLaunch): boolean {
-  const pinned = new URLSearchParams(window.location.search).get('skill') || '';
-  const landing = embedLanding(launch, pinned);
+  const landing = embedLanding(launch, embedSkill());
   if (landing.to === 'tab') {
-    window.open(browserUrl(launch.url), '_blank');
+    showInTab(launch);
     return true;
   }
   if (landing.view) postToParent({ type: 'linggen-skill-event', event: 'view', payload: { view: landing.view } });

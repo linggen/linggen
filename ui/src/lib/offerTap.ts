@@ -4,7 +4,7 @@
  * app (lib/appHost.ts). Her bubble and a chat row both tap through here.
  */
 import { tapOffer, type OfferButtonLike, type TapDeps } from './petOffers.mts';
-import { openApp } from './appHost';
+import { openAppLater } from './appHost';
 
 const pageDeps: TapDeps = {
   post: async (url, body) => {
@@ -17,7 +17,7 @@ const pageDeps: TapDeps = {
   },
   // In the desktop app her bubble is in her own window, which leaves the
   // opening to the main window's `app_launched`.
-  open: (skill, url) => { openApp({ skill, url }); },
+  open: openAppLater,
 };
 
 /** Tap `o` on this page; `problem` only for a condition's line. */
