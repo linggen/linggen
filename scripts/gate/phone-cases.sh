@@ -67,7 +67,7 @@ phone_case() { # id
     || record FAIL "$id: the invariants held after every step" "$(cut -c1-600 <<<"$held") (invariants.jsonl)"
   mac_err="$(grep -E ' ERROR |panicked' "$dir/logs/$id-mac.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$mac_err" ] && record PASS "$id: no ERROR or panic in the Mac's log" "" || record FAIL "$id: no ERROR or panic in the Mac's log" "$mac_err (logs/$id-mac.log)"
-  phone_err="$(grep -E 'EXCEPTION CAUGHT|FlutterError|overflowed by|Unhandled Exception' "$dir/logs/$id-phone.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
+  phone_err="$(python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/invariants.py" exceptions "$dir/logs/$id-phone.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$phone_err" ] && record PASS "$id: no exception or overflow in the phone's log" "" || record FAIL "$id: no exception or overflow in the phone's log" "$phone_err (logs/$id-phone.log)"
 }
 
@@ -430,22 +430,30 @@ case_C4() {
     test "$(jfield .ok "$s")" = true -a "$(jfield .host "$s")" = "$host0" -a "$(vm_log_since "$from" | grep -c '\[pair\] code')" = 0
 }
 
-# C3 — the Mac cannot send to the phone's LAN address; the link comes up over the relay.
+# C3 — one of the phone's addresses is one the Mac cannot answer (a second network, a cellular address): the link holds on
+# the other. The phone's own checks reach the VM a second time, from an address the VM has no way back to (far_sender).
+# Starts from any linked phone and leaves it linked. The relay half is a GAP.
 case_C3() {
-  local s from tried far=203.0.113.9   # TEST-NET-3: nobody's address, and in this VM one that nothing can be sent to
+  local s
   [ "$(jfield .link "$(phone_py state)")" = true ] || { not_run "the phone is not linked"; return; }
-  vm_ssh "$PHONE_VM" "sudo -n route -n add -host $far 127.0.0.1 -reject" >/dev/null || { record FAIL "C3: the VM's route" "could not be set"; return 1; }
-  from="$(vm_log_lines)"
-  s="$(phone_py redial "$far")"
-  tried="$(vm_log_since "$from" | grep -c "$far.*\(lost\|unreachable\|No route\)")"
-  vm_ssh "$PHONE_VM" "sudo -n route -n delete -host $far" >/dev/null
-  check_row "C3: an address the Mac cannot reach does not end the link" "up, with $far in the phone's offer" "$(head -c 400 <<<"$s")" \
-    [ "$(jfield .ok "$s")$(jfield .offered "$s")" = truetrue ]
-  # Without this the row above says nothing: the Mac has to have sent there, and been told it cannot.
-  check_row "C3: control — the Mac did try that address" "$tried refused send(s)" "no refused send to $far in the Mac's log" [ "$tried" -gt 0 ]
-  [ "$(jfield .link "$s")" = true ] || phone_py redial >/dev/null   # as it was found
+  vm_ssh "$PHONE_VM" "sudo -n route -n add -host $PHONE_FAR 127.0.0.1 -reject" >/dev/null || { record FAIL "C3: the VM's route" "could not be set"; return 1; }
+  vm_ssh "$PHONE_VM" "cat >/tmp/far-sender.pl" <<<"$FAR_SENDER"
+  s="$(phone_py redial "$(printf '%q ' ssh "${ssh_opts[@]}" "admin@$PHONE_VM_IP" "sudo -n perl /tmp/far-sender.pl $PHONE_FAR $PHONE_VM_IP")")"
+  vm_ssh "$PHONE_VM" "sudo -n route -n delete -host $PHONE_FAR" >/dev/null
+  check_row "C3: control — the Mac was asked from an address it cannot answer" "$(jfield .sent "$s") checks from $PHONE_FAR" "$(head -c 400 <<<"$s")" \
+    [ "$(jfield .sent "$s")" -gt 0 ]
+  check_row "C3: an address the Mac cannot reach does not end the link" "one link, still up 20 s later" "$(jfield .error "$s") · links made: $(jfield .links "$s")" \
+    [ "$(jfield .ok "$s")" = true ]
+  phone_py redial >/dev/null
   record GAP "C3: LAN path refused → the link comes over the relay" "the local site has no TURN, so a relay path cannot be told from the LAN's"
 }
+PHONE_FAR=203.0.113.9   # TEST-NET-3: nobody's address
+# In the VM, as root: each line `port hex` on stdin goes to this Mac's own port as a datagram from the first address.
+FAR_SENDER='use Socket; my ($from, $to) = @ARGV; $| = 1;
+socket(my $s, PF_INET, SOCK_RAW, 255) or die "socket: $!"; setsockopt($s, 0, 2, pack("i", 1)) or die "hdrincl: $!";
+while (<STDIN>) { my ($port, $hex) = split; my $d = pack("H*", $hex); my $n = 28 + length $d;
+  my $ip = pack("CCSnSCCna4a4", 0x45, 0, $n, 7, 0, 64, 17, 0, inet_aton($from), inet_aton($to));
+  send($s, $ip . pack("nnnn", 50000, $port, 8 + length $d, 0) . $d, 0, sockaddr_in(0, inet_aton($to))) or print STDERR "send: $!\n"; }'
 
 # ═══ E. Data follows the account (switching on a linked phone) ══════════════
 
