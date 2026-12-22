@@ -419,13 +419,6 @@ impl AgentEngine {
         self.language_line_in(&crate::language::effective())
     }
 
-    /// The language line for a turn the person did not type (a page's
-    /// report, an app's event, any `[HIDDEN]` kickoff): its words are code
-    /// or a prompt, never the person's language, so the reply is in the
-    /// Linggen language — "the language the person writes in" would follow
-    /// the English of a page's code words. A turn whose caller names its
-    /// language (`turn_language`: an app in another language than Linggen's)
-    /// answers in that one instead.
     /// Whether the person typed this turn in Chinese. Not at an app, whose
     /// place says what language it runs in (a lesson, a game in English).
     fn typed_in_chinese(&self, task: &str) -> bool {
@@ -435,6 +428,13 @@ impl AgentEngine {
             && crate::language::is_chinese(task)
     }
 
+    /// The language line for a turn the person did not type (a page's
+    /// report, an app's event, any `[HIDDEN]` kickoff): its words are code
+    /// or a prompt, never the person's language, so the reply is in the
+    /// Linggen language — "the language the person writes in" would follow
+    /// the English of a page's code words. A turn whose caller names its
+    /// language (`turn_language`: an app in another language than Linggen's)
+    /// answers in that one instead.
     pub(crate) fn unprompted_language_line(&self) -> String {
         match self.turn_language.as_deref() {
             Some(tag) => self.unprompted_language_line_in(tag),
