@@ -156,8 +156,6 @@ async fn live_token(
             "token": SHORT_KEY,
             "expires": "2027-01-15T08:00:00Z",
             "max_minutes": 20,
-            // Today's site counts lessons; the new one never does.
-            "lessons_left": if s.plan == Plan::Trial { Value::Null } else { json!(11) },
         }))
         .into_response(),
     }
@@ -280,11 +278,7 @@ async fn a_subscriber_without_a_key_of_their_own_is_given_a_lesson_key_by_lingge
     assert_eq!(status, 200, "{got}");
     assert_eq!(got["provider"], "alibaba");
     assert_eq!(got["token"], SHORT_KEY);
-    assert_eq!(
-        (got["max_minutes"].as_u64(), got["lessons_left"].as_u64()),
-        (Some(20), Some(11)),
-        "{got}"
-    );
+    assert_eq!(got["max_minutes"], 20, "{got}");
     assert!(
         got["ws_url"]
             .as_str()
@@ -608,7 +602,7 @@ async fn the_sites_hearing_refusals_reach_the_page_as_fixed_words() {
 }
 
 /// The new site's trial account: the site lets it spend, so it is given a lesson key, the voice and
-/// hearing a subscriber is, with no count of lessons anywhere.
+/// hearing a subscriber is.
 #[tokio::test]
 async fn a_trial_account_is_given_a_lesson_the_voice_and_hearing() {
     let site = Site::start(Plan::Trial, Verdict::Allow).await;
@@ -626,10 +620,6 @@ async fn a_trial_account_is_given_a_lesson_the_voice_and_hearing() {
         .await;
     assert_eq!(status, 200, "{got}");
     assert_eq!(got["max_minutes"], 20);
-    assert!(
-        got.get("lessons_left").is_none(),
-        "no count of lessons is given to the page: {got}"
-    );
 
     let uses = w.api.get("/api/uses").await;
     let cloud = uses["speak"]["options"]
