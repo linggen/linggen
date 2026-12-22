@@ -91,6 +91,10 @@ pub(crate) async fn write(
     language: &str,
     facts: &serde_json::Value,
 ) -> Result<(String, String), String> {
+    // No engine of hers writes this line, so the gate is asked here.
+    if !crate::server::resident::here(state).await {
+        return Err("she is not here".into());
+    }
     let job = std::fs::read_to_string(prompt_path(skill, decl))
         .map_err(|e| format!("prompt {}: {e}", decl.prompt))?;
     let soul = her_soul(state).await?;
@@ -135,7 +139,8 @@ async fn her_model(state: &Arc<ServerState>) -> Option<String> {
     let her = SessionMember::new(COMPANION);
     let policy = turn_policy(TurnBy::Owner);
     let asker = policy.asker();
-    let choice = crate::server::chat::members::model_of(&state.manager, &her_root(), &her, asker).await?;
+    let choice =
+        crate::server::chat::members::model_of(&state.manager, &her_root(), &her, asker).await?;
     Some(choice.model().to_string())
 }
 
@@ -147,7 +152,12 @@ async fn ask(
 ) -> Result<String, String> {
     let models = state.manager.models.read().await.clone();
     let mut stream = models
-        .chat_text_stream(model, msgs, crate::provider::models::EffortAsk::forced("low"), app)
+        .chat_text_stream(
+            model,
+            msgs,
+            crate::provider::models::EffortAsk::forced("low"),
+            app,
+        )
         .await
         .map_err(|e| format!("{e:#}"))?;
     let mut text = String::new();

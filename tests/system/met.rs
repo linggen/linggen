@@ -1,6 +1,6 @@
 //! An agent that appears only once met (`engine::agent::met`): Yinyue is
 //! nowhere on a fresh install, found for good by the game that finds her, and
-//! kept by anyone who already had her.
+//! kept by anyone who already had her — while an account is signed in.
 
 use crate::support::engine::RunEnd;
 use crate::support::model::Agent;
@@ -13,6 +13,23 @@ fn fresh() -> Setup {
         fixture: Some("fresh"),
         ..Setup::default()
     }
+}
+
+/// A fresh install on which someone has signed in.
+async fn fresh_and_signed_in(setup: Setup) -> World {
+    World::start_with_home(setup, |home| sign_in(&home.linggen_home())).await
+}
+
+fn sign_in(linggen_home: &std::path::Path) {
+    std::fs::write(
+        linggen_home.join("account.toml"),
+        "api_token = \"test-token\"\n",
+    )
+    .expect("sign in");
+}
+
+fn sign_out(w: &World) {
+    std::fs::remove_file(w.home.linggen_home().join("account.toml")).expect("sign out");
 }
 
 /// The agent ids `GET /api/agent-files` lists — the agent list and the `@`
@@ -88,7 +105,7 @@ fn set_joined(w: &World, state: &str) {
 /// Ling asks for the permission and gets the answer, as she always did.
 #[tokio::test]
 async fn before_she_is_met_she_is_nowhere_and_ling_covers() {
-    let w = World::start(fresh().script(
+    let w = fresh_and_signed_in(fresh().script(
         Agent::Ling,
         vec![
             text("Hello."),
@@ -151,7 +168,7 @@ async fn before_she_is_met_she_is_nowhere_and_ling_covers() {
 /// save does afterwards takes her away.
 #[tokio::test]
 async fn she_is_met_when_the_game_finds_her_and_stays() {
-    let w = World::start(fresh().script(Agent::Yinyue, vec![text("Here.")])).await;
+    let w = fresh_and_signed_in(fresh().script(Agent::Yinyue, vec![text("Here.")])).await;
     assert!(!listed(&w).await.contains(&"yinyue".to_string()));
 
     set_joined(&w, r#"{"companion":{"joined":"2026-10-09"}}"#);
@@ -191,4 +208,55 @@ async fn an_existing_install_keeps_her() {
     assert_eq!(entry["met"]["reason"], "history");
     assert_eq!(latch(&w).expect("the latch")["reason"], "history");
     assert!(listed(&w).await.contains(&"yinyue".to_string()));
+}
+
+/// She belongs to an account: signed out, she is on no list, takes no word
+/// and no moment, and no model is asked for her, while Ling answers as
+/// before. Signing in brings her back, met as she was.
+#[tokio::test]
+async fn signed_out_she_is_nowhere_and_signing_in_brings_her_back() {
+    let w = World::start(
+        Setup::default()
+            .script(Agent::Ling, vec![text("Still here.")])
+            .script(Agent::Yinyue, vec![text("Back.")]),
+    )
+    .await;
+    wait_present(&w, true).await;
+
+    sign_out(&w);
+    let entry = wait_present(&w, false).await;
+    assert_eq!(entry["met"]["reason"], "history", "still met: only away");
+    assert!(!listed(&w).await.contains(&"yinyue".to_string()));
+
+    let root = w.work();
+    let sid = w
+        .api
+        .create_session(json!({"title": "chat", "project_root": root}))
+        .await;
+    let to_her =
+        json!({"session_id": sid, "project_root": root, "message": "hi", "agent_id": "yinyue"});
+    assert_eq!(w.api.post("/api/chat", to_her).await["status"], "absent");
+    let (talk, _) = w
+        .api
+        .post_with_status("/api/yinyue/chat", json!({"text": "hello?"}))
+        .await;
+    assert_eq!(talk, 409);
+    let moment = json!({"app": "dice", "text": "Snake eyes.", "big": true, "asked": true});
+    let (told, _) = w.api.post_with_status("/api/yinyue/event", moment).await;
+    assert_eq!(told, 409);
+    w.turn(&sid, &root, "Are you there?", Agent::Ling).await;
+    assert!(
+        w.model.calls_of(Agent::Yinyue).is_empty(),
+        "a turn of hers ran"
+    );
+
+    sign_in(&w.home.linggen_home());
+    wait_present(&w, true).await;
+    assert!(listed(&w).await.contains(&"yinyue".to_string()));
+    let mark = w.mark();
+    w.api
+        .post("/api/yinyue/chat", json!({"text": "hello?"}))
+        .await;
+    w.wait_agent(Agent::Yinyue, mark).await;
+    w.assert_all_scripted();
 }

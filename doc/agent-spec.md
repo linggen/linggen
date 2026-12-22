@@ -68,6 +68,19 @@ Existing history can establish that she was met. An app may still set its own
 in-world presence rule. Before she is met, ordinary chat and permission
 prompts work without her.
 
+**She belongs to an account** (Hanli, 2026-12-21; `product-spec.md` design
+principle 9). A machine with no linggen.dev account signed in shows no
+Yinyue: no turn of hers by any door, no line, no push line, no pet, on no
+list — whatever is met there and whatever an app's own rule says. Ling
+answers as before, on the person's own model keys. Signing in brings her
+back as she was; the latch is not touched. An account whose key the site
+refuses is still signed in. `[pet] enabled` stays the person's own switch,
+apart from this. Both rules are decided in one place, `MetGate::standing`
+(`engine/agent/met.rs`): every surface reads it, and `engine_of` refuses her
+an engine by it. `mac/agents` and `page_state.agents_met` carry the answer
+(`present`), within about 3 s of a sign-in or sign-out by any process.
+The latch is the machine's, not yet the account's.
+
 ## Tools
 
 ### Two-tier model

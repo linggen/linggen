@@ -187,7 +187,9 @@ stage_vmfiles() {
   f="$(realpath "$(command -v codex 2>/dev/null)" 2>/dev/null || true)"
   [ -n "$f" ] && file "$f" | grep -q 'Mach-O.*arm64' && cp "$f" "$VMFILES/codex"
   # The fixtures home, rendered for the VM's admin user.
+  # Without its made-up account: a VM here reaches the live site, and stays signed out.
   cp -R "$REPO/tests/fixtures/home" "$VMFILES/home"
+  rm -f "$VMFILES/home/account.toml"
   cp "$REPO/tests/fixtures/memory/alex.json" "$VMFILES/alex.json"
   grep -rlE '\{\{[A-Z_]+\}\}' "$VMFILES/home" "$VMFILES/alex.json" | while read -r f; do
     perl -pi -e 's#\{\{LINGGEN_HOME\}\}#/Users/admin/.linggen#g; s#\{\{ENGINE_PORT\}\}#9527#g;

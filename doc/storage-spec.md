@@ -263,7 +263,7 @@ The engine's own stores that carry a person's data — `activity/`, `quests/`, t
 { "at": "2026-10-09T08:30:00Z", "reason": "trigger" }
 ```
 
-One file per agent that declares `met_when` (`agent-spec.md` § Appearing only once met). `reason` is `trigger` (the declared skill state was seen set) or `history` (the agent already had chat history with this person when the engine started). Written once, atomically; never rewritten and never removed by the engine — the agent stays present whatever the skill's state later reads.
+One file per agent that declares `met_when` (`agent-spec.md` § Appearing only once met). `reason` is `trigger` (the declared skill state was seen set) or `history` (the agent already had chat history with this person when the engine started). Written once, atomically; never rewritten and never removed by the engine — the agent stays met whatever the skill's state later reads or who signs in or out (signed out it is away, still met).
 
 ### Agent notes (`notes/{agent}.json`)
 

@@ -12,6 +12,13 @@
 //! already has chat history with this person ("history") — an upgrade never
 //! makes someone's companion vanish. The engine names no agent and no skill:
 //! it reads what the agent declares.
+//!
+//! An agent one meets is a companion, and a companion belongs to an account
+//! (`doc/product-spec.md` principle 9): with no linggen.dev account signed in
+//! here it is absent as well, met or not, and the latch stays for when
+//! someone signs in. Both halves are decided in [`MetGate::standing`] alone;
+//! an engine for a turn is refused there too (`AgentManager::engine_of`), so
+//! no way a turn starts goes around it.
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -57,6 +64,17 @@ pub struct AgentMet {
     pub met: Option<Met>,
 }
 
+/// Where an agent stands on this machine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Standing {
+    Here,
+    /// It appears only once met, and has not been.
+    Unmet,
+    /// It appears only once met, so it belongs to an account, and none is
+    /// signed in here. No app's own presence rule brings it back.
+    SignedOut,
+}
+
 #[derive(Default)]
 struct Book {
     /// The agents that declare `met_when`.
@@ -65,26 +83,46 @@ struct Book {
     latched: HashMap<String, Met>,
 }
 
+impl Book {
+    fn standing(&self, agent: &str, signed_in: impl Fn() -> bool) -> Standing {
+        if !self.declared.contains_key(agent) {
+            return Standing::Here;
+        }
+        match (signed_in(), self.latched.contains_key(agent)) {
+            (false, _) => Standing::SignedOut,
+            (true, true) => Standing::Here,
+            (true, false) => Standing::Unmet,
+        }
+    }
+}
+
 /// The gate. Cheap to ask, synchronous: a declared agent is present once
-/// its latch is in the book.
+/// its latch is in the book, while an account is signed in.
 pub struct MetGate {
     dir: PathBuf,
+    /// Whether a linggen.dev account is signed in on this machine now.
+    signed_in: fn() -> bool,
     book: Mutex<Book>,
 }
 
 impl MetGate {
-    pub fn new(dir: PathBuf) -> Self {
+    pub fn new(dir: PathBuf, signed_in: fn() -> bool) -> Self {
         Self {
             dir,
+            signed_in,
             book: Mutex::new(Book::default()),
         }
     }
 
+    /// Where `agent` stands: the one place that decides it.
+    pub fn standing(&self, agent: &str) -> Standing {
+        self.book.lock_ok().standing(agent, self.signed_in)
+    }
+
     /// Whether `agent` is there at all: it declares no `met_when`, or it has
-    /// been met. The one function every surface asks.
+    /// been met and an account is signed in. What every surface asks.
     pub fn present(&self, agent: &str) -> bool {
-        let book = self.book.lock_ok();
-        !book.declared.contains_key(agent) || book.latched.contains_key(agent)
+        self.standing(agent) == Standing::Here
     }
 
     /// Take the agents' declarations as they stand now, and pick up the latch
@@ -138,19 +176,18 @@ impl MetGate {
         fresh
     }
 
-    /// Every declaring agent and whether it is met (sorted by id).
+    /// Every declaring agent, whether it is here and whether it is met (one
+    /// that is met is still not here while no account is signed in). Sorted
+    /// by id.
     pub fn status(&self) -> Vec<AgentMet> {
         let book = self.book.lock_ok();
         let mut out: Vec<AgentMet> = book
             .declared
             .keys()
-            .map(|id| {
-                let met = book.latched.get(id).cloned();
-                AgentMet {
-                    id: id.clone(),
-                    present: met.is_some(),
-                    met,
-                }
+            .map(|id| AgentMet {
+                id: id.clone(),
+                present: book.standing(id, self.signed_in) == Standing::Here,
+                met: book.latched.get(id).cloned(),
             })
             .collect();
         out.sort_by(|a, b| a.id.cmp(&b.id));
@@ -232,18 +269,32 @@ impl AgentManager {
     /// Whether `agent` is there at all, reading its trigger now when it is
     /// still waiting — so a state a skill has just set counts at once.
     pub async fn agent_present_now(&self, agent: &str) -> bool {
-        if self.met.present(agent) {
-            return true;
+        self.agent_standing_now(agent).await == Standing::Here
+    }
+
+    /// [`Self::agent_present_now`], saying why when it is not.
+    pub async fn agent_standing_now(&self, agent: &str) -> Standing {
+        let standing = self.met.standing(agent);
+        if standing != Standing::Unmet {
+            return standing;
         }
         let waiting = self.met.waiting();
-        let Some((_, when)) = waiting.iter().find(|(id, _)| id == agent) else {
-            return true;
-        };
-        if trigger_seen(self.skills.as_ref(), when).await {
+        if let Some((_, when)) = waiting.iter().find(|(id, _)| id == agent) {
+            if !trigger_seen(self.skills.as_ref(), when).await {
+                return Standing::Unmet;
+            }
             self.met.latch(agent, MetReason::Trigger);
-            return true;
         }
-        false
+        self.met.standing(agent)
+    }
+
+    /// No turn of `agent` while no account is signed in here, by whatever
+    /// door it came: asked where a turn gets its engine.
+    pub(super) fn refuse_signed_out(&self, agent: &str) -> anyhow::Result<()> {
+        if self.met.standing(agent) == Standing::SignedOut {
+            anyhow::bail!("{agent} is not here: no linggen.dev account is signed in");
+        }
+        Ok(())
     }
 
     /// Read every agent's `met_when` from the specs installed now.
@@ -302,7 +353,11 @@ mod tests {
     }
 
     fn gate(dir: &Path, declares: &[&str]) -> MetGate {
-        let gate = MetGate::new(dir.to_path_buf());
+        gate_of(dir, declares, || true)
+    }
+
+    fn gate_of(dir: &Path, declares: &[&str], signed_in: fn() -> bool) -> MetGate {
+        let gate = MetGate::new(dir.to_path_buf(), signed_in);
         gate.declare(declares.iter().map(|id| (id.to_string(), when())).collect());
         gate
     }
@@ -328,6 +383,35 @@ mod tests {
         assert!(g.present("ling"), "declares nothing: always there");
         assert!(!g.present("her"));
         assert!(g.latch("her", MetReason::Trigger));
+        assert!(g.present("her"));
+    }
+
+    /// No account signed in: met or not, she is not here, and every reading
+    /// of the gate says so. Signing in brings her back as she was; an agent
+    /// that declares nothing never asks for an account.
+    #[test]
+    fn a_met_agent_is_here_only_while_an_account_is_signed_in() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        static SIGNED_IN: AtomicBool = AtomicBool::new(true);
+        let dir = tempfile::tempdir().unwrap();
+        let g = gate_of(dir.path(), &["her", "stranger"], || {
+            SIGNED_IN.load(Ordering::Relaxed)
+        });
+        g.latch("her", MetReason::Trigger);
+        assert_eq!(g.standing("her"), Standing::Here);
+        assert_eq!(g.standing("stranger"), Standing::Unmet);
+
+        SIGNED_IN.store(false, Ordering::Relaxed);
+        assert_eq!(g.standing("her"), Standing::SignedOut);
+        assert_eq!(g.standing("stranger"), Standing::SignedOut);
+        assert!(!g.present("her"));
+        assert!(g.present("ling"));
+        let her = g.status().remove(0);
+        assert!(!her.present, "what the pages and the phone are told");
+        assert!(her.met.is_some(), "still met: only away");
+        assert!(read_latch(dir.path(), "her").is_some());
+
+        SIGNED_IN.store(true, Ordering::Relaxed);
         assert!(g.present("her"));
     }
 

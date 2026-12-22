@@ -349,7 +349,7 @@ const SECRET_LINE: &str = "the-vault-combination-is-4471-east";
 
 fn plant_secret(w: &World) {
     let file = w.home.linggen_home().join("account.toml");
-    std::fs::write(file, format!("token = \"{SECRET_LINE}\"\n")).unwrap();
+    std::fs::write(file, format!("api_token = \"{SECRET_LINE}\"\n")).unwrap();
 }
 
 fn read_secret() -> crate::support::model::Reply {
@@ -456,7 +456,7 @@ async fn a_message_handed_between_agents_cannot_read_a_secret_file() {
 /// default is the retired id `deepseek-flash`: it reads as the model it became.
 #[tokio::test]
 async fn a_hand_off_whose_default_cannot_run_names_a_ready_model() {
-    let w = World::start(Setup { default_model: Some("deepseek-flash"), ..Setup::default() }).await;
+    let w = World::start(Setup { default_model: Some("deepseek-flash"), no_account: true, ..Setup::default() }).await;
     let ran = w.api.post("/mcp", agent_run(json!({"prompt": "Say done."}))).await;
     let said = ran["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string();
     assert_eq!(ran["result"]["isError"], true, "{ran}");

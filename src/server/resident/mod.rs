@@ -55,7 +55,7 @@ use turn::{run_moment_turn, Reach};
 
 const YINYUE_AGENT: &str = crate::engine::agent::COMPANION_AGENT_ID;
 
-/// Whether she is here at all — met, where she appears only once met
+/// Whether she is here at all — met, and an account signed in
 /// (`engine::agent::met`). Every turn, herald and glance of hers asks first.
 pub(crate) async fn here(state: &ServerState) -> bool {
     state.manager.agent_present_now(YINYUE_AGENT).await

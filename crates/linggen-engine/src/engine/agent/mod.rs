@@ -433,7 +433,9 @@ impl AgentManager {
                 signed_in_default: std::sync::Mutex::new(None),
                 daily_session,
                 changes_generation: Default::default(),
-                met: met::MetGate::new(crate::paths::met_dir()),
+                met: met::MetGate::new(crate::paths::met_dir(), || {
+                    crate::account::resolve_token().is_some()
+                }),
                 background: Default::default(),
                 run_messages: Default::default(),
                 run_lives: Default::default(),
@@ -697,6 +699,8 @@ impl AgentManager {
         side: Side,
     ) -> Result<Arc<Mutex<AgentEngine>>> {
         let normalized_id = Self::normalize_agent_id(agent_id);
+        // Before the cached engine: the account may have left since.
+        self.refuse_signed_out(&normalized_id)?;
         let key = (session_id.to_string(), normalized_id.clone(), side);
         if let Some(engine) = self.session_engines.lock().await.get(&key) {
             return Ok(engine.clone());

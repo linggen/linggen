@@ -244,6 +244,7 @@ impl Site {
 async fn world(site: &Site, signed_in: bool) -> World {
     let w = World::start(Setup {
         env: vec![("LINGGEN_SITE_URL", site.url.clone())],
+        no_account: !signed_in,
         ..Setup::default()
     })
     .await;

@@ -166,6 +166,7 @@ A global constraint, every app included (the builder, 2026-12-02: "所有app和�
 - A piece of data belongs to one account. App data, saves, sync, push, chores, logs and backups are kept apart and carried apart by account, on the Mac, on a phone and in the cloud.
 - A device of another account that reaches this Mac sees and writes only its own account's data. The Mac's own use belongs to the account signed in there. Signing another account in never merges or overwrites someone else's data.
 - Closed by default: a path that cannot say whose data it carries is refused. A new app, sync or route answers that question in its design.
+- Yinyue is an account's too: a machine with none signed in shows no Yinyue, and Ling still answers (`agent-spec.md` § Appearing only once met).
 - One place decides (the engine's judgement of who is asking and what they may use), held by tests; an app never writes its own version of the rule.
 
 ### 10. One Ling, one app

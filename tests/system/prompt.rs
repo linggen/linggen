@@ -83,6 +83,7 @@ const NOT_HERE: &str = "# Not available here";
 async fn a_tool_this_machine_cannot_run_is_named_with_what_it_needs() {
     let w = World::start(Setup {
         daily_session: Some(false),
+        no_account: true,
         ..Setup::default()
     })
     .await;

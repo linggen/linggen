@@ -75,6 +75,9 @@ pub struct Setup {
     pub no_config: bool,
     /// Not signed in to ChatGPT: the fixture's `codex_auth.json` is removed.
     pub signed_out: bool,
+    /// No linggen.dev account signed in: the fixture's `account.toml` is
+    /// removed. Yinyue is not here in such a world.
+    pub no_account: bool,
     /// The memory the lane gate reads (`LINGGEN_MACHINE_MEMORY_GB`), so a
     /// lane's verdict does not depend on the machine the tests run on.
     pub machine_memory_gb: Option<u64>,
@@ -227,6 +230,9 @@ impl World {
         }
         if setup.signed_out {
             let _ = std::fs::remove_file(home.linggen_home().join("codex_auth.json"));
+        }
+        if setup.no_account {
+            let _ = std::fs::remove_file(home.linggen_home().join("account.toml"));
         }
         let mut extra_env: Vec<(String, String)> = Vec::new();
         if let Some(gb) = setup.machine_memory_gb {

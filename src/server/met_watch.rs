@@ -1,10 +1,11 @@
-//! Which agents are met, for the user's other devices and open pages
+//! Which agents are here, for the user's other devices and open pages
 //! (`engine::agent::met`).
 //!
 //! An agent that appears only once met is latched the moment its declared
 //! state is seen. Surfaces ask the gate directly; this loop is what notices
-//! the state changing while nothing asks — it reads the waiting triggers on a
-//! short tick, and whenever the answer changes it tells every open page
+//! the state changing while nothing asks — it reads the waiting triggers and
+//! whether an account is signed in (another process may sign in or out:
+//! `ling account`) on a short tick, and whenever the answer changes it tells every open page
 //! (`StateUpdated`) and republishes the retained `mac/agents` topic, the
 //! mirror of `mac/tools`, which the phone reads for the same answer.
 
@@ -18,11 +19,9 @@ use crate::server::{api, ServerEvent, ServerState};
 pub const TOPIC: &str = "mac";
 pub const OP: &str = "agents";
 
-/// The pace while any agent is still waiting to be met.
-const WAITING_TICK: Duration = Duration::from_secs(3);
-/// The pace once every declaring agent is met: only a changed spec can matter.
-const SETTLED_TICK: Duration = Duration::from_secs(60);
-/// How often the agents' declarations are read again while waiting.
+/// How often the answer is read: one small file, and the waiting triggers.
+const TICK: Duration = Duration::from_secs(3);
+/// How many ticks between two readings of the agents' declarations.
 const REDECLARE_EVERY: u32 = 20;
 
 /// Keep `mac/agents` current for as long as the daemon runs.
@@ -31,8 +30,7 @@ pub async fn watch_loop(state: Arc<ServerState>) {
     let mut ticks: u32 = 0;
     loop {
         ticks = ticks.wrapping_add(1);
-        let waiting = !state.manager.met.waiting().is_empty();
-        if !waiting || ticks % REDECLARE_EVERY == 0 {
+        if ticks % REDECLARE_EVERY == 0 {
             state.manager.load_met_declarations().await;
         }
         state.manager.check_met_triggers().await;
@@ -41,8 +39,7 @@ pub async fn watch_loop(state: Arc<ServerState>) {
             publish(&state, &now, last.is_some());
             last = Some(now);
         }
-        let waiting = !state.manager.met.waiting().is_empty();
-        tokio::time::sleep(if waiting { WAITING_TICK } else { SETTLED_TICK }).await;
+        tokio::time::sleep(TICK).await;
     }
 }
 

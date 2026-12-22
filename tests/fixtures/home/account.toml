@@ -1,0 +1,4 @@
+# The Linggen account this world's Mac is signed in to: Yinyue belongs to an
+# account, so with none she is not here. It names no id, so the data stays this
+# Mac's own (`DataAccount::Local`); a test about accounts writes its own file.
+api_token = "test-token"

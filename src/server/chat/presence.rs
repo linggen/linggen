@@ -9,7 +9,8 @@
 //! Outside a skill that gates the agent, the agent is there when it is there
 //! at all (`engine::agent::met`): one that appears only once met is absent
 //! from every other session until it has been. A skill's own gate stays
-//! authoritative at its own table.
+//! authoritative at its own table — but no gate seats an agent that is away
+//! because no account is signed in (`Standing::SignedOut`).
 //!
 //! A gate's state is an account's own data (`doc/product-spec.md` design
 //! principle 9): it is read as the person the session or turn is for
@@ -17,6 +18,7 @@
 //! the agent away.
 
 use crate::account::data::AppReach;
+use crate::engine::agent::met::Standing;
 use crate::engine::agent::AgentManager;
 use crate::engine::skill::params::SessionParams;
 use crate::engine::skill::Skill;
@@ -31,17 +33,18 @@ async fn place_skill(manager: &AgentManager, place: &TurnPlace) -> Option<Skill>
 /// Whether `agent` is absent from `skill` right now: the skill's own gate
 /// when it has one (`Skill::keeps_away_in`, read through the session's
 /// bound values, in the app's data as `reach` reaches it), else whether the
-/// agent is there at all (`here`).
+/// agent is there at all (`standing`). Signed out, it is absent from all.
 fn absent_from(
     skill: &Skill,
     params: &SessionParams,
     agent: &str,
-    here: bool,
+    standing: Standing,
     reach: Option<&AppReach>,
 ) -> bool {
     match &skill.place {
+        _ if standing == Standing::SignedOut => true,
         Some(places) if places.is_gated(agent) => skill.keeps_away_in(agent, params, reach),
-        _ => !here,
+        _ => standing != Standing::Here,
     }
 }
 
@@ -54,7 +57,11 @@ pub(crate) async fn absent_in_session(
     session_id: &str,
     agent: &str,
 ) -> bool {
-    let meta = manager.global_sessions.get_session_meta(session_id).ok().flatten();
+    let meta = manager
+        .global_sessions
+        .get_session_meta(session_id)
+        .ok()
+        .flatten();
     let place = TurnPlace::of_session(meta.as_ref());
     let whose = Person::from_wire(meta.as_ref().and_then(|m| m.user_id.as_deref()));
     absent_at(manager, Some(&place), agent, &whose).await
@@ -69,16 +76,16 @@ pub(crate) async fn absent_at(
     agent: &str,
     whose: &Person,
 ) -> bool {
-    let here = manager.agent_present_now(agent).await;
+    let standing = manager.agent_standing_now(agent).await;
     let Some(place) = place else {
-        return !here;
+        return standing != Standing::Here;
     };
     match place_skill(manager, place).await {
         Some(skill) => {
             let reach = whose.reach_app(&skill.name);
-            absent_from(&skill, &place.params, agent, here, reach.as_ref())
+            absent_from(&skill, &place.params, agent, standing, reach.as_ref())
         }
-        None => !here,
+        None => standing != Standing::Here,
     }
 }
 
@@ -86,19 +93,26 @@ pub(crate) async fn absent_at(
 /// name that is no skill, from the machine — as this Mac's own use reaches
 /// the app.
 pub(crate) async fn absent_in_skill(manager: &AgentManager, skill_name: &str, agent: &str) -> bool {
-    let here = manager.agent_present_now(agent).await;
+    let standing = manager.agent_standing_now(agent).await;
     match manager.skills.get_skill(skill_name).await {
         Some(skill) => {
             let reach = crate::server::person::owner().reach_app(&skill.name);
-            absent_from(&skill, &SessionParams::new(), agent, here, reach.as_ref())
+            absent_from(
+                &skill,
+                &SessionParams::new(),
+                agent,
+                standing,
+                reach.as_ref(),
+            )
         }
-        None => !here,
+        None => standing != Standing::Here,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use crate::account::data::{AppReach, AppRoot, DataAccount};
+    use crate::engine::agent::met::Standing;
     use crate::engine::skill::params::SessionParams;
     use crate::engine::skill::SkillSource;
 
@@ -110,7 +124,12 @@ mod tests {
         here: bool,
     ) -> bool {
         let home = AppReach::for_test(&skill.name);
-        super::absent_from(skill, params, agent, here, Some(&home))
+        let standing = if here {
+            Standing::Here
+        } else {
+            Standing::Unmet
+        };
+        super::absent_from(skill, params, agent, standing, Some(&home))
     }
 
     fn none() -> SessionParams {
@@ -173,6 +192,11 @@ mod tests {
             !absent_from(&own, &none(), "yinyue", false),
             "its gate says she is there"
         );
+        let home = AppReach::for_test(&own.name);
+        assert!(
+            super::absent_from(&own, &none(), "yinyue", Standing::SignedOut, Some(&home)),
+            "no account signed in: no gate brings her back"
+        );
 
         let open = skill("members: [ling, yinyue]\n", Some(dir.path()));
         assert!(
@@ -232,10 +256,19 @@ mod tests {
             AppRoot::Own(own.clone()),
         );
         assert!(!absent_from(&s, &none(), "yinyue", true), "home: met");
-        assert!(super::absent_from(&s, &none(), "yinyue", true, Some(&theirs)), "theirs: not yet");
+        assert!(
+            super::absent_from(&s, &none(), "yinyue", Standing::Here, Some(&theirs)),
+            "theirs: not yet"
+        );
         std::fs::create_dir_all(own.join("data")).unwrap();
         std::fs::write(own.join("data/state.json"), joined).unwrap();
-        assert!(!super::absent_from(&s, &none(), "yinyue", true, Some(&theirs)), "theirs: met");
-        assert!(super::absent_from(&s, &none(), "yinyue", true, None), "no reach: away");
+        assert!(
+            !super::absent_from(&s, &none(), "yinyue", Standing::Here, Some(&theirs)),
+            "theirs: met"
+        );
+        assert!(
+            super::absent_from(&s, &none(), "yinyue", Standing::Here, None),
+            "no reach: away"
+        );
     }
 }
