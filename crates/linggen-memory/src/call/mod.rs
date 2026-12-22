@@ -21,6 +21,7 @@ use crate::ops::verbs::{self, Verb};
 use crate::replica::forward;
 use serde_json::Value;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// [`who::fit`] on a machine that is `machine`, for a host's test.
 #[cfg(any(test, feature = "test-support"))]
@@ -52,7 +53,7 @@ impl Memory {
         mut args: Value,
     ) -> Result<Reply, MemError> {
         self.fit(who, verb, &mut args)?;
-        self.run(verb, args).await
+        self.run(verb, args, kept::FULL_WAIT).await
     }
 
     /// Fit `args` for `verb` to `who` as this store's machine is now
@@ -61,8 +62,14 @@ impl Memory {
         who::fit(who, verb, args, &self.machine())
     }
 
-    /// [`call`](Self::call) for args already fitted to their caller.
-    pub(crate) async fn run(self: &Arc<Self>, verb: &str, mut args: Value) -> Result<Reply, MemError> {
+    /// [`call`](Self::call) for args already fitted to their caller, who
+    /// waits `wait` for the answer: a write is kept before that is over.
+    pub(crate) async fn run(
+        self: &Arc<Self>,
+        verb: &str,
+        mut args: Value,
+        wait: Duration,
+    ) -> Result<Reply, MemError> {
         self.mark_request();
         let verb = find(verb)?;
         refuse_retired(&args)?;
@@ -79,7 +86,7 @@ impl Memory {
         // its route. A search waits for the warm-up up to its bound (the
         // automatic recall, `skip_if_warming`, is answered at once); past
         // it, refused. Neither loads a quiet CLI store.
-        if let Some(kept) = kept::keep_or_run(self, verb.name, &args).await? {
+        if let Some(kept) = kept::keep_or_run(self, verb.name, &args, wait).await? {
             return Ok(Reply::Kept(kept));
         }
         if verb.name == "search" {
@@ -135,6 +142,11 @@ fn patience_of(args: &Value) -> crate::embed::Patience {
         Some(true) => crate::embed::Patience::AnswerNow,
         _ => crate::embed::Patience::WaitForWarmup,
     }
+}
+
+/// Whether `verb` writes rows a caller names: one given up on may still land.
+pub fn is_write(verb: &str) -> bool {
+    verbs::find(verb).is_some_and(|v| v.kind == verbs::Kind::Write)
 }
 
 fn find(name: &str) -> Result<&'static Verb, MemError> {

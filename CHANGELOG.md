@@ -18,6 +18,10 @@
   an old `coding_max_iters` is folded in). `agent_run` drops its `work`
   parameter.
 
+- **A memory saved while Linggen starts is no longer called failed.** For the
+  first seconds after a start, a page or a phone could be told a write failed
+  though it was kept, and send it twice. It now hears that it is saved.
+
 - **Ling speaks up when something changes.** An update and what it adds, a
   sign-in or sign-out, a phone that joins, a trial running low, an allowance
   used up, a subscription that ended: one line of hers in the chat, once.

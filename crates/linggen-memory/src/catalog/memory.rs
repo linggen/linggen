@@ -791,7 +791,7 @@ pub fn text_content(data: &Value) -> Value {
 }
 
 /// Run a memory branch on `state`: [`prepare`], the verb as its route
-/// answers it (`http::verb::answer`, on this runtime, no request made), its
+/// answers it (`http::verb::answer_within`, on this runtime, no request made), its
 /// `{ok, data}` envelope unwrapped, then [`finish`]. The verb runs as its
 /// own task: one that outlives the branch's timeout still finishes, which
 /// is what the timeout's message tells the caller.
@@ -807,11 +807,10 @@ pub async fn run(
     prepare(&mut args);
     let verb = branch.dispatch;
     let (state, owned) = (state.clone(), verb.to_string());
-    let task =
-        tokio::spawn(
-            async move { crate::http::verb::answer(state, Who::Owner, &owned, args).await },
-        );
     let wait = Duration::from_millis(branch.timeout_ms);
+    let task = tokio::spawn(async move {
+        crate::http::verb::answer_within(state, Who::Owner, &owned, args, wait).await
+    });
     let mut data = match tokio::time::timeout(wait, task).await {
         Err(_) => return Err(timed_out(verb, wait)),
         Ok(Err(e)) => return Err(ApiError::internal(anyhow::Error::from(e))),

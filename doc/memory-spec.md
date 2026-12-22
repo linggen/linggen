@@ -352,13 +352,15 @@ Memory follows the account (`product-spec.md` design principle 9).
 - The embedding model loads at engine start (on a new Mac it is first
   fetched, about 1.2 GB, for minutes). A write that brings words to embed
   (`add`, `add_batch`, an `update` of content) is never refused for it: in
-  the warm-up's first 20 s it waits and lands as usual; after that, until
-  the model is warm, it is kept on disk at once (`memory/.kept-writes.json`,
+  the warm-up's first 20 s it waits and lands as usual, but never past what
+  its caller waits (the `/api/memory` door and skill pages: 5 s, so 4 s);
+  after that, until the model is warm, it is kept on disk at once (`memory/.kept-writes.json`,
   the account fixed at the time of the call) and answered `action: "kept"`
   — saved, no id yet — then applied in order, with its embedding, dedup and
   every rule, once the model is warm; across a restart too. One refused at
   that point is moved to `.kept-writes.refused.json` and logged
-  (`call::kept`). A search waits for the warm-up up to 20 s, then is
+  (`call::kept`). A write given up on for another reason says it may still
+  have landed (`memory_host::NoAnswerInTime`). A search waits for the warm-up up to 20 s, then is
   refused; calls that do not embed never wait.
 
 ## Across machines

@@ -11,7 +11,9 @@
 //!   started and before it succeeded and everything kept earlier was
 //!   applied (a failed warm-up keeps them for the next start). In the
 //!   warm-up's first `WARM_WAIT` a write waits for it first, so after an
-//!   ordinary restart it still lands with its id. A store with no warm-up
+//!   ordinary restart it still lands with its id — but it is kept before its
+//!   caller stops waiting ([`ANSWER_MARGIN`]): a caller that hears nothing
+//!   takes the write for lost and sends it again. A store with no warm-up
 //!   (memory's CLI with the engine down) loads lazily and keeps nothing.
 //! - Where: `<data_dir>/memory/.kept-writes.json`, in order, as
 //!   `{seq, verb, args, kept_at}`. The args are the fitted ones
@@ -35,6 +37,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
+
+/// How long before its caller stops waiting a write is kept, so that the
+/// answer still reaches the caller.
+const ANSWER_MARGIN: Duration = Duration::from_secs(1);
+
+/// The wait of a caller that sets no bound of its own: the whole warm-up
+/// bound.
+pub(crate) const FULL_WAIT: Duration = crate::embed::WARM_WAIT.saturating_add(ANSWER_MARGIN);
 
 /// Whether a write is kept while the model warms: one that brings words to
 /// embed. An update that changes no words (status, tier, summary, scope)
@@ -93,18 +104,24 @@ pub fn len(data_dir: &Path) -> usize {
 }
 
 /// THE decision for a write: keep it for later (its answer), or let it run
-/// now (`None`). `args` are fitted to their caller already.
+/// now (`None`). `args` are fitted to their caller already; `wait` is how
+/// long the caller waits for the answer.
 pub(crate) async fn keep_or_run(
     state: &Memory,
     verb: &str,
     args: &Value,
+    wait: Duration,
 ) -> Result<Option<Value>, MemError> {
     if !brings_words(verb, args) || !state.embedder.warmup_started() {
         return Ok(None);
     }
     // In the warm-up's first moments (an ordinary restart warms in about
     // 12 s) a write waits for it and lands with its id, as before.
-    let _ = state.embedder.warming(Patience::WaitFromStart).await;
+    let at_most = wait.saturating_sub(ANSWER_MARGIN);
+    let _ = state
+        .embedder
+        .warming(Patience::WaitFromStart { at_most })
+        .await;
     let mut drained = state.kept.drained.lock().await;
     if *drained {
         return Ok(None);

@@ -27,10 +27,11 @@ pub enum Patience {
     WaitForWarmup,
     /// Refused at once while warming: a caller that must never hold a turn.
     AnswerNow,
-    /// Wait only until the bound counted from the warm-up's start: a write,
-    /// which past that is kept for later (`call::kept`) — on a new Mac,
-    /// fetching the model for minutes, it does not hold every turn.
-    WaitFromStart,
+    /// Wait only until the bound counted from the warm-up's start, and never
+    /// longer than `at_most` (what the caller waits): a write, which past
+    /// that is kept for later (`call::kept`) — on a new Mac, fetching the
+    /// model for minutes, it does not hold every turn.
+    WaitFromStart { at_most: Duration },
 }
 
 type Outcome<T> = Option<Result<Arc<T>, String>>;
@@ -48,7 +49,9 @@ impl<T> Warmup<T> {
         let bound = match patience {
             Patience::WaitForWarmup => self.wait,
             Patience::AnswerNow => Duration::ZERO,
-            Patience::WaitFromStart => self.wait.saturating_sub(self.started.elapsed()),
+            Patience::WaitFromStart { at_most } => {
+                self.wait.saturating_sub(self.started.elapsed()).min(at_most)
+            }
         };
         let mut done = self.result.subscribe();
         // `wait_for` looks at the current value first, so a zero bound

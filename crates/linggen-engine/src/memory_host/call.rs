@@ -2,7 +2,7 @@
 //! store it hosts (the door, the built-in memory helpers, the core block).
 //!
 //! The verb is answered as its route `/api/memory/<verb>` answers it
-//! (`ling_mem::http::verb::answer`: the caller's [`Who`] applied, the body
+//! (`ling_mem::http::verb::answer_within`: the caller's [`Who`] applied, the body
 //! checked as the route checks it, then `Memory::call`), so every status,
 //! envelope and refusal is the one the loopback request used to bring back.
 //!
@@ -36,11 +36,12 @@ pub type Answer = (u16, Value);
 /// memory answered — a refusal is memory's envelope under its own status,
 /// and memory that is not open answers 503 `MEMORY_UNAVAILABLE` with the
 /// reason, as its routes do. `Err` when there was no answer: no memory in
-/// this process, or none in time.
+/// this process, or none in time. Memory is told `timeout`: a write that
+/// meets its model's warm-up is kept, and answered so, before it is over.
 pub async fn post_verb(who: Who, verb: &str, args: Value, timeout: Duration) -> Result<Answer> {
-    let task = start(who, verb, args)?;
+    let task = start(who, verb, args, timeout)?;
     match tokio::time::timeout(timeout, task).await {
-        Err(_) => Err(no_answer()),
+        Err(_) => Err(no_answer(verb, timeout)),
         Ok(Err(e)) => Err(anyhow!("memory request failed: {e}")),
         Ok(Ok(answer)) => answer,
     }
@@ -56,7 +57,7 @@ pub fn post_verb_blocking(
     timeout: Duration,
 ) -> Option<Result<Answer>> {
     let (tx, rx) = std::sync::mpsc::channel();
-    let task = match start(who, verb, args) {
+    let task = match start(who, verb, args, timeout) {
         Ok(task) => task,
         Err(e) => return Some(Err(e)),
     };
@@ -106,26 +107,36 @@ pub fn is_home_use() -> bool {
 
 /// A memory that did not answer in time — typed, so a caller tells it from
 /// one that is not there: the verb may still finish on memory's runtime.
+/// Its words say so for a write, which must not be sent again unlooked.
 #[derive(Debug)]
-pub struct NoAnswerInTime;
+pub struct NoAnswerInTime {
+    /// The write given up on; `None` for a read.
+    write: Option<(String, Duration)>,
+}
 
 impl std::fmt::Display for NoAnswerInTime {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("memory is not reachable — check `ling status`")
+        match &self.write {
+            Some((verb, wait)) => {
+                f.write_str(&ling_mem::catalog::memory::timed_out_line(verb, *wait))
+            }
+            None => f.write_str("memory is not reachable — check `ling status`"),
+        }
     }
 }
 
 impl std::error::Error for NoAnswerInTime {}
 
-fn no_answer() -> anyhow::Error {
-    anyhow::Error::new(NoAnswerInTime)
+fn no_answer(verb: &str, wait: Duration) -> anyhow::Error {
+    let write = ling_mem::call::is_write(verb).then(|| (verb.to_string(), wait));
+    anyhow::Error::new(NoAnswerInTime { write })
 }
 
-/// The verb, started on memory's runtime.
-fn start(who: Who, verb: &str, args: Value) -> Result<JoinHandle<Result<Answer>>> {
+/// The verb, started on memory's runtime, for a caller that waits `wait`.
+fn start(who: Who, verb: &str, args: Value, wait: Duration) -> Result<JoinHandle<Result<Answer>>> {
     let verb = verb.to_string();
     let run = |state: ling_mem::http::state::SharedState| async move {
-        let response = ling_mem::http::verb::answer(state, who, &verb, args).await;
+        let response = ling_mem::http::verb::answer_within(state, who, &verb, args, wait).await;
         envelope_of(response).await
     };
     match target()? {
@@ -287,5 +298,14 @@ mod tests {
             err.to_string(),
             "memory is not reachable — check `ling status`"
         );
+    }
+
+    /// A write given up on may still land: it is never called unreachable.
+    #[tokio::test]
+    async fn a_write_given_up_on_says_it_may_have_landed() {
+        let call = post_verb(Who::Owner, "add", json!({}), Duration::from_millis(50));
+        let err = TEST_HOST.scope(TestHost::Silent, call).await.unwrap_err();
+        assert!(err.is::<NoAnswerInTime>(), "{err}");
+        assert!(err.to_string().contains("may still have landed"), "{err}");
     }
 }

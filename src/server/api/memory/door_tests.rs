@@ -611,3 +611,51 @@ async fn the_core_block_reads_the_store_in_process() {
         .await;
     assert_eq!(name.as_deref(), Some("Wei"));
 }
+
+/// While the model warms past the door's own wait, each write that brings
+/// words is answered in time, as kept: a caller told "failed" would send it
+/// again, and the store would hold it twice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_write_during_the_warmup_is_answered_as_kept_not_unreachable() {
+    let s = store().await;
+    let owner = |verb: &'static str, body| door(&s.base, Who::Owner, verb, body);
+    let (_, env) = owner("add", json!({"content": "Alex keeps bees"})).await;
+    let id = env["data"]["fact"]["id"].clone();
+    let crate::memory_host::TestHost::Store(state) = host_at(&s.base) else {
+        panic!("a scratch store");
+    };
+    let (release, warmup) =
+        ling_mem::hosted::hold_embedding_warmup(&state, ling_mem::embed::WARM_WAIT).await;
+
+    let (add, batch, update, phone) = tokio::join!(
+        owner("add", json!({"content": "Alex drinks green tea"})),
+        owner(
+            "add_batch",
+            json!({"facts": [{"content": "Alex has a cat named Mochi"}]})
+        ),
+        owner(
+            "update",
+            json!({"id": id, "content": "Alex keeps bees and hens"})
+        ),
+        door(
+            &s.base,
+            Who::OwnersPhone,
+            "add",
+            json!({"content": "Alex hikes on Sundays"})
+        ),
+    );
+    for (verb, (status, env)) in [
+        ("add", add),
+        ("add_batch", batch),
+        ("update", update),
+        ("phone add", phone),
+    ] {
+        assert_eq!((status, &env["ok"]), (200, &json!(true)), "{verb}: {env}");
+        assert_eq!(env["data"]["action"], "kept", "{verb}: {env}");
+    }
+
+    release.send(()).unwrap();
+    warmup.await.unwrap();
+    let (_, env) = owner("count", json!({})).await;
+    assert_eq!(env["data"]["count"], 4, "each write landed once: {env}");
+}

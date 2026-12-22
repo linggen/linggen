@@ -62,7 +62,7 @@ pub(crate) async fn flush(state: &Arc<Memory>) {
         return;
     }
     let args = json!({ "counts": counts });
-    if let Err(e) = state.run("recalled", args).await {
+    if let Err(e) = state.run("recalled", args, crate::call::kept::FULL_WAIT).await {
         tracing::warn!("memory: recall counts not written yet: {}", e.message);
         state.recalls.add(counts);
     }

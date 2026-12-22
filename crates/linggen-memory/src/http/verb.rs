@@ -20,6 +20,7 @@
 //! runs as given.
 
 use super::state::SharedState;
+use crate::call::kept::FULL_WAIT;
 use crate::call::{route_of, Reply, Route, Who};
 use crate::error::MemError;
 use crate::ops::verbs;
@@ -31,6 +32,7 @@ use axum::response::{IntoResponse, Response};
 use axum::Json;
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{json, Value};
+use std::time::Duration;
 
 /// A verb body's check, as its route's `Json` extractor makes it.
 pub(crate) type Probe = fn(&[u8]) -> Result<(), JsonRejection>;
@@ -44,6 +46,19 @@ pub(crate) fn probe<T: DeserializeOwned>(bytes: &[u8]) -> Result<(), JsonRejecti
 /// `who`: the caller's refusal, an empty 404 for a path the router has no
 /// verb at, the body check's rejection, or the verb's answer.
 pub async fn answer(state: SharedState, who: Who, verb: &str, args: Value) -> Response {
+    answer_within(state, who, verb, args, FULL_WAIT).await
+}
+
+/// [`answer`] for a caller that stops waiting after `wait`: a write that
+/// meets the model's warm-up is kept, and answered so, before then
+/// (`call::kept`).
+pub async fn answer_within(
+    state: SharedState,
+    who: Who,
+    verb: &str,
+    args: Value,
+    wait: Duration,
+) -> Response {
     // Refused first; the body is then checked as the caller sent it, as
     // its route checks it before anything else reads it. A verb that reads
     // no body is fitted from an empty one.
@@ -62,15 +77,15 @@ pub async fn answer(state: SharedState, who: Who, verb: &str, args: Value) -> Re
     };
     let Some(probe) = v.probe else {
         // A verb that reads no body is handed its fitted scope alone.
-        return fitted(state, v.name, fit).await;
+        return fitted(state, v.name, fit, wait).await;
     };
     match route_of(&state, v.name) {
-        Route::Refuse => fitted(state, v.name, Value::Null).await,
+        Route::Refuse => fitted(state, v.name, Value::Null, wait).await,
         Route::Here => match probe(&body_of(&args)) {
-            Ok(()) => fitted(state, v.name, fit).await,
+            Ok(()) => fitted(state, v.name, fit, wait).await,
             Err(rejection) => rejection.into_response(),
         },
-        Route::Forward => forward_args(state, v.name, v.path, probe, &args, fit).await,
+        Route::Forward => forward_args(state, v, probe, &args, fit, wait).await,
     }
 }
 
@@ -106,17 +121,17 @@ fn body_of(args: &Value) -> Vec<u8> {
 /// them, `fit` as fitted to it.
 async fn forward_args(
     state: SharedState,
-    verb: &str,
-    path: &str,
+    verb: &verbs::Verb,
     probe: Probe,
     sent: &Value,
     fit: Value,
+    wait: Duration,
 ) -> Response {
     let rejection = match probe(&body_of(sent)) {
-        Ok(()) => return fitted(state, verb, fit).await,
+        Ok(()) => return fitted(state, verb.name, fit, wait).await,
         Err(rejection) => rejection,
     };
-    match crate::replica::forward::forward_in_order(&state, path, &fit).await {
+    match crate::replica::forward::forward_in_order(&state, verb.path, &fit).await {
         Some(answer) => answer.into_response(),
         None => rejection.into_response(),
     }
@@ -128,8 +143,8 @@ async fn as_route(state: SharedState, who: Who, verb: &str, args: Value) -> Resp
 }
 
 /// The verb run with args already fitted to their caller.
-async fn fitted(state: SharedState, verb: &str, args: Value) -> Response {
-    respond(state.run(verb, args).await)
+async fn fitted(state: SharedState, verb: &str, args: Value, wait: Duration) -> Response {
+    respond(state.run(verb, args, wait).await)
 }
 
 /// The most a replica buffers of a write's body before it forwards it.
