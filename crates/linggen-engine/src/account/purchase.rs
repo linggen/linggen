@@ -17,7 +17,7 @@
 //!   read (purse `plan`, the month's percent used and its reset). Missing
 //!   ones offer nothing and claim nothing; a later read offers it again.
 //! - **Once:** [`claim`] keeps the key before Ling's turn starts (the one
-//!   caller is `server::welcome`), so no read, window or restart thanks it
+//!   caller is `server::ling_events`), so no read, window or restart thanks it
 //!   twice, and a turn that fails is not retried.
 
 use super::data::{self, DataAccount, Store};
@@ -278,13 +278,13 @@ static OFFERED: Mutex<Option<Offer>> = Mutex::new(None);
 static RUNG: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// The engine's server hears purchases from now on. Called once at its start,
-/// before any read, by `server::welcome::spawn_purchase_thanks` alone.
+/// before any read, by `server::ling_events` alone.
 pub fn listen() {
     LISTENING.store(true, Ordering::SeqCst);
 }
 
 /// The next new purchase offered. Awaited by
-/// `server::welcome::spawn_purchase_thanks` alone.
+/// `server::ling_events` alone.
 pub async fn next_offer() -> Offer {
     loop {
         if let Some(offer) = OFFERED.lock_ok().take() {
@@ -338,7 +338,7 @@ pub(super) fn heard(who: Option<&DataAccount>, ent: &mut Value, now: i64) {
 
 /// Claim `offer` for Ling's thanks: kept before her turn starts. False when
 /// it was claimed before, or this Mac no longer stands as its account.
-/// Called from `server::welcome` alone.
+/// Called from `server::ling_events` alone.
 pub fn claim(offer: &Offer) -> bool {
     let DataAccount::Account(owner) = &offer.who else {
         return false;

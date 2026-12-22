@@ -142,10 +142,11 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
-const STORES: [Store; 10] = [
+const STORES: [Store; 11] = [
     Store::Identity,
     Store::Purchases,
     Store::Moments,
+    Store::LingEvents,
     Store::Activity,
     Store::Quests,
     Store::Media,
@@ -202,6 +203,7 @@ fn the_home_places_are_where_they_always_were() {
         (Store::Topics, "topics"),
         (Store::Welcome, "welcome"),
         (Store::Moments, "moments"),
+        (Store::LingEvents, "ling-events"),
     ] {
         assert_eq!(existing_place(kind).dir(), home.join(name), "{kind:?}");
     }
@@ -478,6 +480,7 @@ const STORE_ASKERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/perception/state.rs", 1, "the other device's reading, as the reader's account"),
     ("crates/linggen-engine/src/account/preferred.rs", 1, "an explicit preferred name, per account"),
     ("src/server/welcome.rs", 1, "the welcome's record, of the account this Mac stands as (or its home account at start)"),
+    ("src/server/ling_events/record.rs", 1, "what Ling is to say, and has said, of the account it is about"),
     ("src/server/yinyue_moments/kept.rs", 1, "the app moments waiting for her, of the account this Mac stands as"),
 ];
 
@@ -495,7 +498,7 @@ fn every_engine_store_door_asks_whose_it_is() {
     }
     let asks: Vec<String> = [
         "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Welcome", "Identity",
-        "Moments",
+        "Moments", "LingEvents",
     ]
     .iter()
     .map(|v| format!("Store::{v}"))
