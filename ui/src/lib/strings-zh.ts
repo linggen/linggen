@@ -4,6 +4,11 @@
  * See lib/i18n.ts. A string missing here shows in English.
  */
 export const ZH: Record<string, string> = {
+  // ── Who the person talks to (lib/aiNote.mts) ──
+  'Ling and Yinyue are AI, not people.': 'Ling 和银月是 AI，不是真人。',
+  'Ling is an AI, not a person.': 'Ling 是 AI，不是真人。',
+  'Safety': '安全',
+
   // ── Chat voice ──
   'Start voice chat': '开始语音通话',
   'Voice call': '通话中',

@@ -9,6 +9,7 @@ import { useInteractionStore } from '../../stores/interactionStore';
 import { useServerStore } from '../../stores/serverStore';
 import { useUserStore } from '../../stores/userStore';
 import { useUiStore } from '../../stores/uiStore';
+import { AiNote } from '../AiNote';
 import { PendingAskCard } from '../PendingAskCard';
 import { isPermissionAsk } from '../../lib/askQueue.mts';
 import type {
@@ -386,7 +387,7 @@ export const ChatPanel: React.FC<{
             <ChatDebugActions projectRoot={projectRoot} sessionId={sessionId} />
           </div>
         )}
-
+        <AiNote />
       </div>
       </div>
 

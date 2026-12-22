@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- **Ling and Yinyue say they are AI.** One quiet line over every chat says so,
+  with a link to the Safety page. Asked whether they are a person, they answer
+  plainly, in a game or a lesson too. The care rule now also covers harm to
+  someone else and eating disorders.
 - **When macOS keeps phones away, Linggen says so.** While Linggen is not
   allowed under Privacy & Security › Local Network, the Devices page shows one
   line with a button to System Settings. It goes away once allowed, and phones

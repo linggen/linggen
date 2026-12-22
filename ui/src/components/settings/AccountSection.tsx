@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { SafetyLink } from '../AiNote';
 import { account as accountApi, type Account } from '../../lib/endpoints';
 
 export function AccountSection() {
@@ -39,6 +40,7 @@ export function AccountSection() {
           )}
         </div>
       )}
+      <p className="text-xs text-slate-500"><SafetyLink /></p>
     </section>
   );
 }
