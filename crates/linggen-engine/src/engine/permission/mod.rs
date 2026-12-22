@@ -92,6 +92,15 @@ pub fn home_entry_is_listed(entry: &str) -> bool {
     sensitive::home_entry_is_listed(entry)
 }
 
+/// A test's own folder under `target/`, removed when dropped, a failed test's
+/// too. Not the OS temp dir: the gate exempts that, so it would test nothing.
+#[cfg(test)]
+fn outside_temp() -> tempfile::TempDir {
+    let target = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target");
+    std::fs::create_dir_all(&target).unwrap();
+    tempfile::Builder::new().prefix("perm-").tempdir_in(target).unwrap()
+}
+
 #[cfg(test)]
 mod tests {
     use super::classify::classify_bash_command;
@@ -1211,10 +1220,8 @@ mod tests {
 
     #[test]
     fn a_session_reads_its_own_folder_and_no_other() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("perm-own-dir-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&root);
+        let root = outside_temp();
+        let root = root.path();
         for s in ["a", "b"] {
             fs::create_dir_all(root.join(s).join("tasks")).unwrap();
             fs::write(root.join(s).join("tasks/sh-1.log"), "x").unwrap();
@@ -1262,7 +1269,6 @@ mod tests {
             &none,
             None
         )));
-        let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1941,10 +1947,8 @@ mod tests {
 
     #[test]
     fn directory_buttons_run_from_the_repo_root_to_the_file() {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("perm-ancestors-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let root = outside_temp();
+        let root = root.path();
         let repo = root.join("repo");
         std::fs::create_dir_all(repo.join("a/b/c")).unwrap();
         std::fs::create_dir(repo.join(".git")).unwrap();
@@ -1975,23 +1979,30 @@ mod tests {
             }
             other => panic!("expected a prompt, got {other:?}"),
         }
-        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// A granted workspace `ws/` with `ws/skills/` inside it and a sibling
-    /// `other/` beside it — under `target/`, since the OS temp dir is exempt
-    /// from the gate and would test nothing.
-    fn granted_workspace(name: &str) -> (std::path::PathBuf, SessionPermissions) {
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("perm-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        std::fs::create_dir_all(root.join("ws/skills")).unwrap();
-        std::fs::create_dir_all(root.join("other")).unwrap();
-        let ws = root.join("ws").canonicalize().unwrap();
+    /// `other/` beside it (`outside_temp`), gone with the value.
+    struct GrantedWorkspace {
+        ws: std::path::PathBuf,
+        _root: tempfile::TempDir,
+    }
+
+    impl std::ops::Deref for GrantedWorkspace {
+        type Target = std::path::PathBuf;
+        fn deref(&self) -> &Self::Target {
+            &self.ws
+        }
+    }
+
+    fn granted_workspace() -> (GrantedWorkspace, SessionPermissions) {
+        let root = outside_temp();
+        std::fs::create_dir_all(root.path().join("ws/skills")).unwrap();
+        std::fs::create_dir_all(root.path().join("other")).unwrap();
+        let ws = root.path().join("ws").canonicalize().unwrap();
         let mut sp = SessionPermissions::default();
         sp.set_path_mode(&ws.to_string_lossy(), PermissionMode::Admin);
-        (ws, sp)
+        (GrantedWorkspace { ws, _root: root }, sp)
     }
 
     fn bash(cmd: &str, cwd: &std::path::Path, sp: &SessionPermissions) -> PermissionCheckResult {
@@ -2010,7 +2021,7 @@ mod tests {
     /// removal there is not asked.
     #[test]
     fn a_relative_removal_after_cd_is_judged_in_that_folder() {
-        let (ws, sp) = granted_workspace("cd-rm");
+        let (ws, sp) = granted_workspace();
         let elsewhere = ws.parent().unwrap().to_path_buf();
         let rel = "crates/linggen-engine/src/engine/permission/bench_tests.rs";
         let cmd = format!("cd {} && rm -f {rel}", ws.display());
@@ -2051,7 +2062,7 @@ mod tests {
     /// the cargo registry the shell had stood in earlier.
     #[test]
     fn a_heredoc_after_cd_does_not_pin_the_removal_to_the_old_folder() {
-        let (ws, sp) = granted_workspace("cd-heredoc");
+        let (ws, sp) = granted_workspace();
         let elsewhere = ws.parent().unwrap().to_path_buf();
         let rel = "crates/linggen-engine/src/engine/permission/bench_tests.rs";
         let cmd = format!(
@@ -2082,7 +2093,7 @@ mod tests {
 
     #[test]
     fn an_upward_path_after_cd_is_resolved_from_where_the_shell_stands() {
-        let (ws, sp) = granted_workspace("after-cd");
+        let (ws, sp) = granted_workspace();
         let cmd = format!(
             "cd {}/skills 2>/dev/null && git status; ls -d ../skills-wt-* | head",
             ws.display()
@@ -2101,13 +2112,13 @@ mod tests {
 
     #[test]
     fn a_path_that_really_leaves_the_grant_still_asks_and_offers_a_grant_that_covers_it() {
-        let (ws, sp) = granted_workspace("leaves");
+        let (ws, sp) = granted_workspace();
         let outside = ws.parent().unwrap().join("other");
         // No `cd`: `..` is the session folder's parent.
         let path = prompted_path(bash("ls ../other", &ws, &sp));
         assert_ne!(
             shellexpand_home(&path),
-            ws,
+            *ws,
             "offered the grant already held"
         );
         assert!(
@@ -2117,12 +2128,12 @@ mod tests {
         // After a `cd`, two levels up still leaves it.
         let cmd = format!("cd {}/skills && ls ../../other", ws.display());
         let path = prompted_path(bash(&cmd, &ws, &sp));
-        assert_ne!(shellexpand_home(&path), ws);
+        assert_ne!(shellexpand_home(&path), *ws);
     }
 
     #[test]
     fn a_cd_that_cannot_be_followed_resolves_from_the_session_folder() {
-        let (ws, sp) = granted_workspace("unfollowed");
+        let (ws, sp) = granted_workspace();
         // A missing directory, a variable, a subshell: not followed.
         for cmd in [
             format!("cd {}/nope; ls ../../other", ws.display()),
@@ -2138,7 +2149,7 @@ mod tests {
 
     #[test]
     fn the_dotdot_escape_stays_closed_after_a_cd() {
-        let (ws, sp) = granted_workspace("escape");
+        let (ws, sp) = granted_workspace();
         // A cd into scratch space does not make a `..` out of it free.
         let r = bash("cd /tmp && cat ../etc/hosts", &ws, &sp);
         assert!(matches!(r, PermissionCheckResult::NeedsPrompt(_)), "{r:?}");
@@ -2163,7 +2174,7 @@ mod tests {
 
     #[test]
     fn a_cd_is_not_followed_past_a_pipe_an_or_or_a_background() {
-        let (ws, sp) = granted_workspace("joints");
+        let (ws, sp) = granted_workspace();
         // Session folder is `ws`; `skills/..` would be `ws`, but the shell
         // never moved, so `..` really is ws's parent — outside the grant.
         for cmd in [
@@ -2188,7 +2199,7 @@ mod tests {
 
     #[test]
     fn a_cd_is_followed_across_and_semicolon_and_newline() {
-        let (ws, sp) = granted_workspace("seq");
+        let (ws, sp) = granted_workspace();
         for cmd in [
             "cd skills && ls ../other",
             "cd skills&&ls ../other",
@@ -2206,7 +2217,7 @@ mod tests {
 
     #[test]
     fn folder_chain_keeps_the_callers_directory_across_a_pipeline() {
-        let (ws, sp) = granted_workspace("folder-chain");
+        let (ws, sp) = granted_workspace();
         let check = |cmd: &str| check_permission_for("Bash", Some(cmd), None, &ws, &sp, None, true, None);
         for cmd in [
             format!("cd {}/skills && node --test tests/*.test.mts 2>&1 | tail -10; cd .. && git status --short", ws.display()),

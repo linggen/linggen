@@ -2381,17 +2381,13 @@ mod grantable_tests {
 #[cfg(test)]
 mod root_tests {
     use super::grant_directories;
-    use std::path::Path;
 
     /// The permission card's broadest folder is the project root a decline
     /// closes — one root, asked of `find_git_root` — however deep the file.
     #[test]
     fn the_grant_card_offers_the_root_a_decline_closes() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("target")
-            .join(format!("perm-deep-root-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
-        let repo = root.join("repo");
+        let root = super::super::outside_temp();
+        let repo = root.path().join("repo");
         let deep = (0..14).fold(repo.clone(), |d, i| d.join(format!("d{i}")));
         std::fs::create_dir_all(&deep).unwrap();
         std::fs::create_dir(repo.join(".git")).unwrap();
@@ -2401,7 +2397,6 @@ mod root_tests {
         let offered = grant_directories(&file, &repo);
         let declined =
             super::super::declined::DeclinedScopes::default().decline(&file.to_string_lossy());
-        let _ = std::fs::remove_dir_all(&root);
         assert_eq!(declined, repo);
         assert_eq!(offered.first(), Some(&repo), "{offered:?}");
     }
