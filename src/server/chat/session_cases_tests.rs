@@ -208,6 +208,32 @@ fn narrowed() -> Vec<Value> {
         .collect()
 }
 
+/// Which day a talk begun at a local clock belongs to: the clock's face
+/// alone, wherever it hangs, so the phone reads its own the same way.
+fn days() -> Vec<Value> {
+    use crate::state_fs::day_session::day_of;
+    [
+        "2026-12-22T00:00:00",
+        "2026-12-22T03:59:59",
+        "2026-12-22T04:00:00",
+        "2026-12-22T23:59:59",
+        "2026-12-01T01:30:00",
+        "2027-01-01T03:00:00",
+        "2028-03-01T03:59:00",
+        // The nights the clock jumps, in Halifax: 04:00 is still the hour.
+        "2026-03-08T03:30:00",
+        "2026-03-08T04:30:00",
+        "2026-11-01T03:30:00",
+        "2026-11-01T04:00:00",
+    ]
+    .into_iter()
+    .map(|clock| {
+        let face: chrono::NaiveDateTime = clock.parse().unwrap();
+        json!({"clock": clock, "day": day_of(&face.and_utc()).to_string()})
+    })
+    .collect()
+}
+
 /// The file as the engine says it now.
 fn exported() -> Value {
     let hands: serde_json::Map<String, Value> = crate::engine::turn_place::hands()
@@ -215,11 +241,12 @@ fn exported() -> Value {
         .map(|(name, tools)| (name.to_string(), json!(tools)))
         .collect();
     json!({
-        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level.",
+        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level. days: which day a talk begun at a local clock belongs to (state_fs/day_session.rs day_of).",
         "presets": presets(),
         "turns": TurnStart::exported(),
         "hands": hands,
         "narrowed": narrowed(),
+        "days": days(),
     })
 }
 

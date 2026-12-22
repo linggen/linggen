@@ -507,7 +507,11 @@ account it stands as now: the home account's plain day, or another
 account's own (see § Whose a session is). An unidentified peer gets no day.
 Missions, delegated runs, a person's New chat, coding sessions and app one-offs
 stay apart.
-The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-phone).
+A page open past 04:00 stays in the day it was opened on; the next open asks
+again.
+The phone's own thread remains on the phone and is a day's by the same rule
+(`day_session::day_of`, in the phone's case file); see
+[The phone](agent-spec.md#the-phone).
 
 ### A first open on the Mac
 
