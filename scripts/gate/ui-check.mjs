@@ -42,7 +42,7 @@ async function walk(page) {
 }
 const seen = [];   // where the owner's own mark shows: a walk that sees no mark at all proves nothing
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ args: ['--mute-audio'] });
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 const errors = [];
 page.on('pageerror', (e) => errors.push(String(e).slice(0, 200)));

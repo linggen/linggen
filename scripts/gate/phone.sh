@@ -226,10 +226,11 @@ def c(t,d): return struct.pack(">I",len(d))+t+d+struct.pack(">I",zlib.crc32(t+d)
 w=h=64; raw=b"".join(b"\0"+b"".join(bytes((x*4%256,y*4%256,160)) for x in range(w)) for y in range(h))
 open(sys.argv[1],"wb").write(b"\x89PNG\r\n\x1a\n"+c(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+c(b"IDAT",zlib.compress(raw))+c(b"IEND",b""))' "$dir/gate-photo.png" \
     && xcrun simctl addmedia "$PHONE_SIM" "$dir/gate-photo.png" >/dev/null 2>&1
+  # SILENT: a simulator's speaker is this Mac's; the build plays everything at no volume (the phone's services/silent.dart).
   log="$dir/flutter-run.log"
   [ -f "$log" ] && mv "$log" "$dir/flutter-run-before-$PHONE_SIZE.log" && rm -f "$dir/invariants.jsonl.at"   # the phone before this one
   (cd "$PHONE_MOB" && "$PHONE_FLUTTER" pub get >"$dir/pub-get.log" 2>&1 && exec "$PHONE_FLUTTER" run -d "$PHONE_SIM" --debug \
-    --dart-define=SITE_URL="http://127.0.0.1:$SITE_PORT" --dart-define=LINGJING=1 --dart-define=LINGJING_CLOUD=0 --dart-define=LANGUAGE=zh \
+    --dart-define=SITE_URL="http://127.0.0.1:$SITE_PORT" --dart-define=LINGJING=1 --dart-define=LINGJING_CLOUD=0 --dart-define=LANGUAGE=zh --dart-define=SILENT=1 \
     --dart-define=LLM_BASE_URL="http://127.0.0.1:$MODEL_PORT/v1" --dart-define=LLM_MODEL=gate-fake-1) >"$log" 2>&1 </dev/null &
   PHONE_FLUTTER_PID=$!
   for ((i = 0; i < 900; i++)); do

@@ -137,7 +137,7 @@ vm_scp() { # vm src… dest(in VM)
 # Boot headless, wait for SSH, install the gate key (admin/admin once).
 vm_boot() { # vm
   local vm="$1" ip i askpass
-  tart run --no-graphics "$vm" >"$RUN/tart-$vm.log" 2>&1 &
+  tart run --no-graphics --no-audio "$vm" >"$RUN/tart-$vm.log" 2>&1 &
   PIDS+=($!)
   ip="$(tart ip "$vm" --wait 180 2>/dev/null)" || die "boot $vm" "no IP after 180 s"
   askpass="$GATE_HOME/askpass.sh"

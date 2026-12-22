@@ -233,7 +233,7 @@ the mirror's Linggen.app (`--skip-phone` is a GAP; the phone's `pair` test point
 live site, never a real account) for sign-in, the relay's signaling and its vouch, with no TURN, so the link comes up on
 host candidates; a fresh VM with the release Linggen.app opened through LaunchServices (`open --env
 LINGGEN_SITE_URL=…`, the site through a reverse tunnel, linggen.dev blocked in the VM's `/etc/hosts`), signed in to A;
-a new simulator with a debug build of the phone (`SITE_URL`, `LLM_BASE_URL` at llmposter, `LINGJING_CLOUD=0`) driven
+a new simulator with a debug build of the phone (`SITE_URL`, `LLM_BASE_URL` at llmposter, `LINGJING_CLOUD=0`, `SILENT=1`: nothing the gate starts is heard) driven
 by the mobile repo's `tool/simdrive.py` and `tool/regress/phone.py` (the phone's side; the Mac's side — its code, its
 device list, its log — is read here). Journey B2 (pair by code as A, through the pair sheet): signed in, the sheet
 names the VM's Mac, one code, paired, the link up and the phone at admin within 30 s, the relay's vouch through the
