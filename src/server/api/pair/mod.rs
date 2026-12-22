@@ -49,16 +49,20 @@ fn commit_paired(
 ) -> std::io::Result<PairedDevice> {
     let before = device_id
         .as_deref()
-        .and_then(|did| load_devices().into_iter().find(|d| d.device_id.as_deref() == Some(did)))
-        .map(|d| crate::server::person::of_row(&d));
+        .and_then(|did| load_devices().into_iter().find(|d| d.device_id.as_deref() == Some(did)));
     let device = crate::state_fs::devices::commit_device(name, device_id, account)?;
     // Both pairings end here: the one place a phone's pairing is told.
     if device.kind() == crate::state_fs::devices::DeviceKind::Phone {
         crate::telemetry::global().step(crate::telemetry::Step::PhonePaired);
-        crate::server::ling_events::phone_joined(&device.id);
+        // A phone already here that scans again has not joined anew, unless on
+        // another account.
+        let account = |d: &PairedDevice| d.account.as_ref().map(|a| a.id.clone());
+        if before.as_ref().map(account) != Some(account(&device)) {
+            crate::server::ling_events::phone_joined(&device.id);
+        }
     }
     if let Some(before) = before {
-        crate::server::people::person_changed(&before, &crate::server::person::of_row(&device));
+        crate::server::people::person_changed(&crate::server::person::of_row(&before), &crate::server::person::of_row(&device));
     }
     Ok(device)
 }

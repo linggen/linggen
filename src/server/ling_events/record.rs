@@ -21,6 +21,30 @@ const ONCE_KEPT: usize = 50;
 /// A trial is running low from this share left on.
 const LOW_PERCENT: u8 = 20;
 
+/// The key a state is told once under; `None` for what simply happened.
+fn once_key(event: &LingEvent) -> Option<String> {
+    match event {
+        LingEvent::TrialLow { .. } => Some("trial_low".to_string()),
+        LingEvent::AllowanceSpent { limit, returns_at } => {
+            let which = match limit {
+                Some(Limit::Day) => "day",
+                Some(Limit::Month) => "month",
+                None => "unnamed",
+            };
+            let until = returns_at.map_or(0, |at| at.timestamp());
+            Some(format!("spent.{which}.{until}"))
+        }
+        LingEvent::Installed
+        | LingEvent::Updated { .. }
+        | LingEvent::SignedIn
+        | LingEvent::SignedOut
+        | LingEvent::PhoneJoined { .. }
+        | LingEvent::Subscribed
+        | LingEvent::SubscriptionEnded { .. }
+        | LingEvent::StarterTip => None,
+    }
+}
+
 /// An event waiting to be said.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Waiting {
@@ -73,6 +97,24 @@ impl Record {
         }
     }
 
+    /// Let go what waited past its time. What was never said is not counted
+    /// as said: a later read that still finds it so tells it, as it is then.
+    fn expire(&mut self, now: i64) {
+        let (kept, late) = std::mem::take(&mut self.waiting)
+            .into_iter()
+            .partition(|w| w.stands(now));
+        self.waiting = kept;
+        let late: Vec<Waiting> = late;
+        let unsaid: Vec<String> = late.iter().filter_map(|w| once_key(&w.event)).collect();
+        self.once.retain(|k| !unsaid.contains(k));
+    }
+
+    /// Whether `event`, which a state gives rise to, is new here; its key is
+    /// kept from now on.
+    fn new_state(&mut self, event: LingEvent) -> Option<LingEvent> {
+        self.first_time(&once_key(&event)?).then_some(event)
+    }
+
     /// Queue `event`; it takes the place of the same one, and of the one it
     /// makes stale.
     fn raise(&mut self, event: LingEvent, now: i64) {
@@ -109,19 +151,10 @@ impl Record {
         let allowance = match standing.allowance {
             Allowance::Trial {
                 left_percent: Some(left),
-            } if left <= LOW_PERCENT => self
-                .first_time("trial_low")
-                .then_some(LingEvent::TrialLow { left_percent: left }),
-            Allowance::Spent { limit, returns_at } => {
-                let which = match limit {
-                    Some(Limit::Day) => "day",
-                    Some(Limit::Month) => "month",
-                    None => "unnamed",
-                };
-                let until = returns_at.map_or(0, |at| at.timestamp());
-                let new = self.first_time(&format!("spent.{which}.{until}"));
-                (new && before.is_some()).then_some(LingEvent::AllowanceSpent { limit, returns_at })
-            }
+            } if left <= LOW_PERCENT => self.new_state(LingEvent::TrialLow { left_percent: left }),
+            Allowance::Spent { limit, returns_at } => self
+                .new_state(LingEvent::AllowanceSpent { limit, returns_at })
+                .filter(|_| before.is_some()),
             _ => None,
         };
         ended.or(allowance)
@@ -219,7 +252,7 @@ pub(super) fn told(standing: &Standing) {
 /// The oldest event still worth saying to `who`; the ones past their time go.
 pub(super) fn next(who: &DataAccount, now: i64) -> Option<Waiting> {
     change(who, |r| {
-        r.waiting.retain(|w| w.stands(now));
+        r.expire(now);
         r.waiting.first().cloned()
     })?
 }
@@ -321,6 +354,25 @@ mod tests {
             "a Mac that slept past it says nothing"
         );
         assert!(!w.stands(999));
+    }
+
+    /// Dropped unsaid with nobody at the screen, it is told when next read as
+    /// it then is; once said, or while it waits, never again.
+    #[test]
+    fn a_state_dropped_unsaid_may_still_be_told_later() {
+        let mut r = record();
+        let low = r.judge(&trial(83)).unwrap();
+        r.raise(low, 0);
+        r.expire(KEEP_SECS - 1);
+        assert_eq!(r.judge(&trial(84)), None, "still waiting");
+        r.expire(KEEP_SECS);
+        assert!(r.waiting.is_empty());
+        let later = r.judge(&trial(90)).unwrap();
+        assert_eq!(later, LingEvent::TrialLow { left_percent: 10 });
+        r.raise(later, KEEP_SECS);
+        r.waiting.clear(); // said
+        r.expire(KEEP_SECS * 3);
+        assert_eq!(r.judge(&trial(96)), None);
     }
 
     #[test]

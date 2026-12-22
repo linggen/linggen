@@ -7,10 +7,13 @@
 use crate::support::model::Agent;
 use crate::support::{error, text, Setup, World};
 use axum::extract::State;
-use axum::http::HeaderMap;
+use axum::http::header::CONTENT_TYPE;
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -19,37 +22,62 @@ const LINE: &str = "A line of Ling's own.";
 /// What the site says of the account's entitlement, switched by the test.
 type Says = Arc<Mutex<Value>>;
 
+#[derive(Clone)]
+struct Told {
+    says: Says,
+    /// The model calls that reached Linggen Cloud.
+    cloud: Arc<AtomicUsize>,
+}
+
 struct Site {
     url: String,
-    says: Says,
+    told: Told,
 }
 
 impl Site {
     async fn start(says: Value) -> Self {
-        let says: Says = Arc::new(Mutex::new(says));
+        let told = Told {
+            says: Arc::new(Mutex::new(says)),
+            cloud: Arc::default(),
+        };
         let app = Router::new()
-            .route("/api/entitlement", get(|State(s): State<Says>| async move { Json(s.lock().unwrap().clone()) }))
+            .route(
+                "/api/entitlement",
+                get(|State(t): State<Told>| async move { Json(t.says.lock().unwrap().clone()) }),
+            )
+            .route("/api/llm/{*rest}", post(cloud))
             // The account a test's token is of is in the token: `usr_u-a`.
             .route(
                 "/api/auth/me",
                 get(|h: HeaderMap| async move {
-                    let sent = h.get("authorization").and_then(|v| v.to_str().ok()).unwrap_or_default();
+                    let sent = h
+                        .get("authorization")
+                        .and_then(|v| v.to_str().ok())
+                        .unwrap_or_default();
                     Json(json!({ "id": sent.trim_start_matches("Bearer usr_"), "display_name": "Alex" }))
                 }),
             )
             .route("/api/instances", post(|| async { Json(json!({})) }))
-            .route("/api/auth/token", delete(|| async { Json(json!({ "ok": true })) }))
-            .with_state(says.clone());
+            .route(
+                "/api/auth/token",
+                delete(|| async { Json(json!({ "ok": true })) }),
+            )
+            .with_state(told.clone());
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
             .await
             .expect("bind site");
         let url = format!("http://{}", listener.local_addr().expect("site addr"));
         tokio::spawn(async move { axum::serve(listener, app).await });
-        Self { url, says }
+        Self { url, told }
     }
 
     fn say(&self, says: Value) {
-        *self.says.lock().unwrap() = says;
+        *self.told.says.lock().unwrap() = says;
+    }
+
+    /// How many model calls reached Linggen Cloud.
+    fn cloud_calls(&self) -> usize {
+        self.told.cloud.load(Ordering::SeqCst)
     }
 
     fn setup(&self) -> Setup {
@@ -58,6 +86,20 @@ impl Site {
             ..Setup::default()
         }
     }
+}
+
+/// Linggen Cloud's chat: a reply while the account may spend, else the
+/// month's refusal.
+async fn cloud(State(t): State<Told>) -> Response {
+    t.cloud.fetch_add(1, Ordering::SeqCst);
+    if t.says.lock().unwrap()["cloud"]["may_spend"] == false {
+        let refused = json!({ "error": { "code": "monthly_cap_exceeded", "message": "spent" } });
+        return (StatusCode::TOO_MANY_REQUESTS, Json(refused)).into_response();
+    }
+    let chunk = json!({ "id": "c", "object": "chat.completion.chunk", "choices": [{ "index": 0,
+        "delta": { "role": "assistant", "content": LINE }, "finish_reason": "stop" }] });
+    let body = format!("data: {chunk}\n\ndata: [DONE]\n\n");
+    ([(CONTENT_TYPE, "text/event-stream")], body).into_response()
 }
 
 fn trial(used: u32) -> Value {
@@ -163,7 +205,7 @@ async fn said_by(w: &World, from: &str) -> Vec<String> {
 /// One line, of these facts and in the day; none after a restart that reads
 /// the same again.
 async fn said_once(w: &mut World, happened: &str, facts: &[&str]) -> String {
-    let said = told_after(w, happened, 1, 30).await;
+    let said = told_after(w, happened, 1, 20).await;
     assert_eq!(said.len(), 1, "one line for: {happened}");
     for fact in facts {
         assert!(
@@ -359,6 +401,7 @@ async fn a_sign_out_with_no_model_left_keeps_a_status_row() {
         "one row and nothing else"
     );
     assert!(w.model.calls().is_empty());
+    assert_eq!(site.cloud_calls(), 0, "Linggen Cloud was not even asked");
 }
 
 /// Out and in again before she spoke of it: the sign-in alone is news.
@@ -380,29 +423,41 @@ async fn a_phone_that_joins_is_told_once_per_pairing() {
     let site = Site::start(trial(40)).await;
     let mut w = signed_in(site.setup(), 3).await;
     look(&w).await;
-    let pair = |account: Value| {
-        let w = &w;
-        async move {
-            let qr = w.api.get("/api/pair/qr?new=true").await;
-            let secret = qr["url"]
-                .as_str()
-                .and_then(|u| u.split("secret=").nth(1))
-                .expect("a code");
-            let secret = secret.split('&').next().unwrap();
-            let scan = json!({ "secret": secret, "device_name": "Alex's phone", "device_id": "install-1", "account": account });
-            w.api.post("/api/pair/qr-confirm", scan).await
-        }
-    };
-    let paired = pair(json!(null)).await;
-    assert!(paired["device_id"].is_string(), "{paired}");
+    let paired = scan(&w, "Alex's phone", "install-1", json!(null)).await;
     let facts = [
         "Alex's phone",
         "signed in to no account",
         "Its level here: chat",
         "Members & devices",
     ];
-    let k = said_once(&mut w, "a phone was just paired with this Mac", &facts).await;
+    let happened = "a phone was just paired with this Mac";
+    let k = said_once(&mut w, happened, &facts).await;
     assert!(!k.contains(paired["device_id"].as_str().unwrap()), "{k}");
+    scan(&w, "Alex's phone", "install-1", json!(null)).await;
+    assert_eq!(
+        told_after(&w, happened, 2, 5).await.len(),
+        1,
+        "the same phone scanning again has not joined anew"
+    );
+    scan(&w, "Another phone", "install-2", json!(null)).await;
+    let said = told_after(&w, happened, 2, 15).await;
+    assert_eq!(said.len(), 2, "another phone has");
+    assert!(said[1].contains("Another phone"), "{}", said[1]);
+}
+
+/// A phone scans the code this Mac shows.
+async fn scan(w: &World, name: &str, install: &str, account: Value) -> Value {
+    let qr = w.api.get("/api/pair/qr?new=true").await;
+    let secret = qr["url"]
+        .as_str()
+        .and_then(|u| u.split("secret=").nth(1))
+        .and_then(|s| s.split('&').next())
+        .expect("a code");
+    let sent =
+        json!({ "secret": secret, "device_name": name, "device_id": install, "account": account });
+    let paired = w.api.post("/api/pair/qr-confirm", sent).await;
+    assert!(paired["device_id"].is_string(), "{paired}");
+    paired
 }
 
 /// A phone that says it is this account's, with no one's word for it yet, is
@@ -412,14 +467,8 @@ async fn a_phones_claim_alone_makes_it_no_ones() {
     let site = Site::start(trial(40)).await;
     let w = signed_in(site.setup(), 1).await;
     look(&w).await;
-    let qr = w.api.get("/api/pair/qr?new=true").await;
-    let secret = qr["url"]
-        .as_str()
-        .and_then(|u| u.split("secret=").nth(1))
-        .expect("a code");
-    let secret = secret.split('&').next().unwrap();
-    let scan = json!({ "secret": secret, "device_name": "A phone", "account": { "id": "u-a", "name": "Alex" } });
-    w.api.post("/api/pair/qr-confirm", scan).await;
+    let claim = json!({ "id": "u-a", "name": "Alex" });
+    scan(&w, "A phone", "install-1", claim).await;
     let said = told_after(&w, "a phone was just paired", 1, 40).await;
     assert_eq!(said.len(), 1);
     assert!(said[0].contains("not confirmed yet"), "{}", said[0]);
@@ -538,6 +587,7 @@ async fn where_no_model_can_answer_a_row_stands_and_no_error() {
         );
     }
     assert!(w.rows(&day(&w).await).iter().all(|r| r.from_id == "system"));
+    assert_eq!(site.cloud_calls(), 0, "Linggen Cloud was not even asked");
 
     let site = Site::start(trial(90)).await;
     let setup = site
@@ -558,6 +608,58 @@ async fn where_no_model_can_answer_a_row_stands_and_no_error() {
         "no error row: {:?}",
         all.iter().map(|r| &r.content).collect::<Vec<_>>()
     );
+}
+
+/// In use, with no restart and no page reading the account: the engine reads
+/// it again itself after a run, once its last read is a minute old.
+#[tokio::test]
+async fn a_trial_that_runs_low_in_use_is_told_after_the_run() {
+    let site = Site::start(trial(70)).await;
+    let w = signed_in(site.setup(), 3).await;
+    look(&w).await;
+    site.say(trial(83));
+    tokio::time::sleep(Duration::from_secs(61)).await;
+    page_in_front(&w).await;
+    assert_eq!(told(&w, "running low").len(), 0, "nothing read it yet");
+    let sid = day(&w).await;
+    w.turn(&sid, &w.work(), "hello", Agent::Ling).await;
+    let said = told_after(&w, "running low", 1, 15).await;
+    assert_eq!(said.len(), 1);
+    assert!(said[0].contains("Trial allowance left: 17%"), "{}", said[0]);
+    w.turn(&sid, &w.work(), "and again", Agent::Ling).await;
+    assert_eq!(told_after(&w, "running low", 2, 5).await.len(), 1);
+}
+
+/// Linggen Cloud refuses a turn on the spent allowance: read again at once,
+/// and told by the row, as no other model is there.
+#[tokio::test]
+async fn an_allowance_refused_in_use_is_told_at_once() {
+    let site = Site::start(plan()).await;
+    let setup = Setup {
+        no_config: true,
+        ..site.setup()
+    };
+    let w = World::start_with_home(setup, |home| write_account(&home.linggen_home(), "u-a")).await;
+    look(&w).await;
+    let sid = day(&w).await;
+    w.turn(&sid, &w.work(), "hello", Agent::Ling).await;
+    assert!(site.cloud_calls() > 0, "Linggen Cloud answered");
+    site.say(spent("month"));
+    for ask in ["one more", "and one more"] {
+        let mark = w.mark();
+        w.api.chat(&sid, &w.work(), ask).await;
+        w.wait_run(&sid, Agent::Ling, mark).await;
+        let until = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < until {
+            page_in_front(&w).await;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let rows = w.rows(&sid);
+        let told = rows
+            .iter()
+            .filter(|r| r.from_id == "system" && r.content.contains("allowance is used up"));
+        assert_eq!(told.count(), 1, "once, after: {ask}");
+    }
 }
 
 // ---- whose, and when ----

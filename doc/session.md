@@ -510,7 +510,8 @@ reports what happened, the event waits in its account's own queue
 - **When:** a Linggen page is in front, no turn runs in the day's chat, no
   voice talk is open, and her greeting has come (or none was due). What waits
   past thirty minutes by the clock is dropped, so a Mac that slept says no
-  old news.
+  old news; a low trial or a spent allowance dropped unsaid is told, as it
+  stands then, at the next read that still finds it so.
 - **Whose:** only the queue of the account this Mac stands as is read, and
   the line lands in that account's day. A sign-out is the signed-out Mac's
   own event, and names no one.
@@ -533,7 +534,8 @@ reports what happened, the event waits in its account's own queue
 - **How the account stands** (`account/standing.rs`) is read from each fresh
   entitlement read; the engine reads again after a run, and at once when the
   site refuses one on the allowance.
-- A phone's pairing waits up to 15 seconds for the site to vouch for its
+- A phone already paired that scans again is not told, unless on another
+  account. A phone's pairing waits up to 15 seconds for the site to vouch for its
   account; until then it is told as unconfirmed.
 - Not covered: a sign-in or sign-out by the `ling` command.
 
