@@ -17,8 +17,9 @@ const CARDS: [&str; 2] = ["memory_search", "text_side"];
 /// with no long text), in tokens as [`tokens`] counts them. A voice was
 /// measured right at about five thousand in all; the rest is the app's text.
 /// Raised from 3300 on 2026-12-22: each line added that day was measured to
-/// change what she does (she knows Linggen, one of her, a yes is the card's).
-const MOST_TOKENS: usize = 3500;
+/// change what she does (she knows Linggen, one of her, a yes is the card's);
+/// and to 3900 for `agents/shared/care.md`, which every road carries whole.
+const MOST_TOKENS: usize = 3900;
 
 /// Tokens by kind of character, never by one average: Chinese and other full
 /// width characters, and everything else. The two ratios are Qwen's own

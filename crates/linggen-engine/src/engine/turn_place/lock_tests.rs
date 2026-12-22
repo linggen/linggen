@@ -153,6 +153,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         "tests",
     ),
     (
+        "crates/linggen-engine/src/engine/prompt/care_tests.rs",
+        1,
+        "tests",
+    ),
+    (
         "crates/linggen-engine/src/engine/prompt/persona_tests.rs",
         6,
         "tests",

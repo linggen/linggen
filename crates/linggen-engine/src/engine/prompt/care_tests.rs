@@ -106,6 +106,7 @@ fn it_is_short_and_a_voice_keeps_it_whole() {
 /// An app's place says its own language, and an English turn needs none.
 #[test]
 fn a_turn_typed_in_chinese_ends_on_its_language() {
+    let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let last = |setup: Setup, words: &str| {
         let mut engine = engine_as("yinyue", YINYUE);
         setup(&mut engine);
