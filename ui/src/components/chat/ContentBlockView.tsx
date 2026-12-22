@@ -35,18 +35,18 @@ export const TurnSummaryFooter: React.FC<{ msg: ChatMessage }> = ({ msg }) => {
   );
 };
 
-/** Render a single ContentBlock as a compact tool line with optional Bash output / diff widget. */
+/** One tool call as one line; a click opens its command, output or diff. Only
+ *  the `live` call, the last one running, shows its output unasked. */
 export const ContentBlockView: React.FC<{
   block: ContentBlock;
-  isLast: boolean;
-}> = React.memo(({ block, isLast }) => {
+  live: boolean;
+}> = React.memo(({ block, live }) => {
   const [expanded, setExpanded] = useState(false);
   const [bashExpanded, setBashExpanded] = useState(false);
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const isAtBottomRef = useRef(true);
   const isRunning = block.status === 'running';
   const isFailed = toolFailed(block);
-  const isDone = block.status === 'done';
 
   const icon = isRunning ? '⏺' : isFailed ? '✗' : '✓';
   const iconColor = isRunning
@@ -54,9 +54,11 @@ export const ContentBlockView: React.FC<{
     : isFailed
       ? 'text-red-500'
       : 'text-emerald-500';
-  const lineOpacity = isRunning || (isLast && !isDone) ? '' : isFailed ? '' : 'opacity-70';
+  const lineOpacity = isRunning || isFailed ? '' : 'opacity-70';
 
   const detail = contentBlockSummary(block);
+  const shownDetail = truncateDetail(detail, 60);
+  const folderPart = ['Read', 'Write', 'Edit'].includes(block.tool || '') ? shownDetail.slice(0, shownDetail.lastIndexOf('/') + 1) : '';
   // A Bash row reads as its label; the whole command shows when expanded.
   const fullCommand = contentBlockCommand(block);
   const hasCommand = !!fullCommand && fullCommand !== detail;
@@ -92,8 +94,6 @@ export const ContentBlockView: React.FC<{
     if (isRunning && hasOutput && isAtBottomRef.current && box) box.scrollTop = box.scrollHeight;
   }, [isRunning, hasOutput, block.output?.length]);
 
-  const showExpanded = isFailed || expanded;
-
   const handleClick = () => {
     if (hasWidget || block.summary || hasCommand || fullArgs) {
       setExpanded(!expanded);
@@ -101,13 +101,13 @@ export const ContentBlockView: React.FC<{
   };
 
   const bashWidget = () => {
-    if (!hasOutput) return null;
+    if (!hasOutput || !(expanded || (isRunning && live))) return null;
     const lines = block.output!;
     const hasTimeout = block.summary?.toLowerCase().includes('timeout');
 
     const prefixedLine = (line: string, i: number) => (
       <div key={i} className="truncate">
-        <span className="text-slate-300 dark:text-slate-600 select-none">⎿  </span>{line}
+        <span className="inline-block w-5 text-slate-300 dark:text-slate-600 select-none">{i === 0 && '⎿'}</span>{line}
       </div>
     );
 
@@ -127,34 +127,13 @@ export const ContentBlockView: React.FC<{
           <div
             ref={scrollContainerRef}
             onScroll={handleScroll}
-            className={cn('pl-4 mt-1 overflow-y-auto custom-scrollbar', bashExpanded ? 'max-h-[70vh]' : 'max-h-80')}
+            className={cn('pl-4 mt-1 overflow-y-auto custom-scrollbar', bashExpanded ? 'max-h-[70vh]' : expanded ? 'max-h-80' : 'max-h-32')}
           >
             <div className="font-mono text-[11px] leading-4 text-slate-600 dark:text-slate-300">
               {lines.map(prefixedLine)}
             </div>
           </div>
           {expandBtn}
-        </div>
-      );
-    }
-
-    if (!showExpanded) {
-      const previewCount = lines.length <= 3 ? lines.length : 2;
-      const preview = lines.slice(0, previewCount);
-      const remaining = lines.length - previewCount;
-      return (
-        <div className="pl-4 mt-0.5 text-[11px] text-slate-500 dark:text-slate-400 font-mono cursor-pointer" onClick={handleClick}>
-          {preview.map(prefixedLine)}
-          {remaining > 0 && (
-            <div className="text-slate-400 dark:text-slate-500">
-              <span className="text-slate-300 dark:text-slate-600 select-none">⎿  </span>… +{remaining} lines (click to expand)
-            </div>
-          )}
-          {hasTimeout && (
-            <div className="text-slate-400 dark:text-slate-500">
-              <span className="text-slate-300 dark:text-slate-600 select-none">⎿  </span>(timeout)
-            </div>
-          )}
         </div>
       );
     }
@@ -177,20 +156,11 @@ export const ContentBlockView: React.FC<{
   };
 
   const diffWidget = () => {
-    if (!hasDiff) return null;
+    if (!hasDiff || !expanded) return null;
     const d = block.diffData!;
 
     if (d.diff_type === 'write') {
       const lineLabel = `Wrote ${d.lines_written} line${d.lines_written === 1 ? '' : 's'}`;
-      if (!showExpanded) {
-        return (
-          <div className="pl-4 mt-0.5 text-[11px] text-slate-400 dark:text-slate-500 font-mono cursor-pointer" onClick={handleClick}>
-            <span className="text-slate-300 dark:text-slate-600 select-none">⎿  </span>
-            {lineLabel}
-            {d.new_content && <span className="text-slate-400 dark:text-slate-500 ml-1">(click to expand)</span>}
-          </div>
-        );
-      }
       return (
         <div className="pl-4 mt-0.5">
           <div className="text-[11px] text-slate-400 dark:text-slate-500 font-mono mb-0.5">
@@ -212,7 +182,6 @@ export const ContentBlockView: React.FC<{
       );
     }
 
-    // Keep the edit summary visible, but show code only when opened.
     if (!d.old_string || !d.new_string) return null;
     const diffText = memoizedDiff.text;
     const { added, deleted } = memoizedDiff.stats;
@@ -228,7 +197,7 @@ export const ContentBlockView: React.FC<{
             <span className="text-slate-300 dark:text-slate-600 select-none">⎿  </span>{summary}
           </div>
         )}
-        {expanded && <DiffView diff={diffText} />}
+        <DiffView diff={diffText} />
       </div>
     );
   };
@@ -237,37 +206,42 @@ export const ContentBlockView: React.FC<{
     <div className={cn('font-mono', lineOpacity)} data-testid="tool-call" data-tool={block.tool}
       data-status={isRunning ? 'running' : isFailed ? 'failed' : 'done'}>
       <div
-        className={cn('flex items-start gap-1.5 cursor-pointer select-none')}
+        className="flex items-center gap-1.5 cursor-pointer select-none"
         onClick={handleClick}
       >
         <span
-          className={cn('mt-px text-[11px] leading-none', iconColor, isRunning && 'animate-tool-blink')}
+          className={cn('shrink-0 text-[11px] leading-none', iconColor, isRunning && 'animate-tool-blink')}
           title={isRunning ? 'Running' : isFailed ? 'Failed' : 'Done'}
         >
           {icon}
         </span>
-        <span className="text-[12px] min-w-0">
-          <span className={cn('font-semibold', isFailed ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200')}>
+        <span className="flex text-[12px] min-w-0 whitespace-nowrap">
+          <span className={cn('shrink-0 font-semibold', isFailed ? 'text-red-600 dark:text-red-400' : 'text-slate-700 dark:text-slate-200')}>
             {block.tool || 'Tool'}
           </span>
           {detail && (
-            <span className={cn(isFailed ? 'text-red-400 dark:text-red-500' : 'text-slate-400 dark:text-slate-500')}>
-              (<span title={fullCommand || undefined}>{truncateDetail(detail, 60)}</span>)
+            <span className={cn('flex min-w-0', isFailed ? 'text-red-400 dark:text-red-500' : 'text-slate-400 dark:text-slate-500')}
+              title={fullCommand || detail}>
+              (
+              {/* A narrow chat cuts the folder first: the file's name says which. */}
+              {folderPart && <span className="min-w-0 truncate shrink-[1000]">{folderPart}</span>}
+              <span className="min-w-0 truncate">{shownDetail.slice(folderPart.length)}</span>
+              )
             </span>
           )}
         </span>
       </div>
-      {showExpanded && hasCommand && (
+      {expanded && hasCommand && (
         <div className="pl-4 mt-0.5 text-[11px] font-mono whitespace-pre-wrap break-all text-slate-500 dark:text-slate-400">
           <span className="text-slate-300 dark:text-slate-600 select-none">$ </span>{fullCommand}
         </div>
       )}
-      {showExpanded && fullArgs && (
+      {expanded && fullArgs && (
         <div className="pl-4 mt-0.5 text-[11px] whitespace-pre-wrap break-words max-h-48 overflow-y-auto text-slate-500 dark:text-slate-400">
           {fullArgs}
         </div>
       )}
-      {showExpanded && !hasWidget && block.summary && (
+      {expanded && !hasWidget && block.summary && (
         <div className={cn(
           'pl-4 mt-0.5 text-[11px] whitespace-pre-wrap break-words max-h-32 overflow-y-auto',
           isFailed

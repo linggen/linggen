@@ -54,7 +54,7 @@ export const SubagentDetail: React.FC<{
               <ContentBlockView
                 key={idx}
                 block={block}
-                isLast={idx === entry.toolSteps.length - 1}
+                live={idx === entry.toolSteps.length - 1}
               />
             );
           })}

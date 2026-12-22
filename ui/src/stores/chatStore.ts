@@ -442,7 +442,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         timestamp: keepTs ? existingMsg.timestamp : new Date(tsMs).toLocaleTimeString(),
         timestampMs: keepTs ? existingMsg.timestampMs : tsMs,
         activitySummary: summarizeActivityEntries(existingEntries, keepGenerating) || existingMsg.activitySummary,
-        toolCount: nonTransient.length || existingMsg.toolCount,
+        toolCount: toolCountOf(existingMsg) || nonTransient.length,
         durationMs: elapsed || existingMsg.durationMs,
         contextTokens: ctxTokens || existingMsg.contextTokens,
       };

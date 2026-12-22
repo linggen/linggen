@@ -707,6 +707,18 @@ names its place and the person can answer it from any page of their day.
 Clear affects only that place's rows, not the shared summary or the running
 turn; Stop stops the running turn wherever it stands.
 
+### Tool calls on screen
+
+Finished calls share one line; the call running now stands below it with its
+output. In a chat the line reaches from one piece of the agent's words to the
+next and names the tools used; in an app's own panel it takes the whole reply.
+A failed call is counted on the line, a changed file keeps a row with its
+name, and a call waiting for the person never folds. A Bash command that exits
+non-zero is a failed call to the person, live and saved (exit 1 with nothing
+printed is an answer, not a failure), and no fault of the run. One rule
+decides, on the page: `ui/src/lib/toolFold.mts`. Live, a finished reply and
+after a reload fold alike, so the rule reads only what a saved call has.
+
 ### Message model
 
 A row can carry user words, agent words, a tool observation or a system note.
