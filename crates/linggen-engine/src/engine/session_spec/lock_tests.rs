@@ -89,23 +89,12 @@ fn writers(text: &str) -> usize {
     writes + narrows
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 #[test]
 fn the_spec_is_the_one_writer_of_a_sessions_behaviour() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["src", "crates/linggen-engine/src"] {
-        rust_files(&root.join(dir), &mut files);
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
     }
     for file in files {
         let rel = file
@@ -131,7 +120,7 @@ fn the_spec_is_the_one_writer_of_a_sessions_behaviour() {
 fn permission_flag_writers_are_accounted_for() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/engine");
     let mut files = Vec::new();
-    rust_files(&root, &mut files);
+    crate::lock_scan::rust_files(&root, &mut files);
     for file in files {
         let rel = file.strip_prefix(&root).unwrap().to_str().unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
@@ -271,7 +260,7 @@ fn preset_grants_are_written_in_one_place() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["src", "crates/linggen-engine/src"] {
-        rust_files(&root.join(dir), &mut files);
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
     }
     for file in files {
         let rel = file
@@ -325,7 +314,7 @@ fn a_session_never_sets_its_own_work_tag() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["src", "crates/linggen-engine/src"] {
-        rust_files(&root.join(dir), &mut files);
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
     }
     for file in files {
         let rel = file
@@ -368,10 +357,10 @@ fn store_and_perception_do_not_add_upward_edges() {
         (root.join("paths.rs"), upward),
     ];
     let mut state_fs = Vec::new();
-    rust_files(&root.join("state_fs"), &mut state_fs);
+    crate::lock_scan::rust_files(&root.join("state_fs"), &mut state_fs);
     scanned.extend(state_fs.into_iter().map(|file| (file, upward)));
     let mut perception = Vec::new();
-    rust_files(&root.join("perception"), &mut perception);
+    crate::lock_scan::rust_files(&root.join("perception"), &mut perception);
     let perception_upward: &[&str] = &[
         "crate::agent::",
         "crate::engine::agent::",

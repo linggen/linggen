@@ -90,7 +90,7 @@ fn a_test_that_reads_the_registry_holds_it() {
 /// Every `#[test]` / `#[tokio::test]` function under `dir`: its file, name and body.
 fn test_bodies(dir: &std::path::Path) -> Vec<(String, String, String)> {
     let mut files = Vec::new();
-    rust_files(dir, &mut files);
+    crate::lock_scan::rust_files(dir, &mut files);
     let mut out = Vec::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
@@ -107,20 +107,6 @@ fn test_bodies(dir: &std::path::Path) -> Vec<(String, String, String)> {
         }
     }
     out
-}
-
-fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
 }
 
 /// The next test function from `at`: its name and the index of its body's `{`.

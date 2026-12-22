@@ -41,17 +41,6 @@ const DOORS: &[&str] = &[
 mod tests {
     use super::DOORS;
 
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     /// Only the doors ask the switch, and only the switch reads its key: a
     /// new way in must be added here, deliberately.
     #[test]
@@ -59,7 +48,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let src = root.join("src/server");
         let mut files = Vec::new();
-        rust_files(&src, &mut files);
+        crate::server::lock_scan::rust_files(&src, &mut files);
         let mut askers = Vec::new();
         for file in files {
             let rel = file.strip_prefix(&src).unwrap().to_string_lossy().to_string();

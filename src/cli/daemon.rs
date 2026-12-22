@@ -23,7 +23,7 @@ fn agent_log_file() -> PathBuf {
 // Process helpers
 // ---------------------------------------------------------------------------
 
-fn is_process_running(pid: u32) -> bool {
+pub(super) fn is_process_running(pid: u32) -> bool {
     std::process::Command::new("kill")
         .args(["-0", &pid.to_string()])
         .stdout(std::process::Stdio::null())
@@ -33,7 +33,7 @@ fn is_process_running(pid: u32) -> bool {
         .unwrap_or(false)
 }
 
-async fn is_port_listening(port: u16) -> bool {
+pub(super) async fn is_port_listening(port: u16) -> bool {
     tokio::time::timeout(
         Duration::from_secs(1),
         tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port)),

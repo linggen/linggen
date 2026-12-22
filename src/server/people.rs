@@ -1711,17 +1711,6 @@ mod tests {
         assert!(!people.people.contains_key(&phone2.wire()));
     }
 
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     /// Each file's count of `pattern` in its code (its tests left out), this
     /// file aside, against `listed`: a place that asks without being listed,
     /// or a listed one that no longer asks, fails. (The same walk as
@@ -1730,7 +1719,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         for dir in ["src", "crates/linggen-engine/src"] {
-            rust_files(&root.join(dir), &mut files);
+            crate::server::lock_scan::rust_files(&root.join(dir), &mut files);
         }
         for file in files {
             let rel = file

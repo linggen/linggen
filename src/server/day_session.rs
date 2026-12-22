@@ -364,23 +364,12 @@ mod tests {
         assert!(is_kept_apart(&bound));
     }
 
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     /// Each file's count of `patterns`, against the list it must match.
     fn check(patterns: &[&str], listed: &[(&str, usize, &str)], what: &str) {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         for dir in ["src", "crates/linggen-engine/src"] {
-            rust_files(&root.join(dir), &mut files);
+            crate::server::lock_scan::rust_files(&root.join(dir), &mut files);
         }
         for file in files {
             let rel = file.strip_prefix(root).unwrap().to_string_lossy().to_string();

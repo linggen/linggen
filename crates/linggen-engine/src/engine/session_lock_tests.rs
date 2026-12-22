@@ -5,7 +5,7 @@
 //! of any `AgentEngine` field from outside `engine/` fails here until it is
 //! looked at and listed. The listed counts only ever fall.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Calls that change a field in place.
 const MUTATORS: &[&str] = &[
@@ -179,24 +179,13 @@ fn writes(text: &str, field: &str) -> usize {
         .count()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// Every Rust file of the binary and the engine crate outside `engine/`,
 /// by its path from the root, with its text.
 fn sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["src", "crates/linggen-engine/src"] {
-        rust_files(&root.join(dir), &mut files);
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
     }
     files
         .into_iter()

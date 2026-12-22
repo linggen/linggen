@@ -131,18 +131,7 @@ impl AgentEngine {
 
 #[cfg(test)]
 mod lock {
-    use std::path::{Path, PathBuf};
-
-    fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
+    use std::path::Path;
 
     /// A TRIPWIRE for the plain forms of a second writer, not a proof. It
     /// reads source text and counts: the ledger's write call as it is spelled
@@ -157,8 +146,8 @@ mod lock {
     fn the_session_ledger_has_listed_writers_only() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        rust_files(&root.join("src"), &mut files);
-        rust_files(&root.join("../../src"), &mut files);
+        crate::lock_scan::rust_files(&root.join("src"), &mut files);
+        crate::lock_scan::rust_files(&root.join("../../src"), &mut files);
         let mut found: Vec<(String, usize)> = files
             .iter()
             .filter(|f| !f.ends_with("state_fs/session_usage.rs"))

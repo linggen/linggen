@@ -4,7 +4,7 @@
 //! or a new caller of the loop, fails here until it is looked at and
 //! listed. The listed counts only ever fall.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// The engine's fields a turn sets for itself, and what it leaves for its
 /// caller to read (its run, its last words, what it spent).
@@ -290,24 +290,13 @@ fn turn_writes(text: &str) -> usize {
     TURN_FIELDS.iter().map(|f| writes(text, f)).sum()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// Every Rust file of the binary and the engine, by its path from the root,
 /// with its text; `turn_place/` itself left out.
 fn sources() -> Vec<(String, String)> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["src", "crates/linggen-engine/src"] {
-        rust_files(&root.join(dir), &mut files);
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
     }
     files
         .into_iter()

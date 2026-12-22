@@ -1,5 +1,6 @@
 use crate::config::{Config, ProviderKind, SignIn};
 use crate::provider::{claude_auth, codex_auth};
+use super::daemon::{is_port_listening, is_process_running};
 use super::plugins::Tone;
 use crate::host_plugins::Version;
 use anyhow::Result;
@@ -311,16 +312,6 @@ fn recorded_pid(pid: u32) -> (u32, bool) {
     (pid, is_process_running(pid) && super::engine_restart::is_our_engine(pid))
 }
 
-fn is_process_running(pid: u32) -> bool {
-    std::process::Command::new("kill")
-        .args(["-0", &pid.to_string()])
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-}
-
 async fn fetch_running_binary(port: u16) -> Option<(String, String)> {
     #[derive(serde::Deserialize)]
     struct Binary {
@@ -342,16 +333,6 @@ async fn fetch_running_binary(port: u16) -> Option<(String, String)> {
         .await
         .ok()?;
     Some((binary.exe, binary.commit))
-}
-
-async fn is_port_listening(port: u16) -> bool {
-    tokio::time::timeout(
-        Duration::from_secs(1),
-        tokio::net::TcpStream::connect(format!("127.0.0.1:{}", port)),
-    )
-    .await
-    .map(|r| r.is_ok())
-    .unwrap_or(false)
 }
 
 async fn fetch_latest_version() -> Option<String> {

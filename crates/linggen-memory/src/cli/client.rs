@@ -16,12 +16,11 @@
 
 use crate::cli::{
     AddArgs, CliMemoryType, CliOrigin, FilterArgs, ForgetArgs, ListArgs, OutputFormat,
-    SearchArgs, UpdateArgs,
+    SearchArgs, UpdateArgs, truncate, writeln_ndjson,
 };
 use crate::memory::Memory;
 use anyhow::{anyhow, Context, Result};
 use serde_json::{json, Value};
-use std::io::Write;
 use std::time::Duration;
 
 /// Per-operation budget. Search + add embed on the daemon side and can take
@@ -800,23 +799,6 @@ fn emit_scored_fact_array(data: &Value, format: OutputFormat) -> Result<()> {
         }
     }
     Ok(())
-}
-
-fn writeln_ndjson<T: serde::Serialize>(value: &T) -> Result<()> {
-    let stdout = std::io::stdout();
-    let mut lock = stdout.lock();
-    serde_json::to_writer(&mut lock, value).context("writing JSON to stdout")?;
-    lock.write_all(b"\n").context("writing newline to stdout")?;
-    Ok(())
-}
-
-fn truncate(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        s.to_string()
-    } else {
-        let prefix: String = s.chars().take(max.saturating_sub(1)).collect();
-        format!("{prefix}…")
-    }
 }
 
 // ── Enum string mapping ─────────────────────────────────────────────────────
