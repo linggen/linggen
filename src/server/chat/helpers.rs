@@ -56,6 +56,24 @@ pub(crate) fn format_turn_error(msg: &str) -> String {
     format!("Error: {line}")
 }
 
+/// A plain status row in `session`, on file and on the page: the engine's own
+/// words, shown to the person and read by no model.
+pub(crate) async fn keep_status_row(state: &crate::server::ServerState, session: &str, agent: &str, line: &str) {
+    persist_and_emit_with_images(
+        &state.manager.global_sessions,
+        &state.events_tx,
+        agent,
+        ("system", "user", line),
+        Some(session),
+        false,
+        None,
+        (None, None),
+        &[],
+        false,
+    )
+    .await;
+}
+
 /// The row a failed turn leaves in the chat: none for a stopped run — its
 /// work shows as an interrupted run (`run_calls`) — else its error line.
 pub(crate) fn turn_error_row(err: &anyhow::Error) -> Option<String> {

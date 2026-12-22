@@ -13,6 +13,10 @@
   an old `coding_max_iters` is folded in). `agent_run` drops its `work`
   parameter.
 
+- **Ling speaks up when something changes.** An update and what it adds, a
+  sign-in or sign-out, a phone that joins, a trial running low, an allowance
+  used up, a subscription that ended: one line of hers in the chat, once.
+
 - **Cursor follows the task wall.** Installing Linggen also installs Cursor's
   hooks: a new agent session gets the task rules, and a commit whose message
   ends with `Task: <id>` or `Task: <id> close` is written onto that task.

@@ -518,6 +518,9 @@ pub enum Store {
     /// App moments waiting for Yinyue to tell, kept past a restart
     /// (`server::yinyue_moments::kept`).
     Moments,
+    /// What Ling is still to say of the app and the account, and what she has
+    /// said once (`server::ling_events`).
+    LingEvents,
 }
 
 impl Store {
@@ -535,6 +538,7 @@ impl Store {
             Store::Identity => "identity",
             Store::Purchases => "purchases",
             Store::Moments => "moments",
+            Store::LingEvents => "ling-events",
         }
     }
 }

@@ -18,6 +18,37 @@ pub(crate) async fn reply_in_session(
     agent: &str,
     ask: &str,
 ) -> Option<String> {
+    reply(state, session_id, agent, ask, RunsOn::MembersModel).await
+}
+
+/// Ling's own line for an event (`server::ling_events::speak` alone): as
+/// [`reply_in_session`], on the member's model when it can be used now, else
+/// the first of the person's that can. `None` when none can.
+pub(crate) async fn event_line(
+    state: Arc<ServerState>,
+    session_id: &str,
+    agent: &str,
+    ask: &str,
+) -> Option<String> {
+    reply(state, session_id, agent, ask, RunsOn::AnyUsable).await
+}
+
+/// Which model a light reply may run on.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RunsOn {
+    /// The member's, whatever comes of it.
+    MembersModel,
+    /// Any the person can use now, the member's first.
+    AnyUsable,
+}
+
+async fn reply(
+    state: Arc<ServerState>,
+    session_id: &str,
+    agent: &str,
+    ask: &str,
+    runs_on: RunsOn,
+) -> Option<String> {
     let meta = state
         .manager
         .global_sessions
@@ -54,6 +85,10 @@ pub(crate) async fn reply_in_session(
         turn: Default::default(),
     };
     ready(&ctx, &mut engine).await;
+    if runs_on == RunsOn::AnyUsable && !run_on_a_usable_model(&mut engine, session_id).await {
+        super::turn_place::leave_turn_place(&mut engine);
+        return None;
+    }
     let tail = super::thread::spoken_tail(&ctx, TAIL_MESSAGES).await;
     let reply = engine.light_reply(tail, ask, session_id).await;
     super::turn_place::leave_turn_place(&mut engine);
@@ -113,6 +148,34 @@ pub(crate) async fn reply_now(
     let line = engine.light_text(tail, ask, session_id).await;
     engine.end_turn();
     line.ok().flatten()
+}
+
+/// Whether the engine stands on a model that can answer now; when its own
+/// cannot, it is moved for this line to the first that can.
+async fn run_on_a_usable_model(engine: &mut crate::engine::AgentEngine, session_id: &str) -> bool {
+    use crate::engine::model_choice::{resolve, Rule, OUTSIDE_A_TURN_MAY_SWITCH};
+    let usable = usable_models(&engine.model_manager);
+    let Some(first) = usable.first() else { return false };
+    if usable.contains(&engine.model_id) {
+        return true;
+    }
+    let by = engine.asked_by();
+    let rule = Rule { asker: by.asker(), may_switch: OUTSIDE_A_TURN_MAY_SWITCH };
+    let choice = resolve(&engine.model_manager, Some(first.as_str()), first, rule);
+    engine.run_on(&choice, &format!("an event's line in '{session_id}'")).await;
+    true
+}
+
+/// The models that can answer now, in the order one is offered: Linggen
+/// Cloud's only while the account may spend on it.
+pub(crate) fn usable_models(models: &crate::provider::models::ModelManager) -> Vec<String> {
+    let cloud = crate::account::cloud_verdict_known() == crate::account::CloudVerdict::Usable;
+    models
+        .ready_in_order()
+        .into_iter()
+        .filter(|m| cloud || m.sign_in() != crate::config::SignIn::LinggenAccount)
+        .map(|m| m.id.clone())
+        .collect()
 }
 
 /// The engine as a turn of this member's would have it: live models, the

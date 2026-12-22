@@ -10,6 +10,7 @@ mod event_log;
 mod facts;
 mod loopback_guard;
 pub(crate) mod open_lan;
+mod ling_events;
 pub(crate) mod live_talk;
 #[cfg(test)]
 mod lock_scan;

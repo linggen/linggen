@@ -252,6 +252,7 @@ pub fn resolved_user_name() -> Option<String> {
 
 pub mod preferred;
 pub mod purchase;
+pub mod standing;
 
 /// Write an explicit preferred name through the site, then keep it locally as
 /// this account's settled value. `Err` leaves any pending local edit intact.
@@ -427,6 +428,10 @@ pub async fn entitlement_cached(token: &str) -> Option<(serde_json::Value, bool)
             // The read is this account's only while this Mac still stands as it.
             let same = data::this_mac() == who && resolve_token().is_some_and(|(t, _)| t == token);
             purchase::heard(same.then_some(&who), &mut v, unix_secs());
+            if same {
+                let now = unix_secs();
+                standing::heard(&who, &v, subscribed(&v, now), cloud_verdict_of(&v, now));
+            }
             keep_entitlement(&account, &v);
             write_snapshot(&entitlement_snapshot_path(), &account, &v);
             Some((v, false))
@@ -542,6 +547,17 @@ fn entitles_linggen(ent: &serde_json::Value, now: i64) -> bool {
         || app_entitled(ent, "linggen", now)
 }
 
+/// Whether the site says the account subscribes: its plan (`plan.entitled`),
+/// or for a site that sends none, any entitling subscription. The developer
+/// account always does.
+fn subscribed(ent: &serde_json::Value, now: i64) -> bool {
+    match ent.get("plan") {
+        Some(_) if ent["developer"] == true => true,
+        Some(plan) => plan["entitled"] == true,
+        None => entitles_linggen(ent, now),
+    }
+}
+
 /// The one line `ling account status` gives for Linggen Cloud's allowance when the
 /// site sends `cloud`: whose allowance, and how much of it is used, as a
 /// percentage. A line for every `cloud` it can read, so no token count is ever
@@ -583,6 +599,13 @@ pub async fn learn_entitlement() {
     if let Some((token, _)) = resolve_token() {
         let _ = tokio::time::timeout(Duration::from_secs(2), entitlement_cached(&token)).await;
     }
+}
+
+/// linggen.dev just refused a use on the allowance: what is kept in memory is
+/// out of date, so the entitlement is asked for again now.
+pub async fn relearn_entitlement() {
+    invalidate_entitlement_cache();
+    learn_entitlement().await;
 }
 
 /// Whether the entitlement payload entitles `app` right now. Mirrors the

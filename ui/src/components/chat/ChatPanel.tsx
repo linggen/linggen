@@ -22,7 +22,6 @@ import { useAddressable } from '../../hooks/useAddressable';
 import { agentMentionLabel, mentionLanguage } from '../../lib/chatMentions.mts';
 import { normalizeAgentKey } from '../../lib/messageUtils';
 import { ChatMessageList, ChatMessageRow } from './ChatMessageList';
-import { TrialLowNotice } from './TrialLowNotice';
 import { RunStatusLine } from './RunStatusLine';
 import { useChatFilters } from './useChatFilters';
 import { useFloatingUserMessage } from './useFloatingUserMessage';
@@ -508,7 +507,6 @@ export const ChatPanel: React.FC<{
       )}
       </div>
 
-      <TrialLowNotice busy={!!isAgentActive} />
       <RunStatusLine
         active={isAgentActive}
         reconnecting={reconnecting}

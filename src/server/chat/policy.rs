@@ -413,19 +413,7 @@ pub(crate) async fn keep_refusal(state: &ServerState, session: &str, agent: &str
         Refusal::NoModel => format!("No shared model ({status})"),
         Refusal::OverLimit => format!("Daily token limit reached ({status})"),
     };
-    super::helpers::persist_and_emit_with_images(
-        &state.manager.global_sessions,
-        &state.events_tx,
-        agent,
-        ("system", "user", &line),
-        Some(session),
-        false,
-        None,
-        (None, None),
-        &[],
-        false,
-    )
-    .await;
+    super::helpers::keep_status_row(state, session, agent, &line).await;
 }
 
 /// Record a post-queue access refusal (revoked device, account switch, or
@@ -437,19 +425,7 @@ pub(super) async fn keep_access_refusal(
     reason: &str,
 ) {
     let line = format!("Access refused: {reason}");
-    super::helpers::persist_and_emit_with_images(
-        &state.manager.global_sessions,
-        &state.events_tx,
-        agent,
-        ("system", "user", &line),
-        Some(session),
-        false,
-        None,
-        (None, None),
-        &[],
-        false,
-    )
-    .await;
+    super::helpers::keep_status_row(state, session, agent, &line).await;
 }
 
 /// What the owner's room config lets a consumer use, read when one asks.

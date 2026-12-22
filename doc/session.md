@@ -500,14 +500,53 @@ the thread. One place decides it,
   model could answer it; a line typed while signed out with no key leaves it,
   and her greeting follows the sign-in, in that chat. All three questions asked end it too.
 
+### Ling speaks first on the Mac
+
+Scenes L2–L4 and L7–L11 of [Speaking first](agent-spec.md#speaking-first);
+the first open above is L1. One place, `server/ling_events`: a producer
+reports what happened, the event waits in its account's own queue
+(`ling-events/events.json`), and one loop has Ling say it.
+
+- **When:** a Linggen page is in front, no turn runs in the day's chat, no
+  voice talk is open, and her greeting has come (or none was due). What waits
+  past thirty minutes by the clock is dropped, so a Mac that slept says no
+  old news; a low trial or a spent allowance dropped unsaid is told, as it
+  stands then, at the next read that still finds it so.
+- **Whose:** only the queue of the account this Mac stands as is read, and
+  the line lands in that account's day. A sign-out is the signed-out Mac's
+  own event, and names no one.
+- **Once:** an event leaves the queue, on disk, before her turn. A trial
+  running low is told once per account, a spent allowance once per limit and
+  reset, a version once (`last-version.json`, the newest that ran here). An
+  account's first read here only takes note of its subscription and a spent
+  allowance; the end of a subscription is told only from one this Mac knew.
+- **Her line** is one light reply (`chat::event_line`): her soul, the chat's
+  tail and the facts, no tools. It runs on the chat's model when that can
+  answer, else on the first of the person's that can (Linggen Cloud only while
+  they may spend on it). A reply that fails leaves nothing: no error, no
+  retry. The greeting and the tip, which the page rings, are full turns.
+- **The floor:** where no model answered, a sign-out, a low trial, a spent
+  allowance and an ended subscription leave one plain status row, which no
+  model reads.
+- **What an update adds** is `server/ling_events/whats-new.json`, one entry per
+  version, features only, English and Chinese. A test fails when this version
+  has none. A newcomer hears the greeting and no update.
+- **How the account stands** (`account/standing.rs`) is read from each fresh
+  entitlement read; the engine reads again after a run, and at once when the
+  site refuses one on the allowance.
+- A phone already paired that scans again is not told, unless on another
+  account. A phone's pairing waits up to 15 seconds for the site to vouch for its
+  account; until then it is told as unconfirmed.
+- Not covered: a sign-in or sign-out by the `ling` command.
+
 ### A confirmed purchase on the Mac
 
 Scene L10 of [Speaking first](agent-spec.md#speaking-first); this is how the
 Mac does it.
 
 After a Linggen Cloud subscription bought with Stripe, Ling thanks the person
-once and says their allowance: one hidden, facts-only kickoff in the day's
-chat, her own words. The proof is linggen.dev's, never a return URL or a plan
+once and says their allowance, by the one entry above: a hidden, facts-only
+kickoff in the day's chat, her own words. The proof is linggen.dev's, never a return URL or a plan
 change seen in a routine read: a fresh entitlement read asks for it
 (`X-Linggen-Purchase: stripe`), and the site returns an opaque key for a paid
 checkout of this account's subscription, for a week.
@@ -521,10 +560,10 @@ checkout of this account's subscription, for a week.
   day's); the billing renewal only as the payment source states it. Missing
   facts say nothing and claim nothing; a later read offers it again.
 - **Once, per account** (`purchases/thanks.json`): the key is claimed before
-  her turn starts (`server/welcome.rs`), so no read, window or restart thanks
+  her turn starts (`server/ling_events`), so no read, window or restart thanks
   it twice and a failed turn is not retried. Not before her greeting, not
   without a model, not into a running turn and not while no Linggen page is
-  in front (both wait, up to ten minutes; a later read offers it again), never
+  in front (both wait, up to thirty minutes; a later read offers it again), never
   for an account this Mac no longer stands as. Billing never waits on it.
 
 ## Several members at one table

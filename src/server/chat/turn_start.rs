@@ -61,6 +61,10 @@ pub(crate) enum TurnStart {
     /// words already rows of the voice. A person's typed message during a
     /// talk is not this: it keeps its own start.
     BesideTheTalk,
+    /// Ling's greeting or starter tip (`server::ling_events::speak`): a
+    /// hidden kickoff the engine wrote, whose reply is shown as it comes. No
+    /// one asked, so its failure is no line of the chat.
+    LingsEvent,
 }
 
 impl TurnStart {
@@ -75,6 +79,7 @@ impl TurnStart {
     pub(super) fn of_chat(door: TurnOrigin, relayed: bool, owners_own_chat: bool) -> Self {
         match (door, relayed) {
             (TurnOrigin::Resumed, _) => Self::Resumed,
+            (TurnOrigin::LingsEvent, _) => Self::LingsEvent,
             (_, true) => Self::Relayed,
             (TurnOrigin::LocalPerson, false) if owners_own_chat => Self::OwnerHere,
             (TurnOrigin::LocalPerson | TurnOrigin::Person, false) => Self::Person,
@@ -132,6 +137,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
+            | Self::LingsEvent
             | Self::Hers(_) => ReadStart::Unattended(was),
         }
         .standing()
@@ -143,9 +149,12 @@ impl TurnStart {
     fn person_spoke(self) -> bool {
         match self {
             Self::OwnerHere | Self::Person | Self::Aloud | Self::LiveVoice => true,
-            Self::BesideTheTalk | Self::Relayed | Self::Resumed | Self::Engine | Self::Hers(_) => {
-                false
-            }
+            Self::BesideTheTalk
+            | Self::Relayed
+            | Self::Resumed
+            | Self::Engine
+            | Self::LingsEvent
+            | Self::Hers(_) => false,
         }
     }
 
@@ -162,6 +171,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
+            | Self::LingsEvent
             | Self::Hers(_) => false,
         }
     }
@@ -176,7 +186,12 @@ impl TurnStart {
         match self {
             Self::OwnerHere | Self::Person => heard,
             Self::Engine | Self::BesideTheTalk => true,
-            Self::Aloud | Self::LiveVoice | Self::Relayed | Self::Resumed | Self::Hers(_) => false,
+            Self::Aloud
+            | Self::LiveVoice
+            | Self::Relayed
+            | Self::Resumed
+            | Self::LingsEvent
+            | Self::Hers(_) => false,
         }
     }
 
@@ -191,7 +206,8 @@ impl TurnStart {
             | Self::BesideTheTalk
             | Self::Relayed
             | Self::Resumed
-            | Self::Engine => Origin::Person,
+            | Self::Engine
+            | Self::LingsEvent => Origin::Person,
             Self::Hers(origin) => origin,
         }
     }
@@ -209,6 +225,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
+            | Self::LingsEvent
             | Self::Hers(_) => Side::Text,
         }
     }
@@ -228,6 +245,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
+            | Self::LingsEvent
             | Self::Hers(_) => true,
         }
     }
@@ -251,18 +269,20 @@ impl TurnStart {
             | Self::LiveVoice
             | Self::Relayed
             | Self::Resumed
-            | Self::Engine => false,
+            | Self::Engine
+            | Self::LingsEvent => false,
         }
     }
 
     /// Whether the chat shows that the turn failed (its error line, the
-    /// sign-in card). A held turn of hers is one nobody asked for: its
-    /// failure is in the log and the run's record, never a line of the chat
+    /// sign-in card). A held turn of hers, and Ling's own event turn, is one
+    /// nobody asked for: its failure is in the log and the run's record, never a line of the chat
     /// (`helpers::end_failed_turn`). A look beside a talk serves what the
     /// person asked for aloud, so its failure shows.
     pub(crate) fn tells_its_failure(self) -> bool {
         match self {
             Self::Hers(origin) => !origin.held(),
+            Self::LingsEvent => false,
             Self::OwnerHere
             | Self::Person
             | Self::Aloud
@@ -289,6 +309,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
+            | Self::LingsEvent
             | Self::Hers(_) => false,
         }
     }
@@ -348,6 +369,7 @@ impl TurnStart {
             | Self::Relayed
             | Self::Resumed
             | Self::Engine
+            | Self::LingsEvent
             | Self::Hers(_) => None,
         }
     }
@@ -388,6 +410,7 @@ mod tests {
                 false,
                 "user",
             ),
+            (TurnStart::LingsEvent, LocalTask, LocalTask, false, "user"),
             (
                 TurnStart::Hers(Origin::Asked),
                 LocalTask,
@@ -428,7 +451,7 @@ mod tests {
             );
             let held = start == TurnStart::BesideTheTalk || start.origin().held();
             assert_eq!(start.holds_its_reply(), held, "{start:?}");
-            let unasked = start == TurnStart::Hers(Origin::Glance);
+            let unasked = matches!(start, TurnStart::Hers(Origin::Glance) | TurnStart::LingsEvent);
             assert_eq!(start.tells_its_failure(), !unasked, "{start:?}");
             assert_eq!(
                 start.keeps_words_over_a_silence(),
@@ -459,6 +482,8 @@ mod tests {
         // A resent message is nobody's typing now, whoever typed it once.
         assert_eq!(TurnStart::of_chat(Resumed, false, true), TurnStart::Resumed);
         assert_eq!(TurnStart::of_chat(Resumed, true, true), TurnStart::Resumed);
+        let event = TurnOrigin::LingsEvent;
+        assert_eq!(TurnStart::of_chat(event, false, true), TurnStart::LingsEvent);
     }
 
     #[test]
@@ -500,6 +525,7 @@ mod tests {
             TurnStart::Relayed,
             TurnStart::Resumed,
             TurnStart::Engine,
+            TurnStart::LingsEvent,
             TurnStart::BesideTheTalk,
             TurnStart::Hers(Origin::Glance),
             TurnStart::resent_at_her_door(Origin::Person),

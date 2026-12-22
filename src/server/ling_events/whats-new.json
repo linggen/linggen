@@ -1,0 +1,21 @@
+{
+  "_about": "What each version adds, for Ling's line at the first start of that version on this Mac (src/server/ling_events/whats_new.rs; doc/agent-spec.md, Speaking first L2). Features a person would notice, never fixes. One entry per version in Cargo.toml, English and Chinese; a test fails when it is missing. \"app\": the item is left out where that app is not installed.",
+  "3.2.0": [
+    {
+      "en": "Three permission modes in the chat: Ask, Auto and Full Access, with the folders they allowed listed and removable.",
+      "zh": "聊天里的权限只有三档：询问、自动、完全访问；允许过的文件夹列出来，可以随时移除。"
+    },
+    {
+      "en": "A chat in a project folder codes by itself: no Coding switch to turn on.",
+      "zh": "在项目文件夹里聊天就能直接写代码，不用再打开编程开关。"
+    },
+    {
+      "en": "Cursor follows the task wall: a new Cursor session gets the task rules, and its commits move the tasks.",
+      "zh": "Cursor 也跟着任务墙走：新会话会带上任务规则，提交代码会推动任务。"
+    },
+    {
+      "en": "Ling speaks up when something changes for them: a phone joins, an allowance runs low, a plan ends.",
+      "zh": "有变化时 Ling 会主动告诉你：手机接入、额度快用完、订阅结束。"
+    }
+  ]
+}
