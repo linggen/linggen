@@ -82,6 +82,25 @@ phone_photos_allowed() {
 
 # The world as a cell says; CELL_WHY says why when it cannot be had. Never in a subshell: a new phone's address and pids
 # have to outlive it.
+# Health's sheet is iOS's too, and idb cannot see into it, nor does the app count as away: left up it covers every
+# picture after it. It is answered No by where its buttons are; the app's own call coming back says that it was.
+phone_health_answered() {
+  local at w h ask kind
+  [ ! -e "$RUN/phone/health-$PHONE_SIM" ] || return 0
+  at="$(idb ui describe-all --udid "$PHONE_SIM" 2>/dev/null | jq -r '[.[] | select(.type == "Application") | .frame | "\(.width | floor) \(.height | floor)"] | first // empty')"
+  w="${at% *}" h="${at#* }"
+  for kind in "" symptoms; do
+    phone_py health-ask $kind >"$RUN/phone/health-ask.json" & ask=$!
+    for _ in 1 2 3 4 5 6 7 8; do
+      sleep 4; kill -0 "$ask" 2>/dev/null || break
+      idb ui tap --udid "$PHONE_SIM" $((w / 2)) $((h - 65)) >/dev/null 2>&1; sleep 2          # Don't Allow
+      idb ui tap --udid "$PHONE_SIM" $((w / 2)) $((h * 56 / 100)) >/dev/null 2>&1; sleep 1    # OK, to "you can turn it on later"
+    done
+    wait "$ask" || record WARN "explore: Health's sheet answered ${kind:-(all)}" "$(head -c 300 "$RUN/phone/health-ask.json"); it may cover the pictures"
+  done
+  touch "$RUN/phone/health-$PHONE_SIM"
+}
+
 phone_cell_ready() { # who level link size
   local who="$1" level="$2" link="$3" size="$4" acct s; acct="$(account_of "$1")"
   if [ "$size" != "$PHONE_SIZE" ]; then
@@ -92,6 +111,7 @@ phone_cell_ready() { # who level link size
   fi
   phone_as "$(token_of "$who")" "$acct" || { CELL_WHY="$who could not sign in: $(phone_py state)"; return 1; }
   phone_photos_allowed
+  phone_health_answered
   if [ "$(jfield .paired "$(phone_py state)")" != true ]; then
     s="$(phone_pair_code)"
     [ "$(jfield .paired "$(phone_py state)")" = true ] || { CELL_WHY="$who could not pair: $s"; return 1; }
