@@ -21,6 +21,15 @@ function pairFriendsPhone(home: string) {
   writeFileSync(`${home}/paired-devices.json`, JSON.stringify([row]));
 }
 
+/** The owner gives the friend the app these tests open, at read: a person
+ *  nobody set anything for is a Guest, with Lingjing alone
+ *  (doc/permission-spec.md § People). Without it every request naming the app is
+ *  refused `not_your_app`, whoever's day it names. */
+async function giveDice(world: { url: string }, request: import('@playwright/test').APIRequestContext) {
+  const set = await request.put(`${world.url}/api/people/${PHONE.account}`, { data: { apps: ['dice'], level: 'read' } });
+  expect(set.status()).toBe(200);
+}
+
 /** The owner shares the Mac's fake model with the friend, at this Mac: a person
  *  nobody shared a model with takes no turn here (doc/permission-spec.md § People). */
 async function shareTheModel(world: { url: string }, request: import('@playwright/test').APIRequestContext) {
@@ -42,6 +51,7 @@ test("another person's paired phone, over the channel, gets its own day and neve
   await expect
     .poll(async () => (await request.get(`${world.url}/api/pair/me`, { headers: { 'x-linggen-device': PHONE.token } })).status())
     .toBe(200);
+  await giveDice(world, request);
   await shareTheModel(world, request);
   const config = await (await request.get(`${world.url}/api/config`)).json();
   config.agent.daily_session = true;
@@ -133,6 +143,7 @@ test.describe('page state and notes', () => {
     await expect
       .poll(async () => (await request.get(`${world.url}/api/pair/me`, { headers: { 'x-linggen-device': PHONE.token } })).status())
       .toBe(200);
+    await giveDice(world, request);
     const config = await (await request.get(`${world.url}/api/config`)).json();
     config.agent.daily_session = true;
     await request.post(`${world.url}/api/config`, { data: config });
@@ -193,6 +204,7 @@ test.describe('every route', () => {
     await expect
       .poll(async () => (await request.get(`${world.url}/api/pair/me`, { headers: { 'x-linggen-device': PHONE.token } })).status())
       .toBe(200);
+    await giveDice(world, request);
     const config = await (await request.get(`${world.url}/api/config`)).json();
     config.agent.daily_session = true;
     await request.post(`${world.url}/api/config`, { data: config });
@@ -296,6 +308,7 @@ async function dayOnWithFriend(world: { url: string; linggenHome: string }, requ
   await expect
     .poll(async () => (await request.get(`${world.url}/api/pair/me`, { headers: { 'x-linggen-device': PHONE.token } })).status())
     .toBe(200);
+  await giveDice(world, request);
   const config = await (await request.get(`${world.url}/api/config`)).json();
   config.agent.daily_session = true;
   await request.post(`${world.url}/api/config`, { data: config });
