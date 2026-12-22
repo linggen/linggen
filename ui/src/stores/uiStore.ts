@@ -89,7 +89,6 @@ interface UiState {
 
   // Chat UI
   verboseMode: boolean;
-  copyChatStatus: 'idle' | 'copied' | 'error';
 
   // Toasts
   toasts: Toast[];
@@ -146,7 +145,6 @@ interface UiState {
   closeFilePreview: () => void;
 
   setVerboseMode: (mode: boolean) => void;
-  setCopyChatStatus: (status: 'idle' | 'copied' | 'error') => void;
 }
 
 const VERBOSE_MODE_STORAGE_KEY = 'linggen:verbose-mode';
@@ -168,7 +166,6 @@ export const useUiStore = create<UiState>((set) => ({
   selectedFileContent: null,
   selectedFilePath: null,
   verboseMode: typeof window !== 'undefined' ? window.localStorage.getItem(VERBOSE_MODE_STORAGE_KEY) === 'true' : false,
-  copyChatStatus: 'idle',
   toasts: [],
   addToast: (toast) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -275,5 +272,4 @@ export const useUiStore = create<UiState>((set) => ({
     window.localStorage.setItem(VERBOSE_MODE_STORAGE_KEY, String(mode));
     set({ verboseMode: mode });
   },
-  setCopyChatStatus: (status) => set({ copyChatStatus: status }),
 }));

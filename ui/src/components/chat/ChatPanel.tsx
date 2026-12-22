@@ -71,7 +71,7 @@ const ChatDebugActions: React.FC<{ projectRoot?: string | null; sessionId?: stri
 
   const handleCopyChat = useCallback(async () => {
     try { await copyChat(); setCopyStatus('copied'); }
-    catch { setCopyStatus('error'); }
+    catch (err) { console.error('[copy-chat] failed:', err); setCopyStatus('error'); }
     setTimeout(() => setCopyStatus('idle'), 1500);
   }, [copyChat]);
 
@@ -144,7 +144,7 @@ const ChatDebugActions: React.FC<{ projectRoot?: string | null; sessionId?: stri
         <Plus size={12} />
         <span>{newStatus === 'copied' ? 'New' : labelFor(newStatus, 'New chat')}</span>
       </button>
-      <button role="menuitem" onClick={handleCopyChat} className={btnClass(copyStatus)} title="Copy chat transcript to clipboard">
+      <button role="menuitem" data-testid="copy-chat" onClick={handleCopyChat} className={btnClass(copyStatus)} title="Copy chat transcript to clipboard">
         <Copy size={12} />
         <span>{labelFor(copyStatus, 'Chat')}</span>
       </button>
