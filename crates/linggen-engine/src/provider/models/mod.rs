@@ -699,11 +699,6 @@ impl ModelManager {
             .get(self.key(model_id).as_ref())
             .map(|m| m.config.provider_name())
     }
-
-    /// Return the first OllamaClient found among configured models.
-    pub fn first_ollama_client(&self) -> Option<&OllamaClient> {
-        self.models.values().find_map(|m| m.client.as_ollama())
-    }
 }
 
 /// The context window an OpenAI model name implies: 128K from GPT-4o and

@@ -98,54 +98,6 @@ fn take_credentials(new_config: &mut Config, creds_file: &std::path::Path) -> Re
 }
 
 // ---------------------------------------------------------------------------
-// Model health API — in-memory health status for all configured models
-// ---------------------------------------------------------------------------
-
-pub(crate) async fn get_models_health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
-    use crate::provider::models::ModelHealthStatus;
-
-    let models_guard = state.manager.models.read().await;
-    let health_records = crate::provider::models::health_snapshot();
-
-    // Build a map of model_id → health record for easy lookup
-    let health_map: std::collections::HashMap<String, _> = health_records.into_iter().collect();
-
-    // Return health for all configured models
-    let models_ref = &*models_guard;
-
-    let mut result: Vec<serde_json::Value> = Vec::new();
-    for m in models_ref.list_models() {
-        let cw = models_ref.context_window(&m.id).await.ok().flatten();
-        let mut entry = if let Some(rec) = health_map.get(&m.id) {
-            serde_json::json!({
-                "id": m.id,
-                "health": rec.status,
-                "kind": rec.kind,
-                "last_error": rec.last_error,
-                "since_secs": rec.since_secs,
-                "retry_in_secs": rec.retry_in_secs,
-            })
-        } else {
-            serde_json::json!({
-                "id": m.id,
-                "health": ModelHealthStatus::Healthy,
-                "last_error": null,
-                "since_secs": null,
-            })
-        };
-        if let Some(cw) = cw {
-            entry
-                .as_object_mut()
-                .unwrap()
-                .insert("context_window".to_string(), serde_json::json!(cw));
-        }
-        result.push(entry);
-    }
-
-    Json(result).into_response()
-}
-
-// ---------------------------------------------------------------------------
 // Credentials API — reads/writes ~/.linggen/credentials.json
 // ---------------------------------------------------------------------------
 
@@ -354,7 +306,7 @@ pub(crate) async fn get_signed_in_default(
 }
 
 // ---------------------------------------------------------------------------
-// ChatGPT OAuth API — login, status, logout
+// ChatGPT OAuth API — login and status (sign-out: `providers::sign_out_chatgpt`)
 // ---------------------------------------------------------------------------
 
 /// Get ChatGPT OAuth status.
@@ -414,55 +366,6 @@ pub(crate) async fn start_codex_auth_login(
         "message": "Browser opened for ChatGPT login. Complete sign-in in the browser.",
     }))
     .into_response()
-}
-
-/// Logout from ChatGPT OAuth.
-///
-/// A sign-in in progress ends first (`ChatGptSignIn::stop`).
-pub(crate) async fn codex_auth_logout(
-    State(state): State<std::sync::Arc<crate::server::ServerState>>,
-) -> impl IntoResponse {
-    state.chatgpt_sign_in.stop().await;
-    let manager = codex_auth::CodexAuthManager::new();
-    match manager.logout().await {
-        Ok(()) => {
-            // The ChatGPT models leave the lists with the sign-in.
-            reload_models(&state).await;
-            Json(serde_json::json!({ "status": "ok" })).into_response()
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Claude Code OAuth API — status only (no login/logout)
-// ---------------------------------------------------------------------------
-//
-// Unlike ChatGPT, Claude Code OAuth tokens are managed by the `claude` CLI —
-// sign-in and refresh happen there, Linggen just reads the OS-native store
-// on every inference call. So we expose a status endpoint but no login /
-// logout routes; the UI instead tells the user to run `claude`.
-
-/// Get Claude Code OAuth status. Never returns the actual access token —
-/// the UI only needs metadata (subscription, scopes, expiry) for display.
-pub(crate) async fn get_claude_auth_status() -> impl IntoResponse {
-    match crate::provider::claude_auth::load() {
-        Ok(tokens) => Json(serde_json::json!({
-            "authenticated": !tokens.is_expired(),
-            "expires_at": tokens.expires_at,
-            "expired": tokens.is_expired(),
-            "subscription_type": tokens.subscription_type,
-            "rate_limit_tier": tokens.rate_limit_tier,
-            "scopes": tokens.scopes,
-            "can_do_inference": tokens.can_do_inference(),
-        }))
-        .into_response(),
-        Err(e) => Json(serde_json::json!({
-            "authenticated": false,
-            "error": e.to_string(),
-        }))
-        .into_response(),
-    }
 }
 
 // ---------------------------------------------------------------------------

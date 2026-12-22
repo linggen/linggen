@@ -614,16 +614,16 @@ async fn a_phone_over_the_lan_stands_at_its_level() {
     if shell != (403, beyond("read", "admin")) {
         wrong.push(format!("the raw shell at read: {shell:?}"));
     }
-    let raise = json!({"permission": "edit"});
+    let raise = json!({"level": "edit"});
     let own_try = lan
-        .send(reqwest::Method::PUT, "/api/pair/devices/phone-friend/permission", Some(raise.clone()))
+        .send(reqwest::Method::PUT, "/api/people/u-friend", Some(raise.clone()))
         .await;
     if own_try.0 != 403 {
         wrong.push(format!("the phone raised its own level: {own_try:?}"));
     }
 
     let at_mac = reqwest::Client::new()
-        .put(format!("{}/api/pair/devices/phone-friend/permission", w.engine.base_url()))
+        .put(format!("{}/api/people/u-friend", w.engine.base_url()))
         .json(&raise)
         .send()
         .await

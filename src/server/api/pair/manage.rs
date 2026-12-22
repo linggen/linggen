@@ -332,41 +332,6 @@ pub(crate) async fn delete_pair_device(
     Json(serde_json::json!({ "status": "ok" })).into_response()
 }
 
-#[derive(Deserialize)]
-pub(crate) struct LevelUpdate {
-    permission: crate::engine::permission::PermissionMode,
-}
-
-/// PUT /api/pair/devices/{id}/permission — the level the person behind a
-/// device that is not the owner's stands at (`server::person::standing_of`):
-/// chat, read or edit. The same writer as `PUT /api/people/{id}`
-/// (`server::people`), kept for Settings → Phone until the People page
-/// replaces it. Set only by someone at this Mac (`is_at_this_mac`): never from
-/// a paired device, nor from another machine. The owner's own device stands
-/// at admin whatever is set.
-pub(crate) async fn set_device_level(
-    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
-    headers: axum::http::HeaderMap,
-    Path(id): Path<String>,
-    Json(req): Json<LevelUpdate>,
-) -> axum::response::Response {
-    if !crate::server::api::ling_mem_connect::is_at_this_mac(peer, &headers) {
-        return err(StatusCode::FORBIDDEN, "only at this Mac");
-    }
-    let Some(person) = load_devices().iter().find(|d| d.id == id).map(crate::server::person::of_row) else {
-        return err(StatusCode::BAD_REQUEST, "no such device");
-    };
-    let patch = serde_json::json!({ "level": req.permission });
-    let set = crate::server::people::modify(|people| people.set(&person, patch.as_object().expect("an object")));
-    match set {
-        Ok(Ok(())) => {}
-        Ok(Err(why)) => return err(StatusCode::BAD_REQUEST, why),
-        Err(e) => return err(StatusCode::INTERNAL_SERVER_ERROR, format!("persist: {e}")),
-    }
-    tracing::info!("[pair] device {id} set to {}", req.permission);
-    Json(serde_json::json!({ "status": "ok", "permission": req.permission })).into_response()
-}
-
 /// The id of the row `name` names: a row's own id first, else the install
 /// id a phone paired with (`PairedDevice::device_id`), which a phone sends
 /// when it unpairs itself — it never learns the row's id.
@@ -502,11 +467,11 @@ mod tests {
         assert!(!keyed(&d), "another account the relay vouched for is not the owner's");
     }
 
-    /// The level is set only at this Mac: a paired device's request through
-    /// the tunnel, a relay peer's, and another machine's are refused.
+    /// This Mac's System Settings are opened only from this Mac: a paired
+    /// device's request through the tunnel, a relay peer's, and another
+    /// machine's are refused.
     #[tokio::test]
-    async fn a_level_is_set_only_at_this_mac() {
-        use crate::engine::permission::PermissionMode;
+    async fn the_network_settings_open_only_at_this_mac() {
         use axum::extract::ConnectInfo;
         let h = |pairs: &[(&'static str, &'static str)]| {
             let mut m = axum::http::HeaderMap::new();
@@ -533,14 +498,8 @@ mod tests {
             (lan, h(&[("host", "192.168.1.2:9527")])),
         ];
         for (peer, headers) in tries {
-            let opened = open_local_network_settings(ConnectInfo(peer), headers.clone()).await;
+            let opened = open_local_network_settings(ConnectInfo(peer), headers).await;
             assert_eq!(opened.status(), StatusCode::FORBIDDEN);
-            let body = Json(LevelUpdate {
-                permission: PermissionMode::Edit,
-            });
-            let res =
-                set_device_level(ConnectInfo(peer), headers, Path("phone-1".into()), body).await;
-            assert_eq!(res.status(), StatusCode::FORBIDDEN);
         }
     }
 

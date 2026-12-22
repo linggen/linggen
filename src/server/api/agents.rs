@@ -350,17 +350,6 @@ pub(crate) async fn delete_agent_file_api(
     StatusCode::OK.into_response()
 }
 
-/// Reload agents from disk by invalidating the agent cache.
-pub(crate) async fn reload_agents(
-    State(state): State<Arc<ServerState>>,
-    Json(_body): Json<serde_json::Value>,
-) -> impl IntoResponse {
-    state.manager.mark_agents_changed();
-    state.manager.load_met_declarations().await;
-    let _ = state.events_tx.send(ServerEvent::StateUpdated);
-    Json(serde_json::json!({ "ok": true })).into_response()
-}
-
 /// Cancel any pending AskUser questions for the cancelled runs so
 /// the tool unblocks immediately. Dropping the sender causes the
 /// oneshot receiver to return Err, which is handled gracefully.

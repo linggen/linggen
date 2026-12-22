@@ -241,33 +241,6 @@ pub(crate) async fn search_files(
     Json(entries).into_response()
 }
 
-pub(crate) async fn read_file_api(
-    State(state): State<Arc<ServerState>>,
-    Query(query): Query<FileQuery>,
-) -> impl IntoResponse {
-    let rel_path = match query.path {
-        Some(p) => p,
-        None => return StatusCode::BAD_REQUEST.into_response(),
-    };
-    if rel_path.contains("..") {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let canonical_root = match known_root(&state, &query.project_root).await {
-        Ok(r) => r,
-        Err(code) => return code.into_response(),
-    };
-    let full_path = canonical_root.join(&rel_path);
-    let full_path = full_path.canonicalize().unwrap_or(full_path);
-    if !full_path.starts_with(&canonical_root) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-
-    match std::fs::read_to_string(full_path) {
-        Ok(content) => Json(serde_json::json!({ "content": content })).into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
 #[derive(Serialize)]
 struct WorkspaceStateResponse {
     /// What the session cost (`usage`), the answer `agent_status` gives too.

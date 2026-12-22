@@ -72,11 +72,6 @@ pub(super) fn routes() -> Routes {
             "/api/pair/devices/{id}",
             patch(api::pair::rename_pair_device).delete(api::pair::delete_pair_device),
         )
-        // The level a device that is not the owner's stands at — set at this Mac only
-        .route(
-            "/api/pair/devices/{id}/permission",
-            put(api::pair::set_device_level),
-        )
         // The household: each person's settings, set at this Mac only
         .route("/api/people", get(api::people::list))
         .route("/api/people/owner", put(api::people::set_owner_side))

@@ -2,9 +2,7 @@
 //!
 //! A refusal is read once, where the provider sent it
 //! ([`crate::provider::error`]); this board remembers it. The fallback chain
-//! steps around a benched model, and `/api/models/health` shows the same
-//! board, so what the chain avoids and what the settings page reports are
-//! one truth.
+//! steps around a benched model, and a caller is told why from the same board.
 //!
 //! Process-wide, because a quota belongs to the account and not to one
 //! session: a model that is out for the CFO is out for the dream too.
@@ -16,45 +14,17 @@
 
 use crate::provider::error::{kind_of, retry_after_of, ProviderErrorKind};
 use crate::util::LockExt;
-use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, SystemTime};
 
-/// How the settings page names a benched model.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS), ts(export))]
-pub enum ModelHealthStatus {
-    Healthy,
-    /// Out of its rate limit or quota — it comes back on its own.
-    QuotaExhausted,
-    /// Failing for another reason (server errors, unreachable).
-    Down,
-}
-
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(any(test, feature = "test-support"), derive(ts_rs::TS), ts(export))]
-pub struct ModelHealthRecord {
-    pub status: ModelHealthStatus,
-    /// The refusal behind it.
-    pub kind: ProviderErrorKind,
-    pub last_error: Option<String>,
-    /// Seconds since the model was benched.
-    pub since_secs: Option<u64>,
-    /// Seconds until it is tried again.
-    pub retry_in_secs: Option<u64>,
-}
-
 struct Bench {
     kind: ProviderErrorKind,
-    since: SystemTime,
     until: SystemTime,
     /// When the provider itself said the model takes requests again — a
     /// usage limit's reset, uncapped. `until` is how long the chain steps
     /// around the model; this is what a caller is told.
     reset_at: Option<SystemTime>,
-    last_error: String,
 }
 
 /// What the board holds about one model right now.
@@ -106,10 +76,8 @@ pub fn note_unavailable(model_id: &str, err: &anyhow::Error) {
         model_id.to_string(),
         Bench {
             kind,
-            since: now,
             until: now + wait,
             reset_at: named.map(|d| now + d),
-            last_error: err.to_string(),
         },
     );
 }
@@ -148,35 +116,6 @@ pub fn standing(model_id: &str) -> Option<Standing> {
         until: b.until,
         reset_at: b.reset_at.filter(|at| *at > now),
     })
-}
-
-/// Every model benched right now, for `/api/models/health`.
-pub fn health_snapshot() -> Vec<(String, ModelHealthRecord)> {
-    let now = SystemTime::now();
-    BOARD
-        .lock_ok()
-        .iter()
-        .filter(|(_, b)| b.until > now)
-        .map(|(id, b)| {
-            let status = match b.kind {
-                ProviderErrorKind::RateLimit | ProviderErrorKind::QuotaExhausted => {
-                    ModelHealthStatus::QuotaExhausted
-                }
-                _ => ModelHealthStatus::Down,
-            };
-            let secs = |d: Result<Duration, _>| d.ok().map(|d: Duration| d.as_secs());
-            (
-                id.clone(),
-                ModelHealthRecord {
-                    status,
-                    kind: b.kind,
-                    last_error: Some(b.last_error.clone()),
-                    since_secs: secs(now.duration_since(b.since)),
-                    retry_in_secs: secs(b.until.duration_since(now)),
-                },
-            )
-        })
-        .collect()
 }
 
 /// Test seam — the board is process-wide and tests must not inherit each other.
@@ -319,10 +258,8 @@ mod tests {
             "bench-e".to_string(),
             Bench {
                 kind: ProviderErrorKind::RateLimit,
-                since: SystemTime::now() - Duration::from_secs(61),
                 until: SystemTime::now() - Duration::from_secs(1),
                 reset_at: None,
-                last_error: String::new(),
             },
         );
         assert!(!in_cooldown("bench-e"));

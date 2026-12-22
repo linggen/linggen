@@ -101,14 +101,12 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("GET", "/api/senses/weather", At(Read)),
     ("GET", "/api/runtime/js", At(Read)),
     ("GET", "/api/models", At(Read)),
-    ("GET", "/api/models/health", At(Read)),
     ("GET", "/api/skills", At(Read)),
     ("GET", "/api/builtin-skills", At(Read)),
     ("GET", "/api/community-skills/search", At(Read)),
     ("GET", "/api/status", At(Read)),
     ("GET", "/api/user/name", At(Read)),
     ("GET", "/api/reach", At(Read)),
-    ("GET", "/api/utils/ollama-status", At(Read)),
     ("GET", "/api/sessions/images", At(Read)),
     ("GET", "/api/sessions/permission", At(Read)),
     // -- Edit: what changes something on this Mac for the caller — a turn's
@@ -151,7 +149,6 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("POST", "/api/bash", At(Admin)),
     ("GET", "/api/files", At(Admin)),
     ("GET", "/api/files/search", At(Admin)),
-    ("GET", "/api/file", At(Admin)),
     ("GET", "/api/storage/roots", At(Admin)),
     ("GET", "/api/storage/tree", At(Admin)),
     ("GET", "/api/storage/file", At(Admin)),
@@ -193,10 +190,7 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     // controls (`server::welcome`).
     ("POST", "/api/welcome/greet", At(Admin)),
     ("POST", "/api/welcome/act", At(Admin)),
-    ("POST", "/api/auth/codex/logout", At(Admin)),
-    ("GET", "/api/auth/claude/status", At(Admin)),
     ("POST", "/api/skills/reload", At(Admin)),
-    ("POST", "/api/agents/reload", At(Admin)),
     ("POST", "/api/marketplace/install", At(Admin)),
     ("DELETE", "/api/marketplace/uninstall", At(Admin)),
     ("POST", "/api/marketplace/move-to-global", At(Admin)),
@@ -233,7 +227,6 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("GET", "/api/pair/qr", At(Admin)),
     ("POST", "/api/pair/local-network/settings", At(Admin)),
     ("PATCH", "/api/pair/devices/{id}", At(Admin)),
-    ("PUT", "/api/pair/devices/{id}/permission", At(Admin)),
     ("GET", "/api/people", At(Admin)),
     ("PUT", "/api/people/owner", At(Admin)),
     ("PUT", "/api/people/{person}", At(Admin)),
@@ -572,10 +565,7 @@ mod tests {
         assert_eq!(class_of("POST", "/api/memory/search"), Own);
         assert_eq!(class_of("DELETE", "/api/pair/devices/abc"), Own);
         assert_eq!(class_of("PATCH", "/api/pair/devices/abc"), At(Admin));
-        assert_eq!(
-            class_of("PUT", "/api/pair/devices/abc/permission"),
-            At(Admin)
-        );
+        assert_eq!(class_of("PUT", "/api/people/u-1"), At(Admin));
         assert_eq!(class_of("GET", "/api/topic/latest"), At(Read));
         assert_eq!(class_of("POST", "/api/skills/cfo/tools/Snapshot"), At(Read));
         assert_eq!(class_of("POST", "/apps/cfo/capability/x"), At(Admin));

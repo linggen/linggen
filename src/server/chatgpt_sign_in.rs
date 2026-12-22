@@ -109,7 +109,7 @@ mod tests {
     }
 
     /// The lock: signing out ends the sign-in in progress before it forgets
-    /// the tokens.
+    /// the tokens, and no other route forgets them.
     #[test]
     fn signing_out_ends_the_sign_in_first() {
         let providers = include_str!("api/providers.rs");
@@ -123,5 +123,8 @@ mod tests {
             .expect("ends the sign-in in progress");
         let logout = body.find(".logout()").expect("forgets the tokens");
         assert!(stop < logout);
+        let manager = ["CodexAuthManager", "::new()"].concat();
+        assert_eq!(providers.matches(manager.as_str()).count(), 1);
+        assert!(!include_str!("api/config.rs").contains(manager.as_str()));
     }
 }

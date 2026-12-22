@@ -260,7 +260,6 @@ export interface AppConfig {
   pet?: { enabled?: boolean; pet?: string; show_text?: boolean; recall_count?: number; recall_min_score?: number; model?: string; voice?: string; muted?: boolean; unprompted_per_hour?: number; quiet_hours?: string };
 }
 
-export type ModelHealthStatus = 'healthy' | 'quota_exhausted' | 'down' | 'unknown';
 
 export interface ModelConfigUI {
   id: string;

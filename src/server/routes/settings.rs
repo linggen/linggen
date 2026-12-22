@@ -8,12 +8,12 @@ use crate::server::api::account::{
     post_account_logout,
 };
 use crate::server::api::agents::{
-    delete_agent_file_api, get_agent_file_api, list_agent_files_api, reload_agents,
+    delete_agent_file_api, get_agent_file_api, list_agent_files_api,
     upsert_agent_file_api,
 };
 use crate::server::api::config::{
-    codex_auth_logout, get_claude_auth_status, get_codex_auth_status, get_codex_usage, get_config_api,
-    get_credentials_api, get_models_health, get_signed_in_default, start_codex_auth_login, update_config_api,
+    get_codex_auth_status, get_codex_usage, get_config_api,
+    get_credentials_api, get_signed_in_default, start_codex_auth_login, update_config_api,
     update_credentials_api,
 };
 use crate::server::api::marketplace::{
@@ -33,7 +33,7 @@ use crate::server::api::storage::{
     storage_delete_file, storage_read_file, storage_roots, storage_tree, storage_write_file,
 };
 use crate::server::api::utils::{
-    get_ollama_status, get_user_language, get_user_name, health_handler,
+    get_user_language, get_user_name, health_handler,
 };
 use axum::routing::{delete, get, post, put};
 
@@ -66,7 +66,6 @@ pub(super) fn routes() -> Routes {
         // One route for all of ling-mem's verbs; see `api::memory`.
         .route("/api/memory/{verb}", post(api::memory::passthrough))
         .route("/api/skills", get(list_skills))
-        .route("/api/models/health", get(get_models_health))
         .route("/api/models/signed-in-default", get(get_signed_in_default))
         .route("/api/models/chatgpt/stay", post(api::config::set_chatgpt_stay))
         .route("/api/config", get(get_config_api).post(update_config_api))
@@ -77,10 +76,7 @@ pub(super) fn routes() -> Routes {
         .route("/api/auth/codex/status", get(get_codex_auth_status))
         .route("/api/auth/codex/usage", get(get_codex_usage))
         .route("/api/auth/codex/login", post(start_codex_auth_login))
-        .route("/api/auth/codex/logout", post(codex_auth_logout))
-        .route("/api/auth/claude/status", get(get_claude_auth_status))
         .route("/api/skills/reload", post(reload_skills))
-        .route("/api/agents/reload", post(reload_agents))
         .route("/api/community-skills/search", get(community_search))
         .route("/api/marketplace/install", post(marketplace_install))
         .route("/api/marketplace/uninstall", delete(marketplace_uninstall))
@@ -123,7 +119,6 @@ pub(super) fn routes() -> Routes {
         .route("/api/health", get(health_handler))
         // Which well-known services this machine cannot reach (src/reach.rs).
         .route("/api/reach", get(crate::reach::reach_api))
-        .route("/api/utils/ollama-status", get(get_ollama_status))
         // Storage browser
         .route("/api/storage/roots", get(storage_roots))
         .route("/api/storage/tree", get(storage_tree))

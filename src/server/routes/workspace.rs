@@ -2,16 +2,13 @@
 
 use super::Routes;
 use crate::server::api;
-use crate::server::api::workspace::{
-    get_workspace_state, list_files, read_file_api, run_bash_api, search_files,
-};
+use crate::server::api::workspace::{get_workspace_state, list_files, run_bash_api, search_files};
 use axum::routing::{get, post};
 
 pub(super) fn routes() -> Routes {
     Routes::new()
         .route("/api/files", get(list_files))
         .route("/api/files/search", get(search_files))
-        .route("/api/file", get(read_file_api))
         .route("/api/workspace/state", get(get_workspace_state))
         .route("/api/bash", post(run_bash_api))
         .route("/api/media/manifest", post(api::media::manifest_handler))
