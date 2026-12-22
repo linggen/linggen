@@ -244,7 +244,7 @@ The VM gets a Bonjour name of its own: a phone pairs by name, and every clone of
 - **Invariants** — what must hold after every step, a journey's or the explorer's; decided only in the mobile repo's
   `tool/regress/invariants.py`: another account's mark is nowhere (on screen, in the app's kept widgets, in the chat,
   in the log); no exception, overflow or red screen; no program's error text where a person reads; no ERROR or panic
-  added to the Mac's log; no notice nobody asked for; no spinner past 10 s, no "connecting" past 30 s. Each account's
+  added to the Mac's log; no notice nobody asked for; no spinner past 20 s (the app waits 15 s for the link), no "connecting" past 30 s. Each account's
   mark is put where the lane can: its thread, its songs, and for the owner a session, a memory row and a task.
 - **Explorer** (`phone-explore.sh` sets a cell up; `tool/regress/explore.py` walks it). A cell is account × level × link
   × phone size: A at admin, B and C at chat, read and edit; the link up, back from the background, or the Mac asleep;

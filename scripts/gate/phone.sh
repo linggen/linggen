@@ -47,7 +47,7 @@ PHONE_SIM_TYPE="${GATE_SIM_TYPE:-com.apple.CoreSimulator.SimDeviceType.iPhone-16
 PHONE_SIM_RUNTIME="${GATE_SIM_RUNTIME:-}"
 PHONE_BUNDLE=dev.linggen.linggenMobile
 VM_SITE_PORT=18767
-PHONE_VM=gate-phone
+PHONE_VM="${GATE_PHONE_VM:-gate-phone}"   # another name lets two lanes run side by side (Apple's limit: two macOS VMs)
 PHONE_WRANGLER_PID="" PHONE_FLUTTER_PID="" PHONE_TUNNEL_PID="" PHONE_SIM="" PHONE_MOB="" PHONE_SITE="" PHONE_SIZE=6.9
 PHONE_MAC_LOG="" PHONE_MACLOG_PID=""
 
@@ -179,7 +179,10 @@ phone_vm_up() {
     || { record FAIL "phone: Mac signed in to A on the local site" "no instance registration at the local site — $line"; return 1; }
   # The Mac's log as it is written, on this side: the invariants read what each step added.
   PHONE_MAC_LOG="$dir/mac.log"
-  ssh "${ssh_opts[@]}" "admin@$ip" 'tail -n0 -F ~/.linggen/logs/linggen.* 2>/dev/null' >"$PHONE_MAC_LOG" 2>/dev/null </dev/null &
+  # A file a day, by UTC: one that appears during the run is read from its first line.
+  ssh "${ssh_opts[@]}" "admin@$ip" 'cd ~/.linggen/logs || exit; seen=" "; from=0
+    while :; do for f in linggen.*; do case "$seen" in *" $f "*) ;; *) seen="$seen$f "; tail -n $from -F "$f" 2>/dev/null & ;; esac; done; from=+1; sleep 2; done' \
+    >"$PHONE_MAC_LOG" 2>/dev/null </dev/null &
   PHONE_MACLOG_PID=$!
   PHONE_MAC_NAME="$(vm_ssh "$PHONE_VM" 'curl -fsS -m 5 http://127.0.0.1:9527/api/pair/info' | jq -r '.mac_name // empty')"
   record PASS "phone: Mac signed in to A on the local site" "Linggen.app $(vm_ssh "$PHONE_VM" 'plutil -extract CFBundleShortVersionString raw /Applications/Linggen.app/Contents/Info.plist') at $ip as '$PHONE_MAC_NAME'"

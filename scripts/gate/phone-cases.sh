@@ -45,27 +45,41 @@ phone_wanted() { # id
   return 1
 }
 
+# What the invariants (invariants.py, after every verb) found since line [from] of their file, as one row [name]; the
+# logs' own findings are the caller's when it has rows for them ([skip], a jq list of kinds). No step checked, or a
+# file that cannot be read, is a FAIL: neither says anything held.
+held_lines() { cat "$RUN/phone/invariants.jsonl" 2>/dev/null | wc -l | tr -d ' '; }
+held_row() { # name from [skip]
+  local steps held
+  steps=$(( $(held_lines) - $2 ))
+  [ "$steps" -gt 0 ] || { record FAIL "$1" "no step was checked"; return; }
+  held="$(tail -n +"$(($2 + 1))" "$RUN/phone/invariants.jsonl" | jq -rs --argjson skip "${3:-[]}" \
+    '[.[] | .verb as $v | .found[] | select(.kind as $k | $skip | index($k) | not) | "\(.kind) after \($v): \(.detail)"] | unique | .[:3] | join(" | ")' 2>&1)" \
+    || held="invariants.jsonl could not be read: $held"
+  held="$(tr '\n\t' '  ' <<<"$held")"; held="${held% }"
+  if [ -z "$held" ]; then record PASS "$1" "$steps steps"; else record FAIL "$1" "$(cut -c1-600 <<<"$held") (invariants.jsonl)"; fi
+}
+
 # One case: its body (case_<id>), then its shot, its log lines and the two log rows.
 phone_case() { # id
-  local id="$1" dir="$RUN/phone" pfrom mfrom hfrom rc mac_err phone_err held
+  local id="$1" dir="$RUN/phone" pfrom mfrom hfrom rc mac_err phone_err
   CASE="$id"
   mkdir -p "$dir/shots" "$dir/logs"
   pfrom="$(wc -l <"$dir/flutter-run.log" | tr -d ' ')"
   mfrom="$(vm_log_lines)"
-  hfrom="$(cat "$dir/invariants.jsonl" 2>/dev/null | wc -l | tr -d ' ')"
+  hfrom="$(held_lines)"
   say "Case $id"
   "case_$id"
   rc=$?
+  [ "$rc" = 2 ] || phone_py look >/dev/null   # the screen the case ends on is checked too, whatever its verbs were
   phone_shot "$id"
   tail -n +"$((pfrom + 1))" "$dir/flutter-run.log" >"$dir/logs/$id-phone.log"
-  vm_log_since "${mfrom:-0}" >"$dir/logs/$id-mac.log" 2>/dev/null
+  mac_err=""
+  [ "${mfrom:-0}" -gt 0 ] && vm_log_since "$mfrom" >"$dir/logs/$id-mac.log" 2>/dev/null || mac_err="the Mac's log could not be read"
   [ "$rc" = 2 ] && return 0
   # What the step checks of the phone's verbs found (invariants.py); the logs have the two rows below.
-  held="$(tail -n +"$((hfrom + 1))" "$dir/invariants.jsonl" 2>/dev/null | jq -rs '[.[] | .verb as $v | .found[] | select(.kind != "exception" and .kind != "mac-error") | "\(.kind) after \($v): \(.detail)"] | unique | .[:3] | join(" | ")' | tr '\n\t' '  ')"
-  held="${held% }"
-  [ -z "$held" ] && record PASS "$id: the invariants held after every step" "$(tail -n +"$((hfrom + 1))" "$dir/invariants.jsonl" 2>/dev/null | wc -l | tr -d ' ') steps" \
-    || record FAIL "$id: the invariants held after every step" "$(cut -c1-600 <<<"$held") (invariants.jsonl)"
-  mac_err="$(grep -E ' ERROR |panicked' "$dir/logs/$id-mac.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
+  held_row "$id: the invariants held after every step" "$hfrom" '["exception", "mac-error"]'
+  [ -n "$mac_err" ] || mac_err="$(grep -E ' ERROR |panicked' "$dir/logs/$id-mac.log" | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$mac_err" ] && record PASS "$id: no ERROR or panic in the Mac's log" "" || record FAIL "$id: no ERROR or panic in the Mac's log" "$mac_err (logs/$id-mac.log)"
   phone_err="$( { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/invariants.py" exceptions "$dir/logs/$id-phone.log" || echo "invariants.py could not read it"; } | head -3 | cut -c1-200 | tr '\n' ' ')"
   [ -z "$phone_err" ] && record PASS "$id: no exception or overflow in the phone's log" "" || record FAIL "$id: no exception or overflow in the phone's log" "$phone_err (logs/$id-phone.log)"

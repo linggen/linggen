@@ -31,7 +31,7 @@ phone_cells_wanted() {
     none) ;;
     full) phone_cells ;;
     quick) tr ' ' '\n' <<<"$PHONE_QUICK_CELLS" ;;
-    *) phone_cells | grep -xF "$(tr ',' '\n' <<<"$PHONE_EXPLORE")" ;;
+    *) tr ',' '\n' <<<"$PHONE_EXPLORE" | grep -vxF "$(phone_cells)" | sed 's/^/unknown:/'; phone_cells | grep -xF "$(tr ',' '\n' <<<"$PHONE_EXPLORE")" ;;
   esac
 }
 
@@ -154,7 +154,7 @@ mac_pages() {
   [ -d "$e2e/node_modules/@playwright/test" ] || { record GAP "explore mac-pages" "no Playwright in $e2e (npm ci there, or GATE_E2E_DIR)"; return; }
   port="$(free_port)"
   ssh "${ssh_opts[@]}" -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$port:127.0.0.1:9527" "admin@$PHONE_VM_IP" >/dev/null 2>&1 </dev/null & pid=$!
-  sleep 2
+  for _ in $(seq 20); do curl -fsS -m 2 -o /dev/null "http://127.0.0.1:$port/api/health" 2>/dev/null && break; sleep 1; done
   out="$(E2E_DIR="$(cd "$e2e" && pwd)" node "$PHONE_SRC/ui-check.mjs" "http://127.0.0.1:$port/" "$RUN/phone/shots/mac-pages.png" --walk 'CANARY-[BC]' 2>&1 | tail -1)"
   kill "$pid" 2>/dev/null
   printf '%s\n' "$out" >"$RUN/phone/mac-pages.json"
@@ -162,22 +162,26 @@ mac_pages() {
   check_row "explore mac-pages: every page opens with no page error" "$(jq -r '"\(.pages | length) pages: \(.pages | join(", "))"' <<<"$out" | cut -c1-300)" \
     "$(jq -r '.errors | join(" | ")' <<<"$out" | cut -c1-400)" jq -e '.errors == []' <<<"$out" >/dev/null
   check_row "explore canary: the Mac's pages, as its owner" "A's own mark shows on: $(jq -r '.seen | join(", ")' <<<"$out" | cut -c1-200)" \
-    "$(jq -r '.leaks | join(" | ")' <<<"$out" | cut -c1-400)" jq -e '.leaks == []' <<<"$out" >/dev/null
+    "$(jq -r 'if .seen == [] then "not even A'"'"'s own mark shows on any page: nothing was proved" else .leaks | join(" | ") end' <<<"$out" | cut -c1-400)" jq -e '.leaks == [] and .seen != []' <<<"$out" >/dev/null
 }
 
 phone_explorer() { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/explore.py" "$@"; }
 
 phone_explore() {
-  local cells cell CELL_WHY who level link size n=0 out="$RUN/playbot-explorer" id st
+  local cells cell CELL_WHY who level link size from out="$RUN/playbot-explorer" id st
   cells="$(phone_cells_wanted)"
+  case "$cells" in *unknown:*) record FAIL "explore: cells" "no such cell: $(sed -n 's/^unknown://p' <<<"$cells" | tr '\n' ' ')"; cells="$(grep -v '^unknown:' <<<"$cells")" ;; esac
   [ -n "$cells" ] || { [ "${PHONE_EXPLORE:-full}" = none ] || record FAIL "explore: cells" "no such cell: $PHONE_EXPLORE"; return 0; }
   id="gate-$(basename "$RUN")-explorer"
   mkdir -p "$out"
+  from="$(held_lines)"
   for cell in $cells; do
     IFS=- read -r who level link size <<<"$cell"
     say "Explore $cell"
     if phone_cell_ready "$who" "$level" "$link" "$size"; then
-      phone_explorer cell "$PHONE_WS" --name "$cell" --out "$out" --marks "$(phone_marks)" --log "$RUN/phone/flutter-run.log" --mac-log "$PHONE_MAC_LOG" \
+      # Getting there (and the Mac waking after the cell before) is steps too: switches of account and level.
+      held_row "explore setup: $cell" "$from"; from="$(held_lines)"
+      phone_explorer cell "$PHONE_WS" --name "$cell" --out "$out" --marks "$(phone_marks)" --log "$RUN/phone/flutter-run.log" --mac-log "$PHONE_MAC_LOG" --keep "$RUN/phone/invariants.jsonl.at" \
         --udid "$PHONE_SIM" --account "$(account_of "$who")" --level "$level" --link "$link" --size "$size" \
         --seed "${PHONE_EXPLORE_SEED:-1}" --steps "${PHONE_EXPLORE_STEPS:-60}" --depth "${PHONE_EXPLORE_DEPTH:-3}" 2>&1 | record_results
       [ "${PIPESTATUS[0]}" = 0 ] || record FAIL "explore ran to the end: $cell" "the explorer stopped (rows above)"

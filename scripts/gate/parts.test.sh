@@ -130,20 +130,21 @@ check "gate mode: a test another lane runs is an INFO pointer" bash -c "awk -F'\
 # ── 3. The phone lane: what it finds is what the gate exits with ───────────
 # The lane with its world (site, VM, simulator) and its explorer stubbed: the rows it records, and `summary`, which is
 # gate.sh's last word.
-phone_run() { # name explorer-output [review verdict]
+phone_run() { # name explorer-output [review verdict] [the invariants' line a cell's setup leaves]
   (
     export LINGGEN_GATE_HOME="$GH" GATE_SKILLS_REPO="$T/no-skills" GATE_MOBILE_REPO="$T/no-phone" PHONE_EXPLORE=quick
     . "$HERE/lib.sh"; . "$HERE/playbot.sh"; . "$HERE/phone.sh"
     RUN="$T/phone-$1"; mkdir -p "$RUN/phone"; RESULTS="$RUN/results.tsv"; : >"$RESULTS"; MODEL_PORT=1
     ACCOUNT_A=a ACCOUNT_B=b ACCOUNT_C=c PHONE_CASES=none PHONE_WS=ws
-    for f in phone_preflight phone_site_up phone_vm_up phone_source_up phone_sim_up phone_sim_down phone_cell_ready phone_py mac_sleeps mac_wakes mac_pages vm_shutdown tart xcrun; do eval "$f() { :; }"; done
+    for f in phone_preflight phone_site_up phone_vm_up phone_source_up phone_sim_up phone_sim_down phone_py mac_sleeps mac_wakes mac_pages vm_shutdown tart xcrun; do eval "$f() { :; }"; done
+    phone_cell_ready() { [ -z "$SETUP" ] || printf '%s\n' "$SETUP" >>"$RUN/phone/invariants.jsonl"; }
     [ "$1" = nosetup ] && phone_sim_up() { record FAIL "phone: build" "stub"; return 1; }
     phone_explorer() {
       [ "$1" = cell ] && { printf '%b' "$OUTPUT"; return 0; }
       echo '{"run_id":"x","findings":[]}' >"$RUN/playbot-explorer/findings.json"
       printf '{"run_id":"gate-%s-explorer","verdict":"%s","reviewer":"t","notes":[],"shots_answered":1,"shots_total":1}' "$(basename "$RUN")" "$VERDICT" >"$RUN/playbot-explorer/review.json"
     }
-    OUTPUT="$2" VERDICT="${3:-pass}"
+    OUTPUT="$2" VERDICT="${3:-pass}" SETUP='{"verb":"relink","found":[]}'; [ $# -lt 4 ] || SETUP="$4"
     phone_lane >/dev/null 2>&1
     PHASE=summary; summary >/dev/null
   )
@@ -153,6 +154,10 @@ if phone_run red 'RESULT\tFAIL\texplore canary: B\tseen\n'; then no "phone lane:
 check "phone lane: the explorer's line is a row of the gate's" row "$T/phone-red/results.tsv" FAIL phone "explore canary: B"
 if phone_run unread 'RESULT\tPASS\texplore canary: B\t\n' pending; then no "phone lane: a review not done keeps it from green"; else ok "phone lane: a review not done keeps it from green"; fi
 check "phone lane: the review is listed for --verdict" bash -c "awk -F'\t' 'NF==4 && \$4==\"review: phone explorer\"' '$T/phone-unread/reviews.tsv' | grep -q ."
+phone_run dirty 'RESULT\tPASS\texplore canary: B\t\n' pass '{"verb":"sign-in","found":[{"kind":"canary","detail":"A seen"}]}' && no "phone lane: what a cell's setup brought up stops the gate" || ok "phone lane: what a cell's setup brought up stops the gate"
+check "phone lane: … as a row that says what" row "$T/phone-dirty/results.tsv" FAIL phone "explore setup: B-chat-up-6.9"
+phone_run unwatched 'RESULT\tPASS\texplore canary: B\t\n' pass '' && no "phone lane: a setup nothing checked is no PASS" || ok "phone lane: a setup nothing checked is no PASS"
+check "phone lane: a cell's name misspelt is a FAIL, not a cell less" bash -c "$(printf '. %q; PHONE_EXPLORE=B-chat-up-6.9,B-chat-pu-6.9; phone_cells_wanted | grep -qx "unknown:B-chat-pu-6.9"' "$HERE/phone-explore.sh")"
 if phone_run nosetup ''; then no "phone lane: a setup that fails stops the gate"; else ok "phone lane: a setup that fails stops the gate"; fi
 check "phone lane: 42 cells, and the quick one is among them" bash -c "$(printf '. %q; PHONE_EXPLORE=full; [ "$(phone_cells_wanted | sort -u | wc -l | tr -d " ")" = 42 ] && phone_cells | grep -qxF "$PHONE_QUICK_CELLS"' "$HERE/phone-explore.sh")"
 check "lock: gate.sh's last word is summary, whose exit is the gate's" [ "$(grep -v '^[[:space:]]*$' "$HERE/gate.sh" | tail -1)" = summary ]
