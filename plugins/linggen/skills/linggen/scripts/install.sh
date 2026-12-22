@@ -637,7 +637,7 @@ install_linux() {
   fi
 
   echo "Get started:"
-  echo "    ling init         # Set up default config & download skills"
+  echo "    ling init         # Set up default config"
   echo "    ling              # Start agent (opens browser)"
   echo "    ling --web        # Start server (foreground)"
   echo "    ling status       # Show status"
