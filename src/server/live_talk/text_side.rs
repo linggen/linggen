@@ -310,10 +310,13 @@ impl Talk {
         };
         let widget = card.trim_start_matches("card-");
         match answer_card((&state.pending_ask_user, &state.events_tx), widget, choose).await {
-            Ok(()) => answered(
-                CallEnd::Done,
-                format!("answered {card}: \"{}\"", choice.trim()),
-            ),
+            Ok(()) => {
+                self.change(|t| t.yes_is_spent(&card));
+                answered(
+                    CallEnd::Done,
+                    format!("answered {card}: \"{}\"", choice.trim()),
+                )
+            }
             Err(NotAnswered::Refused(why)) => answered(CallEnd::Refused, why),
             Err(NotAnswered::Unknown | NotAnswered::Expired) => {
                 refused(Refused::CardAnswered(card))

@@ -30,7 +30,7 @@ import { agentTracker } from '../lib/agentTracker';
 import { confirmSent } from '../lib/sentMessage.mts';
 import { markRun, toldOf, type ToldAloud } from '../lib/toldAloud.mts';
 import { isEventEcho } from '../lib/rowIdentity.mts';
-import { bubbleOfRun, claimForRun, cutAtMessage, isRunBubble, runBubbleIndex } from '../lib/runBinding.mts';
+import { beforeSpokenLine, bubbleOfRun, claimForRun, cutAtMessage, isSpokenLine, isRunBubble, runBubbleIndex } from '../lib/runBinding.mts';
 import { loadOutcome, stillOn, type LoadSnapshot } from '../lib/sessionLoad.mts';
 import { computeDisplay, mutate, mutateLast } from './chatMutationHelpers';
 import { useSessionStore } from './sessionStore';
@@ -361,11 +361,9 @@ export const useChatStore = create<ChatState>((set, get) => ({
   })),
 
   sealRunBubble: (agentId, at) => set(mutate((msgs) => {
-    const idx = msgs.findIndex((m) => isRunBubble(m) && m.isGenerating && m.from === agentId);
-    if (idx < 0) return msgs;
-    const next = [...msgs];
-    next[idx] = cutAtMessage(next[idx], at);
-    return next;
+    // A live talk and its text side run at once: the message joins both.
+    const running = (m: ChatMessage) => isRunBubble(m) && m.isGenerating && m.from === agentId;
+    return msgs.some(running) ? msgs.map((m) => (running(m) ? cutAtMessage(m, at) : m)) : msgs;
   })),
 
   reconcileSubagents: (runs) => {
@@ -391,7 +389,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   finalizeMessage: (agentId, content, to, tsMs, elapsed, ctxTokens, isError, via, viaNote, clientId, images, runId, place) => set(mutate((state) => {
-    const generatingIdx = findLastGeneratingMessageIndex(state, agentId, runId);
+    const spoken = isSpokenLine(agentId, clientId);
+    if (spoken) {
+      state = beforeSpokenLine(state, runId);
+      runId = undefined;
+    }
+    const generatingIdx = spoken ? -1 : findLastGeneratingMessageIndex(state, agentId, runId);
     if (generatingIdx >= 0) {
       const next = claimForRun([...state], generatingIdx, runId);
       const existingMsg = next[generatingIdx];
@@ -778,7 +781,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // A run that stopped before it replied: its calls, marked interrupted.
             if (isInterruptedRunMeta(meta as RunMeta)) return [{ ...interruptedRunMessage(meta as RunMeta), rowOrder: idx }];
             // The run that wrote the row: it binds to that run's bubble by it.
-            const runId = typeof meta.run_id === 'string' ? { runId: meta.run_id } : {};
+            const spoken = isSpokenLine(String(meta.from || ''), meta.client_id);
+            const runId = typeof meta.run_id === 'string' && !spoken ? { runId: meta.run_id } : {};
             const isUser = meta.from === 'user' || meta.from === 'system';
             let bodyStr = String(body || '');
 

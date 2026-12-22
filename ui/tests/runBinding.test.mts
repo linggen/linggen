@@ -4,7 +4,7 @@
 // never moves one run's calls or words under another message.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { absorbRows, afterSealed, bindRuns, bindSealed, bubbleOfRun, claimForRun, cutAtMessage, isSealed, runBubbleIndex, sealedSegment } from '../src/lib/runBinding.mts';
+import { absorbRows, afterSealed, bindRuns, bindSealed, bubbleOfRun, beforeSpokenLine, claimForRun, cutAtMessage, isSealed, isSpokenLine, runBubbleIndex, sealedSegment } from '../src/lib/runBinding.mts';
 import { sortByTime } from '../src/lib/timeOrder.mts';
 import type { ChatMessage, ContentBlock } from '../src/types.ts';
 
@@ -247,21 +247,24 @@ test("a call settled failed at the turn's end takes the done its rows saved", ()
   assert.deepEqual(out.content?.map((b) => b.status), ['done', undefined]);
 });
 
-// A live talk is one run, opened before its first word is heard (2026-12-22, a real voice): the person's words come in
-// one by one, each answered in the run's own rows.
-test('a talk: every answer stands under the line it answers, live and after a load', () => {
-  const T = 1_797_915_800_000;
-  const thinking = bubble('talk', [], { isGenerating: true, isThinking: true, text: 'Thinking...', timestampMs: T });
-  const first = user('Hello.', T + 1000), second = user('I had some tea.', T + 9000);
-  const moved = cutAtMessage(thinking, first.timestampMs!);
-  assert.equal(isSealed(moved), false, 'nothing to seal');
-  const answered = { ...moved, isThinking: false, text: '', content: [words('Hello to you.')] };
-  assert.deepEqual(shownIds(sortByTime([answered, first])), ['Hello.', 'Hello to you.']);
-  const sealed = cutAtMessage(answered, second.timestampMs!);
-  assert.equal(isSealed(sealed), true);
-  const live = bubble('talk', [words('Good.')], { isGenerating: true, timestampMs: T + 10_000 });
-  const saved = [first, row('talk', 'Hello to you.', [], { timestampMs: T + 2000 }), second, row('talk', 'Good.', [], { timestampMs: T + 11_000 })];
-  const bound = bindSealed(saved, [sealed]);
-  assert.deepEqual(shownIds(sortByTime([...bound.rows, ...bound.sealed, afterSealed(live, bound.sealed)])),
-    ['Hello.', 'Hello to you.', 'I had some tea.', 'Good.']);
+// A live talk is one run, opened before its first word is heard: its lines are rows of their own
+// (2026-12-22, a real voice: her answers wrote over each other, above the words they answered).
+test('a message to a run with no work yet goes above its bubble, unsealed', () => {
+  const thinking = bubble('talk', [], { isGenerating: true, isThinking: true, text: 'Thinking...', timestampMs: 1000 });
+  const line = user('Hello.', 2000);
+  const moved = cutAtMessage(thinking, line.timestampMs!);
+  assert.equal(isSealed(moved), false);
+  assert.deepEqual(shownIds(sortByTime([moved, line])), ['Hello.', 'Thinking...']);
+  assert.equal(isSealed(cutAtMessage(bubble('talk', [words('Hi.')], { isGenerating: true }), 2000)), true);
+});
+
+test("a spoken line is the agent's own row, and the talk's empty bubble gives way to it", () => {
+  assert.equal(isSpokenLine('ling', 'voice-1'), true);
+  assert.equal(isSpokenLine('user', 'voice-2'), false);
+  assert.equal(isSpokenLine('ling', undefined), false);
+  const thinking = bubble('talk', [], { isGenerating: true, isThinking: true, text: 'Thinking...' });
+  const working = bubble('talk', [call('Read', 'running')], { isGenerating: true });
+  const other = bubble('other', [], { isGenerating: true, isThinking: true });
+  assert.deepEqual(beforeSpokenLine([user('Hi.', 1), thinking, other], 'talk'), [user('Hi.', 1), other]);
+  assert.deepEqual(beforeSpokenLine([working], 'talk'), [working]);
 });

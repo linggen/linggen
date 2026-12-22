@@ -168,10 +168,11 @@ export function handleMessage(item: UiEventOf<'message'>): void {
   const chatStore = useChatStore.getState();
   // A message this surface sent, as the engine kept it: its own bubble takes
   // the kept words (matched by the id it was sent with), no second row.
-  const clientId = from === 'user' ? item.data?.client_id : undefined;
+  // An agent's own (`isSpokenLine`): a line it said aloud in a live talk.
+  const clientId = item.data?.client_id || undefined;
   // A person's pictures, as the engine kept them — drawn as the turn lands.
   const images = from === 'user' ? pageImages(item.data?.images) : [];
-  if (clientId && chatStore.confirmSent(clientId, content, to, images)) return;
+  if (from === 'user' && clientId && chatStore.confirmSent(clientId, content, to, images)) return;
   const runId = from !== 'user' ? runOf(item) : undefined;
   if (from !== 'user' && isStatusLineText(content)) {
     chatStore.appendActivity(from, content, runId);
@@ -207,7 +208,7 @@ export function handleMessage(item: UiEventOf<'message'>): void {
     runId,
     // Sent from another page in the day: the engine names its place, and
     // the row folds with that place's turn while it streams.
-    from === 'user' ? item.place ?? undefined : undefined);
+    from === 'user' || clientId ? item.place ?? undefined : undefined);
 }
 
 // ---------------------------------------------------------------------------

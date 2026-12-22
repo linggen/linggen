@@ -595,6 +595,26 @@ fn her_question_naming_a_cards_folder_asks_it_in_either_order() {
     assert_eq!(asked(&talk), Some(5), "her naming question first, then the card");
 }
 
+/// A real voice, 2026-12-22: one "Yes" to a folder also answered the command
+/// that came next and names the folder.
+#[test]
+fn a_yes_answers_the_cards_of_one_call_only() {
+    let (talk, _) = Talk::new("s-one-yes", "ling", 0, Default::default(), Default::default());
+    let asked = |card: &str| talk.shown_card(card).unwrap().asked_at;
+    let folder = "Read /Users/alex/work";
+    talk.change(|t| t.saw_card("card-read", Some("c1"), folder));
+    talk.change(|t| t.saw_card("card-open", Some("c2"), "Bash ls /Users/alex/work"));
+    talk.change(|t| t.she_asked("May I read your work folder?", 5));
+    assert_eq!((asked("card-read"), asked("card-open")), (Some(5), Some(5)));
+    talk.change(|t| t.yes_is_spent("card-read"));
+    talk.change(|t| t.saw_card("card-next", Some("c1"), folder));
+    talk.change(|t| t.saw_card("card-later", Some("c3"), "Bash find /Users/alex/work"));
+    assert_eq!(asked("card-next"), Some(5), "the same call's next folder");
+    assert_eq!((asked("card-open"), asked("card-later")), (None, None), "another call is asked again");
+    talk.change(|t| t.she_asked("May I list your work folder?", 9));
+    assert_eq!(asked("card-later"), Some(9));
+}
+
 /// A question that names nothing the card offers never asks it: with a card
 /// open, "How was your day?" and then "yes" must not grant file access
 /// (ca508efd). A line that names it but asks nothing never reaches here

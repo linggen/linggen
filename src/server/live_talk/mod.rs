@@ -742,6 +742,22 @@ impl Inner {
         }
     }
 
+    /// The person's yes went to `card`: one yes answers one call. Every
+    /// question heard before it is spent, so a card of another call, open or
+    /// still to come, is asked aloud again (seen 2026-12-22: a yes to "May I
+    /// read your work folder?" also ran a command that names the folder). A
+    /// card of the same call keeps the mark of this one (`saw_card`).
+    fn yes_is_spent(&mut self, card: &str) {
+        self.heard.clear();
+        let call = self.cards.get(card).and_then(|shown| shown.call.clone());
+        for (other, shown) in &mut self.cards {
+            let same_call = call.is_some() && shown.call == call;
+            if other != card && !same_call {
+                shown.asked_at = None;
+            }
+        }
+    }
+
     /// A card shown to the voice is closed: told once, as `card_closed`.
     fn card_closed(&mut self, card: &str) {
         let Some(shown) = self.cards.get_mut(card).filter(|shown| !shown.closed) else {

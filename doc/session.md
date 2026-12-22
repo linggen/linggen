@@ -435,7 +435,9 @@ sides are Ling: the same soul, memory, place, gate and thread.
   raises a card for each, one after the other, with the same words: a card
   takes the asked mark of an earlier card of the same call (`PendingAskUser::call`,
   `Inner::saw_cards`), so the yes said to the first answers the next. Only
-  within one call; a card of another call starts unasked.
+  within one call: one yes answers one call. Once it is used, the questions
+  heard before it are spent, and a card of another call, open or still to
+  come, is asked aloud again (`Inner::yes_is_spent`).
 - **Concurrency.** The voice holds the floor; the text side holds the turn
   lock. `RUNNING` and the place stamp are kept per side, so a typed turn at
   home beside a talk at an app stamps its rows right.

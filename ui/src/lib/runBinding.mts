@@ -45,14 +45,25 @@ const holdsWork = (m: ChatMessage): boolean =>
 /**
  * The run's bubble as the person's message of `at` joins the run: its work so
  * far, sealed above the message; with none yet there is nothing to seal, and
- * the bubble goes on below the message. A live talk is one run opened before
- * the first word is heard: its empty bubble, sealed, took the rows after that
- * word for its own, and every answer stood above the line it answered.
+ * the bubble goes on below the message.
  */
 export function cutAtMessage(bubble: ChatMessage, at: number): ChatMessage {
   if (holdsWork(bubble)) return sealedSegment(bubble);
   return { ...bubble, timestampMs: Math.max(bubble.timestampMs ?? 0, at + 1) };
 }
+
+/**
+ * A line of a live talk (`server/live_talk/rows.rs`), said by the agent and
+ * kept under its own id. A talk is one run from its first word to its last,
+ * so a line is no run's answer: it is a row of its own, bound by its id, live
+ * and loaded alike (seen 2026-12-22: each answer wrote over the last one, in
+ * a bubble above the words it answered).
+ */
+export const isSpokenLine = (from: string, clientId?: string | null): boolean => !!clientId && from !== 'user';
+
+/** `msgs` as run `runId` says a line: the run's status bubble gives way to it. */
+export const beforeSpokenLine = (msgs: readonly ChatMessage[], runId?: string): ChatMessage[] =>
+  msgs.filter((m) => !(runId && isRunBubble(m, runId) && !holdsWork(m)));
 
 /** A saved row of a run (from the history view), or a sealed block. */
 export const isRunRow = (m: ChatMessage): boolean => !!m.runId && !m.live;
