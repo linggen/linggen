@@ -80,7 +80,7 @@ fn get_os_version() -> String {
 /// Best-effort IANA timezone name (e.g. "America/Halifax") from the
 /// `/etc/localtime` symlink. Falls back to "unknown" where it can't be read.
 /// Stable for the process lifetime, so it's safe in the cached prompt prefix.
-fn local_timezone() -> String {
+pub(crate) fn local_timezone() -> String {
     static TZ: OnceLock<String> = OnceLock::new();
     TZ.get_or_init(|| {
         let zoneinfo = std::path::Path::new("/usr/share/zoneinfo");

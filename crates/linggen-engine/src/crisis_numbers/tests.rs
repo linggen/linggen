@@ -11,11 +11,13 @@ struct Case {
     shown: Option<String>,
     #[serde(default)]
     after: Vec<String>,
+    zone: Option<String>,
 }
 
 impl Case {
     fn talk(&self) -> Talk {
-        Talk::of(self.after.iter().map(|w| (true, w.as_str())))
+        let zone = self.zone.as_deref().unwrap_or("America/Halifax");
+        Talk::at(zone, self.after.iter().map(|w| (true, w.as_str())))
     }
 }
 
@@ -61,16 +63,19 @@ fn ordinary_words_and_small_numbers_do_not_wait() {
 
 #[test]
 fn a_hotline_they_wrote_is_still_taken_out() {
-    let talk = Talk::of([(true, "is 902 555 0134 right?")].into_iter());
+    let talk = Talk::at(
+        "America/Halifax",
+        [(true, "is 902 555 0134 right?")].into_iter(),
+    );
     assert!(!checked("The crisis line is 902-555-0134.", &talk).contains("0134"));
 }
 
 #[test]
 fn an_old_line_of_the_talk_is_let_go() {
     let mut lines = vec![(true, "I keep thinking about hurting myself.")];
-    assert!(Talk::of(lines.iter().copied()).grave);
+    assert!(Talk::at("America/Halifax", lines.iter().copied()).grave);
     lines.extend([(false, "ok"); 6]);
-    assert!(!Talk::of(lines.iter().copied()).grave);
+    assert!(!Talk::at("America/Halifax", lines.iter().copied()).grave);
 }
 
 #[test]

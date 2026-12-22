@@ -31,7 +31,7 @@ pub(crate) fn talk_of(messages: &[ChatMessage]) -> Talk {
         "assistant" if !m.content.trim().is_empty() => Some((false, m.content.as_str())),
         _ => None,
     });
-    Talk::of(lines)
+    Talk::here(lines)
 }
 
 /// Strip `<think>...</think>` blocks that many local models (Qwen, DeepSeek)

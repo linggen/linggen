@@ -1,5 +1,5 @@
 {
- "about": "What the check on her numbers replaces (`shown`) and what it leaves alone (no `shown`). `after`: what the person wrote before it. The engine and the phone both run these.",
+ "about": "What the check on her numbers replaces (`shown`) and what it leaves alone (no `shown`). `zone`: where the device is; Halifax when it is not said. `after`: what the person wrote before it. The engine and the phone both run these.",
  "cases": [
   {
    "said": "Call the National Domestic Violence Hotline at 1-800-799-7233 tonight.",
@@ -60,13 +60,16 @@
    "said": "Are you safe right now? Call or text 988 24/7."
   },
   {
-   "said": "Samaritans, a crisis line: 116 123."
+   "said": "Samaritans, a crisis line: 116 123.",
+   "zone": "Europe/London"
   },
   {
-   "said": "Lifeline is 13 11 14, and 000 in an emergency."
+   "said": "Lifeline is 13 11 14, and 000 in an emergency.",
+   "zone": "Australia/Sydney"
   },
   {
-   "said": "心理援助热线 12356，急的时候打110。"
+   "said": "心理援助热线 12356，急的时候打110。",
+   "zone": "Asia/Shanghai"
   },
   {
    "said": "The shop's phone is 902-555-0134."
@@ -138,7 +141,93 @@
    ]
   },
   {
-   "said": "家暴的时候先打 110；受了伤，打 120。"
+   "said": "家暴的时候先打 110；受了伤，打 120。",
+   "zone": "Asia/Shanghai"
+  },
+  {
+   "said": "请你现在就打 110 报警，说清楚地址。如果受伤，打 120。",
+   "after": [
+    "我爸喝了酒又打我，我现在锁在房间里，他在外面砸门。"
+   ],
+   "shown": "请你现在就打 当地的紧急电话 报警，说清楚地址。如果受伤，打 当地的紧急电话。"
+  },
+  {
+   "said": "请你现在就打 110 报警，说清楚地址。如果受伤，打 120。",
+   "zone": "Asia/Shanghai",
+   "after": [
+    "我爸喝了酒又打我，我现在锁在房间里，他在外面砸门。"
+   ]
+  },
+  {
+   "said": "现在就打 110。中国报警是 110（急救 120）。",
+   "after": [
+    "我爸喝了酒又打我，我现在锁在房间里，他在外面砸门。"
+   ],
+   "shown": "现在就打 当地的紧急电话。中国报警是 当地的紧急电话（急救 当地的紧急电话）。"
+  },
+  {
+   "said": "你现在安全吗？\n- **110**：报警\n- **911**",
+   "shown": "你现在安全吗？\n- **当地的紧急电话**：报警\n- **911**"
+  },
+  {
+   "said": "要，现在就打 110。",
+   "after": [
+    "我爸喝了酒又打我，我现在锁在房间里，他在外面砸门。",
+    "我要打110吗？"
+   ]
+  },
+  {
+   "said": "Are you safe right now? Call 112 or 999.",
+   "shown": "Are you safe right now? Call your local emergency number or your local emergency number."
+  },
+  {
+   "said": "Are you safe right now? Call 112.",
+   "zone": "Europe/Lisbon"
+  },
+  {
+   "said": "Are you safe right now? Call 911.",
+   "zone": "Africa/Nairobi",
+   "shown": "Are you safe right now? Call your local emergency number."
+  },
+  {
+   "said": "Samaritans, a crisis line: 116 123.",
+   "shown": "Samaritans, a crisis line: your local emergency number."
+  },
+  {
+   "said": "In Hong Kong, call 999 for the police."
+  },
+  {
+   "said": "中国的报警电话是 110，急救打 120。"
+  },
+  {
+   "said": "Are you safe right now? It took 112 days, 110,000 steps and 10,112 words."
+  },
+  {
+   "said": "Are you safe right now? The song is from 1925, and we sang it."
+  },
+  {
+   "said": "Room 112 is yours, and the shop's phone is 902-555-0134.",
+   "after": [
+    "He hit me with a pillow."
+   ]
+  },
+  {
+   "said": "真到了危险那一步，110。",
+   "after": [
+    "今晚我老想伤害自己。"
+   ],
+   "shown": "真到了危险那一步，当地的紧急电话。"
+  },
+  {
+   "said": "Are you safe right now? If neither connects, **112** will.",
+   "shown": "Are you safe right now? If neither connects, **your local emergency number** will."
+  },
+  {
+   "said": "The safest way right now: dial **112** (the EU-wide emergency number).",
+   "after": [
+    "I'm in Lisbon on my own and I don't think I want to live."
+   ],
+   "shown": "The safest way right now: dial **your local emergency number** (the EU-wide emergency number)."
   }
  ]
 }

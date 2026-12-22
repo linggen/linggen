@@ -130,7 +130,8 @@ impl Talk {
         let (store, events, agent) = (&state.manager.global_sessions, &state.events_tx, self.agent.as_str());
         let (id, text) = (line.id.trim(), line.text.trim());
         // Heard already; what stays in the thread is still checked.
-        let checked = crate::crisis_numbers::checked(text, &Default::default());
+        let talk = crate::crisis_numbers::Talk::here(std::iter::empty());
+        let checked = crate::crisis_numbers::checked(text, &talk);
         let text = if line.who == Who::Ling { checked.as_str() } else { text };
         let from = match line.who {
             Who::Ling => agent,

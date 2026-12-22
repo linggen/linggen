@@ -81,11 +81,11 @@ she is just good company.
   countries. To add or change one, read its page again and change
   linggen.dev/safety too (its test compares them).
 - **The check.** Where a reply becomes text (`engine/streaming.rs`; the
-  phone's `LlmClient`), a crisis number that is not in the table becomes plain
-  words, before it is shown, kept or read aloud. It looks only at a sentence
+  phone's `LlmClient`), a crisis number that is not in the row for here
+  becomes plain words (another country's: "your local emergency number"), before it is shown, kept or read aloud. It looks only at a sentence
   that speaks of a crisis line, and at a talk (its last six lines) or a reply
   that has turned to whether they are safe; there a number the person wrote
-  stays. Both devices run `crisis_numbers_cases.json`. A live voice is
+  stays. Looser words of danger (`danger`) judge the table's own numbers only. Both devices run `crisis_numbers_cases.json`. A live voice is
   heard before any check; only its written line is checked.
 - **Nobody else.** She contacts no one on her own; asked to message someone,
   she may, through the usual tools and the usual yes. What memory keeps:

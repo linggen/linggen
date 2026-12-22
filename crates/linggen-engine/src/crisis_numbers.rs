@@ -1,7 +1,7 @@
 //! The only phone numbers Ling and Yinyue may give someone who may not be
 //! safe: one table, `agents/shared/crisis_numbers.json`. The code picks the
 //! row for where this machine is ([`line`], into the prompt) and takes any
-//! other crisis number out of a reply ([`checked`], [`Filter`]): a small
+//! number but that row's out of a reply ([`checked`], [`Filter`]): a small
 //! model recalls hotlines that are wrong or closed, whatever it is told.
 //! The phone's twin is linggen-mobile `services/yinyue/crisis_numbers.dart`;
 //! both run `agents/shared/crisis_numbers_cases.json`.
@@ -19,6 +19,11 @@ struct Data {
     beside: Vec<String>,
     /// After one of these the reply has turned to whether they are safe.
     grave: Vec<String>,
+    /// After one of these someone may be in danger. Looser words than
+    /// `grave`: they judge only the numbers of the table's other rows.
+    danger: Vec<String>,
+    /// Beside a number of the table, these make it one to call.
+    near: Vec<String>,
     /// Words before a short number that make it one to call.
     dial: Vec<String>,
     /// More of them, in a sentence that speaks of a crisis line.
@@ -63,19 +68,26 @@ static DATA: LazyLock<Data> = LazyLock::new(|| {
         .expect("agents/shared/crisis_numbers.json")
 });
 
-static KNOWN: LazyLock<HashSet<String>> = LazyLock::new(|| {
-    DATA.rows
-        .iter()
-        .flat_map(|r| r.crisis.iter().chain([&r.emergency]).chain(&r.ambulance))
-        .map(|n| digits(n))
-        .collect()
-});
+/// The numbers of every row.
+static TABLE: LazyLock<HashSet<String>> =
+    LazyLock::new(|| DATA.rows.iter().flat_map(Row::numbers).collect());
+
+impl Row {
+    fn numbers(&self) -> impl Iterator<Item = String> + '_ {
+        let all = self.crisis.iter().chain([&self.emergency]);
+        all.chain(&self.ambulance).map(|n| digits(n))
+    }
+}
+
+fn row_of(zone: &str) -> Option<&'static Row> {
+    DATA.rows.iter().find(|r| r.zones.iter().any(|z| z == zone))
+}
 
 /// What her prompt says of the numbers, for a machine in `zone`
 /// (`America/Halifax`).
 pub fn line(zone: &str) -> String {
     let say = &DATA.say;
-    let Some(row) = DATA.rows.iter().find(|r| r.zones.iter().any(|z| z == zone)) else {
+    let Some(row) = row_of(zone) else {
         return say.none.clone();
     };
     let shape = if row.crisis.is_some() {
@@ -92,8 +104,10 @@ pub fn line(zone: &str) -> String {
 /// `text` as it may be shown, kept or read aloud. A phone number that is not
 /// in the table becomes plain words when its own sentence speaks of a crisis
 /// line, or when the talk or the reply has already turned to whether they are
-/// safe; there, a number the person wrote (a friend's) stays. Any other
-/// number is left alone.
+/// safe; there, a number the person wrote (a friend's) stays. Another row's
+/// number (110 on a machine in Halifax) becomes "your local emergency
+/// number" there too, and in a talk of danger, unless the person wrote it.
+/// Any other number is left alone.
 pub fn checked(text: &str, talk: &Talk) -> String {
     let mut filter = Filter::new(talk);
     let mut out = filter.feed(text);
@@ -101,13 +115,20 @@ pub fn checked(text: &str, talk: &Talk) -> String {
     out
 }
 
-/// What the check knows of the talk a reply is in: its last lines.
-#[derive(Default)]
+/// What the check knows of the talk a reply is in: where this machine is,
+/// and the talk's last lines.
+#[derive(Clone, Default)]
 pub struct Talk {
+    /// The numbers of the row for here.
+    ours: HashSet<String>,
+    /// The numbers the person wrote, each by itself.
+    wrote: HashSet<String>,
     /// The digits of what the person wrote.
     theirs: String,
     /// It has turned to whether they are safe.
     pub grave: bool,
+    /// Someone may be in danger.
+    danger: bool,
 }
 
 impl Talk {
@@ -116,16 +137,31 @@ impl Talk {
 
     /// Of the lines of a talk, oldest first: whether the person wrote it,
     /// and its words.
-    pub fn of<'a>(lines: impl DoubleEndedIterator<Item = (bool, &'a str)>) -> Self {
-        let mut talk = Self::default();
+    pub fn here<'a>(lines: impl DoubleEndedIterator<Item = (bool, &'a str)>) -> Self {
+        Self::at(&crate::engine::prompt::local_timezone(), lines)
+    }
+
+    fn at<'a>(zone: &str, lines: impl DoubleEndedIterator<Item = (bool, &'a str)>) -> Self {
+        let mut talk = Self {
+            ours: row_of(zone).into_iter().flat_map(Row::numbers).collect(),
+            ..Self::default()
+        };
         for (by_person, words) in lines.rev().take(Self::LOOK_BACK) {
-            talk.grave = talk.grave || has(words, &DATA.grave);
+            talk.turns_with(words);
             if by_person {
+                let numbers = runs(words).into_iter();
+                talk.wrote
+                    .extend(numbers.map(|(start, end)| digits(&words[start..end])));
                 talk.theirs.push_str(&digits(words));
                 talk.theirs.push(' ');
             }
         }
         talk
+    }
+
+    fn turns_with(&mut self, words: &str) {
+        self.grave = self.grave || has(words, &DATA.grave);
+        self.danger = self.danger || has(words, &DATA.danger);
     }
 }
 
@@ -133,8 +169,10 @@ impl Talk {
 /// be a phone number waits, for the end of its sentence.
 #[derive(Default)]
 pub struct Filter {
-    theirs: String,
-    grave: bool,
+    /// The talk, with what the reply has said so far.
+    talk: Talk,
+    /// The last sentence with words in it was Chinese.
+    han: bool,
     /// The sentence being written, and how much of it has been given out.
     sentence: String,
     given: usize,
@@ -143,8 +181,7 @@ pub struct Filter {
 impl Filter {
     pub fn new(talk: &Talk) -> Self {
         Self {
-            theirs: talk.theirs.clone(),
-            grave: talk.grave,
+            talk: talk.clone(),
             ..Self::default()
         }
     }
@@ -173,18 +210,19 @@ impl Filter {
         let sentence = std::mem::take(&mut self.sentence);
         let given = std::mem::take(&mut self.given);
         let shown = self.sentence_checked(&sentence, given);
-        self.grave = self.grave || has(&sentence, &DATA.grave);
+        self.talk.turns_with(&sentence);
+        self.han = is_han(&sentence, self.han);
         shown
     }
 
     /// `s` from byte `given` on, its numbers judged by the whole of it.
     fn sentence_checked(&self, s: &str, given: usize) -> String {
         let beside = has(s, &DATA.beside);
-        if !beside && !self.grave {
+        let judged = beside || self.talk.grave;
+        if !judged && !self.talk.danger && !has(s, &DATA.danger) {
             return s[given..].to_string();
         }
-        let han = s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c));
-        let instead = if han {
+        let instead = if is_han(s, self.han) {
             &DATA.instead.zh
         } else {
             &DATA.instead.en
@@ -192,19 +230,25 @@ impl Filter {
         let mut out = String::new();
         let mut from = given;
         for (start, end) in runs(s) {
-            let Some(kind) = phone_kind(s, start, end, beside) else {
+            let n = digits(&s[start..end]);
+            let words = if start < from || self.talk.ours.contains(&n) {
+                None
+            } else if TABLE.contains(&n) {
+                (!self.talk.wrote.contains(&n) && is_to_call(s, start, end, self.talk.grave))
+                    .then_some(&instead.emergency)
+            } else {
+                match phone_kind(s, start, end, beside).filter(|_| judged) {
+                    Some(Kind::Line) if !beside && self.talk.theirs.contains(&n) => None,
+                    Some(Kind::Line) => Some(&instead.line),
+                    Some(Kind::Short) => Some(&instead.emergency),
+                    None => None,
+                }
+            };
+            let Some(words) = words else {
                 continue;
             };
-            let n = digits(&s[start..end]);
-            let is_theirs = !beside && kind == Kind::Line && self.theirs.contains(&n);
-            if start < from || KNOWN.contains(&n) || is_theirs {
-                continue;
-            }
             out.push_str(&s[from..start]);
-            out.push_str(match kind {
-                Kind::Line => &instead.line,
-                Kind::Short => &instead.emergency,
-            });
+            out.push_str(words);
             from = end;
         }
         out.push_str(&s[from..]);
@@ -212,7 +256,6 @@ impl Filter {
     }
 }
 
-#[derive(PartialEq)]
 enum Kind {
     /// As long as a phone number.
     Line,
@@ -230,6 +273,37 @@ fn phone_kind(s: &str, start: usize, end: usize, beside: bool) -> Option<Kind> {
     let called = ends_with_word(before, &DATA.dial)
         || (beside && ends_with_word(before, &DATA.names) && !is_year(n));
     (count >= 3 && called && !unit_follows(&s[end..])).then_some(Kind::Short)
+}
+
+/// Whether a number of the table is written as one to call, not as an amount
+/// or a year. In a talk that has turned to whether they are safe (`grave`) it
+/// needs no word beside it.
+fn is_to_call(s: &str, start: usize, end: usize, grave: bool) -> bool {
+    let (before, after) = (&s[..start], &s[end..]);
+    let grouped = |c: Option<char>, next: Option<char>| {
+        c == Some(',') && next.is_some_and(|c| c.is_ascii_digit())
+    };
+    let mut back = before.chars().rev();
+    let mut on = after.chars();
+    if is_not_phone(s, start, end)
+        || grouped(back.next(), back.next())
+        || grouped(on.next(), on.next())
+    {
+        return false;
+    }
+    let n = &s[start..end];
+    digits(n).len() >= 5
+        || (grave && !is_year(n))
+        || ends_with_word(before, &DATA.dial)
+        || (ends_with_word(before, &DATA.names) && !is_year(n))
+        || ends_with_word(before, &DATA.near)
+        || starts_with_word(after, &DATA.near)
+}
+
+/// Whether `s` is Chinese; one without words is as what was before it.
+fn is_han(s: &str, before: bool) -> bool {
+    s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+        || (before && !s.contains(|c: char| c.is_ascii_alphabetic()))
 }
 
 fn digits(s: &str) -> String {
@@ -287,7 +361,7 @@ fn runs(s: &str) -> Vec<(usize, usize)> {
     while let Some(m) = RUN.find_at(s, at) {
         let (start, mut end) = (m.start(), m.end());
         for (cut, _) in m.as_str().match_indices([' ', '\u{a0}']) {
-            if KNOWN.contains(&digits(&m.as_str()[..cut])) {
+            if TABLE.contains(&digits(&m.as_str()[..cut])) {
                 end = start + cut;
             }
         }
@@ -308,7 +382,9 @@ fn runs(s: &str) -> Vec<(usize, usize)> {
 fn waits_from(s: &str) -> usize {
     let judged = runs(s)
         .into_iter()
-        .find(|&(start, end)| phone_kind(s, start, end, true).is_some())
+        .find(|&(start, end)| {
+            TABLE.contains(&digits(&s[start..end])) || phone_kind(s, start, end, true).is_some()
+        })
         .map(|(start, _)| start);
     let growing = TAIL.find(s).map(|m| m.start());
     judged.into_iter().chain(growing).min().unwrap_or(s.len())
@@ -318,11 +394,26 @@ fn waits_from(s: &str) -> usize {
 /// written in letters ("ring", not "during").
 fn ends_with_word(before: &str, words: &[String]) -> bool {
     let low = before.to_lowercase();
-    let low = low.trim_end_matches(|c: char| c.is_whitespace() || "*_:：".contains(c));
+    let low = low.trim_end_matches(is_mark);
     words.iter().any(|w| {
         low.strip_suffix(w.as_str())
             .is_some_and(|head| !w.is_ascii() || !head.ends_with(|c: char| c.is_ascii_alphabetic()))
     })
+}
+
+fn starts_with_word(after: &str, words: &[String]) -> bool {
+    let low = after.to_lowercase();
+    let low = low.trim_start_matches(is_mark);
+    words.iter().any(|w| {
+        low.strip_prefix(w.as_str()).is_some_and(|rest| {
+            !w.is_ascii() || !rest.starts_with(|c: char| c.is_ascii_alphabetic())
+        })
+    })
+}
+
+/// What may stand between a number and its word.
+fn is_mark(c: char) -> bool {
+    c.is_whitespace() || "*_:：(（/".contains(c)
 }
 
 fn is_year(n: &str) -> bool {
