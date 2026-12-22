@@ -341,7 +341,7 @@ pub struct AgentEngine {
     /// override is active, so fallback state doesn't persist.
     pub default_model_id: String,
     /// Whether the agent declares a model of its own (its `model:` or the
-    /// config's override of it), set when the manager builds the engine. A
+    /// config's override of it), written only by `read_settings`. A
     /// Task child that declares none runs on its parent's model.
     pub declares_own_model: bool,
     /// Per-agent reasoning-effort override from the agent spec ("low"|"medium"|
@@ -362,6 +362,9 @@ pub struct AgentEngine {
     pub spec: Option<AgentSpec>,
     pub spec_system_prompt: Option<String>,
     pub agent_id: Option<String>,
+    /// Where the agent's file was found, so a saved one is read again
+    /// (`read_spec`). `None`: the spec was given, not read from a file.
+    pub(crate) spec_root: Option<PathBuf>,
     // Rolling observations with metadata that we feed back to the model.
     pub(crate) observations: Vec<ObservationRecord>,
     pub context_records: Vec<ContextRecord>,
@@ -797,6 +800,7 @@ impl AgentEngine {
             model_manager,
             default_model_id: model_id.clone(),
             declares_own_model: false,
+            spec_root: None,
             model_id,
             reasoning_effort: None,
             forced_effort: None,
@@ -996,11 +1000,12 @@ impl AgentEngine {
         // installed skill-declared tools); currently nothing to do.
     }
 
-    /// Read what this engine takes from outside itself — the installed
-    /// skills (`available_skills_metadata`), the config's limits and safety
+    /// Read what this engine takes from outside itself — its agent's file,
+    /// the installed skills (`available_skills_metadata`), the config's limits and safety
     /// settings, the routing chain, the model list and the agent's default
     /// model — when any of it changed since this engine last read it
-    /// (`mark_skills_changed`, `mark_settings_changed`), or never did. The
+    /// (`mark_skills_changed`, `mark_settings_changed`,
+    /// `mark_agents_changed`), or never did. The
     /// one reader: at build and at the start of each turn, so a change
     /// reaches a live session at its next turn without dropping its engine
     /// (and what it holds: its prompt, what the person declined, its plan).
@@ -1015,8 +1020,22 @@ impl AgentEngine {
         self.available_skills_metadata = manager.skills.list_metadata().await;
         self.installed_skills = manager.skills.list_skills().await;
         self.installed_skills.sort_by(|a, b| a.name.cmp(&b.name));
+        self.read_spec(manager).await;
         self.read_settings(manager).await;
         self.read_at = Some(now);
+    }
+
+    /// The agent's file again. One that is gone, or cannot be read, leaves
+    /// the open chat on what it has.
+    async fn read_spec(&mut self, manager: &crate::engine::agent::AgentManager) {
+        let (Some(root), Some(agent_id)) = (&self.spec_root, &self.agent_id) else {
+            return;
+        };
+        match manager.agents.find(root, agent_id).await {
+            Ok(Some(file)) => self.set_spec(agent_id.clone(), file.spec, file.system_prompt),
+            Ok(None) => {}
+            Err(err) => tracing::warn!("Agent file of {agent_id} not read again: {err}"),
+        }
     }
 
     async fn read_settings(&mut self, manager: &crate::engine::agent::AgentManager) {
@@ -1026,6 +1045,15 @@ impl AgentEngine {
         self.default_models = config.routing.default_models.clone();
         self.allow_model_fallback = config.routing.model_fallback;
         let frontmatter = self.spec.as_ref().and_then(|s| s.model.clone());
+        self.declares_own_model = self.agent_id.as_deref().is_some_and(|agent| {
+            crate::engine::agent::AgentManager::declared_model(
+                &config,
+                &models,
+                agent,
+                frontmatter.clone(),
+            )
+            .is_some()
+        });
         let default = self.agent_id.as_deref().and_then(|agent| {
             crate::engine::agent::AgentManager::default_model_for(
                 &config,

@@ -79,9 +79,6 @@ pub(crate) async fn skills_changed(
     if let Err(err) = &loaded {
         tracing::warn!("Failed to reload skills: {err}");
     }
-    if let Some(root) = project_root {
-        let _ = state.manager.invalidate_agent_cache(&root.to_path_buf(), None).await;
-    }
     state.manager.mark_skills_changed();
     match change {
         SkillsChange::OnDisk => state.missions.reload(),

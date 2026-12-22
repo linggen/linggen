@@ -36,6 +36,11 @@ a destructive call asks for the same yes. No phone pack is withheld by a
 place yet.
 Both share the [world and memory](session.md#beside-the-turn).
 
+An agent's file saved or removed in Settings → Agents reaches every open chat
+at its next turn (`AgentEngine::read_spec`): the chat keeps its history and
+its place, a turn already running ends on the old file, and a chat whose
+file is gone goes on with what it had.
+
 ### Who answers
 
 An explicit address goes to that member. Otherwise Ling answers when seated,

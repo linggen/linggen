@@ -362,9 +362,7 @@ pub(crate) async fn upsert_agent_file_api(
     if let Err(err) = std::fs::write(&full_path, &req.content) {
         return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
     }
-    if let Err(err) = state.manager.invalidate_agent_cache(&root, None).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
-    }
+    state.manager.mark_agents_changed();
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
     Json(AgentFileWriteResponse {
         path: rel,
@@ -391,9 +389,7 @@ pub(crate) async fn delete_agent_file_api(
     if let Err(err) = std::fs::remove_file(&full_path) {
         return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
     }
-    if let Err(err) = state.manager.invalidate_agent_cache(&root, None).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
-    }
+    state.manager.mark_agents_changed();
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
     StatusCode::OK.into_response()
 }
@@ -401,13 +397,9 @@ pub(crate) async fn delete_agent_file_api(
 /// Reload agents from disk by invalidating the agent cache.
 pub(crate) async fn reload_agents(
     State(state): State<Arc<ServerState>>,
-    Json(body): Json<serde_json::Value>,
+    Json(_body): Json<serde_json::Value>,
 ) -> impl IntoResponse {
-    let project_root = body.get("project_root").and_then(|v| v.as_str());
-    if let Some(root) = project_root {
-        let root_buf = std::path::PathBuf::from(root);
-        let _ = state.manager.invalidate_agent_cache(&root_buf, None).await;
-    }
+    state.manager.mark_agents_changed();
     state.manager.load_met_declarations().await;
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
     Json(serde_json::json!({ "ok": true })).into_response()

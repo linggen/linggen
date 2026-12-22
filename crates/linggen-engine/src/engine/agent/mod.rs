@@ -63,9 +63,10 @@ pub struct AgentManager {
     /// Live engines, one per (session, member agent, side of Ling). Private:
     /// engines are added by `get_or_create_session_agent` (the text side)
     /// and `voice_engine` (a live talk's), and removed only with their
-    /// session (`remove_session_engine`). A change of settings, models or
-    /// skills never drops them — it is `mark_settings_changed` /
-    /// `mark_skills_changed`, and each engine reads it at its next turn.
+    /// session (`remove_session_engine`). A change of settings, models,
+    /// skills or agent files never drops them — it is `mark_settings_changed` /
+    /// `mark_skills_changed` / `mark_agents_changed`, and each engine reads
+    /// it at its next turn.
     session_engines: Mutex<HashMap<(String, String, Side), Arc<Mutex<AgentEngine>>>>,
     /// Each session's turn lock: one turn of the text side runs at a time in
     /// a session, whichever member's. Held for the whole turn, taken before
@@ -117,8 +118,9 @@ pub struct AgentManager {
     /// her voice's fan-out, which is sync, reads it per line.
     daily_session: AtomicBool,
     /// How many times what engines read from outside themselves has changed
-    /// since boot: the skills on disk or the settings and models. Only
-    /// [`Self::mark_skills_changed`] and [`Self::mark_settings_changed`] move
+    /// since boot: the skills or agent files on disk, or the settings and
+    /// models. Only [`Self::mark_skills_changed`],
+    /// [`Self::mark_settings_changed`] and [`Self::mark_agents_changed`] move
     /// it; each engine compares it at its next turn and reads again
     /// (`read_changes_if_any`).
     changes_generation: std::sync::atomic::AtomicU64,
@@ -186,7 +188,7 @@ impl AgentManager {
     /// a Task child, the parent's model (`AgentEngine::run_as_child`) — or the
     /// routing default. The one place "does this agent declare a model" is
     /// decided; `resolve_model_id` starts from it.
-    fn declared_model(
+    pub(crate) fn declared_model(
         config: &Config,
         models: &ModelManager,
         agent_id: &str,
@@ -347,14 +349,6 @@ impl AgentManager {
             agent_spec.spec.model.clone(),
             true,
         )?;
-        let declares_own_model = Self::declared_model(
-            &config,
-            &models,
-            normalized_id,
-            agent_spec.spec.model.clone(),
-        )
-        .is_some();
-
         let mut engine = AgentEngine::new(
             EngineConfig::from_app_config(&config, project_root.to_path_buf(), self.interface_mode),
             models,
@@ -362,7 +356,7 @@ impl AgentManager {
             AgentRole::Lead,
         )?;
 
-        engine.declares_own_model = declares_own_model;
+        engine.spec_root = Some(project_root.to_path_buf());
         engine.set_spec(
             normalized_id.to_string(),
             agent_spec.spec,
@@ -459,6 +453,13 @@ impl AgentManager {
     /// `apply_config` and the server's `reload_models`, the two places the
     /// settings or models are replaced.
     pub fn mark_settings_changed(&self) {
+        self.mark_changed();
+    }
+
+    /// An agent's file was saved or removed: every engine reads its own
+    /// again at its next turn — dropping none, as for skills. Called by the
+    /// two routes that write agent files.
+    pub fn mark_agents_changed(&self) {
         self.mark_changed();
     }
 
@@ -1012,33 +1013,6 @@ impl AgentManager {
         matches!(self.agents.find(project_root, agent_id).await, Ok(Some(_)))
     }
 
-    pub async fn invalidate_agent_cache(
-        &self,
-        project_root: &PathBuf,
-        agent_id: Option<&str>,
-    ) -> Result<()> {
-        let project_root = Self::canonical_project_root(project_root);
-        let key = project_root.to_string_lossy().to_string();
-        let ctx = {
-            let projects = self.projects.lock().await;
-            projects.get(&key).cloned()
-        };
-        let Some(ctx) = ctx else {
-            return Ok(());
-        };
-
-        let mut agents = ctx.agents.lock().await;
-        if let Some(agent_id) = agent_id {
-            let normalized = Self::normalize_agent_id(agent_id);
-            agents.remove(&normalized);
-            info!("Invalidated cached agent '{}' for {}", normalized, key);
-        } else {
-            agents.clear();
-            info!("Invalidated all cached agents for {}", key);
-        }
-        Ok(())
-    }
-
     pub async fn upsert_working_place(
         &self,
         repo_path: &str,
@@ -1153,16 +1127,7 @@ impl AgentManager {
             crate::logging::set_log_level(level);
         }
 
-        // Project-level cached agents are rebuilt on next use; session
-        // engines are kept — each reads the new settings at its next turn.
-        let keys: Vec<String> = {
-            let projects = self.projects.lock().await;
-            projects.keys().cloned().collect()
-        };
-        for key in keys {
-            let root = PathBuf::from(&key);
-            let _ = self.invalidate_agent_cache(&root, None).await;
-        }
+        // Session engines are kept: each reads the new settings at its next turn.
         self.mark_settings_changed();
 
         let _ = self.events.send((AgentEvent::StateUpdated, None));

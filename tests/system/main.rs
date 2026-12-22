@@ -13,6 +13,7 @@ mod account_data;
 mod account_memory;
 mod account_sessions;
 mod account_stores;
+mod agent_files;
 mod app_door;
 mod app_index;
 mod assets;
