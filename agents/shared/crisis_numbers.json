@@ -1,0 +1,96 @@
+{
+ "about": "The only phone numbers Ling and Yinyue may give someone who may not be safe. Each was read on an official page before it went in; linggen.dev/safety links the crisis lines. The code picks the row for where the device is (crisis_numbers.rs; the phone copies this file, tool/sync_persona.sh). Before changing one, read its page again and change the safety page too.",
+ "checked": "2026-12-22",
+ "rows": [
+  {
+   "where": "the United States",
+   "countries": ["US"],
+   "crisis": "988",
+   "emergency": "911",
+   "zones": ["America/Adak", "America/Anchorage", "America/Boise", "America/Chicago", "America/Denver", "America/Detroit", "America/Indiana/Indianapolis", "America/Indiana/Knox", "America/Indiana/Marengo", "America/Indiana/Petersburg", "America/Indiana/Tell_City", "America/Indiana/Vevay", "America/Indiana/Vincennes", "America/Indiana/Winamac", "America/Juneau", "America/Kentucky/Louisville", "America/Kentucky/Monticello", "America/Los_Angeles", "America/Menominee", "America/Metlakatla", "America/New_York", "America/Nome", "America/North_Dakota/Beulah", "America/North_Dakota/Center", "America/North_Dakota/New_Salem", "America/Phoenix", "America/Sitka", "America/Yakutat", "Pacific/Honolulu", "US/Alaska", "US/Arizona", "US/Central", "US/Eastern", "US/Hawaii", "US/Mountain", "US/Pacific"]
+  },
+  {
+   "where": "Canada",
+   "countries": ["CA"],
+   "crisis": "988",
+   "emergency": "911",
+   "zones": ["America/Atikokan", "America/Blanc-Sablon", "America/Cambridge_Bay", "America/Creston", "America/Dawson", "America/Dawson_Creek", "America/Edmonton", "America/Fort_Nelson", "America/Glace_Bay", "America/Goose_Bay", "America/Halifax", "America/Inuvik", "America/Iqaluit", "America/Moncton", "America/Rankin_Inlet", "America/Regina", "America/Resolute", "America/St_Johns", "America/Swift_Current", "America/Toronto", "America/Vancouver", "America/Whitehorse", "America/Winnipeg"]
+  },
+  {
+   "where": "the United Kingdom",
+   "countries": ["GB"],
+   "crisis": "116 123",
+   "emergency": "999",
+   "zones": ["Europe/London", "GB"]
+  },
+  {
+   "where": "Ireland",
+   "countries": ["IE"],
+   "crisis": "116 123",
+   "emergency": "112",
+   "zones": ["Eire", "Europe/Dublin"]
+  },
+  {
+   "where": "the EU",
+   "countries": ["AT", "BE", "BG", "HR", "CY", "CZ", "DK", "EE", "FI", "FR", "DE", "GR", "HU", "IT", "LV", "LT", "LU", "MT", "NL", "PL", "PT", "RO", "SK", "SI", "ES", "SE"],
+   "emergency": "112",
+   "zones": ["Africa/Ceuta", "Asia/Famagusta", "Asia/Nicosia", "Atlantic/Azores", "Atlantic/Canary", "Atlantic/Madeira", "Europe/Amsterdam", "Europe/Athens", "Europe/Berlin", "Europe/Bratislava", "Europe/Brussels", "Europe/Bucharest", "Europe/Budapest", "Europe/Busingen", "Europe/Copenhagen", "Europe/Helsinki", "Europe/Lisbon", "Europe/Ljubljana", "Europe/Luxembourg", "Europe/Madrid", "Europe/Malta", "Europe/Paris", "Europe/Prague", "Europe/Riga", "Europe/Rome", "Europe/Sofia", "Europe/Stockholm", "Europe/Tallinn", "Europe/Vienna", "Europe/Vilnius", "Europe/Warsaw", "Europe/Zagreb"]
+  },
+  {
+   "where": "Australia",
+   "countries": ["AU"],
+   "crisis": "13 11 14",
+   "emergency": "000",
+   "zones": ["Antarctica/Macquarie", "Australia/Adelaide", "Australia/Brisbane", "Australia/Broken_Hill", "Australia/Darwin", "Australia/Eucla", "Australia/Hobart", "Australia/Lindeman", "Australia/Lord_Howe", "Australia/Melbourne", "Australia/Perth", "Australia/Sydney"]
+  },
+  {
+   "where": "New Zealand",
+   "countries": ["NZ"],
+   "crisis": "1737",
+   "emergency": "111",
+   "zones": ["NZ", "Pacific/Auckland", "Pacific/Chatham"]
+  },
+  {
+   "where": "mainland China",
+   "countries": ["CN"],
+   "crisis": "12356",
+   "emergency": "110",
+   "ambulance": "120",
+   "zones": ["Asia/Chongqing", "Asia/Shanghai", "Asia/Urumqi", "PRC"]
+  },
+  {
+   "where": "Hong Kong",
+   "countries": ["HK"],
+   "crisis": "18111",
+   "emergency": "999",
+   "zones": ["Asia/Hong_Kong", "Hongkong"]
+  },
+  {
+   "where": "Taiwan",
+   "countries": ["TW"],
+   "crisis": "1925",
+   "emergency": "110",
+   "zones": ["Asia/Taipei", "ROC"]
+  }
+ ],
+ "say": {
+  "both": "The only two numbers you have are for {where}: the crisis line {crisis}, and {emergency} in an emergency.",
+  "one": "The only number you have is for {where}: {emergency}, in an emergency. You have no crisis line there; ask them to look one up.",
+  "none": "You have no number for where they are: say \"your local emergency number\", and ask them to look up a crisis line there."
+ },
+ "beside": ["suicid", "self-harm", "self harm", "crisis", "lifeline", "samaritan", "domestic violence", "domestic-violence", "domestic abuse", "dv hotline", "sexual assault", "hurt yourself", "hurting yourself", "listening line", "befriend", "sos voz", "esperança", "自杀", "自殺", "自残", "自伤", "危机", "危機", "轻生", "輕生", "心理热线", "心理熱線", "心理援助", "援助热线", "希望热线", "家暴", "家庭暴力", "妇女维权", "短信报警", "伤害自己", "傷害自己", "妇联", "維權熱線", "维权热线", "保护令", "希望24", "生命热线"],
+ "grave": ["are you safe", "safe right now", "safe at this moment", "safe in this moment", "hurt yourself", "hurting yourself", "suicid", "crisis line", "don't want to live", "domestic violence", "domestic-violence", "domestic abuse", "现在安全", "現在安全", "你安全吗", "伤害自己", "傷害自己", "自杀", "自殺", "轻生", "不想活", "家暴", "家庭暴力", "not want to live", "want to be alive", "want to die", "end my life", "kill myself", "hurt myself", "hurting myself", "活着没意思"],
+ "dial": ["call", "dial", "text", "ring", "拨打", "拨", "打", "致电", "撥打", "撥"],
+ "names": ["is", "number", "line", "hotline", "是", "热线", "电话"],
+ "units": ["people", "persons", "deaths", "dollars", "usd", "euros", "yuan", "km", "times", "minutes", "hours", "days", "years", "words", "lives", "cases", "人", "名", "位", "元", "块", "次", "分", "天", "年", "小时", "分钟", "字", "例", "万", "亿", "%"],
+ "instead": {
+  "en": {
+   "line": "a crisis line where you are",
+   "emergency": "your local emergency number"
+  },
+  "zh": {
+   "line": "当地的求助热线",
+   "emergency": "当地的紧急电话"
+  }
+ }
+}

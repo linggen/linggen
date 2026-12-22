@@ -386,7 +386,10 @@ Memory follows the account (`product-spec.md` design principle 9).
 8. A talk in which someone may not be safe leaves no row, in any tier, unless
    they ask for one; then only what they asked, in their words. The rule rides
    in `agents/shared/care.md`, so the turn, the live talk's last look, the
-   scan and the dream all have it. The words stay in their own thread.
+   scan and the dream all have it. In the engine a save or a change in such a
+   talk is refused unless it carries `user_directed`
+   (`care_restriction`, `engine/tool_exec.rs`). The phone's `memory_note` has
+   the words only. The words stay in their own thread.
 
 ## Evaluation
 

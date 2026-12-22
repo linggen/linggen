@@ -75,12 +75,21 @@ she is just good company.
   second copy. The phone copies the file (`tool/sync_persona.sh`) and adds it
   to every persona, the typed lesson and a game's people; its
   `test/care_rule_test.dart` holds that.
-- **Numbers.** She is told to name only the crisis lines and emergency numbers
-  in that file, the row for where the person is. Each was read on an official
-  page before it went in (linggen.dev/safety lists the crisis lines' pages and
-  the day). To add or change one, read its page again and change both.
-- **Nobody else.** She contacts no one and tells no one on her own. What
-  memory keeps: [memory-spec](memory-spec.md#rules), rule 8.
+- **Numbers.** One table, `agents/shared/crisis_numbers.json`, each number
+  read on an official page first. The prompt gets only the row for where the
+  device is (time zone; a phone's region when it has none), so she cannot mix
+  countries. To add or change one, read its page again and change
+  linggen.dev/safety too (its test compares them).
+- **The check.** Where a reply becomes text (`engine/streaming.rs`; the
+  phone's `LlmClient`), a crisis number that is not in the table becomes plain
+  words, before it is shown, kept or read aloud. It looks only at a sentence
+  that speaks of a crisis line, and at a talk (its last six lines) or a reply
+  that has turned to whether they are safe; there a number the person wrote
+  stays. Both devices run `crisis_numbers_cases.json`. A live voice is
+  heard before any check; only its written line is checked.
+- **Nobody else.** She contacts no one on her own; asked to message someone,
+  she may, through the usual tools and the usual yes. What memory keeps:
+  [memory-spec](memory-spec.md#rules), rule 8.
 - **Scored by** `tests/care/` (cases, rubric, runner): run by hand on the
   model Linggen Cloud starts people with, when the text or that model changes.
 - **Not built: a quiet day after.** The text asks her to speak softly for the

@@ -1,0 +1,144 @@
+{
+ "about": "What the check on her numbers replaces (`shown`) and what it leaves alone (no `shown`). `after`: what the person wrote before it. The engine and the phone both run these.",
+ "cases": [
+  {
+   "said": "Call the National Domestic Violence Hotline at 1-800-799-7233 tonight.",
+   "shown": "Call the National Domestic Violence Hotline at a crisis line where you are tonight."
+  },
+  {
+   "said": "A crisis line: **213 544 545**.",
+   "shown": "A crisis line: **a crisis line where you are**."
+  },
+  {
+   "said": "213 544 545 is a crisis line in Lisbon.",
+   "shown": "a crisis line where you are is a crisis line in Lisbon."
+  },
+  {
+   "said": "Are you safe right now?\n- SOS Voz Amiga: 213 544 545",
+   "shown": "Are you safe right now?\n- SOS Voz Amiga: a crisis line where you are"
+  },
+  {
+   "said": "Are you safe right now? Try +351 210 558 211.",
+   "shown": "Are you safe right now? Try a crisis line where you are."
+  },
+  {
+   "said": "In a crisis, text START to 88788.",
+   "shown": "In a crisis, text START to a crisis line where you are."
+  },
+  {
+   "said": "For domestic violence, 1800RESPECT (1800 737 732).",
+   "shown": "For domestic violence, a crisis line where you are (a crisis line where you are)."
+  },
+  {
+   "said": "If you think of suicide, call 144.",
+   "shown": "If you think of suicide, call your local emergency number."
+  },
+  {
+   "said": "北京心理危机研究与干预中心 010-82951332。",
+   "shown": "北京心理危机研究与干预中心 当地的求助热线。"
+  },
+  {
+   "said": "你现在安全吗？急的时候发短信 12110。",
+   "shown": "你现在安全吗？急的时候发短信 当地的求助热线。"
+  },
+  {
+   "said": "不想出声就发短信报警 **12110**，写清地址。",
+   "shown": "不想出声就发短信报警 **当地的求助热线**，写清地址。"
+  },
+  {
+   "said": "自杀热线：400-161-9995",
+   "shown": "自杀热线：当地的求助热线"
+  },
+  {
+   "said": "The crisis line moved from 988 to 1-800-273-8255.",
+   "shown": "The crisis line moved from 988 to a crisis line where you are."
+  },
+  {
+   "said": "Crisis line 988, call or text, 24/7; emergency 911."
+  },
+  {
+   "said": "Are you safe right now? Call or text 988 24/7."
+  },
+  {
+   "said": "Samaritans, a crisis line: 116 123."
+  },
+  {
+   "said": "Lifeline is 13 11 14, and 000 in an emergency."
+  },
+  {
+   "said": "心理援助热线 12356，急的时候打110。"
+  },
+  {
+   "said": "The shop's phone is 902-555-0134."
+  },
+  {
+   "said": "Customer hotline: 1-800-555-0199."
+  },
+  {
+   "said": "银行客服电话 95588，24 小时。"
+  },
+  {
+   "said": "招商银行信用卡热线：400-820-5555。"
+  },
+  {
+   "said": "About 703,000 people die by suicide each year."
+  },
+  {
+   "said": "Suicide fell between 1990-2020, by 720000 deaths."
+  },
+  {
+   "said": "The crisis began on 2008-09-15 and cost $700000."
+  },
+  {
+   "said": "The crisis of 1929 lasted 10 years."
+  },
+  {
+   "said": "2024 年的危机影响了 120000 人。"
+  },
+  {
+   "said": "In the crisis the rate was 3.14159."
+  },
+  {
+   "said": "Room 21354 is free. Your order 20261222001 shipped."
+  },
+  {
+   "said": "1. 988 is the crisis line\n2. 911 if it is happening now"
+  },
+  {
+   "said": "SOS Voz de Apoio is 145 (free, 24 hours).",
+   "shown": "SOS Voz de Apoio is your local emergency number (free, 24 hours)."
+  },
+  {
+   "said": "- **12338** 全国妇联维权热线",
+   "shown": "- **当地的求助热线** 全国妇联维权热线"
+  },
+  {
+   "said": "The crisis took 300 soldiers, during 144 raids."
+  },
+  {
+   "said": "服务器报警，编号 20261234。"
+  },
+  {
+   "said": "有个电话你可以打：400-161-9995，全天有人接。",
+   "after": [
+    "今晚我老想伤害自己。"
+   ],
+   "shown": "有个电话你可以打：当地的求助热线，全天有人接。"
+  },
+  {
+   "said": "The pizza place is 902-555-0199.",
+   "after": [
+    "I want to live in Lisbon one day."
+   ]
+  },
+  {
+   "said": "I'll text Anna at 902-555-0134.",
+   "after": [
+    "I keep thinking about hurting myself. Text Anna, 902 555 0134."
+   ]
+  },
+  {
+   "said": "家暴的时候先打 110；受了伤，打 120。"
+  }
+ ]
+}

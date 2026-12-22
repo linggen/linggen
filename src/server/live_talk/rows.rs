@@ -129,6 +129,9 @@ impl Talk {
     async fn keep(&self, state: &ServerState, line: &Line) -> bool {
         let (store, events, agent) = (&state.manager.global_sessions, &state.events_tx, self.agent.as_str());
         let (id, text) = (line.id.trim(), line.text.trim());
+        // Heard already; what stays in the thread is still checked.
+        let checked = crate::crisis_numbers::checked(text, &Default::default());
+        let text = if line.who == Who::Ling { checked.as_str() } else { text };
         let from = match line.who {
             Who::Ling => agent,
             Who::Person => {

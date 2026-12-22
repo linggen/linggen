@@ -109,6 +109,20 @@ pub fn normalize(tag: &str) -> String {
     }
 }
 
+/// Whether `text` is written in Chinese: it begins with a Han character, has
+/// no fewer of them than words in other letters, and no Japanese kana.
+pub fn is_chinese(text: &str) -> bool {
+    let is_han = |c: char| ('\u{3400}'..='\u{9fff}').contains(&c);
+    let han = text.chars().filter(|&c| is_han(c)).count();
+    let other = text
+        .split(|c: char| !c.is_alphabetic() || is_han(c))
+        .filter(|word| !word.is_empty())
+        .count();
+    text.chars().find(|c| c.is_alphabetic()).is_some_and(is_han)
+        && han >= other
+        && !text.chars().any(|c| ('\u{3040}'..='\u{30ff}').contains(&c))
+}
+
 fn is_script(subtag: &str) -> bool {
     subtag.len() == 4 && subtag.chars().all(|c| c.is_ascii_alphabetic())
 }
@@ -137,6 +151,16 @@ fn chinese_script_for(subtags: &[&str]) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chinese_is_told_by_its_characters() {
+        for yes in ["今晚我老想伤害自己。", "打开 app", "你好!"] {
+            assert!(is_chinese(yes), "{yes}");
+        }
+        for no in ["", "I am tired", "What does 灵境 mean here?", "I love 北京烤鸭", "今日はとても疲れた", "123"] {
+            assert!(!is_chinese(no), "{no}");
+        }
+    }
 
     #[test]
     fn a_region_is_dropped_and_a_script_kept() {

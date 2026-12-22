@@ -1,4 +1,5 @@
 use super::types::*;
+use crate::crisis_numbers::Talk;
 use crate::engine::actions;
 use crate::engine::model_choice::FallbackReason;
 use crate::engine::render::normalize_tool_path_arg;
@@ -14,10 +15,23 @@ use tracing::warn;
 // Think-tag stripping
 // ---------------------------------------------------------------------------
 
-/// A reply as it is kept: no `<think>` blocks, and every number it writes
-/// in the plain `[turn2image1]` form (`answer_refs::plain_refs`).
-fn final_text(raw: &str) -> String {
-    crate::engine::answer_refs::plain_refs(&strip_think_tags(raw)).into_owned()
+/// A reply as it is kept: no `<think>` blocks, every number it writes in the
+/// plain `[turn2image1]` form (`answer_refs::plain_refs`), and no crisis
+/// number but the ones she has (`crisis_numbers`).
+fn final_text(raw: &str, talk: &Talk) -> String {
+    let text = strip_think_tags(raw);
+    let text = crate::engine::answer_refs::plain_refs(&text);
+    crate::crisis_numbers::checked(&text, talk)
+}
+
+/// The talk in `messages`, as the check on her numbers reads it.
+pub(crate) fn talk_of(messages: &[ChatMessage]) -> Talk {
+    let lines = messages.iter().filter_map(|m| match m.role.as_str() {
+        "user" => Some((true, m.content.as_str())),
+        "assistant" if !m.content.trim().is_empty() => Some((false, m.content.as_str())),
+        _ => None,
+    });
+    Talk::of(lines)
 }
 
 /// Strip `<think>...</think>` blocks that many local models (Qwen, DeepSeek)
@@ -276,7 +290,7 @@ impl AgentEngine {
         }
 
         // Strip <think>...</think> blocks from the accumulated text.
-        let accumulated = final_text(&accumulated);
+        let accumulated = final_text(&accumulated, &talk_of(messages));
 
         Ok(StreamResult {
             full_text: accumulated,
@@ -319,6 +333,8 @@ impl AgentEngine {
         let mut accumulated_text = String::new();
         // What of the text is shown live: none of a <think> block.
         let mut think = ThinkFilter::default();
+        let talk = talk_of(messages);
+        let mut numbers = crate::crisis_numbers::Filter::new(&talk);
         // Accumulate tool call deltas keyed by index
         let mut tc_ids: Vec<Option<String>> = Vec::new();
         let mut tc_names: Vec<Option<String>> = Vec::new();
@@ -358,7 +374,7 @@ impl AgentEngine {
                     // Plan mode tokens stream normally — the UI shows them as
                     // a generating message. When PlanUpdate arrives the frontend
                     // replaces the streaming text with the PlanBlock.
-                    let shown = think.feed(&token);
+                    let shown = numbers.feed(&think.feed(&token));
                     if !shown.is_empty() {
                         self.stream(ThinkingEvent::ContentToken(shown));
                     }
@@ -394,7 +410,7 @@ impl AgentEngine {
             }
         }
 
-        let shown = think.finish();
+        let shown = numbers.feed(&think.finish()) + &numbers.finish();
         if !shown.is_empty() {
             self.stream(ThinkingEvent::ContentToken(shown));
         }
@@ -448,7 +464,7 @@ impl AgentEngine {
         }
 
         // Strip <think>...</think> blocks from the accumulated text.
-        let accumulated_text = final_text(&accumulated_text);
+        let accumulated_text = final_text(&accumulated_text, &talk);
 
         if accumulated_text.is_empty() && tool_calls.is_empty() {
             warn!(

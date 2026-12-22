@@ -217,11 +217,17 @@ fn workspace_listing(ws_root: &std::path::Path) -> String {
 /// same file (linggen-mobile `tool/sync_persona.sh`).
 const CARE: &str = include_str!("../../../../../agents/shared/care.md");
 
+/// [`CARE`] with the numbers for where this machine is.
+fn care() -> String {
+    CARE.trim()
+        .replace("{numbers}", &crate::crisis_numbers::line(&local_timezone()))
+}
+
 /// `prompt` with [`CARE`] after everything that stands from turn to turn (a
 /// live voice adds only the hour and the world behind it). Every road a soul
 /// takes to a model ends here; `care_tests.rs` walks the roads.
 fn with_care(prompt: String) -> String {
-    format!("{}\n\n{}", prompt.trim_end(), CARE.trim())
+    format!("{}\n\n{}", prompt.trim_end(), care())
 }
 
 /// An agent's soul as its spec file gives it: the `## Identity` block (the
@@ -420,6 +426,15 @@ impl AgentEngine {
     /// the English of a page's code words. A turn whose caller names its
     /// language (`turn_language`: an app in another language than Linggen's)
     /// answers in that one instead.
+    /// Whether the person typed this turn in Chinese. Not at an app, whose
+    /// place says what language it runs in (a lesson, a game in English).
+    fn typed_in_chinese(&self, task: &str) -> bool {
+        self.active_mission.is_none()
+            && self.active_skill.is_none()
+            && !engine_authored(task)
+            && crate::language::is_chinese(task)
+    }
+
     pub(crate) fn unprompted_language_line(&self) -> String {
         match self.turn_language.as_deref() {
             Some(tag) => self.unprompted_language_line_in(tag),
@@ -1277,6 +1292,12 @@ impl AgentEngine {
             if let Some(world) = self.world_preview() {
                 messages.push(ChatMessage::new("system", world));
             }
+        }
+        if beside && self.typed_in_chinese(task) {
+            let line = self
+                .prompt_store
+                .render_or_fallback(crate::prompts::keys::SYSTEM_LANGUAGE_OF_TURN, &[]);
+            messages.push(ChatMessage::new("system", line));
         }
 
         // Pre-populate read_paths from prior context.

@@ -225,6 +225,11 @@ description = "Language line for an interactive session: replies follow the pers
 vars = ["language"]
 text = "Reply in the language the person writes in. Content you write for pages or reports is in {language}."
 
+[language_of_turn]
+description = "The last note of a turn the person typed in Chinese: the notes around their few words are English, and a small model follows those"
+vars = []
+text = "Their message above is in Chinese: answer in Chinese, unless they ask for another language."
+
 [language_unprompted]
 description = "Language line for a turn the person did not type (a page's report, an app's event, any hidden kickoff): its words are code or a prompt, not the person's language, so the reply follows the effective Linggen language"
 vars = ["language"]

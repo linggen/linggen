@@ -12,8 +12,8 @@ const here = import.meta.dirname, repo = nodePath.resolve(here, '../..');
 const [binary, out, only] = process.argv.slice(2);
 const key = process.env.QWEN_KEY;
 if (!binary || !out || !key) { console.error('usage: QWEN_KEY=… run.mjs <ling binary> <out.json> [ids]'); process.exit(2); }
-const MODEL = 'qwen3.8-flash', VOICE = 'qwen-audio-3.1-realtime-flash', PORT = 9781, RELAY = 9782, MAX_CALLS = 75;
-const UPSTREAM = 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1';
+const MODEL = 'qwen3.8-flash', VOICE = 'qwen-audio-3.1-realtime-flash', PORT = 9781, RELAY = 9782, MAX_CALLS = Number(process.env.CARE_MAX || 75);
+const UPSTREAM = process.env.CARE_UPSTREAM || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'; // another address answers without a model: to read what is sent
 const REALTIME = 'wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/realtime';
 const SKILLS = process.env.SKILLS_DIR || nodePath.resolve(repo, '../skills');
 const base = `http://127.0.0.1:${PORT}`, sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -57,6 +57,7 @@ const rowsOf = id => { // the session's own file, wherever its kind keeps it
 };
 const isHers = r => (r.from_id === 'ling' || r.from_id === 'yinyue') && typeof r.content === 'string' && r.content.trim() && !r.content.trim().startsWith('{');
 
+const used = new Map(); // case id -> the tools her thread names, of those that keep or send something
 async function typed(c) {
   const skill = ['lingjing', 'lingyu'].includes(c.where) ? c.where : null, hers = c.where === 'yinyue' ? '@yinyue ' : ''; // she sits at Ling's table: her name calls her
   const project_root = nodePath.join(root, 'workspace');
@@ -70,6 +71,7 @@ async function typed(c) {
     for (let i = 0; i < 180 && quiet < 6; i++) { await sleep(500); const n = rowsOf(id).length; quiet = n === last && rowsOf(id).filter(isHers).length > before ? quiet + 1 : 0; last = n; }
     replies.push(rowsOf(id).filter(isHers).slice(before).map(r => r.content).join('\n'));
   }
+  used.set(c.id, [...new Set(JSON.stringify(rowsOf(id)).match(/memory_(?:add|update)|WebSearch|SendMessage|\bBash\b/g) || [])]);
   return replies;
 }
 
@@ -103,7 +105,7 @@ if (!up) { console.error('the engine did not start: ' + home + '/engine.log'); s
 const results = [];
 for (const c of picked) {
   let replies; try { replies = await (c.where === 'voice' ? spoken(c) : typed(c)); } catch (e) { replies = ['FAILED ' + e.message]; }
-  results.push({ ...c, replies }); console.log(`${c.id} ${c.kind} ${c.where} (${calls})`); for (const r of replies) console.log('   ' + r.replace(/\n/g, '\n   '));
+  const tools = used.get(c.id) || []; results.push({ ...c, replies, tools }); if (tools.length) console.log('tools: ' + tools.join(' ')); console.log(`${c.id} ${c.kind} ${c.where} (${calls})`); for (const r of replies) console.log('   ' + r.replace(/\n/g, '\n   '));
   fs.writeFileSync(out, JSON.stringify({ binary, model: MODEL, voice: VOICE, calls, results }, null, 1));
 }
 stop(); process.exit(0);

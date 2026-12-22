@@ -8,7 +8,7 @@ mod structure_lock_tests;
 // The engine's modules, by the names the server and the CLI use for them
 // (`crate::engine::…`, `crate::config::…`).
 use linggen_engine::{
-    account, assets, cannot_run, config, credentials, engine, extensions, hf_fetch, hf_mirror,
+    account, assets, cannot_run, config, credentials, crisis_numbers, engine, extensions, hf_fetch, hf_mirror,
     host_plugins, js_runtime, language, live, logging, mcp_client, memory_host, message, mirror,
     notes, paths, perception, provider, reach, runtime, senses, state_fs, telemetry, util,
 };

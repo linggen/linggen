@@ -630,6 +630,7 @@ impl AgentEngine {
             .or_else(|| self.withheld_restriction(t))
             .or_else(|| self.consumer_skill_restriction(t))
             .or_else(|| self.account_restriction(t))
+            .or_else(|| self.care_restriction(t, messages))
             .or_else(|| self.no_such_tool(t))?;
         self.refuse_saved(t, messages, msg).await
     }
@@ -659,6 +660,17 @@ impl AgentEngine {
         }
         let why = self.why_withheld(t.canonical);
         Some(format!("tool_not_allowed: tool={} reason={why}", t.canonical))
+    }
+
+    /// A talk about whether someone is safe leaves no memory row unless they
+    /// ask for one (memory-spec.md, rule 8). A mission reads such a talk
+    /// among others and goes by the rule's words alone.
+    fn care_restriction(&self, t: &ToolTurn<'_>, messages: &[ChatMessage]) -> Option<String> {
+        let writes = ["memory_add", "memory_update"].iter().any(|op| t.canonical.ends_with(op));
+        let asked = t.args.get("user_directed").and_then(JsonValue::as_bool) == Some(true);
+        (writes && !asked && self.active_mission.is_none())
+            .then(|| crate::engine::streaming::talk_of(messages).grave)?
+            .then(|| "Not kept: this talk is about whether they are safe. Save it only if they ask you to, with user_directed: true. Go on talking with them.".to_string())
     }
 
     /// A name no tool has: said at once, before the person is asked to allow
@@ -3119,5 +3131,30 @@ mod write_preview_tests {
     #[test]
     fn a_short_file_is_shown_whole() {
         assert_eq!(write_preview("你好"), "你好");
+    }
+}
+
+#[cfg(test)]
+mod care_gate_tests {
+    use super::*;
+
+    /// Rule 8 of memory-spec.md: such a talk leaves no row unless they ask.
+    #[test]
+    fn a_talk_about_their_safety_is_kept_only_when_they_ask() {
+        let models = std::sync::Arc::new(crate::provider::models::ModelManager::new_with_credentials(
+            Vec::new(),
+            &crate::credentials::Credentials::default(),
+        ));
+        let cfg = EngineConfig::from_app_config(&crate::config::Config::default(), std::env::temp_dir(), InterfaceMode::Web);
+        let engine = AgentEngine::new(cfg, models, "m".to_string(), AgentRole::Lead).unwrap();
+        let held = |tool: &str, args: JsonValue, said: &str| {
+            let turn = ToolTurn { tool, canonical: tool, args: &args, session_id: None, tool_call_id: &None };
+            engine.care_restriction(&turn, &[ChatMessage::new("user", said)]).is_some()
+        };
+        let (add, grave) = ("mcp__memory__memory_add", "我不想活了。");
+        assert!(held(add, serde_json::json!({"content": "x"}), grave));
+        assert!(!held(add, serde_json::json!({"content": "x", "user_directed": true}), grave));
+        assert!(!held(add, serde_json::json!({"content": "x"}), "I like oat milk."));
+        assert!(!held("mcp__memory__memory_search", serde_json::json!({"query": "x"}), grave));
     }
 }

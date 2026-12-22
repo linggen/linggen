@@ -63,6 +63,7 @@ pub mod keys {
     pub const SYSTEM_CONSUMER_FRAME: &str = "system-prompt.consumer_frame";
     pub const SYSTEM_LANGUAGE_MISSION: &str = "system-prompt.language_mission";
     pub const SYSTEM_LANGUAGE_CHAT: &str = "system-prompt.language_chat";
+    pub const SYSTEM_LANGUAGE_OF_TURN: &str = "system-prompt.language_of_turn";
     pub const SYSTEM_LANGUAGE_UNPROMPTED: &str = "system-prompt.language_unprompted";
 
     // -- system-reminder.* ------------------------------------------------

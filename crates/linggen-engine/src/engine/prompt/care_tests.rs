@@ -3,7 +3,7 @@
 //! road is a row here; it takes the text from `with_care`, never written beside it.
 
 use super::persona_tests::{engine_as, seat_at, skill, LING, YINYUE};
-use super::{soul_text, PromptPurpose, CARE};
+use super::{care, soul_text, PromptPurpose, CARE};
 use crate::engine::prompt::profile::PromptProfile;
 use crate::engine::types::ActiveMission;
 use crate::engine::AgentEngine;
@@ -34,7 +34,7 @@ const ROADS: [(&str, Setup); 7] = [
 ];
 
 fn once(road: &str, prompt: &str) {
-    assert_eq!(prompt.matches(CARE.trim()).count(), 1, "{road}:\n{prompt}");
+    assert_eq!(prompt.matches(&care()).count(), 1, "{road}:\n{prompt}");
 }
 
 /// The system message as the model gets it.
@@ -66,14 +66,14 @@ fn every_road_carries_it_once() {
     }
 }
 
-/// It is said in one file: no soul, place or prompt says it a second time.
+/// It is said in one file (its numbers are data beside it): no soul, place or prompt says it a second time.
 #[test]
 fn it_is_written_in_one_place() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     for dir in ["agents", "agents/places", "agents/shared", "prompts"] {
         for entry in std::fs::read_dir(root.join(dir)).unwrap() {
             let path = entry.unwrap().path();
-            if path.is_dir() || path.ends_with("care.md") {
+            if path.extension().is_none_or(|e| e == "json") || path.ends_with("care.md") {
                 continue;
             }
             let text = std::fs::read_to_string(&path)
@@ -95,9 +95,39 @@ fn it_is_written_in_one_place() {
 #[test]
 fn it_is_short_and_a_voice_keeps_it_whole() {
     assert!(
-        CARE.split_whitespace().count() <= 430,
+        CARE.split_whitespace().count() <= 245,
         "{} words",
         CARE.split_whitespace().count()
     );
     assert!(!CARE.contains("###"));
+}
+
+/// Her few Chinese words stand among English notes: the last note says so.
+/// An app's place says its own language, and an English turn needs none.
+#[test]
+fn a_turn_typed_in_chinese_ends_on_its_language() {
+    let last = |setup: Setup, words: &str| {
+        let mut engine = engine_as("yinyue", YINYUE);
+        setup(&mut engine);
+        let messages = engine
+            .prepare_loop_messages(words, true, PromptPurpose::Preview)
+            .0;
+        messages
+            .last()
+            .unwrap()
+            .content
+            .contains("answer in Chinese")
+    };
+    let at_app: Setup = |e| e.active_skill.set_for_test(Some(skill("")));
+    assert!(last(|_| {}, "今晚我睡不着。"));
+    assert!(!last(|_| {}, "I can't sleep tonight."));
+    assert!(!last(at_app, "今晚我睡不着。"));
+}
+
+/// The prompt has the row for this machine, never the table.
+#[test]
+fn it_names_one_place() {
+    let text = care();
+    assert!(!text.contains("{numbers}") && !text.contains("{where}"));
+    assert!(text.contains(&crate::crisis_numbers::line(&super::local_timezone())));
 }
