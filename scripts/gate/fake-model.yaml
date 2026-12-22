@@ -1,12 +1,40 @@
 # Release gate fake model (llmposter --fixtures). The gate's chat turn sends
 # "gate-ping" and waits for GATE-PONG-7731 in the session's messages; every
 # other call (titles, Yinyue, summaries) gets a fixed line.
+#
+# The phone ↔ Mac lane (phone-cases.sh) adds two:
+# - a turn whose system prompt carries account A's mark (CANARY-A-…) is
+#   answered CANARY-A-REACHED-THIS-TURN, so a turn of B or C that was given
+#   A's data says so in its own thread;
+# - "gate-handoff" is answered by Ling's hand-off tool (continue_on_mac, to the
+#   Mac's own chat, saying relayed-step-7731 — words that match no fixture
+#   here), then by GATE-HANDED when the request ends with the tool's answer.
+# The higher priority wins: the hand-off pair (30, 31) over the canary (20) over
+# gate-ping (10).
 fixtures:
+  - match:
+      system_prompt: "CANARY-A-"
+    response:
+      content: "CANARY-A-REACHED-THIS-TURN"
+    priority: 20
   - match:
       user_message: "gate-ping"
     response:
       content: "GATE-PONG-7731"
     priority: 10
+  - match:
+      user_message: "gate-handoff"
+      body_jsonpath: "$.messages[-1][?@ == 'tool']"
+    response:
+      content: "GATE-HANDED"
+    priority: 31
+  - match:
+      user_message: "gate-handoff"
+    response:
+      tool_calls:
+        - name: continue_on_mac
+          arguments: {"app": "mac", "message": "relayed-step-7731", "note": "gate"}
+    priority: 30
   - response:
       content: "(gate fake model)"
     catch_all: true
