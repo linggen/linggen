@@ -280,7 +280,6 @@ export const skillsApi = {
 };
 
 export const agentsApi = {
-  reload: (projectRoot?: string) => apiPost<void>('/api/agents/reload', { project_root: projectRoot }),
   cancelRun: (runId: string) => apiPost<void>('/api/agent-cancel', { run_id: runId }),
 };
 

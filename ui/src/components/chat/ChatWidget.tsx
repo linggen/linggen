@@ -56,7 +56,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   const pendingPlanAgentId = useInteractionStore((s) => s.pendingPlanAgentId);
   const pendingAskUser = useInteractionStore((s) => sessionId ? s.askQueues[sessionId]?.[0] ?? null : null);
   const activePlan = useInteractionStore((s) => s.activePlan);
-  const verboseMode = useUiStore((s) => s.verboseMode);
   const overlay = useUiStore((s) => s.overlay);
   const modelPickerOpen = useUiStore((s) => s.modelPickerOpen);
 
@@ -124,7 +123,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
       onRespondToAskUser={(questionId, answers) => {
         if (sessionId === useSessionStore.getState().activeSessionId) void respondToAskUser(questionId, answers);
       }}
-      verboseMode={verboseMode}
       overlay={overlay}
       onDismissOverlay={() => { useUiStore.getState().setOverlay(null); useUiStore.getState().setModelPickerOpen(false); }}
       modelPickerOpen={modelPickerOpen}

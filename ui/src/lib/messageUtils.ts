@@ -50,16 +50,6 @@ export const parseToolNameFromParsedPayload = (parsed: ToolPayload | null | unde
   return null;
 };
 
-export const parseToolNameFromMessage = (text: string): string | null => {
-  try {
-    const parsed = JSON.parse(text);
-    return parseToolNameFromParsedPayload(parsed);
-  } catch (_e) {
-    // Non-JSON messages are ignored.
-  }
-  return null;
-};
-
 // ---------------------------------------------------------------------------
 // Structured JSON stripping
 // ---------------------------------------------------------------------------

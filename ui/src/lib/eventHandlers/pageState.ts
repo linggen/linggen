@@ -43,7 +43,7 @@ function pageFacts(): PageFacts {
   return {
     replying: isSessionBusy(useServerStore.getState(), sid),
     awaitingAnswer: !!pendingPlan || (!!sid && (askQueues[sid]?.length ?? 0) > 0),
-    dialogOpen: ui.modelPickerOpen || ui.showAgentSpecEditor || !!ui.selectedFilePath,
+    dialogOpen: ui.modelPickerOpen,
   };
 }
 
@@ -87,7 +87,6 @@ function applyGlobalLists(ps: PageState): void {
   if (ps.default_models) useServerStore.setState({ defaultModels: ps.default_models });
   if (ps.default_approval_mode) useServerStore.setState({ defaultApproval: ps.default_approval_mode });
   if (ps.skills) useServerStore.setState({ skills: ps.skills, skillsLoaded: true });
-  if (ps.missions) useUiStore.getState().bumpMissionRefreshKey();
 }
 
 function applyPendingAskUser(ps: PageState): void {

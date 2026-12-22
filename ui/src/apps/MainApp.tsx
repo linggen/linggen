@@ -14,10 +14,8 @@ import { isSettingsTarget } from '../lib/settingsSections.mts';
 import { AppFrames, AppTabBar, useAppTabs } from './AppTabs';
 import { SkyOverlay } from '../components/SkyOverlay';
 import { SessionList } from '../components/SessionList';
-import { FilePreview } from '../components/FilePreview';
 import { ChatWidget } from '../components/chat';
 import { HeaderBar } from '../components/HeaderBar';
-import { AgentSpecEditorModal } from '../components/AgentSpecEditorModal';
 import { ToastContainer } from '../components/ToastContainer';
 import { LingMemConnectModal } from '../components/LingMemConnectModal';
 import { YinyueBubble } from '../components/YinyueBubble';
@@ -83,14 +81,8 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
     selectedAgent: s.selectedAgent,
     reloadingSkills: s.reloadingSkills,
   })));
-  const { showAgentSpecEditor, selectedFileContent, selectedFilePath } = useUiStore(useShallow((s) => ({
-    showAgentSpecEditor: s.showAgentSpecEditor,
-    selectedFileContent: s.selectedFileContent,
-    selectedFilePath: s.selectedFilePath,
-  })));
   const projectStore = useSessionStore.getState();
   const agentStore = useServerStore.getState();
-  const uiStore = useUiStore.getState();
 
   const shell = inShell();
   const tabs = useAppTabs({ enabled: shell, covered });
@@ -383,11 +375,6 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
         </div>
 
         <AppFrames t={tabs} />
-
-        <FilePreview selectedFilePath={selectedFilePath} selectedFileContent={selectedFileContent} onClose={() => uiStore.closeFilePreview()} />
-        <AgentSpecEditorModal open={showAgentSpecEditor} projectRoot={selectedProjectRoot}
-          onClose={() => uiStore.setShowAgentSpecEditor(false)}
-          onChanged={() => { agentStore.fetchAgents(selectedProjectRoot); useChatStore.getState().fetchSessionState(); }} />
 
         <style>{`
           .custom-scrollbar { scrollbar-gutter: stable; }

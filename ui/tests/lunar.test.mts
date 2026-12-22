@@ -4,7 +4,7 @@
 // seasons by hemisphere — and what the shell shows for each.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { festivalOn, LUNAR, lunarOf, nthWeekday, seasonOf, termAt, termOf } from '../src/lib/lunar.mts';
+import { festivalOn, LUNAR, lunarOf, nthWeekday, seasonOf, termOf, termSpan } from '../src/lib/lunar.mts';
 import { backdropLabel, backdropOf, BACKDROP_TIERS, FESTIVAL_ART, FESTIVALS, TERM_ART, todayOf, windOf, windWords } from '../src/lib/skyArt.mts';
 
 const ymd = (iso: string) => { const [y, m, d] = iso.split('-').map(Number); return { y, m, d }; };
@@ -42,9 +42,9 @@ test('the western days and 清明; 感恩节 by the country; a wink never takes 
 
 test('a 节气 stands from its day to the next; the seasons turn at 立春 立夏 立秋 立冬, half a year round in the south', () => {
   assert.equal(termOf(2026, 10, 8)?.id, 'hanlu');
-  assert.equal(termAt(2026, 10, 7)?.id, 'qiufen');
-  assert.equal(termAt(2026, 10, 15)?.id, 'hanlu');
-  assert.equal(termAt(2027, 1, 1)?.id, 'dongzhi');
+  assert.equal(termSpan(2026, 10, 7)?.term.id, 'qiufen');
+  assert.equal(termSpan(2026, 10, 15)?.term.id, 'hanlu');
+  assert.equal(termSpan(2027, 1, 1)?.term.id, 'dongzhi');
   assert.equal(seasonOf(ymd('2026-10-15'), 44.6), 'autumn');
   assert.equal(seasonOf(ymd('2026-10-15'), -33.9), 'spring');
   assert.equal(seasonOf(ymd('2026-02-05')), 'spring');

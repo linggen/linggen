@@ -20,7 +20,6 @@ interface RoomChatState {
   unreadCount: number;
   addMessage: (msg: Omit<RoomChatMessage, 'id'>) => void;
   setOpen: (open: boolean) => void;
-  clearUnread: () => void;
   clear: () => void;
 }
 
@@ -47,7 +46,6 @@ export const useRoomChatStore = create<RoomChatState>((set, get) => ({
 
   setOpen: (open) => set({ isOpen: open, unreadCount: open ? 0 : get().unreadCount }),
 
-  clearUnread: () => set({ unreadCount: 0 }),
 
   clear: () => set({ messages: [], unreadCount: 0 }),
 }));

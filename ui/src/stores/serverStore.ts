@@ -36,7 +36,6 @@ interface ServerState {
    *  One shared copy; refreshRuntimeModels() re-reads it. */
   runtimeModels: RuntimeModelInfo[];
   /** The last read of it failed (the list shown, if any, is the one before). */
-  runtimeModelsFailed: boolean;
   refreshRuntimeModels: () => Promise<void>;
   defaultModels: string[];
   /** The owner's chat's starting mode, as page state says (`default_approval_mode`); null until told. */
@@ -49,7 +48,6 @@ interface ServerState {
   selectedAgent: string;
   sessionTokens: { prompt: number; completion: number };
   reloadingSkills: boolean;
-  reloadingAgents: boolean;
 
   // Agent activity (live status) — all keyed by **session ID**, not agent name.
   // Whether a session is busy is never stored: `isSessionBusy` derives it
@@ -96,7 +94,6 @@ interface ServerState {
   setBusySessions: (busy: Record<string, string>) => void;
   setAgentStatusText: (updater: StateSetter<Record<string, string>>) => void;
   setAgentContext: (updater: StateSetter<Record<string, { tokens: number; messages: number; tokenLimit?: number }>>) => void;
-  resetStatus: () => void;
   recordTokenEvent: () => void;
   recomputeTokenRate: (nowMs?: number) => void;
 
@@ -107,7 +104,6 @@ interface ServerState {
   setDefaultModel: (modelId: string) => Promise<void>;
   fetchSkills: () => Promise<void>;
   reloadSkills: () => Promise<void>;
-  reloadAgents: () => Promise<void>;
   fetchAgentRuns: () => Promise<void>;
   cancelAgentRun: (runId: string) => Promise<void>;
   fetchSessionTokens: () => Promise<void>;
@@ -134,14 +130,12 @@ export const useServerStore = create<ServerState>((set, get) => ({
   agentRuns: [],
   runPlaces: {},
   runtimeModels: [],
-  runtimeModelsFailed: false,
   refreshRuntimeModels: async () => {
     try {
       const ms = await apiGet<RuntimeModelInfo[]>('/api/models');
-      set({ runtimeModels: Array.isArray(ms) ? ms : [], runtimeModelsFailed: false });
+      set({ runtimeModels: Array.isArray(ms) ? ms : [] });
     } catch {
-      // Keep the last list, and say so: the page must not look empty.
-      set({ runtimeModelsFailed: true });
+      // Keep the last list: the page must not look empty.
     }
   },
   // The member the person picked to speak with in this chat; '' = whoever
@@ -149,7 +143,6 @@ export const useServerStore = create<ServerState>((set, get) => ({
   selectedAgent: '',
   sessionTokens: { prompt: 0, completion: 0 },
   reloadingSkills: false,
-  reloadingAgents: false,
 
   busySessions: {},
   agentStatusText: {},
@@ -195,7 +188,6 @@ export const useServerStore = create<ServerState>((set, get) => ({
   setAgentContext: (updater) => set((s) => ({
     agentContext: typeof updater === 'function' ? updater(s.agentContext) : updater,
   })),
-  resetStatus: () => set({ busySessions: {}, agentStatusText: {} }),
   recordTokenEvent: () => {
     agentTracker.recordTokenSample(1);
   },
@@ -231,19 +223,6 @@ export const useServerStore = create<ServerState>((set, get) => ({
     } finally {
       await minSpin;
       set({ reloadingSkills: false });
-    }
-  },
-
-  reloadAgents: async () => {
-    set({ reloadingAgents: true });
-    try {
-      const { selectedProjectRoot } = useSessionStore.getState();
-      await agentsApi.reload(selectedProjectRoot || undefined);
-      await get().fetchAgents(selectedProjectRoot || undefined);
-    } catch (e) {
-      console.error('Failed to reload agents:', e);
-    } finally {
-      set({ reloadingAgents: false });
     }
   },
 

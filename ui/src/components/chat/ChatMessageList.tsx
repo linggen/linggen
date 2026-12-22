@@ -231,7 +231,6 @@ export const ChatMessageList = React.memo<{
   onLoadEarlier: () => void;
   expandedMessages: Set<string>;
   setExpandedMessages: React.Dispatch<React.SetStateAction<Set<string>>>;
-  verboseMode?: boolean;
   userMsgRefs: React.RefObject<Map<number, HTMLDivElement>>;
   selectedAgent: string;
   /** Agent id → its name, when more than one agent can be addressed. */
@@ -245,7 +244,7 @@ export const ChatMessageList = React.memo<{
   inputRef: React.RefObject<HTMLTextAreaElement | null>;
   /** What an empty chat holds instead of the "no messages" line (Ling's welcome card). */
   emptyState?: React.ReactNode;
-}>(({ messages, from, onLoadEarlier, expandedMessages, setExpandedMessages, verboseMode, userMsgRefs, selectedAgent, recipients, pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef, emptyState }) => {
+}>(({ messages, from, onLoadEarlier, expandedMessages, setExpandedMessages, userMsgRefs, selectedAgent, recipients, pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef, emptyState }) => {
   const planProps = useMemo(() => ({ pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef }), [pendingPlanAgentId, agentContext, onApprovePlan, onRejectPlan, onEditPlan, onResend, inputRef]);
   // The user's name, as core memory states it — labels their bubbles. Until
   // the real name is learned, the placeholder "Hanli" stands in (Yinyue's
@@ -274,7 +273,7 @@ export const ChatMessageList = React.memo<{
     const key = `${msg.timestamp}-${i}-${msg.from || msg.role}-${msg.text.slice(0, 24)}`;
     if (msg.via) return <HandOffRow key={key} msg={msg} />;
     const isUser = msg.role === 'user';
-    const isExpanded = verboseMode || expandedMessages.has(key);
+    const isExpanded = expandedMessages.has(key);
     const userMsgIndex = isUser ? i : undefined;
     return (
       <ChatMessageRow

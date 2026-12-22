@@ -4,19 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { defaultOptionText, modelInUse } from '../src/lib/defaultModel.mts';
-
-const nameOf = (id: string) => ({ 'deepseek-flash': 'DeepSeek Flash', 'gpt-6.1-terra': 'GPT-6.1 Terra' } as Record<string, string>)[id] ?? id;
-
-test('the option names the engine\'s model, by its readable name', () => {
-  assert.equal(defaultOptionText('deepseek-flash', nameOf), 'Default (DeepSeek Flash)');
-  assert.equal(defaultOptionText('gpt-6.1-terra', nameOf), 'Default (GPT-6.1 Terra)');
-});
-
-test('with no answer yet the option says Default alone, never a guess', () => {
-  assert.equal(defaultOptionText(null, nameOf), 'Default');
-  assert.equal(defaultOptionText(undefined, nameOf), 'Default');
-});
+import { modelInUse } from '../src/lib/defaultModel.mts';
 
 test('the model in use is the picked one, else the engine\'s', () => {
   assert.equal(modelInUse('gpt-6.1-terra', 'deepseek-flash'), 'gpt-6.1-terra');

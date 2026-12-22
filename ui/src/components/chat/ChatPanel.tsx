@@ -204,7 +204,6 @@ export const ChatPanel: React.FC<{
   onRespondToAskUser?: (questionId: string, answers: import('../../types').AskUserAnswer[]) => void;
   onCancelAgentRun?: (runId: string) => void | Promise<void>;
   isRunning?: boolean;
-  verboseMode?: boolean;
   overlay?: string | null;
   onDismissOverlay?: () => void;
   modelPickerOpen?: boolean;
@@ -253,7 +252,6 @@ export const ChatPanel: React.FC<{
   onRespondToAskUser,
   onCancelAgentRun,
   isRunning,
-  verboseMode,
   overlay,
   onDismissOverlay,
   modelPickerOpen,
@@ -424,7 +422,6 @@ export const ChatPanel: React.FC<{
           onLoadEarlier={loadEarlier}
           expandedMessages={expandedMessages}
           setExpandedMessages={setExpandedMessages}
-          verboseMode={verboseMode}
           userMsgRefs={userMsgRefs}
           selectedAgent={selectedAgent}
           recipients={recipients}
@@ -442,7 +439,7 @@ export const ChatPanel: React.FC<{
             msg={streamingMessage}
             msgKey={`${streamingMessage.timestamp}-${filteredMainMessages.length - 1}-${streamingMessage.from || streamingMessage.role}-${streamingMessage.text.slice(0, 24)}`}
             isUser={false}
-            isExpanded={verboseMode || false}
+            isExpanded={false}
             planProps={streamingPlanProps}
           />
         )}

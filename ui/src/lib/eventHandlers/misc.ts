@@ -20,7 +20,6 @@ export function handleNotification(item: UiEventOf<'notification'>): void {
       const status = String(data.status || 'completed');
       const failures = Number(data.failure_count || 0);
       useUiStore.getState().addToast(missionToast(name, status, failures, data.hit_limit === true));
-      useUiStore.getState().bumpMissionRefreshKey();
       return;
     }
     case 'session_created': {

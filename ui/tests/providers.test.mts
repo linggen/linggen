@@ -3,20 +3,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { W, say } from '../src/lib/modelsWords.mts';
-import { chatChoices, chatModels, failureLabel, hasProblem, heldDefaults, isChatgpt, ownProviders, readyToUse, offersDownload, pullLine, readTyping, suggestionsAsk, suggestionsFor, type Provider, type ProviderModel } from '../src/lib/providers.mts';
+import { chatModels, failureLabel, heldDefaults, isChatgpt, ownProviders, readyToUse, offersDownload, pullLine, readTyping, suggestionsAsk, suggestionsFor, type Provider, type ProviderModel } from '../src/lib/providers.mts';
 
 const provider = (over: Partial<Provider>): Provider => ({ id: 'p', label: 'Anthropic', way: 'key', provider: 'anthropic', url: '', connected: true, models: [], used_by: [], ...over });
 const model = (id: string, over: Partial<ProviderModel> = {}): ProviderModel => ({ id, model: id, name: id, kind: 'chat', ready: true, builtin: false, ...over });
 
-test('a chat choice is named as the engine names it, ready ones only', () => {
+test('a provider\'s chat models are listed as the person added them', () => {
   const p = provider({ models: [model('cloud-1', { name: 'Qwen 3.8 Flash' }), model('own-1'), model('off', { ready: false })] });
-  assert.deepEqual(chatChoices([p]).map((c) => [c.id, c.text]), [['cloud-1', 'Qwen 3.8 Flash'], ['own-1', 'own-1']]);
   assert.deepEqual(chatModels(p).map((m) => m.id), ['cloud-1', 'own-1', 'off']);
-});
-
-test('a live voice is a reference on its provider, never a default to pick', () => {
-  const p = provider({ models: [model('live:alibaba', { model: 'qwen-audio-3.1-realtime-flash', kind: 'live_voice', builtin: true })], used_by: ['live_voice'] });
-  assert.deepEqual(chatChoices([p]), []);
 });
 
 test('typing suggests the provider\'s own ids that match, hides nothing else, and leaves out what is added', () => {
@@ -95,12 +89,6 @@ test('a route\'s fixed answer has its fixed label, and any other answer a genera
   assert.equal(failureLabel(400, 'Invalid provider settings.'), W.failNotAccepted);
   assert.equal(failureLabel(403, ''), W.failOwnerOnly);
   assert.equal(failureLabel(500, 'a long raw error with a path /Users/x'), W.failOther);
-});
-
-test('a provider has a problem when its key clashes or is set but not working', () => {
-  assert.equal(hasProblem(provider({ key: { set: true }, connected: false })), true);
-  assert.equal(hasProblem(provider({ key: { set: true, conflict: true } })), true);
-  assert.equal(hasProblem(provider({ key: { set: true } })), false);
 });
 
 test('only Linggen Cloud stays in the top block; the ChatGPT sign-in is an own provider with ticks', () => {

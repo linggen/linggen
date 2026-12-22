@@ -265,14 +265,6 @@ export interface AppConfig {
 
 export type ModelHealthStatus = 'healthy' | 'quota_exhausted' | 'down' | 'unknown';
 
-export interface ModelHealthInfo {
-  id: string;
-  health: ModelHealthStatus;
-  last_error?: string | null;
-  since_secs?: number | null;
-  context_window?: number | null;
-}
-
 export interface ModelConfigUI {
   id: string;
   provider: string;
