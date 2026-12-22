@@ -280,11 +280,16 @@ pub(crate) async fn rename_pair_device(
 
 /// DELETE /api/pair/devices/{id} — revoke one device. Its token stops working
 /// on the next request; the phone re-pairs with eyes on this Mac. A device
-/// below the owner's standing revokes only itself (`may_revoke`).
+/// below the owner's standing revokes only itself (`may_revoke`). `{id}` is
+/// the row's id (Settings → Phone) or the install id a phone paired with —
+/// what a phone knows itself by when it unpairs ([`row_named`]).
 pub(crate) async fn delete_pair_device(
-    Path(id): Path<String>,
+    Path(name): Path<String>,
     headers: axum::http::HeaderMap,
 ) -> impl IntoResponse {
+    // A name no row answers to is judged as given: below admin that is
+    // refused like any other device's, at admin it is not found.
+    let id = row_named(&load_devices(), &name).unwrap_or(name);
     if !may_revoke(&headers, &id) {
         return err(StatusCode::FORBIDDEN, "a device revokes only itself");
     }
@@ -340,6 +345,17 @@ pub(crate) async fn set_device_level(
     }
     tracing::info!("[pair] device {id} set to {}", req.permission);
     Json(serde_json::json!({ "status": "ok", "permission": req.permission })).into_response()
+}
+
+/// The id of the row `name` names: a row's own id first, else the install
+/// id a phone paired with (`PairedDevice::device_id`), which a phone sends
+/// when it unpairs itself — it never learns the row's id.
+fn row_named(devices: &[crate::state_fs::devices::PairedDevice], name: &str) -> Option<String> {
+    devices
+        .iter()
+        .find(|d| d.id == name)
+        .or_else(|| devices.iter().find(|d| d.device_id.as_deref() == Some(name)))
+        .map(|d| d.id.clone())
 }
 
 /// Whether the caller may revoke device `id`: at admin any device; below
@@ -524,6 +540,28 @@ mod tests {
         // Its own row: the tunnel names the device asking.
         let own = h(&[(LEVEL_HEADER, "read"), (ACTOR_DEVICE_HEADER, "not-paired")]);
         assert!(!may_revoke(&own, "other"), "a device not paired is no one");
+    }
+
+    /// A row is named by its own id, or by the install id the phone paired
+    /// with; a row's own id wins, and a row with no install id is named by
+    /// nothing else.
+    #[test]
+    fn a_row_is_named_by_its_id_or_its_install_id() {
+        let row = |id: &str, install: Option<&str>| crate::state_fs::devices::PairedDevice {
+            id: id.into(),
+            device_id: install.map(Into::into),
+            ..Default::default()
+        };
+        let rows = [
+            row("r-1", Some("install-1")),
+            row("r-2", None),
+            row("install-1x", Some("r-1")),
+        ];
+        assert_eq!(row_named(&rows, "r-1").as_deref(), Some("r-1"));
+        assert_eq!(row_named(&rows, "install-1").as_deref(), Some("r-1"));
+        assert_eq!(row_named(&rows, "r-2").as_deref(), Some("r-2"));
+        assert_eq!(row_named(&rows, "nobody"), None);
+        assert_eq!(row_named(&[], "r-1"), None);
     }
 
     #[test]
