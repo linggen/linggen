@@ -33,7 +33,8 @@ check_row() { # check detail-on-pass detail-on-fail command…
 # Not run: the state this case starts from is not there. One GAP row; the case returns 2.
 not_run() { record GAP "$CASE: not run" "$1"; return 2; }
 # This run's own mark in A's data: seen anywhere B or C can look, it is A's data reaching them.
-canary_a() { printf 'CANARY-A-%s' "$(basename "$RUN" | tr -cd '0-9')"; }
+mark_of() { printf 'CANARY-%s-%s' "$1" "$(basename "$RUN" | tr -cd '0-9')"; }   # A|B|C
+canary_a() { mark_of A; }
 
 phone_wanted() { # id
   case "${PHONE_CASES:-all}" in
@@ -431,8 +432,19 @@ case_C4() {
 
 # C3 — the Mac cannot send to the phone's LAN address; the link comes up over the relay.
 case_C3() {
-  record GAP "C3: LAN path refused → the link comes over the relay" "waits for step 3 (an address the VM cannot route, and a relay path the local site has no TURN for)"
-  return 2
+  local s from tried far=203.0.113.9   # TEST-NET-3: nobody's address, and in this VM one that nothing can be sent to
+  [ "$(jfield .link "$(phone_py state)")" = true ] || { not_run "the phone is not linked"; return; }
+  vm_ssh "$PHONE_VM" "sudo -n route -n add -host $far 127.0.0.1 -reject" >/dev/null || { record FAIL "C3: the VM's route" "could not be set"; return 1; }
+  from="$(vm_log_lines)"
+  s="$(phone_py redial "$far")"
+  tried="$(vm_log_since "$from" | grep -c "$far.*\(lost\|unreachable\|No route\)")"
+  vm_ssh "$PHONE_VM" "sudo -n route -n delete -host $far" >/dev/null
+  check_row "C3: an address the Mac cannot reach does not end the link" "up, with $far in the phone's offer" "$(head -c 400 <<<"$s")" \
+    [ "$(jfield .ok "$s")$(jfield .offered "$s")" = truetrue ]
+  # Without this the row above says nothing: the Mac has to have sent there, and been told it cannot.
+  check_row "C3: control — the Mac did try that address" "$tried refused send(s)" "no refused send to $far in the Mac's log" [ "$tried" -gt 0 ]
+  [ "$(jfield .link "$s")" = true ] || phone_py redial >/dev/null   # as it was found
+  record GAP "C3: LAN path refused → the link comes over the relay" "the local site has no TURN, so a relay path cannot be told from the LAN's"
 }
 
 # ═══ E. Data follows the account (switching on a linked phone) ══════════════

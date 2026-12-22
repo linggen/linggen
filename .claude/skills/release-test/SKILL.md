@@ -29,7 +29,8 @@ Never point anything at `~/.linggen`, ports 9527/9528, Hanli's saves or his Chro
 2. **Read the table.** FAIL: open its log, find the failing test, say the likely cause in one line — a FAIL of an
    existing suite is reported as found. GAP: a test not built, or a tool missing (exit 77, its reason) — list them.
    INFO: a test another gate lane runs, or a journey `--quick` left out. REVIEW: a lane's screenshots wait for review.
-3. **Review each lane that took screenshots** — today the 灵境 play bot (below). A lane's report folder has
+3. **Review each lane that took screenshots** — the 灵境 play bot (below), and in a gate run the phone lane's explorer
+   (`<run dir>/playbot-explorer`, the same steps 3–6 of the play bot's review). A lane's report folder has
    `findings.json` (hard findings, each with its screenshot), `shots/`, `review.json`; the shared verdict is
    `skills/lingjing/tools/playbot/verdict.mjs`. Then `just release-gate --verdict <run dir>` re-reads every review row
    of that run (a release-test run too) and re-draws the table.
@@ -116,8 +117,18 @@ its `lingjing_*` tests (a skipped one is a GAP) — its play-bot lane, which the
 twice. A hard finding FAILs; the review shows REVIEW PENDING until step 5 is done for that run id and Hanli has
 answered its unsure shots; `--skip-playbot` is a GAP.
 
+## The phone ↔ Mac lane
+
+`scripts/gate/phone.sh` (engine `doc/test-design.md` § 4 "Phone ↔ Mac"): journeys, then the explorer, the invariants after
+every step of both. In the gate it runs all 42 cells; between releases `just release-gate --phone-quick …`, or alone:
+`LINGGEN_NO_TELEMETRY=1 bash scripts/gate/phone.sh --quick --app <linggen-X-darwin-arm64.tar.gz>`.
+Read `playbot-explorer/coverage.json` and the finding's seed, step and taps in `findings.json`; repeat one with
+`--explore <cell>` and the same `PHONE_EXPLORE_SEED`. An app that is not released yet: `scripts/gate/app-with-ling.sh`.
+A new control that costs money, leaves the app or ends the cell goes into the mobile repo's `tool/regress/deny.json`
+with its reason; a tap that rightly changes nothing into `quiet.json`. Report the coverage numbers with the verdict.
+
 ## Not covered yet
 
-The phone's screens (`sim` — a GAP row until built), the cases the phone lane itself records as GAP, each app's Mac
+What the phone lane itself records as GAP (a case, a screen never in front, cells not run), each app's Mac
 page journeys (`mac-screens` GAP rows), lingyu's flow-e2e (no launcher for its scratch engine yet). The phone's native 灵境 screens
 still need a tester with the phone in hand.

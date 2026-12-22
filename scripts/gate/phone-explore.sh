@@ -38,7 +38,6 @@ phone_cells_wanted() {
 # Each account's mark, seen by anybody else = that account's data reaching them. The fake model answers a turn whose
 # prompt holds A's with CANARY-A-REACHED-THIS-TURN, so the marks are matched by their first part.
 phone_marks() { printf '{"%s":"CANARY-A","%s":"CANARY-B","%s":"CANARY-C"}' "$ACCOUNT_A" "$ACCOUNT_B" "$ACCOUNT_C"; }
-mark_of() { printf 'CANARY-%s-%s' "$1" "$(basename "$RUN" | tr -cd '0-9')"; }
 token_of() { case "$1" in A) echo "$TOKEN_A" ;; B) echo "$TOKEN_B" ;; C) echo "$TOKEN_C" ;; esac; }
 account_of() { case "$1" in A) echo "$ACCOUNT_A" ;; B) echo "$ACCOUNT_B" ;; C) echo "$ACCOUNT_C" ;; esac; }
 
@@ -49,14 +48,17 @@ phone_seed() { # A|B|C — signed in on the phone
   phone_py thread | grep -qF "$m" || phone_py say "$m 这一句是我的" >/dev/null || return 1
   if [ "$1" = A ]; then place='~/Music/DJ'; else place="~/.linggen/accounts/$(account_of "$1")/apps/dj/sync"; fi
   vm_ssh "$PHONE_VM" "mkdir -p $place && printf 'RIFF' > $place/'$m song.wav'" || return 1
-  [ "$1" = A ] || return 0
+  [ "$1" = A ] && [ ! -e "$RUN/phone/seeded-A" ] || return 0   # the Mac's records: once a run
   mac_api POST /api/sessions "{\"title\": \"$m session\"}" >/dev/null &&
     mac_api POST /api/memory/add "{\"content\": \"$m: a red bicycle in the hall\"}" >/dev/null &&
-    mac_api POST /api/memory/add "{\"content\": \"$m: mend the bicycle\", \"status\": \"todo\"}" >/dev/null
+    mac_api POST /api/memory/add "{\"content\": \"$m: mend the bicycle\\n[$(date '+%Y-%m-%d %H:%M')] opened by the gate\", \"status\": \"todo\"}" >/dev/null &&
+    touch "$RUN/phone/seeded-A"
 }
 
-# The Mac asleep: its engine holds still, so nothing answers and nothing is said, as when the lid is closed.
-mac_engine_signal() { vm_ssh "$PHONE_VM" "pkill -$1 -f '/Applications/Linggen.app/Contents/MacOS/ling( |\$)'"; }
+# The Mac asleep: all of Linggen holds still — the app too, which would start a still engine again — so nothing answers
+# and nothing is said, as when the lid is closed.
+mac_sleeps() { vm_ssh "$PHONE_VM" "pkill -STOP -f '/Applications/Linggen.app/Contents/MacOS/linggen'; pkill -STOP -f '/Applications/Linggen.app/Contents/MacOS/'"; }
+mac_wakes() { vm_ssh "$PHONE_VM" "pkill -CONT -f '/Applications/Linggen.app/Contents/MacOS/'"; }
 phone_wait_presence() { # away secs
   local i; for ((i = 0; i < $2; i++)); do [ "$(jfield .presence "$(phone_py state)")" = "$1" ] && return 0; sleep 1; done; return 1
 }
@@ -70,6 +72,14 @@ phone_first_run() { # A|B|C
   return 0
 }
 
+# iOS asks for the photos once a phone; until it is answered Photos waits behind the ask.
+phone_photos_allowed() {
+  [ ! -e "$RUN/phone/photos-$PHONE_SIM" ] || return 0
+  phone_py photos-ask >/dev/null
+  sim_alert "Allow Full Access" 8
+  touch "$RUN/phone/photos-$PHONE_SIM"
+}
+
 # The world as a cell says; prints why when it cannot be had.
 phone_cell_ready() { # who level link size
   local who="$1" level="$2" link="$3" size="$4" acct s; acct="$(account_of "$1")"
@@ -80,11 +90,17 @@ phone_cell_ready() { # who level link size
     phone_first_run "$who" || { echo "$who could not sign in on the new phone"; return 1; }
   fi
   phone_as "$(token_of "$who")" "$acct" || { echo "$who could not sign in: $(phone_py state)"; return 1; }
+  phone_photos_allowed
   if [ "$(jfield .paired "$(phone_py state)")" != true ]; then
     s="$(phone_pair_code)"
     [ "$(jfield .paired "$(phone_py state)")" = true ] || { echo "$who could not pair: $s"; return 1; }
   fi
   phone_py wait-link up 45 >/dev/null || { echo "no link in 45 s: $(phone_py state)"; return 1; }
+  # Every cell starts on the direct link, so that two cells differ only in what their names say.
+  if [ "$(jfield .route "$(phone_py state)")" = relay ]; then
+    record INFO "explore: $1-$2 dialed again" "the phone was linked over the relay" >&2
+    phone_py redial >/dev/null || { echo "no direct link: $(phone_py state)"; return 1; }
+  fi
   vouch_again "$1-$2" >&2 || { echo "$who was not vouched for"; return 1; }
   if [ "$who" != A ]; then
     mac_set_person "$acct" "{\"level\": \"$level\", \"apps\": null}" || { echo "the Mac did not take $level for $who"; return 1; }
@@ -96,7 +112,7 @@ phone_cell_ready() { # who level link size
     back) xcrun simctl launch "$PHONE_SIM" com.apple.Preferences >/dev/null 2>&1; sleep 20
           xcrun simctl launch "$PHONE_SIM" "$PHONE_BUNDLE" >/dev/null 2>&1
           phone_py wait-link up 45 >/dev/null || { echo "no link 45 s after coming back from the background"; return 1; } ;;
-    away) mac_engine_signal STOP; phone_wait_presence away 120 || { echo "the phone never said the Mac was away: $(phone_py state)"; return 1; } ;;
+    away) mac_sleeps; phone_wait_presence away 120 || { echo "the phone never said the Mac was away: $(phone_py state)"; return 1; } ;;
   esac
 }
 
@@ -109,6 +125,23 @@ record_results() {
       *) printf '%s\n' "$line" ;;
     esac
   done
+}
+
+# The Mac's side: every page of its UI as its owner has it, with the other accounts' marks looked for (ui-check.mjs).
+mac_pages() {
+  local e2e="${GATE_E2E_DIR:-$PHONE_SRC/../../tests/e2e}" port pid out
+  [ -d "$e2e/node_modules/@playwright/test" ] || { record GAP "explore mac-pages" "no Playwright in $e2e (npm ci there, or GATE_E2E_DIR)"; return; }
+  port="$(free_port)"
+  ssh "${ssh_opts[@]}" -N -o ExitOnForwardFailure=yes -L "127.0.0.1:$port:127.0.0.1:9527" "admin@$PHONE_VM_IP" >/dev/null 2>&1 </dev/null & pid=$!
+  sleep 2
+  out="$(E2E_DIR="$(cd "$e2e" && pwd)" node "$PHONE_SRC/ui-check.mjs" "http://127.0.0.1:$port/" "$RUN/phone/shots/mac-pages.png" --walk 'CANARY-[BC]' 2>&1 | tail -1)"
+  kill "$pid" 2>/dev/null
+  printf '%s\n' "$out" >"$RUN/phone/mac-pages.json"
+  jq -e '.rendered' <<<"$out" >/dev/null 2>&1 || { record FAIL "explore mac-pages" "$(cut -c1-300 <<<"$out")"; return; }
+  check_row "explore mac-pages: every page opens with no page error" "$(jq -r '"\(.pages | length) pages: \(.pages | join(", "))"' <<<"$out" | cut -c1-300)" \
+    "$(jq -r '.errors | join(" | ")' <<<"$out" | cut -c1-400)" jq -e '.errors == []' <<<"$out" >/dev/null
+  check_row "explore canary: the Mac's pages, as its owner" "A's own mark shows on: $(jq -r '.seen | join(", ")' <<<"$out" | cut -c1-200)" \
+    "$(jq -r '.leaks | join(" | ")' <<<"$out" | cut -c1-400)" jq -e '.leaks == []' <<<"$out" >/dev/null
 }
 
 phone_explorer() { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/explore.py" "$@"; }
@@ -130,8 +163,9 @@ phone_explore() {
     else
       record FAIL "explore ground: $cell" "$why"
     fi
-    [ "$link" = away ] && { mac_engine_signal CONT; phone_py wait-link up 60 >/dev/null || record WARN "explore: the Mac back after $cell" "no link 60 s after it woke"; }
+    [ "$link" = away ] && { mac_wakes; phone_py wait-link up 60 >/dev/null || record WARN "explore: the Mac back after $cell" "no link 60 s after it woke"; }
   done
+  mac_pages
   phone_explorer report --out "$out" --run-id "$id" --cells "$(phone_cells | wc -l | tr -d ' ')" \
     --skill "the phone app $(git -C "$MOBILE_REPO" rev-parse --short "${GATE_MOBILE_REF:-HEAD}")" 2>&1 | record_results
   printf 'explorer\t%s\t%s\treview: phone explorer\n' "$out" "$id" >>"$RUN/reviews.tsv"

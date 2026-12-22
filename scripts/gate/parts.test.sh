@@ -136,7 +136,7 @@ phone_run() { # name explorer-output [review verdict]
     . "$HERE/lib.sh"; . "$HERE/playbot.sh"; . "$HERE/phone.sh"
     RUN="$T/phone-$1"; mkdir -p "$RUN/phone"; RESULTS="$RUN/results.tsv"; : >"$RESULTS"; MODEL_PORT=1
     ACCOUNT_A=a ACCOUNT_B=b ACCOUNT_C=c PHONE_CASES=none PHONE_WS=ws
-    for f in phone_preflight phone_site_up phone_vm_up phone_source_up phone_sim_up phone_sim_down phone_cell_ready phone_py mac_engine_signal vm_shutdown tart xcrun; do eval "$f() { :; }"; done
+    for f in phone_preflight phone_site_up phone_vm_up phone_source_up phone_sim_up phone_sim_down phone_cell_ready phone_py mac_sleeps mac_wakes mac_pages vm_shutdown tart xcrun; do eval "$f() { :; }"; done
     [ "$1" = nosetup ] && phone_sim_up() { record FAIL "phone: build" "stub"; return 1; }
     phone_explorer() {
       [ "$1" = cell ] && { printf '%b' "$OUTPUT"; return 0; }
