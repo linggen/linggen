@@ -339,7 +339,7 @@ pub(crate) async fn get_signed_in_default(
     State(state): State<std::sync::Arc<crate::server::ServerState>>,
 ) -> impl IntoResponse {
     let waiting_since = std::time::Instant::now();
-    while state.codex_login_task.lock().await.is_some() && waiting_since.elapsed() < SIGN_IN_SETTLE {
+    while state.chatgpt_sign_in.running() && waiting_since.elapsed() < SIGN_IN_SETTLE {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     let Some(model) = state.manager.signed_in_default().await else {
@@ -389,26 +389,12 @@ pub(crate) async fn get_codex_usage() -> impl IntoResponse {
 
 /// Start ChatGPT OAuth browser login flow.
 ///
-/// Aborts any prior in-flight login task before spawning a new one. Without
-/// this, two `browser_login()` flows can race after a failed first attempt:
-/// each holds an independent state + callback server, and the browser's
-/// cached redirect from one attempt lands at the other's server, producing
-/// a "State mismatch. Please try again." error. The Apple Shifu settings
-/// page is the typical reproducer (signin → fail → signout → signin).
+/// One already in progress ends first (`ChatGptSignIn::start`).
 pub(crate) async fn start_codex_auth_login(
     State(state): State<std::sync::Arc<crate::server::ServerState>>,
 ) -> impl IntoResponse {
-    // Cancel any prior in-flight flow before starting a new one.
-    {
-        let mut guard = state.codex_login_task.lock().await;
-        if let Some(prior) = guard.take() {
-            prior.abort();
-            tracing::info!("Aborted prior ChatGPT OAuth login task to start a fresh one");
-        }
-    }
-
     let state_for_task = state.clone();
-    let handle = tokio::spawn(async move {
+    state.chatgpt_sign_in.start(async move {
         match codex_auth::browser_login().await {
             Ok(_) => {
                 tracing::info!("ChatGPT OAuth login completed via Web UI");
@@ -421,11 +407,7 @@ pub(crate) async fn start_codex_auth_login(
             }
             Err(e) => tracing::warn!("ChatGPT OAuth login failed: {}", e),
         }
-        // Self-clear: drop our slot so logout/restart can detect "no flow alive".
-        let mut guard = state_for_task.codex_login_task.lock().await;
-        *guard = None;
     });
-    *state.codex_login_task.lock().await = Some(handle);
 
     Json(serde_json::json!({
         "status": "login_started",
@@ -436,19 +418,11 @@ pub(crate) async fn start_codex_auth_login(
 
 /// Logout from ChatGPT OAuth.
 ///
-/// Also aborts any in-flight login task so a sign-out mid-attempt fully
-/// clears server-side state — the next sign-in starts from a clean slate.
+/// A sign-in in progress ends first (`ChatGptSignIn::stop`).
 pub(crate) async fn codex_auth_logout(
     State(state): State<std::sync::Arc<crate::server::ServerState>>,
 ) -> impl IntoResponse {
-    {
-        let mut guard = state.codex_login_task.lock().await;
-        if let Some(prior) = guard.take() {
-            prior.abort();
-            tracing::info!("Aborted in-flight ChatGPT OAuth login task on logout");
-        }
-    }
-
+    state.chatgpt_sign_in.stop().await;
     let manager = codex_auth::CodexAuthManager::new();
     match manager.logout().await {
         Ok(()) => {
