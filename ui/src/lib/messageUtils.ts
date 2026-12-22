@@ -14,9 +14,6 @@ import { stripOfferMarkers } from './petOffers.mts';
 import { dropLiveEchoes, idsDecide, normalizeFrom, normalizeMessageTextForDedup, sameMessageContent } from './rowIdentity.mts';
 import { dedupeActivityEntries, isProgressLineText, summarizeCollapsedActivity } from '../components/chat/utils/activity';
 
-// Re-export agent tree utilities (extracted to agentTreeUtils.ts)
-export { buildAgentWorkInfo, normalizeAgentStatus, buildSubagentInfos } from './agentTreeUtils';
-
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -979,4 +976,15 @@ export const collapseProgressMessages = (messages: ChatMessage[]): ChatMessage[]
   }
 
   return out;
+};
+
+/** An agent's status as the engine says it, `idle` for one the page does not know. */
+export const normalizeAgentStatus = (
+  status?: string
+): 'idle' | 'model_loading' | 'thinking' | 'calling_tool' | 'working' => {
+  if (status === 'calling_tool') return 'calling_tool';
+  if (status === 'model_loading') return 'model_loading';
+  if (status === 'thinking') return 'thinking';
+  if (status === 'working') return 'working';
+  return 'idle';
 };

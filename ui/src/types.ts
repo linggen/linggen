@@ -185,33 +185,6 @@ export interface SessionState {
   plan_status?: string;
 }
 
-export interface AgentTreeItem {
-  type: 'file' | 'dir';
-  agent?: string;
-  status?: string;
-  path?: string;
-  last_modified?: number;
-  children?: Record<string, AgentTreeItem>;
-}
-
-export interface AgentWorkInfo {
-  path: string;
-  file: string;
-  folder: string;
-  status: string;
-  activeCount: number;
-}
-
-export interface SubagentInfo {
-  id: string;
-  status: string;
-  path: string;
-  file: string;
-  folder: string;
-  activeCount: number;
-  paths: string[];
-}
-
 /** @deprecated Use SkillInfoFull instead */
 export type SkillInfo = SkillInfoFull;
 

@@ -2,7 +2,7 @@
  * Agents, models, skills, runs, and live activity state.
  */
 import { create } from 'zustand';
-import type { AgentInfo, AgentRunInfo, AgentTreeItem, ModelInfo, RuntimeModelInfo, SkillInfo } from '../types';
+import type { AgentInfo, AgentRunInfo, ModelInfo, RuntimeModelInfo, SkillInfo } from '../types';
 import { apiGet } from '../lib/api';
 import { useSessionStore } from './sessionStore';
 import { TOKEN_RATE_WINDOW_MS } from '../lib/messageUtils';
@@ -48,10 +48,8 @@ interface ServerState {
   runPlaces: Record<string, string>;
   selectedAgent: string;
   sessionTokens: { prompt: number; completion: number };
-  cancellingRunIds: Record<string, boolean>;
   reloadingSkills: boolean;
   reloadingAgents: boolean;
-  agentTreesByProject: Record<string, Record<string, AgentTreeItem>>;
 
   // Agent activity (live status) — all keyed by **session ID**, not agent name.
   // Whether a session is busy is never stored: `isSessionBusy` derives it
@@ -150,10 +148,8 @@ export const useServerStore = create<ServerState>((set, get) => ({
   // the session answers with by default (`lib/sessionMembers`).
   selectedAgent: '',
   sessionTokens: { prompt: 0, completion: 0 },
-  cancellingRunIds: {},
   reloadingSkills: false,
   reloadingAgents: false,
-  agentTreesByProject: {},
 
   busySessions: {},
   agentStatusText: {},
@@ -256,18 +252,11 @@ export const useServerStore = create<ServerState>((set, get) => ({
 
   cancelAgentRun: async (runId) => {
     if (!runId) return;
-    set((s) => ({ cancellingRunIds: { ...s.cancellingRunIds, [runId]: true } }));
     try {
       await agentsApi.cancelRun(runId);
       await get().fetchAgentRuns();
     } catch (e) {
       console.error(`Error cancelling run ${runId}:`, e);
-    } finally {
-      set((s) => {
-        const next = { ...s.cancellingRunIds };
-        delete next[runId];
-        return { cancellingRunIds: next };
-      });
     }
   },
 

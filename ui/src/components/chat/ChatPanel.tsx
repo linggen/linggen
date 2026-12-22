@@ -16,7 +16,6 @@ import type {
   ChatMessage,
   QueuedChatItem,
   SkillInfo,
-  SubagentInfo,
 } from '../../types';
 import { useAddressable } from '../../hooks/useAddressable';
 import { agentMentionLabel, mentionLanguage } from '../../lib/chatMentions.mts';
@@ -34,7 +33,6 @@ import { VoiceBar } from './VoiceBar';
 import { useChatTalk } from '../../hooks/useChatTalk';
 import { OldClaudeBar } from './OldClaudeBar';
 import { isOldClaude } from '../../lib/oldClaude.mts';
-import { SubagentDrawer } from './SubagentDrawer';
 import { SubagentPane } from './SubagentPane';
 import { SessionBar } from './SessionBar';
 import { useChatActions } from '../../hooks/useChatActions';
@@ -191,11 +189,8 @@ export const ChatPanel: React.FC<{
   skills: SkillInfo[];
   agents: AgentInfo[];
   mainAgents: AgentInfo[];
-  subagents: SubagentInfo[];
   runningMainRunIds?: Record<string, string>;
   runningRunIdBySession?: Record<string, string>;
-  cancellingRunIds?: Record<string, boolean>;
-  onCancelRun?: (runId: string) => void | Promise<void>;
   onSendMessage: (message: string, targetAgent?: string, images?: string[], opts?: { welcomeQuestion?: string }) => void;
   activePlan?: import('../../types').Plan | null;
   pendingPlan?: import('../../types').Plan | null;
@@ -243,11 +238,8 @@ export const ChatPanel: React.FC<{
   skills,
   agents,
   mainAgents,
-  subagents,
   runningMainRunIds,
   runningRunIdBySession,
-  cancellingRunIds,
-  onCancelRun,
   onSendMessage,
   activePlan,
   pendingPlan: _pendingPlan,
@@ -276,9 +268,7 @@ export const ChatPanel: React.FC<{
   showScrollButton: showScrollButtonProp,
   showSubagentPane = true,
 }) => {
-  const [openSubagentId, setOpenSubagentId] = useState<string | null>(null);
   const oldClaude = useSessionStore((s) => isOldClaude(s.allSessions.find((item) => item.id === sessionId)));
-  const [subagentMessageFilter, setSubagentMessageFilter] = useState('');
 
   // Every surface that renders chat wants the user's core-memory name for
   // bubble labels — loaded here so the embed and consumer shells get it too.
@@ -329,15 +319,12 @@ export const ChatPanel: React.FC<{
   }, [addressable]);
 
   const {
-    filteredMainMessages, historicalMessages, streamingMessage, visibleQueued, selectedSubagent, filteredSubagentMessages,
-  } = useChatFilters({ chatMessages, queuedMessages, selectedAgent, mainAgentIds, subagents, openSubagentId, subagentMessageFilter });
+    filteredMainMessages, historicalMessages, streamingMessage, visibleQueued,
+  } = useChatFilters({ chatMessages, queuedMessages, selectedAgent, mainAgentIds });
   const floatingUserMsg = useFloatingUserMessage(chatScrollRef, userMsgRefs, filteredMainMessages, sessionId);
   const { from: windowFrom, loadEarlier } = useMessageWindow(historicalMessages.length, sessionId, chatScrollRef);
   const backgroundTasks = useInteractionStore((s) => s.backgroundTasks);
-  const { askUserBelongsToSubagent, runningCount, itemKeys, itemCount, paneVisible, setReading, closePane, openPane } = useSubagentPane(filteredMainMessages, pendingAskUser, selectedAgent, memberIds, backgroundTasks);
-  const extraSubagents = subagents.filter((sub) => !itemKeys.includes(sub.id));
-  const paneCount = itemCount + extraSubagents.length;
-  const paneRunning = runningCount + extraSubagents.filter((sub) => sub.status === 'running').length;
+  const { askUserBelongsToSubagent, runningCount, itemCount, paneVisible, setReading, closePane, openPane } = useSubagentPane(filteredMainMessages, pendingAskUser, selectedAgent, memberIds, backgroundTasks);
   const stopTask = (id: string) => {
     const sid = sessionId || useSessionStore.getState().activeSessionId;
     if (sid) sessionApi.stopTask(sid, id).catch(() => {});
@@ -390,11 +377,6 @@ export const ChatPanel: React.FC<{
     if (ringsHere) ringWelcome();
   }, [ringsHere]);
 
-  // A drawer for a subagent that no longer exists closes.
-  useEffect(() => {
-    if (openSubagentId && !subagents.some((sub) => sub.id === openSubagentId)) setOpenSubagentId(null);
-  }, [openSubagentId, subagents]);
-
   return (
     <section className={cn('h-full flex flex-col overflow-hidden min-h-0 relative', flush ? 'bg-(--surface-panel)' : 'bg-white dark:bg-[#0f0f0f] rounded-xl border border-slate-200 dark:border-white/5')}>
       <div className="px-1.5 py-1 border-b border-slate-200 dark:border-white/5 bg-slate-50/70 dark:bg-white/[0.02] flex items-start gap-1">
@@ -402,7 +384,7 @@ export const ChatPanel: React.FC<{
         {sessionId && (
           <div data-testid="session-bar" className="session-bar rounded-md border border-slate-200 dark:border-white/10 bg-white/80 dark:bg-black/20 px-2 py-1 text-[11px] text-slate-600 dark:text-slate-300 flex items-center gap-1.5 whitespace-nowrap min-w-0">
             <SessionBar sessionId={sessionId} />
-            {showSubagentPane && paneCount > 0 && <PaneButton open={paneVisible} running={paneRunning} count={paneCount} onClick={paneVisible ? closePane : openPane} />}
+            {showSubagentPane && itemCount > 0 && <PaneButton open={paneVisible} running={runningCount} count={itemCount} onClick={paneVisible ? closePane : openPane} />}
             <ChatDebugActions projectRoot={projectRoot} sessionId={sessionId} />
           </div>
         )}
@@ -500,8 +482,6 @@ export const ChatPanel: React.FC<{
             tasks={backgroundTasks}
             onStopTask={stopTask}
             onReadingChange={setReading}
-            subagents={subagents}
-            onOpenSubagent={setOpenSubagentId}
           />
         </div>
       )}
@@ -549,17 +529,6 @@ export const ChatPanel: React.FC<{
           onSwitch={talk.switchMode} onMute={talk.mute} onResume={talk.resume} onEnd={talk.end} />}
       />}
 
-      {selectedSubagent && (
-        <SubagentDrawer
-          selectedSubagent={selectedSubagent}
-          filteredSubagentMessages={filteredSubagentMessages}
-          subagentMessageFilter={subagentMessageFilter}
-          setSubagentMessageFilter={setSubagentMessageFilter}
-          cancellingRunIds={cancellingRunIds}
-          onCancelRun={onCancelRun}
-          onClose={() => setOpenSubagentId(null)}
-        />
-      )}
     </section>
   );
 };

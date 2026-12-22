@@ -27,7 +27,6 @@ import type { WallTarget } from '../components/memory/boardLanes.mts';
 import { RoomChatPanel } from '../components/RoomChatPanel';
 import { roomsShown } from '../lib/roomsShown.mts';
 import { recordSkillUsage } from '../lib/skillUsage';
-import { buildAgentWorkInfo } from '../lib/messageUtils';
 import { setPresenceCovered, startPresenceBeat } from '../lib/presence';
 import { openSession, useSessionStore } from '../stores/sessionStore';
 import { useServerStore } from '../stores/serverStore';
@@ -77,13 +76,12 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
     isMissionSession: s.isMissionSession,
     isSkillSession: s.isSkillSession,
   })));
-  const { agents, skills, skillsLoaded, selectedAgent, reloadingSkills, agentTreesByProject } = useServerStore(useShallow((s) => ({
+  const { agents, skills, skillsLoaded, selectedAgent, reloadingSkills } = useServerStore(useShallow((s) => ({
     agents: s.agents,
     skills: s.skills,
     skillsLoaded: s.skillsLoaded,
     selectedAgent: s.selectedAgent,
     reloadingSkills: s.reloadingSkills,
-    agentTreesByProject: s.agentTreesByProject,
   })));
   const { showAgentSpecEditor, selectedFileContent, selectedFilePath } = useUiStore(useShallow((s) => ({
     showAgentSpecEditor: s.showAgentSpecEditor,
@@ -142,13 +140,6 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
 
   // --- Derived memos (sidebar only) ---
   const mainAgentIds = useMemo(() => agents.map((a) => a.name.toLowerCase()), [agents]);
-
-  const agentTree = useMemo(
-    () => agentTreesByProject[selectedProjectRoot] || {},
-    [agentTreesByProject, selectedProjectRoot],
-  );
-  // agentWork is derived here for future use by the sidebar; currently not wired.
-  useMemo(() => buildAgentWorkInfo(agentTree), [agentTree]);
 
   // --- Run info ---
   const { runningMainRunIds } = useRunInfo();
