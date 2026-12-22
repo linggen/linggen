@@ -52,6 +52,7 @@ test.use({
 });
 
 test('finished calls share one line, live and after a reload', async ({ page, world, httpRequests }) => {
+  if (DIR) test.setTimeout(300_000); // the pictures take their time
   await page.goto(world.url);
   await expectWebRtc(page, httpRequests);
   await newChat(page).click();
@@ -67,11 +68,11 @@ test('finished calls share one line, live and after a reload', async ({ page, wo
   await card.getByTestId('permission-directory').last().click();
 
   const running = c.locator('[data-testid="tool-call"][data-status="running"]');
-  // A program that asks is let through as it comes; the last one is the wait.
-  await expect(async () => {
-    if (await card.isVisible()) await card.getByRole('button').first().click({ timeout: 1_000 });
-    await expect(running.getByText('check 12 of 12 ok')).toBeVisible({ timeout: 1_000 });
-  }).toPass({ timeout: 60_000 });
+  // The last command asks: its card stays open below what already folded.
+  await expect(card).toContainText('check 1 of 12 ok', { timeout: 60_000 });
+  await shots(page, 'asking');
+  await card.getByTestId('permission-directory').last().click();
+  await expect(running.getByText('check 12 of 12 ok')).toBeVisible();
   await shots(page, 'running');
   const go = () => writeFileSync(path.join(world.linggenHome, 'workspace/go.txt'), '');
   const answer = 'The ferry notes now say every 20 minutes, and all twelve checks pass.';
