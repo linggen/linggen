@@ -284,7 +284,7 @@ export const ChatMessageList = React.memo<{
         isUser={isUser}
         senderTag={
           isUser && (!msg.from || msg.from === 'user')
-            ? coreName // unknown (another person's phone, no profile yet): no label, never someone else's name
+            ? (coreName ?? 'Hanli') // a stand-in until the person gives a name; Yinyue explains it (agents/yinyue.md); the phone's is core_identity.dart
             : agentLabel(msg, selectedAgent)
         }
         recipient={isUser ? recipients?.[(msg.to || '').toLowerCase()] : undefined}
