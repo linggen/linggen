@@ -16,16 +16,35 @@ export interface ToolFold {
   working: boolean;
 }
 
-/** Tools that change a file: each finished one keeps a row naming the file.
- *  By name, not by `diffData`: a reloaded call has no diff. */
+/** Tools that change a file: by name, not by `diffData`, for a reloaded call
+ *  has no diff. */
 const FILE_CHANGES = new Set(['Edit', 'Write']);
 
-/** The calls that keep their own row, whatever the scope: the one a person
- *  has to answer, a file's change, and a command whose output is coming in. */
-function keepsRow(block: ContentBlock): boolean {
-  if (toolStatusLine(block)) return true;
-  if (FILE_CHANGES.has(block.tool || '')) return !toolFailed(block);
-  return block.status === 'running' && !!block.output?.length;
+/** The file a call changed, or null: it changes none, or it failed. */
+function changedFile(block: ContentBlock): string | null {
+  if (!FILE_CHANGES.has(block.tool || '') || toolFailed(block)) return null;
+  try {
+    const args = JSON.parse(block.args || '');
+    return args.file_path || args.path || block.args;
+  } catch {
+    return block.args || '';
+  }
+}
+
+/** The calls of a group that keep their own row, whatever the scope: the one a
+ *  person has to answer, a command whose output is coming in, and each changed
+ *  file's last change (one row a file, however often it was changed). */
+function rowsKept(blocks: readonly ContentBlock[], calls: readonly number[]): Set<number> {
+  const lastChange = new Map<string, number>();
+  const kept = new Set<number>();
+  for (const i of calls) {
+    const block = blocks[i];
+    const file = changedFile(block);
+    if (toolStatusLine(block) || (isRunning(block) && (file !== null || block.output?.length))) kept.add(i);
+    else if (file !== null) lastChange.set(file, i);
+  }
+  for (const i of lastChange.values()) kept.add(i);
+  return kept;
 }
 
 const isRunning = (block: ContentBlock) => block.status === 'running';
@@ -45,7 +64,8 @@ function reaches(blocks: readonly ContentBlock[], scope: FoldScope): number[][] 
  *  hides must not part a stretch. */
 export function toolFolds(blocks: readonly ContentBlock[], scope: FoldScope, generating: boolean): ToolFold[] {
   return reaches(blocks, scope).flatMap((calls) => {
-    const indexes = calls.filter((i) => !keepsRow(blocks[i]) && (scope === 'turn' || !isRunning(blocks[i])));
+    const kept = rowsKept(blocks, calls);
+    const indexes = calls.filter((i) => !kept.has(i) && (scope === 'turn' || !isRunning(blocks[i])));
     // A finished call that stands alone already is one line, and says more.
     if (indexes.length < (scope === 'turn' ? 1 : 2)) return [];
     const running = calls.find((i) => isRunning(blocks[i]));

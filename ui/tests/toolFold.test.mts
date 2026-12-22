@@ -53,6 +53,13 @@ test('a changed file keeps its row; a change that failed folds', () => {
   assert.deepEqual(indexes(stretch([read, edit, bash, refused])), [[0, 2, 3]]);
 });
 
+test('a file changed many times keeps one row, its last change', () => {
+  const on = (path: string, tool = 'Edit') => call(tool, { args: JSON.stringify({ path, old_string: 'x' }) });
+  assert.deepEqual(indexes(stretch([on('a'), on('a'), on('b', 'Write'), on('a'), read])), [[0, 1, 4]]);
+  // The change running now stands by itself below the last finished one.
+  assert.deepEqual(indexes(stretch([on('a'), on('a'), on('a'), { ...on('a'), status: 'running' }], true)), [[0, 1]]);
+});
+
 test('a call waiting for the person never folds', () => {
   const asking = call('Bash', { status: 'running' }); // its permission card is open
   assert.deepEqual(indexes(stretch([read, bash, asking], true)), [[0, 1]]);

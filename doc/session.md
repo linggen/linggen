@@ -712,8 +712,8 @@ turn; Stop stops the running turn wherever it stands.
 Finished calls share one line; the call running now stands below it with its
 output. In a chat the line reaches from one piece of the agent's words to the
 next and names the tools used; in an app's own panel it takes the whole reply.
-A failed call is counted on the line, a changed file keeps a row with its
-name, and a call waiting for the person never folds. A Bash command that exits
+A failed call is counted on the line, each changed file keeps one row with its
+name (its last change), and a call waiting for the person never folds. A Bash command that exits
 non-zero is a failed call to the person, live and saved (exit 1 with nothing
 printed is an answer, not a failure), and no fault of the run. One rule
 decides, on the page: `ui/src/lib/toolFold.mts`. Live, a finished reply and
