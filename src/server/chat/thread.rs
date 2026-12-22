@@ -170,6 +170,18 @@ pub(crate) fn forget_silences(engine: &mut AgentEngine, agent: &str) {
     }
 }
 
+/// A held run's last words its caller did not keep (a look's, while the talk
+/// is open): out of the engine's thread too, as [`forget_silences`]. Whether
+/// they stood there.
+pub(crate) fn forget_unkept(engine: &mut AgentEngine, reply: &str) -> bool {
+    let last = engine.chat_history.last();
+    let there = last.is_some_and(|m| m.role == "assistant" && m.content.trim() == reply.trim());
+    if there {
+        engine.chat_history.pop();
+    }
+    there
+}
+
 /// Keep the engine's thread near `cap` messages, in chunks
 /// (`handler::trim_live_history_by`), never opening on a tool result whose
 /// call was cut away. Kept world blocks are not messages and do not count.

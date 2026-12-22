@@ -2776,12 +2776,21 @@ async fn an_ask_starts_a_look_and_no_spoken_line_does() {
     w.assert_all_scripted();
 }
 
-/// A SILENT look leaves no row, and its note is no row either: the next
-/// typed turn is sent neither.
+/// While the talk is open a look leaves no row, whether SILENT or in words
+/// of its own, and its note is no row either: the next typed turn is sent
+/// none of them.
 #[tokio::test]
-async fn a_silent_look_and_its_note_leave_nothing() {
-    let w =
-        World::start(Setup::default().script(Agent::Ling, vec![text("Hi."), text("Here.")])).await;
+async fn an_open_talks_look_and_its_note_leave_nothing() {
+    for said in ["SILENT", "Nothing to add here."] {
+        a_look_that_says(said).await;
+    }
+}
+
+async fn a_look_that_says(said: &str) {
+    let setup = Setup::default()
+        .script(Agent::Ling, vec![text("Hi."), text("Here.")])
+        .looks(vec![text(said)]);
+    let w = World::start(setup).await;
     let sid = w
         .api
         .create_session(json!({"title": "Chat", "project_root": w.work()}))
@@ -2812,19 +2821,21 @@ async fn a_silent_look_and_its_note_leave_nothing() {
     assert!(
         !thread
             .iter()
-            .any(|(_, t)| t.contains(LOOK) || t.trim() == "SILENT"),
+            .any(|(_, t)| t.contains(LOOK) || t.trim() == said),
         "{thread:#?}"
     );
     w.assert_all_scripted();
 }
 
-/// Hung up while a look runs: it goes on to its end and lands its reply in
-/// the chat; one last look over the rest follows, told the talk is over.
+/// Hung up while a look runs: it goes on to its end, its own words shown to
+/// no one; one last look over the rest follows, told the talk is over, and
+/// its reply alone lands in the chat.
 #[tokio::test]
-async fn a_look_goes_on_after_the_hang_up_and_lands_a_row() {
-    let looks = vec![slow(text(
-        "Looking it up.\n\nCoffee Break Spanish suits you.",
-    ))];
+async fn hung_up_on_a_look_only_the_last_one_lands_a_row() {
+    let looks = vec![
+        slow(text("Nothing to add here.")),
+        text("Looking it up.\n\nCoffee Break Spanish suits you."),
+    ];
     let w = World::start(Setup::default().looks(looks)).await;
     let sid = w
         .api
@@ -2855,12 +2866,14 @@ async fn a_look_goes_on_after_the_hang_up_and_lands_a_row() {
         told_last(&w).iter().any(|t| t.contains("has just ended"))
     })
     .await;
+    let rows = w.raw_rows(&sid);
+    assert!(!rows.iter().any(|r| r["content"] == "Nothing to add here."), "{rows:#?}");
     w.assert_all_scripted();
 }
 
 /// An ask is closed end to end by what its look did: a `tell_voice` naming
 /// it, a Did of the run serving it (a remember's memory write), or that
-/// run's end when it only answered in words, its words kept in the chat.
+/// run's end when it only answered in words, its words shown to no one.
 #[tokio::test]
 async fn an_ask_is_closed_by_what_its_look_did() {
     let found = json!({"kind": "found", "text": "Coffee Break Spanish", "for": "a0"});
@@ -2942,9 +2955,10 @@ async fn an_ask_is_closed_by_what_its_look_did() {
     }
     let rows = w.raw_rows(&sid);
     assert!(
-        rows.iter()
+        !rows
+            .iter()
             .any(|r| r["content"] == "Figs with honey: bake them twenty minutes."),
-        "not kept"
+        "a look's own words were shown while the talk was open"
     );
     page.end().await;
     w.assert_all_scripted();

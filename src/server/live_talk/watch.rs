@@ -39,8 +39,11 @@
 //!
 //! A look's note rides as the run's last message, never a row
 //! (`TurnStart::keeps_its_kickoff`); its reply is held
-//! (`TurnStart::holds_its_reply`): a SILENT or empty one leaves nothing, any
-//! other is kept as her reply in the chat ([`reply_kept`]). A model that
+//! (`TurnStart::holds_its_reply`). While the talk is open a look tells its
+//! voice through `tell_voice` and nothing else: words of its own are dropped
+//! with one log line, never a bubble (Hanli 2026-12-21). Only the talk's last
+//! look speaks in the chat, a SILENT or empty reply aside ([`reply_kept`],
+//! decided with its note). A model that
 //! answers nothing ends the run clean (`engine/held_loop_tests.rs`): an empty
 //! look is SILENT, never a failure ([`ended_of`]).
 //!
@@ -462,12 +465,15 @@ async fn look(
     let view = crate::server::talk_view::talk_view(state, session, talk.from_row)
         .await
         .render();
-    let note = match talk.ended() {
-        None => prompt(keys::TALK_LOOK, &[("asks", &asks), ("view", &view)]),
-        Some(_) => prompt(
-            keys::TALK_AFTER,
-            &[("lines", &since.to_string()), ("asks", &asks), ("view", &view)],
-        ),
+    // Whether its reply may reach the chat goes with the note it runs on: a
+    // look that began while the talk was open stays quiet, even hung up on.
+    let (note, speaks) = match talk.ended() {
+        None => (prompt(keys::TALK_LOOK, &[("asks", &asks), ("view", &view)]), false),
+        Some(_) => {
+            let vars = [("lines", since.to_string()), ("asks", asks), ("view", view)];
+            let vars = vars.each_ref().map(|(name, value)| (*name, value.as_str()));
+            (prompt(keys::TALK_AFTER, &vars), true)
+        }
     };
     // Only the owner opens a talk (`routes::who_may`).
     let policy = turn_policy(TurnBy::Owner);
@@ -514,7 +520,7 @@ async fn look(
     )
     .await;
     let run = engine.last_run_id.clone();
-    keep_the_reply(&ctx, &mut engine, run.as_deref()).await;
+    keep_the_reply(&ctx, &mut engine, run.as_deref(), speaks).await;
     let ended = how_it_ended(state, session, run);
     // A talk with a voice still open shows the voice's turn at work: nothing
     // closes it. A cascade talk has no turn of its own to show.
@@ -549,20 +555,24 @@ impl TalkAsks for TalkOfALook {
     }
 }
 
-/// A look's reply, held (`TurnStart::holds_its_reply`): a SILENT one leaves
-/// nothing, in the file or in the engine's thread; any other is kept as her
-/// reply in the chat. A SILENT after words, at a next step it was told
-/// more, keeps the words (`keep_last_reply`).
+/// A look's reply, held (`TurnStart::holds_its_reply`): one that is not kept
+/// ([`reply_kept`]) leaves nothing, in the file or in the engine's thread;
+/// the last look's words are kept as her reply in the chat. A SILENT after
+/// words, at a next step it was told more, keeps the words (`keep_last_reply`).
 async fn keep_the_reply(
     ctx: &ChatRunCtx,
     engine: &mut crate::engine::AgentEngine,
     run: Option<&str>,
+    speaks: bool,
 ) {
     chat::thread::forget_silences(engine, &ctx.agent_id);
     let Some(reply) = engine.last_assistant_text.clone() else {
         return;
     };
-    if reply_kept(&ctx.agent_id, &reply).is_none() {
+    if reply_kept(&ctx.agent_id, &reply, speaks).is_none() {
+        if chat::thread::forget_unkept(engine, &reply) {
+            tracing::info!("[live] a look's own words dropped, never shown");
+        }
         return;
     }
     let session = ctx.session_id.as_deref();
@@ -582,10 +592,10 @@ async fn keep_the_reply(
     .await;
 }
 
-/// What of a look's held reply is kept in the chat: nothing when it is
-/// empty or SILENT, else all of it.
-pub(super) fn reply_kept<'a>(agent: &str, reply: &'a str) -> Option<&'a str> {
-    if reply.trim().is_empty() || crate::server::resident::is_silent_reply(agent, reply) {
+/// What of a look's held reply is kept in the chat: nothing of a look while
+/// the talk is open (not `speaks`), nor of an empty or SILENT one, else all.
+pub(super) fn reply_kept<'a>(agent: &str, reply: &'a str, speaks: bool) -> Option<&'a str> {
+    if !speaks || reply.trim().is_empty() || crate::server::resident::is_silent_reply(agent, reply) {
         return None;
     }
     Some(reply)

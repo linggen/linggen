@@ -11,7 +11,8 @@
 //! Rewrite it after a change on purpose:
 //! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh live_talk::watch::cases`.
 //!
-//! What is in it: what a look's reply keeps and whether the look failed;
+//! What is in it: what a look's reply keeps (nothing while the talk is open)
+//! and whether the look failed;
 //! how what a look tells or does reaches the voice (`told`: only the
 //! result of what she handed off is said aloud, all else reaches her
 //! quietly, built through the view, `talk_view::Section::weight`; the whole
@@ -38,7 +39,8 @@ const AGENT: &str = "ling";
 /// How a look ended: its reply (a run that completed), or that its model
 /// failed it (`error: failed`).
 fn looks() -> Vec<Value> {
-    let reply = |name: &str, reply: &str| json!({"name": name, "reply": reply});
+    let reply = |name: &str, reply: &str| json!({"name": name, "reply": reply, "talk_open": false});
+    let during = |name: &str, reply: &str| json!({"name": name, "reply": reply, "talk_open": true});
     let error = |name: &str, error: &str| json!({"name": name, "error": error});
     vec![
         reply(
@@ -57,6 +59,11 @@ fn looks() -> Vec<Value> {
             "Checked it.\n\nSILENT",
         ),
         reply("SILENT inside a sentence is words", "I will stay silent"),
+        during(
+            "while the talk is open a look's own words are never kept",
+            "Nothing to add here: the voice has told them already.",
+        ),
+        during("nor is its SILENT", "SILENT"),
         error("a provider failure fails the look", "failed"),
     ]
     .into_iter()
@@ -79,7 +86,7 @@ fn look_outcome(case: &Value) -> Value {
     let ended = ended_of(Some("r1".into()), Some(status));
     let kept = case["reply"]
         .as_str()
-        .and_then(|reply| reply_kept(AGENT, reply));
+        .and_then(|reply| reply_kept(AGENT, reply, case["talk_open"] == false));
     json!({"kept": kept, "failed": ended.failed})
 }
 
@@ -278,7 +285,7 @@ fn practice_kept(case: &Value) -> Option<&'static str> {
 /// The file as the engine says it now.
 fn exported() -> Value {
     json!({
-        "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
+        "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it (nothing while the talk is open: talk_open) and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
         "looks": looks(),
         "told": told(),
         "practice": {"refused": {"talk_open": TALK_OPEN, "practice": PRACTICE_PLACE}, "cases": practice()},

@@ -353,8 +353,10 @@ sides are Ling: the same soul, memory, place, gate and thread.
   `ask` or `remember`, and once at hang-up. The look is told only the asks
   it serves (`prompts/talk.toml` `[look]`): the spoken rows above it are
   context, never words it answers. A look's note rides as the run's last
-  message and is never a row; a reply of `SILENT` leaves nothing, any other
-  reply is kept in the chat. One look runs at a time; an ask that comes
+  message and is never a row; **while the talk is open a
+  look's own words are never shown**: it tells the voice through `tell_voice`,
+  and a reply is dropped with one log line. Only the last look's reply is
+  kept in the chat, unless it is `SILENT`. One look runs at a time; an ask that comes
   meanwhile joins it at its next step, and one more look follows when it
   ended first. Typed words never join a look: they run as their own turn
   (`TurnStart::holds_its_reply`). **While the talk is open a look keeps no

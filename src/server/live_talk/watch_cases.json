@@ -1,9 +1,10 @@
 {
-  "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
+  "about": "The watch beside a live talk (src/server/live_talk/watch.rs), as cases: built by the engine's test (live_talk::watch::cases) through its own rules, and read by the phone's text side (linggen-mobile: talk_watch.dart, the same file). A look starts only for her ask (text_side ask or remember) and at hang-up; no spoken line starts one (2026-12-21). looks: a look's last answer (reply: the run completed with these words; error: its model failed it) and what is kept of it (nothing while the talk is open: talk_open) and whether the look failed. told: how one thing a look tells (tell_voice) or does (an app's write action) reaches the voice, after they said a line and the voice asked a1 (served: run r1 serves a1): only the result of what she handed off is told, all else stays quiet. practice: whether a look's memory write is kept (engine/look.rs look_write_refusal) and what a refused one is told, while the talk is open (talk_open) or after the hang-up, at a place that declares memory-scan: false (practice) or nothing (other), given the voice's asks a1.. (remember or ask, dropped, over: the run serving it ended, failed or not; null: still served).",
   "looks": [
     {
       "name": "a reply with words is kept whole",
       "reply": "Found it.\n\nThe exam is in May.",
+      "talk_open": false,
       "gets": {
         "kept": "Found it.\n\nThe exam is in May.",
         "failed": false
@@ -12,6 +13,7 @@
     {
       "name": "a model that answers nothing ends clean: SILENT, never a failure",
       "reply": "",
+      "talk_open": false,
       "gets": {
         "kept": null,
         "failed": false
@@ -20,6 +22,7 @@
     {
       "name": "blank space is nothing said",
       "reply": "  \n ",
+      "talk_open": false,
       "gets": {
         "kept": null,
         "failed": false
@@ -28,6 +31,7 @@
     {
       "name": "SILENT keeps nothing",
       "reply": "SILENT",
+      "talk_open": false,
       "gets": {
         "kept": null,
         "failed": false
@@ -36,6 +40,7 @@
     {
       "name": "SILENT is read in any case, its stop dropped",
       "reply": "Silent.",
+      "talk_open": false,
       "gets": {
         "kept": null,
         "failed": false
@@ -44,6 +49,7 @@
     {
       "name": "a final paragraph that is SILENT keeps nothing",
       "reply": "Checked it.\n\nSILENT",
+      "talk_open": false,
       "gets": {
         "kept": null,
         "failed": false
@@ -52,8 +58,27 @@
     {
       "name": "SILENT inside a sentence is words",
       "reply": "I will stay silent",
+      "talk_open": false,
       "gets": {
         "kept": "I will stay silent",
+        "failed": false
+      }
+    },
+    {
+      "name": "while the talk is open a look's own words are never kept",
+      "reply": "Nothing to add here: the voice has told them already.",
+      "talk_open": true,
+      "gets": {
+        "kept": null,
+        "failed": false
+      }
+    },
+    {
+      "name": "nor is its SILENT",
+      "reply": "SILENT",
+      "talk_open": true,
+      "gets": {
+        "kept": null,
         "failed": false
       }
     },
