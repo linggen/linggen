@@ -834,7 +834,7 @@ impl AgentEngine {
         }
         let mut system = self.cached_system_prompt.as_ref().unwrap().content.clone();
         if self.prompt_profile.spoken {
-            system.push_str(&self.spoken_sections());
+            system.push_str(&self.spoken_sections(allowed_tools));
             return system;
         }
 
@@ -1498,13 +1498,18 @@ impl AgentEngine {
     /// server's (`mcp__memory`) — is withheld from this turn.
     pub fn is_withheld(&self, tool: &str) -> bool {
         let name = crate::engine::tools::canonical_tool_name(tool).unwrap_or(tool);
+        self.not_in_a_voices_hand(name) || self.withheld_from_any_hand(name)
+    }
+
+    /// The same, but for what a live voice has in hand: why the tool the
+    /// engine calls `name` is withheld from this turn, however it is held.
+    pub(crate) fn withheld_from_any_hand(&self, name: &str) -> bool {
         // A mission, and the lead of an app's session held to that app's
         // tools, reach no app from outside the one they stand in.
         let held_to_app = self.is_app_session() && self.place_tools() == PlaceTools::AppOnly;
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || self.off_host(name)
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
-            || self.not_in_a_voices_hand(name)
             || self.kept_from_her(name)
             || self.session_spec.driver.withholds(name)
             || self
@@ -1531,7 +1536,21 @@ impl AgentEngine {
             Driver::LiveVoice => defs
                 .into_iter()
                 .map(super::catalogue::cards::for_a_voice)
+                .chain(self.reached_instant(allowed).into_iter().map(|held| held.definition()))
                 .collect(),
+        }
+    }
+
+    /// The instant tools of other apps this turn's voice is given: hers
+    /// (`turn_place::toolset::instant_elsewhere`), where the allowed set lets
+    /// her reach an app.
+    pub(crate) fn reached_instant(
+        &self,
+        allowed: Option<&HashSet<String>>,
+    ) -> Vec<super::turn_place::InstantElsewhere<'_>> {
+        match allowed.is_none_or(|set| self.is_tool_allowed(set, "AppTool")) {
+            true => self.instant_elsewhere(),
+            false => Vec::new(),
         }
     }
 

@@ -312,6 +312,22 @@ fn the_voices_hand_is_instant_but_one_search() {
     assert!(!engine.is_instant("Look"), "an app names its instant tools, or has none");
 }
 
+/// What another app's instant tool is called: its own name at home; under its
+/// app's where the page she stands at answers that name itself, declaring it
+/// `live.instant` alone (a lesson's blackboard), or the engine has it.
+#[test]
+fn an_instant_tool_from_elsewhere_never_takes_a_name_in_use() {
+    use crate::engine::session_spec::Driver;
+    let player = "---\nname: player\ndescription: d\nlive:\n  instant: [Look, Read]\ntools:\n  - name: Look\n    description: d\n    cmd: echo\n    tier: read\n  - name: Read\n    description: d\n    cmd: echo\n    tier: read\n---\nRULES.";
+    let mut engine = turn_of("ling", &meta("sess-1-voice"), SessionPolicy::owner(), None);
+    engine.respec(|spec| *spec = spec.clone().driven_by(Driver::LiveVoice));
+    engine.installed_skills = vec![crate::extensions::skills::parse_skill_text(player, SkillSource::Global).unwrap()];
+    let names = |e: &AgentEngine| e.instant_elsewhere().into_iter().map(|held| held.name).collect::<Vec<_>>();
+    assert_eq!(names(&engine), ["Look", "player__Read"]);
+    engine.active_skill.set(Some(app("live:\n  instant: [Look]\n")));
+    assert_eq!(names(&engine), ["player__Look", "player__Read"]);
+}
+
 /// Another account's turn holds none of this Mac's host's tools, at any
 /// level: its files, shell, background tasks, MCP servers (the owner's
 /// memory among them) and a name nothing knows are withheld — offered never,

@@ -10,6 +10,7 @@ use crate::engine::catalogue::cards::wire_name;
 use crate::engine::permission::{PermissionMode, SessionPermissions};
 use crate::engine::session_spec::{beside_the_apps_grants, Driver};
 use crate::engine::skill::Skill;
+use crate::engine::skill_tool::SkillToolDef;
 use crate::engine::{AgentEngine, AgentRole};
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -35,6 +36,27 @@ pub(crate) const VOICE_HAND: [&str; 2] = [crate::engine::tools::TEXT_SIDE, VOICE
 
 /// The one name in the voice's hand that is not instant: it takes a moment.
 pub(crate) const VOICE_SEARCH: &str = "mcp__memory__memory_search";
+
+/// An instant tool of an app the voice does not stand in, as she holds it.
+pub(crate) struct InstantElsewhere<'a> {
+    /// What she calls it: the tool's own name, or `<app>__<tool>` where that
+    /// name alone would not say whose it is.
+    pub(crate) name: String,
+    pub(crate) app: &'a str,
+    pub(crate) tool: &'a SkillToolDef,
+}
+
+impl InstantElsewhere<'_> {
+    /// Its definition as a voice is sent it: the app's own, under her name.
+    pub(crate) fn definition(&self) -> serde_json::Value {
+        let mut def = self.tool.to_oai_schema();
+        def["function"]["name"] = self.name.as_str().into();
+        def
+    }
+}
+
+/// The longest name a voice's service takes for a tool.
+const LONGEST_NAME: usize = 64;
 
 /// Which of her turns the companion is in (agent-spec § Two agents): the
 /// person asked her (her whole set, as Ling's, less what an app keeps from
@@ -236,7 +258,9 @@ impl AgentEngine {
     ///
     /// A live voice: [`VOICE_HAND`] and the app's own tools it names
     /// instant ([`AgentEngine::is_instant`]), unless one would take a
-    /// card's name. Nothing else: she asks her text side for the rest.
+    /// card's name. Beside them, by names of their own, the instant tools of
+    /// the other apps ([`AgentEngine::instant_elsewhere`]). Nothing else: she
+    /// asks her text side for the rest.
     pub(crate) fn in_hand(&self, name: &str) -> bool {
         if self.session_spec.driver == Driver::LiveVoice {
             let apps_own = self.tools.skill_tools.get(name).is_some_and(|def| {
@@ -275,6 +299,51 @@ impl AgentEngine {
     pub(crate) fn is_instant(&self, name: &str) -> bool {
         name == crate::engine::tools::TEXT_SIDE
             || self.active_skill.as_ref().is_some_and(|app| app.live.instant.iter().any(|n| n == name))
+    }
+
+    /// The instant tools a live voice has of the apps she does not stand in:
+    /// what each names `live.instant`, of what it offers her from here
+    /// (`Tools::offered_here`, the one rule of who is offered what). None
+    /// where the turn reaches no app at all (`AppTool` withheld). The one
+    /// place that says so: her tools, her prompt, what a call by such a name
+    /// runs and the gate all read it. A call runs as `AppTool` runs it.
+    pub(crate) fn instant_elsewhere(&self) -> Vec<InstantElsewhere<'_>> {
+        if self.session_spec.driver != Driver::LiveVoice || self.withheld_from_any_hand("AppTool") {
+            return Vec::new();
+        }
+        let mut taken = HashSet::new();
+        self.skills_here()
+            .flat_map(|(app, _)| self.tools.builtins.offered_here(app).into_iter().map(move |tool| (app, tool)))
+            .filter(|(app, tool)| app.live.instant.contains(&tool.name))
+            .map(|(app, tool)| InstantElsewhere { name: self.name_from_elsewhere(app, &tool.name), app: &app.name, tool })
+            .filter(|held| a_service_takes(&held.name) && taken.insert(held.name.clone()))
+            .collect()
+    }
+
+    /// What a voice calls `app`'s instant tool `tool` away from it: its own
+    /// name, unless the engine, a card, the place she stands in or another
+    /// installed app has that name too. Read from what is installed, not from
+    /// what is reached now, so no name changes hands during a talk.
+    fn name_from_elsewhere(&self, app: &Skill, tool: &str) -> String {
+        let engines = crate::engine::tools::canonical_tool_name(tool).is_some()
+            || VOICE_HAND.iter().any(|card| wire_name(card) == tool);
+        let places = self.active_skill.as_ref().is_some_and(|here| {
+            here.tool_defs.iter().any(|t| t.name == tool) || here.live.instant.iter().any(|n| n == tool)
+        });
+        let another = |other: &Skill| other.name != app.name && other.live.instant.iter().any(|n| n == tool);
+        match engines || places || self.installed_skills.iter().any(another) {
+            true => format!("{}__{tool}", app.name),
+            false => tool.to_string(),
+        }
+    }
+
+    /// Whether the call `name` with `args` is kept from this turn:
+    /// [`AgentEngine::is_withheld`] by its name, and for `AppTool`, which is
+    /// never in a voice's hand, by the action it names: an instant one she
+    /// holds from elsewhere is hers.
+    pub(crate) fn is_withheld_call(&self, name: &str, args: &serde_json::Value) -> bool {
+        let names = |held: &InstantElsewhere<'_>| args["app"] == held.app && args["tool"] == held.tool.name.as_str();
+        self.is_withheld(name) && !(name == "AppTool" && self.instant_elsewhere().iter().any(names))
     }
 
     /// Whether `name` is kept from this turn by who drives it: a live voice
@@ -415,6 +484,12 @@ impl AgentEngine {
             (None, held) => held.clone(),
         }
     }
+}
+
+/// Whether a voice's service takes `name` for a tool: one it does not take
+/// would fail the whole talk, for an app she does not even stand in.
+fn a_service_takes(name: &str) -> bool {
+    name.len() <= LONGEST_NAME && name.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-'))
 }
 
 /// The app's folders: its own, and the one it works in — never one that

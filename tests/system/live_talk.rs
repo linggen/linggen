@@ -497,6 +497,121 @@ async fn at_an_app_the_talk_has_its_tools_its_text_and_its_place() {
     w.assert_all_scripted();
 }
 
+/// A player she does not stand in, whose instant tools write down what they
+/// did in its own folder: one offered anywhere and one that is Ling's; one
+/// always asked about; and four that never reach her at home: kept in the
+/// app, withheld from Ling, the page's alone, and one not named instant.
+async fn install_player(w: &World, name: &str) {
+    let did = |what: &str| format!("echo {what} {{{{what}}}} >> did.txt; echo {name} {what} {{{{what}}}}");
+    let tools = [
+        action("Play", "edit", true, &did("played")),
+        unmarked("Skip", "edit", &did("skipped")),
+        action("Wipe", "destructive", true, &did("wiped")),
+        action("Tune", "edit", false, &did("tuned")),
+        action("Hush", "edit", true, &did("hushed")),
+        unmarked("Door", "edit", &did("opened")).replace("    args:\n", "    page_only: true\n    args:\n"),
+        action("Browse", "read", true, &did("browsed")),
+    ];
+    let front = "place:\n  ling:\n    withhold: [Hush]\nlive:\n  instant: [Play, Skip, Wipe, Tune, Hush, Door]\n";
+    install_app_with(w, name, "Plays music on this Mac.", front, &tools.concat()).await;
+}
+
+fn did(w: &World, app: &str) -> String {
+    std::fs::read_to_string(w.home.linggen_home().join(format!("skills/{app}/did.txt"))).unwrap_or_default()
+}
+
+fn tools_given(page: &Page<'_>) -> Vec<String> {
+    let tools = page.opened["tools"].as_array().unwrap();
+    let mut names: Vec<String> = tools.iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
+    names.retain(|n| n != "text_side" && n != "memory_search");
+    names.sort();
+    names
+}
+
+/// At home the voice has the instant tools of the apps she may reach, and
+/// runs them herself in the app's own folder: no text side, no model. A
+/// change that needs a yes waits for it. What an app does not offer her there
+/// is neither given nor run, by its own name or through `AppTool`.
+#[tokio::test]
+async fn at_home_a_voice_runs_another_apps_instant_tools() {
+    let w = World::start(Setup::default()).await;
+    install_player(&w, "player").await;
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    assert_eq!(tools_given(&page), ["Play", "Skip", "Wipe"]);
+    let said = page.opened["instruction"].as_str().unwrap();
+    assert!(said.contains("Here your instant tools are: Play, Skip, Wipe."), "{said}");
+
+    page.say(&[("a1", "person", "Play the fig song.")]).await;
+    let played = page.call("c1", "Play", json!({"what": "figs"})).await;
+    assert!(
+        played["state"] == "done" && played["result"].as_str().unwrap().contains("player played figs"),
+        "{played}"
+    );
+    let skipped = page.call("c2", "Skip", json!("{\"what\": \"one\"}")).await;
+    assert_eq!(skipped["state"], "done", "{skipped}");
+    assert_eq!(did(&w, "player"), "played figs\nskipped one\n");
+
+    let through = |tool: &str| json!({"app": "player", "tool": tool, "args": {"what": "x"}});
+    let out = [
+        ("Tune", json!({"what": "x"})),
+        ("Hush", json!({"what": "x"})),
+        ("Door", json!({"what": "x"})),
+        ("Browse", json!({"what": "x"})),
+        ("AppTool", through("Tune")),
+        ("AppTool", through("Hush")),
+        ("AppTool", through("Door")),
+        ("AppTool", through("Browse")),
+        ("AppTool", json!({"app": "player"})),
+    ];
+    for (n, (name, args)) in out.into_iter().enumerate() {
+        let refused = page.call(&format!("no{n}"), name, args).await;
+        assert!(
+            refused["state"] == "refused" && refused["result"].as_str().unwrap().contains("ask your text side"),
+            "{name}: {refused}"
+        );
+    }
+
+    let asked = page.call("c3", "Wipe", json!({"what": "all"})).await;
+    assert_eq!(asked["state"], "waiting_for_yes", "{asked}");
+    let card = card_in(&w, &sid).await;
+    assert_eq!(did(&w, "player"), "played figs\nskipped one\n", "it ran before the yes");
+    w.api.answer(&card, "allow").await;
+    until("the yes let it run", async || did(&w, "player").contains("wiped all")).await;
+
+    assert!(w.model.looks().is_empty(), "an instant tool started a look");
+    assert!(w.model.calls().is_empty(), "a model was asked for an instant tool");
+    page.end().await;
+}
+
+/// Two apps with one name for a tool: each is given under its app's name and
+/// runs its own; the place's own tool keeps the plain name.
+#[tokio::test]
+async fn two_apps_with_one_instant_name_are_two_tools() {
+    let w = World::start(Setup::default()).await;
+    install_bench(&w).await;
+    for app in ["player", "radio-two"] {
+        let tools = action("Look", "edit", true, "echo {{what}} >> did.txt; echo looked");
+        install_app_with(&w, app, "Another app.", "live:\n  instant: [Look]\n", &tools).await;
+    }
+    let home = w.api.create_session(json!({"title": "Chat"})).await;
+    let page = Page::open(&w, &home, None, json!({})).await;
+    assert_eq!(tools_given(&page), ["player__Look", "radio-two__Look"]);
+    assert_eq!(page.call("c1", "Look", json!({"what": "x"})).await["state"], "refused", "whose Look?");
+    assert_eq!(page.call("c2", "radio-two__Look", json!({"what": "oak"})).await["state"], "done");
+    assert_eq!((did(&w, "player"), did(&w, "radio-two")), (String::new(), "oak\n".into()));
+    page.end().await;
+
+    let at = w.api.create_session(json!({"title": "Bench", "skill": "bench"})).await;
+    let page = Page::open(&w, &at, Some("bench"), json!({})).await;
+    assert_eq!(tools_given(&page), ["Burn", "Look", "Saw", "Stall", "player__Look", "radio-two__Look"]);
+    let looked = page.call("c3", "Look", json!({"what": "ash"})).await;
+    assert!(looked["result"].as_str().unwrap().contains("looked at ash"), "{looked}");
+    assert_eq!(page.call("c4", "player__Look", json!({"what": "elm"})).await["state"], "done");
+    assert_eq!((did(&w, "player"), did(&w, "radio-two")), ("elm\n".into(), "oak\n".into()));
+    page.end().await;
+}
+
 /// The instruction has one builder: OPEN gives what the export shows for that
 /// session and place, at home and at an app, with the page's part added.
 #[tokio::test]

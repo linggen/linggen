@@ -39,9 +39,10 @@ impl AgentEngine {
     }
 
     /// What Linggen is, their apps in a line each, how she speaks here, and
-    /// the tools the place she stands in names instant. No directory: what
-    /// she does not hold, her text side does (design § 5.1).
-    pub(super) fn spoken_sections(&self) -> String {
+    /// the instant tools she has: her place's, then those of the other apps
+    /// she may reach. No directory: what she does not hold, her text side
+    /// does (design § 5.1).
+    pub(super) fn spoken_sections(&self, allowed: Option<&HashSet<String>>) -> String {
         let mut out = self.voice_text(keys::VOICE_LINGGEN, &[]);
         let apps: Vec<String> = self
             .apps_here()
@@ -52,13 +53,11 @@ impl AgentEngine {
             out.push_str(&self.voice_text(keys::VOICE_APPS, &[("apps", &apps.join("\n"))]));
         }
         out.push_str(&self.voice_text(keys::VOICE_MANNER, &[]));
-        let instant = self
-            .active_skill
-            .as_ref()
-            .map(|app| app.live.instant.join(", "))
-            .unwrap_or_default();
+        let place = self.active_skill.as_ref().map(|app| app.live.instant.clone());
+        let mut instant = place.unwrap_or_default();
+        instant.extend(self.reached_instant(allowed).into_iter().map(|held| held.name));
         if !instant.is_empty() {
-            out.push_str(&self.voice_text(keys::VOICE_INSTANT, &[("tools", &instant)]));
+            out.push_str(&self.voice_text(keys::VOICE_INSTANT, &[("tools", &instant.join(", "))]));
         }
         if let Some(project) = self.coding_project() {
             out.push_str(&self.voice_text(keys::VOICE_PROJECT, &[("project", &project)]));

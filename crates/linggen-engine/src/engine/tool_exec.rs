@@ -654,7 +654,7 @@ impl AgentEngine {
     /// A tool this turn's caller withheld is refused even if the model
     /// names it (it was never offered).
     fn withheld_restriction(&self, t: &ToolTurn<'_>) -> Option<String> {
-        if !self.is_withheld(t.canonical) {
+        if !self.is_withheld_call(t.canonical, t.args) {
             return None;
         }
         let why = self.why_withheld(t.canonical);

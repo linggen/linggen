@@ -482,6 +482,15 @@ fn what_is_in_hand_is_decided_in_one_place() {
         others.is_empty(),
         "a second decider of what is in hand:\n{others:#?}"
     );
+    // The other apps' instant tools a voice holds come from one list too.
+    let elsewhere = mismatches(
+        |text| text.matches(".instant_elsewhere()").count(),
+        &[
+            ("crates/linggen-engine/src/engine/prompt/mod.rs", 1, "her tools and her prompt"),
+            ("crates/linggen-engine/src/engine/catalogue/mod.rs", 1, "what a call by such a name runs"),
+        ],
+    );
+    assert!(elsewhere.is_empty(), "a new asker of the instant tools from elsewhere:\n{elsewhere:#?}");
 
     let told_apart = |text: &str| text.matches("Driver::LiveVoice").count();
     let listed: &[(&str, usize, &str)] = &[
@@ -524,7 +533,7 @@ fn what_is_in_hand_is_decided_in_one_place() {
         ("src/server/chat/admin.rs", 2, "the export's answer"),
         (
             "crates/linggen-engine/src/engine/live_loop/tests.rs",
-            1,
+            2,
             "a test",
         ),
         (

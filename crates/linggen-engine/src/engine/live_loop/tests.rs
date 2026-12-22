@@ -179,3 +179,72 @@ async fn a_declined_folder_may_be_asked_for_again_once_the_person_has_spoken() {
     engine.run_live_call(call(true), &mut state, None).await.unwrap();
     assert_ne!(format!("{:?}", engine.declined_scopes), format!("{before:?}"));
 }
+
+/// An app with one instant tool offered anywhere, and `more` in its frontmatter.
+fn player(dir: &std::path::Path, more: &str) -> crate::engine::skill::Skill {
+    let text = format!(
+        "---\nname: player\ndescription: Plays.\n{more}live:\n  instant: [Play]\npermission:\n  paths:\n    - {{ path: \"{dir}\", mode: edit }}\ntools:\n  - name: Play\n    description: Play a song.\n    cmd: \"echo played >> {dir}/did.txt\"\n    tier: edit\n    reach: anywhere\n---\nbody\n",
+        dir = dir.display()
+    );
+    let mut skill = crate::extensions::skills::parse_skill_text(&text, crate::engine::skill::SkillSource::Project).unwrap();
+    skill.skill_dir = Some(dir.to_path_buf());
+    skill
+}
+
+/// Whether a voice at home, as `set` leaves her engine, is given the app's
+/// instant tool, and whether her call of it ran. Never one without the other.
+async fn plays(more: &str, set: impl FnOnce(&mut AgentEngine)) -> bool {
+    let root = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let dir = tempfile::tempdir_in(dirs::home_dir().unwrap()).unwrap();
+    let mut engine = engine_at(root.path());
+    let (manager, _events) = crate::engine::agent::AgentManager::new(
+        crate::config::Config::default(),
+        None,
+        Arc::new(crate::engine::test_registries::Installed(vec![player(dir.path(), more)])),
+        Arc::new(crate::engine::test_registries::Empty),
+        Arc::new(crate::engine::test_registries::Empty),
+        InterfaceMode::Web,
+    );
+    engine.tools.builtins.set_context(manager, "ling".into());
+    engine.agent_id = Some("ling".into());
+    set(&mut engine);
+    engine.respec(|spec| spec.driver = Driver::LiveVoice); // a policy makes the turn typed
+    let mut talk = Script::of(&[
+        ("Play", json!({})),
+        ("AppTool", json!({"app": "player", "tool": "Play", "args": {}})),
+    ]);
+    engine.run_live_loop(None, &mut talk).await.unwrap();
+    let given = talk.opening.as_ref().unwrap().tools.iter().any(|t| t["name"] == "Play");
+    let ran = dir.path().join("did.txt").exists();
+    assert_eq!(given, ran, "given and run disagree: {:?}", talk.answers);
+    if !given {
+        assert_eq!(talk.ends(), [CallEnd::Refused; 2], "{:?}", talk.answers);
+    }
+    ran
+}
+
+/// Which app's instant tools a voice has is what the app offers her and what
+/// she may use: an app that is away, withholds it, is the person's alone to
+/// start, or was not given to this person gives none; nor does a turn
+/// `AppTool` is withheld from.
+#[tokio::test]
+async fn a_voice_has_no_instant_tool_of_an_app_she_may_not_reach() {
+    use crate::engine::session_policy::SessionPolicy;
+    let _registry = crate::mcp_client::test_memory::global_registry().await;
+    let person = |apps: &[&str]| {
+        let apps = apps.iter().map(|a| a.to_string()).collect();
+        SessionPolicy::person(apps, vec![], Some(crate::account::data::this_mac()))
+    };
+    assert!(plays("", |_| {}).await, "an app she may reach");
+    assert!(plays("", |e| person(&["player"]).apply(e)).await, "an app they were given");
+
+    assert!(!plays("", |e| person(&["other"]).apply(e)).await, "an app they were not given");
+    assert!(!plays("place:\n  ling:\n    withhold: [Play]\n", |_| {}).await, "withheld");
+    let away = "place:\n  ling:\n    absent_until: {file: state.json, path: joined}\n";
+    assert!(!plays(away, |_| {}).await, "an app that is away");
+    assert!(!plays("disable-model-invocation: true\n", |_| {}).await, "the person's alone to start");
+    let no_apps = |e: &mut AgentEngine| {
+        e.session_withheld = ["AppTool".to_string()].into();
+    };
+    assert!(!plays("", no_apps).await, "a session that reaches no app");
+}

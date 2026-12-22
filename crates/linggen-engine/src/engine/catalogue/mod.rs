@@ -127,7 +127,7 @@ impl AgentEngine {
     pub(crate) fn translate_listed_calls(&self, actions: Vec<super::types::ToolUse>) -> Vec<super::types::ToolUse> {
         let actions: Vec<_> = match self.session_spec.driver {
             Driver::Typed => actions,
-            Driver::LiveVoice => actions.into_iter().map(cards::by_engine_name).collect(),
+            Driver::LiveVoice => actions.into_iter().map(|call| self.as_a_voice_means(call)).collect(),
         };
         let Some(cat) = &self.tools.builtins.catalogue else { return actions };
         actions.into_iter().map(|mut call| {
@@ -147,6 +147,16 @@ impl AgentEngine {
             }
             call
         }).collect()
+    }
+
+    /// A voice's call under the engine's names: a card's tool, or the instant
+    /// tool of another app, which is the `AppTool` call that runs it.
+    fn as_a_voice_means(&self, mut call: super::types::ToolUse) -> super::types::ToolUse {
+        let elsewhere = self.instant_elsewhere().into_iter().find(|held| held.name == call.action.tool);
+        let Some(held) = elsewhere else { return cards::by_engine_name(call) };
+        call.action.args = json!({"app": held.app, "tool": held.tool.name, "args": call.action.args});
+        call.action.tool = "AppTool".into();
+        call
     }
 
     pub fn catalogue(&self, allowed: Option<&HashSet<String>>) -> Catalogue {
@@ -238,7 +248,7 @@ impl AgentEngine {
     /// not the one it stands in — each with whether a guest's list permits
     /// it. Skills and apps share the same person, privacy and
     /// agent-presence boundary.
-    fn skills_here(&self) -> impl Iterator<Item = (&crate::engine::skill::Skill, bool)> {
+    pub(crate) fn skills_here(&self) -> impl Iterator<Item = (&crate::engine::skill::Skill, bool)> {
         let own = self.active_skill.as_ref().map(|s| s.name.as_str());
         let reachable = move |skill: &&crate::engine::skill::Skill| {
             Some(skill.name.as_str()) != own && self.tools.builtins.app_reachable(skill, Offer::Anywhere).is_ok()

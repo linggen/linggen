@@ -146,19 +146,20 @@ loop: the voice service asks for a call, the engine runs it.
   own, so it never widens one. Kept whole: who Ling is (`ling.md` less its three
   `###` working manuals), the place's text, the person's core facts. Added: what
   Linggen is, their apps in a line each, how she speaks and works with her text
-  side (`prompts/voice.toml`), the place's instant tools by name, the hour and
+  side (`prompts/voice.toml`), her instant tools by name, the hour and
   the world, and at open what her text side has open. No directory: with no
   `find_tools` she needs none. Dropped: the manuals, the environment, project
   files, the coding section. All of it is one instruction; nothing rides beside
   it.
 - **Her hand** is `VOICE_HAND` (`turn_place/toolset.rs`): `text_side`, one
-  `memory_search`, and the tools the place declares `live.instant`
+  `memory_search`, the tools the place declares `live.instant`, and those of
+  the other apps she may reach
   ([skill-spec](skill-spec.md#a-live-talk-liveinstant)). Everything else of
   hers is her text side's work, reached through `text_side`
   ([agent-spec](agent-spec.md#the-tool-catalogue)). The question cards and plan
   mode are withheld: she asks aloud.
 - **Its size** at a place with no long text is small: no directory, two tools
-  and the place's instant ones. An app's full `SKILL.md` and its own tools'
+  and the instant ones. An app's full `SKILL.md` and its own tools'
   schemas come on top, unshortened, and at most apps are far larger.
 - `GET /api/chat/system-prompt?…&driver=live_voice` shows exactly this: the one
   instruction and the tools as they go to a voice.
@@ -337,12 +338,16 @@ sides are Ling: the same soul, memory, place, gate and thread.
 
 - **The voice answers by herself**: small talk, questions, comfort, stories.
   Nothing she hears starts the text side. Her hand is `text_side`, one
-  `memory_search` and the place's `live.instant` tools.
+  `memory_search`, the place's `live.instant` tools and the other apps' she may
+  reach.
 - **Instant tools** are the app's, declared `live.instant`
   ([skill-spec](skill-spec.md#a-live-talk-liveinstant)): one step, no search
   and no thinking, answered within the call door's ~1.5 s (a slower one is
   answered `working` and its result told later). The engine runs them at once;
-  no text model.
+  no text model. She is the same Ling everywhere, so she has them away from the
+  app too, where the app offers them there: "play a song" said at home is hers
+  to do. One of another app runs as `AppTool` runs it, in that app and through
+  the same gate; a change that needs a yes waits for it.
 - **Work that needs thinking** (a search, several steps, a tool she lacks,
   files, downloads, a memory kept now) she hands off with `text_side` `ask`
   or `remember`: answered `taken aN` at once, and she talks on. She never

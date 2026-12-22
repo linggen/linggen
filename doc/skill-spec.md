@@ -289,7 +289,17 @@ In a live talk (`session.md` § A live talk) the voice holds `text_side`, one
 no words around them, and named in the voice's prompt. Any other tool of the
 app is her text side's work, reached through `text_side`. The key is general:
 any app may declare it, and an app that declares none gives the voice nothing
-of its own. An instant tool is one step, with no search and no thinking,
+of its own.
+
+Away from the app, at home or in another app, the voice has those of its
+instant tools the app offers there: `reach`, `withhold`, `absent_until`,
+`page_only` and the person's app limits decide, as for `AppTool`
+([Reach](#reach-offered-anywhere)); a game's or a lesson's stay in it with
+`reach: here`. She calls one by its own name, or as `<app>__<tool>` where the
+engine, the place or another installed app has that name too. Letters, digits,
+`_` and `-` only, 64 at most: a name a voice service would refuse is left out.
+
+An instant tool is one step, with no search and no thinking,
 and answers within the call door's ~1.5 s (`session.md` § Two sides and the
 shared view); work that needs more is her text side's, handed off with
 `text_side ask`. (`live.told` is gone, 2026-12-21: every place now tells her

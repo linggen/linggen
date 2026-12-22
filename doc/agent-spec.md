@@ -163,7 +163,13 @@ index and the skills listing; it is not a fifth way beside them.
     is the one name in her hand that is not instant, and it never needs a yes.
   - the tools the place declares `live.instant`
     ([skill-spec](skill-spec.md#a-live-talk-liveinstant)): answered at once,
-    with no words around them.
+    with no words around them;
+  - the `live.instant` tools of every other app that offers them to her from
+    where she stands (`AgentEngine::instant_elsewhere`: what `AppTool` could
+    run for her, less what is not instant). A call by such a name is turned
+    into the `AppTool` call that runs it, so the app's folder, grants, lock and
+    account data, and the gate, are `AppTool`'s. `AppTool` itself stays out of
+    her hand: naming any other action through it is refused.
   Everything else (saving, a lookup beyond one search, a change) is her text
   side's work, which holds her whole set at the place plus `tell_voice`, its
   word to her. `tell_voice` is in hand wherever a talk may open
