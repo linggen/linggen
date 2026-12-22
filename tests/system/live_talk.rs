@@ -3154,16 +3154,14 @@ async fn an_ask_handed_to_its_looks_background_task_goes_on_there() {
 #[tokio::test]
 async fn an_ask_joins_the_run_in_flight() {
     let looks = vec![
-        slow(text(
-            "Reading what was said, slowly, line by line.\n\nSILENT",
-        )),
+        slow(text("Reading it slowly.\n\nSILENT")),
         text("SILENT"),
     ];
-    // Long enough that the ask still finds it running on a busy machine.
+    // A character each 150 ms: long enough that the ask finds it running on a
+    // busy machine, short enough that the talk (20 s with no page at `next`)
+    // outlives it.
     let typed = vec![
-        slow(text(
-            "Thinking it over, slowly, before I answer you: what is in the kitchen, and what is quick.",
-        )),
+        slow(text("Thinking it over, slowly, before I answer you: what is quick?")),
         text("Done."),
     ];
     let w = World::start(Setup::default().looks(looks).script(Agent::Ling, typed)).await;
