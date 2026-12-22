@@ -361,7 +361,8 @@ sides are Ling: the same soul, memory, place, gate and thread.
   waits for it. Her instruction (`prompts/voice.toml` `[manner]`) says which
   kinds go there.
 - **A promise with no call** (built 2026-12-22, Mac page and phone). The voice
-  sometimes says "I'm checking" and makes no call; then nothing happens, and
+  sometimes says "I'm checking", or only agrees ("good call" to "make it a
+  walk"), and makes no call; then nothing happens, and
   wording alone does not end it. The wire says whether a reply made a call;
   only meaning says whether it promised one, so the voice model itself is
   asked. After her line to a turn of theirs that gave `text_side` no work,
