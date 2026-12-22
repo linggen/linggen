@@ -742,6 +742,19 @@ mod tests {
         assert!(manager.background.list_owned("s", Some("ling")).is_empty());
     }
 
+    /// The chat's live lines are what the command printed: never the cwd
+    /// sentinel or the shell's `pwd` after it.
+    #[tokio::test]
+    async fn the_live_lines_leave_out_the_cwd_sentinel() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut tools = Tools::new(dir.path().to_path_buf()).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        tools.set_progress_tx(tx);
+        tools.run_command(bash("echo one; echo two")).await.unwrap();
+        let lines: Vec<String> = std::iter::from_fn(|| rx.try_recv().ok()).map(|(_, _, line)| line).collect();
+        assert_eq!(lines, ["one", "two"]);
+    }
+
     /// A shell that ends while a process it put in the background still
     /// holds its pipes returns at its end, with what it printed and a note;
     /// the background process is left running.
