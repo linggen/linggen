@@ -86,8 +86,9 @@ export interface ChatMessage {
   heard?: boolean;
   timestamp: string;
   timestampMs?: number;
-  /** A saved row's place in the session's history, as loaded: same-second
-   *  rows keep this order (lib/timeOrder.mts). */
+  /** A saved row's place in the session's history, as loaded (a finished
+   *  bubble takes its rows'): same-second rows keep this order
+   *  (lib/timeOrder.mts). */
   rowOrder?: number;
   isGenerating?: boolean;
   isThinking?: boolean;

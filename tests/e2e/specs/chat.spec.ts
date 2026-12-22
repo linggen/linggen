@@ -211,6 +211,10 @@ test.describe('a stopped run, then a turn with a tool', () => {
     await page.goto(world.url);
     await expectWebRtc(page, httpRequests);
     await newChat(page).click();
+    // From the start of a second, so the stop and the next message fall in it
+    // too: saved rows carry whole seconds, and the stopped call was drawn
+    // under that message (2026-12-22).
+    await page.waitForFunction(() => Date.now() % 1000 < 40, undefined, { polling: 5 });
     await send(page, 'Draw a half-auto one.');
     const c = chat(page);
     await c.getByTestId('permission-card').getByTestId('permission-directory').last().click();

@@ -7,7 +7,7 @@ import type {
   SubagentTreeEntry,
 } from '../types';
 import { liveBubbleOfRun } from './interruptedRun.mts';
-import { afterSealed, bindSealed, bubbleOfRun, claimForRun, isRunBubble, isRunRow, isSealed, runBubbleIndex } from './runBinding.mts';
+import { afterSealed, bindSealed, bubbleOfRun, claimForRun, isRunBubble, isRunRow, isSealed, placedByRows, runBubbleIndex } from './runBinding.mts';
 import { sameSentMessage } from './sentMessage.mts';
 import { sortByTime } from './timeOrder.mts';
 import { stripOfferMarkers } from './petOffers.mts';
@@ -543,7 +543,9 @@ export const mergeChatMessages = (persisted: ChatMessage[], live: ChatMessage[])
   const sealed = live.filter(isSealed);
   const bound = bindSealed(persisted, sealed);
   const runRows = bound.rows.filter(isRunRow);
-  const bubbles = live.filter((m) => isRunBubble(m)).map((m) => afterSealed(m, sealed));
+  const bubbles = live.filter((m) => isRunBubble(m))
+    .map((m) => afterSealed(m, sealed))
+    .map((m) => placedByRows(m, runRows.filter((r) => r.runId === m.runId).slice(m.seenSaved ?? 0)));
   const legacy = mergeLegacyMessages(
     bound.rows.filter((m) => !isRunRow(m)),
     live.filter((m) => !isRunBubble(m) && !isRunRow(m)),

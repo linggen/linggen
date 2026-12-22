@@ -111,10 +111,21 @@ export function bindSealed(
         return;
       }
       rows.forEach((r) => dropped.add(r));
-      kept.push(holdsRun(block, rows) ? block : blockOfRows(block, rows));
+      kept.push(placedByRows(holdsRun(block, rows) ? block : blockOfRows(block, rows), rows));
     });
   }
   return { rows: persisted.filter((m) => !dropped.has(m)), sealed: kept };
+}
+
+/**
+ * Finished work of a run with the place `rows` — the saved rows it holds —
+ * have in the history, so it keeps its side of a message saved in the same second (timeOrder.mts).
+ * A bubble still running has no last place yet: it goes by its own time.
+ */
+export function placedByRows(work: ChatMessage, rows: readonly ChatMessage[]): ChatMessage {
+  const rowOrder = rows[0]?.rowOrder;
+  if (work.isGenerating || rowOrder == null || rowOrder === work.rowOrder) return work;
+  return { ...work, rowOrder };
 }
 
 /** A sealed block rebuilt from the saved rows it missed: each row's calls,
