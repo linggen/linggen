@@ -72,14 +72,6 @@ phone_first_run() { # A|B|C
   return 0
 }
 
-# iOS asks for the photos once a phone; until it is answered Photos waits behind the ask.
-phone_photos_allowed() {
-  [ ! -e "$RUN/phone/photos-$PHONE_SIM" ] || return 0
-  phone_py photos-ask >/dev/null
-  sim_alert "Allow Full Access" 8
-  touch "$RUN/phone/photos-$PHONE_SIM"
-}
-
 # The world as a cell says; CELL_WHY says why when it cannot be had. Never in a subshell: a new phone's address and pids
 # have to outlive it.
 # Health's sheet is iOS's too, and idb cannot see into it, nor does the app count as away: left up it covers every

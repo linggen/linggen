@@ -106,6 +106,15 @@ sim_alert() { # label [secs]
   return 1
 }
 
+# iOS asks for the photos once a phone; until it is answered Photos waits behind the ask. The alert took past ten seconds
+# on a busy host (2026-12-22, D6), so an ask nobody saw is said, not taken for access given.
+phone_photos_allowed() {
+  [ ! -e "$RUN/phone/photos-$PHONE_SIM" ] || return 0
+  phone_py photos-ask >/dev/null
+  if sim_alert "Allow Full Access" 60; then touch "$RUN/phone/photos-$PHONE_SIM"
+  else record WARN "phone: the photo access ask" "no iOS alert in 60 s"; fi
+}
+
 # The phone signed in as an account, switching to it when it is another (the token seam stands in for the sheets).
 phone_as() { # token account
   local s
@@ -355,8 +364,7 @@ case_D6() {
   check_row "D6: Ling is offered the Mac's tools" "$(jq -r '.tools | length' <<<"$s") tools: $(jq -r '.tools[:6] | join(", ")' <<<"$s")" "$s" \
     jq -e '.tools | length > 0' <<<"$s" >/dev/null
   # The roll, opened as the Photos screen does: iOS asks the first time, and the person allows full access.
-  phone_py photos-ask >/dev/null
-  sim_alert "Allow Full Access" 10 || record INFO "D6: the photo access ask" "no iOS alert showed (access already given)"
+  phone_photos_allowed
   s="$(phone_py photos-sync)"
   n="$(mac_files "$A_MEDIA" gate-photo)"
   check_row "D6: photo sync puts this run's picture in A's place on the Mac" "phase $(jfield .phase "$s"), $(jfield .indexed "$s") on the roll, $(jfield .uploaded "$s") sent · in A's place: $n" "$s · in A's place: $n" \
