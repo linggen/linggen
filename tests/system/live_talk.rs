@@ -294,6 +294,10 @@ async fn a_talk_at_home_is_a_turn_the_next_typed_one_goes_on_from() {
     ] {
         assert!(said.contains(part), "{part}\n{said}");
     }
+    // The silent check of a promise with no call is the page's to send, and no part of what she is told.
+    let check = page.opened["promise_check"].as_str().unwrap();
+    assert!(check.starts_with("This is a silent check"), "{check}");
+    assert!(!said.contains(check));
     assert!(!said.contains("What goes on here now"));
     assert_eq!(
         page.opened["rows"],

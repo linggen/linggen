@@ -16,12 +16,21 @@ const CONNECT_MS = 8_000;
 // back: each round mints new grants until the service refuses (seen 12-11,
 // a cascade talk looped every 5 s for half a minute). The talk ends instead.
 const DROPS_AGAIN_MS = 15_000;
+// A silent check takes about half a second. Past this nothing waits for it.
+const CHECK_MS = 5_000;
 const trim = (text, max) => Array.from(text ?? '').slice(0, max).join('');
 const tail = (text, max) => Array.from(text).slice(-max).join('');
 const tidy = text => text.replace(/\s+/g, ' ').trim();
 const codeOf = (body, fallback) => /^[a-z_]{1,40}$/.test(body?.error ?? '') ? body.error : fallback;
 const good = r => r.status >= 200 && r.status < 300;
 const pendingCall = answer => ['working', 'waiting_for_yes'].includes(answer.state);
+// The op of a call that gives her text side work, or null.
+function handsOver(item) {
+  if (item.name !== 'text_side') return null;
+  let args;
+  try { args = JSON.parse(item.args); } catch { return null; }
+  return ['ask', 'remember'].includes(args?.op) && typeof args.what === 'string' && args.what.trim() ? args.op : null;
+}
 const quietResult = (name, answer) => `Tool ${name} (${answer.state}): ${answer.result ?? ''}`;
 
 async function channelPost(path, body, budgetMs) {
@@ -297,7 +306,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       return { code: codeOf(body, reply.status ? 'talk_failed' : 'engine_away') };
     }
     keptRows(sent.map(row => row.id));
-    return { seat: { id: body.talk, session, mode, instruction: body.instruction, tools: body.tools ?? [],
+    return { seat: { id: body.talk, session, mode, instruction: body.instruction, tools: body.tools ?? [], promiseCheck: body.promise_check,
       history: (body.rows ?? []).slice(-40), meter: meter(now), after: 0, timers: {}, calls: new Map(),
       runs: new Map(), speech: [], notes: [], asides: [], knownItems: new Map(), askedCards: new Set(), closedCards: new Set() } };
   }
@@ -416,7 +425,8 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     seat.uncaptioned = false;
     conn.abort?.();
     for (const socket of Object.values(conn.sockets)) socket.close();
-    for (const name of ['watch', 'caption', 'line', 'quiet', 'tts']) untimer(seat, name);
+    seat.check = null;
+    for (const name of ['watch', 'caption', 'line', 'quiet', 'tts', 'check']) untimer(seat, name);
     player?.dropQueue();
     player?.duck(false);
     seat.speaks = seat.making = seat.waiting = seat.transcribing = false;
@@ -619,7 +629,9 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
   }
 
   function newLine(seat) {
-    return { text: '', played: 0, audio: [], whole: false, question: seat.question };
+    const theirs = Boolean(seat.theirs);
+    seat.theirs = false;
+    return { text: '', played: 0, audio: [], whole: false, question: seat.question, theirs };
   }
   function finishLine(seat, line, part) {
     if (!line) return;
@@ -675,7 +687,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     untimer(seat, 'caption');
     const { line, part, rest, hers, after } = cut;
     if (filler && rest.length) {
-      if (cut.taken) seat.dropping = { ids: [] };
+      if (cut.taken) { seat.dropping = { ids: [] }; seat.theirs = false; }
       seat.line = line;
       for (const pcm of rest) player.playPcm(pcm, talk.voiceRate);
       finishWhenQuiet(seat, line);
@@ -694,8 +706,52 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     });
   }
 
+  // A PROMISE WITH NO CALL (doc/session.md: A promise with no call). The wire says a reply made no call; only meaning says
+  // whether it promised one. So she is asked herself, in a silent reply made while her line still plays: she makes the call or
+  // nothing. The phone's `_checkPromise` (live_talk.dart) is the same; both run src/server/live_talk/promise_cases.json.
+  const checking = seat => seat.check && !seat.check.slow;
+  function checkPromise(seat, line) {
+    if (!seat.promiseCheck || !line.theirs || line.handed || line.question || !tidy(line.text) || seat.check || seat.speaks || seat.paused || seat.handingOff) return;
+    seat.check = { ids: [], calls: [], started: false, slow: false };
+    send(seat, talk.silent(seat.promiseCheck));
+    timer(seat, 'check', CHECK_MS, () => { if (seat.check) seat.check.slow = true; quietSoon(seat); });
+  }
+  /** An event of the silent check. True when nothing else is to be done with it. */
+  function checkEvent(seat, item) {
+    const check = seat.check;
+    if (!check) return false;
+    if (item.kind === 'silent_starts') { check.started = true; return true; }
+    if (!check.started) {
+      if (item.kind !== 'refused' || !item.reply) return false;
+      endCheck(seat); // another reply was being made: theirs goes first
+      return true;
+    }
+    if (item.kind === 'student_starts') { send(seat, talk.stop()); return false; } // their turn needs the floor
+    if (!replyEvents.has(item.kind)) return false;
+    if (item.kind === 'ling_item') check.ids.push(item.id);
+    if (item.kind === 'tool_call') check.calls.push(item);
+    if (item.kind === 'turn_over') {
+      endCheck(seat);
+      // Only work asked for counts. What they asked her to keep is kept by the last look, so a `remember` here is never needed.
+      const call = check.calls.find(made => handsOver(made) === 'ask');
+      if (call) {
+        send(seat, talk.forget(check.ids.filter(id => id !== call.item)));
+        callTool(seat, call, true);
+        answerTools(seat, false);
+      } else send(seat, talk.forget(check.ids));
+      show();
+    }
+    return true;
+  }
+  function endCheck(seat) {
+    seat.check = null;
+    untimer(seat, 'check');
+    quietSoon(seat);
+  }
+
   const replyEvents = new Set(['ling_starts', 'ling_item', 'ling_text', 'ling_audio', 'tool_call', 'turn_over']);
   function realtimeEvent(seat, item) {
+    if (checkEvent(seat, item)) return;
     if (item.kind === 'turn_over' && item.cut && seat.cut?.making) {
       seat.cut.making = false;
       seat.making = false;
@@ -719,7 +775,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
         break;
       case 'cut_off': cutVoice(seat); break;
       case 'student_done':
-        seat.speaks = false; seat.uncaptioned = true;
+        seat.speaks = false; seat.uncaptioned = seat.theirs = true;
         if (seat.cut) { seat.cut.after = item.after; seat.cut.taken = true; }
         timer(seat, 'caption', 1_000, () => { seat.uncaptioned = false; resolveCut(seat, false); });
         watchdog(seat);
@@ -775,11 +831,12 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       case 'tool_call': callTool(seat, item); break;
       case 'turn_over': {
         if (item.cut) { flushVoice(seat, true); seat.making = false; answerTools(seat, false); break; }
-        if (answerTools(seat, true)) break;
+        if (answerTools(seat, !saidSo(seat))) break;
         seat.making = false;
         if (seat.line) {
           seat.line.whole = true;
           if (seat.line.played >= 3000) seat.pace = tidy(seat.line.text).length / seat.line.played;
+          checkPromise(seat, seat.line);
           finishWhenQuiet(seat, seat.line);
         }
         break;
@@ -791,8 +848,9 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
     quietSoon(seat);
   }
 
-  function callTool(seat, item) {
-    const entry = { id: item.id, name: item.name, answer: null, late: false };
+  function callTool(seat, item, promised = false) {
+    if (seat.line && handsOver(item)) seat.line.handed = true;
+    const entry = { id: item.id, name: item.name, answer: null, late: false, handsOver: Boolean(handsOver(item)), promised };
     seat.calls.set(item.id, entry);
     (seat.batch ??= []).push(entry);
     entry.request = (async () => {
@@ -831,6 +889,12 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       quietSoon(seat);
     }
   }
+  // A reply that both says she is on it and hands the work over is whole: asked to go on, she would say it a second time.
+  function saidSo(seat) {
+    if (!seat.batch?.length || !tidy(seat.line?.text ?? '') || !seat.batch.every(entry => entry.handsOver)) return false;
+    for (const entry of seat.batch) entry.promised = true;
+    return true;
+  }
   function answerTools(seat, goOn) {
     const batch = seat.batch;
     seat.batch = null;
@@ -844,6 +908,8 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       const answers = batch.map(entry => {
         const answer = entry.answer ?? { state: 'failed', result: 'engine_away' };
         entry.late = !same || pendingCall(answer);
+        // She has said she is on it, and goes on no further by herself: a no is told as a note, so she can take it back.
+        if (same && entry.promised && !pendingCall(answer) && answer.state !== 'done') seat.notes.push({ text: quietResult(entry.name, answer) });
         if (!entry.late) seat.calls.delete(entry.id);
         if (!same && !pendingCall(answer) && seat.calls.has(entry.id)) {
           seat.calls.delete(entry.id);
@@ -856,7 +922,7 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
       if (same) {
         send(seat, talk.tool(answers, continueReply));
         if (continueReply) { if (seat.line) seat.line.text += ' '; watchdog(seat); }
-        else if (turn === seat.turn) seat.making = false;
+        else if (goOn && turn === seat.turn) seat.making = false;
       }
       quietSoon(seat);
     });
@@ -917,14 +983,14 @@ export function createLiveTalk({ sessionId, app, placeText, language, pageState 
   function quietSoon(seat) {
     if (!ready(seat) || seat.paused || seat.handingOff || seat.speaks || player.playing() || seat.timers.quiet !== undefined) return;
     if (seat.mode === 'realtime') {
-      if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned) return;
+      if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned || checking(seat)) return;
       for (const text of seat.asides.splice(0)) send(seat, talk.aside(text));
       if (!seat.notes.length) return;
     } else if (seat.task || seat.speech.length || ![...cards.keys()].some(id => !announced.has(id))) return;
     timer(seat, 'quiet', QUIET_MS, () => {
       if (!ready(seat) || seat.paused || seat.speaks || player.playing()) return;
       if (seat.mode === 'realtime') {
-        if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned) return;
+        if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned || checking(seat)) return;
         const note = seat.notes.shift();
         if (!note) return;
         seat.question = note.id ? note : null;

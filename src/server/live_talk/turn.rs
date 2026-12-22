@@ -191,7 +191,8 @@ async fn open_with_a_voice(
     let instruction = format!("{}{under_way}", told.instruction);
     let mode = talk.mode.word();
     Ok(
-        json!({"talk": talk.id, "mode": mode, "instruction": instruction, "tools": told.tools, "rows": rows}),
+        json!({"talk": talk.id, "mode": mode, "instruction": instruction, "tools": told.tools,
+            "promise_check": told.promise_check, "rows": rows}),
     )
 }
 

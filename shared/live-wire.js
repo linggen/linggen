@@ -31,6 +31,9 @@ function frameObject(data) {
   return isObject(data) ? data : null;
 }
 
+// Only the silent check asks for words alone, so the reply itself says which one it is.
+const isSilent = response => Array.isArray(response?.modalities) && response.modalities.length === 1 && response.modalities[0] === 'text';
+
 function usageOfTalk(usage) {
   return {
     text_in: amount(usage.input_tokens_details?.text_tokens), audio_in: amount(usage.input_tokens_details?.audio_tokens),
@@ -61,6 +64,9 @@ export const talk = Object.freeze({
   tool: (answers, goOn) => answers.map(a => ({ type: 'conversation.item.create', item: { type: 'function_call_output', call_id: a.id, output: a.output } })).concat(goOn ? [reply()] : []),
   stop: () => [{ type: 'response.cancel' }],
   nudge: () => [reply()],
+  // A reply nobody hears: words only, its own instruction in place of the session's (measured 2026-12-22: about 0.5 s and
+  // 750 tokens; the session's tools stay in force, a list of its own is ignored). Refused while another reply is being made.
+  silent: instructions => [{ type: 'response.create', response: { modalities: ['text'], instructions, tool_choice: 'auto' } }],
   note: text => [message('system', text), reply()],
   aside: text => [message('system', text)],
   cut: (after, { heard, unheard }) => [message('user', cutText(heard, unheard), after)],
@@ -78,16 +84,16 @@ export const talk = Object.freeze({
         return isText(item?.id) && (item.role === 'assistant' || item.type === 'function_call') ? [{ kind: 'ling_item', id: item.id }] : [];
       }
       case 'conversation.item.input_audio_transcription.completed': return isText(frame.transcript) ? [{ kind: 'student_text', text: frame.transcript }] : [];
-      case 'response.created': return [{ kind: 'ling_starts' }];
+      case 'response.created': return [{ kind: isSilent(frame.response) ? 'silent_starts' : 'ling_starts' }];
       case 'response.audio_transcript.delta': return isText(frame.delta) ? [{ kind: 'ling_text', text: frame.delta }] : [];
       case 'response.audio.delta': return isText(frame.delta) ? [{ kind: 'ling_audio', data: frame.delta, rate: VOICE_RATE }] : [];
-      case 'response.function_call_arguments.done': return isText(frame.call_id) && isText(frame.name) ? [{ kind: 'tool_call', id: frame.call_id, name: frame.name, args: isText(frame.arguments) ? frame.arguments : '{}' }] : [];
+      case 'response.function_call_arguments.done': return isText(frame.call_id) && isText(frame.name) ? [{ kind: 'tool_call', id: frame.call_id, ...(isText(frame.item_id) ? { item: frame.item_id } : {}), name: frame.name, args: isText(frame.arguments) ? frame.arguments : '{}' }] : [];
       case 'response.done': {
         const out = [frame.response?.status === 'cancelled' ? { kind: 'turn_over', cut: true } : { kind: 'turn_over' }];
         if (isObject(frame.response?.usage)) out.push({ kind: 'usage', usage: usageOfTalk(frame.response.usage) });
         return out;
       }
-      case 'error': return frame.error?.param === 'response.cancel' ? [] : [{ kind: 'refused' }];
+      case 'error': return frame.error?.param === 'response.cancel' ? [] : [{ kind: 'refused', ...(frame.error?.param === 'response.create' ? { reply: true } : {}) }];
       default: return [];
     }
   },
