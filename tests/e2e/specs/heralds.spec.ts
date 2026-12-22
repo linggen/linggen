@@ -1,12 +1,14 @@
 // What Yinyue tells of Ling's work, on a page that holds her
 // (doc/agent-spec.md § Herald — what she tells of Ling's work, decided in one place): a run waits on the person while
-// they are away; she says so, her bubble carries that question's own card,
-// the page's card carries the folded "said while you were away" mark, and an
-// answer from her bubble resolves the question on the page too.
+// they are away; she says so, the page's card carries the folded "said while
+// you were away" mark, and her bubble carries that question's own card once
+// its chat is not the one open (the open chat shows it already). An answer
+// from her bubble resolves the question in that chat too.
 import type { Page } from '@playwright/test';
-import { test, expect, expectWebRtc, expectTurnOver, chat, send, shown } from '../support/world';
+import { test, expect, expectWebRtc, expectTurnOver, chat, send, shown, newChat } from '../support/world';
 
 const FERRY = 'sess-1790000002-c0ac7ed2';
+const sessionRow = (page: Page, id: string) => page.locator(`[data-testid="session-row"][data-session-id="${id}"]`);
 const write = (file: string) => ({ tool: 'Write', args: { path: file, content: 'hello' } });
 const pageCard = (page: Page) => chat(page).getByTestId('permission-card');
 const bubble = (page: Page) => page.getByTestId('yinyue-bubble');
@@ -42,18 +44,26 @@ test.describe('a wait told while the person is away', () => {
     await red.click();
     await expect(pageCard(page).getByText('Write second.txt', { exact: true })).toBeVisible();
 
-    // She tells of it: her bubble shows her words and that question's card.
+    // She tells of it: her bubble shows her words. The chat that waits is the
+    // open one, so the card is the page's alone.
     await expect(bubble(page)).toContainText('WAIT-LINE Ling needs your yes.', { timeout: 30_000 });
-    const inBubble = bubble(page).getByTestId('permission-card');
-    await expect(inBubble.getByText('Write second.txt', { exact: true })).toBeVisible();
     // The page's card carries the folded mark of what she said.
     await expect(chat(page).getByTestId('told-aloud')).toContainText('said this while you were away');
+    const inBubble = bubble(page).getByTestId('permission-card');
+    await expect(inBubble).toHaveCount(0);
 
-    // Answered from her bubble: the page's card goes, the run goes on.
-    await inBubble.getByRole('button', { name: /^Deny/ }).click();
+    // In another chat, her bubble carries the waiting card.
+    await newChat(page).click();
     await expect(pageCard(page)).toHaveCount(0);
+    await expect(inBubble.getByText('Write second.txt', { exact: true })).toBeVisible();
+
+    // Answered from her bubble: the run goes on, and its chat holds no card.
+    await inBubble.getByRole('button', { name: /^Deny/ }).click();
+    await expect(inBubble).toHaveCount(0);
+    await sessionRow(page, FERRY).click();
     await expect(shown(page, 'Left both.')).toHaveCount(1);
     await expectTurnOver(page);
+    await expect(pageCard(page)).toHaveCount(0);
     await expect(bubble(page).getByTestId('permission-card')).toHaveCount(0);
   });
 });

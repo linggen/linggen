@@ -31,7 +31,12 @@ test('chat fallbacks are chosen by hand and survive reload', async ({ page, worl
   await page.goto(`${world.url}/settings/models?lang=zh`);
   await expectWebRtc(page, httpRequests);
   const summary = page.getByTestId('chat-fallback-summary');
-  await expect(summary).toHaveText('无备用');
+  // The chain's own line. The last resort is named under it only while
+  // automatic switching is on.
+  const chosen = summary.locator(':scope > span');
+  const lastResort = summary.getByTestId('chat-last-resort');
+  await expect(chosen).toHaveText(['无备用']);
+  await expect(lastResort).toHaveCount(0);
   await page.locator('[aria-controls="chat-fallback-editor"]').click();
   const add = page.getByRole('combobox', { name: '添加备用' });
   const rows = page.getByTestId('chat-fallback');
@@ -68,6 +73,7 @@ test('chat fallbacks are chosen by hand and survive reload', async ({ page, worl
   await expect(rows).toHaveCount(1);
   await expect.poll(chain).toEqual(['fake-ling', 'fake-eye']);
   await page.getByTestId('default-chat').selectOption('fake-eye');
-  await expect(summary).toHaveText('无备用');
+  await expect(chosen).toHaveText(['无备用']);
+  await expect(lastResort).toHaveText(/^兜底：\s*\S+ · Linggen Cloud$/);
   await expect.poll(chain).toEqual(['fake-eye']);
 });

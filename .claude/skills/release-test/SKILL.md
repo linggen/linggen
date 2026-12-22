@@ -100,18 +100,8 @@ the gate does not) replays `seeded-bugs.json`: each a skills ref
 (or a ref + a patch under `seeded/`) that holds one of the bugs found since 2026-11-04, and the finding the bot must
 raise for it:
 
-| id | where | must raise |
-|---|---|---|
-| kept-fight-freezes-fantong | 48f0b83c (before e20846c1) | `frozen-by-fight` |
-| hand-overlaps-at-six | 48f0b83c (before 4b14bd09) | `layout` · covered · a card / cost |
-| yangzhen-on-empty-rank | 48f0b83c | `mana-waste` |
-| win-without-spoils | 4b14bd09 + seeded/no-spoils.patch | `no-spoils` |
-| spoils-dropped-after-a-win | 4b14bd09 + seeded/winnable-control.patch | `no-spoils` |
-| spoils-shown-control | dcab26ad + seeded/winnable-control.patch | control: no `no-spoils` |
-| hand-squeezed | 94b26505 + seeded/hand-squeezed.patch | `layout` · hand-too-small (centre card < 120 px) |
-| hand-floor-control | 94b26505 | control: no hand-too-small |
-| art-missing | 8e62a077d + seeded/art-missing.patch | `art-missing` (后山's painting points at a file that is not there) |
-| art-present-control | 8e62a077d | control: no `art-missing` |
+The list is `lingjing/tools/playbot/seeded-bugs.json` in the skills repo, and only there: each case's `ref`, `patch`,
+`expect` and a `note` on the bug. `jq -r '.bugs[] | [.id, .ref, .patch // "", .note] | join(" | ")'` prints it.
 
 A control (`absent: true`) is the same play without the bug; it must NOT raise the finding.
 

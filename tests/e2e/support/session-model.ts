@@ -10,10 +10,12 @@ export async function openModelPanel(page: Page) {
   return panel;
 }
 
-/** Model rows show the provider's model name, not its configuration id. */
+/** Model rows show the provider's model name, not its configuration id. They
+ *  sit under their provider's heading; the "Default" row, directly in the list,
+ *  is not one of them. */
 export async function pickModel(page: Page, name: string) {
   const panel = await openModelPanel(page);
-  const row = panel.locator('[role="group"] > div:not(:first-child) > button[aria-pressed]:not([data-testid="model-make-default"])').filter({ has: page.locator('[data-no-i18n]', { hasText: name }) });
+  const row = panel.locator('[role="group"] > div > div > button[aria-pressed]:not([data-testid="model-make-default"])').filter({ has: page.locator('[data-no-i18n]', { hasText: name }) });
   await expect(row).toHaveCount(1);
   await row.click();
   await expect(row).toHaveAttribute('aria-pressed', 'true');
