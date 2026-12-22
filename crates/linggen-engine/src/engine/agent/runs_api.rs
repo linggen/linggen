@@ -43,7 +43,7 @@ impl AgentManager {
     }
 
     /// Close `Running` rows nothing runs any more, with their mailboxes and
-    /// lives and working paths; lives nothing holds are pruned. Returns the
+    /// lives; lives nothing holds are pruned. Returns the
     /// closed ids.
     pub async fn reap_runs(&self, ids: &[String], now_secs: u64) -> Vec<String> {
         let reaped = self.run_store.reap(ids, now_secs);
@@ -55,9 +55,6 @@ impl AgentManager {
                 lives.remove(id);
             }
             lives.retain(|_, life| life.strong_count() > 0);
-        }
-        for id in &reaped {
-            self.clear_working_place_for_run(id).await;
         }
         reaped
     }
@@ -202,7 +199,6 @@ impl AgentManager {
             .update_run(run_id, status, detail.clone(), ended_at);
         cancelled.remove(run_id);
         drop(cancelled);
-        self.clear_working_place_for_run(run_id).await;
         let _ = self.events.send((AgentEvent::StateUpdated, None));
         let run_snapshot = self.run_store.get_run(run_id);
         if let Some(ref run) = run_snapshot {
@@ -395,9 +391,6 @@ impl AgentManager {
             );
         }
         drop(cancelled);
-        for run in &to_cancel {
-            self.clear_working_place_for_run(&run.run_id).await;
-        }
         if !to_cancel.is_empty() {
             let _ = self.events.send((AgentEvent::StateUpdated, None));
             self.background.changed.notify_waiters();
@@ -559,77 +552,5 @@ mod message_tests {
         assert_eq!(manager.reap_runs(&[run.clone()], 0).await, [run.clone()]);
         assert!(!manager.run_messages.lock().unwrap().contains_key(&run));
         assert!(manager.run_lives.lock().unwrap().is_empty());
-    }
-
-    /// A second run of the same agent in the same project leaves the first
-    /// run's working paths alone; each run's paths go when that run ends.
-    #[tokio::test]
-    async fn a_new_run_keeps_another_runs_working_paths() {
-        let manager = AgentManager::new(
-            crate::config::Config::default(),
-            None,
-            Arc::new(crate::engine::test_registries::Empty),
-            Arc::new(crate::engine::test_registries::Empty),
-            Arc::new(crate::engine::test_registries::Empty),
-            crate::engine::InterfaceMode::Web,
-        )
-        .0;
-        let repo = Path::new(".")
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
-        let first = manager
-            .begin_agent_run(Path::new("."), Some("s1"), "ling", None, None)
-            .await
-            .unwrap();
-        manager
-            .upsert_working_place(&repo, "ling", "a.txt", Some(first.clone()))
-            .await;
-        let second = manager
-            .begin_agent_run(Path::new("."), Some("s2"), "ling", None, None)
-            .await
-            .unwrap();
-        let places = manager.list_working_places_for_repo(&repo).await;
-        assert_eq!(places.len(), 1, "the first run's path is still listed");
-        assert_eq!(places[0].run_id.as_deref(), Some(first.as_str()));
-        manager
-            .finish_agent_run(&first, AgentRunStatus::Completed, None)
-            .await
-            .unwrap();
-        assert!(manager.list_working_places_for_repo(&repo).await.is_empty());
-        manager
-            .finish_agent_run(&second, AgentRunStatus::Completed, None)
-            .await
-            .unwrap();
-    }
-
-    /// A run that ends by being reaped — nothing ran it any more — takes its
-    /// working paths with it, as a finished one does.
-    #[tokio::test]
-    async fn a_reaped_run_takes_its_working_paths() {
-        let manager = AgentManager::new(
-            crate::config::Config::default(),
-            None,
-            Arc::new(crate::engine::test_registries::Empty),
-            Arc::new(crate::engine::test_registries::Empty),
-            Arc::new(crate::engine::test_registries::Empty),
-            crate::engine::InterfaceMode::Web,
-        )
-        .0;
-        let repo = Path::new(".")
-            .canonicalize()
-            .unwrap()
-            .to_string_lossy()
-            .to_string();
-        let run = manager
-            .begin_agent_run(Path::new("."), Some("s"), "ling", None, None)
-            .await
-            .unwrap();
-        manager
-            .upsert_working_place(&repo, "ling", "a.txt", Some(run.clone()))
-            .await;
-        assert_eq!(manager.reap_runs(&[run.clone()], 0).await, [run.clone()]);
-        assert!(manager.list_working_places_for_repo(&repo).await.is_empty());
     }
 }

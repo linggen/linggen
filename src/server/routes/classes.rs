@@ -149,7 +149,6 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("POST", "/api/engine/restart", At(Admin)),
     ("POST", "/api/restart/current", At(Admin)),
     ("POST", "/api/bash", At(Admin)),
-    ("GET", "/api/workspace/tree", At(Admin)),
     ("GET", "/api/files", At(Admin)),
     ("GET", "/api/files/search", At(Admin)),
     ("GET", "/api/file", At(Admin)),

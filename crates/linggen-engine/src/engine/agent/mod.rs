@@ -15,7 +15,6 @@ use crate::util::LockExt;
 
 pub use crate::agent_ids::{COMPANION_AGENT_ID, LEAD_AGENT_ID};
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
@@ -72,7 +71,6 @@ pub struct AgentManager {
     /// Each session's floor: held by a live talk for its whole length, and
     /// by every turn that waits for one (`turn_line`).
     session_floors: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    working_places: Mutex<HashMap<String, HashMap<String, WorkingPlaceEntry>>>,
     cancelled_runs: Mutex<HashSet<String>>,
     /// Per-tool-block cancellation flags (block_id → AtomicBool).
     tool_cancel_flags: std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>,
@@ -140,15 +138,6 @@ pub struct PendingPlan {
 
 fn plan_key(project_root: &str, session_id: Option<&str>, agent_id: &str) -> String {
     format!("{}|{}|{}", project_root, session_id.unwrap_or("default"), agent_id)
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WorkingPlaceEntry {
-    pub repo_path: String,
-    pub file_path: String,
-    pub agent_id: String,
-    pub run_id: Option<String>,
-    pub last_modified: u64,
 }
 
 impl AgentManager {
@@ -403,7 +392,6 @@ impl AgentManager {
                 missions,
                 skills,
                 agents,
-                working_places: Mutex::new(HashMap::new()),
                 cancelled_runs: Mutex::new(HashSet::new()),
                 tool_cancel_flags: std::sync::Mutex::new(HashMap::new()),
                 events: tx,
@@ -1002,51 +990,6 @@ impl AgentManager {
 
     pub async fn agent_exists(&self, project_root: &Path, agent_id: &str) -> bool {
         matches!(self.agents.find(project_root, agent_id).await, Ok(Some(_)))
-    }
-
-    pub async fn upsert_working_place(
-        &self,
-        repo_path: &str,
-        agent_id: &str,
-        file_path: &str,
-        run_id: Option<String>,
-    ) {
-        let now = crate::util::now_ts_secs();
-        let entry = WorkingPlaceEntry {
-            repo_path: repo_path.to_string(),
-            file_path: file_path.to_string(),
-            agent_id: agent_id.to_string(),
-            run_id,
-            last_modified: now,
-        };
-        let mut places = self.working_places.lock().await;
-        let repo = places.entry(repo_path.to_string()).or_default();
-        // Key by run_id when available to avoid collision when the same agent runs
-        // in multiple sessions simultaneously.
-        let key = entry.run_id.as_deref().unwrap_or(agent_id).to_string();
-        repo.insert(key, entry);
-    }
-
-    /// A run's working paths are kept per run and cleared when that run ends.
-    pub async fn clear_working_place_for_run(&self, run_id: &str) {
-        let mut places = self.working_places.lock().await;
-        let repos: Vec<String> = places.keys().cloned().collect();
-        for repo in repos {
-            if let Some(repo_map) = places.get_mut(&repo) {
-                repo_map.retain(|_, entry| entry.run_id.as_deref() != Some(run_id));
-                if repo_map.is_empty() {
-                    places.remove(&repo);
-                }
-            }
-        }
-    }
-
-    pub async fn list_working_places_for_repo(&self, repo_path: &str) -> Vec<WorkingPlaceEntry> {
-        let places = self.working_places.lock().await;
-        places
-            .get(repo_path)
-            .map(|repo| repo.values().cloned().collect())
-            .unwrap_or_default()
     }
 
     pub async fn get_config_snapshot(&self) -> Config {

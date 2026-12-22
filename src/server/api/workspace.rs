@@ -279,8 +279,7 @@ struct WorkspaceStateResponse {
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ProjectQuery {
-    project_root: String,
+pub(crate) struct StateQuery {
     session_id: Option<String>,
     /// The person asking (set by the page's channel): a day is shown only
     /// to its own person.
@@ -290,7 +289,7 @@ pub(crate) struct ProjectQuery {
 
 pub(crate) async fn get_workspace_state(
     State(state): State<Arc<ServerState>>,
-    Query(query): Query<ProjectQuery>,
+    Query(query): Query<StateQuery>,
 ) -> impl IntoResponse {
     let sid = query.session_id.as_deref().unwrap_or_default();
     // A day is shown to its own person, with each row's place.
@@ -372,85 +371,6 @@ pub(crate) async fn get_workspace_state(
         refs,
     })
     .into_response()
-}
-
-pub(crate) async fn get_agent_tree(
-    State(state): State<Arc<ServerState>>,
-    Query(query): Query<ProjectQuery>,
-) -> impl IntoResponse {
-    let root_path = expand_project_root(&query.project_root);
-    let repo_name = root_path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    let running_agents: HashSet<String> = state
-        .manager
-        .list_agent_runs(&root_path, None)
-        .await
-        .map(|runs| {
-            runs.into_iter()
-                .filter(|run| run.status == crate::engine::agent::AgentRunStatus::Running)
-                .map(|run| run.agent_id)
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let activities = state
-        .manager
-        .list_working_places_for_repo(&query.project_root)
-        .await;
-
-    // Build a simple tree structure from in-memory working-place entries.
-    let mut tree = serde_json::Map::new();
-    for act in activities {
-        if !running_agents.contains(&act.agent_id) {
-            continue;
-        }
-        let parts: Vec<&str> = act.file_path.split('/').collect();
-        let mut current = &mut tree;
-        for (i, part) in parts.iter().enumerate() {
-            if i == parts.len() - 1 {
-                current.insert(
-                    part.to_string(),
-                    serde_json::json!({
-                        "type": "file",
-                        "agent": act.agent_id,
-                        "status": "working",
-                        "path": act.file_path,
-                        "last_modified": act.last_modified,
-                    }),
-                );
-            } else {
-                let entry = current
-                    .entry(part.to_string())
-                    .or_insert(serde_json::json!({
-                        "type": "dir",
-                        "children": {}
-                    }));
-                let Some(obj) = entry.as_object_mut() else {
-                    break;
-                };
-                let Some(children) = obj.get_mut("children") else {
-                    break;
-                };
-                let Some(children_obj) = children.as_object_mut() else {
-                    break;
-                };
-                current = children_obj;
-            }
-        }
-    }
-
-    // Wrap in a root node for the repo
-    let root_tree = serde_json::json!({
-        repo_name: {
-            "type": "dir",
-            "path": query.project_root,
-            "children": tree
-        }
-    });
-
-    Json(root_tree).into_response()
 }
 
 // ── Direct Bash execution (`!command` in UI) ────────────────────────────
