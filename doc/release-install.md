@@ -23,6 +23,7 @@ startup (`linggen-app/shell`) — and the release gate locks it (below).
 | Linggen is | `Linggen.app` | the `ling` file |
 | The engine | `/Applications/Linggen.app/Contents/MacOS/ling` | `/usr/local/bin/ling`, else `~/.local/bin/ling` |
 | The `ling` command | a link to the engine: `/usr/local/bin/ling` when writable, else `~/.local/bin/ling` plus one PATH line in `~/.zshrc`; never a password prompt | the file itself |
+| Skills it brings by itself | every app of `linggen/skills` | none; `ling skills add <name> --global` (`cli.md` § init) |
 | Upgrades by | the app's in-app updater only; `ling update`/`ling install` refuse inside an app bundle and say so | `ling update` |
 | Rollback | out of scope for now (the updater keeps the previous bundle in `~/Library/Caches/com.linggen.app/updates/previous/`) | `ling update --rollback` |
 

@@ -650,7 +650,7 @@ Skills can declare an `install` field pointing to a script that runs once when t
 install: scripts/install.sh
 ```
 
-Scripts run with `$SKILL_DIR` set to the skill directory and must be **idempotent**. The same hook runs on every install path — `ling init`, the WebUI Install button, `ling skills install`, and auto-install on first startup.
+Scripts run with `$SKILL_DIR` set to the skill directory and must be **idempotent**. The same hook runs on every install path — `ling init`, the WebUI Install button, `ling skills install`, and auto-install on first startup. On Linux neither `ling init` nor a first startup brings any skill (`cli.md` § init).
 
 Missions ship in the skill's `missions/` folder and the engine runs them in place — no install-time copy, no `mission:` frontmatter field. A skill's mission gets that skill's tools. See "Skill missions" in `mission-spec.md`.
 

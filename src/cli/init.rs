@@ -13,7 +13,6 @@ const RESET: &str = "\x1b[0m";
 #[folder = "agents/"]
 struct AgentAssets;
 
-
 pub async fn run(_global: bool, _root: Option<PathBuf>) -> Result<()> {
     println!("ling init — setting up Linggen environment\n");
 
@@ -27,7 +26,7 @@ pub async fn run(_global: bool, _root: Option<PathBuf>) -> Result<()> {
     // 3. Create default config if missing
     ensure_default_config()?;
 
-    // 4. Download default skills (best-effort)
+    // 4. The default skills for this OS (best-effort)
     install_default_skills().await;
 
     // 5. Run install scripts for skills that declare one
@@ -172,7 +171,11 @@ fn run_install_scripts_in(skills_dir: &std::path::Path) -> Vec<String> {
     let mut lines = Vec::new();
     let mut ran = Vec::new();
     for path in folders {
-        let name = path.file_name().unwrap_or_default().to_string_lossy().to_string();
+        let name = path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
         if RETIRED_SKILLS.contains(&name.as_str()) {
             lines.push(format!(
                 "  {GREEN}[OK]{RESET} Left skills/{name} as it is: retired, memory is inside ling."
@@ -199,61 +202,69 @@ fn run_install_scripts_in(skills_dir: &std::path::Path) -> Vec<String> {
     lines
 }
 
-/// Download skills from the linggen/skills GitHub repo (best-effort).
-async fn install_default_skills() {
-    let target_dir = crate::paths::global_skills_dir();
-
-    println!("  [..] {DOWNLOADING_SKILLS}");
-    let (owner, repo) = ("linggen", "skills");
-    let zip_url = marketplace::build_github_zip_url(owner, repo, "main");
-
-    let client = match marketplace::http_client() {
-        Ok(c) => c,
-        Err(_) => {
-            println!(
-                "  {}[SKIP]{} Skills download (could not create HTTP client)",
-                YELLOW, RESET
-            );
-            return;
-        }
-    };
-
-    match marketplace::download_to_temp(&client, &zip_url).await {
-        Ok(temp_zip) => {
-            match marketplace::extract_skills_from_zip(
-                &temp_zip,
-                &target_dir,
-                marketplace::SkillPick::All,
-            )
-            .context("Failed to extract skills")
-            {
-                Ok(installed) if !installed.is_empty() => {
-                    println!(
-                        "  {}[OK]{} Installed {} skills from linggen/skills",
-                        GREEN,
-                        RESET,
-                        installed.len()
-                    );
-                }
-                Ok(_) => {
-                    println!("  {}[SKIP]{} No skills found in repository", YELLOW, RESET);
-                }
-                Err(e) => {
-                    println!(
-                        "  {}[SKIP]{} Skills extraction failed: {}",
-                        YELLOW, RESET, e
-                    );
-                }
-            }
-            let _ = fs::remove_file(&temp_zip);
-        }
-        Err(_) => {
-            println!(
-                "  {}[SKIP]{} Skills download failed (offline or repo unavailable)",
-                YELLOW, RESET
-            );
-        }
+/// Which skills Linggen puts on a machine by itself, by its OS
+/// (`std::env::consts::OS`); `None`: none, and nothing is downloaded. The
+/// skills repo holds apps, and an app is for a person's own computer: a
+/// Linux engine is a server, whose owner adds the ones they want
+/// (`ling skills add <name>`). Asked by `ling init` and by an engine's first
+/// start; nothing else brings skills in unasked.
+fn default_skills(os: &str) -> Option<marketplace::SkillPick<'static>> {
+    match os {
+        "linux" => None,
+        _ => Some(marketplace::SkillPick::All),
     }
+}
+
+/// Said by `ling init` where no app is installed by itself.
+const NO_DEFAULT_APPS: &str =
+    "No apps are installed on Linux by default; add one with `ling skills add <name> --global`.";
+
+/// Download the skills repo and put `pick` of it in `target_dir`; their names.
+async fn fetch_default_skills(
+    target_dir: &std::path::Path,
+    pick: marketplace::SkillPick<'_>,
+) -> Result<Vec<String>> {
+    let zip_url = marketplace::build_github_zip_url("linggen", "skills", "main");
+    let client = marketplace::http_client()?;
+    let temp_zip = marketplace::download_to_temp(&client, &zip_url).await?;
+    let installed = marketplace::extract_skills_from_zip(&temp_zip, target_dir, pick)
+        .context("Failed to extract skills");
+    let _ = fs::remove_file(&temp_zip);
+    installed
+}
+
+/// `ling init`'s step: the default skills, best-effort.
+async fn install_default_skills() {
+    let Some(pick) = default_skills(std::env::consts::OS) else {
+        println!("  {GREEN}[OK]{RESET} {NO_DEFAULT_APPS}");
+        return;
+    };
+    println!("  [..] {DOWNLOADING_SKILLS}");
+    match fetch_default_skills(&crate::paths::global_skills_dir(), pick).await {
+        Ok(installed) if installed.is_empty() => {
+            println!("  {YELLOW}[SKIP]{RESET} No skills found in repository");
+        }
+        Ok(installed) => println!(
+            "  {GREEN}[OK]{RESET} Installed {} skills from linggen/skills",
+            installed.len()
+        ),
+        Err(e) => println!("  {YELLOW}[SKIP]{RESET} Skills not installed: {e:#}"),
+    }
+}
+
+/// An engine's first start with no skill installed: the default skills and
+/// their install scripts. False when this machine is given none.
+pub async fn install_skills_at_first_start() -> Result<bool> {
+    let Some(pick) = default_skills(std::env::consts::OS) else {
+        return Ok(false);
+    };
+    let skills_dir = crate::paths::global_skills_dir();
+    tracing::info!("No skills found, auto-installing built-in skills...");
+    fetch_default_skills(&skills_dir, pick).await?;
+    for line in run_install_scripts_in(&skills_dir) {
+        tracing::info!("{}", line.trim());
+    }
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -277,9 +288,15 @@ mod tests {
         std::fs::write(dir.path().join("ling-mem/notes.txt"), "mine").unwrap();
         let lines = run_install_scripts_in(dir.path());
         assert_eq!(lines.len(), 1, "{lines:?}");
-        assert!(lines[0].contains("Left skills/ling-mem as it is"), "{lines:?}");
+        assert!(
+            lines[0].contains("Left skills/ling-mem as it is"),
+            "{lines:?}"
+        );
         assert!(!lines.iter().any(|l| l.contains("WARN")));
-        assert!(dir.path().join("ling-mem/notes.txt").is_file(), "nothing deleted");
+        assert!(
+            dir.path().join("ling-mem/notes.txt").is_file(),
+            "nothing deleted"
+        );
     }
 
     /// Even with a SKILL.md that declares a script, a retired skill is not run.
@@ -308,7 +325,35 @@ mod tests {
         std::fs::write(dir.path().join("tool/install.sh"), "touch ran\n").unwrap();
         let lines = run_install_scripts_in(dir.path());
         assert!(dir.path().join("tool/ran").exists(), "{lines:?}");
-        assert!(lines[0].contains("Ran install scripts for: tool"), "{lines:?}");
+        assert!(
+            lines[0].contains("Ran install scripts for: tool"),
+            "{lines:?}"
+        );
+    }
+
+    /// A Linux engine is given no app by itself; a Mac gets them all.
+    #[test]
+    fn linux_is_given_no_apps_and_a_mac_every_one() {
+        assert!(default_skills("linux").is_none());
+        assert!(matches!(
+            default_skills("macos"),
+            Some(marketplace::SkillPick::All)
+        ));
+        assert!(NO_DEFAULT_APPS.contains("ling skills add <name>"));
+        assert!(NO_DEFAULT_APPS.split_whitespace().count() <= 20);
+    }
+
+    /// Both ways skills come in unasked (`ling init`, an engine's first
+    /// start) go by `default_skills`: here it is asked, and `main.rs` holds
+    /// no download of its own.
+    #[test]
+    fn the_skills_repo_is_fetched_whole_in_one_place() {
+        let here = include_str!("init.rs");
+        let here = &here[..here.find("#[cfg(test)]").unwrap()];
+        assert_eq!(here.matches("SkillPick::All").count(), 1);
+        assert_eq!(here.matches("extract_skills_from_zip(").count(), 1);
+        let main = include_str!("../main.rs");
+        assert!(!main.contains("SkillPick") && !main.contains("extract_skills_from_zip"));
     }
 
     #[test]

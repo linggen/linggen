@@ -1,16 +1,16 @@
 mod cli;
 #[cfg(test)]
 mod permission_lock_tests;
+mod server;
 #[cfg(test)]
 mod structure_lock_tests;
-mod server;
 
 // The engine's modules, by the names the server and the CLI use for them
 // (`crate::engine::…`, `crate::config::…`).
 use linggen_engine::{
-    account, assets, cannot_run, config, credentials, engine, extensions, hf_fetch, hf_mirror, js_runtime, language,
-    host_plugins, live, logging, mcp_client, memory_host, message, mirror, notes, paths, perception,
-    provider, reach, runtime, senses, state_fs, telemetry, util,
+    account, assets, cannot_run, config, credentials, engine, extensions, hf_fetch, hf_mirror,
+    host_plugins, js_runtime, language, live, logging, mcp_client, memory_host, message, mirror,
+    notes, paths, perception, provider, reach, runtime, senses, state_fs, telemetry, util,
 };
 
 use crate::config::Config;
@@ -291,7 +291,13 @@ async fn run() -> Result<()> {
         Some(Command::Restart { binary, wait }) => {
             return cli::restart::request(config.server.port(), binary, *wait).await;
         }
-        Some(Command::EngineRestart { binary, current: _, pid, host, port }) => {
+        Some(Command::EngineRestart {
+            binary,
+            current: _,
+            pid,
+            host,
+            port,
+        }) => {
             return cli::restart::helper(binary.as_deref(), *pid, host.clone(), *port).await;
         }
         Some(Command::OpenLan { action }) => {
@@ -300,7 +306,12 @@ async fn run() -> Result<()> {
                 OpenLanAction::Off => cli::open_lan::Action::Off,
                 OpenLanAction::Show => cli::open_lan::Action::Show,
             };
-            return cli::open_lan::run(action, &config, global_port.unwrap_or(config.server.port())).await;
+            return cli::open_lan::run(
+                action,
+                &config,
+                global_port.unwrap_or(config.server.port()),
+            )
+            .await;
         }
         Some(Command::Account { action }) => {
             return match action {
@@ -463,16 +474,19 @@ async fn run() -> Result<()> {
             // of skills goes through `server::api::skills::skills_changed`.
             let _ = skills.load_all(Some(&ws_root)).await;
 
-            // Auto-install built-in skills if none found
+            // None found: this OS's default skills, if it has any
             if skills.list_skills().await.is_empty() {
                 let sm = skills.clone();
                 let ws = ws_root.clone();
                 let missions = missions.clone();
                 tokio::spawn(async move {
-                    tracing::info!("No skills found, auto-installing built-in skills...");
-                    if let Err(e) = auto_install_builtin_skills().await {
-                        tracing::warn!("Auto-install skills failed: {e}");
-                        return;
+                    match cli::init::install_skills_at_first_start().await {
+                        Ok(true) => {}
+                        Ok(false) => return,
+                        Err(e) => {
+                            tracing::warn!("Auto-install skills failed: {e:#}");
+                            return;
+                        }
                     }
                     let _ = sm.load_all(Some(&ws)).await;
                     missions.reload();
@@ -571,31 +585,5 @@ async fn run() -> Result<()> {
         | Some(Command::EngineRestart { .. }) => unreachable!(),
     }
 
-    Ok(())
-}
-
-async fn auto_install_builtin_skills() -> Result<()> {
-    let target = crate::paths::global_skills_dir();
-    let zip_url = extensions::marketplace::build_github_zip_url("linggen", "skills", "main");
-    let client = extensions::marketplace::http_client()?;
-    let temp_zip = extensions::marketplace::download_to_temp(&client, &zip_url).await?;
-    let result = extensions::marketplace::extract_skills_from_zip(
-        &temp_zip,
-        &target,
-        extensions::marketplace::SkillPick::All,
-    );
-    let _ = std::fs::remove_file(&temp_zip);
-    result?;
-    // Run install scripts for all newly installed skills.
-    if let Ok(entries) = std::fs::read_dir(&target) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                if let Err(e) = extensions::skills::run_install_script(&path) {
-                    tracing::warn!(skill = %path.display(), err = %e, "Install script failed");
-                }
-            }
-        }
-    }
     Ok(())
 }

@@ -36,7 +36,7 @@ ling install                      # Install/update ling
 ling update                       # Update ling, restart a running engine (keeps ling.prev)
 ling update --rollback            # Swap back to ling.prev
 ling restart --binary PATH        # Restart the running engine on a build; interrupted sessions continue
-ling init                         # Bootstrap skills
+ling init                         # Set up ~/.linggen (on a Mac, the default skills too)
 ling skills add/remove/list/search
 ling mem <verb>                   # Memory's data verbs (search, add, list, days, …)
 ling mem scan 2026-11-14          # One day's session logs → the scan candidates file
@@ -136,7 +136,7 @@ Checks (each prints `[OK]`, `[FAIL]`, or `[INFO]` with ANSI colours):
 
 ## init
 
-Bulk-install all skills from the `linggen/skills` GitHub repository.
+Set up `~/.linggen`: folders, agents, built-in missions, a default config, and the default skills.
 
 ```
 ling init [OPTIONS]
@@ -146,7 +146,12 @@ ling init [OPTIONS]
 |:-----|:-----------|
 | `--global` | Install to `~/.linggen/skills/` (default: project `.linggen/skills/`) |
 
-Says it is downloading before it starts (the archive is large). Downloads the repository as a ZIP, scans for all `SKILL.md` files, and extracts each skill directory. Then runs the install script of each installed skill that declares one; the retired `ling-mem` folder (left by installs older than 2.3) is neither run nor warned about, and stays on disk; a folder without `SKILL.md` is not a skill.
+The default skills depend on the OS (`cli/init.rs` `default_skills`, the one place that says so; an engine's first start with no skill goes by it too):
+
+- **Mac:** every skill of the `linggen/skills` GitHub repository. Says it is downloading before it starts (the archive is large), downloads the repository as a ZIP and extracts each folder that holds a `SKILL.md`.
+- **Linux:** none (Hanli, 2026-12-21: the engine there is a server, the skills are apps for a person's own computer). Nothing is downloaded. `ling skills add <name> --global` installs one, with `--force` updates it; folders already there are left as they are.
+
+Then runs the install script of each installed skill that declares one; the retired `ling-mem` folder (left by installs older than 2.3) is neither run nor warned about, and stays on disk; a folder without `SKILL.md` is not a skill.
 
 ## install
 

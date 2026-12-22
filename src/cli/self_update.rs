@@ -153,7 +153,8 @@ fn platform_slug() -> &'static str {
 }
 
 fn exe_dir() -> Result<PathBuf> {
-    let exe = crate::util::resolved_current_exe().context("Failed to get current executable path")?;
+    let exe =
+        crate::util::resolved_current_exe().context("Failed to get current executable path")?;
     Ok(exe
         .parent()
         .ok_or_else(|| anyhow::anyhow!("Failed to get executable parent directory"))?
@@ -343,9 +344,7 @@ async fn update_binary(
             println!(
                 "  The previous binary is kept as {binary_name}.prev — `ling update --rollback` returns to it."
             );
-            println!(
-                "\n  Tip: run `ling init` to update agents and skills to match the new version."
-            );
+            println!("\n  Tip: run `ling init` to bring agents and defaults to the new version.");
         }
         None => {
             println!(
@@ -354,7 +353,7 @@ async fn update_binary(
                 manifest.version,
                 target_path.display()
             );
-            println!("\n  Tip: run `ling init` to set up agents, skills, and default config.");
+            println!("\n  Tip: run `ling init` to set up agents and defaults.");
         }
     }
 
@@ -764,8 +763,14 @@ mod tests {
     #[test]
     fn an_update_error_is_a_coarse_cause_never_its_words() {
         let code = |m: &str| update_error_code(&anyhow::anyhow!(m.to_string()));
-        assert_eq!(code("[ling] Download failed its integrity check (sha256 ab, expected cd)"), "verify");
-        assert_eq!(code("[ling] The new binary failed to start (exit 1)"), "start");
+        assert_eq!(
+            code("[ling] Download failed its integrity check (sha256 ab, expected cd)"),
+            "verify"
+        );
+        assert_eq!(
+            code("[ling] The new binary failed to start (exit 1)"),
+            "start"
+        );
         assert_eq!(code("https://x/y: HTTP 503"), "download");
         assert_eq!(code("/home/me/secret: permission denied"), "other");
     }
