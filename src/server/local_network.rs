@@ -54,13 +54,17 @@ pub(crate) fn bonjour_registered(yes: bool) {
     REGISTERED.store(yes, Relaxed);
 }
 
+pub(crate) fn is_registered() -> bool {
+    REGISTERED.load(Relaxed)
+}
+
 /// Asked afresh each time (a few system calls), so an answer in System
 /// Settings shows at the next look.
 pub(crate) fn current() -> LocalNetwork {
     if !WATCHING.load(Relaxed) {
         return LocalNetwork::Unknown;
     }
-    decide(probe(), REGISTERED.load(Relaxed))
+    decide(probe(), is_registered())
 }
 
 fn decide(probe: Probe, registered: bool) -> LocalNetwork {
@@ -96,7 +100,9 @@ struct Interface {
 }
 
 fn on_link(to: Ipv4Addr, interfaces: &[Interface]) -> bool {
-    interfaces.iter().any(|i| to.to_bits() & i.mask.to_bits() == i.addr.to_bits() & i.mask.to_bits())
+    interfaces
+        .iter()
+        .any(|i| to.to_bits() & i.mask.to_bits() == i.addr.to_bits() & i.mask.to_bits())
 }
 
 pub(crate) fn probe() -> Probe {
@@ -122,7 +128,9 @@ fn send_multicast(from: Ipv4Addr) -> std::io::Result<()> {
     let socket = std::net::UdpSocket::bind("0.0.0.0:0")?;
     socket.set_multicast_ttl_v4(0)?;
     socket.set_multicast_loop_v4(false)?;
-    let via = libc::in_addr { s_addr: u32::from_ne_bytes(from.octets()) };
+    let via = libc::in_addr {
+        s_addr: u32::from_ne_bytes(from.octets()),
+    };
     let set = unsafe {
         libc::setsockopt(
             socket.as_raw_fd(),
@@ -136,7 +144,9 @@ fn send_multicast(from: Ipv4Addr) -> std::io::Result<()> {
         return Err(std::io::Error::last_os_error());
     }
     // All hosts, the discard port.
-    socket.send_to(&[0], (Ipv4Addr::new(224, 0, 0, 1), 9)).map(drop)
+    socket
+        .send_to(&[0], (Ipv4Addr::new(224, 0, 0, 1), 9))
+        .map(drop)
 }
 
 #[cfg(target_os = "macos")]
@@ -150,15 +160,25 @@ fn interfaces() -> Vec<Interface> {
     while let Some(entry) = unsafe { next.as_ref() } {
         next = entry.ifa_next;
         let flags = entry.ifa_flags as i32;
-        if flags & libc::IFF_BROADCAST == 0 || flags & libc::IFF_UP == 0 || flags & libc::IFF_RUNNING == 0 {
+        if flags & libc::IFF_BROADCAST == 0
+            || flags & libc::IFF_UP == 0
+            || flags & libc::IFF_RUNNING == 0
+        {
             continue;
         }
         let (Some(addr), false) = (ipv4_of(entry.ifa_addr), entry.ifa_netmask.is_null()) else {
             continue;
         };
         // A netmask's family field is not always filled in; its bytes are.
-        let mask = unsafe { (*entry.ifa_netmask.cast::<libc::sockaddr_in>()).sin_addr.s_addr };
-        found.push(Interface { addr, mask: Ipv4Addr::from(mask.to_ne_bytes()) });
+        let mask = unsafe {
+            (*entry.ifa_netmask.cast::<libc::sockaddr_in>())
+                .sin_addr
+                .s_addr
+        };
+        found.push(Interface {
+            addr,
+            mask: Ipv4Addr::from(mask.to_ne_bytes()),
+        });
     }
     unsafe { libc::freeifaddrs(list) };
     found
@@ -185,8 +205,9 @@ fn send_multicast(_from: Ipv4Addr) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Open System Settings at Privacy & Security. macOS has no link to the Local
-/// Network list inside it (tried on 26.6), so the page's line names the rest.
+/// Open System Settings at Privacy & Security. The three link forms
+/// tried on 26.6 stop there, not at its Local Network list, so the page's line
+/// names the rest.
 pub(crate) fn open_settings() -> std::io::Result<()> {
     crate::server::chat::open_in_browser(
         "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_LocalNetwork",
@@ -228,13 +249,23 @@ mod tests {
 
     #[test]
     fn the_wire_words() {
-        let all = [LocalNetwork::Unknown, LocalNetwork::Allowed, LocalNetwork::Blocked];
-        assert_eq!(serde_json::json!(all), serde_json::json!(["unknown", "allowed", "blocked"]));
+        let all = [
+            LocalNetwork::Unknown,
+            LocalNetwork::Allowed,
+            LocalNetwork::Blocked,
+        ];
+        assert_eq!(
+            serde_json::json!(all),
+            serde_json::json!(["unknown", "allowed", "blocked"])
+        );
     }
 
     #[test]
     fn only_this_macs_own_network_is_on_link() {
-        let wifi = Interface { addr: Ipv4Addr::new(10, 0, 4, 7), mask: Ipv4Addr::new(255, 255, 252, 0) };
+        let wifi = Interface {
+            addr: Ipv4Addr::new(10, 0, 4, 7),
+            mask: Ipv4Addr::new(255, 255, 252, 0),
+        };
         assert!(on_link(Ipv4Addr::new(10, 0, 7, 200), &[wifi]));
         assert!(!on_link(Ipv4Addr::new(10, 0, 8, 1), &[wifi]));
         assert!(!on_link(Ipv4Addr::new(203, 0, 113, 5), &[wifi]));
@@ -243,12 +274,17 @@ mod tests {
 
     #[test]
     fn only_a_blocked_mac_waits_and_only_for_its_own_network() {
-        let wifi = [Interface { addr: Ipv4Addr::new(10, 0, 4, 7), mask: Ipv4Addr::new(255, 255, 255, 0) }];
+        let wifi = [Interface {
+            addr: Ipv4Addr::new(10, 0, 4, 7),
+            mask: Ipv4Addr::new(255, 255, 255, 0),
+        }];
         let phone = IpAddr::from([10, 0, 4, 9]);
         assert!(waits(phone, &wifi, || LocalNetwork::Blocked));
         assert!(!waits(phone, &wifi, || LocalNetwork::Allowed));
         assert!(!waits(phone, &wifi, || LocalNetwork::Unknown));
-        assert!(!waits(IpAddr::from([203, 0, 113, 5]), &wifi, || LocalNetwork::Blocked));
+        assert!(!waits(IpAddr::from([203, 0, 113, 5]), &wifi, || {
+            LocalNetwork::Blocked
+        }));
     }
 
     /// Nothing is sent, so no prompt is raised, by an engine that announces

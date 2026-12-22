@@ -9,6 +9,7 @@
 //! (`server::local_network`): a registration refused for want of it stays dead
 //! after the person allows it, and the phone would still find no Mac.
 
+use std::cell::Cell;
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::time::Duration;
 
@@ -87,14 +88,14 @@ enum Ended {
 /// One open registration; dropping it withdraws the record.
 struct Registration {
     sd_ref: ServiceRef,
-    /// The Local Network reading it was made under.
-    made_under: local_network::Probe,
+    /// The Local Network reading it stands under.
+    under: Cell<local_network::Probe>,
 }
 
 impl Registration {
     fn new(port: u16) -> Result<Self, i32> {
         local_network::bonjour_registered(false);
-        let made_under = local_network::probe();
+        let under = Cell::new(local_network::probe());
         let record = super::record();
         // A NUL inside a name can't be sent; fall back rather than fail.
         let name = CString::new(record.name).unwrap_or_else(|_| c"Mac".into());
@@ -122,7 +123,7 @@ impl Registration {
         if err != 0 {
             return Err(err);
         }
-        Ok(Self { sd_ref, made_under })
+        Ok(Self { sd_ref, under })
     }
 
     /// Block while the connection lives and the permission stays as it was,
@@ -143,8 +144,11 @@ impl Registration {
                 continue;
             }
             if n == 0 {
-                if access_changed(self.made_under, local_network::probe()) {
-                    return Ended::AccessChanged;
+                let now = local_network::probe();
+                match on_look(self.under.get(), now, local_network::is_registered()) {
+                    Look::Same => {}
+                    Look::Adopt => self.under.set(now),
+                    Look::RegisterAgain => return Ended::AccessChanged,
                 }
                 continue;
             }
@@ -165,15 +169,24 @@ impl Drop for Registration {
     }
 }
 
-/// Whether the permission moved since the record was registered. Losing or
-/// regaining the network is not that: mDNSResponder follows it by itself.
-fn access_changed(made_under: local_network::Probe, now: local_network::Probe) -> bool {
+/// What a look at the permission means for the record that stands.
+#[derive(Debug, PartialEq, Eq)]
+enum Look {
+    Same,
+    /// The record is right as it is, under the new reading.
+    Adopt,
+    RegisterAgain,
+}
+
+/// Losing the network is no change: mDNSResponder follows it by itself.
+fn on_look(under: local_network::Probe, now: local_network::Probe, registered: bool) -> Look {
     use local_network::Probe::{NoAnswer, Refused, Sent};
-    match (made_under, now) {
-        (Sent, Refused) | (Refused, Sent) => true,
-        // Made with no network: whether it was let through is not known.
-        (NoAnswer, Sent | Refused) => true,
-        (Sent, Sent) | (Refused, Refused) | (_, NoAnswer) => false,
+    match (under, now) {
+        (Sent, Sent) | (Refused, Refused) | (_, NoAnswer) => Look::Same,
+        // One held under the unanswered prompt completes by itself on Allow;
+        // one that was refused never does.
+        (Refused | NoAnswer, Sent) if registered => Look::Adopt,
+        (Refused | NoAnswer, Sent) | (Sent | NoAnswer, Refused) => Look::RegisterAgain,
     }
 }
 
@@ -242,12 +255,13 @@ mod tests {
     #[test]
     fn the_record_is_made_again_when_the_permission_moves() {
         use local_network::Probe::{NoAnswer, Refused, Sent};
-        assert!(access_changed(Refused, Sent), "allowed: the refused record never comes back by itself");
-        assert!(access_changed(Sent, Refused), "turned off");
-        assert!(access_changed(NoAnswer, Sent));
-        for same in [Sent, Refused, NoAnswer] {
-            assert!(!access_changed(same, same));
-            assert!(!access_changed(same, NoAnswer), "the Wi-Fi went away");
+        assert_eq!(on_look(Refused, Sent, false), Look::RegisterAgain, "a refused record never comes back by itself");
+        assert_eq!(on_look(Refused, Sent, true), Look::Adopt, "Allow on the prompt completed it");
+        assert_eq!(on_look(Sent, Refused, true), Look::RegisterAgain, "turned off");
+        assert_eq!(on_look(NoAnswer, Sent, false), Look::RegisterAgain);
+        for reading in [Sent, Refused, NoAnswer] {
+            assert_eq!(on_look(reading, reading, true), Look::Same);
+            assert_eq!(on_look(reading, NoAnswer, true), Look::Same, "the Wi-Fi went away");
         }
     }
 
