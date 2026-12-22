@@ -80,39 +80,40 @@ phone_photos_allowed() {
   touch "$RUN/phone/photos-$PHONE_SIM"
 }
 
-# The world as a cell says; prints why when it cannot be had.
+# The world as a cell says; CELL_WHY says why when it cannot be had. Never in a subshell: a new phone's address and pids
+# have to outlive it.
 phone_cell_ready() { # who level link size
   local who="$1" level="$2" link="$3" size="$4" acct s; acct="$(account_of "$1")"
   if [ "$size" != "$PHONE_SIZE" ]; then
     phone_sim_down
     PHONE_SIM_TYPE="$(phone_size_type "$size")" PHONE_SIZE="$size"
-    phone_sim_up >&2 || { echo "no simulator of $size inches"; return 1; }
-    phone_first_run "$who" || { echo "$who could not sign in on the new phone"; return 1; }
+    phone_sim_up || { CELL_WHY="no simulator of $size inches"; return 1; }
+    phone_first_run "$who" || { CELL_WHY="$who could not sign in on the new phone"; return 1; }
   fi
-  phone_as "$(token_of "$who")" "$acct" || { echo "$who could not sign in: $(phone_py state)"; return 1; }
+  phone_as "$(token_of "$who")" "$acct" || { CELL_WHY="$who could not sign in: $(phone_py state)"; return 1; }
   phone_photos_allowed
   if [ "$(jfield .paired "$(phone_py state)")" != true ]; then
     s="$(phone_pair_code)"
-    [ "$(jfield .paired "$(phone_py state)")" = true ] || { echo "$who could not pair: $s"; return 1; }
+    [ "$(jfield .paired "$(phone_py state)")" = true ] || { CELL_WHY="$who could not pair: $s"; return 1; }
   fi
-  phone_py wait-link up 45 >/dev/null || { echo "no link in 45 s: $(phone_py state)"; return 1; }
+  phone_py wait-link up 45 >/dev/null || { CELL_WHY="no link in 45 s: $(phone_py state)"; return 1; }
   # Every cell starts on the direct link, so that two cells differ only in what their names say.
   if [ "$(jfield .route "$(phone_py state)")" = relay ]; then
-    record INFO "explore: $1-$2 dialed again" "the phone was linked over the relay" >&2
-    phone_py redial >/dev/null || { echo "no direct link: $(phone_py state)"; return 1; }
+    record INFO "explore: $1-$2 dialed again" "the phone was linked over the relay"
+    phone_py redial >/dev/null || { CELL_WHY="no direct link: $(phone_py state)"; return 1; }
   fi
-  vouch_again "$1-$2" >&2 || { echo "$who was not vouched for"; return 1; }
+  vouch_again "$1-$2" || { CELL_WHY="$who was not vouched for"; return 1; }
   if [ "$who" != A ]; then
-    mac_set_person "$acct" "{\"level\": \"$level\", \"apps\": null}" || { echo "the Mac did not take $level for $who"; return 1; }
+    mac_set_person "$acct" "{\"level\": \"$level\", \"apps\": null}" || { CELL_WHY="the Mac did not take $level for $who"; return 1; }
     phone_py relink >/dev/null
   fi
-  wait_level "$level" 40 >/dev/null || { echo "the phone does not stand at $level: $(phone_py state)"; return 1; }
-  phone_seed "$who" || { echo "$who's mark could not be written"; return 1; }
+  wait_level "$level" 40 >/dev/null || { CELL_WHY="the phone does not stand at $level: $(phone_py state)"; return 1; }
+  phone_seed "$who" || { CELL_WHY="$who's mark could not be written"; return 1; }
   case "$link" in
     back) xcrun simctl launch "$PHONE_SIM" com.apple.Preferences >/dev/null 2>&1; sleep 20
           xcrun simctl launch "$PHONE_SIM" "$PHONE_BUNDLE" >/dev/null 2>&1
-          phone_py wait-link up 45 >/dev/null || { echo "no link 45 s after coming back from the background"; return 1; } ;;
-    away) mac_sleeps; phone_wait_presence away 120 || { echo "the phone never said the Mac was away: $(phone_py state)"; return 1; } ;;
+          phone_py wait-link up 45 >/dev/null || { CELL_WHY="no link 45 s after coming back from the background"; return 1; } ;;
+    away) mac_sleeps; phone_wait_presence away 120 || { CELL_WHY="the phone never said the Mac was away: $(phone_py state)"; return 1; } ;;
   esac
 }
 
@@ -147,7 +148,7 @@ mac_pages() {
 phone_explorer() { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/explore.py" "$@"; }
 
 phone_explore() {
-  local cells cell why who level link size n=0 out="$RUN/playbot-explorer" id st
+  local cells cell CELL_WHY who level link size n=0 out="$RUN/playbot-explorer" id st
   cells="$(phone_cells_wanted)"
   [ -n "$cells" ] || { [ "${PHONE_EXPLORE:-full}" = none ] || record FAIL "explore: cells" "no such cell: $PHONE_EXPLORE"; return 0; }
   id="gate-$(basename "$RUN")-explorer"
@@ -155,13 +156,13 @@ phone_explore() {
   for cell in $cells; do
     IFS=- read -r who level link size <<<"$cell"
     say "Explore $cell"
-    if why="$(phone_cell_ready "$who" "$level" "$link" "$size")"; then
+    if phone_cell_ready "$who" "$level" "$link" "$size"; then
       phone_explorer cell "$PHONE_WS" --name "$cell" --out "$out" --marks "$(phone_marks)" --log "$RUN/phone/flutter-run.log" --mac-log "$PHONE_MAC_LOG" \
         --udid "$PHONE_SIM" --account "$(account_of "$who")" --level "$level" --link "$link" --size "$size" \
         --seed "${PHONE_EXPLORE_SEED:-1}" --steps "${PHONE_EXPLORE_STEPS:-60}" --depth "${PHONE_EXPLORE_DEPTH:-3}" 2>&1 | record_results
       [ "${PIPESTATUS[0]}" = 0 ] || record FAIL "explore ran to the end: $cell" "the explorer stopped (rows above)"
     else
-      record FAIL "explore ground: $cell" "$why"
+      record FAIL "explore ground: $cell" "$CELL_WHY"
     fi
     [ "$link" = away ] && { mac_wakes; phone_py wait-link up 60 >/dev/null || record WARN "explore: the Mac back after $cell" "no link 60 s after it woke"; }
   done
