@@ -31,7 +31,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "a test: an old Claude session takes no talk",
     ),
     (
-        "src/server/chat/session_cases.rs",
+        "src/server/chat/session_cases_tests.rs",
         3,
         "a test builds a session as 2.5.1 stored it, for the phone's case file",
     ),

@@ -39,7 +39,7 @@ mod restored_tools;
 pub(crate) mod run_calls;
 mod runtime;
 #[cfg(test)]
-mod session_cases;
+mod session_cases_tests;
 pub(crate) use runtime::recall_into_thread;
 mod skill_dispatch;
 pub(crate) use skill_dispatch::slash_command;

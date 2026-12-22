@@ -9,7 +9,7 @@
 //! test fails when the file is not what the engine says now.
 //!
 //! Rewrite it after a change on purpose:
-//! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh chat::session_cases`,
+//! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh chat::session_cases_tests`,
 //! then give the phone its copy (`tool/sync_engine_copies.sh` there).
 //!
 //! Not in it: what a look keeps and a practice place
