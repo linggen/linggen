@@ -27,6 +27,10 @@
   ends with `Task: <id>` or `Task: <id> close` is written onto that task.
   Other hooks in `~/.cursor/hooks.json` stay.
 
+- **A newer plugin works with an older Linggen.** The plugin sends only the
+  fields the Linggen it talks to takes. A 3.2.0 plugin on Linggen 3.1.0 had
+  every memory write and task update refused.
+
 ## [3.1.1] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
 
 - **A task has one holder.** An agent takes only a task that is to do; a

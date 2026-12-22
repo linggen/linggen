@@ -44,9 +44,11 @@ printf '%s\n' "$message" | grep -qiE '^[[:space:]]*task:' || exit 0
 # The committing session goes along: a task another session has active is not
 # moved by this commit (the store's claim, `ops/memory/claim.rs`). No session id,
 # no stamp: the store reads the commit as the person's.
-args="$(jq -nc --arg m "$message" --arg s "$sha" --arg w "$sid" --arg h "${LINGGEN_CLIENT:-claude-code}" '
-  {op: "task_commit", message: $m, sha: $s}
-  + (if $w == "" then {} else {writer_session: $w, writer_host: $h} end)' 2>/dev/null)" || exit 0
+writer="$(jq -nc --arg w "$sid" --arg h "${LINGGEN_CLIENT:-claude-code}" \
+  'if $w == "" then {} else {writer_session: $w, writer_host: $h} end' 2>/dev/null)" || exit 0
+[ "$writer" = "{}" ] || writer="$(mcp_taken memory_upkeep "$writer")"
+args="$(jq -nc --arg m "$message" --arg s "$sha" --argjson w "$writer" '
+  {op: "task_commit", message: $m, sha: $s} + $w' 2>/dev/null)" || exit 0
 out="$(mcp_call memory_upkeep "$args" 5)"
 [ -n "$out" ] || exit 0
 

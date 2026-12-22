@@ -152,6 +152,13 @@ case "$verb" in
     ;;
 esac
 
+# An engine older than this plugin refuses a field it does not know (mcp.sh).
+if [ "$stamp" != "{}" ]; then
+  # shellcheck source=./mcp.sh
+  stamp="$(. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/mcp.sh" 2>/dev/null; mcp_taken "${tool##*__}" "$stamp" 2>/dev/null)"
+  [ -n "$stamp" ] || stamp="{}"
+fi
+
 # A write names no writer of its own: the ones a model typed are taken off.
 named_writer="$(printf '%s' "$input" | jq -r '.tool_input | (has("writer_session") or has("writer_host"))' 2>/dev/null || true)"
 [ "$stamp" = "{}" ] && [ "$named_writer" != "true" ] && exit 0

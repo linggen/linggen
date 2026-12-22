@@ -161,3 +161,22 @@ mcp_door() {
             (if any(.result.tools[]; .name == "memory_upkeep") then "yes" else "no" end)
         else empty end' 2>/dev/null || true
 }
+
+# The host's stamps ($2, a JSON object) for a call of memory tool $1, less any
+# field the engine at this address does not take. The plugin comes from the
+# marketplace and the engine from a release, so the plugin can be the newer of
+# the two; the door's schemas are strict, and one field too many refuses the
+# whole call (3.2.0's `writer_session` on a 3.1.0 engine: no write was kept).
+# Only what the engine's own schema leaves out is dropped: no answer, or a tool
+# it does not list, changes nothing. Every hook that stamps goes through here.
+mcp_taken() {
+    local tool="$1" stamp="$2" out=""
+    out="$(curl -sS --max-time 2 --connect-timeout 1 \
+        -H 'Content-Type: application/json' \
+        ${_ling_auth[@]+"${_ling_auth[@]}"} \
+        -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "$LINGGEN_MCP_URL" 2>/dev/null)" || out=""
+    out="$(printf '%s' "$out" | jq -c --arg t "$tool" --argjson s "$stamp" '
+        ([.result.tools[]? | select(.name == $t) | .inputSchema.properties | objects][0]) as $takes
+        | if $takes == null then $s else $s | with_entries(select(.key as $k | $takes | has($k))) end' 2>/dev/null)" || out=""
+    printf '%s' "${out:-$stamp}"
+}
