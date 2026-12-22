@@ -80,6 +80,8 @@ apart from this. Both rules are decided in one place, `MetGate::standing`
 an engine by it. `mac/agents` and `page_state.agents_met` carry the answer
 (`present`), within about 3 s of a sign-in or sign-out by any process.
 The latch is the machine's, not yet the account's.
+The phone keeps the same rule in its own one place, `YinyueMet.present`
+(`services/yinyue/met.dart`), where the latch is the account's.
 
 ## Tools
 
