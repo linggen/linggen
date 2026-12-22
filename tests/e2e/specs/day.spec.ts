@@ -59,7 +59,8 @@ async function bang(page: Page, command: string): Promise<string> {
   const before = await blocks.count();
   await send(page, `!${command}`);
   await expect.poll(() => blocks.count()).toBeGreaterThan(before);
-  await expect.poll(async () => (await blocks.last().innerText()).trim()).not.toMatch(/^\$ /);
+  // Its output, not the command line it starts as nor the empty block between them.
+  await expect.poll(async () => (await blocks.last().innerText()).trim()).toMatch(/^[^$]/);
   return (await blocks.last().innerText()).trim();
 }
 
