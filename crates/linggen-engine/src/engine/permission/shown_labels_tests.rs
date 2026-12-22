@@ -98,3 +98,28 @@ fn an_allow_that_destroys_leaves_or_raises_is_a_tap() {
     let sent = serde_json::to_value(build_destroy_question("Bash rm x", &edit, "/p")).unwrap();
     assert!(sent["permission"].get("once").is_none(), "{sent}");
 }
+
+/// A plain yes said aloud is the narrowest choice offered: never a wider
+/// folder, every folder or admin, and nothing where every allow is a tap.
+#[test]
+fn a_plain_yes_is_the_narrowest_choice() {
+    let read = PermissionMode::Read;
+    let said = |q: &crate::engine::tools::AskUserQuestion| plain_yes(q).map(|o| o.label.clone());
+    let folders = ["/Users".to_string(), "/Users/x/Desktop".into(), "/Users/x".into()];
+    let grants = build_exceeds_ceiling_question("Bash ls", &read, "/Users/x/Desktop", &folders);
+    assert_eq!(said(&grants), Some(grant_at_label(&read, "/Users/x/Desktop")));
+    let everywhere = build_exceeds_ceiling_question("Bash ls", &read, "/dev", &[]);
+    assert_eq!(said(&everywhere), None, "a plain yes never opens every folder");
+    let scoped = build_scoped_read_question("Read", &read, "/p/f", &["/p".into()]);
+    assert_eq!(said(&scoped).as_deref(), Some(ALLOW));
+    for tap in [
+        build_outward_question("Bash curl", &PermissionMode::Edit, "/p"),
+        build_destroy_question("Bash rm", &PermissionMode::Edit, "/p"),
+        build_exceeds_ceiling_question("Bash sudo", &PermissionMode::Admin, "/p", &["/p".into()]),
+    ] {
+        assert_eq!(said(&tap), None, "{tap:?}");
+    }
+    let mut question = scoped;
+    question.permission = None;
+    assert_eq!(said(&question), None, "no permission: answered as said");
+}

@@ -3469,6 +3469,51 @@ async fn a_card_asked_before_a_reconnect_is_answered_after_it() {
     second.end().await;
 }
 
+/// "Yes, allow it" names no choice: she is told what a plain yes allows, and
+/// it opens the narrowest folder the card offers, nothing wider.
+#[tokio::test]
+async fn a_plain_yes_allows_the_narrowest_choice() {
+    let script = vec![
+        tool("Write", json!({"path": "deep/er/notes.md", "content": "figs"})),
+        text("Written."),
+    ];
+    let w = World::start(Setup::default().script(Agent::Ling, script)).await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Chat", "project_root": w.work()}))
+        .await;
+    std::fs::create_dir_all(std::path::Path::new(&w.work()).join("deep/er")).unwrap();
+    let mark = w.mark();
+    w.api.chat(&sid, &w.work(), "Write the notes.").await;
+    let crate::support::engine::RunEnd::Asked(card) = w.wait_run(&sid, Agent::Ling, mark).await
+    else {
+        panic!("not asked")
+    };
+    let id = format!("card-{}", card["question_id"].as_str().unwrap());
+    let page = Page::open(&w, &sid, None, json!({})).await;
+    let told = page.opened["instruction"].as_str().unwrap();
+    assert!(told.contains("A plain yes: choice \"yes\", which allows only this:"), "{told}");
+    page.asks("y0", &id, "May I write in that folder?").await;
+    page.say(&[("y1", "person", "Yes, allow it.")]).await;
+    let mark = w.mark();
+    let answer = json!({"op": "answer", "card": id, "choice": "yes"});
+    let done = page.call("v1", "text_side", answer).await;
+    assert_eq!(done["state"], "done", "{done}");
+    w.finish_run(&sid, Agent::Ling, mark).await;
+    page.end().await;
+    // The folder of that one file is open for writing, and nothing above it.
+    let file = w.home.linggen_home().join("sessions").join(&sid).join("permission.json");
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap();
+    let edits: Vec<&str> = kept["path_modes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|grant| grant["mode"] == "edit")
+        .map(|grant| grant["path"].as_str().unwrap())
+        .collect();
+    assert!(matches!(edits[..], [only] if only.ends_with("/work/deep/er")), "{kept}");
+}
+
 /// An allow at admin (here, removing a folder) is a tap only: said aloud,
 /// it is refused with why, and the card stays; a Deny said aloud is taken.
 #[tokio::test]
@@ -3495,21 +3540,14 @@ async fn a_tap_only_allow_is_never_answered_aloud() {
         .as_str()
         .unwrap();
     assert!(grant.starts_with("grant:at:admin:"), "{card}");
-    let allow = page
-        .call(
-            "v1",
-            "text_side",
-            json!({"op": "answer", "card": id, "choice": grant}),
-        )
-        .await;
-    assert_eq!(allow["state"], "refused", "{allow}");
-    assert!(
-        allow["result"]
-            .as_str()
-            .unwrap()
-            .contains("a tap on the screen"),
-        "{allow}"
-    );
+    // Named, or a plain yes: neither opens it.
+    for (call, choice) in [("v1", grant), ("v1b", "yes")] {
+        let answer = json!({"op": "answer", "card": id, "choice": choice});
+        let allow = page.call(call, "text_side", answer).await;
+        assert_eq!(allow["state"], "refused", "{allow}");
+        let why = allow["result"].as_str().unwrap();
+        assert!(why.contains("a tap on the screen"), "{allow}");
+    }
     assert_eq!(w.api.pending(&sid, None).await.len(), 1, "the card stays");
     let mark = w.mark();
     let deny = page

@@ -343,6 +343,23 @@ pub fn answer_is_a_tap(question: &AskUserQuestion, choice: &str) -> bool {
     once || permission.mode == PermissionMode::Admin || grants_admin
 }
 
+/// What a plain yes said aloud ("yes, allow it") answers of a permission
+/// `question`: the narrowest choice it offers that is not a tap only
+/// ([`answer_is_a_tap`]) — "Allow" where there is one, else the deepest
+/// folder offered. Never every folder. `None`: a plain yes answers nothing
+/// here (every allow is a tap, or the question is no permission).
+pub fn plain_yes(question: &AskUserQuestion) -> Option<&AskUserOption> {
+    question.permission.as_ref()?;
+    let sayable = || question.options.iter().filter(|o| !answer_is_a_tap(question, &o.label));
+    let deep = |o: &&AskUserOption| {
+        let folder = o.label.strip_prefix("grant:at:").and_then(|rest| rest.split_once(':'));
+        folder.map(|(_, folder)| std::path::Path::new(folder).components().count())
+    };
+    sayable()
+        .find(|o| o.label == ALLOW)
+        .or_else(|| sayable().filter(|o| deep(o).is_some()).max_by_key(deep))
+}
+
 /// A native permission answer must be exactly one offered option for question zero.
 /// A directory answer grants that offered path at the needed level. Anything
 /// that was not offered denies, so a client cannot name its own path.

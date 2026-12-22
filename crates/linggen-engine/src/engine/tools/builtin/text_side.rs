@@ -41,7 +41,7 @@ impl Tool for TextSideTool {
     }
     fn card(&self) -> Option<Card> {
         Some(Card {
-            line: "Your text side (you, all tools, working quietly on what you hand it): ask it for work that needs thinking (taken is not done: talk on, never say done before it says so); remember what to keep; read what it does; drop an ask; answer its question; posted on to keep them posted.",
+            line: "Your text side (you, all tools, beside this talk): ask for work that needs thinking (taken is not done); remember; read; drop an ask; answer its question; posted on or off.",
             args: const { &[
                 CardArg::needed("op", "string", "read, ask, remember, drop, answer or posted"),
                 CardArg::may("what", "string", "for ask and remember: what they want, in their words"),

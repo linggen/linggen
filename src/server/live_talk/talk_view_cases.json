@@ -1072,7 +1072,7 @@
             "id": "card-w2",
             "section": "question",
             "weight": "tell",
-            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
+            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w2). A plain yes: choice \"yes\", which allows only this: Run this one command; it leaves this machine. Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
             "open": true,
             "answers": null,
             "waits": false
@@ -1092,9 +1092,9 @@
           "card-w2",
           "card-w3"
         ],
-        "render": "[your text side]\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+        "render": "[your text side]\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). A plain yes: choice \"yes\", which allows only this: Run this one command; it leaves this machine. Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
         "at_open": {
-          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
+          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"Tea or coffee?\" (card-w1). Choices: \"Tea\" (hot); \"Coffee\"\n- question card-w2: needs their yes: \"May I write /p/notes.md?\" (card-w2). A plain yes: choice \"yes\", which allows only this: Run this one command; it leaves this machine. Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- question card-w3: needs their yes on the screen: \"Two things to ask\" (card-w3; several questions: they answer it there)",
           "ids": [
             "card-w1",
             "card-w2",
@@ -2188,7 +2188,7 @@
             "id": "card-w1",
             "section": "question",
             "weight": "tell",
-            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
+            "text": "[your text side] needs their yes: \"May I write /p/notes.md?\" (card-w1). A plain yes: choice \"yes\", which allows only this: Run this one command; it leaves this machine. Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)",
             "open": true,
             "answers": null,
             "waits": false
@@ -2304,9 +2304,9 @@
           "f5",
           "d3"
         ],
-        "render": "[your text side]\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- asked a4: your ask: \"their weak points\" (answered)\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- asked a2: your ask: \"a word for very tired\" (answered)\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1\n- asked a0: your ask: \"note their level\" (answered)",
+        "render": "[your text side]\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). A plain yes: choice \"yes\", which allows only this: Run this one command; it leaves this machine. Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- asked a4: your ask: \"their weak points\" (answered)\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- asked a2: your ask: \"a word for very tired\" (answered)\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1\n- asked a0: your ask: \"note their level\" (answered)",
         "at_open": {
-          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1",
+          "text": "\n\n[your text side] as this talk opens:\n- question card-w1: needs their yes: \"May I write /p/notes.md?\" (card-w1). A plain yes: choice \"yes\", which allows only this: Run this one command; it leaves this machine. Choices: \"Allow\" (Run this one command; it leaves this machine); \"Deny\" (Block this action)\n- did ea4: done with your ask a4 (\"their weak points\"); anything to show is in the chat\n- found f17: for your ask a2 (\"a word for very tired\"): exhausted\n- question q13: asks you to ask them: Do they want a break?\n- correction c11: It is went, not goed. Correct it in your own words.\n- found f9: what they asked for: Drop the drilling and chat.\n- found f7: found: They like parks.\n- found f5: for your ask a0 (\"note their level\"): Kept: level B1.\n- did d3: did Fact in lingyu: level B1",
           "ids": [
             "card-w1",
             "ea4",

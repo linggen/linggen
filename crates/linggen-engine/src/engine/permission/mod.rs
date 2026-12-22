@@ -73,7 +73,7 @@ pub use model::{
 pub use prompt::{
     build_caller_question, build_destroy_question, build_exceeds_ceiling_question, build_outward_question,
     build_rule_question, build_scoped_read_question,
-    answer_is_a_tap, grant_at_label,
+    answer_is_a_tap, grant_at_label, plain_yes,
     label_in_chinese, parse_exceeds_ceiling_answer, parse_permission_answer, permission_target_summary,
     without_grants_above, ALLOW, DENY,
 };

@@ -18,16 +18,17 @@
 //!   when she never asked it aloud (her line asking it, heard, is marked by
 //!   the page: `rows::Line::asks`), when nobody spoke since she did, when the
 //!   choice is not one it offers, or when it is a tap only
-//!   (`permission::answer_is_a_tap`).
+//!   (`permission::answer_is_a_tap`). The choice `yes` is a plain yes: the
+//!   narrowest one it offers (`permission::plain_yes`).
 //!
 //! Once its row is kept, an ask, a remember or a drop is the watch's
 //! (`watch.rs`): it joins the text run in flight or starts a look.
 
 use super::{told_of, CallState, Refusal, Talk};
 use crate::engine::live_loop::{CallEnd, LiveAnswer};
-use crate::engine::permission::answer_is_a_tap;
+use crate::engine::permission::{answer_is_a_tap, plain_yes};
 use crate::engine::tool_exec::{answer_card, NotAnswered};
-use crate::engine::tools::{AskUserAnswer, PendingAskUser};
+use crate::engine::tools::{AskUserAnswer, AskUserOption, PendingAskUser};
 use crate::server::chat::helpers::persist_voice_call;
 use crate::server::talk_view::{talk_view, TEXT_SIDE};
 use crate::server::ServerState;
@@ -288,11 +289,13 @@ impl Talk {
                 }
                 _ => return Err(Refused::OnTheScreen.text()),
             };
-            let Some(option) = question
-                .options
-                .iter()
-                .find(|o| o.label.eq_ignore_ascii_case(choice.trim()))
-            else {
+            let said = |o: &&AskUserOption| o.label.eq_ignore_ascii_case(choice.trim());
+            let plain = choice.trim().eq_ignore_ascii_case(PLAIN_YES) && question.permission.is_some();
+            let option = match plain {
+                true => Some(plain_yes(question).ok_or_else(|| Refused::ATap.text())?),
+                false => question.options.iter().find(said),
+            };
+            let Some(option) = option else {
                 let offered = question.options.iter().map(|o| o.label.clone()).collect();
                 return Err(Refused::NoSuchChoice(offered).text());
             };
@@ -318,6 +321,9 @@ impl Talk {
         }
     }
 }
+
+/// The choice that is a plain yes, as a permission card tells it to her.
+const PLAIN_YES: &str = "yes";
 
 /// Whether a person spoke in `session` from row `at` on.
 fn they_spoke_since(state: &ServerState, session: &str, at: usize) -> bool {

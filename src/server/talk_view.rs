@@ -397,7 +397,8 @@ impl OpenCard {
     /// The Question item the voice is told: what it asks, under the card's
     /// id, and the choices she may answer for them once they said it aloud
     /// (`live_talk::text_side`), each a tap only when it is one
-    /// (`permission::answer_is_a_tap`).
+    /// (`permission::answer_is_a_tap`), and what a plain yes allows, when it
+    /// allows one of them (`permission::plain_yes`).
     fn item(&self) -> Item {
         let id = format!("card-{}", self.id);
         let asks = cut(&self.asks, 160);
@@ -413,7 +414,12 @@ impl OpenCard {
                     format!("\"{}\"{what}{tap}", option.label)
                 };
                 let choices: Vec<String> = question.options.iter().map(choice).collect();
-                format!("needs their yes: \"{asks}\" ({id}). Choices: {}", choices.join("; "))
+                // First: the item is cut at its section's length, and the choices are long.
+                let yes = crate::engine::permission::plain_yes(question)
+                    .map(|o| cut(o.description.as_deref().unwrap_or(&o.label), 160))
+                    .map(|allows| format!(" A plain yes: choice \"yes\", which allows only this: {allows}."))
+                    .unwrap_or_default();
+                format!("needs their yes: \"{asks}\" ({id}).{yes} Choices: {}", choices.join("; "))
             }
         };
         Item { call: self.call.clone(), ..Item::new(id, Section::Question, text, usize::MAX).open() }
