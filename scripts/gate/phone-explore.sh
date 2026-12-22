@@ -152,9 +152,9 @@ mac_pages() {
   printf '%s\n' "$out" >"$RUN/phone/mac-pages.json"
   jq -e '.rendered' <<<"$out" >/dev/null 2>&1 || { record FAIL "explore mac-pages" "$(cut -c1-300 <<<"$out")"; return; }
   check_row "explore mac-pages: every page opens with no page error" "$(jq -r '"\(.pages | length) pages: \(.pages | join(", "))"' <<<"$out" | cut -c1-300)" \
-    "$(jq -r '.errors | join(" | ")' <<<"$out" | cut -c1-400)" jq -e '.errors == []' <<<"$out" >/dev/null
+    "$(jq -r '.errors | join(" | ")' <<<"$out" | cut -c1-400)" jq -e '.errors == []' <<<"$out"
   check_row "explore canary: the Mac's pages, as its owner" "A's own mark shows on: $(jq -r '.seen | join(", ")' <<<"$out" | cut -c1-200)" \
-    "$(jq -r 'if .seen == [] then "not even A'"'"'s own mark shows on any page: nothing was proved" else .leaks | join(" | ") end' <<<"$out" | cut -c1-400)" jq -e '.leaks == [] and .seen != []' <<<"$out" >/dev/null
+    "$(jq -r 'if .seen == [] then "not even A'"'"'s own mark shows on any page: nothing was proved" else .leaks | join(" | ") end' <<<"$out" | cut -c1-400)" jq -e '.leaks == [] and .seen != []' <<<"$out"
 }
 
 phone_explorer() { python3 -B "$(dirname "${PHONE_DRIVER:-$PHONE_MOB/tool/regress/phone.py}")/explore.py" "$@"; }

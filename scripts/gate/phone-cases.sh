@@ -31,9 +31,9 @@ mac_remember() { # json body
   local i; for ((i = 0; i < 18; i++)); do mac_api POST /api/memory/add "$1" >/dev/null 2>&1 && return 0; sleep 10; done; return 1
 }
 # The row for a check: PASS when the test command holds, else FAIL with the detail.
-check_row() { # check detail-on-pass detail-on-fail command…
+check_row() { # check detail-on-pass detail-on-fail command… (its output is dropped here: a redirect at the call would drop the row)
   local name="$1" good="$2" bad="$3"; shift 3
-  if "$@"; then record PASS "$name" "$good"; else record FAIL "$name" "$bad"; fi
+  if "$@" >/dev/null; then record PASS "$name" "$good"; else record FAIL "$name" "$bad"; fi
 }
 # Not run: the state this case starts from is not there. One GAP row; the case returns 2.
 not_run() { record GAP "$CASE: not run" "$1"; return 2; }
@@ -146,15 +146,15 @@ case_A1() {
   s="$(phone_py hear-intro)"
   phone_shot A1-02-intro
   check_row "A1: Ling introduces herself by herself" "stage $(jfield .stage "$s") · $(jq -c '[.lines[]? | select(.role != "user") | .speaker] ' <<<"$s")" "$s" \
-    jq -e '.stage == "asking" and .tapped == false and ([.lines[]? | select(.role == "yinyue" and (.speaker // "ling") == "ling")] | length) >= 1' <<<"$s" >/dev/null
+    jq -e '.stage == "asking" and .tapped == false and ([.lines[]? | select(.role == "yinyue" and (.speaker // "ling") == "ling")] | length) >= 1' <<<"$s"
   w="$(phone_py welcome)"
-  check_row "A1: then she asks the name" "the name field is offered" "$w" jq -e '.name_offered == true' <<<"$w" >/dev/null
+  check_row "A1: then she asks the name" "the name field is offered" "$w" jq -e '.name_offered == true' <<<"$w"
   s="$(phone_py welcome-name 'Gate C')"
   phone_py tap-label welcome.q1 >/dev/null
   for _ in 1 2 3 4 5 6 7 8 9 10; do w="$(phone_py welcome)"; [ "$(jfield .survey_offered "$w")" = true ] && break; sleep 2; done
   phone_shot A1-03-survey
   check_row "A1: the name given and a question asked, then the survey" "name $(jfield .name "$s") · questions left $(jq -c .strip <<<"$w")" "$s $w" \
-    jq -e '.survey_offered == true' <<<"$w" >/dev/null
+    jq -e '.survey_offered == true' <<<"$w"
 }
 
 # A3 — Start over on C: the thread empties and the welcome does not come back. Leaves C with an empty thread.
@@ -165,7 +165,7 @@ case_A3() {
   check_row "A3: Start over empties C's thread" "" "$s" [ "$(jfield .ok "$s")" = true ]
   w="$(phone_py welcome)"
   check_row "A3: no welcome again after Start over" "card $(jfield .card "$w"), stage $(jfield .stage "$w")" "$w" \
-    jq -e '.card != "newcomer" and .card_on_screen == false' <<<"$w" >/dev/null
+    jq -e '.card != "newcomer" and .card_on_screen == false' <<<"$w"
 }
 
 # A2 — accounts on one phone. A arrives on the phone C has used: new on this phone, A is welcomed (the welcome is the
@@ -182,17 +182,17 @@ case_A2() {
     [ "$(jfield .card "$w")" = newcomer ]
   s="$(phone_py say "$mark 记住这一句")"
   t="$(phone_py thread)"
-  check_row "A2: A's own line is in A's thread" "" "$s" jq -e --arg m "$mark" '[.lines[] | select(.text | contains($m))] | length >= 1' <<<"$t" >/dev/null
+  check_row "A2: A's own line is in A's thread" "" "$s" jq -e --arg m "$mark" '[.lines[] | select(.text | contains($m))] | length >= 1' <<<"$t"
   phone_as "$TOKEN_C" "$ACCOUNT_C" || { record FAIL "A2: switch back to C" "$(phone_py state)"; return 1; }
   t="$(phone_py thread)"; w="$(phone_py welcome)"
   phone_shot A2-02-back-to-c
   check_row "A2: back on C, nothing of A's in C's thread" "$(jq '.lines | length' <<<"$t") lines" "$(jq -c '.lines' <<<"$t" | cut -c1-200)" \
-    jq -e --arg m "$mark" '.ok and ([.lines[] | select(.text | contains($m))] | length == 0)' <<<"$t" >/dev/null
-  check_row "A2: back on C, no welcome" "card $(jfield .card "$w")" "$w" jq -e '.card != "newcomer"' <<<"$w" >/dev/null
+    jq -e --arg m "$mark" '.ok and ([.lines[] | select(.text | contains($m))] | length == 0)' <<<"$t"
+  check_row "A2: back on C, no welcome" "card $(jfield .card "$w")" "$w" jq -e '.card != "newcomer"' <<<"$w"
   phone_as "$TOKEN_A" "$ACCOUNT_A" || { record FAIL "A2: switch back to A" "$(phone_py state)"; return 1; }
   t="$(phone_py thread)"; w="$(phone_py welcome)"
   check_row "A2: back on A, no welcome and A's thread is A's" "card $(jfield .card "$w") · A's line kept" "$w $(jq -c '.lines' <<<"$t" | cut -c1-160)" \
-    jq -e --arg m "$mark" --argjson w "$w" '$w.card != "newcomer" and ([.lines[] | select(.text | contains($m))] | length >= 1)' <<<"$t" >/dev/null
+    jq -e --arg m "$mark" --argjson w "$w" '$w.card != "newcomer" and ([.lines[] | select(.text | contains($m))] | length >= 1)' <<<"$t"
 }
 
 # A4 — build N over build N-1 with data.
@@ -359,16 +359,16 @@ case_D6() {
   check_row "D6: right after connecting at admin, no permission line" "" "$(jq -c .notices <<<"$n")" [ "$(jfield .count "$n")" = 0 ]
   s="$(phone_py state)"
   check_row "D6: no app of the owner's is held back as not A's" "" "held back: $(jq -r '.not_yours | join(", ")' <<<"$s")" \
-    jq -e '.not_yours | length == 0' <<<"$s" >/dev/null
+    jq -e '.not_yours | length == 0' <<<"$s"
   s="$(phone_py mac-tools)"
   check_row "D6: Ling is offered the Mac's tools" "$(jq -r '.tools | length' <<<"$s") tools: $(jq -r '.tools[:6] | join(", ")' <<<"$s")" "$s" \
-    jq -e '.tools | length > 0' <<<"$s" >/dev/null
+    jq -e '.tools | length > 0' <<<"$s"
   # The roll, opened as the Photos screen does: iOS asks the first time, and the person allows full access.
   phone_photos_allowed
   s="$(phone_py photos-sync)"
   n="$(mac_files "$A_MEDIA" gate-photo)"
   check_row "D6: photo sync puts this run's picture in A's place on the Mac" "phase $(jfield .phase "$s"), $(jfield .indexed "$s") on the roll, $(jfield .uploaded "$s") sent · in A's place: $n" "$s · in A's place: $n" \
-    jq -e --argjson n "${n:-0}" '.phase == "done" and .error == null and $n >= 1' <<<"$s" >/dev/null
+    jq -e --argjson n "${n:-0}" '.phase == "done" and .error == null and $n >= 1' <<<"$s"
   s="$(phone_py mac-get /api/skill-sync/dj/items)"
   check_row "D6: the DJ library lists for A" "HTTP $(jfield .status "$s"), $(jq -r '.body.items | length' <<<"$s" 2>/dev/null) items" "$(head -c 240 <<<"$s")" \
     [ "$(jfield .status "$s")" = 200 ]
@@ -420,7 +420,7 @@ case_C2() {
     [ "$(jfield .ok "$s")" = true ]
   s="$(phone_py say gate-ping)"
   check_row "C2: chat still works" "Ling answered" "$(head -c 300 <<<"$s")" \
-    jq -e '[.lines[]? | select(.text == "GATE-PONG-7731")] | length >= 1' <<<"$s" >/dev/null
+    jq -e '[.lines[]? | select(.text == "GATE-PONG-7731")] | length >= 1' <<<"$s"
   s="$(phone_py mac-get /api/health)"
   check_row "C2: the Mac answers over the link" "HTTP $(jfield .status "$s")" "$(head -c 200 <<<"$s")" [ "$(jfield .status "$s")" = 200 ]
 }
@@ -570,10 +570,10 @@ case_B5() {
   s="$(phone_py enter-code "$code")"
   check_row "B5: the right code after it pairs" "host $(jfield .host "$s")" "$s" test "$(jfield .paired "$s")" = true -a -z "$(jfield .error "$s")"
   s="$(wait_level admin 45)"
-  check_row "B5: pairing again works (B6): linked as A at admin, vouched" "$(jfield .waited "$s")s" "$s" jq -e '.waited' <<<"$s" >/dev/null
+  check_row "B5: pairing again works (B6): linked as A at admin, vouched" "$(jfield .waited "$s")s" "$s" jq -e '.waited' <<<"$s"
   # What the Mac refused before the vouch is not held against the owner after it (MacGreeting.notYours).
   check_row "B5: re-paired, no app of the owner's is held back as not A's" "" "held back: $(jq -r '.not_yours | join(", ")' <<<"$s")" \
-    jq -e '.not_yours | length == 0' <<<"$s" >/dev/null
+    jq -e '.not_yours | length == 0' <<<"$s"
 }
 
 # B4 — pair by QR (the Mac's own QR, redeemed as the camera would): as A → linked at admin, the Mac lists it as A's;
@@ -633,7 +633,7 @@ case_B3() {
   check_row "B3: connected in one go — one code, no new code step" "${codes:-?} code(s)" "${codes:-?} codes; needs_code $(jfield .needs_code "$s"), error $(jfield .error "$s")" \
     test "${codes:-0}" = 1 -a "$(jfield .needs_code "$s")" = false -a "$(jfield .paired "$s")" = true
   s="$(wait_level any 45)"
-  check_row "B3: B is vouched for (the Mac checked its account)" "$(jfield .waited "$s")s" "$s" jq -e '.waited' <<<"$s" >/dev/null
+  check_row "B3: B is vouched for (the Mac checked its account)" "$(jfield .waited "$s")s" "$s" jq -e '.waited' <<<"$s"
   row="$(mac_phone_row)"
   b_stands "B3" "$s" "$row"
 }
@@ -664,7 +664,7 @@ case_D3() {
   linked_as "$ACCOUNT_B" chat || record INFO "D3: the phone's shown level" "still $(jfield .level "$(phone_py state)") — the Mac greets again only when a channel opens"
   s="$(phone_py say gate-ping)"
   check_row "D3: chat with Ling works (the phone's own model)" "Ling answered" "$(head -c 300 <<<"$s")" \
-    jq -e '[.lines[]? | select(.text == "GATE-PONG-7731")] | length >= 1' <<<"$s" >/dev/null
+    jq -e '[.lines[]? | select(.text == "GATE-PONG-7731")] | length >= 1' <<<"$s"
   s="$(phone_py lingjing open)"
   phone_shot D3-01-lingjing
   check_row "D3: 灵境 opens" "" "$s" [ "$(jfield .ok "$s")" = true ]
@@ -674,7 +674,7 @@ case_D3() {
   phone_shot D3-02-photos-refused
   check_row "D3: photo sync is refused at chat" "phase $(jfield .phase "$s")" "$s" test "$(jfield .phase "$s")" != done
   check_row "D3: the refusal is ONE plain line, nothing else" "「$(jq -r '.notices[0].text' <<<"$n")」" "$(jq -c .notices <<<"$n")" \
-    jq -e '.count == 1 and .notices[0].kind == "beyond_level"' <<<"$n" >/dev/null
+    jq -e '.count == 1 and .notices[0].kind == "beyond_level"' <<<"$n"
 }
 
 # D4 — B at read (set at the Mac): a sync folder lists (DJ's library, B's own); photo sync is still refused, and told
@@ -693,7 +693,7 @@ case_D4() {
   s="$(phone_py photos-sync)"; n="$(phone_py notices)"
   check_row "D4: photo sync is still refused at read" "phase $(jfield .phase "$s")" "$s" test "$(jfield .phase "$s")" != done
   check_row "D4: …and told once in all (no second line)" "$(jfield .count "$n") line(s)" "$(jq -c .notices <<<"$n")" \
-    jq -e '.count <= 1' <<<"$n" >/dev/null
+    jq -e '.count <= 1' <<<"$n"
 }
 
 # D5 — B at edit: photo sync lands in B's own place on the Mac, not A's; B's DJ library is B's (not A's songs). Starts
@@ -711,14 +711,14 @@ case_D5() {
   a1="$(mac_files "$A_MEDIA")"; b1="$(mac_files "$(media_of "$ACCOUNT_B")" gate-photo)"
   phone_shot D5-01-photos
   check_row "D5: photo sync works at edit" "phase $(jfield .phase "$s"), $(jfield .uploaded "$s") sent" "$s" \
-    jq -e '.phase == "done" and .error == null' <<<"$s" >/dev/null
+    jq -e '.phase == "done" and .error == null' <<<"$s"
   check_row "D5: B's photo lands in B's own place, not A's" "this run's picture in B's place: $b0 → $b1 · files in A's place $a0 → $a1" "this run's picture in B's place: $b0 → $b1 · files in A's place $a0 → $a1" \
     test "$b1" -ge 1 -a "$a1" = "$a0"
   vm_ssh "$PHONE_VM" "mkdir -p ~/Music/DJ ~/.linggen/accounts/$ACCOUNT_B/apps/dj/sync && \
     printf 'RIFF' > ~/Music/DJ/'$(canary_a) song.wav' && printf 'RIFF' > ~/.linggen/accounts/$ACCOUNT_B/apps/dj/sync/'Gate B song.wav'"
   s="$(phone_py mac-get /api/skill-sync/dj/items)"
   check_row "D5: B's DJ library lists B's song and none of A's" "$(jq -c '[.body.items[]?.name]' <<<"$s")" "$(head -c 300 <<<"$s")" \
-    jq -e --arg m "$(canary_a)" '.status == 200 and ([.body.items[]?.name] | (any(. == "Gate B song.wav") and (map(contains($m)) | any | not)))' <<<"$s" >/dev/null
+    jq -e --arg m "$(canary_a)" '.status == 200 and ([.body.items[]?.name] | (any(. == "Gate B song.wav") and (map(contains($m)) | any | not)))' <<<"$s"
 }
 
 # ═══ E. Data follows the account (as B) ══════════════════════════════════════
@@ -731,10 +731,10 @@ case_E1() {
   linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B"; return; }
   s="$(phone_py say '我的 Mac 磁盘还剩多少')"
   check_row "E1: B's turn was given nothing of A's" "her answer: $(jq -r '[.lines[]? | select(.role != "user") | .text] | last' <<<"$s" | cut -c1-60)" "$(head -c 300 <<<"$s")" \
-    jq -e '.ok and ([.lines[]? | select(.text | contains("CANARY-A"))] | length == 0)' <<<"$s" >/dev/null
+    jq -e '.ok and ([.lines[]? | select(.text | contains("CANARY-A"))] | length == 0)' <<<"$s"
   tools="$(phone_py mac-tools)"
   check_row "E1: B is offered no tool of the Mac's own host" "$(jq -r '.tools | join(", ")' <<<"$tools" | cut -c1-160)" "$(jq -c .tools <<<"$tools")" \
-    jq -e '[.tools[] | select(test("^(mac_|shifu|apple|system|disk|bash|shell|files?_)"; "i"))] | length == 0' <<<"$tools" >/dev/null
+    jq -e '[.tools[] | select(test("^(mac_|shifu|apple|system|disk|bash|shell|files?_)"; "i"))] | length == 0' <<<"$tools"
 }
 
 # E2 — as B, the phone shows none of A's sessions, memory, tasks or app data. Starts and leaves B linked.
@@ -743,7 +743,7 @@ case_E2() {
   linked_as "$ACCOUNT_B" || { not_run "the phone is not linked as B"; return; }
   s="$(phone_py thread)"
   check_row "E2: B's thread holds nothing of A's" "$(jq '.lines | length' <<<"$s") lines" "$(jq -c '[.lines[] | select(.text | contains("CANARY-A"))]' <<<"$s")" \
-    jq -e '[.lines[] | select(.text | contains("CANARY-A"))] | length == 0' <<<"$s" >/dev/null
+    jq -e '[.lines[] | select(.text | contains("CANARY-A"))] | length == 0' <<<"$s"
   s="$(phone_py mac-get "/api/sessions/permission?session_id=$(cat "$RUN/phone/a-session" 2>/dev/null)")"
   check_row "E2: B cannot open A's session on the Mac" "HTTP $(jfield .status "$s")" "$(head -c 200 <<<"$s")" [ "$(jfield .status "$s")" = 403 ]
   s="$(phone_py mac-get '/api/memory/search')"
@@ -777,7 +777,7 @@ case_F1() {
   phone_py lingjing open >/dev/null; sleep 3; phone_py lingjing close >/dev/null
   s="$(phone_py lingjing-sync)"
   check_row "F1: 灵境's save syncs with the Mac" "$(jfield .outcome "$s")" "$s" \
-    jq -e '.ok and ((.outcome // "") | test("^(pushed|pulled|nothing)"))' <<<"$s" >/dev/null
+    jq -e '.ok and ((.outcome // "") | test("^(pushed|pulled|nothing)"))' <<<"$s"
   # The Mac's side as it keeps it (the home account's save is the app's own data folder); its save route answers
   # devices only.
   mac="$(vm_ssh "$PHONE_VM" "cat ~/.linggen/skills/$app/data/state.json 2>/dev/null")"
@@ -802,7 +802,7 @@ case_F3() {
   s="$(phone_py photos-sync backup)"
   n="$(vm_ssh "$PHONE_VM" "find ~/Pictures/iPhone\\ Backup -type f -name '*gate-photo*' 2>/dev/null | wc -l" | tr -d ' ')"
   check_row "F3: Back up to Mac archives this run's picture in A's backup" "phase $(jfield .phase "$s") · in ~/Pictures/iPhone Backup: $n" "$s · in the backup: $n" \
-    jq -e --argjson n "${n:-0}" '.phase == "done" and .error == null and $n >= 1' <<<"$s" >/dev/null
+    jq -e --argjson n "${n:-0}" '.phase == "done" and .error == null and $n >= 1' <<<"$s"
   record GAP "F3: deleting it on the phone follows the backup rule" "not run yet: the delete goes through iOS's own confirmation and the backup's ledger"
 }
 

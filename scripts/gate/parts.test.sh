@@ -162,6 +162,13 @@ if phone_run nosetup ''; then no "phone lane: a setup that fails stops the gate"
 check "phone lane: 42 cells, and the quick one is among them" bash -c "$(printf '. %q; PHONE_EXPLORE=full; [ "$(phone_cells_wanted | sort -u | wc -l | tr -d " ")" = 42 ] && phone_cells | grep -qxF "$PHONE_QUICK_CELLS"' "$HERE/phone-explore.sh")"
 check "lock: gate.sh's last word is summary, whose exit is the gate's" [ "$(grep -v '^[[:space:]]*$' "$HERE/gate.sh" | tail -1)" = summary ]
 
+# A redirect at the end of a check_row call drops the row it prints, FAIL and all (results.tsv alone had it).
+check "phone: no check hides its own row" python3 - "$HERE/phone-cases.sh" "$HERE/phone-explore.sh" <<'PY'
+import re, sys
+calls = [c for f in sys.argv[1:] for c in re.sub(r"\\\n", " ", open(f).read()).splitlines() if c.lstrip().startswith("check_row ")]
+sys.exit(not calls or any(re.search(r">\s*/dev/null\s*$", c) for c in calls))
+PY
+
 # ── 4. Nothing the gate starts is heard on this Mac ─────────────────────────
 check "silent: the phone's build" grep -q -- '--dart-define=SILENT=1' "$HERE/phone.sh"
 check "silent: every VM" bash -c "! grep -hE '^[^#]*tart run ' '$HERE'/*.sh | grep -v parts.test | grep -v -- --no-audio | grep -q ."
