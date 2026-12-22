@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+- **When macOS keeps phones away, Linggen says so.** While Linggen is not
+  allowed under Privacy & Security › Local Network, the Devices page shows one
+  line with a button to System Settings. It goes away once allowed, and phones
+  find the Mac again with no restart. A paired phone on the Mac's own Wi-Fi now
+  connects through the relay even while it is not allowed.
 - **Three modes, like Claude Code.** The chat's permission menu shows only
   Ask, Auto and Full Access. A new chat or a reloaded page starts in Auto
   (Settings → Session → Default mode; Ask or Auto). Folders you allowed on a

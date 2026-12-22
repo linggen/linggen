@@ -45,6 +45,10 @@ const SPIN_LIMIT: Duration = Duration::from_secs(5);
 /// tab or a phone changing networks.
 const PEER_SILENCE_LIMIT: Duration = Duration::from_secs(90);
 
+/// How many addresses one peer keeps as heard from: a peer has a handful, and
+/// a stranger's datagrams must not grow the list.
+const HEARD_MAX: usize = 64;
+
 /// Track a run of do-nothing iterations, and report when it has gone on past
 /// [SPIN_LIMIT]. Returns when the stall began, or `None` while still in grace.
 fn stall_deadline(since: &mut Option<Instant>, now: Instant) -> Option<Instant> {
@@ -440,6 +444,8 @@ async fn run_peer(
     // timeout already in the past, while neither sending nor receiving, is not
     // waiting for anything — it is stuck. See [SPIN_LIMIT].
     let mut stalled_since: Option<Instant> = None;
+    // Addresses this socket has had a datagram from.
+    let mut heard: HashSet<std::net::SocketAddr> = HashSet::new();
 
     loop {
         p.fill_send_buffer(&mut media_out_rx);
@@ -449,6 +455,16 @@ async fn run_peer(
             Output::Timeout(t) => t,
 
             Output::Transmit(t) => {
+                // ICE's own checks reach here before the phone's do. One sent
+                // too early would shut the phone out (`local_network`); held
+                // back, ICE repeats it, and the phone's check opens the way.
+                if !heard.contains(&t.destination)
+                    && crate::server::local_network::must_hear_first(t.destination.ip())
+                {
+                    tracing::debug!("datagram to {} held: not heard from yet, local network blocked", t.destination);
+                    p.dc_write_paused = false; // str0m handed it over all the same
+                    continue;
+                }
                 if let Err(e) = socket.send_to(&t.contents, t.destination).await {
                     if !is_lost_datagram(&e) {
                         return Err(e.into());
@@ -538,6 +554,9 @@ async fn run_peer(
             result = socket.recv_from(&mut buf) => {
                 match result {
                     Ok((n, source)) => {
+                        if heard.len() < HEARD_MAX {
+                            heard.insert(source);
+                        }
                         p.on_udp(&buf[..n], source, local_candidate_addr)?;
                     }
                     Err(e) => {

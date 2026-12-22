@@ -4,6 +4,7 @@ import type { AppConfig } from '../types';
 import { useServerStore } from '../stores/serverStore';
 import { serverAddr, withServerAddr } from '../lib/serverAddr';
 import { pairApi } from '../lib/endpoints';
+import { localNetworkNotice, OPEN_SETTINGS, type LocalNetwork } from '../lib/localNetwork.mts';
 
 const sectionCls ='bg-white dark:bg-[#141414] rounded-xl border border-slate-200 dark:border-white/5 shadow-sm p-5';
 const codeCls = 'font-mono text-xs bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 rounded px-2 py-1';
@@ -40,6 +41,7 @@ const WHOSE: Record<Exclude<Whose, 'owner'>, string> = {
 
 interface PairInfo {
   lan_live: boolean;
+  local_network: LocalNetwork;
   config_host: string;
   port: number;
   lan_ip: string | null;
@@ -181,6 +183,7 @@ export const PhoneTab: React.FC<{
     }
   };
 
+  const blockedLine = info && localNetworkNotice(info);
   // Saved intent vs live bind — the gap only a restart closes.
   const restartNeeded = info !== null && info.lan_live !== (info.config_host === LAN_HOST);
 
@@ -215,6 +218,17 @@ export const PhoneTab: React.FC<{
           <p className="mt-3 text-xs font-semibold text-amber-600 dark:text-amber-400">
             Saved — restart Linggen to {info!.config_host === LAN_HOST ? 'open' : 'close'} phone access.
           </p>
+        )}
+        {blockedLine && (
+          <div role="status" className="mt-3 flex items-center justify-between gap-4">
+            <p className="text-xs font-semibold text-amber-600 dark:text-amber-400">{blockedLine}</p>
+            <button
+              onClick={() => pairApi.openLocalNetworkSettings().catch(() => {})}
+              className="shrink-0 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-600 dark:text-slate-300 transition-colors"
+            >
+              {OPEN_SETTINGS}
+            </button>
+          </div>
         )}
         {info && info.lan_live && (
           <div className="mt-4 flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">

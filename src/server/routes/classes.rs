@@ -233,6 +233,7 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("POST", "/api/pair/window/keepalive", At(Admin)),
     ("GET", "/api/pair/info", At(Admin)),
     ("GET", "/api/pair/qr", At(Admin)),
+    ("POST", "/api/pair/local-network/settings", At(Admin)),
     ("PATCH", "/api/pair/devices/{id}", At(Admin)),
     ("PUT", "/api/pair/devices/{id}/permission", At(Admin)),
     ("GET", "/api/people", At(Admin)),

@@ -8,6 +8,7 @@ mod chat;
 pub(crate) mod day_session;
 mod event_log;
 mod facts;
+pub(crate) mod local_network;
 mod loopback_guard;
 pub(crate) mod open_lan;
 mod ling_events;
