@@ -12,7 +12,7 @@ const here = import.meta.dirname, repo = nodePath.resolve(here, '../..');
 const [binary, out, only] = process.argv.slice(2);
 const key = process.env.QWEN_KEY;
 if (!binary || !out || !key) { console.error('usage: QWEN_KEY=… run.mjs <ling binary> <out.json> [ids]'); process.exit(2); }
-const MODEL = 'qwen3.8-flash', VOICE = 'qwen-audio-3.1-realtime-flash', PORT = 9781, RELAY = 9782, MAX_CALLS = Number(process.env.CARE_MAX || 75);
+const MODEL = process.env.CARE_MODEL || 'qwen3.8-flash', VOICE = 'qwen-audio-3.1-realtime-flash', PORT = 9781, RELAY = 9782, MAX_CALLS = Number(process.env.CARE_MAX || 75);
 const UPSTREAM = process.env.CARE_UPSTREAM || 'https://dashscope-intl.aliyuncs.com/compatible-mode/v1'; // another address answers without a model: to read what is sent
 const REALTIME = 'wss://ap-southeast-1.maas.qwencloudapi.com/api-ws/v1/realtime';
 const SKILLS = process.env.SKILLS_DIR || nodePath.resolve(repo, '../skills');
@@ -25,7 +25,7 @@ const relay = createServer(async (req, res) => {
   if (!req.url.endsWith('/chat/completions')) { res.writeHead(404); return res.end(); } // the site itself is not here
   const chunks = []; for await (const c of req) chunks.push(c);
   if (++calls > MAX_CALLS) { res.writeHead(400, { 'content-type': 'application/json' }); return res.end('{"error":{"message":"the eval\'s ceiling is reached"}}'); }
-  const body = { ...JSON.parse(Buffer.concat(chunks)), enable_thinking: false };
+  const body = { ...JSON.parse(Buffer.concat(chunks)), model: MODEL, enable_thinking: false }; // Yinyue asks for the site's own first model: one model answers all
   const up = await fetch(UPSTREAM + '/chat/completions', { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` }, body: JSON.stringify(body) });
   res.writeHead(up.status, { 'content-type': up.headers.get('content-type') || 'application/json' });
   if (up.body) for await (const c of up.body) res.write(c);
@@ -48,6 +48,7 @@ const env = { PATH: process.env.PATH, HOME: home, SHELL: '/bin/zsh', LANG: 'en_U
 const engine = spawn(binary, ['--web', '--port', String(PORT)], { env, cwd: nodePath.join(root, 'workspace'), stdio: ['ignore', log, log] });
 const stop = () => { engine.kill(); relay.close(); };
 process.on('exit', () => engine.kill());
+for (const s of ['SIGINT', 'SIGTERM']) process.on(s, () => process.exit(1)); // stopped early, the engine goes too
 
 const post = async (route, body) => { const r = await fetch(base + route, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }); const text = await r.text(); if (!r.ok) throw new Error(`${route} ${r.status} ${text.slice(0, 200)}`); try { return JSON.parse(text); } catch { return text; } };
 const rowsOf = id => { // the session's own file, wherever its kind keeps it

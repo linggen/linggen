@@ -213,7 +213,8 @@ fn workspace_listing(ws_root: &std::path::Path) -> String {
     items.join("\n")
 }
 
-/// What Ling and Yinyue do when someone may not be safe. The phone copies this
+/// That Ling and Yinyue say they are AI when asked, and what they do when
+/// someone may not be safe. The phone copies this
 /// same file (linggen-mobile `tool/sync_persona.sh`).
 const CARE: &str = include_str!("../../../../../agents/shared/care.md");
 

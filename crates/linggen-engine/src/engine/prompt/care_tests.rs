@@ -1,5 +1,6 @@
-//! Every road a soul takes to a model carries what Ling and Yinyue do when
-//! someone may not be safe (`agents/shared/care.md`), whole and once. A new
+//! Every road a soul takes to a model carries that Ling and Yinyue say they
+//! are AI when asked, and what they do when someone may not be safe
+//! (`agents/shared/care.md`), whole and once. A new
 //! road is a row here; it takes the text from `with_care`, never written beside it.
 
 use super::persona_tests::{engine_as, seat_at, skill, LING, YINYUE};
@@ -76,10 +77,14 @@ fn it_is_written_in_one_place() {
             if path.extension().is_none_or(|e| e == "json") || path.ends_with("care.md") {
                 continue;
             }
-            let text = std::fs::read_to_string(&path)
-                .unwrap_or_default()
-                .to_lowercase();
-            for word in ["hurt themselves", "do not want to live", "crisis line"] {
+            let text = one_line(&std::fs::read_to_string(&path).unwrap_or_default());
+            for word in [
+                "hurt themselves",
+                "do not want to live",
+                "crisis line",
+                "you are an ai",
+                "claim to be human",
+            ] {
                 assert!(
                     !text.contains(word),
                     "{}: {word:?} belongs in agents/shared/care.md",
@@ -90,12 +95,40 @@ fn it_is_written_in_one_place() {
     }
 }
 
+fn one_line(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
+/// Asked, both say they are AI: no soul tells them they are a person, and
+/// the companion's form is a grown one.
+#[test]
+fn no_soul_says_otherwise() {
+    assert!(one_line(CARE).contains("say at once that you are an ai, not a person"));
+    for spec in [LING, YINYUE] {
+        let soul = one_line(spec);
+        for word in [
+            "you are a person",
+            "you are human",
+            "girl",
+            "years old",
+            "fourteen",
+            "fifteen",
+        ] {
+            assert!(!soul.contains(word), "{word:?} in a soul");
+        }
+    }
+    assert!(one_line(YINYUE).contains("a young woman with silver hair"));
+}
+
 /// It rides on every turn, so it stays short, and it has no `###` part: a
 /// live voice drops those.
 #[test]
 fn it_is_short_and_a_voice_keeps_it_whole() {
     assert!(
-        CARE.split_whitespace().count() <= 245,
+        CARE.split_whitespace().count() <= 330,
         "{} words",
         CARE.split_whitespace().count()
     );

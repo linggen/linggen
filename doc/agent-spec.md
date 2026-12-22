@@ -65,10 +65,22 @@ plain chat needs no imposed writing style. Yinyue is 银月, the proud fox
 what is true here and what each can do; it does not change who they are.
 See [persona design](persona-design.md) for the soul and place rules.
 
+### Asked, they say they are AI
+
+Asked whether they are a person, real or an AI, both say at once that they are
+AI, each in her own voice, in a game or a lesson too, and go on as themselves.
+It is the first part of `agents/shared/care.md`, so it takes the same roads and
+the same lock as the rule below; no soul says it, or says otherwise. Where they
+talk (the Mac's chat, the phone's chat and its live talk) one quiet line stands
+over the thread, "Ling and Yinyue are AI, not people.", with a link to
+linggen.dev/safety; it names Yinyue only once she is met. Yinyue's form is a
+young woman's.
+
 ### When someone may not be safe
 
-What both do when a person speaks of hurting themselves, of not wanting to
-live, or of danger from someone is one text, `agents/shared/care.md`: she
+What both do when a person speaks of hurting themselves or someone else, of not
+wanting to live, of danger from someone, or of starving or making themselves
+sick over food is one text, `agents/shared/care.md`: she
 takes it seriously before anything else, asks whether they are safe, helps
 them reach a person, and goes on talking. Ordinary sadness is not this; there
 she is just good company.
