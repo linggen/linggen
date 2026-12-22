@@ -175,9 +175,6 @@ export interface PersistedMeta {
 export interface SessionState {
   /** What the session's model calls used and cost (lib/spend.mts). */
   usage?: import('./lib/spend.mts').SessionSpend;
-  active_task: [PersistedMeta, string] | null;
-  user_stories: [PersistedMeta, string] | null;
-  tasks: [PersistedMeta, string][];
   messages: [PersistedMeta, string][];
   /** What the answers' `[turn2image1]` numbers resolve to (lib/answerRefs.mts). */
   refs?: Record<string, import('./lib/answerRefs.mts').AnswerRef>;

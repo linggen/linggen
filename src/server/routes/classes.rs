@@ -119,7 +119,6 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("POST", "/api/plan/reject", At(Edit)),
     ("POST", "/api/plan/edit", At(Edit)),
     ("POST", "/api/ask-user-response", At(Edit)),
-    ("POST", "/api/task", At(Edit)),
     ("POST", "/api/tasks/stop", At(Edit)),
     ("POST", "/api/queue/remove", At(Edit)),
     ("DELETE", "/api/skill-sessions", At(Edit)),

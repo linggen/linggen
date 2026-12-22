@@ -494,7 +494,7 @@ async fn run() -> Result<()> {
                 });
             }
 
-            let _ = manager.get_or_create_project(ws_root.clone()).await?;
+            manager.open_folder(&ws_root)?;
 
             if cli.web {
                 // Web UI foreground

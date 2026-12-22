@@ -300,9 +300,6 @@ async fn bridge_agent_events(state: Arc<ServerState>, mut rx: AgentEvents) {
                     )
                     .await;
             }
-            AgentEvent::TaskUpdate { .. } => {
-                let _ = state.events_tx.send(ServerEvent::StateUpdated);
-            }
             // A tool moved the session's working folder: `__cwd_changed__`
             // progress carries it (line = cwd; its project is derived here,
             // not read from the stream). Recorded on the session, surfaced as

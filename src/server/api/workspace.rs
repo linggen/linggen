@@ -68,14 +68,7 @@ async fn known_roots(state: &ServerState, fresh: bool) -> HashSet<PathBuf> {
             }
         }
     }
-    let mut raw: Vec<String> = state
-        .manager
-        .projects
-        .lock()
-        .await
-        .keys()
-        .cloned()
-        .collect();
+    let mut raw: Vec<String> = Vec::new();
     for meta in state
         .manager
         .global_sessions
@@ -85,10 +78,11 @@ async fn known_roots(state: &ServerState, fresh: bool) -> HashSet<PathBuf> {
         raw.push(meta.cwd);
         raw.extend(meta.project);
     }
-    let roots: HashSet<PathBuf> = raw
+    let mut roots: HashSet<PathBuf> = raw
         .iter()
         .filter_map(|r| expand_project_root(r).canonicalize().ok())
         .collect();
+    roots.extend(state.manager.opened_folders());
     *KNOWN_ROOTS.lock_ok() = Some((Instant::now(), roots.clone()));
     roots
 }
@@ -279,9 +273,6 @@ struct WorkspaceStateResponse {
     /// What the session cost (`usage`), the answer `agent_status` gives too.
     #[serde(flatten)]
     cost: crate::server::session_cost::SessionCost,
-    active_task: Option<(crate::state_fs::StateFile, String)>,
-    user_stories: Option<(crate::state_fs::StateFile, String)>,
-    tasks: Vec<(crate::state_fs::StateFile, String)>,
     messages: Vec<(serde_json::Value, String)>,
     /// The sources and pictures the answers show (`answer_refs::view`).
     refs: serde_json::Map<String, serde_json::Value>,
@@ -301,25 +292,6 @@ pub(crate) async fn get_workspace_state(
     State(state): State<Arc<ServerState>>,
     Query(query): Query<ProjectQuery>,
 ) -> impl IntoResponse {
-    // Project context is optional — session messages are stored globally and
-    // should still load even when the project directory no longer exists, or
-    // isn't one the engine knows (never open a project for an arbitrary path:
-    // that would make it a known root for the file endpoints).
-    let known = known_root(&state, &query.project_root).await.ok();
-    let project = match known {
-        Some(root) => state.manager.get_or_create_project(root).await.ok(),
-        None => None,
-    };
-    let (active_task, user_stories, tasks) = if let Some(ctx) = project {
-        (
-            ctx.state_fs.read_file("active.md").ok(),
-            ctx.state_fs.read_file("user-stories.md").ok(),
-            ctx.state_fs.list_tasks().unwrap_or_default(),
-        )
-    } else {
-        (None, None, Vec::new())
-    };
-
     let sid = query.session_id.as_deref().unwrap_or_default();
     // A day is shown to its own person, with each row's place.
     let (messages, day) = match sid {
@@ -353,17 +325,20 @@ pub(crate) async fn get_workspace_state(
             let images = std::mem::take(&mut m.images);
             let place = day.as_ref().and_then(|d| m.place_of(d));
             let heard = m.heard;
-            let meta = crate::state_fs::StateFile::Message {
-                id: format!("msg-{}", m.timestamp),
-                from: m.from_id,
-                to: m.to_id,
-                ts: m.timestamp,
-                task_id: None,
-                client_id: m.client_id,
-                via: m.via,
-                via_note: m.via_note,
-            };
-            let mut meta = serde_json::to_value(meta).ok()?;
+            // As `sessions::get_skill_session_state` builds it.
+            let mut meta = serde_json::json!({
+                "type": "message",
+                "id": format!("msg-{}", m.timestamp),
+                "from": m.from_id,
+                "to": m.to_id,
+                "ts": m.timestamp,
+                "task_id": null,
+            });
+            for (key, value) in [("client_id", m.client_id), ("via", m.via), ("via_note", m.via_note)] {
+                if let Some(value) = value {
+                    meta[key] = value.into();
+                }
+            }
             if silent {
                 meta["silent"] = true.into();
             }
@@ -393,9 +368,6 @@ pub(crate) async fn get_workspace_state(
     );
     Json(WorkspaceStateResponse {
         cost: crate::server::session_cost::of(&state, sid),
-        active_task,
-        user_stories,
-        tasks,
         messages: mapped_messages,
         refs,
     })

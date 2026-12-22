@@ -1,7 +1,6 @@
 use crate::extensions::agents::parse_agent_markdown;
 use crate::server::chat::helpers::{emit_queue_updated, queue_key};
 use crate::server::{ServerEvent, ServerState};
-use crate::state_fs::StateFile;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -13,49 +12,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::{canonical_project_root, ProjectQuery};
-
-#[derive(Deserialize)]
-pub(crate) struct TaskRequest {
-    project_root: String,
-    agent_id: String,
-    task: String,
-}
-
-pub(crate) async fn set_task(
-    State(state): State<Arc<ServerState>>,
-    Json(req): Json<TaskRequest>,
-) -> impl IntoResponse {
-    let root = PathBuf::from(&req.project_root);
-
-    match state
-        .manager
-        .get_or_create_session_agent("default", &root, &req.agent_id)
-        .await
-    {
-        Ok(agent) => {
-            let mut engine = agent.lock().await;
-            engine.set_task(req.task.clone());
-
-            // Persist planning task — all agents can finalize now.
-            {
-                if let Ok(ctx) = state.manager.get_or_create_project(root).await {
-                    let planning_task = StateFile::PmTask {
-                        id: format!("plan-{}", crate::util::now_ts_secs()),
-                        status: "active".to_string(),
-                        assigned_tasks: Vec::new(),
-                    };
-                    let _ = ctx
-                        .state_fs
-                        .write_file("active.md", &planning_task, &req.task);
-                    let _ = state.events_tx.send(ServerEvent::StateUpdated);
-                }
-            }
-
-            StatusCode::OK.into_response()
-        }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
-}
 
 #[derive(Deserialize)]
 pub(crate) struct CancelRunRequest {

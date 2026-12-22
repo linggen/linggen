@@ -10,7 +10,7 @@ use turn_line::TurnLine;
 use crate::engine::skill::SkillRegistry;
 use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode, Plan};
 use crate::provider::models::ModelManager;
-use crate::state_fs::{SessionStore, StateFile, StateFs};
+use crate::state_fs::SessionStore;
 use crate::util::LockExt;
 
 pub use crate::agent_ids::{COMPANION_AGENT_ID, LEAD_AGENT_ID};
@@ -22,7 +22,7 @@ use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex, RwLock};
 use tokio::time::Instant;
-use tracing::{info, warn};
+use tracing::warn;
 
 pub mod event;
 pub mod locks;
@@ -40,15 +40,12 @@ pub use crate::front::Front;
 pub use presence::{Beat, Presence, PresenceBoard, USER_TURN_SURFACE};
 pub use runs::{AgentRunRecord, AgentRunStatus, RunStore};
 
-pub struct ProjectContext {
-    pub agents: Mutex<HashMap<String, Arc<Mutex<AgentEngine>>>>,
-    pub state_fs: StateFs,
-}
-
 pub struct AgentManager {
     config: RwLock<Config>,
     config_dir: Option<PathBuf>,
-    pub projects: Mutex<HashMap<String, Arc<ProjectContext>>>,
+    /// The folders opened since the engine started, canonical: a file route
+    /// reads under one of these or a session's own (`opened_folders`).
+    opened: std::sync::Mutex<HashSet<PathBuf>>,
     pub locks: Mutex<LockManager>,
     pub models: RwLock<Arc<ModelManager>>,
     /// Mission lookup. The daemon's loader implements it; editing and
@@ -400,7 +397,7 @@ impl AgentManager {
             Arc::new(Self {
                 config: RwLock::new(config),
                 config_dir,
-                projects: Mutex::new(HashMap::new()),
+                opened: Default::default(),
                 locks: Mutex::new(LockManager::new()),
                 models: RwLock::new(models),
                 missions,
@@ -645,24 +642,18 @@ impl AgentManager {
             .cloned()
     }
 
-    pub async fn get_or_create_project(&self, root: PathBuf) -> Result<Arc<ProjectContext>> {
+    /// A turn, or this process, works in `root`.
+    pub fn open_folder(&self, root: &Path) -> Result<()> {
         let root = root
             .canonicalize()
             .map_err(|e| anyhow::anyhow!("Invalid project path: {}", e))?;
-        let mut projects = self.projects.lock().await;
-        let key = root.to_string_lossy().to_string();
-        if let Some(ctx) = projects.get(&key) {
-            return Ok(ctx.clone());
-        }
+        self.opened.lock_ok().insert(root);
+        Ok(())
+    }
 
-        let state_fs = StateFs::new(root.clone());
-        let ctx = Arc::new(ProjectContext {
-            agents: Mutex::new(HashMap::new()),
-            state_fs,
-        });
-
-        projects.insert(key, ctx.clone());
-        Ok(ctx)
+    /// The folders [`Self::open_folder`] was told of.
+    pub fn opened_folders(&self) -> Vec<PathBuf> {
+        self.opened.lock_ok().iter().cloned().collect()
     }
 
     /// Get or create `agent_id`'s engine in a session — one per member, its
@@ -1228,62 +1219,6 @@ impl AgentManager {
     pub async fn update_agent_activity(&self, project_root: &str, agent_id: &str) {
         let key = format!("{}|{}", project_root, agent_id);
         self.last_activity.lock().await.insert(key, Instant::now());
-    }
-
-    pub async fn sync_world_state(&self, project_root: &Path) -> Result<()> {
-        let project_root = project_root
-            .canonicalize()
-            .unwrap_or_else(|_| project_root.to_path_buf());
-        let ctx = self.get_or_create_project(project_root.clone()).await?;
-        let tasks = ctx.state_fs.list_tasks()?;
-        // All agents are patch-capable; pick the first.
-        let patch_agent_id = self
-            .list_agent_specs(&project_root)
-            .await?
-            .into_iter()
-            .next()
-            .map(|entry| entry.agent_id);
-
-        let active_patch_task = tasks.iter().find(|(meta, _)| match meta {
-            StateFile::CoderTask {
-                status,
-                assigned_to,
-                ..
-            } => {
-                status == "active"
-                    && patch_agent_id
-                        .as_ref()
-                        .map(|agent_id| assigned_to == agent_id)
-                        .unwrap_or(false)
-            }
-            _ => false,
-        });
-
-        if let Some((StateFile::CoderTask { id, .. }, body)) = active_patch_task {
-            let Some(patch_agent_id) = patch_agent_id else {
-                return Ok(());
-            };
-            // Drop the agents-map guard before waiting on the engine (held
-            // for a whole turn).
-            let worker = ctx.agents.lock().await.get(&patch_agent_id).cloned();
-            if let Some(worker) = worker {
-                let mut engine = worker.lock().await;
-                let current_task = engine.get_task();
-                if current_task.as_deref() != Some(body) {
-                    tracing::info!("Syncing active task {} to {} agent", id, patch_agent_id);
-                    engine.set_task(body.clone());
-                    let _ = self.events.send((
-                        AgentEvent::TaskUpdate {
-                            agent_id: patch_agent_id,
-                            task: body.clone(),
-                        },
-                        None,
-                    ));
-                }
-            }
-        }
-
-        Ok(())
     }
 }
 

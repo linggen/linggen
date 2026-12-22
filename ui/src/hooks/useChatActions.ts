@@ -349,11 +349,6 @@ export function useChatActions(
       return;
     }
 
-    if (trimmed.startsWith('/user_story ')) {
-      await sessionApi.task(root, agentToUse, trimmed.substring(12).trim());
-      return;
-    }
-
     try {
       // Optimistic spinner trigger — set the pendingSends flag immediately
       // so ChatPanel renders the busy state before the server's first

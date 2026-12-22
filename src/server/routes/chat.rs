@@ -2,7 +2,7 @@
 //! WebRTC RPCs).
 
 use super::Routes;
-use crate::server::api::agents::{cancel_agent_run, remove_queued_message, set_task};
+use crate::server::api::agents::{cancel_agent_run, remove_queued_message};
 use crate::server::api::permissions::{
     get_session_permission, remove_session_permission, update_session_permission,
 };
@@ -57,7 +57,6 @@ pub(super) fn routes() -> Routes {
         .route("/api/skill-sessions", get(list_skill_sessions))
         .route("/api/skill-sessions", delete(remove_skill_session_api))
         .route("/api/skill-sessions/state", get(get_skill_session_state))
-        .route("/api/task", post(set_task))
         .route("/api/agent-cancel", post(cancel_agent_run))
         .route("/api/queue/remove", post(remove_queued_message))
         .route(

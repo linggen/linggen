@@ -224,8 +224,6 @@ export const sessionApi = {
       `/api/chat/system-prompt?${q({ project_root: projectRoot, agent_id: agentId, session_id: sessionId || undefined, skill_name: skillName })}`,
     ),
   status: (projectRoot: string) => apiGet<StatusResponse>(`/api/status?${q({ project_root: projectRoot })}`),
-  task: (projectRoot: string, agentId: string, task: string) =>
-    apiPost<void>('/api/task', { project_root: projectRoot, agent_id: agentId, task }),
 };
 
 export interface BashResult { stdout?: string; stderr?: string; output?: string; exit_code?: number }

@@ -591,7 +591,7 @@ pub enum ServerEvent {
 
 impl ServerEvent {
     /// Convert a 1:1 `AgentEvent` variant into the corresponding `ServerEvent`.
-    /// Returns `None` for variants that require special handling (AgentStatus, TaskUpdate).
+    /// Returns `None` for variants that require special handling (AgentStatus).
     pub fn from_agent_event(
         event: crate::engine::agent::AgentEvent,
         session_id: Option<String>,
@@ -838,9 +838,8 @@ impl ServerEvent {
                 run_id,
                 parent_run_id,
             }),
-            // AgentStatus and TaskUpdate need special handling — return None.
-            AgentEvent::AgentStatus { .. }
-            | AgentEvent::TaskUpdate { .. } => None,
+            // AgentStatus needs special handling — return None.
+            AgentEvent::AgentStatus { .. } => None,
         }
     }
 }

@@ -41,7 +41,6 @@ export const parseToolNameFromParsedPayload = (parsed: ToolPayload | null | unde
   }
   if (
     typeof parsed?.type === 'string' &&
-    parsed.type !== 'finalize_task' &&
     parsed.args &&
     typeof parsed.args === 'object'
   ) {
@@ -54,14 +53,14 @@ export const parseToolNameFromParsedPayload = (parsed: ToolPayload | null | unde
 // Structured JSON stripping
 // ---------------------------------------------------------------------------
 
-/** Strip embedded structured JSON (plan, tool calls, finalize_task) from text,
+/** Strip embedded structured JSON (plan, tool calls) from text,
  *  handling nested braces correctly via depth counting. */
 export const stripEmbeddedStructuredJson = (text: string): string => {
   // Strip <tool_call>...</tool_call> XML-style blocks (Qwen/Hermes format)
   let result = text.replace(/<\/?tool_call>/g, '');
 
   const MARKERS = [
-    '"type":"plan"', '"type":"tool"', '"type":"finalize_task"',
+    '"type":"plan"', '"type":"tool"',
     '"type": "plan"', '"type": "tool"',
     // Also match {"name":"ToolName","args":...} format
     ...[
