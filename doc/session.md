@@ -45,6 +45,11 @@ withheld tools stay withheld in every place and in children. See
 [Effective tools and permissions](agent-spec.md#effective-tools-and-permissions)
 and the [permission spec](permission-spec.md).
 
+The phone keeps the same table in its own code (linggen-mobile
+`lib/services/session/`). A test here writes this one out
+(`src/server/chat/session_cases.json`); the phone's test compares every value
+and holds the closed list of where the phone differs, with the reason.
+
 ### Coding follows the folder
 
 A chat, hand-off or delegated session codes when its folder is a project:
