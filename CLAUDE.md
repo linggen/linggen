@@ -25,9 +25,9 @@ Read files under `doc/` and follow them. If a doc contradicts the code, fix the 
 - `doc/mcp-client-spec.md` — ling as an MCP *client*: user-added servers, and memory as the built-in one (the engine's own `/mem/mcp`)
 - `doc/room-spec.md` — rooms: community model sharing, credits, auto-dispatch
 - `doc/permission-spec.md` — permission system: modes, layers, tool classification, remote trust
-- `doc/plan-3.0.md` — PLAN (2026-11-15, agreed; its Progress table says what is built and released): 2.3 structure, 2.4 one Ling and one Yinyue, 2.5 one MCP door, 2.6 the app shows the web UI, 2.7 (published 2026-11-25) models + household sharing, 2.8 (published 2026-11-27) install, memory rules, Models page without a list, Linggen Cloud in dollars; Later: an Antigravity plugin and live voice chat
+- `doc/plan-3.0.md` — PLAN (2026-11-15, agreed): the releases from 2.3 to 3.0 and what is left for later; its Progress table says what is built and released
 - `doc/architecture-review.md` — REVIEW (2026-11-15, read-only): the engine's layers and cycles, the target crates and split order, what the ling-mem merge touches and deletes, how a session is bound today; open questions for Hanli
-- `doc/asset-pack-spec.md` — asset packs (designed 2026-11-15; engine side built, phone/publish/packaging not): a skill lists its heavy files; missing ones are fetched after install by content hash and served at the same address; first user is 灵境 art, Mac and phone
+- `doc/asset-pack-spec.md` — asset packs (progress is in `doc/plan-3.0.md`): a skill lists its heavy files; missing ones are fetched after install by content hash and served at the same address; first user is 灵境 art, Mac and phone
 - `doc/merge-and-slim-draft.md` — superseded by `plan-3.0.md` (2026-11-13 talk; measured sizes)
 - `doc/perception-spec.md` — what every agent (Ling and Yinyue) knows without being told: presence, world state, activity log, conditions; when Yinyue speaks unprompted is in `agent-spec.md` § Speaking unprompted
 - `doc/phone-push-spec.md` — Mac → closed phone: skill-declared lines, her words, sealed per phone, rung through the linggen.dev APNs relay

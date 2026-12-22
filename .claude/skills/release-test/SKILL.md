@@ -44,8 +44,9 @@ the runner does not change. A test: `{id, kind: logic|journey, run, where: host|
 `gap` (why `run` is null), `lane` (a gate lane already runs it), `gate: false` (release-test only — a tool's own
 selftest; the gate shows one INFO row) or `report` (a review folder). It runs in the part's
 folder with `PART OUT RUN_ID ENGINE_REPO SKILLS_REPO MOBILE_REPO FLUTTER LING_BIN CHECK_JOBS=2 SLOW LINGJING_CLOUD=0`;
-exit 77 = GAP, its last line the reason. Only `host` tests run today; `vm`/`sim`/`pair` are GAP rows until their
-lanes exist. Every bug found by hand becomes a test or a seeded case the same day.
+exit 77 = GAP, its last line the reason. This runner runs `host` tests only. A test whose `lane` names a gate lane
+(the phone's `pair` → `phone`, `scripts/gate/phone.sh`) runs in the release gate; other `vm`/`sim`/`pair` tests are
+GAP rows until their lanes exist. Every bug found by hand becomes a test or a seeded case the same day.
 
 ## Lane: 灵境's play bot (测一下灵境 / playtest)
 
@@ -127,6 +128,6 @@ answered its unsure shots; `--skip-playbot` is a GAP.
 
 ## Not covered yet
 
-The phone's screens and the phone ↔ Mac lane (`sim`, `pair` — GAP rows until built), each app's Mac page journeys
-(`mac-screens` GAP rows), lingyu's flow-e2e (no launcher for its scratch engine yet). The phone's native 灵境 screens
+The phone's screens (`sim` — a GAP row until built), the cases the phone lane itself records as GAP, each app's Mac
+page journeys (`mac-screens` GAP rows), lingyu's flow-e2e (no launcher for its scratch engine yet). The phone's native 灵境 screens
 still need a tester with the phone in hand.
