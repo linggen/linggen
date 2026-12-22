@@ -257,8 +257,8 @@ The VM gets a Bonjour name of its own: a phone pairs by name, and every clone of
   the source, controls tapped of found, cells run of 42. What was not reached is a GAP row by name.
 - **Review**: `playbot-explorer/` has the play bot's report shape, so 试玩台 lists it and `--verdict` reads it;
   until it is reviewed the lane is REVIEW PENDING and the gate not green.
-- **How much**: all 42 cells before a release (hours); `--quick` (the gate's `--phone-quick`) is the journeys and one
-  cell; `--explore <cells>` some; `--cases` alone, none. `PHONE_EXPLORE_STEPS`, `_DEPTH` and `_SEED` tune a cell.
+- **How much**: all 42 cells before a release (about 3.5 hours, 5 minutes a cell); `--quick` (the gate's
+  `--phone-quick`) is the journeys and one cell (about 25 minutes); `--explore <cells>` some; `--cases` alone, none. `PHONE_EXPLORE_STEPS`, `_DEPTH` and `_SEED` tune a cell.
 - **Selftest** (the phone's `pair-selftest`; `tool/regress/selftest.py`): the clean build passes the rows the seeded bugs
   break, then each seeded bug is caught — one of them in the engine, one that only an invariant sees.
 Limits: a simulator is not a phone; the sim's address is the VM's gateway, which macOS's Local Network privacy lets
