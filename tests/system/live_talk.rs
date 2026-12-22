@@ -3159,8 +3159,11 @@ async fn an_ask_joins_the_run_in_flight() {
         )),
         text("SILENT"),
     ];
+    // Long enough that the ask still finds it running on a busy machine.
     let typed = vec![
-        slow(text("Thinking it over, slowly, before I answer you.")),
+        slow(text(
+            "Thinking it over, slowly, before I answer you: what is in the kitchen, and what is quick.",
+        )),
         text("Done."),
     ];
     let w = World::start(Setup::default().looks(looks).script(Agent::Ling, typed)).await;
