@@ -3,7 +3,7 @@ export const TALK_CONSENT = 'Qwen receives audio.\nChat: Your model reads the co
 const notices: Record<string, string> = {
   not_here: 'Voice isn’t available in this chat.',
   mode_not_here: 'This voice mode isn’t available here.',
-  busy: 'Another turn has the floor. Try again shortly.',
+  busy: 'Ling is still answering. Try again in a moment.',
   no_key: 'Add a Qwen key or enable Linggen Cloud for voice.',
   not_subscribed: 'Voice needs an active Linggen Cloud plan or a Qwen key.',
   trial_used: 'Your voice trial has ended.',

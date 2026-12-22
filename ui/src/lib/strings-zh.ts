@@ -26,7 +26,7 @@ export const ZH: Record<string, string> = {
   'Qwen receives audio.\nChat: Your model reads the conversation.\nWork: Qwen transcribes speech and reads your model’s replies.': '语音会发送给 Qwen。\n聊天：你的聊天模型读取对话。\n工作：Qwen 转写语音并朗读回复，由你的聊天模型回答。',
   'Voice isn’t available in this chat.': '此聊天不支持语音。',
   'This voice mode isn’t available here.': '此处不支持这个语音模式。',
-  'Another turn has the floor. Try again shortly.': '正在处理另一轮对话，请稍后再试。',
+  'Ling is still answering. Try again in a moment.': 'Ling 还在回答，请稍等再点。',
   'Add a Qwen key or enable Linggen Cloud for voice.': '请添加 Qwen 密钥或开启 Linggen Cloud。',
   'Voice needs an active Linggen Cloud plan or a Qwen key.': '语音需要 Linggen Cloud 订阅或 Qwen 密钥。',
   'Your voice trial has ended.': '语音试用已结束。',
