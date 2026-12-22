@@ -87,19 +87,19 @@ test('finished calls share one line, live and after a reload', async ({ page, wo
   const fold = c.getByTestId('tool-fold');
   const line = fold.getByRole('button').first();
   const calls = c.getByTestId('tool-call');
-  await expect(line).toContainText('8 steps');
+  await expect(line).toContainText('9 steps');
   await expect(line).toContainText('1 failed');
-  // Beside the fold: the two changed files, and the call running now.
-  await expect(calls).toHaveCount(3);
+  // Beside the fold: the changed file, once, by its last change, and the call running now.
+  await expect(calls).toHaveCount(2);
 
   go();
   await expect(shown(page, answer)).toHaveCount(1);
   await expectTurnOver(page);
 
   const ended = async () => {
-    await expect(line).toContainText('9 steps');
+    await expect(line).toContainText('10 steps');
     await expect(line).toContainText('1 failed');
-    await expect(calls).toHaveCount(2);
+    await expect(calls).toHaveCount(1);
     await expect(calls.nth(0)).toContainText('notes.md');
     await expect(shown(page, /^11 tools/)).toHaveCount(1);
     expect((await fold.boundingBox())!.height).toBeLessThan(30);
