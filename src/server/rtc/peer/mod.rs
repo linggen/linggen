@@ -399,6 +399,9 @@ struct PeerLoop {
     // -- Page state push (replaces HTTP polling storm) --
     view_ctx: super::page_state::ViewContext,
     dirty_flags: u64,
+    /// How many events meant for this peer were lost (the relay lagged, or its
+    /// write queue was full). Told once there is room: see `tell_if_behind`.
+    behind: u64,
     force_page_state: bool,
     last_page_state_at: Instant,
 }
@@ -576,6 +579,7 @@ async fn run_peer(
                     Ok(event) => p.forward_server_event(&event),
                     Err(tokio::sync::broadcast::error::RecvError::Lagged(n)) => {
                         tracing::warn!("WebRTC event relay lagged — dropped {n} events");
+                        p.behind += n;
                     }
                     Err(_) => {}
                 }
@@ -595,6 +599,7 @@ async fn run_peer(
 
             // Page state heartbeat — push aggregated state every 2s when dirty
             _ = page_state_interval.tick() => {
+                p.tell_if_behind();
                 p.push_page_state_heartbeat();
             }
 
@@ -709,6 +714,7 @@ impl PeerLoop {
             standing,
             view_ctx: super::page_state::ViewContext::default(),
             dirty_flags: 0,
+            behind: 0,
             force_page_state: false,
             last_page_state_at: Instant::now(),
         }
@@ -1317,6 +1323,9 @@ impl PeerLoop {
         if !self.view_ctx.wants_pushes() {
             return;
         }
+        if self.pending_dc_writes.len() >= MAX_DC_WRITE_QUEUE {
+            self.behind += 1; // what follows is dropped at the queue
+        }
         let now = self.standing();
         let whose = standing::seen_as(&now);
         let mut filter = EventFilter {
@@ -1344,6 +1353,32 @@ impl PeerLoop {
             &mut self.dirty_flags,
             &mut filter,
         );
+    }
+
+    /// A peer that lost events loads its chat again: the lost ones are not
+    /// kept, the saved chat has what they said. Told when its queue has
+    /// drained to half, so the notice is not the next frame dropped.
+    fn tell_if_behind(&mut self) {
+        if self.behind == 0 || self.pending_dc_writes.len() > MAX_DC_WRITE_QUEUE / 2 {
+            return;
+        }
+        let Some(cid) = self.control_channel_id else {
+            return;
+        };
+        self.dirty_flags |= super::page_state::DIRTY_ALL;
+        let notice = crate::server::ServerEvent::Resync {
+            reason: "fell_behind".into(),
+            lagged_count: Some(std::mem::take(&mut self.behind)),
+        };
+        let seq = self
+            .state
+            .event_seq
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        if let Some(json) = crate::server::ui_events::map_server_event_to_ui_message(notice, seq, &crate::server::person::owner())
+            .and_then(|m| serde_json::to_string(&m).ok())
+        {
+            self.queue_text(cid, json);
+        }
     }
 
     /// A view-context change pushes page state at once (debounced 200 ms)

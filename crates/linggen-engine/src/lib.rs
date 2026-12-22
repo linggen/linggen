@@ -17,6 +17,8 @@ pub mod host_plugins;
 pub mod js_runtime;
 pub mod language;
 pub mod live;
+#[cfg(test)]
+mod lock_scan;
 pub mod logging;
 pub mod mcp_client;
 pub mod memory_host;

@@ -11,7 +11,6 @@ export const MissionEditorPage: React.FC = () => {
   const navigate = useNavigate();
   const editingMission = useUiStore((s) => s.editingMission);
   const closeMissionEditor = useUiStore((s) => s.closeMissionEditor);
-  const bumpMissionRefreshKey = useUiStore((s) => s.bumpMissionRefreshKey);
   const allSessions = useSessionStore((s) => s.allSessions);
 
   const workingFolders = React.useMemo(() => {
@@ -32,7 +31,7 @@ export const MissionEditorPage: React.FC = () => {
       <MissionEditor
         editing={editingMission}
         workingFolders={workingFolders}
-        onSave={() => { bumpMissionRefreshKey(); close(); }}
+        onSave={close}
         onCancel={close}
         onViewAgent={() => {}}
       />

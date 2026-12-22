@@ -1,8 +1,7 @@
-//! Small daemon utilities: health, the user's name, a folder picker, the
-//! local Ollama's loaded models.
+//! Small daemon utilities: health, the user's name, a folder picker.
 
 use crate::server::ServerState;
-use axum::{extract::State, response::IntoResponse};
+use axum::response::IntoResponse;
 use serde_json::json;
 use std::sync::Arc;
 
@@ -66,22 +65,4 @@ pub(crate) async fn health_handler(
         .map(|p| p.to_string_lossy().into_owned()));
     body["commit"] = env!("LINGGEN_BUILD_COMMIT").into();
     axum::Json(body)
-}
-
-pub(crate) async fn get_ollama_status(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
-    let models_guard = state.manager.models.read().await;
-    if let Some(client) = models_guard.first_ollama_client() {
-        match client.get_ps().await {
-            Ok(status) => axum::Json(status).into_response(),
-            Err(e) => {
-                (axum::http::StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response()
-            }
-        }
-    } else {
-        (
-            axum::http::StatusCode::NOT_FOUND,
-            "No Ollama models configured",
-        )
-            .into_response()
-    }
 }

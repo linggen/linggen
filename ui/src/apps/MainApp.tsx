@@ -14,10 +14,8 @@ import { isSettingsTarget } from '../lib/settingsSections.mts';
 import { AppFrames, AppTabBar, useAppTabs } from './AppTabs';
 import { SkyOverlay } from '../components/SkyOverlay';
 import { SessionList } from '../components/SessionList';
-import { FilePreview } from '../components/FilePreview';
 import { ChatWidget } from '../components/chat';
 import { HeaderBar } from '../components/HeaderBar';
-import { AgentSpecEditorModal } from '../components/AgentSpecEditorModal';
 import { ToastContainer } from '../components/ToastContainer';
 import { LingMemConnectModal } from '../components/LingMemConnectModal';
 import { YinyueBubble } from '../components/YinyueBubble';
@@ -27,7 +25,6 @@ import type { WallTarget } from '../components/memory/boardLanes.mts';
 import { RoomChatPanel } from '../components/RoomChatPanel';
 import { roomsShown } from '../lib/roomsShown.mts';
 import { recordSkillUsage } from '../lib/skillUsage';
-import { buildAgentWorkInfo } from '../lib/messageUtils';
 import { setPresenceCovered, startPresenceBeat } from '../lib/presence';
 import { openSession, useSessionStore } from '../stores/sessionStore';
 import { useServerStore } from '../stores/serverStore';
@@ -77,22 +74,15 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
     isMissionSession: s.isMissionSession,
     isSkillSession: s.isSkillSession,
   })));
-  const { agents, skills, skillsLoaded, selectedAgent, reloadingSkills, agentTreesByProject } = useServerStore(useShallow((s) => ({
+  const { agents, skills, skillsLoaded, selectedAgent, reloadingSkills } = useServerStore(useShallow((s) => ({
     agents: s.agents,
     skills: s.skills,
     skillsLoaded: s.skillsLoaded,
     selectedAgent: s.selectedAgent,
     reloadingSkills: s.reloadingSkills,
-    agentTreesByProject: s.agentTreesByProject,
-  })));
-  const { showAgentSpecEditor, selectedFileContent, selectedFilePath } = useUiStore(useShallow((s) => ({
-    showAgentSpecEditor: s.showAgentSpecEditor,
-    selectedFileContent: s.selectedFileContent,
-    selectedFilePath: s.selectedFilePath,
   })));
   const projectStore = useSessionStore.getState();
   const agentStore = useServerStore.getState();
-  const uiStore = useUiStore.getState();
 
   const shell = inShell();
   const tabs = useAppTabs({ enabled: shell, covered });
@@ -142,13 +132,6 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
 
   // --- Derived memos (sidebar only) ---
   const mainAgentIds = useMemo(() => agents.map((a) => a.name.toLowerCase()), [agents]);
-
-  const agentTree = useMemo(
-    () => agentTreesByProject[selectedProjectRoot] || {},
-    [agentTreesByProject, selectedProjectRoot],
-  );
-  // agentWork is derived here for future use by the sidebar; currently not wired.
-  useMemo(() => buildAgentWorkInfo(agentTree), [agentTree]);
 
   // --- Run info ---
   const { runningMainRunIds } = useRunInfo();
@@ -392,11 +375,6 @@ export const MainApp: React.FC<{ covered: boolean }> = ({ covered }) => {
         </div>
 
         <AppFrames t={tabs} />
-
-        <FilePreview selectedFilePath={selectedFilePath} selectedFileContent={selectedFileContent} onClose={() => uiStore.closeFilePreview()} />
-        <AgentSpecEditorModal open={showAgentSpecEditor} projectRoot={selectedProjectRoot}
-          onClose={() => uiStore.setShowAgentSpecEditor(false)}
-          onChanged={() => { agentStore.fetchAgents(selectedProjectRoot); useChatStore.getState().fetchSessionState(); }} />
 
         <style>{`
           .custom-scrollbar { scrollbar-gutter: stable; }

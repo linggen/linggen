@@ -86,10 +86,6 @@ export const isChatgpt = (p: Provider): boolean => p.way === 'subscription' && !
 /** Ollama: a provider with an address and no key. */
 export const isOllama = (p: Provider): boolean => p.way === 'local';
 
-/** A provider the person must look at: a key clash, or a key set but not working. */
-export const hasProblem = (p: Provider): boolean =>
-  p.way === 'key' && (!!p.key?.conflict || (!!p.key?.set && !p.connected));
-
 // ── What a key row draws ──
 
 /** The provider's chat models, as the person added them. */
@@ -152,20 +148,6 @@ export const suggestionsAsk = (provider: Provider, keyEpoch: number): string => 
 export function heldDefaults(provider: Provider, chain: string[]): { first: boolean; fallbacks: string[] } {
   const mine = new Set(provider.models.map((m) => m.id));
   return { first: !!chain[0] && mine.has(chain[0]), fallbacks: chain.slice(1).filter((id) => mine.has(id)) };
-}
-
-// ── The default model card ──
-
-/** A model a new chat can start on: ready, and a chat model. */
-export interface ChatChoice {
-  id: string;
-  group: string;
-  text: string;
-}
-
-/** The ready chat models, by provider, by the name the engine gives each. */
-export function chatChoices(providers: Provider[]): ChatChoice[] {
-  return providers.flatMap((p) => p.models.filter((m) => m.kind === 'chat' && m.ready).map((m) => ({ id: m.id, group: p.label, text: m.name || m.model })));
 }
 
 // ── A route's failure, as a fixed label ──

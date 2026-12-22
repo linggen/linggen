@@ -331,13 +331,14 @@ fn tip_eligible(stage: Stage, j: &Journey, today: chrono::NaiveDate) -> bool {
 }
 
 /// The one topic due today: the first available, not yet seen and not
-/// already complete. Order: Lingjing (where Yinyue is), ChatGPT sign-in,
+/// already complete — an app the person has opened is one. Order: Lingjing (where Yinyue is), ChatGPT sign-in,
 /// pairing a phone, then the remaining apps this Mac has.
 fn today_tip(j: &Journey, world: &TipWorld) -> Option<TipView> {
     let needs_request = !matches!(crate::account::cloud_purse().as_deref(), Some("plan" | "developer"));
     let seen = |t: &str| j.tips_seen.contains(t);
+    let app_due = |a: &str| !seen(a) && !j.apps_opened.contains(a) && world.apps.iter().any(|have| have == a);
     let door = |kind: Door| TipView { topic: String::new(), door: kind, needs_request };
-    if !seen("lingjing") && !world.yinyue_met && world.apps.iter().any(|a| a == "lingjing") {
+    if app_due("lingjing") && !world.yinyue_met {
         return Some(TipView { topic: "lingjing".into(), ..door(Door::App { skill: "lingjing".into() }) });
     }
     if !seen("chatgpt") && !world.chatgpt_signed_in {
@@ -347,7 +348,7 @@ fn today_tip(j: &Journey, world: &TipWorld) -> Option<TipView> {
         return Some(TipView { topic: "pair".into(), ..door(Door::Pair) });
     }
     for app in TIP_APPS.iter().skip(1) {
-        if !seen(app) && world.apps.iter().any(|a| a == app) {
+        if app_due(app) {
             return Some(TipView { topic: (*app).into(), ..door(Door::App { skill: (*app).into() }) });
         }
     }
@@ -1112,6 +1113,14 @@ mod tests {
         // Signed in to ChatGPT too: pairing is next.
         let signed = TipWorld { chatgpt_signed_in: true, ..met };
         assert_eq!(today_tip(&j, &signed).unwrap().topic, "pair");
+        // An app already opened is not introduced: Lingjing's first, CFO's last.
+        let mut used = j.clone();
+        used.apps_opened.insert("lingjing".into());
+        assert_eq!(today_tip(&used, &world).unwrap().topic, "chatgpt");
+        used.tips_seen.extend(["chatgpt".to_string(), "pair".to_string()]);
+        assert_eq!(today_tip(&used, &world).unwrap().topic, "cfo");
+        used.apps_opened.insert("cfo".into());
+        assert!(today_tip(&used, &world).is_none(), "CFO is in use");
         // Everything seen: no tip left.
         let mut done = j.clone();
         for t in ["lingjing", "chatgpt", "pair", "cfo", "apple-shifu", "dj", "health", "lingyu"] {

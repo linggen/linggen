@@ -225,22 +225,6 @@ impl ToolResult {
             _ => None,
         }
     }
-
-    /// Build a `CommandOutput` with both streams capped. Every producer of
-    /// process output goes through here so none of them can forget: an
-    /// unbounded stdout is a context blowup, not a big answer.
-    pub fn command_output(
-        exit_code: Option<i32>,
-        stdout: &str,
-        stderr: &str,
-        max_bytes: usize,
-    ) -> Self {
-        ToolResult::CommandOutput {
-            exit_code,
-            stdout: cap_stream(stdout, max_bytes),
-            stderr: cap_stream(stderr, max_bytes),
-        }
-    }
 }
 
 // ── AskUser types ───────────────────────────────────────────────────────
@@ -1106,16 +1090,5 @@ mod tests {
         let out = cap_stream(&s, 100);
         assert!(out.contains("bytes omitted"));
         assert!(out.starts_with('日') && out.ends_with('日'));
-    }
-
-    #[test]
-    fn command_output_caps_both_streams() {
-        let big = "y".repeat(200_000);
-        let result = ToolResult::command_output(Some(0), &big, &big, 1024);
-        let ToolResult::CommandOutput { stdout, stderr, .. } = result else {
-            panic!("expected CommandOutput");
-        };
-        assert!(stdout.len() < 2048, "stdout capped: {}", stdout.len());
-        assert!(stderr.len() < 2048, "stderr capped: {}", stderr.len());
     }
 }

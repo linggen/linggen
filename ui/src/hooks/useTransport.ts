@@ -12,7 +12,7 @@ import { useUiStore } from '../stores/uiStore';
 import { RtcTransport } from '../lib/rtcTransport';
 import { RelaySignaling } from '../lib/signaling';
 import { dispatchEvent, relayConnectionToSkillIframe } from '../lib/eventDispatcher';
-import { armInterruptCheck } from '../lib/eventHandlers/pageState';
+import { catchUp } from '../lib/eventHandlers/pageState';
 import { scopeTalkPage } from '../lib/talkEvents.mts';
 import { useUserStore } from '../stores/userStore';
 import { useChatStore } from '../stores/chatStore';
@@ -166,17 +166,8 @@ export function useTransport({ sessionId, onReconnect, onParseError }: UseTransp
         if (yinyuePresenterWanted) {
           try { getTransport().sendYinyueSubscribe?.(yinyuePresenterStage, yinyuePresenterSession); } catch { /* not ready */ }
         }
-        // Fetch workspace state immediately (chat history — not included in page_state)
-        // Skip for consumer mode — HTTP fetch blocked by WebRTC tunnel permissions.
-        useChatStore.getState().fetchSessionState();
-        // Optimistic client flags don't survive a reconnect: a pending send
-        // either reached the server (the pushed page_state's run record
-        // re-drives the spinner) or died with it (daemon restart mid-turn —
-        // no TurnComplete is coming, the spinner would tick forever).
-        // Same for ghost generating bubbles.
-        armInterruptCheck();
-        useServerStore.setState({ pendingSends: {}, pendingSendAgents: {} });
-        useChatStore.getState().finalizeAllGenerating();
+        // The chat history is not in page_state: load it, and settle what was live.
+        catchUp();
         if (onReconnectRef.current) {
           onReconnectRef.current();
         }

@@ -11,9 +11,6 @@ use super::{http, resolve_token, site_url, CloudVerdict};
 use serde_json::{json, Value};
 use std::time::Duration;
 
-/// The model the site draws with (written last on its side, `cloudPicture.ts`).
-pub const PICTURE_MODEL: &str = "qwen-image-3.0";
-
 /// The longest prompt the site takes, in characters (the same number as
 /// `MAX_PROMPT_CHARS` in linggensite `cloudPicture.ts`, which decides).
 pub const MAX_PROMPT_CHARS: usize = 2000;

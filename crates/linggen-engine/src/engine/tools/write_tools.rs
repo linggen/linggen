@@ -109,18 +109,6 @@ impl Tools {
             if locked_by_other {
                 anyhow::bail!("Path {} is locked by another agent", rel);
             }
-
-            // Live working-place map for active-path UI (in-memory source of truth).
-            if self.run_id.is_some() {
-                manager
-                    .upsert_working_place(
-                        &self.root.to_string_lossy(),
-                        agent_id,
-                        rel,
-                        self.run_id.clone(),
-                    )
-                    .await;
-            }
         }
         Ok(())
     }

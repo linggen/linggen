@@ -428,9 +428,10 @@ async fn remove_chatgpt_model(state: &Arc<ServerState>, config: &mut Config, mod
     save_config(state, config).await
 }
 
-/// 移除这个服务商 for the ChatGPT sign-in: sign out, forget the unticks, and let the
+/// 移除这个服务商 for the ChatGPT sign-in: end one in progress, sign out, forget the unticks, and let the
 /// defaults go on without its models. The page confirmed, naming any default it holds.
 async fn sign_out_chatgpt(state: &Arc<ServerState>, config: &mut Config) -> Result<(), Failure> {
+    state.chatgpt_sign_in.stop().await;
     let catalog = crate::provider::models::chatgpt_catalog::current();
     let mine = catalog.builtin_ids();
     config.routing.default_models.retain(|m| !mine.contains(m));

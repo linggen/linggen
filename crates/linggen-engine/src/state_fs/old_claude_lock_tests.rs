@@ -5,7 +5,7 @@
 //! A new door asks the method. The page's own copy of the rule is locked in
 //! `ui/tests/oldClaude.test.mts`.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// Files outside `sessions.rs` allowed to name the runtime, by file: how many
 /// times, and why.
@@ -42,23 +42,12 @@ fn reads(text: &str) -> usize {
     text.matches("SessionRuntime").count() + text.matches("ClaudeAgentSdk").count()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap().flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 #[test]
 fn one_place_decides_an_old_claude_session() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let mut files = Vec::new();
     for dir in ["src", "crates/linggen-engine/src"] {
-        rust_files(&root.join(dir), &mut files);
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
     }
     for file in files {
         let rel = file

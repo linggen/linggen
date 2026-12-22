@@ -74,12 +74,8 @@ pub struct ServerState {
     pub proxy_connections: Arc<rtc::proxy_room::ProxyRoomConnections>,
     /// Persistent token usage for proxy room budget enforcement.
     pub token_usage: Arc<tokio::sync::Mutex<rtc::token_store::TokenUsageStore>>,
-    /// In-flight ChatGPT OAuth login task. A new login attempt aborts the
-    /// prior one — without this, two `browser_login()` flows can run in
-    /// parallel after a failed attempt and the second one's callback hits
-    /// the first one's callback server (or vice versa), producing a
-    /// "State mismatch" error. Logout also aborts.
-    pub codex_login_task: Arc<tokio::sync::Mutex<Option<tokio::task::JoinHandle<()>>>>,
+    /// The ChatGPT sign-in in progress.
+    pub(crate) chatgpt_sign_in: super::chatgpt_sign_in::ChatGptSignIn,
     /// Voice backend for `/api/tts` (Yinyue's speech). Held here so a
     /// model-backed provider (Qwen3-TTS) loads once rather than per request.
     pub tts: Arc<crate::server::api::tts_mlx::MlxTtsProvider>,

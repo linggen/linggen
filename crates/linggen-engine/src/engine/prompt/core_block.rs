@@ -99,14 +99,7 @@ pub struct OwnerMemory {
 /// tail, then the task rules — the same text the plugin keeps in the other
 /// agents' rules files (`ling_mem::reminders::RULES_TEXT`; Linggen's reader of
 /// those files leaves that block out, `instruction_files`).
-pub fn owner_block(
-    store: &crate::prompts::PromptStore,
-    cwd: &std::path::Path,
-) -> String {
-    owner_block_with_note(store, cwd).block
-}
-
-/// Like [`owner_block`], also returning the `[memory-start core=N index=M]`
+/// Returned with it: the `[memory-start core=N index=M]`
 /// chip note built from the same `session_start` answer (`UI: MemoryStartMessage.tsx`
 /// reads the header). `start_note` is `None` when memory gave no block.
 pub fn owner_block_with_note(

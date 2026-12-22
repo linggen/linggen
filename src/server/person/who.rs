@@ -229,17 +229,13 @@ impl Person {
     /// The owner — this Mac's own use — enters only the sessions of the
     /// account it stands as now ([`kept_account`]); anyone else the
     /// sessions made for them; no one none.
-    pub(crate) fn enters_kept(&self, user_id: Option<&str>, mac_account: Option<&DataAccount>) -> bool {
-        self.enters_kept_at((user_id, mac_account), crate::account::data::this_mac())
-    }
-
-    /// [`Self::enters_kept`] with this Mac standing as `mac`.
+    /// `kept`: those two; `mac`: the account this Mac stands as.
     pub(crate) fn enters_kept_at(&self, kept: (Option<&str>, Option<&DataAccount>), mac: DataAccount) -> bool {
         let home = crate::account::data::home();
         self.enters_kept_with(kept, mac, home.as_ref())
     }
 
-    /// [`Self::enters_kept`] with this Mac at `mac` and the home account `home`.
+    /// [`Self::enters_kept_at`] with the home account `home`.
     fn enters_kept_with(
         &self,
         (user_id, mac_account): (Option<&str>, Option<&DataAccount>),
@@ -345,23 +341,12 @@ mod tests {
         assert_eq!(Person::from_wire_with(Some("u-owner"), None), Person::account("u-owner"));
     }
 
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     /// Each file's count of `patterns` (this file aside), against `listed`.
     fn check(patterns: &[&str], listed: &[(&str, usize, &str)], what: &str) {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         for dir in ["src", "crates/linggen-engine/src"] {
-            rust_files(&root.join(dir), &mut files);
+            crate::server::lock_scan::rust_files(&root.join(dir), &mut files);
         }
         for file in files {
             let rel = file.strip_prefix(root).unwrap().to_string_lossy().to_string();

@@ -286,7 +286,7 @@ LAN is the scope. No relay, no VPN, no tunnel, no proxy hop.
 **The auth is not new.** The engine's LAN gate is small — loopback passes,
 `/api/health` and `/api/pair/*` pass, everything else needs an
 `x-linggen-device` header matching a `secret` in
-`~/.linggen/paired-devices.json` (`server/mod.rs`, `api/pair::is_valid_device_token`).
+`~/.linggen/paired-devices.json` (`server/mod.rs`, `state_fs::devices::token_matches`).
 Both daemons live on the same machine under the same `~/.linggen`, so
 **ling-mem validates against the same file**. Pair a machine once, through
 the engine's existing screen-confirm flow, and the token works for both.

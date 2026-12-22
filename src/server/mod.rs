@@ -4,6 +4,7 @@ pub(crate) mod api;
 pub(crate) mod app_pages;
 pub(crate) mod background;
 pub(crate) mod bridge;
+pub(crate) mod chatgpt_sign_in;
 mod chat;
 pub(crate) mod day_session;
 mod event_log;
@@ -118,7 +119,7 @@ async fn prepare_server(
         token_usage: Arc::new(tokio::sync::Mutex::new(
             rtc::token_store::TokenUsageStore::load(),
         )),
-        codex_login_task: Arc::new(tokio::sync::Mutex::new(None)),
+        chatgpt_sign_in: Default::default(),
         tts: Arc::new(api::tts_mlx::MlxTtsProvider::new(voice_sidecar.clone())),
         stt: api::stt::default_provider(voice_sidecar),
         live_rate: Default::default(),

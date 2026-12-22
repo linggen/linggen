@@ -50,15 +50,6 @@ pub(crate) async fn is_a_day_with(manager: &AgentManager, session_id: &str, app:
     is_day(session_id) && enabled(manager).await && takes(manager, Some(app)).await
 }
 
-/// The person's own chat of an app: the newest of their sessions of it that is not
-/// one of its one-off jobs, else none — a session is then made for it.
-pub(crate) fn own_chat(manager: &AgentManager, app: &str, asker: &Person) -> Option<String> {
-    let mut sessions: Vec<SessionMeta> = manager.global_sessions.list_sessions().ok()?;
-    sessions.retain(|m| m.skill.as_deref() == Some(app) && !kept_apart(m) && !is_day(&m.id));
-    sessions.retain(|m| may_enter_kept(m, asker));
-    sessions.into_iter().max_by_key(|m| m.created_at).map(|m| m.id)
-}
-
 /// Whether the person `user_id` names may read and write session
 /// `session_id` — list it, chat into it, read its state or images, steer,
 /// cancel or clear its runs, answer its questions, rename or delete it. A
@@ -220,12 +211,6 @@ pub(crate) fn takes_new_chat(
     skill.is_some() && !bound && !withheld && owner_linggen
 }
 
-/// Whether `meta` is a session an app keeps apart from the day's — bound
-/// to its own values, or made with tools withheld.
-pub(crate) fn kept_apart(meta: &SessionMeta) -> bool {
-    crate::engine::session_spec::is_kept_apart(meta)
-}
-
 /// Seat Yinyue in the day's session: she is seated when she first speaks
 /// there.
 pub(crate) async fn seat_her(manager: &AgentManager, session_id: &str) {
@@ -369,24 +354,14 @@ mod tests {
 
     #[test]
     fn a_session_bound_or_withholding_is_kept_apart() {
+        use crate::engine::session_spec::is_kept_apart;
         let mut meta = SessionMeta::default();
-        assert!(!kept_apart(&meta));
+        assert!(!is_kept_apart(&meta));
         meta.withheld_tools = vec!["mcp__memory".into()];
-        assert!(kept_apart(&meta));
+        assert!(is_kept_apart(&meta));
         let mut bound = SessionMeta::default();
         bound.params.insert("save".into(), "test".into());
-        assert!(kept_apart(&bound));
-    }
-
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
+        assert!(is_kept_apart(&bound));
     }
 
     /// Each file's count of `patterns`, against the list it must match.
@@ -394,7 +369,7 @@ mod tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
         for dir in ["src", "crates/linggen-engine/src"] {
-            rust_files(&root.join(dir), &mut files);
+            crate::server::lock_scan::rust_files(&root.join(dir), &mut files);
         }
         for file in files {
             let rel = file.strip_prefix(root).unwrap().to_string_lossy().to_string();

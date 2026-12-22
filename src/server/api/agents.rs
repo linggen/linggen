@@ -1,7 +1,6 @@
 use crate::extensions::agents::parse_agent_markdown;
 use crate::server::chat::helpers::{emit_queue_updated, queue_key};
 use crate::server::{ServerEvent, ServerState};
-use crate::state_fs::StateFile;
 use axum::{
     extract::{Query, State},
     http::StatusCode,
@@ -13,49 +12,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use super::{canonical_project_root, ProjectQuery};
-
-#[derive(Deserialize)]
-pub(crate) struct TaskRequest {
-    project_root: String,
-    agent_id: String,
-    task: String,
-}
-
-pub(crate) async fn set_task(
-    State(state): State<Arc<ServerState>>,
-    Json(req): Json<TaskRequest>,
-) -> impl IntoResponse {
-    let root = PathBuf::from(&req.project_root);
-
-    match state
-        .manager
-        .get_or_create_session_agent("default", &root, &req.agent_id)
-        .await
-    {
-        Ok(agent) => {
-            let mut engine = agent.lock().await;
-            engine.set_task(req.task.clone());
-
-            // Persist planning task — all agents can finalize now.
-            {
-                if let Ok(ctx) = state.manager.get_or_create_project(root).await {
-                    let planning_task = StateFile::PmTask {
-                        id: format!("plan-{}", crate::util::now_ts_secs()),
-                        status: "active".to_string(),
-                        assigned_tasks: Vec::new(),
-                    };
-                    let _ = ctx
-                        .state_fs
-                        .write_file("active.md", &planning_task, &req.task);
-                    let _ = state.events_tx.send(ServerEvent::StateUpdated);
-                }
-            }
-
-            StatusCode::OK.into_response()
-        }
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
-}
 
 #[derive(Deserialize)]
 pub(crate) struct CancelRunRequest {
@@ -362,9 +318,7 @@ pub(crate) async fn upsert_agent_file_api(
     if let Err(err) = std::fs::write(&full_path, &req.content) {
         return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
     }
-    if let Err(err) = state.manager.invalidate_agent_cache(&root, None).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
-    }
+    state.manager.mark_agents_changed();
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
     Json(AgentFileWriteResponse {
         path: rel,
@@ -391,26 +345,9 @@ pub(crate) async fn delete_agent_file_api(
     if let Err(err) = std::fs::remove_file(&full_path) {
         return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
     }
-    if let Err(err) = state.manager.invalidate_agent_cache(&root, None).await {
-        return (StatusCode::INTERNAL_SERVER_ERROR, err.to_string()).into_response();
-    }
+    state.manager.mark_agents_changed();
     let _ = state.events_tx.send(ServerEvent::StateUpdated);
     StatusCode::OK.into_response()
-}
-
-/// Reload agents from disk by invalidating the agent cache.
-pub(crate) async fn reload_agents(
-    State(state): State<Arc<ServerState>>,
-    Json(body): Json<serde_json::Value>,
-) -> impl IntoResponse {
-    let project_root = body.get("project_root").and_then(|v| v.as_str());
-    if let Some(root) = project_root {
-        let root_buf = std::path::PathBuf::from(root);
-        let _ = state.manager.invalidate_agent_cache(&root_buf, None).await;
-    }
-    state.manager.load_met_declarations().await;
-    let _ = state.events_tx.send(ServerEvent::StateUpdated);
-    Json(serde_json::json!({ "ok": true })).into_response()
 }
 
 /// Cancel any pending AskUser questions for the cancelled runs so

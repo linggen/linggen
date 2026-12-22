@@ -2,7 +2,7 @@
  * Agents, models, skills, runs, and live activity state.
  */
 import { create } from 'zustand';
-import type { AgentInfo, AgentRunInfo, AgentTreeItem, ModelInfo, RuntimeModelInfo, SkillInfo } from '../types';
+import type { AgentInfo, AgentRunInfo, ModelInfo, RuntimeModelInfo, SkillInfo } from '../types';
 import { apiGet } from '../lib/api';
 import { useSessionStore } from './sessionStore';
 import { TOKEN_RATE_WINDOW_MS } from '../lib/messageUtils';
@@ -36,7 +36,6 @@ interface ServerState {
    *  One shared copy; refreshRuntimeModels() re-reads it. */
   runtimeModels: RuntimeModelInfo[];
   /** The last read of it failed (the list shown, if any, is the one before). */
-  runtimeModelsFailed: boolean;
   refreshRuntimeModels: () => Promise<void>;
   defaultModels: string[];
   /** The owner's chat's starting mode, as page state says (`default_approval_mode`); null until told. */
@@ -48,10 +47,7 @@ interface ServerState {
   runPlaces: Record<string, string>;
   selectedAgent: string;
   sessionTokens: { prompt: number; completion: number };
-  cancellingRunIds: Record<string, boolean>;
   reloadingSkills: boolean;
-  reloadingAgents: boolean;
-  agentTreesByProject: Record<string, Record<string, AgentTreeItem>>;
 
   // Agent activity (live status) — all keyed by **session ID**, not agent name.
   // Whether a session is busy is never stored: `isSessionBusy` derives it
@@ -98,7 +94,6 @@ interface ServerState {
   setBusySessions: (busy: Record<string, string>) => void;
   setAgentStatusText: (updater: StateSetter<Record<string, string>>) => void;
   setAgentContext: (updater: StateSetter<Record<string, { tokens: number; messages: number; tokenLimit?: number }>>) => void;
-  resetStatus: () => void;
   recordTokenEvent: () => void;
   recomputeTokenRate: (nowMs?: number) => void;
 
@@ -109,7 +104,6 @@ interface ServerState {
   setDefaultModel: (modelId: string) => Promise<void>;
   fetchSkills: () => Promise<void>;
   reloadSkills: () => Promise<void>;
-  reloadAgents: () => Promise<void>;
   fetchAgentRuns: () => Promise<void>;
   cancelAgentRun: (runId: string) => Promise<void>;
   fetchSessionTokens: () => Promise<void>;
@@ -136,24 +130,19 @@ export const useServerStore = create<ServerState>((set, get) => ({
   agentRuns: [],
   runPlaces: {},
   runtimeModels: [],
-  runtimeModelsFailed: false,
   refreshRuntimeModels: async () => {
     try {
       const ms = await apiGet<RuntimeModelInfo[]>('/api/models');
-      set({ runtimeModels: Array.isArray(ms) ? ms : [], runtimeModelsFailed: false });
+      set({ runtimeModels: Array.isArray(ms) ? ms : [] });
     } catch {
-      // Keep the last list, and say so: the page must not look empty.
-      set({ runtimeModelsFailed: true });
+      // Keep the last list: the page must not look empty.
     }
   },
   // The member the person picked to speak with in this chat; '' = whoever
   // the session answers with by default (`lib/sessionMembers`).
   selectedAgent: '',
   sessionTokens: { prompt: 0, completion: 0 },
-  cancellingRunIds: {},
   reloadingSkills: false,
-  reloadingAgents: false,
-  agentTreesByProject: {},
 
   busySessions: {},
   agentStatusText: {},
@@ -199,7 +188,6 @@ export const useServerStore = create<ServerState>((set, get) => ({
   setAgentContext: (updater) => set((s) => ({
     agentContext: typeof updater === 'function' ? updater(s.agentContext) : updater,
   })),
-  resetStatus: () => set({ busySessions: {}, agentStatusText: {} }),
   recordTokenEvent: () => {
     agentTracker.recordTokenSample(1);
   },
@@ -238,36 +226,16 @@ export const useServerStore = create<ServerState>((set, get) => ({
     }
   },
 
-  reloadAgents: async () => {
-    set({ reloadingAgents: true });
-    try {
-      const { selectedProjectRoot } = useSessionStore.getState();
-      await agentsApi.reload(selectedProjectRoot || undefined);
-      await get().fetchAgents(selectedProjectRoot || undefined);
-    } catch (e) {
-      console.error('Failed to reload agents:', e);
-    } finally {
-      set({ reloadingAgents: false });
-    }
-  },
-
   // Data arrives via page_state push — no HTTP fetch needed
   fetchAgentRuns: async () => {},
 
   cancelAgentRun: async (runId) => {
     if (!runId) return;
-    set((s) => ({ cancellingRunIds: { ...s.cancellingRunIds, [runId]: true } }));
     try {
       await agentsApi.cancelRun(runId);
       await get().fetchAgentRuns();
     } catch (e) {
       console.error(`Error cancelling run ${runId}:`, e);
-    } finally {
-      set((s) => {
-        const next = { ...s.cancellingRunIds };
-        delete next[runId];
-        return { cancellingRunIds: next };
-      });
     }
   },
 

@@ -389,14 +389,3 @@ export const WORDS = {
   modeAsk: 'Ask',
   modeAuto: 'Auto',
 } as const;
-
-/** Every sentence of `WORDS`, flat — what the tests walk. */
-export function allWords(): string[] {
-  const out: string[] = [];
-  const walk = (value: unknown) => {
-    if (typeof value === 'string') out.push(value);
-    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
-  };
-  walk(WORDS);
-  return out;
-}

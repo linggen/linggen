@@ -100,7 +100,6 @@ fn map_event(
         RoomChat { .. } if !rooms_on => None,
         PetVoice { .. } | PetSpeak { .. } | PetExpress { .. } => pet::map(event, ui),
         Message { .. }
-        | SessionReset { .. }
         | Token { .. }
         | TextSegment { .. }
         | ContentBlockStart { .. }

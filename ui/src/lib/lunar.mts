@@ -68,18 +68,6 @@ export const LUNAR: Record<number, string> = {
   2049: '02020101011011010', 2050: '012330101010110110', 2051: '02110100100110111',
 };
 
-/// The 节气 in effect on a date (Beijing time): the last one that fell on or
-/// before it — a 节气 stands until the next (they come every 14–16 days).
-export function termAt(y: number, m: number, d: number): Term | null {
-  const n = jdOfDay(y, m, d);
-  for (let back = 0; back < 17; back++) {
-    const { y: yy, m: mm, d: dd } = dayOfJd(n - back);
-    const t = termOf(yy, mm, dd);
-    if (t) return t;
-  }
-  return null;
-}
-
 /// The 节气 in effect, which day of it this is (1 = its own day), and the next
 /// one with its date — or null outside the terms' reach.
 export function termSpan(y: number, m: number, d: number): { term: Term; day: number; next: { term: Term; on: Ymd } } | null {
@@ -118,21 +106,6 @@ export function lunarOf(y: number, m: number, d: number, rows: Record<number, st
   return null;
 }
 
-/// A lunar date's civil date {y, m, d} (the regular month, never the leap).
-export function solarOf(year: number, month: number, day: number, rows: Record<number, string> = LUNAR): Ymd | null {
-  const row = rows[year];
-  if (!row) return null;
-  const leap = parseInt(row[4], 16), lens = row.slice(5);
-  let at = jdOfDay(year, Number(row.slice(0, 2)), Number(row.slice(2, 4))), n = 0;
-  for (let i = 0; i < lens.length; i++) {
-    const isLeap = leap > 0 && i === leap;
-    if (!isLeap) n++;
-    if (n === month && !isLeap) return dayOfJd(at + day - 1);
-    at += lens[i] === '1' ? 30 : 29;
-  }
-  return null;
-}
-
 /* The festivals by date: lunar (month/day), civil, by 节气, and by the nth
    weekday of a month where the day differs by country (感恩节: Canada's
    second Monday of October, the US's fourth Thursday of November; elsewhere
@@ -143,9 +116,6 @@ const CIVIL_DAYS: Record<string, string> = { '1/1': 'yuandan', '2/14': 'qingrenj
 const TERM_DAYS: Record<string, string> = { qingming: 'qingming' };
 /* id → { country: [month, weekday (0 = Sunday), nth] }. */
 const NTH_WEEKDAYS: Record<string, Record<string, [number, number, number]>> = { ganenjie: { CA: [10, 1, 2], US: [11, 4, 4] } };
-
-/// Every festival id the calendar can name.
-export const FESTIVAL_IDS = ['chuxi', 'chunjie', 'yuanxiao', ...new Set([...Object.values(LUNAR_DAYS), ...Object.values(CIVIL_DAYS), ...Object.values(TERM_DAYS), ...Object.keys(NTH_WEEKDAYS)])].filter((id, i, all) => all.indexOf(id) === i);
 
 /// The day of the month of a month's nth weekday (0 = Sunday).
 export function nthWeekday(y: number, m: number, weekday: number, nth: number): number {

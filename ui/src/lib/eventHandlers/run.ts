@@ -5,12 +5,14 @@ import { useInteractionStore } from '../../stores/interactionStore';
 import { agentTracker } from '../agentTracker';
 import { getSessionId, runOf } from './_shared';
 import { markRunsCompletedForSession } from './chat';
+import { catchUp } from './pageState';
 
 export function handleRun(item: UiEventOf<'run'>): void {
   switch (item.phase) {
     case 'sync':
+      return; // the state itself comes as page_state
     case 'resync':
-      // sync/resync are now handled by server-pushed page_state — no HTTP fetches needed.
+      catchUp();
       return;
     case 'outcome':
       handleRunOutcome(item);

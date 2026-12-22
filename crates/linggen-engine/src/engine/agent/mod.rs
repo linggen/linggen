@@ -10,19 +10,18 @@ use turn_line::TurnLine;
 use crate::engine::skill::SkillRegistry;
 use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode, Plan};
 use crate::provider::models::ModelManager;
-use crate::state_fs::{SessionStore, StateFile, StateFs};
+use crate::state_fs::SessionStore;
 use crate::util::LockExt;
 
 pub use crate::agent_ids::{COMPANION_AGENT_ID, LEAD_AGENT_ID};
 use anyhow::Result;
-use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use tokio::sync::{mpsc, Mutex, RwLock};
 use tokio::time::Instant;
-use tracing::{info, warn};
+use tracing::warn;
 
 pub mod event;
 pub mod locks;
@@ -40,15 +39,12 @@ pub use crate::front::Front;
 pub use presence::{Beat, Presence, PresenceBoard, USER_TURN_SURFACE};
 pub use runs::{AgentRunRecord, AgentRunStatus, RunStore};
 
-pub struct ProjectContext {
-    pub agents: Mutex<HashMap<String, Arc<Mutex<AgentEngine>>>>,
-    pub state_fs: StateFs,
-}
-
 pub struct AgentManager {
     config: RwLock<Config>,
     config_dir: Option<PathBuf>,
-    pub projects: Mutex<HashMap<String, Arc<ProjectContext>>>,
+    /// The folders opened since the engine started, canonical: a file route
+    /// reads under one of these or a session's own (`opened_folders`).
+    opened: std::sync::Mutex<HashSet<PathBuf>>,
     pub locks: Mutex<LockManager>,
     pub models: RwLock<Arc<ModelManager>>,
     /// Mission lookup. The daemon's loader implements it; editing and
@@ -63,9 +59,10 @@ pub struct AgentManager {
     /// Live engines, one per (session, member agent, side of Ling). Private:
     /// engines are added by `get_or_create_session_agent` (the text side)
     /// and `voice_engine` (a live talk's), and removed only with their
-    /// session (`remove_session_engine`). A change of settings, models or
-    /// skills never drops them — it is `mark_settings_changed` /
-    /// `mark_skills_changed`, and each engine reads it at its next turn.
+    /// session (`remove_session_engine`). A change of settings, models,
+    /// skills or agent files never drops them — it is `mark_settings_changed` /
+    /// `mark_skills_changed` / `mark_agents_changed`, and each engine reads
+    /// it at its next turn.
     session_engines: Mutex<HashMap<(String, String, Side), Arc<Mutex<AgentEngine>>>>,
     /// Each session's turn lock: one turn of the text side runs at a time in
     /// a session, whichever member's. Held for the whole turn, taken before
@@ -74,7 +71,6 @@ pub struct AgentManager {
     /// Each session's floor: held by a live talk for its whole length, and
     /// by every turn that waits for one (`turn_line`).
     session_floors: std::sync::Mutex<HashMap<String, Arc<Mutex<()>>>>,
-    working_places: Mutex<HashMap<String, HashMap<String, WorkingPlaceEntry>>>,
     cancelled_runs: Mutex<HashSet<String>>,
     /// Per-tool-block cancellation flags (block_id → AtomicBool).
     tool_cancel_flags: std::sync::Mutex<HashMap<String, Arc<AtomicBool>>>,
@@ -117,8 +113,9 @@ pub struct AgentManager {
     /// her voice's fan-out, which is sync, reads it per line.
     daily_session: AtomicBool,
     /// How many times what engines read from outside themselves has changed
-    /// since boot: the skills on disk or the settings and models. Only
-    /// [`Self::mark_skills_changed`] and [`Self::mark_settings_changed`] move
+    /// since boot: the skills or agent files on disk, or the settings and
+    /// models. Only [`Self::mark_skills_changed`],
+    /// [`Self::mark_settings_changed`] and [`Self::mark_agents_changed`] move
     /// it; each engine compares it at its next turn and reads again
     /// (`read_changes_if_any`).
     changes_generation: std::sync::atomic::AtomicU64,
@@ -141,15 +138,6 @@ pub struct PendingPlan {
 
 fn plan_key(project_root: &str, session_id: Option<&str>, agent_id: &str) -> String {
     format!("{}|{}|{}", project_root, session_id.unwrap_or("default"), agent_id)
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct WorkingPlaceEntry {
-    pub repo_path: String,
-    pub file_path: String,
-    pub agent_id: String,
-    pub run_id: Option<String>,
-    pub last_modified: u64,
 }
 
 impl AgentManager {
@@ -186,7 +174,7 @@ impl AgentManager {
     /// a Task child, the parent's model (`AgentEngine::run_as_child`) — or the
     /// routing default. The one place "does this agent declare a model" is
     /// decided; `resolve_model_id` starts from it.
-    fn declared_model(
+    pub(crate) fn declared_model(
         config: &Config,
         models: &ModelManager,
         agent_id: &str,
@@ -347,14 +335,6 @@ impl AgentManager {
             agent_spec.spec.model.clone(),
             true,
         )?;
-        let declares_own_model = Self::declared_model(
-            &config,
-            &models,
-            normalized_id,
-            agent_spec.spec.model.clone(),
-        )
-        .is_some();
-
         let mut engine = AgentEngine::new(
             EngineConfig::from_app_config(&config, project_root.to_path_buf(), self.interface_mode),
             models,
@@ -362,7 +342,7 @@ impl AgentManager {
             AgentRole::Lead,
         )?;
 
-        engine.declares_own_model = declares_own_model;
+        engine.spec_root = Some(project_root.to_path_buf());
         engine.set_spec(
             normalized_id.to_string(),
             agent_spec.spec,
@@ -406,13 +386,12 @@ impl AgentManager {
             Arc::new(Self {
                 config: RwLock::new(config),
                 config_dir,
-                projects: Mutex::new(HashMap::new()),
+                opened: Default::default(),
                 locks: Mutex::new(LockManager::new()),
                 models: RwLock::new(models),
                 missions,
                 skills,
                 agents,
-                working_places: Mutex::new(HashMap::new()),
                 cancelled_runs: Mutex::new(HashSet::new()),
                 tool_cancel_flags: std::sync::Mutex::new(HashMap::new()),
                 events: tx,
@@ -459,6 +438,13 @@ impl AgentManager {
     /// `apply_config` and the server's `reload_models`, the two places the
     /// settings or models are replaced.
     pub fn mark_settings_changed(&self) {
+        self.mark_changed();
+    }
+
+    /// An agent's file was saved or removed: every engine reads its own
+    /// again at its next turn — dropping none, as for skills. Called by the
+    /// two routes that write agent files.
+    pub fn mark_agents_changed(&self) {
         self.mark_changed();
     }
 
@@ -644,24 +630,18 @@ impl AgentManager {
             .cloned()
     }
 
-    pub async fn get_or_create_project(&self, root: PathBuf) -> Result<Arc<ProjectContext>> {
+    /// A turn, or this process, works in `root`.
+    pub fn open_folder(&self, root: &Path) -> Result<()> {
         let root = root
             .canonicalize()
             .map_err(|e| anyhow::anyhow!("Invalid project path: {}", e))?;
-        let mut projects = self.projects.lock().await;
-        let key = root.to_string_lossy().to_string();
-        if let Some(ctx) = projects.get(&key) {
-            return Ok(ctx.clone());
-        }
+        self.opened.lock_ok().insert(root);
+        Ok(())
+    }
 
-        let state_fs = StateFs::new(root.clone());
-        let ctx = Arc::new(ProjectContext {
-            agents: Mutex::new(HashMap::new()),
-            state_fs,
-        });
-
-        projects.insert(key, ctx.clone());
-        Ok(ctx)
+    /// The folders [`Self::open_folder`] was told of.
+    pub fn opened_folders(&self) -> Vec<PathBuf> {
+        self.opened.lock_ok().iter().cloned().collect()
     }
 
     /// Get or create `agent_id`'s engine in a session — one per member, its
@@ -1012,78 +992,6 @@ impl AgentManager {
         matches!(self.agents.find(project_root, agent_id).await, Ok(Some(_)))
     }
 
-    pub async fn invalidate_agent_cache(
-        &self,
-        project_root: &PathBuf,
-        agent_id: Option<&str>,
-    ) -> Result<()> {
-        let project_root = Self::canonical_project_root(project_root);
-        let key = project_root.to_string_lossy().to_string();
-        let ctx = {
-            let projects = self.projects.lock().await;
-            projects.get(&key).cloned()
-        };
-        let Some(ctx) = ctx else {
-            return Ok(());
-        };
-
-        let mut agents = ctx.agents.lock().await;
-        if let Some(agent_id) = agent_id {
-            let normalized = Self::normalize_agent_id(agent_id);
-            agents.remove(&normalized);
-            info!("Invalidated cached agent '{}' for {}", normalized, key);
-        } else {
-            agents.clear();
-            info!("Invalidated all cached agents for {}", key);
-        }
-        Ok(())
-    }
-
-    pub async fn upsert_working_place(
-        &self,
-        repo_path: &str,
-        agent_id: &str,
-        file_path: &str,
-        run_id: Option<String>,
-    ) {
-        let now = crate::util::now_ts_secs();
-        let entry = WorkingPlaceEntry {
-            repo_path: repo_path.to_string(),
-            file_path: file_path.to_string(),
-            agent_id: agent_id.to_string(),
-            run_id,
-            last_modified: now,
-        };
-        let mut places = self.working_places.lock().await;
-        let repo = places.entry(repo_path.to_string()).or_default();
-        // Key by run_id when available to avoid collision when the same agent runs
-        // in multiple sessions simultaneously.
-        let key = entry.run_id.as_deref().unwrap_or(agent_id).to_string();
-        repo.insert(key, entry);
-    }
-
-    /// A run's working paths are kept per run and cleared when that run ends.
-    pub async fn clear_working_place_for_run(&self, run_id: &str) {
-        let mut places = self.working_places.lock().await;
-        let repos: Vec<String> = places.keys().cloned().collect();
-        for repo in repos {
-            if let Some(repo_map) = places.get_mut(&repo) {
-                repo_map.retain(|_, entry| entry.run_id.as_deref() != Some(run_id));
-                if repo_map.is_empty() {
-                    places.remove(&repo);
-                }
-            }
-        }
-    }
-
-    pub async fn list_working_places_for_repo(&self, repo_path: &str) -> Vec<WorkingPlaceEntry> {
-        let places = self.working_places.lock().await;
-        places
-            .get(repo_path)
-            .map(|repo| repo.values().cloned().collect())
-            .unwrap_or_default()
-    }
-
     pub async fn get_config_snapshot(&self) -> Config {
         self.config.read().await.clone()
     }
@@ -1153,16 +1061,7 @@ impl AgentManager {
             crate::logging::set_log_level(level);
         }
 
-        // Project-level cached agents are rebuilt on next use; session
-        // engines are kept — each reads the new settings at its next turn.
-        let keys: Vec<String> = {
-            let projects = self.projects.lock().await;
-            projects.keys().cloned().collect()
-        };
-        for key in keys {
-            let root = PathBuf::from(&key);
-            let _ = self.invalidate_agent_cache(&root, None).await;
-        }
+        // Session engines are kept: each reads the new settings at its next turn.
         self.mark_settings_changed();
 
         let _ = self.events.send((AgentEvent::StateUpdated, None));
@@ -1263,62 +1162,6 @@ impl AgentManager {
     pub async fn update_agent_activity(&self, project_root: &str, agent_id: &str) {
         let key = format!("{}|{}", project_root, agent_id);
         self.last_activity.lock().await.insert(key, Instant::now());
-    }
-
-    pub async fn sync_world_state(&self, project_root: &Path) -> Result<()> {
-        let project_root = project_root
-            .canonicalize()
-            .unwrap_or_else(|_| project_root.to_path_buf());
-        let ctx = self.get_or_create_project(project_root.clone()).await?;
-        let tasks = ctx.state_fs.list_tasks()?;
-        // All agents are patch-capable; pick the first.
-        let patch_agent_id = self
-            .list_agent_specs(&project_root)
-            .await?
-            .into_iter()
-            .next()
-            .map(|entry| entry.agent_id);
-
-        let active_patch_task = tasks.iter().find(|(meta, _)| match meta {
-            StateFile::CoderTask {
-                status,
-                assigned_to,
-                ..
-            } => {
-                status == "active"
-                    && patch_agent_id
-                        .as_ref()
-                        .map(|agent_id| assigned_to == agent_id)
-                        .unwrap_or(false)
-            }
-            _ => false,
-        });
-
-        if let Some((StateFile::CoderTask { id, .. }, body)) = active_patch_task {
-            let Some(patch_agent_id) = patch_agent_id else {
-                return Ok(());
-            };
-            // Drop the agents-map guard before waiting on the engine (held
-            // for a whole turn).
-            let worker = ctx.agents.lock().await.get(&patch_agent_id).cloned();
-            if let Some(worker) = worker {
-                let mut engine = worker.lock().await;
-                let current_task = engine.get_task();
-                if current_task.as_deref() != Some(body) {
-                    tracing::info!("Syncing active task {} to {} agent", id, patch_agent_id);
-                    engine.set_task(body.clone());
-                    let _ = self.events.send((
-                        AgentEvent::TaskUpdate {
-                            agent_id: patch_agent_id,
-                            task: body.clone(),
-                        },
-                        None,
-                    ));
-                }
-            }
-        }
-
-        Ok(())
     }
 }
 

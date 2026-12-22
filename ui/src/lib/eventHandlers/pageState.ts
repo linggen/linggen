@@ -43,7 +43,7 @@ function pageFacts(): PageFacts {
   return {
     replying: isSessionBusy(useServerStore.getState(), sid),
     awaitingAnswer: !!pendingPlan || (!!sid && (askQueues[sid]?.length ?? 0) > 0),
-    dialogOpen: ui.modelPickerOpen || ui.showAgentSpecEditor || !!ui.selectedFilePath,
+    dialogOpen: ui.modelPickerOpen,
   };
 }
 
@@ -87,7 +87,6 @@ function applyGlobalLists(ps: PageState): void {
   if (ps.default_models) useServerStore.setState({ defaultModels: ps.default_models });
   if (ps.default_approval_mode) useServerStore.setState({ defaultApproval: ps.default_approval_mode });
   if (ps.skills) useServerStore.setState({ skills: ps.skills, skillsLoaded: true });
-  if (ps.missions) useUiStore.getState().bumpMissionRefreshKey();
 }
 
 function applyPendingAskUser(ps: PageState): void {
@@ -193,8 +192,21 @@ const STREAM_STATE_STALE_MS = 15_000;
  *  interrupted — the chat just showed "Musing for 58s" as if it finished. */
 let busyBeforeReconnect: string | null = null;
 
-/** Called on reconnect, BEFORE the client's optimistic flags are cleared. */
-export function armInterruptCheck(): void {
+/** The page missed events — the link dropped (`useTransport`), or this device
+ *  fell behind the engine (`run` / `resync`): load the visible chat again and
+ *  let go of what only a missed event would have ended. A pending send either
+ *  reached the server (the pushed page_state's run record re-drives the
+ *  spinner) or died with it (no TurnComplete is coming, the spinner would
+ *  tick forever); a generating bubble is finalized the same way. */
+export function catchUp(): void {
+  void useChatStore.getState().fetchSessionState();
+  armInterruptCheck();
+  useServerStore.setState({ pendingSends: {}, pendingSendAgents: {} });
+  useChatStore.getState().finalizeAllGenerating();
+}
+
+/** Called BEFORE the client's optimistic flags are cleared. */
+function armInterruptCheck(): void {
   const sid = useSessionStore.getState().activeSessionId;
   const { pendingSends, agentRuns } = useServerStore.getState();
   const busy = !!sid && (

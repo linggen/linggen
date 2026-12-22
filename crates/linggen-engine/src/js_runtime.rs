@@ -165,39 +165,6 @@ impl Drop for Running {
     }
 }
 
-/// A bun to run now: the managed one, else one on PATH. Neither — a fetch is
-/// started and the error says where it stands.
-pub fn bun_now() -> Result<PathBuf> {
-    if let Some(path) = existing_bun() {
-        return Ok(path);
-    }
-    ensure_in_background();
-    match status()["reason"].as_str() {
-        Some(reason) => bail!("Bun could not be fetched ({reason}); it is tried again shortly."),
-        None => bail!("Bun is being prepared; try again in a moment."),
-    }
-}
-
-/// [`bun_now`], waiting for a fetch instead of failing.
-pub async fn bun_ready() -> Result<PathBuf> {
-    match existing_bun() {
-        Some(path) => Ok(path),
-        None => ensure().await,
-    }
-}
-
-fn existing_bun() -> Option<PathBuf> {
-    let managed = bun_bin();
-    if managed.is_file() {
-        return Some(managed);
-    }
-    std::env::var_os("PATH").and_then(|paths| {
-        std::env::split_paths(&paths)
-            .map(|dir| dir.join("bun"))
-            .find(|path| path.is_file())
-    })
-}
-
 async fn fetch_pinned(dest: &Path) -> Result<PathBuf> {
     let (_, _, slug, sha) = BUN_ASSETS
         .iter()

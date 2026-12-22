@@ -80,11 +80,6 @@ pub(crate) trait Provider: Send + Sync {
     ) -> Option<u32> {
         None
     }
-
-    /// The local Ollama client behind this model, if that is what it is.
-    fn as_ollama(&self) -> Option<&OllamaClient> {
-        None
-    }
 }
 
 /// A model still loading answers 503; give it a few seconds.
@@ -232,10 +227,6 @@ impl Provider for OllamaClient {
             .get_or_try_init(|| self.get_model_has_vision(&cfg.model))
             .await?;
         Ok(*value)
-    }
-
-    fn as_ollama(&self) -> Option<&OllamaClient> {
-        Some(self)
     }
 }
 

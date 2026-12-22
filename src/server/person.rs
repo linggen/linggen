@@ -966,17 +966,6 @@ mod tests {
         assert!(!refused("POST", "/api/chat/clear", serde_json::json!({"session_id": theirs})));
     }
 
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for entry in std::fs::read_dir(dir).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, out);
-            } else if path.extension().is_some_and(|e| e == "rs") {
-                out.push(path);
-            }
-        }
-    }
-
     /// The routes that find their session from another id, each asking the
     /// day rule itself (`day_session::may_enter`) with the person the seam
     /// put in its body.
@@ -1016,7 +1005,7 @@ mod tests {
     fn a_session_id_reaches_a_route_only_where_the_seam_looks() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut files = Vec::new();
-        rust_files(&root.join("src/server"), &mut files);
+        crate::server::lock_scan::rust_files(&root.join("src/server"), &mut files);
         let field = regex::Regex::new(r"(?m)^\s*(?:pub(?:\([a-z]+\))?\s+)?([a-z_]*session[a-z_]*)\s*:").unwrap();
         let route = regex::Regex::new(r#"\.route\(\s*"[^"]*\{[^}]*session"#).unwrap();
         let header = regex::Regex::new(r#"headers?\.get\(\s*"[^"]*session"#).unwrap();

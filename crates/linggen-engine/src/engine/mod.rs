@@ -394,9 +394,9 @@ impl AgentEngine {
 
         self.emit_working().await;
 
-        // Sync world state before running the loop if we have a manager
+        // The page may list and search the folder this run works in.
         if let Some(manager) = self.tools.get_manager() {
-            let _ = manager.sync_world_state(&self.cfg.ws_root).await;
+            let _ = manager.open_folder(&self.cfg.ws_root);
         }
 
         // Set up progress channel for streaming Bash output.

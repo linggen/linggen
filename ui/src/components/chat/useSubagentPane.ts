@@ -62,7 +62,6 @@ export function useSubagentPane(messages: ChatMessage[], pendingAskUser: Pending
   return {
     askUserBelongsToSubagent,
     runningCount,
-    itemKeys: items.map((item) => item.key),
     itemCount: items.length,
     paneVisible,
     setReading,

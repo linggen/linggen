@@ -175,41 +175,11 @@ export interface PersistedMeta {
 export interface SessionState {
   /** What the session's model calls used and cost (lib/spend.mts). */
   usage?: import('./lib/spend.mts').SessionSpend;
-  active_task: [PersistedMeta, string] | null;
-  user_stories: [PersistedMeta, string] | null;
-  tasks: [PersistedMeta, string][];
   messages: [PersistedMeta, string][];
   /** What the answers' `[turn2image1]` numbers resolve to (lib/answerRefs.mts). */
   refs?: Record<string, import('./lib/answerRefs.mts').AnswerRef>;
   agent_status?: string;
   plan_status?: string;
-}
-
-export interface AgentTreeItem {
-  type: 'file' | 'dir';
-  agent?: string;
-  status?: string;
-  path?: string;
-  last_modified?: number;
-  children?: Record<string, AgentTreeItem>;
-}
-
-export interface AgentWorkInfo {
-  path: string;
-  file: string;
-  folder: string;
-  status: string;
-  activeCount: number;
-}
-
-export interface SubagentInfo {
-  id: string;
-  status: string;
-  path: string;
-  file: string;
-  folder: string;
-  activeCount: number;
-  paths: string[];
 }
 
 /** @deprecated Use SkillInfoFull instead */
@@ -290,15 +260,6 @@ export interface AppConfig {
   pet?: { enabled?: boolean; pet?: string; show_text?: boolean; recall_count?: number; recall_min_score?: number; model?: string; voice?: string; muted?: boolean; unprompted_per_hour?: number; quiet_hours?: string };
 }
 
-export type ModelHealthStatus = 'healthy' | 'quota_exhausted' | 'down' | 'unknown';
-
-export interface ModelHealthInfo {
-  id: string;
-  health: ModelHealthStatus;
-  last_error?: string | null;
-  since_secs?: number | null;
-  context_window?: number | null;
-}
 
 export interface ModelConfigUI {
   id: string;

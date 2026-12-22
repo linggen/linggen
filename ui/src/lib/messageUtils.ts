@@ -14,9 +14,6 @@ import { stripOfferMarkers } from './petOffers.mts';
 import { dropLiveEchoes, idsDecide, normalizeFrom, normalizeMessageTextForDedup, sameMessageContent } from './rowIdentity.mts';
 import { dedupeActivityEntries, isProgressLineText, summarizeCollapsedActivity } from '../components/chat/utils/activity';
 
-// Re-export agent tree utilities (extracted to agentTreeUtils.ts)
-export { buildAgentWorkInfo, normalizeAgentStatus, buildSubagentInfos } from './agentTreeUtils';
-
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
@@ -44,7 +41,6 @@ export const parseToolNameFromParsedPayload = (parsed: ToolPayload | null | unde
   }
   if (
     typeof parsed?.type === 'string' &&
-    parsed.type !== 'finalize_task' &&
     parsed.args &&
     typeof parsed.args === 'object'
   ) {
@@ -53,28 +49,18 @@ export const parseToolNameFromParsedPayload = (parsed: ToolPayload | null | unde
   return null;
 };
 
-export const parseToolNameFromMessage = (text: string): string | null => {
-  try {
-    const parsed = JSON.parse(text);
-    return parseToolNameFromParsedPayload(parsed);
-  } catch (_e) {
-    // Non-JSON messages are ignored.
-  }
-  return null;
-};
-
 // ---------------------------------------------------------------------------
 // Structured JSON stripping
 // ---------------------------------------------------------------------------
 
-/** Strip embedded structured JSON (plan, tool calls, finalize_task) from text,
+/** Strip embedded structured JSON (plan, tool calls) from text,
  *  handling nested braces correctly via depth counting. */
 export const stripEmbeddedStructuredJson = (text: string): string => {
   // Strip <tool_call>...</tool_call> XML-style blocks (Qwen/Hermes format)
   let result = text.replace(/<\/?tool_call>/g, '');
 
   const MARKERS = [
-    '"type":"plan"', '"type":"tool"', '"type":"finalize_task"',
+    '"type":"plan"', '"type":"tool"',
     '"type": "plan"', '"type": "tool"',
     // Also match {"name":"ToolName","args":...} format
     ...[
@@ -979,4 +965,15 @@ export const collapseProgressMessages = (messages: ChatMessage[]): ChatMessage[]
   }
 
   return out;
+};
+
+/** An agent's status as the engine says it, `idle` for one the page does not know. */
+export const normalizeAgentStatus = (
+  status?: string
+): 'idle' | 'model_loading' | 'thinking' | 'calling_tool' | 'working' => {
+  if (status === 'calling_tool') return 'calling_tool';
+  if (status === 'model_loading') return 'model_loading';
+  if (status === 'thinking') return 'thinking';
+  if (status === 'working') return 'working';
+  return 'idle';
 };

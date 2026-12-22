@@ -349,11 +349,6 @@ export function useChatActions(
       return;
     }
 
-    if (trimmed.startsWith('/user_story ')) {
-      await sessionApi.task(root, agentToUse, trimmed.substring(12).trim());
-      return;
-    }
-
     try {
       // Optimistic spinner trigger — set the pendingSends flag immediately
       // so ChatPanel renders the busy state before the server's first
@@ -541,60 +536,53 @@ export function useChatActions(
     useInteractionStore.getState().setPendingPlan((prev) => prev ? { ...prev, plan_text: text } : prev);
   }, [sendPlanDecision]);
 
+  /** The chat's text to the clipboard. Throws when it cannot: the button that asked says so. */
   const copyChat = useCallback(async () => {
-    try {
-      const root = effectiveProjectRoot(projectRootRef.current);
-      const { activeSessionId: sid } = useSessionStore.getState();
-      const members = useUiStore.getState().sessionMembers;
-      const agent = members.length > 0
-        ? members.map((m) => m.id).join(', ')
-        : chatAgentOf(useServerStore.getState().selectedAgent, members);
-      const msgs = useChatStore.getState().displayMessages;
-      const headerLines = [
-        'Linggen Agent Chat Export', `Project: ${root || '(none)'}`,
-        `Session: ${sid || 'default'}`, `Agents: ${agent}`,
-        `ExportedAt: ${new Date().toISOString()}`, '',
-      ];
-      const body = msgs.map((m) => {
-        const from = m.from || m.role;
-        const to = m.to ? ` → ${m.to}` : '';
-        const lines: string[] = [`[${m.timestamp}] ${from}${to}`];
-        if (m.subagentTree && m.subagentTree.length > 0) {
-          for (const sa of m.subagentTree) {
-            const stats = [];
-            if (sa.toolCount > 0) stats.push(`${sa.toolCount} tool uses`);
-            if (sa.contextTokens > 0) stats.push(`${(sa.contextTokens / 1000).toFixed(1)}k tokens`);
-            lines.push(`  [subagent:${sa.subagentId}] ${sa.task}${stats.length ? ` (${stats.join(', ')})` : ''} — ${sa.status}`);
-          }
+    const root = effectiveProjectRoot(projectRootRef.current);
+    const { activeSessionId: sid } = useSessionStore.getState();
+    const members = useUiStore.getState().sessionMembers;
+    const agent = members.length > 0
+      ? members.map((m) => m.id).join(', ')
+      : chatAgentOf(useServerStore.getState().selectedAgent, members);
+    const msgs = useChatStore.getState().displayMessages;
+    const headerLines = [
+      'Linggen Agent Chat Export', `Project: ${root || '(none)'}`,
+      `Session: ${sid || 'default'}`, `Agents: ${agent}`,
+      `ExportedAt: ${new Date().toISOString()}`, '',
+    ];
+    const body = msgs.map((m) => {
+      const from = m.from || m.role;
+      const to = m.to ? ` → ${m.to}` : '';
+      const lines: string[] = [`[${m.timestamp}] ${from}${to}`];
+      if (m.subagentTree && m.subagentTree.length > 0) {
+        for (const sa of m.subagentTree) {
+          const stats = [];
+          if (sa.toolCount > 0) stats.push(`${sa.toolCount} tool uses`);
+          if (sa.contextTokens > 0) stats.push(`${(sa.contextTokens / 1000).toFixed(1)}k tokens`);
+          lines.push(`  [subagent:${sa.subagentId}] ${sa.task}${stats.length ? ` (${stats.join(', ')})` : ''} — ${sa.status}`);
         }
-        // Prefer structured content blocks for tool calls — they carry the
-        // arg JSON so the export shows `memory_search("user has a cat")`
-        // instead of the bare `Used tool: …`. Fall back to
-        // activityEntries when content blocks aren't present (older
-        // messages, plan output, etc.).
-        const blocks = Array.isArray(m.content) ? m.content : [];
-        const toolBlocks = blocks.filter((b) => b.type === 'tool_use');
-        if (toolBlocks.length > 0) {
-          for (const b of toolBlocks) {
-            const summary = b.args ? contentBlockSummary(b as ContentBlock) : '';
-            lines.push(summary ? `  > ${b.tool}(${summary})` : `  > ${b.tool || 'Tool'}`);
-          }
-        } else {
-          const entries = Array.isArray(m.activityEntries) ? m.activityEntries : [];
-          if (entries.length > 0) { for (const entry of entries) lines.push(`  > ${entry}`); }
-          else if (m.activitySummary) { lines.push(`  > ${m.activitySummary}`); }
+      }
+      // Prefer structured content blocks for tool calls — they carry the
+      // arg JSON so the export shows `memory_search("user has a cat")`
+      // instead of the bare `Used tool: …`. Fall back to
+      // activityEntries when content blocks aren't present (older
+      // messages, plan output, etc.).
+      const blocks = Array.isArray(m.content) ? m.content : [];
+      const toolBlocks = blocks.filter((b) => b.type === 'tool_use');
+      if (toolBlocks.length > 0) {
+        for (const b of toolBlocks) {
+          const summary = b.args ? contentBlockSummary(b as ContentBlock) : '';
+          lines.push(summary ? `  > ${b.tool}(${summary})` : `  > ${b.tool || 'Tool'}`);
         }
-        if (m.text) lines.push(m.text);
-        return lines.join('\n') + '\n';
-      }).join('\n');
-      await navigator.clipboard.writeText(headerLines.join('\n') + body);
-      useUiStore.getState().setCopyChatStatus('copied');
-      window.setTimeout(() => useUiStore.getState().setCopyChatStatus('idle'), 1200);
-    } catch (e) {
-      console.error('Failed to copy chat', e);
-      useUiStore.getState().setCopyChatStatus('error');
-      window.setTimeout(() => useUiStore.getState().setCopyChatStatus('idle'), 1600);
-    }
+      } else {
+        const entries = Array.isArray(m.activityEntries) ? m.activityEntries : [];
+        if (entries.length > 0) { for (const entry of entries) lines.push(`  > ${entry}`); }
+        else if (m.activitySummary) { lines.push(`  > ${m.activitySummary}`); }
+      }
+      if (m.text) lines.push(m.text);
+      return lines.join('\n') + '\n';
+    }).join('\n');
+    await navigator.clipboard.writeText(headerLines.join('\n') + body);
   }, []);
 
   return {

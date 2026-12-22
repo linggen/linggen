@@ -16,7 +16,6 @@ import { useServerStore, isSessionBusy } from '../../stores/serverStore';
 import { useChatStore } from '../../stores/chatStore';
 import { useUiStore } from '../../stores/uiStore';
 import { useInteractionStore } from '../../stores/interactionStore';
-import { buildSubagentInfos } from '../../lib/messageUtils';
 import { usesApi } from '../../lib/endpoints';
 
 export interface ChatWidgetProps {
@@ -54,10 +53,8 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   const memberIds = useMemo(() => sessionMembers.map((m) => m.id), [sessionMembers]);
   const agentContext = useServerStore((s) => s.agentContext);
   const defaultModels = useServerStore((s) => s.defaultModels);
-  const cancellingRunIds = useServerStore((s) => s.cancellingRunIds);
   const tokensPerSec = useServerStore((s) => s.tokensPerSec);
   const isRunning = useServerStore((s) => isSessionBusy(s, sessionId || null));
-  const agentTreesByProject = useServerStore((s) => s.agentTreesByProject);
   const selectedProjectRoot = useSessionStore((s) => s.selectedProjectRoot);
 
   const queuedMessages = useInteractionStore((s) => s.queuedMessages);
@@ -65,7 +62,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   const pendingPlanAgentId = useInteractionStore((s) => s.pendingPlanAgentId);
   const pendingAskUser = useInteractionStore((s) => sessionId ? s.askQueues[sessionId]?.[0] ?? null : null);
   const activePlan = useInteractionStore((s) => s.activePlan);
-  const verboseMode = useUiStore((s) => s.verboseMode);
   const overlay = useUiStore((s) => s.overlay);
   const modelPickerOpen = useUiStore((s) => s.modelPickerOpen);
 
@@ -89,16 +85,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
   } = useChatActions(scrollToBottom, runningMainRunIds, effectiveRoot);
 
   const effectiveSessionId = sessionId || null;
-
-  const mainAgentIds = useMemo(() => agents.map((a) => a.name.toLowerCase()), [agents]);
-  const agentTree = useMemo(
-    () => agentTreesByProject[effectiveRoot] || {},
-    [agentTreesByProject, effectiveRoot],
-  );
-  const subagents = useMemo(
-    () => buildSubagentInfos(agentTree, mainAgentIds),
-    [agentTree, mainAgentIds],
-  );
 
   // --- Model switcher ---
   const switchModel = useCallback(async (modelId: string) => {
@@ -127,11 +113,8 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
         skills={skills}
         agents={agents}
         mainAgents={agents}
-        subagents={subagents}
         runningMainRunIds={runningMainRunIds}
         runningRunIdBySession={runningRunIdBySession}
-        cancellingRunIds={cancellingRunIds}
-        onCancelRun={(id) => useServerStore.getState().cancelAgentRun(id)}
         onCancelAgentRun={(id) => useServerStore.getState().cancelAgentRun(id)}
         isRunning={isRunning}
         onSendMessage={sendChatMessage}
@@ -147,7 +130,6 @@ export const ChatWidget: React.FC<ChatWidgetProps> = ({
         onRespondToAskUser={(questionId, answers) => {
           if (sessionId === useSessionStore.getState().activeSessionId) void respondToAskUser(questionId, answers);
         }}
-        verboseMode={verboseMode}
         overlay={overlay}
         onDismissOverlay={() => { useUiStore.getState().setOverlay(null); useUiStore.getState().setModelPickerOpen(false); }}
         modelPickerOpen={modelPickerOpen}

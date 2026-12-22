@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import {
-  rolePreview, LEVELS, MODES, ROLE_PRESETS, WORDS, allWords, appChoices, appRows, personTitle, splitApps, appsAfterToggle, arrivalLine, deviceLabel, limitFromText, limitText,
+  rolePreview, LEVELS, MODES, ROLE_PRESETS, WORDS, appChoices, appRows, personTitle, splitApps, appsAfterToggle, arrivalLine, deviceLabel, limitFromText, limitText,
   modelRows, modelsAfterToggle, offeredApps, usedLine,
   canDeleteRole, emptyRole, modeLabel, normalizedRole, personRole, replyRoles, roleHolders, roleNameOk, roleUnknown, rolesSupported,
   settingsOfRole, withDefaultMode, withMaximumMode,
@@ -14,6 +14,17 @@ import { translateFrom } from '../src/lib/i18nMatch.mts';
 const ZH: Record<string, string> = new Function(
   readFileSync(new URL('../src/lib/strings-zh.ts', import.meta.url), 'utf8').replace(/^export const ZH[^=]*=/m, 'return '),
 )();
+
+/** Every sentence of `WORDS`, flat — what the tests walk. */
+function allWords(): string[] {
+  const out: string[] = [];
+  const walk = (value: unknown) => {
+    if (typeof value === 'string') out.push(value);
+    else if (value && typeof value === 'object') Object.values(value).forEach(walk);
+  };
+  walk(WORDS);
+  return out;
+}
 
 const installed = [
   { name: 'dice', label: 'Dice', app: true, listed: true },

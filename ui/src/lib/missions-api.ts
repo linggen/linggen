@@ -2,20 +2,6 @@
 import type { CronMission } from '../types';
 import { apiGet, apiPost, apiPut, apiDelete } from './api';
 
-export interface MissionCreateArgs {
-  name?: string;
-  description?: string;
-  schedule: string;
-  prompt?: string;
-  model?: string;
-  cwd?: string;
-  entry?: string;
-  permission_mode?: string;
-  permission_paths?: string[];
-  permission_warning?: string;
-  allowed_tools?: string[];
-}
-
 export async function fetchMissions(): Promise<CronMission[]> {
   try {
     const data = await apiGet<{ missions?: CronMission[] }>('/api/missions');

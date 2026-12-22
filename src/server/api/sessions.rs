@@ -391,9 +391,6 @@ pub(crate) async fn get_skill_session_state(
         mapped.iter().filter_map(|row| row[1].as_str()),
     );
     Json(serde_json::json!({
-        "active_task": null,
-        "user_stories": null,
-        "tasks": [],
         "messages": mapped,
         "refs": refs
     }))

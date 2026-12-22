@@ -1,8 +1,8 @@
 // Which messages the panel shows: the session's thread — every member's
 // conversation (split into a stable finished part and the streaming row) —
-// its queue, and the open subagent drawer's messages.
+// and its queue.
 import { useMemo } from 'react';
-import type { ChatMessage, QueuedChatItem, SubagentInfo } from '../../types';
+import type { ChatMessage, QueuedChatItem } from '../../types';
 import { useSessionStore } from '../../stores/sessionStore';
 import { useStableArray } from '../../hooks/useStableArray';
 import { normalizeAgentKey, sortMessagesByTime, collapseProgressMessages } from '../../lib/messageUtils';
@@ -11,27 +11,13 @@ import { useServerStore } from '../../stores/serverStore';
 import { pagePlace } from '../../lib/dayFold.mts';
 import { selectMainChatRows } from '../../lib/chatRows.mts';
 
-const involves = (msg: ChatMessage, id: string) =>
-  normalizeAgentKey(msg.from || msg.role) === id || normalizeAgentKey(msg.to || '') === id;
-
-function matchesFilter(msg: ChatMessage, q: string): boolean {
-  return (
-    msg.text.toLowerCase().includes(q) ||
-    normalizeAgentKey(msg.from || msg.role).includes(q) ||
-    normalizeAgentKey(msg.to || '').includes(q)
-  );
-}
-
 export function useChatFilters(opts: {
   chatMessages: ChatMessage[];
   queuedMessages: QueuedChatItem[];
   selectedAgent: string;
   mainAgentIds: readonly string[];
-  subagents: SubagentInfo[];
-  openSubagentId: string | null;
-  subagentMessageFilter: string;
 }) {
-  const { chatMessages, queuedMessages, selectedAgent, mainAgentIds, subagents, openSubagentId, subagentMessageFilter } = opts;
+  const { chatMessages, queuedMessages, selectedAgent, mainAgentIds } = opts;
   const isMissionSession = useSessionStore((s) => s.isMissionSession);
   const here = useSessionStore((s) => pagePlace(s.isSkillSession ? s.activeSkillName : null));
   const runPlaces = useServerStore((s) => s.runPlaces);
@@ -64,17 +50,5 @@ export function useChatFilters(opts: {
     [queuedMessages, selected, mainAgentIds],
   );
 
-  const selectedSubagent = useMemo(
-    () => subagents.find((sub) => sub.id === openSubagentId) || null,
-    [subagents, openSubagentId],
-  );
-  const filteredSubagentMessages = useMemo(() => {
-    if (!selectedSubagent) return [];
-    const id = normalizeAgentKey(selectedSubagent.id);
-    const mine = sortMessagesByTime(chatMessages.filter((m) => involves(m, id)));
-    const q = subagentMessageFilter.trim().toLowerCase();
-    return q ? mine.filter((m) => matchesFilter(m, q)) : mine;
-  }, [chatMessages, selectedSubagent, subagentMessageFilter]);
-
-  return { filteredMainMessages, historicalMessages, streamingMessage, visibleQueued, selectedSubagent, filteredSubagentMessages };
+  return { filteredMainMessages, historicalMessages, streamingMessage, visibleQueued };
 }

@@ -20,10 +20,9 @@ use serde_json::{json, Value};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// The read-aloud model and voice Linggen Cloud offers (its card's line,
-/// `providers_view::cloud_uses`), and the site writes them last on its side (`cloudTts.ts`). Yinyue's voice.
+/// The read-aloud model Linggen Cloud offers (its card's line,
+/// `providers_view::cloud_uses`); the site writes it, and the voice, last on its side (`cloudTts.ts`).
 pub const SPEECH_MODEL: &str = "qwen3-tts-flash";
-pub const SPEECH_VOICE: &str = "Serena";
 
 /// Why Linggen Cloud's voice was not given. A fixed word each.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

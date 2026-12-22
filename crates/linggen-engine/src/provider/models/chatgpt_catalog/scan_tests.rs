@@ -4,7 +4,7 @@
 //! change to the snapshot, not to the code. Comments and test code are free
 //! to name ids.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 /// What a literal must not say outside the catalog.
 fn offence(literal: &str) -> Option<&'static str> {
@@ -106,28 +106,14 @@ fn end_of_block(lines: &[&str], start: usize) -> usize {
     lines.len()
 }
 
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            rust_files(&path, out);
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
-
 /// Every offending literal in the engine's non-test source outside the
 /// catalog, as `file:line: what — literal`.
 fn offences() -> Vec<String> {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize().expect("crate dir");
     let repo = crate_dir.join("../..").canonicalize().expect("repo root");
     let mut files = Vec::new();
-    rust_files(&crate_dir.join("src"), &mut files);
-    rust_files(&repo.join("src"), &mut files);
+    crate::lock_scan::rust_files(&crate_dir.join("src"), &mut files);
+    crate::lock_scan::rust_files(&repo.join("src"), &mut files);
     let mut found = Vec::new();
     for file in files {
         let rel = file

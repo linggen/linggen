@@ -100,9 +100,6 @@ pub struct PageState {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pending_ask_user: Option<Vec<serde_json::Value>>,
 
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub session_counts_by_project: Option<std::collections::HashMap<String, usize>>,
-
     /// Map of session_id → agent status string for all currently-busy sessions.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub busy_sessions: Option<std::collections::HashMap<String, String>>,
@@ -335,7 +332,6 @@ pub async fn build_page_state(
         skills: None,
         missions: None,
         pending_ask_user: None,
-        session_counts_by_project: None,
         busy_sessions: None,
         agents_met: None,
         welcome: None,

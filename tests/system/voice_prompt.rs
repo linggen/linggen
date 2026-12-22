@@ -16,7 +16,9 @@ const CARDS: [&str; 2] = ["memory_search", "text_side"];
 /// The most the engine's part may come to (instruction and cards, at a place
 /// with no long text), in tokens as [`tokens`] counts them. A voice was
 /// measured right at about five thousand in all; the rest is the app's text.
-const MOST_TOKENS: usize = 3300;
+/// Raised from 3300 on 2026-12-22: each line added that day was measured to
+/// change what she does (she knows Linggen, one of her, a yes is the card's).
+const MOST_TOKENS: usize = 3500;
 
 /// Tokens by kind of character, never by one average: Chinese and other full
 /// width characters, and everything else. The two ratios are Qwen's own

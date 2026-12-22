@@ -15,23 +15,10 @@ pub(crate) const SPOKEN_CONTRACT: &str =
 /// else she writes in that turn is dropped (`finalize_event`).
 pub(crate) const SAY_CONTRACT: &str =
     "To speak, put one line in <say>…</say>. Otherwise leave it out.";
-/// The word a reply under the contract says nothing with.
-macro_rules! silent_word {
-    () => {
-        "SILENT"
-    };
-}
 /// The spoken contract's word for "say nothing": a reply whose final
 /// paragraph is this word is silence — never spoken, never a chat bubble.
 /// The web UI mirrors it (`ui/src/lib/hiddenRows.mts`, locked by a test).
-pub(crate) const SILENT: &str = silent_word!();
-/// What an unasked kickoff adds: silence is an answer.
-pub(super) const SILENT_CLAUSE: &str = concat!(
-    "If nothing is worth saying, make that final paragraph exactly ",
-    silent_word!(),
-    "."
-);
-
+pub(crate) const SILENT: &str = "SILENT";
 /// The marker on a prompt the engine wrote: kept for the model, never shown
 /// as anyone's words (`doc/session.md`, hidden rows).
 const HIDDEN: &str = "[HIDDEN]";
@@ -473,11 +460,11 @@ fn is_punct(c: char) -> bool {
 }
 
 /// One paragraph that is the contract's silence: the word alone, any case,
-/// trailing punctuation aside.
+/// punctuation around it aside (a small model writes `[SILENT]`).
 fn is_silence(paragraph: &str) -> bool {
     paragraph
         .trim()
-        .trim_end_matches(is_punct)
+        .trim_matches(is_punct)
         .eq_ignore_ascii_case(SILENT)
 }
 
@@ -1017,7 +1004,6 @@ mod tests {
         ));
         assert!(!is_silent_reply("yinyue", "Silent night tonight."));
         assert!(!is_silent_reply("user", "SILENT"));
-        assert!(super::SILENT_CLAUSE.ends_with("exactly SILENT."));
     }
 
     #[test]

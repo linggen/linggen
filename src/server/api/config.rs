@@ -98,54 +98,6 @@ fn take_credentials(new_config: &mut Config, creds_file: &std::path::Path) -> Re
 }
 
 // ---------------------------------------------------------------------------
-// Model health API — in-memory health status for all configured models
-// ---------------------------------------------------------------------------
-
-pub(crate) async fn get_models_health(State(state): State<Arc<ServerState>>) -> impl IntoResponse {
-    use crate::provider::models::ModelHealthStatus;
-
-    let models_guard = state.manager.models.read().await;
-    let health_records = crate::provider::models::health_snapshot();
-
-    // Build a map of model_id → health record for easy lookup
-    let health_map: std::collections::HashMap<String, _> = health_records.into_iter().collect();
-
-    // Return health for all configured models
-    let models_ref = &*models_guard;
-
-    let mut result: Vec<serde_json::Value> = Vec::new();
-    for m in models_ref.list_models() {
-        let cw = models_ref.context_window(&m.id).await.ok().flatten();
-        let mut entry = if let Some(rec) = health_map.get(&m.id) {
-            serde_json::json!({
-                "id": m.id,
-                "health": rec.status,
-                "kind": rec.kind,
-                "last_error": rec.last_error,
-                "since_secs": rec.since_secs,
-                "retry_in_secs": rec.retry_in_secs,
-            })
-        } else {
-            serde_json::json!({
-                "id": m.id,
-                "health": ModelHealthStatus::Healthy,
-                "last_error": null,
-                "since_secs": null,
-            })
-        };
-        if let Some(cw) = cw {
-            entry
-                .as_object_mut()
-                .unwrap()
-                .insert("context_window".to_string(), serde_json::json!(cw));
-        }
-        result.push(entry);
-    }
-
-    Json(result).into_response()
-}
-
-// ---------------------------------------------------------------------------
 // Credentials API — reads/writes ~/.linggen/credentials.json
 // ---------------------------------------------------------------------------
 
@@ -339,7 +291,7 @@ pub(crate) async fn get_signed_in_default(
     State(state): State<std::sync::Arc<crate::server::ServerState>>,
 ) -> impl IntoResponse {
     let waiting_since = std::time::Instant::now();
-    while state.codex_login_task.lock().await.is_some() && waiting_since.elapsed() < SIGN_IN_SETTLE {
+    while state.chatgpt_sign_in.running() && waiting_since.elapsed() < SIGN_IN_SETTLE {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     let Some(model) = state.manager.signed_in_default().await else {
@@ -354,7 +306,7 @@ pub(crate) async fn get_signed_in_default(
 }
 
 // ---------------------------------------------------------------------------
-// ChatGPT OAuth API — login, status, logout
+// ChatGPT OAuth API — login and status (sign-out: `providers::sign_out_chatgpt`)
 // ---------------------------------------------------------------------------
 
 /// Get ChatGPT OAuth status.
@@ -389,26 +341,12 @@ pub(crate) async fn get_codex_usage() -> impl IntoResponse {
 
 /// Start ChatGPT OAuth browser login flow.
 ///
-/// Aborts any prior in-flight login task before spawning a new one. Without
-/// this, two `browser_login()` flows can race after a failed first attempt:
-/// each holds an independent state + callback server, and the browser's
-/// cached redirect from one attempt lands at the other's server, producing
-/// a "State mismatch. Please try again." error. The Apple Shifu settings
-/// page is the typical reproducer (signin → fail → signout → signin).
+/// One already in progress ends first (`ChatGptSignIn::start`).
 pub(crate) async fn start_codex_auth_login(
     State(state): State<std::sync::Arc<crate::server::ServerState>>,
 ) -> impl IntoResponse {
-    // Cancel any prior in-flight flow before starting a new one.
-    {
-        let mut guard = state.codex_login_task.lock().await;
-        if let Some(prior) = guard.take() {
-            prior.abort();
-            tracing::info!("Aborted prior ChatGPT OAuth login task to start a fresh one");
-        }
-    }
-
     let state_for_task = state.clone();
-    let handle = tokio::spawn(async move {
+    state.chatgpt_sign_in.start(async move {
         match codex_auth::browser_login().await {
             Ok(_) => {
                 tracing::info!("ChatGPT OAuth login completed via Web UI");
@@ -421,74 +359,13 @@ pub(crate) async fn start_codex_auth_login(
             }
             Err(e) => tracing::warn!("ChatGPT OAuth login failed: {}", e),
         }
-        // Self-clear: drop our slot so logout/restart can detect "no flow alive".
-        let mut guard = state_for_task.codex_login_task.lock().await;
-        *guard = None;
     });
-    *state.codex_login_task.lock().await = Some(handle);
 
     Json(serde_json::json!({
         "status": "login_started",
         "message": "Browser opened for ChatGPT login. Complete sign-in in the browser.",
     }))
     .into_response()
-}
-
-/// Logout from ChatGPT OAuth.
-///
-/// Also aborts any in-flight login task so a sign-out mid-attempt fully
-/// clears server-side state — the next sign-in starts from a clean slate.
-pub(crate) async fn codex_auth_logout(
-    State(state): State<std::sync::Arc<crate::server::ServerState>>,
-) -> impl IntoResponse {
-    {
-        let mut guard = state.codex_login_task.lock().await;
-        if let Some(prior) = guard.take() {
-            prior.abort();
-            tracing::info!("Aborted in-flight ChatGPT OAuth login task on logout");
-        }
-    }
-
-    let manager = codex_auth::CodexAuthManager::new();
-    match manager.logout().await {
-        Ok(()) => {
-            // The ChatGPT models leave the lists with the sign-in.
-            reload_models(&state).await;
-            Json(serde_json::json!({ "status": "ok" })).into_response()
-        }
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Claude Code OAuth API — status only (no login/logout)
-// ---------------------------------------------------------------------------
-//
-// Unlike ChatGPT, Claude Code OAuth tokens are managed by the `claude` CLI —
-// sign-in and refresh happen there, Linggen just reads the OS-native store
-// on every inference call. So we expose a status endpoint but no login /
-// logout routes; the UI instead tells the user to run `claude`.
-
-/// Get Claude Code OAuth status. Never returns the actual access token —
-/// the UI only needs metadata (subscription, scopes, expiry) for display.
-pub(crate) async fn get_claude_auth_status() -> impl IntoResponse {
-    match crate::provider::claude_auth::load() {
-        Ok(tokens) => Json(serde_json::json!({
-            "authenticated": !tokens.is_expired(),
-            "expires_at": tokens.expires_at,
-            "expired": tokens.is_expired(),
-            "subscription_type": tokens.subscription_type,
-            "rate_limit_tier": tokens.rate_limit_tier,
-            "scopes": tokens.scopes,
-            "can_do_inference": tokens.can_do_inference(),
-        }))
-        .into_response(),
-        Err(e) => Json(serde_json::json!({
-            "authenticated": false,
-            "error": e.to_string(),
-        }))
-        .into_response(),
-    }
 }
 
 // ---------------------------------------------------------------------------

@@ -68,14 +68,7 @@ async fn known_roots(state: &ServerState, fresh: bool) -> HashSet<PathBuf> {
             }
         }
     }
-    let mut raw: Vec<String> = state
-        .manager
-        .projects
-        .lock()
-        .await
-        .keys()
-        .cloned()
-        .collect();
+    let mut raw: Vec<String> = Vec::new();
     for meta in state
         .manager
         .global_sessions
@@ -85,10 +78,11 @@ async fn known_roots(state: &ServerState, fresh: bool) -> HashSet<PathBuf> {
         raw.push(meta.cwd);
         raw.extend(meta.project);
     }
-    let roots: HashSet<PathBuf> = raw
+    let mut roots: HashSet<PathBuf> = raw
         .iter()
         .filter_map(|r| expand_project_root(r).canonicalize().ok())
         .collect();
+    roots.extend(state.manager.opened_folders());
     *KNOWN_ROOTS.lock_ok() = Some((Instant::now(), roots.clone()));
     roots
 }
@@ -247,49 +241,18 @@ pub(crate) async fn search_files(
     Json(entries).into_response()
 }
 
-pub(crate) async fn read_file_api(
-    State(state): State<Arc<ServerState>>,
-    Query(query): Query<FileQuery>,
-) -> impl IntoResponse {
-    let rel_path = match query.path {
-        Some(p) => p,
-        None => return StatusCode::BAD_REQUEST.into_response(),
-    };
-    if rel_path.contains("..") {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-    let canonical_root = match known_root(&state, &query.project_root).await {
-        Ok(r) => r,
-        Err(code) => return code.into_response(),
-    };
-    let full_path = canonical_root.join(&rel_path);
-    let full_path = full_path.canonicalize().unwrap_or(full_path);
-    if !full_path.starts_with(&canonical_root) {
-        return StatusCode::BAD_REQUEST.into_response();
-    }
-
-    match std::fs::read_to_string(full_path) {
-        Ok(content) => Json(serde_json::json!({ "content": content })).into_response(),
-        Err(_) => StatusCode::NOT_FOUND.into_response(),
-    }
-}
-
 #[derive(Serialize)]
 struct WorkspaceStateResponse {
     /// What the session cost (`usage`), the answer `agent_status` gives too.
     #[serde(flatten)]
     cost: crate::server::session_cost::SessionCost,
-    active_task: Option<(crate::state_fs::StateFile, String)>,
-    user_stories: Option<(crate::state_fs::StateFile, String)>,
-    tasks: Vec<(crate::state_fs::StateFile, String)>,
     messages: Vec<(serde_json::Value, String)>,
     /// The sources and pictures the answers show (`answer_refs::view`).
     refs: serde_json::Map<String, serde_json::Value>,
 }
 
 #[derive(Deserialize)]
-pub(crate) struct ProjectQuery {
-    project_root: String,
+pub(crate) struct StateQuery {
     session_id: Option<String>,
     /// The person asking (set by the page's channel): a day is shown only
     /// to its own person.
@@ -299,27 +262,8 @@ pub(crate) struct ProjectQuery {
 
 pub(crate) async fn get_workspace_state(
     State(state): State<Arc<ServerState>>,
-    Query(query): Query<ProjectQuery>,
+    Query(query): Query<StateQuery>,
 ) -> impl IntoResponse {
-    // Project context is optional — session messages are stored globally and
-    // should still load even when the project directory no longer exists, or
-    // isn't one the engine knows (never open a project for an arbitrary path:
-    // that would make it a known root for the file endpoints).
-    let known = known_root(&state, &query.project_root).await.ok();
-    let project = match known {
-        Some(root) => state.manager.get_or_create_project(root).await.ok(),
-        None => None,
-    };
-    let (active_task, user_stories, tasks) = if let Some(ctx) = project {
-        (
-            ctx.state_fs.read_file("active.md").ok(),
-            ctx.state_fs.read_file("user-stories.md").ok(),
-            ctx.state_fs.list_tasks().unwrap_or_default(),
-        )
-    } else {
-        (None, None, Vec::new())
-    };
-
     let sid = query.session_id.as_deref().unwrap_or_default();
     // A day is shown to its own person, with each row's place.
     let (messages, day) = match sid {
@@ -353,17 +297,20 @@ pub(crate) async fn get_workspace_state(
             let images = std::mem::take(&mut m.images);
             let place = day.as_ref().and_then(|d| m.place_of(d));
             let heard = m.heard;
-            let meta = crate::state_fs::StateFile::Message {
-                id: format!("msg-{}", m.timestamp),
-                from: m.from_id,
-                to: m.to_id,
-                ts: m.timestamp,
-                task_id: None,
-                client_id: m.client_id,
-                via: m.via,
-                via_note: m.via_note,
-            };
-            let mut meta = serde_json::to_value(meta).ok()?;
+            // As `sessions::get_skill_session_state` builds it.
+            let mut meta = serde_json::json!({
+                "type": "message",
+                "id": format!("msg-{}", m.timestamp),
+                "from": m.from_id,
+                "to": m.to_id,
+                "ts": m.timestamp,
+                "task_id": null,
+            });
+            for (key, value) in [("client_id", m.client_id), ("via", m.via), ("via_note", m.via_note)] {
+                if let Some(value) = value {
+                    meta[key] = value.into();
+                }
+            }
             if silent {
                 meta["silent"] = true.into();
             }
@@ -393,92 +340,10 @@ pub(crate) async fn get_workspace_state(
     );
     Json(WorkspaceStateResponse {
         cost: crate::server::session_cost::of(&state, sid),
-        active_task,
-        user_stories,
-        tasks,
         messages: mapped_messages,
         refs,
     })
     .into_response()
-}
-
-pub(crate) async fn get_agent_tree(
-    State(state): State<Arc<ServerState>>,
-    Query(query): Query<ProjectQuery>,
-) -> impl IntoResponse {
-    let root_path = expand_project_root(&query.project_root);
-    let repo_name = root_path
-        .file_name()
-        .map(|n| n.to_string_lossy().to_string())
-        .unwrap_or_else(|| "unknown".to_string());
-    let running_agents: HashSet<String> = state
-        .manager
-        .list_agent_runs(&root_path, None)
-        .await
-        .map(|runs| {
-            runs.into_iter()
-                .filter(|run| run.status == crate::engine::agent::AgentRunStatus::Running)
-                .map(|run| run.agent_id)
-                .collect()
-        })
-        .unwrap_or_default();
-
-    let activities = state
-        .manager
-        .list_working_places_for_repo(&query.project_root)
-        .await;
-
-    // Build a simple tree structure from in-memory working-place entries.
-    let mut tree = serde_json::Map::new();
-    for act in activities {
-        if !running_agents.contains(&act.agent_id) {
-            continue;
-        }
-        let parts: Vec<&str> = act.file_path.split('/').collect();
-        let mut current = &mut tree;
-        for (i, part) in parts.iter().enumerate() {
-            if i == parts.len() - 1 {
-                current.insert(
-                    part.to_string(),
-                    serde_json::json!({
-                        "type": "file",
-                        "agent": act.agent_id,
-                        "status": "working",
-                        "path": act.file_path,
-                        "last_modified": act.last_modified,
-                    }),
-                );
-            } else {
-                let entry = current
-                    .entry(part.to_string())
-                    .or_insert(serde_json::json!({
-                        "type": "dir",
-                        "children": {}
-                    }));
-                let Some(obj) = entry.as_object_mut() else {
-                    break;
-                };
-                let Some(children) = obj.get_mut("children") else {
-                    break;
-                };
-                let Some(children_obj) = children.as_object_mut() else {
-                    break;
-                };
-                current = children_obj;
-            }
-        }
-    }
-
-    // Wrap in a root node for the repo
-    let root_tree = serde_json::json!({
-        repo_name: {
-            "type": "dir",
-            "path": query.project_root,
-            "children": tree
-        }
-    });
-
-    Json(root_tree).into_response()
 }
 
 // ── Direct Bash execution (`!command` in UI) ────────────────────────────

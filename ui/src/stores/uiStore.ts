@@ -10,7 +10,6 @@ import type { CronMission } from '../types';
  *  in the entry router; page navigation within the main view is now handled
  *  by react-router-dom routes. */
 export type Page = 'main' | 'consumer';
-export type SidebarTab = 'projects' | 'missions';
 
 export interface Toast {
   id: string;
@@ -55,20 +54,13 @@ export interface PetExpress {
 interface UiState {
   // Page navigation
   currentPage: Page;
-  sidebarTab: SidebarTab;
 
   // Mission editor
   editingMission: CronMission | null;
-  missionRefreshKey: number;
 
   // Overlays & modals
   overlay: string | null;
   modelPickerOpen: boolean;
-  showAgentSpecEditor: boolean;
-
-  // File preview
-  selectedFileContent: string | null;
-  selectedFilePath: string | null;
 
   // The model the session keeps for the member this chat speaks with (not
   // persisted — resets on session change)
@@ -86,10 +78,6 @@ interface UiState {
   /** The open session's grants as its permission file keeps them (page state `session_permission.path_modes`):
    *  the remembered card answers the where panel lists, each removable. */
   sessionGrants: { path: string; mode: string; declared?: boolean }[];
-
-  // Chat UI
-  verboseMode: boolean;
-  copyChatStatus: 'idle' | 'copied' | 'error';
 
   // Toasts
   toasts: Toast[];
@@ -126,10 +114,8 @@ interface UiState {
 
   // Actions
   setCurrentPage: (page: Page) => void;
-  setSidebarTab: (tab: SidebarTab) => void;
   openMissionEditor: (mission: CronMission | null) => void;
   closeMissionEditor: () => void;
-  bumpMissionRefreshKey: () => void;
 
   setOverlay: (overlay: string | null) => void;
   setModelPickerOpen: (open: boolean) => void;
@@ -139,23 +125,11 @@ interface UiState {
   setSessionMode: (mode: string | null) => void;
   setSessionAllMode: (mode: string | null) => void;
   setSessionGrants: (grants: { path: string; mode: string; declared?: boolean }[]) => void;
-  setShowAgentSpecEditor: (show: boolean) => void;
-
-  setSelectedFileContent: (content: string | null) => void;
-  setSelectedFilePath: (path: string | null) => void;
-  closeFilePreview: () => void;
-
-  setVerboseMode: (mode: boolean) => void;
-  setCopyChatStatus: (status: 'idle' | 'copied' | 'error') => void;
 }
-
-const VERBOSE_MODE_STORAGE_KEY = 'linggen:verbose-mode';
 
 export const useUiStore = create<UiState>((set) => ({
   currentPage: 'main',
-  sidebarTab: 'projects',
   editingMission: null,
-  missionRefreshKey: 0,
   overlay: null,
   modelPickerOpen: false,
   sessionModel: null,
@@ -164,11 +138,6 @@ export const useUiStore = create<UiState>((set) => ({
   sessionMode: null,
   sessionAllMode: null,
   sessionGrants: [],
-  showAgentSpecEditor: false,
-  selectedFileContent: null,
-  selectedFilePath: null,
-  verboseMode: typeof window !== 'undefined' ? window.localStorage.getItem(VERBOSE_MODE_STORAGE_KEY) === 'true' : false,
-  copyChatStatus: 'idle',
   toasts: [],
   addToast: (toast) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -252,10 +221,8 @@ export const useUiStore = create<UiState>((set) => ({
   setPetMuted: (v) => set({ petMuted: v }),
 
   setCurrentPage: (page) => set({ currentPage: page }),
-  setSidebarTab: (tab) => set({ sidebarTab: tab }),
   openMissionEditor: (mission) => set({ editingMission: mission }),
   closeMissionEditor: () => set({ editingMission: null }),
-  bumpMissionRefreshKey: () => set((s) => ({ missionRefreshKey: s.missionRefreshKey + 1 })),
 
   setOverlay: (overlay) => set({ overlay }),
   setModelPickerOpen: (open) => set({ modelPickerOpen: open }),
@@ -265,15 +232,4 @@ export const useUiStore = create<UiState>((set) => ({
   setSessionMode: (mode: string | null) => set({ sessionMode: mode }),
   setSessionAllMode: (mode: string | null) => set({ sessionAllMode: mode }),
   setSessionGrants: (grants) => set({ sessionGrants: grants }),
-  setShowAgentSpecEditor: (show) => set({ showAgentSpecEditor: show }),
-
-  setSelectedFileContent: (content) => set({ selectedFileContent: content }),
-  setSelectedFilePath: (path) => set({ selectedFilePath: path }),
-  closeFilePreview: () => set({ selectedFileContent: null, selectedFilePath: null }),
-
-  setVerboseMode: (mode) => {
-    window.localStorage.setItem(VERBOSE_MODE_STORAGE_KEY, String(mode));
-    set({ verboseMode: mode });
-  },
-  setCopyChatStatus: (status) => set({ copyChatStatus: status }),
 }));

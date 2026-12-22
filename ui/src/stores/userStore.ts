@@ -28,7 +28,6 @@ interface UserState {
   roomsOn: boolean;
   connectionStatus: 'connected' | 'reconnecting' | 'disconnected';
   /** Role in a room: 'owner' if sharing, 'consumer' if joined via proxy. */
-  roomRole: 'owner' | 'consumer' | null;
   /** Name of the proxy room the user joined (consumer role). */
   proxyRoomName: string | null;
 
@@ -68,7 +67,6 @@ export const useUserStore = create<UserState>((set) => ({
   roomEnabled: true,
   roomsOn: false,
   connectionStatus: isRemote ? 'disconnected' : 'connected',
-  roomRole: null,
   proxyRoomName: null,
 
   coreName: null,
@@ -90,5 +88,5 @@ export const useUserStore = create<UserState>((set) => ({
   setRoomEnabled: (enabled) => set({ roomEnabled: enabled }),
   setRoomsOn: (on) => set({ roomsOn: on }),
   setConnectionStatus: (status) => set({ connectionStatus: status }),
-  setProxyRoom: (roomName) => set({ proxyRoomName: roomName, roomRole: roomName ? 'consumer' : null }),
+  setProxyRoom: (roomName) => set({ proxyRoomName: roomName }),
 }));

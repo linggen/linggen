@@ -444,64 +444,17 @@ pub async fn browser_login() -> Result<CodexAuthTokens> {
         state,
     );
 
-    // Start a local HTTP server to receive the callback
-    let (tx, rx) = tokio::sync::oneshot::channel::<String>();
-    let expected_state = state.clone();
-    let server_handle = tokio::spawn(async move {
-        use axum::{extract::Query, routing::get, Router};
-
-        #[derive(Deserialize)]
-        struct CallbackParams {
-            code: String,
-            state: String,
-        }
-
-        let tx = std::sync::Arc::new(tokio::sync::Mutex::new(Some(tx)));
-        let expected = expected_state;
-
-        let app = Router::new().route(
-            "/auth/callback",
-            get({
-                let tx = tx.clone();
-                let expected = expected.clone();
-                move |Query(params): Query<CallbackParams>| {
-                    let tx = tx.clone();
-                    let expected = expected.clone();
-                    async move {
-                        if params.state != expected {
-                            return "State mismatch. Please try again.".to_string();
-                        }
-                        if let Some(sender) = tx.lock().await.take() {
-                            let _ = sender.send(params.code);
-                        }
-                        "Login successful! You can close this tab and return to Linggen."
-                            .to_string()
-                    }
-                }
-            }),
-        );
-
-        let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{}", CALLBACK_PORT))
-            .await
-            .expect("Failed to bind callback port");
-        // Serve until we get the callback (with timeout)
-        axum::serve(listener, app)
-            .with_graceful_shutdown(async {
-                tokio::time::sleep(std::time::Duration::from_secs(300)).await;
-            })
-            .await
-            .ok();
-    });
-
     // Open browser (auto-detect headless and fall back to device code flow)
     info!("Opening browser for ChatGPT OAuth login...");
     let can_open = can_open_browser();
     if !can_open {
         info!("Headless environment detected — switching to device code flow.");
-        // Abort the callback server since we won't use it
-        server_handle.abort();
         return device_code_login().await;
     }
+    // Listening before the browser opens, so its answer finds us.
+    let listener = tokio::net::TcpListener::bind(format!("127.0.0.1:{CALLBACK_PORT}"))
+        .await
+        .context("Login callback port is in use")?;
     let open_result = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(&auth_url).spawn()
     } else if cfg!(target_os = "linux") {
@@ -520,18 +473,13 @@ pub async fn browser_login() -> Result<CodexAuthTokens> {
             "Failed to open browser: {} — falling back to device code flow.",
             e
         );
-        server_handle.abort();
         return device_code_login().await;
     }
 
-    // Wait for the callback
-    let code = tokio::time::timeout(std::time::Duration::from_secs(300), rx)
+    let wait = wait_for_code(listener, state);
+    let code = tokio::time::timeout(std::time::Duration::from_secs(300), wait)
         .await
-        .context("Login timed out (5 minutes)")?
-        .context("Login callback channel closed")?;
-
-    // Abort the server
-    server_handle.abort();
+        .context("Login timed out (5 minutes)")??;
 
     // Exchange code for tokens
     let http = auth_http();
@@ -546,6 +494,38 @@ pub async fn browser_login() -> Result<CodexAuthTokens> {
     );
 
     Ok(tokens)
+}
+
+/// The code the browser brings back to `listener`, its `state` checked. The
+/// port is held only while this is awaited: a sign-in that is dropped
+/// answers no browser.
+async fn wait_for_code(listener: tokio::net::TcpListener, expected: String) -> Result<String> {
+    use axum::{extract::Query, routing::get, Router};
+
+    #[derive(Deserialize)]
+    struct CallbackParams {
+        code: String,
+        state: String,
+    }
+
+    let (tx, mut rx) = tokio::sync::mpsc::channel::<String>(1);
+    let app = Router::new().route(
+        "/auth/callback",
+        get(move |Query(params): Query<CallbackParams>| async move {
+            if params.state != expected {
+                return "State mismatch. Please try again.";
+            }
+            let _ = tx.try_send(params.code);
+            "Login successful! You can close this tab and return to Linggen."
+        }),
+    );
+    tokio::select! {
+        code = rx.recv() => code.context("Login callback channel closed"),
+        served = async { axum::serve(listener, app).await } => {
+            served.context("Login callback server failed")?;
+            anyhow::bail!("Login callback server stopped")
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -690,5 +670,42 @@ mod urlencoding {
             }
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod callback_tests {
+    use super::*;
+
+    async fn listener() -> (tokio::net::TcpListener, std::net::SocketAddr) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        (listener, addr)
+    }
+
+    async fn answer(addr: std::net::SocketAddr, query: &str) -> String {
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let url = format!("http://{addr}/auth/callback?{query}");
+        client.get(url).send().await.unwrap().text().await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_browsers_code_is_taken_only_with_our_state() {
+        let (listener, addr) = listener().await;
+        let waiting = tokio::spawn(wait_for_code(listener, "ours".into()));
+        assert!(answer(addr, "code=c0&state=theirs").await.starts_with("State mismatch"));
+        assert!(answer(addr, "code=c1&state=ours").await.starts_with("Login successful"));
+        assert_eq!(waiting.await.unwrap().unwrap(), "c1");
+    }
+
+    /// A sign-in that was ended answers no browser: its port is free at once.
+    #[tokio::test]
+    async fn an_ended_sign_in_lets_its_port_go() {
+        let (listener, addr) = listener().await;
+        let waiting = tokio::spawn(wait_for_code(listener, "ours".into()));
+        tokio::task::yield_now().await;
+        waiting.abort();
+        let _ = waiting.await;
+        assert!(tokio::net::TcpStream::connect(addr).await.is_err());
     }
 }

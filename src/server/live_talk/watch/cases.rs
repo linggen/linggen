@@ -54,6 +54,7 @@ fn looks() -> Vec<Value> {
         reply("blank space is nothing said", "  \n "),
         reply("SILENT keeps nothing", "SILENT"),
         reply("SILENT is read in any case, its stop dropped", "Silent."),
+        reply("SILENT in brackets is silence", "[SILENT]"),
         reply(
             "a final paragraph that is SILENT keeps nothing",
             "Checked it.\n\nSILENT",

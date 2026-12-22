@@ -24,7 +24,6 @@ pub enum Kind {
     Chat,
     LiveVoice,
     Speak,
-    Hear,
 }
 
 impl Kind {
@@ -34,7 +33,6 @@ impl Kind {
             Kind::Chat => "chat",
             Kind::LiveVoice => "live_voice",
             Kind::Speak => "speak",
-            Kind::Hear => "hear",
         }
     }
 }
