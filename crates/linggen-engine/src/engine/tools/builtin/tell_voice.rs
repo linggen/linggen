@@ -73,13 +73,13 @@ impl Tool for TellVoiceTool {
         TELL_VOICE
     }
     fn description(&self) -> &'static str {
-        "In a live talk, tell your voice what she should know for her next line: a sentence or \
-         two, never the whole result (the detail is in the chat). kind: found (something you \
-         recalled, looked up or did), correct (she said something wrong: say what is right), \
-         ask_them (a yes or a choice she should ask for aloud). for: what this answers: the id of \
-         her ask, or them when it is what they asked for aloud; then she says it, so name it (the \
-         song, the number, the result). Without for it reaches her quietly. With no talk open it \
-         is refused."
+        "In a live talk, tell your voice the result of work she handed you: a sentence or two, \
+         never the whole result (the detail is in the chat). kind: found (what you looked up or \
+         did), correct (she said something wrong: say what is right), ask_them (a yes or a choice \
+         she should ask for aloud). for: the id of her ask this answers; then she says it once, \
+         so name it (the song, the number, the result). Anything else, and a second answer to one \
+         ask, reaches her quietly: never answer the talk yourself. With no talk open it is \
+         refused."
     }
     fn tier(&self) -> PermissionMode {
         PermissionMode::Read
@@ -90,7 +90,7 @@ impl Tool for TellVoiceTool {
             "properties": {
                 "kind": {"type": "string", "enum": KINDS, "description": "found, correct or ask_them."},
                 "text": {"type": "string", "description": "What she should know, in a sentence or two."},
-                "for": {"type": "string", "description": "What this answers: her ask's id (such as a57), or them when it is what they asked for aloud. Leave it out for what you found unasked."}
+                "for": {"type": "string", "description": "The id of her ask this answers (such as a57): only then is it said aloud. Leave it out otherwise."}
             },
             "required": ["kind", "text"]
         })

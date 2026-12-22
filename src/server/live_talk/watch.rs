@@ -3,31 +3,36 @@
 //! told when it does. The one starter of a turn beside the talk (`START`,
 //! a "look"; lock: `turn_start`'s driver lock).
 //!
-//! - **What starts a look:** a person's spoken row ([`Talk::spoke`]), and a
-//!   `text_side` ask or remember ([`Talk::asked`]). The voice's own rows
-//!   start nothing: they ride along as context.
+//! - **What starts a look:** only her `text_side` ask or remember
+//!   ([`Talk::asked`]), and the hang-up ([`Talk::hung_up`]). No spoken row
+//!   starts one, theirs or hers (Hanli 2026-12-21: 「简单对话, 应该用不到文字模型,
+//!   只有调用工具等才需要发送文字模型」; doc/session.md § Two sides): the voice
+//!   answers by herself, and a look on a spoken line told her what she had
+//!   just said, which she said again. Spoken rows ride along as context.
 //! - **One run in flight.** A look stands in the session's turn line beside
 //!   the talk (`turn_line`: the turn lock alone), so a typed turn running is
-//!   the run in flight too. A look waiting in line reads what comes
-//!   meanwhile; rows that come while one runs reach it at its next step (its
-//!   mailbox, `AgentManager::queue_run_notice`), and one more look follows it.
+//!   the run in flight too. A look is told only the asks it serves
+//!   (`talk.toml` `[look]`); asks that come while one runs reach it at its
+//!   next step (its mailbox, `AgentManager::queue_run_notice`), and one more
+//!   look follows when it ended first.
 //! - **Asks** join the text run in flight at its next step, by the same
 //!   mailbox: a running look's own run, kept as it begins
 //!   ([`a_held_run_began`], handed over by `chat::runtime`), never a run
 //!   guessed from the session's; before it begins an ask is batched and sent
 //!   the moment it does ([`where_an_ask_goes`]). With no look, a typed turn
 //!   in flight takes it, else a look starts at once.
-//! - **The floor:** [`WATCH_FLOOR`] holds person rows back only while the
-//!   rate limit pushes back (a look that failed on it); an ask never waits,
-//!   nor the last look after the hang-up (`floor_holds`).
+//! - **Memory while the talk is open:** a look keeps none but what her
+//!   `remember` ask hands it (`engine::look::look_write_refusal`, read
+//!   through [`TalkOfALook`]): what they said of themselves is the last
+//!   look's to keep, never a look's that read old rows as new.
 //! - **A background task's end** while a talk of its agent is open
 //!   ([`task_end_beside_the_talk`]): its turn stands beside the talk (the
 //!   turn lock alone, as typed words do), its notice kept as a row as ever.
 //!   As the turn starts, while a talk with a voice is still open, a note
 //!   beside it says the voice is talking ([`note_beside_the_talk`]), so it
 //!   can tell her the result (design § 7.1, U4).
-//! - **Hang-up** ([`Talk::hung_up`]): one last look over the rest, its note
-//!   saying the talk is over; asks still open go on to their end.
+//! - **Hang-up** ([`Talk::hung_up`]): one last look over the whole talk, its
+//!   note saying the talk is over; asks still open go on to their end.
 //! - **Which run serves an ask**, and how that run ended, is kept here in
 //!   process ([`Talk::served`]): the view reads it to close an ask by a Did of
 //!   that run, or by the run's end (`talk_view`).
@@ -58,15 +63,9 @@ use linggen_engine::prompts::keys;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 /// Who starts a look. Started in this file alone.
 const START: TurnStart = TurnStart::BesideTheTalk;
-/// How long a person's row waits for a look after the rate limit pushed one
-/// back. An ask never waits for it.
-pub(crate) const WATCH_FLOOR: Duration = Duration::from_secs(30);
-/// How much of one spoken line a look's mid-run notice quotes.
-const SAID_CHARS: usize = 600;
 
 /// Where the talk's text side works: what its looks are run as, the talk's
 /// own seat (`turn::stand_to_talk`).
@@ -87,19 +86,11 @@ struct State {
     look: Look,
     /// How many looks were started: each one's number.
     looks: u64,
-    /// A person spoke, or an ask came, that the running look has not read:
-    /// another follows it.
+    /// An ask came, or the talk hung up, that the running look has not
+    /// read: another follows it.
     more: bool,
-    /// An ask waits for the next look: it starts past the floor.
-    asked: bool,
-    /// The rate limit pushed back: person rows wait until then.
-    floor_until: Option<Instant>,
-    /// A look is set to start once the floor is over.
-    timer: bool,
     /// The session's rows the last look read (`thread::sync` read them all).
     read_to: Option<usize>,
-    /// The rows a running look has been sent, at its start or since.
-    sent_to: usize,
     /// The running look's own run, once it began (`a_held_run_began`).
     run: Option<String>,
     /// Asks that came while the running look's run had not begun: each id
@@ -129,8 +120,10 @@ struct Serving {
     /// Over, and whether it failed.
     over: Option<bool>,
     /// A `remember` ask, not dropped: while it is not over, it warrants a
-    /// look's memory writes at a practice place ([`Talk::remembers`]).
+    /// look's memory writes while the talk is open ([`Talk::remembers`]).
     remember: bool,
+    /// What she asked, in her words: the look that serves it is told it.
+    what: String,
 }
 
 impl Serving {
@@ -166,30 +159,6 @@ pub(crate) struct Served {
 }
 
 impl Talk {
-    /// A person's line was kept: the text side looks, now or after what is
-    /// in flight.
-    pub(super) fn spoke(self: &Arc<Self>, state: &Arc<ServerState>) {
-        let mut st = self.watch.0.lock_ok();
-        match st.look {
-            // It reads everything when it holds the turn.
-            Look::Waiting(_) => {}
-            Look::Running(_) => {
-                let from = st.sent_to;
-                drop(st);
-                // Told at its next step; one more look only when it ended first.
-                if !self.send_said(state, from) {
-                    let mut st = self.watch.0.lock_ok();
-                    if st.look == Look::Idle {
-                        self.look_soon(state, &mut st);
-                    } else {
-                        st.more = true;
-                    }
-                }
-            }
-            Look::Idle => self.look_soon(state, &mut st),
-        }
-    }
-
     /// The voice asked (`ask`) or asked to keep (`remember`) `what`, under
     /// the ask's id: it joins the text run in flight, or a look starts now.
     pub(super) fn asked(
@@ -218,7 +187,7 @@ impl Talk {
         };
         // Nothing took it (the run it went to has ended): the next look reads it.
         let by = joined.unwrap_or_else(|| {
-            (st.more, st.asked) = (true, true);
+            st.more = true;
             By::Look(st.looks + 1)
         });
         let look = matches!(by, By::Look(_)) && st.look == Look::Idle;
@@ -228,6 +197,7 @@ impl Talk {
                 by,
                 over: None,
                 remember,
+                what: what.to_string(),
             },
         );
         if look {
@@ -270,7 +240,9 @@ impl Talk {
         state.manager.queue_run_notice(&run, notice);
     }
 
-    /// The talk is over: one last look over the rest, when there is any.
+    /// The talk is over: one last look over the rest, when there is any. It
+    /// takes its place in the turn line now, before the talk lets the session
+    /// go, so a turn that waited for the talk comes after it.
     pub(super) fn hung_up(self: &Arc<Self>, state: &Arc<ServerState>) {
         let mut st = self.watch.0.lock_ok();
         st.hung_up = true;
@@ -279,14 +251,14 @@ impl Talk {
         match st.look {
             Look::Waiting(_) => {}
             Look::Running(_) => st.more = true,
-            Look::Idle if rest => self.look_soon(state, &mut st),
+            Look::Idle if rest => self.start_look(state, &mut st),
             Look::Idle => {}
         }
     }
 
     /// Whether a `remember` ask of the voice's is open: not dropped, and the
-    /// run serving it not over. Read when a look writes memory at a practice
-    /// place (`engine::look`); the whole run that serves it may write.
+    /// run serving it not over. Read when a look writes memory
+    /// (`engine::look`); the whole run that serves it may write.
     fn remembers(&self, state: &ServerState) -> bool {
         let mut st = self.watch.0.lock_ok();
         settle_joined(state, &self.session, &mut st.asks);
@@ -322,38 +294,13 @@ impl Talk {
         Served { asks, looking }
     }
 
-    /// A person's row: a look now, or once the floor is over. After the
-    /// hang-up the last look never waits for the floor: it takes its place in
-    /// the turn line now, before the talk lets the session go, so a turn that
-    /// waited for the talk comes after it (a timer would let that turn in
-    /// first). Its cost: one more request the rate limit may refuse.
-    fn look_soon(self: &Arc<Self>, state: &Arc<ServerState>, st: &mut State) {
-        let Some(until) = floor_holds(st, Instant::now()) else {
-            self.start_look(state, st);
-            return;
-        };
-        st.more = true;
-        if std::mem::replace(&mut st.timer, true) {
-            return;
-        }
-        let (state, talk) = (state.clone(), self.clone());
-        tokio::spawn(async move {
-            tokio::time::sleep_until(until.into()).await;
-            let mut st = talk.watch.0.lock_ok();
-            st.timer = false;
-            if st.look == Look::Idle && std::mem::take(&mut st.more) {
-                talk.start_look(&state, &mut st);
-            }
-        });
-    }
-
     /// Start a look: its place in the session's turn line is taken now, so
     /// what comes after it waits behind it.
     fn start_look(self: &Arc<Self>, state: &Arc<ServerState>, st: &mut State) {
         st.looks += 1;
         let n = st.looks;
         st.look = Look::Waiting(n);
-        (st.more, st.asked) = (false, false);
+        st.more = false;
         let line = state.manager.session_turn(&self.session);
         let (_, place) = chat::helpers::take_turn_place_beside_the_talk(line);
         let (state, talk) = (state.clone(), self.clone());
@@ -363,8 +310,8 @@ impl Talk {
         });
     }
 
-    /// Look `n` is over: `ended`, its run and whether it failed, and whether
-    /// the rate limit refused it. Another follows when more came.
+    /// Look `n` is over: `ended`, its run and whether it failed. Another
+    /// follows when more came.
     fn looked(self: &Arc<Self>, state: &Arc<ServerState>, n: u64, ended: Option<Ended>) {
         let mut guard = self.watch.0.lock_ok();
         let st = &mut *guard;
@@ -375,7 +322,7 @@ impl Talk {
         for (id, _) in std::mem::take(&mut st.batched) {
             if let Some(ask) = st.asks.get_mut(&id) {
                 ask.by = next.clone();
-                (st.more, st.asked) = (true, true);
+                st.more = true;
             }
         }
         let by = By::Look(n);
@@ -389,18 +336,8 @@ impl Talk {
             }
             ask.over = failed;
         }
-        if ended.as_ref().is_some_and(|ended| ended.rate_limited) {
-            st.floor_until = Some(Instant::now() + WATCH_FLOOR);
-        }
-        if !st.more {
-            return;
-        }
-        match std::mem::take(&mut st.asked) {
-            true => self.start_look(state, st),
-            false => {
-                st.more = false;
-                self.look_soon(state, st);
-            }
+        if st.more {
+            self.start_look(state, st);
         }
     }
 
@@ -430,29 +367,6 @@ impl Talk {
             .then_some(run)
     }
 
-    /// What was said aloud since row `from`, sent to the running look:
-    /// whether it reached it.
-    fn send_said(&self, state: &ServerState, from: usize) -> bool {
-        let Ok((total, rows)) = state
-            .manager
-            .global_sessions
-            .rows_since(&self.session, from)
-        else {
-            return false;
-        };
-        let lines: Vec<String> = rows.iter().filter_map(said).collect();
-        if lines.is_empty() {
-            return true;
-        }
-        let notice = prompt(keys::TALK_SAID, &[("lines", &lines.join("\n"))]);
-        let run = self.watch.0.lock_ok().run.clone();
-        let sent = run.is_some_and(|run| state.manager.queue_run_notice(&run, notice));
-        if sent {
-            self.watch.0.lock_ok().sent_to = total;
-        }
-        sent
-    }
-
     /// Whether a person has spoken since row `from` (never read: since the
     /// talk began).
     fn said_since(&self, state: &ServerState, from: Option<usize>) -> bool {
@@ -466,14 +380,8 @@ impl Talk {
     }
 }
 
-/// Until when person rows wait for a look: the floor, while it holds and
-/// the talk is not over (`Talk::look_soon`).
-fn floor_holds(st: &State, now: Instant) -> Option<Instant> {
-    st.floor_until.filter(|until| *until > now && !st.hung_up)
-}
-
 /// Whether a person said any of `rows` aloud in a talk: the one test of it
-/// (a look's need, a spoken answer to a card: `text_side`).
+/// (the last look's need, a spoken answer to a card: `text_side`).
 pub(super) fn a_person_spoke(rows: &[crate::state_fs::sessions::ChatMsg]) -> bool {
     rows.iter()
         .any(|row| row.side() == Side::Voice && !row.is_observation && row.author().is_person())
@@ -513,7 +421,6 @@ pub(crate) fn note_beside_the_talk(session: &str, agent: &str) -> Option<String>
 struct Ended {
     run: Option<String>,
     failed: bool,
-    rate_limited: bool,
 }
 
 /// One look: its place in line, then a typed turn of the text side at the
@@ -535,7 +442,7 @@ async fn look(
         .await
         .ok()?;
     let mut engine = engine.lock().await;
-    let (total, since) = {
+    let (total, since, asks) = {
         let mut st = talk.watch.0.lock_ok();
         (st.look, st.run) = (Look::Running(n), None);
         let from = st.read_to.unwrap_or(talk.from_row);
@@ -544,8 +451,9 @@ async fn look(
             .global_sessions
             .rows_since(session, from)
             .unwrap_or_default();
-        (st.read_to, st.sent_to) = (Some(total), total);
-        (total, rows.iter().filter(|row| said(row).is_some()).count())
+        st.read_to = Some(total);
+        let since = rows.iter().filter(|row| spoken(row)).count();
+        (total, since, asks_of_look(&st.asks, n))
     };
     tracing::info!(
         "[live] {} looks ({n}) at {since} new lines, row {total}",
@@ -554,11 +462,13 @@ async fn look(
     let view = crate::server::talk_view::talk_view(state, session, talk.from_row)
         .await
         .render();
-    let key = match talk.ended() {
-        None => keys::TALK_LOOK,
-        Some(_) => keys::TALK_AFTER,
+    let note = match talk.ended() {
+        None => prompt(keys::TALK_LOOK, &[("asks", &asks), ("view", &view)]),
+        Some(_) => prompt(
+            keys::TALK_AFTER,
+            &[("lines", &since.to_string()), ("asks", &asks), ("view", &view)],
+        ),
     };
-    let note = prompt(key, &[("lines", &since.to_string()), ("view", &view)]);
     // Only the owner opens a talk (`routes::who_may`).
     let policy = turn_policy(TurnBy::Owner);
     chat::typed_spec(
@@ -621,15 +531,19 @@ async fn look(
 }
 
 /// The talk beside a look, as its memory writes read it (`engine::look`):
-/// whether a `remember` ask of the voice's is open, from this talk's own
-/// watch, at the moment of the write — after the hang-up too, when the talk
-/// is no longer running. Made for a look alone, here.
+/// whether the talk is still open, and whether a `remember` ask of the
+/// voice's is open, from this talk's own watch, at the moment of the write —
+/// after the hang-up too, when the talk is no longer running. Made for a
+/// look alone, here.
 struct TalkOfALook {
     state: Arc<ServerState>,
     talk: Arc<Talk>,
 }
 
 impl TalkAsks for TalkOfALook {
+    fn talk_is_open(&self) -> bool {
+        self.talk.ended().is_none()
+    }
     fn remember_is_open(&self) -> bool {
         self.talk.remembers(&self.state)
     }
@@ -686,35 +600,16 @@ fn how_it_ended(state: &ServerState, session: &str, run: Option<String>) -> Ende
         .run_store
         .outcome(session)
         .filter(|o| Some(&o.run_id) == run.as_ref())
-        .map(|o| (o.status, o.cannot_run));
+        .map(|o| o.status);
     ended_of(run, outcome)
 }
 
 /// How a look ended, from its run (none: it never began) and that run's
-/// status and why it could not run. A run that completed did not fail,
-/// whatever it said (an empty answer completes: `held_loop_tests`).
-fn ended_of(
-    run: Option<String>,
-    outcome: Option<(AgentRunStatus, Option<crate::cannot_run::CannotRun>)>,
-) -> Ended {
-    use crate::cannot_run::CannotRun;
-    use crate::provider::error::ProviderErrorKind;
-    let failed = run.is_none()
-        || outcome
-            .as_ref()
-            .is_some_and(|(status, _)| *status != AgentRunStatus::Completed);
-    let rate_limited = outcome
-        .and_then(|(_, why)| why)
-        .is_some_and(|why| match why {
-            CannotRun::UsageLimit { .. } => true,
-            CannotRun::Provider { kind, .. } => kind == ProviderErrorKind::RateLimit,
-            _ => false,
-        });
-    Ended {
-        run,
-        failed,
-        rate_limited,
-    }
+/// status. A run that completed did not fail, whatever it said (an empty
+/// answer completes: `held_loop_tests`).
+fn ended_of(run: Option<String>, outcome: Option<AgentRunStatus>) -> Ended {
+    let failed = run.is_none() || outcome.is_some_and(|status| status != AgentRunStatus::Completed);
+    Ended { run, failed }
 }
 
 /// The asks that joined a run now over: how it ended.
@@ -822,20 +717,28 @@ fn text_run_in_flight(state: &ServerState, talk: &Talk) -> Option<String> {
         .map(|run| run.run_id)
 }
 
-/// A spoken line of the talk, as a notice quotes it.
-fn said(row: &crate::state_fs::sessions::ChatMsg) -> Option<String> {
-    if row.is_observation || row.side() != Side::Voice {
-        return None;
-    }
-    Some(quoted(row.author().is_person(), &row.content))
+/// A line said aloud in the talk, theirs or hers.
+fn spoken(row: &crate::state_fs::sessions::ChatMsg) -> bool {
+    !row.is_observation && row.side() == Side::Voice
 }
 
-/// One spoken line as a notice quotes it: who said it, and its first
-/// [`SAID_CHARS`] characters.
-fn quoted(person: bool, words: &str) -> String {
-    let who = if person { "them" } else { "you, aloud" };
-    let words: String = words.trim().chars().take(SAID_CHARS).collect();
-    format!("{who}: {words}")
+/// The asks look `n` serves, one a line, as its note names them: id, kind
+/// and her words, in the order they were asked.
+fn asks_of_look(asks: &HashMap<String, Serving>, n: u64) -> String {
+    let mut mine: Vec<(&String, &Serving)> = asks.iter().filter(|(_, s)| s.by == By::Look(n)).collect();
+    mine.sort_by_key(|(id, _)| id.trim_start_matches('a').parse::<usize>().unwrap_or(usize::MAX));
+    let lines = mine
+        .iter()
+        .map(|(id, s)| {
+            let kind = if s.remember { "to keep" } else { "to do" };
+            format!("- {id} ({kind}): {}", s.what.trim())
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    match lines.is_empty() {
+        true => "- none".to_string(),
+        false => lines,
+    }
 }
 
 /// One of the watch's texts (`prompts/talk.toml`, a user's override over it).
@@ -852,26 +755,6 @@ mod cases;
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// The floor holds person rows back while the rate limit pushes back,
-    /// and never the hang-up's last look: it takes its place in line at
-    /// once, so a turn that waited for the talk comes after it.
-    #[test]
-    fn the_floor_never_holds_the_last_look() {
-        let now = Instant::now();
-        let mut st = State {
-            floor_until: Some(now + WATCH_FLOOR),
-            ..Default::default()
-        };
-        assert_eq!(floor_holds(&st, now), st.floor_until);
-        st.hung_up = true;
-        assert_eq!(floor_holds(&st, now), None);
-        st = State {
-            floor_until: Some(now),
-            ..Default::default()
-        };
-        assert_eq!(floor_holds(&st, now), None, "a floor that is over");
-    }
 
     /// An ask goes to the running look's own run, and to no other: before
     /// that run began it is batched for it; a look in line reads it at its

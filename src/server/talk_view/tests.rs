@@ -43,7 +43,6 @@ fn quiet() -> Live {
         cards: Vec::new(),
         app_writes: HashSet::new(),
         served: Served::default(),
-        told: Told::Wanted,
     }
 }
 
@@ -90,7 +89,7 @@ fn a_did_is_a_result_row_that_says_so() {
     let view = build(&rows, 10, &quiet());
     let did: Vec<(&str, &str, Weight)> = of(&view, Section::Did)
         .iter()
-        .map(|i| (i.id.as_str(), i.text.as_str(), i.section.weight(i, Told::Wanted)))
+        .map(|i| (i.id.as_str(), i.text.as_str(), i.section.weight(i)))
         .collect();
     assert_eq!(
         did,
@@ -181,7 +180,7 @@ fn an_ask_is_answered_by_what_names_it() {
     assert_eq!(
         (
             found[0].answers.as_deref(),
-            found[0].section.weight(found[0], Told::Wanted)
+            found[0].section.weight(found[0])
         ),
         (Some("a0"), Weight::Tell)
     );
@@ -239,13 +238,13 @@ fn an_ask_is_answered_by_its_runs_did_or_its_end() {
     let asked: Vec<(&str, bool)> = of(&view, Section::Asked).iter().map(|i| (i.id.as_str(), i.open)).collect();
     assert_eq!(asked, [("a6", true), ("a4", false), ("a2", false), ("a0", false)]);
     let did: Vec<(&str, Option<&str>, Weight)> =
-        of(&view, Section::Did).iter().map(|i| (i.text.as_str(), i.answers.as_deref(), i.section.weight(i, Told::Wanted))).collect();
+        of(&view, Section::Did).iter().map(|i| (i.text.as_str(), i.answers.as_deref(), i.section.weight(i))).collect();
     assert_eq!(
         did,
         [
             ("done with your ask a2 (\"a podcast\"); anything to show is in the chat", Some("a2"), Weight::Tell),
             ("could not finish your ask a4 (\"the weather\")", Some("a4"), Weight::Tell),
-            ("kept in memory: \"works as a nurse\"", Some("a0"), Weight::Tell),
+            ("kept in memory: \"works as a nurse\"", Some("a0"), Weight::Quiet),
             ("kept in memory: \"likes figs\"", None, Weight::Quiet),
         ]
     );
@@ -359,7 +358,6 @@ fn doing_and_questions_are_what_runs_now() {
         cards: vec![card("change notes.md", false), card("burn it", true)],
         app_writes: HashSet::new(),
         served: Served::default(),
-        told: Told::Wanted,
     };
     let view = build(&rows, 40, &live);
     let doing: Vec<&str> = of(&view, Section::Doing)
@@ -437,7 +435,7 @@ fn the_caps_hold_and_the_render_fits() {
 #[test]
 fn opening_marks_only_rendered_items_told() {
     let items = (0..8).map(|n| Item::new(format!("d{n}"), Section::Did, "x".repeat(200), n)).collect();
-    let view = TalkView { items, told: Told::Wanted };
+    let view = TalkView { items, progress: None };
     let (opening, ids) = view.at_open().unwrap();
     assert!(ids.len() < 8);
     for id in &ids { assert!(opening.contains(&format!("did {id}:"))); }
@@ -540,33 +538,33 @@ fn no_file_is_written_for_the_view() {
     }
 }
 
-/// A place's `told` is read by `Told::declared` alone, and only `asked` is
-/// a word of it: absent, empty or any other word leaves the place as every
-/// other is.
+/// `live.told` is gone (2026-12-21): one rule tells her at every place.
+/// An app that still writes it loads as ever, its instant tools read.
 #[test]
-fn a_place_declares_told_asked_or_nothing() {
-    let decl = |word: Option<&str>| crate::engine::skill::record::LiveDecl {
-        told: word.map(str::to_string),
-        ..Default::default()
-    };
-    assert_eq!(Told::declared(Some(&decl(Some("asked")))), Told::Asked);
-    assert_eq!(Told::declared(Some(&decl(Some(" asked ")))), Told::Asked);
-    for word in [None, Some(""), Some("all"), Some("Asked")] {
-        assert_eq!(Told::declared(Some(&decl(word))), Told::Wanted, "{word:?}");
-    }
-    assert_eq!(Told::declared(None), Told::Wanted);
-    // An app's SKILL.md carries it beside `instant`; an unknown word never
-    // fails the app's load.
-    let text = "---\nname: zz-lesson\ndescription: A lesson.\nlive:\n  instant: [write_board]\n  told: whatever\n---\nRULES.";
+fn an_app_that_still_declares_told_loads() {
+    let text = "---\nname: zz-lesson\ndescription: A lesson.\nlive:\n  instant: [write_board]\n  told: asked\n---\nRULES.";
     let app = crate::extensions::skills::parse_skill_text(text, crate::engine::skill::SkillSource::Global).unwrap();
-    assert_eq!(app.live.told.as_deref(), Some("whatever"));
-    assert!(!decl(Some("asked")).is_empty());
+    assert_eq!(app.live.instant, ["write_board"]);
 }
 
-/// `Told`'s variant that changes a weight is matched in the view alone:
-/// a page, the watch or a talk never decides what interrupts her.
+/// The weight is one rule for every place: a found told for them, a
+/// correction and an unasked question reach her quietly; only the first
+/// answer to her ask, a card and progress she asked for are told (Hanli
+/// 2026-12-21: the text side never answers the talk itself).
 #[test]
-fn told_asked_is_matched_in_the_view_alone() {
-    let all = found("Told::Asked");
-    assert!(all.iter().all(|(file, _)| file == "src/server/talk_view.rs"), "{all:?}");
+fn the_text_side_never_answers_the_talk_itself() {
+    let item = |section, set: fn(&mut Item)| {
+        let mut item = Item::new("x".into(), section, String::new(), 0);
+        set(&mut item);
+        section.weight(&item)
+    };
+    assert_eq!(item(Section::Found, |i| i.for_them = true), Weight::Quiet);
+    assert_eq!(item(Section::Correction, |_| {}), Weight::Quiet);
+    assert_eq!(item(Section::Question, |_| {}), Weight::Quiet);
+    assert_eq!(item(Section::Found, |_| {}), Weight::Quiet);
+    assert_eq!(item(Section::Found, |i| i.answers = Some("a0".into())), Weight::Tell);
+    assert_eq!(item(Section::Found, |i| (i.answers, i.again) = (Some("a0".into()), true)), Weight::Quiet);
+    assert_eq!(item(Section::Did, |i| (i.answers, i.memory) = (Some("a0".into()), true)), Weight::Quiet);
+    assert_eq!(item(Section::Doing, |_| {}), Weight::Never);
+    assert_eq!(item(Section::Doing, |i| i.progress = true), Weight::Tell);
 }

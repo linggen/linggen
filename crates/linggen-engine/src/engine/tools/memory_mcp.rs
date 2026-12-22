@@ -41,7 +41,7 @@
 //! them.
 
 use super::Tools;
-use crate::engine::look::practice_refusal;
+use crate::engine::look::look_write_refusal;
 use crate::mcp_client::{qualify, registry, AdvertisedTool, McpRegistry, BUILTIN_MEMORY};
 use ling_mem::catalog::{memory::catalog, Branch, View};
 use anyhow::Result;
@@ -159,14 +159,16 @@ async fn augment_in(
     Ok(args)
 }
 
-/// At a practice place (`Skill::practice`, `memory-scan: false`), a look
-/// beside a live talk (`engine::look`) changes memory only while her voice's
-/// own `remember` ask is open: a sentence said to practise a tense is not a
-/// fact about the person. The one place that decides it, for every memory
-/// call an engine agent makes; the rule and its words are
-/// [`practice_refusal`] (`engine::look`), which the phone keeps too. A typed
-/// turn, a spoken turn of a cascade talk and the after-class turn are no
-/// looks, and write as ever.
+/// A look beside a live talk (`engine::look`) changes memory while the
+/// talk is open only when her voice's own `remember` ask is open (Hanli
+/// 2026-12-21: the text side never keeps what it read in old rows as just
+/// said); at a practice place (`Skill::practice`, `memory-scan: false`) the
+/// last look after the hang-up needs it too: a sentence said to practise a
+/// tense is not a fact about the person. The one place that decides it, for
+/// every memory call an engine agent makes; the rule and its words are
+/// [`look_write_refusal`] (`engine::look`), which the phone keeps too. A
+/// typed turn, a spoken turn of a cascade talk and the after-class turn are
+/// no looks, and write as ever.
 ///
 /// A write is read off the call's branch, not the tool's name: every op that
 /// changes a row takes the writer stamp (`stamp_writer`). Nothing the model
@@ -179,7 +181,7 @@ async fn practice_place_refuses(tools: &Tools, takes: &Takes<'_>, args: &Value) 
         return Ok(());
     }
     let practice = at_a_practice_place(tools).await;
-    match practice_refusal(practice, || look.remember_is_open()) {
+    match look_write_refusal(look.talk_is_open(), practice, || look.remember_is_open()) {
         Some(why) => anyhow::bail!(why),
         None => Ok(()),
     }

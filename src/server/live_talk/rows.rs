@@ -20,19 +20,6 @@ pub(super) enum Who {
     Ling,
 }
 
-impl Who {
-    /// Whether a line of theirs, once kept, has the text side look (design
-    /// § 7.1): a person's does; hers never does: a look on her own line
-    /// tells her what she said and she says it again. The one rule of it
-    /// (`watch_cases.json` holds the phone's text side to it).
-    pub(super) fn starts_a_look(self) -> bool {
-        match self {
-            Who::Person => true,
-            Who::Ling => false,
-        }
-    }
-}
-
 /// One line of the talk.
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct Line {
@@ -103,15 +90,16 @@ impl Talk {
 
     /// Keep `lines`, in their order; a line kept before stays as it is. The
     /// ids now kept, for the page to forget.
-    /// A person's line kept here has the text side look (`watch`); hers
-    /// does not.
+    /// No line kept here starts the text side, theirs or hers (Hanli
+    /// 2026-12-21: the voice answers by herself; the text side works on what
+    /// she hands it, `watch.rs`). Lock: the system test
+    /// `live_talk::a_spoken_line_starts_no_look_and_silence_opens_no_turn`.
     pub(super) async fn say(self: &Arc<Self>, state: &Arc<ServerState>, lines: &[Line]) -> Result<Vec<String>, Refusal> {
         checked(lines)?;
         let mut said = self.said.lock().await;
         if said.closed {
             return Err(Refusal::Ended(self.ended()));
         }
-        let mut spoke = false;
         let mut kept = Ok(());
         for line in lines.iter().filter(|line| !line.text.trim().is_empty()) {
             if said.kept.contains(line.id.trim()) {
@@ -131,12 +119,8 @@ impl Talk {
                 }
             }
             said.kept.insert(line.id.trim().to_string());
-            spoke |= line.who.starts_a_look();
         }
         drop(said);
-        if spoke {
-            self.spoke(state);
-        }
         kept.map(|()| lines.iter().map(|line| line.id.clone()).collect())
     }
 

@@ -47,7 +47,7 @@ fn a_voice_is_told_how_she_speaks_and_carries_no_manual() {
     let _registry = crate::mcp_client::test_memory::global_registry_blocking();
     let mut e = ling(Driver::LiveVoice);
     let said = e.system_message("", true, None);
-    for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too", "Your tools are instant", "Say \"noted\" only when it says it kept it", "When an answer says it waits for their yes"] {
+    for kept in ["## Who you are", "## Where you are", "## Linggen", "## How you speak here", "Your text side is you too", "You answer them yourself", "It does not hear this talk", "Never wait for it", "Say \"noted\" only when your text side says it kept it", "When an answer says it waits for their yes"] {
         assert!(said.contains(kept), "{kept}\n{said}");
     }
     // No directory and no ways to one: what she does not hold, her text side does.
