@@ -4,10 +4,10 @@ use crate::engine::prompt::place;
 use crate::engine::skill::{Skill, SkillSource};
 use crate::engine::{AgentEngine, AgentRole, EngineConfig, InterfaceMode};
 
-const LING: &str = include_str!("../../../../../agents/ling.md");
-const YINYUE: &str = include_str!("../../../../../agents/yinyue.md");
+pub(super) const LING: &str = include_str!("../../../../../agents/ling.md");
+pub(super) const YINYUE: &str = include_str!("../../../../../agents/yinyue.md");
 
-fn engine_as(agent: &str, spec_md: &str) -> AgentEngine {
+pub(super) fn engine_as(agent: &str, spec_md: &str) -> AgentEngine {
     let cfg = EngineConfig::from_app_config(
         &crate::config::Config::default(),
         std::env::temp_dir(),
@@ -23,7 +23,7 @@ fn engine_as(agent: &str, spec_md: &str) -> AgentEngine {
     engine
 }
 
-fn skill(frontmatter_extra: &str) -> Skill {
+pub(super) fn skill(frontmatter_extra: &str) -> Skill {
     let text = format!(
         "---\nname: zz\ndescription: A test app.\napp:\n  launcher: web\n  entry: index.html\n{frontmatter_extra}---\nTHE APP'S OWN RULES."
     );
@@ -31,7 +31,7 @@ fn skill(frontmatter_extra: &str) -> Skill {
 }
 
 /// Seat the engine's agent as a member at a table `lead` leads.
-fn seat_at(engine: &mut AgentEngine, lead: &str) {
+pub(super) fn seat_at(engine: &mut AgentEngine, lead: &str) {
     engine.session_lead = Some(lead.to_string());
 }
 

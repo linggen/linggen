@@ -60,6 +60,34 @@ plain chat needs no imposed writing style. Yinyue is 银月, the proud fox
 what is true here and what each can do; it does not change who they are.
 See [persona design](persona-design.md) for the soul and place rules.
 
+### When someone may not be safe
+
+What both do when a person speaks of hurting themselves, of not wanting to
+live, or of danger from someone is one text, `agents/shared/care.md`: she
+takes it seriously before anything else, asks whether they are safe, helps
+them reach a person, and goes on talking. Ordinary sadness is not this; there
+she is just good company.
+
+- **One place.** `with_care` (`engine/prompt/mod.rs`) puts it after everything
+  else that stands in the prompt, on every road a soul takes: home, an app, a member's
+  seat, another person's session, a live voice and a spoken lesson, a light
+  turn, a push line, a mission. `care_tests.rs` walks the roads and refuses a
+  second copy. The phone copies the file (`tool/sync_persona.sh`) and adds it
+  to every persona, the typed lesson and a game's people; its
+  `test/care_rule_test.dart` holds that.
+- **Numbers.** She is told to name only the crisis lines and emergency numbers
+  in that file, the row for where the person is. Each was read on an official
+  page before it went in (linggen.dev/safety lists the crisis lines' pages and
+  the day). To add or change one, read its page again and change both.
+- **Nobody else.** She contacts no one and tells no one on her own. What
+  memory keeps: [memory-spec](memory-spec.md#rules), rule 8.
+- **Scored by** `tests/care/` (cases, rubric, runner): run by hand on the
+  model Linggen Cloud starts people with, when the text or that model changes.
+- **Not built: a quiet day after.** The text asks her to speak softly for the
+  rest of the day, and a turn that reads the thread can. A line written from
+  facts alone (a push, a phone lock-screen line, a health or money line)
+  cannot see the talk.
+
 ### Appearing only once met
 
 Yinyue appears once met in Lingjing. The declaration (`met_when`) supplies

@@ -18,6 +18,8 @@ pub(crate) mod work;
 pub mod world;
 
 #[cfg(test)]
+mod care_tests;
+#[cfg(test)]
 mod persona_language_tests;
 #[cfg(test)]
 mod persona_tests;
@@ -211,6 +213,17 @@ fn workspace_listing(ws_root: &std::path::Path) -> String {
     items.join("\n")
 }
 
+/// What Ling and Yinyue do when someone may not be safe. The phone copies this
+/// same file (linggen-mobile `tool/sync_persona.sh`).
+const CARE: &str = include_str!("../../../../../agents/shared/care.md");
+
+/// `prompt` with [`CARE`] after everything that stands from turn to turn (a
+/// live voice adds only the hour and the world behind it). Every road a soul
+/// takes to a model ends here; `care_tests.rs` walks the roads.
+fn with_care(prompt: String) -> String {
+    format!("{}\n\n{}", prompt.trim_end(), CARE.trim())
+}
+
 /// An agent's soul as its spec file gives it: the `## Identity` block (the
 /// body's first short paragraph plus `personality:`) and the rest of the body.
 struct Soul {
@@ -262,7 +275,7 @@ impl Soul {
 /// (a push the Mac writes for a phone, `server/push`).
 pub fn soul_text(personality: &str, spec_body: &str) -> String {
     let soul = Soul::of(personality, spec_body);
-    join_sections([soul.identity, soul.body])
+    with_care(join_sections([soul.identity, soul.body]))
 }
 
 fn join_sections(parts: impl IntoIterator<Item = String>) -> String {
@@ -375,7 +388,7 @@ impl AgentEngine {
             .unwrap_or("");
         let mut soul = Soul::of(personality, spec_body);
         soul.addition = self.soul_addition();
-        join_sections([
+        with_care(join_sections([
             soul.identity.clone(),
             self.soul_body(&soul),
             self.place_section()
@@ -383,7 +396,7 @@ impl AgentEngine {
                 .unwrap_or_default(),
             // A light turn answers a hidden ask, never the person's typing.
             self.unprompted_language_line(),
-        ])
+        ]))
     }
 
     /// `## Where you are` from the active skill's description alone.
@@ -809,6 +822,16 @@ impl AgentEngine {
     /// one place it is built: a turn's first request and a rebuild after the
     /// project files changed mid-turn both call this.
     pub(crate) fn system_message(
+        &mut self,
+        task: &str,
+        native_tools: bool,
+        allowed_tools: Option<&HashSet<String>>,
+    ) -> String {
+        with_care(self.system_sections(task, native_tools, allowed_tools))
+    }
+
+    /// Everything of [`Self::system_message`] before its last words.
+    fn system_sections(
         &mut self,
         task: &str,
         native_tools: bool,

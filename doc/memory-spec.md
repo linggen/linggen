@@ -383,6 +383,10 @@ Memory follows the account (`product-spec.md` design principle 9).
 5. Merging own notes is free; generalizing about the user is done in front of them.
 6. Never store secrets.
 7. A status row supersedes the prior status row in the same write.
+8. A talk in which someone may not be safe leaves no row, in any tier, unless
+   they ask for one; then only what they asked, in their words. The rule rides
+   in `agents/shared/care.md`, so the turn, the live talk's last look, the
+   scan and the dream all have it. The words stay in their own thread.
 
 ## Evaluation
 
