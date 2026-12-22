@@ -170,6 +170,8 @@ slept). Under a minute is dropped; pieces are at most an hour. The open stretch
 is saved every 30 s (`open-stretch.json`); the next start closes it where last
 saved. A record names the app, never what was on it; time in other programs is
 not counted.
+The usage digest takes one thing from here: a day's bucket of time per app
+(`telemetry/mod.rs`, `time.*`), never a record.
 
 ### Where it lives, how long
 

@@ -51,6 +51,11 @@
 //!   - `use.chat.turn.<surface>` — a person's chat message, by where it came
 //!     from: `mac_ui` (this Mac's own page), `phone` (a paired phone), `other`.
 //!     Never who, what, or how long.
+//!   - `time.<app>.<bucket>.mac_ui` — how long an app's page was in front that
+//!     day, as a bucket (`lt5m lt15m lt30m lt1h lt2h more`), its count always 1.
+//!     `<app>` as in `use.*`; Linggen's main page is `chat`. The seconds stay in
+//!     the local counter file; no start or end time is sent. Read from the
+//!     engine's own stretches of use (`perception/stretch.rs`).
 //!   - `error.<stage>.<code>` — failure buckets; stage ∈ {start, model,
 //!     search, update}, code is a coarse cause (`auth_required`, `model_not_found`,
 //!     `provider_http`, `network`, `quota`, `config`, `other`). Never an
@@ -73,6 +78,10 @@
 //! Runtime:
 //!   - env: `LINGGEN_NO_TELEMETRY=1`
 //!   - file: `touch ~/.linggen/no-telemetry`
+//!
+//! Our own runs are never counted (`own_machine.rs`): a binary run from cargo's
+//! target folder, a home in a cache or temporary folder, a CI runner, macOS in
+//! a virtual machine.
 //!
 //! Compile time:
 //!   - `cargo build --no-default-features`
@@ -120,6 +129,16 @@ pub fn app_label(skill: &str) -> &'static str {
         .find(|name| **name == skill)
         .copied()
         .unwrap_or("custom")
+}
+
+/// The name a page's time is counted under: Linggen's own main page is `chat`,
+/// an app is what [`app_label`] says.
+pub fn page_label(page: &str) -> &'static str {
+    if page == crate::perception::stretch::MAIN_PAGE {
+        "chat"
+    } else {
+        app_label(page)
+    }
 }
 
 /// A one-time milestone on this machine: the closed list of `step` events the
@@ -174,6 +193,8 @@ impl Step {
 mod digest;
 #[cfg(feature = "telemetry")]
 mod imp;
+#[cfg(feature = "telemetry")]
+mod own_machine;
 
 #[cfg(feature = "telemetry")]
 pub use imp::{read_system_state, Telemetry};
@@ -207,6 +228,7 @@ impl Telemetry {
     pub fn bump(&self, _key: &str) {}
     pub fn error(&self, _stage: &str, _code: &str) {}
     pub fn used(&self, _app: &str, _verb: &str, _surface: Surface) {}
+    pub fn spent(&self, _app: &str, _seconds: u64, _surface: Surface) {}
     pub fn step(&self, _step: Step) {}
     pub fn survey(&self, _purpose: Purpose) {}
 }

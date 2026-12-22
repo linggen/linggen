@@ -264,6 +264,7 @@ fn with<T>(f: impl FnOnce(&mut Stretches) -> T) -> T {
             super::activity::activity_dir(),
             // The page in front is this Mac's own use.
             Box::new(|a| {
+                count_time(&a);
                 if let Some(log) = super::activity::this_macs_log() {
                     log.add(a);
                 }
@@ -271,6 +272,13 @@ fn with<T>(f: impl FnOnce(&mut Stretches) -> T) -> T {
         )
     });
     f(s)
+}
+
+/// The one place time per app is counted for the usage digest: a finished
+/// stretch, as its app's shipped name and a day's bucket, never this record.
+fn count_time(a: &Activity) {
+    use crate::telemetry::{global, page_label, Surface};
+    global().spent(page_label(&a.app), a.seconds().unwrap_or(0), Surface::MacUi);
 }
 
 /// One look at the page in front, from a beat or the tick.
