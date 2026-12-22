@@ -122,6 +122,21 @@ const HER_MEMORY_IN_THE_DIRECTORY: &[&str] = &[
 /// work is Ling's (her soul: "setting others to work is Ling's").
 const NEVER_HERS: &[&str] = &["AskUser", "EnterPlanMode", "ExitPlanMode", "Task"];
 
+/// The lists above, read only, by what each says: what the phone's session
+/// spec is held to (`server::chat::session_cases`). A list written here is
+/// added here.
+#[cfg(any(test, feature = "test-support"))]
+pub fn hands() -> [(&'static str, &'static [&'static str]); 6] {
+    [
+        ("voice", &VOICE_HAND),
+        ("companion_asked", HER_HAND),
+        ("companion_own_turn", HER_OWN_TURN),
+        ("companion_own_turn_at_an_app", HER_OWN_TURN_AT_AN_APP),
+        ("companion_memory_in_the_directory", HER_MEMORY_IN_THE_DIRECTORY),
+        ("never_the_companions", NEVER_HERS),
+    ]
+}
+
 impl AgentEngine {
     /// Whose tools this turn holds at its place.
     pub(crate) fn place_tools(&self) -> PlaceTools {

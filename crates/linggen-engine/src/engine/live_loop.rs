@@ -26,6 +26,9 @@ const NO_ONE_ANSWERED: &str = "It did not run: nobody answered the question on t
 pub struct LiveOpening {
     pub instruction: String,
     pub tools: Vec<Value>,
+    /// What the page asks the voice, silently, after a line of hers that
+    /// handed nothing over (doc/session.md: A promise with no call).
+    pub promise_check: String,
 }
 
 /// One call the voice made.
@@ -102,6 +105,7 @@ impl AgentEngine {
         talk.opened(LiveOpening {
             instruction: state.messages.first().map(|m| m.content.clone()).unwrap_or_default(),
             tools: self.tools_for_a_voice(state.allowed_tools.as_ref()),
+            promise_check: self.promise_check(),
         });
         while let Some(call) = talk.next_call().await {
             let id = call.id.clone();

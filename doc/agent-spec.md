@@ -30,7 +30,7 @@ splits the work: quick things she does, long work goes to Ling by
 holds a narrow set that reads, remembers and speaks: she never starts work.
 One place decides which turn it is (`turn_place/toolset.rs`
 `companion_turn`). The phone's loop does the same (linggen-mobile
-`ChatMember.holds`): a turn the person asked of her holds the whole registry
+`TurnSpec.holds`): a turn the person asked of her holds the whole registry
 less `continue_on_mac`; her hidden and forwarded turns hold the companion set;
 a destructive call asks for the same yes. No phone pack is withheld by a
 place yet.

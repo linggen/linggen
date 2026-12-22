@@ -1,0 +1,524 @@
+{
+  "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level.",
+  "presets": [
+    {
+      "preset": "Chat",
+      "name": "a person's chat",
+      "seat": "Ling",
+      "folder": "Workspace",
+      "tools": "Lead",
+      "memory": "Full",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": true,
+      "is_open_talk": true,
+      "takes_a_live_talk": true
+    },
+    {
+      "preset": "App",
+      "name": "an app's chat",
+      "seat": "SkillMembers",
+      "folder": "Skill",
+      "tools": "Lead",
+      "memory": "CoreAndApp",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": false,
+      "is_open_talk": true,
+      "takes_a_live_talk": true
+    },
+    {
+      "preset": "Daily",
+      "name": "the day's session",
+      "seat": "Ling",
+      "folder": "Workspace",
+      "tools": "Lead",
+      "memory": "Full",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Daily",
+        "starts_at_hour": 4
+      },
+      "takes_work": false,
+      "is_open_talk": true,
+      "takes_a_live_talk": true
+    },
+    {
+      "preset": "Companion",
+      "name": "the companion's own thread",
+      "seat": "Companion",
+      "folder": "Workspace",
+      "tools": "Lead",
+      "memory": "Full",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Rolling",
+        "fraction": 0.7,
+        "live": 10
+      },
+      "takes_work": false,
+      "is_open_talk": false,
+      "takes_a_live_talk": false
+    },
+    {
+      "preset": "Handoff",
+      "name": "a hand-off to an app",
+      "seat": "SkillMembers",
+      "folder": "Skill",
+      "tools": "Lead",
+      "memory": "CoreAndApp",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": true,
+      "is_open_talk": true,
+      "takes_a_live_talk": true
+    },
+    {
+      "preset": "Handoff",
+      "name": "a hand-off to home",
+      "seat": "SkillMembers",
+      "folder": "Skill",
+      "tools": "Lead",
+      "memory": "Full",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": true,
+      "is_open_talk": true,
+      "takes_a_live_talk": true
+    },
+    {
+      "preset": "Mission",
+      "name": "a mission's run",
+      "seat": "MissionAgent",
+      "folder": "Mission",
+      "tools": "Mission",
+      "memory": "None",
+      "framing": "Task",
+      "permission": "Unattended",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": false,
+      "is_open_talk": false,
+      "takes_a_live_talk": false
+    },
+    {
+      "preset": "Delegate",
+      "name": "an outside caller's run",
+      "seat": "Caller",
+      "folder": "WriteDir",
+      "tools": "Delegate",
+      "memory": "Full",
+      "framing": "Task",
+      "permission": "AskCaller",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": true,
+      "is_open_talk": false,
+      "takes_a_live_talk": false
+    },
+    {
+      "preset": "OneOff",
+      "name": "an app's one-off job, tools withheld",
+      "seat": "SkillMembers",
+      "folder": "Skill",
+      "tools": "Lead",
+      "memory": "CoreAndApp",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": false,
+      "is_open_talk": false,
+      "takes_a_live_talk": false
+    },
+    {
+      "preset": "OneOff",
+      "name": "an app's session bound to its values (a save)",
+      "seat": "SkillMembers",
+      "folder": "Skill",
+      "tools": "Lead",
+      "memory": "CoreAndApp",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": false,
+      "is_open_talk": false,
+      "takes_a_live_talk": true
+    },
+    {
+      "preset": "OldClaude",
+      "name": "an old Claude session",
+      "seat": "Nobody",
+      "folder": "Workspace",
+      "tools": "Lead",
+      "memory": "None",
+      "framing": "Turn",
+      "permission": "Interactive",
+      "context": {
+        "is": "Own",
+        "threshold": null
+      },
+      "takes_work": false,
+      "is_open_talk": false,
+      "takes_a_live_talk": false
+    }
+  ],
+  "turns": [
+    {
+      "start": "OwnerHere",
+      "person_spoke": true,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Person",
+      "person_spoke": true,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Aloud",
+      "person_spoke": true,
+      "asked_aloud": true,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "LiveVoice",
+      "person_spoke": true,
+      "asked_aloud": false,
+      "side": "Voice",
+      "driver": "live_voice",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "BesideTheTalk",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": false,
+      "holds_its_reply": true,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": true
+    },
+    {
+      "start": "Relayed",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Resumed",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Engine",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "LingsEvent",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(Asked)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": false,
+      "tells_its_failure": true,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(Herald)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(AgentChat)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(Fault)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(Moment)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(InUse)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(Glance)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(Note)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    },
+    {
+      "start": "Hers(TaskEnd)",
+      "person_spoke": false,
+      "asked_aloud": false,
+      "side": "Text",
+      "driver": "typed",
+      "keeps_its_kickoff": true,
+      "holds_its_reply": true,
+      "tells_its_failure": false,
+      "keeps_words_over_a_silence": false
+    }
+  ],
+  "hands": {
+    "voice": [
+      "text_side",
+      "mcp__memory__memory_search"
+    ],
+    "companion_asked": [
+      "WebSearch",
+      "WebFetch",
+      "Express",
+      "Voice",
+      "agent_chat",
+      "sense",
+      "recent_activity",
+      "answer_prompt"
+    ],
+    "companion_own_turn": [
+      "mcp__memory",
+      "WebSearch",
+      "WebFetch",
+      "Express",
+      "Voice",
+      "sense",
+      "recent_activity",
+      "note_write",
+      "note_done",
+      "answer_prompt",
+      "agent_chat",
+      "AppTool"
+    ],
+    "companion_own_turn_at_an_app": [
+      "AppTool",
+      "WebSearch",
+      "Voice",
+      "note_write",
+      "note_done",
+      "agent_chat"
+    ],
+    "companion_memory_in_the_directory": [
+      "mcp__memory__memory_upkeep",
+      "mcp__memory__memory_update",
+      "mcp__memory__memory_delete"
+    ],
+    "never_the_companions": [
+      "AskUser",
+      "EnterPlanMode",
+      "ExitPlanMode",
+      "Task"
+    ]
+  },
+  "narrowed": [
+    {
+      "name": "the owner at home",
+      "turn_of": "user",
+      "level": null,
+      "gets": {
+        "memory": "Full",
+        "permission": "Interactive",
+        "ceiling": null
+      }
+    },
+    {
+      "name": "the owner at an app",
+      "turn_of": "skill",
+      "level": null,
+      "gets": {
+        "memory": "CoreAndApp",
+        "permission": "Interactive",
+        "ceiling": null
+      }
+    },
+    {
+      "name": "a mission's turn",
+      "turn_of": "mission",
+      "level": null,
+      "gets": {
+        "memory": "None",
+        "permission": "Interactive",
+        "ceiling": null
+      }
+    },
+    {
+      "name": "the owner's device at admin",
+      "turn_of": "user",
+      "level": "Admin",
+      "gets": {
+        "memory": "Full",
+        "permission": "Interactive",
+        "ceiling": null
+      }
+    },
+    {
+      "name": "a device at edit",
+      "turn_of": "user",
+      "level": "Edit",
+      "gets": {
+        "memory": "None",
+        "permission": "Unattended",
+        "ceiling": "Edit"
+      }
+    },
+    {
+      "name": "a device at read",
+      "turn_of": "user",
+      "level": "Read",
+      "gets": {
+        "memory": "None",
+        "permission": "Unattended",
+        "ceiling": "Read"
+      }
+    },
+    {
+      "name": "another account's turn",
+      "turn_of": "user",
+      "level": null,
+      "gets": {
+        "memory": "None",
+        "permission": "Interactive",
+        "ceiling": null
+      }
+    },
+    {
+      "name": "a room's guest",
+      "turn_of": "user",
+      "level": null,
+      "gets": {
+        "memory": "None",
+        "permission": "Unattended",
+        "ceiling": null
+      }
+    }
+  ]
+}
