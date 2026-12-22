@@ -131,8 +131,9 @@ when the turn enters it or takes it up, not on every turn at home.
 **Decided 2026-12-04. Built: what a live voice is given** (its prompt, its
 tools, the calls' names), **the talk itself, in the engine** (§ A live talk),
 **the text side that works beside it** (§ Two sides and the shared view),
-**and the first page that holds one**, the language lesson on the Mac.
-**Not built:** the phone. A live voice model is another way to
+**and the first page that holds one**, the language lesson on the Mac;
+**and the phone**, whose voice is a turn of its own `TurnSpec`
+(linggen-mobile `lib/services/session/`). A live voice model is another way to
 assemble the same session, as a change of model or of folder is; it is
 not another agent or another session. Who answers, the place, memory, the gate,
 the thread and the folder are the same. While a talk is open the session's text
