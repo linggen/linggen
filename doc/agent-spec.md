@@ -574,7 +574,9 @@ names the receiving app place; that does not move the phone's own thread.
 The phone's thread is a day's too, from 04:00 on its own clock. It takes up a
 new day when the app is opened again, or when something lands while nobody is
 looking; an open chat, a turn or a live talk past 04:00 stays in its day. A
-day that is over is kept on the phone, per account.
+day that is over is kept on the phone, per account, and shown by scrolling up. Every
+turn of the new day, and a live voice, is told the last line said in the day before
+(the Mac's cut, 240 characters), and no more of it.
 
 ## Implementation status
 

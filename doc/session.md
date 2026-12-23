@@ -509,6 +509,12 @@ Missions, delegated runs, a person's New chat, coding sessions and app one-offs
 stay apart.
 A page open past 04:00 stays in the day it was opened on; the next open asks
 again.
+
+Yesterday is a session of its own: a row in the Mac's session list, shown whole
+when opened. No digest of it is made. A new day carries over what memory kept, and,
+on the first turn of Yinyue's own, the last line one of them said in the day before,
+cut to 240 characters (`resident/session_roll.rs`). A person's first line to Ling on
+the Mac is told nothing of yesterday but what memory recalls.
 The phone's own thread remains on the phone and is a day's by the same rule
 (`day_session::day_of`, in the phone's case file); see
 [The phone](agent-spec.md#the-phone).
