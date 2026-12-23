@@ -48,14 +48,6 @@ impl Views {
     pub const LOCAL: Views = Views(1);
     /// This machine and the computers it approved.
     pub const ALL: Views = Views(3);
-    /// Callable in every view, listed in none: an op kept only so an older
-    /// client that still sends it is answered. No model is shown it.
-    pub const RETIRED: Views = Views(3 | 4);
-
-    /// Whether `tools/list`, a tool's text and a refusal name the branch.
-    pub fn listed(self) -> bool {
-        self.0 & 4 == 0
-    }
 
     pub fn has(self, view: View) -> bool {
         let bit = match view {
@@ -361,14 +353,6 @@ impl<D: Copy + 'static> Catalog<D> {
             .collect()
     }
 
-    /// The branches of `name` that `view` is shown: the callable ones but
-    /// a retired op ([`Views::RETIRED`]).
-    pub fn listed(&self, view: View, name: &str) -> Vec<&Branch<D>> {
-        self.branches_of(name)
-            .filter(|b| b.views.has(view) && b.views.listed())
-            .collect()
-    }
-
     /// The tools `view` sees, as `tools/list` publishes them: a tool with no
     /// branch in the view is not listed, and a listed tool's schema and
     /// text name only the branches the view can call.
@@ -496,7 +480,6 @@ mod tests {
                 "harvest_day",
                 "days",
                 "remember_day",
-                "dream_lease",
                 "role",
                 "sweep",
                 "chains"
@@ -512,43 +495,15 @@ mod tests {
         );
     }
 
-    /// The retired `dream_lease` is callable in every view with any
-    /// arguments an older runbook sends, and named nowhere a model reads:
-    /// not in `tools/list`, a tool's text, or a refusal.
-    #[test]
-    fn a_retired_op_is_callable_and_never_listed() {
-        let cat = memory::catalog();
-        for view in [View::Local, View::Remote] {
-            let listed = serde_json::to_string(&cat.tools_list(view)).unwrap();
-            assert!(!listed.contains("dream_lease"), "{view:?}");
-            for args in [
-                serde_json::json!({"op": "dream_lease"}),
-                serde_json::json!({"op": "dream_lease", "day": "2026-11-01", "holder": "h", "action": "acquire"}),
-                serde_json::json!({"op": "dream_lease", "day": "soon", "holder": "h", "action": "steal"}),
-            ] {
-                assert!(
-                    matches!(cat.resolve(view, "memory_upkeep", args.clone()), Resolved::Call { branch, .. } if branch.dispatch == "dream_lease"),
-                    "{view:?} {args}"
-                );
-            }
-            let Resolved::Refused(why) =
-                cat.resolve(view, "memory_upkeep", serde_json::json!({"op": "nope"}))
-            else {
-                panic!("an unknown op is refused");
-            };
-            assert!(!why.contains("dream_lease"), "{why}");
-        }
-    }
-
-    /// An op that is gone — the review queue's — runs nothing in any view,
+    /// An op that is gone — the review queue's, the dream's lease — runs nothing in any view,
     /// is named in no text, and is answered with what does its work now.
     #[test]
     fn a_gone_op_is_answered_with_what_replaced_it() {
         let cat = memory::catalog();
-        assert_eq!(cat.retired_ops().len(), 3);
+        assert_eq!(cat.retired_ops().len(), 4);
         for view in [View::Local, View::Remote] {
             let listed = serde_json::to_string(&cat.tools_list(view)).unwrap();
-            for op in ["issues", "issue_add", "issue_resolve"] {
+            for op in ["issues", "issue_add", "issue_resolve", "dream_lease"] {
                 assert!(!listed.contains(op), "{view:?} {op}");
                 let args = serde_json::json!({"op": op, "id": "x", "kind": "review", "note": "n"});
                 let Resolved::Retired(gone) = cat.resolve(view, "memory_upkeep", args) else {

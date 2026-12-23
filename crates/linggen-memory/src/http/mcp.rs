@@ -498,7 +498,6 @@ mod tests {
             "remember_day",
             "harvest_day",
             "sweep",
-            "dream_lease",
             "role",
             "chains",
             "tasks",
@@ -507,7 +506,7 @@ mod tests {
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 17, "{reached:?}");
+        assert_eq!(reached.len(), 16, "{reached:?}");
     }
 
     /// The audit says what it cannot settle on the row itself: the line is

@@ -495,6 +495,7 @@ async fn a_retired_op_is_told_to_update_and_runs_nothing() {
         (json!({"op": "issues"}), "memory_upkeep op=chains kind=solve"),
         (json!({"op": "issue_add", "kind": "review", "note": "n"}), "memory_update status=todo"),
         (json!({"op": "issue_resolve", "id": "i", "outcome": "dismissed"}), "memory_update status=close"),
+        (json!({"op": "dream_lease", "day": "2026-11-01", "holder": "h"}), "memory_upkeep op=remember_day"),
     ] {
         for view in [View::Local, View::Remote] {
             let res = call(view, "memory_upkeep", args.clone()).await;

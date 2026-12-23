@@ -87,13 +87,11 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
   `recall` is a turn's recall, rendered — `{rows, block, capture}`, every
   word memory's (`ops/reminders.rs`); `task_commit {message, sha}` is a
   commit whose `Task: <id>` lines move those tasks (`ops/tasks.rs`).
-  `dream_lease` is retired (2026-11-30): not listed, but an older runbook's
-  call is answered ok and does nothing (`Views::RETIRED`), as are the
-  `holder` and `promoted` it still sends to `remember_day`.
   `issues`, `issue_add` and `issue_resolve` are gone with the review queue
-  (2026-12-04): a call is answered like a retired name — nothing runs,
+  (2026-12-04), `dream_lease` with the dream's lock (2026-11-30): a call is answered like a retired name — nothing runs,
   `UPGRADE_PLUGIN`, and the form that does the work now
-  (`Catalog::with_retired_ops`).
+  (`Catalog::with_retired_ops`). The `holder` and `promoted` an older
+  runbook sends to `remember_day` are accepted and ignored.
   `dream_status` is the engine's: undreamed days, first undreamed and first
   unscanned day, the old rows to check (`open_issues`), the in-flight run, the last run, its error
   and its `last_run_cannot_run`. `dream_run` starts the dream mission (quiet
@@ -411,7 +409,7 @@ Calling a retired name runs nothing; the answer names the new form.
 | `memory_list` | `memory_search` `op=list` |
 | `memory_get` | `memory_search` `op=get` |
 | `memory_session_start` | `memory_upkeep` `op=session_start` |
-| `memory_harvest_day`, `memory_days`, `memory_remember_day`, `memory_dream_lease`, `memory_role`, `memory_sweep`, `memory_issues`, `memory_issue_add`, `memory_issue_resolve`, `memory_chains`, `memory_dream_status`, `memory_dream_run` | `memory_upkeep`, `op` = the name after `memory_` (but the three `issue` ones, gone since: see below) |
+| `memory_harvest_day`, `memory_days`, `memory_remember_day`, `memory_dream_lease`, `memory_role`, `memory_sweep`, `memory_issues`, `memory_issue_add`, `memory_issue_resolve`, `memory_chains`, `memory_dream_status`, `memory_dream_run` | `memory_upkeep`, `op` = the name after `memory_` (but the three `issue` ones and `dream_lease`, gone since: see below) |
 | `agent_stop` | `agent_end` `op=stop` |
 | `agent_session_close` | `agent_end` `op=close` |
 | `agent_models` | `agent_status` `op=models` |

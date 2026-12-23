@@ -166,7 +166,6 @@ async fn a_primary_only_verb_is_refused_on_a_replica() {
     for (verb, args) in [
         ("sweep", json!({})),
         ("remember_day", json!({"date": days_ago(1)})),
-        ("dream_lease", json!("not even an object")),
         ("apply_schema", json!({"confirm": true})),
     ] {
         let e = call(&b, verb, args).await.unwrap_err();

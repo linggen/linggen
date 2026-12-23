@@ -154,7 +154,6 @@ fn verbs() -> Vec<(&'static str, Value, u16)> {
         ("chains", json!({}), 200),
         ("issue_add", json!({"note": "n"}), 200),
         ("stats", json!({}), 200),
-        ("dream_lease", json!({"day": day, "holder": "h"}), 200),
         ("role", json!({}), 200),
         ("wat", json!({}), 404),
     ]
@@ -348,12 +347,6 @@ async fn memorys_statuses_pass_through_unchanged() {
             json!({"ok": false, "error": "content must not be empty", "code": "BAD_REQUEST"})
         )
     );
-    // The retired dream lease: an older runbook's second holder is
-    // answered ok, as the first was.
-    let day = yesterday();
-    owner("dream_lease", json!({"day": day, "holder": "a"})).await;
-    let (status, env) = owner("dream_lease", json!({"day": day, "holder": "b"})).await;
-    assert_eq!((status, env["data"]["retired"].clone()), (200, json!(true)));
     assert_eq!(
         owner("wat", json!({})).await,
         (

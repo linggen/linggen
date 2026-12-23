@@ -128,22 +128,10 @@ async fn the_tools_answer_and_write_as_the_routes() {
             json!({"op": "harvest_day", "date": d3}),
         ),
         (
-            "dream_lease",
-            json!({"day": d3, "holder": "h"}),
-            "memory_upkeep",
-            json!({"op": "dream_lease", "day": d3, "holder": "h"}),
-        ),
-        (
             "remember_day",
             json!({"date": d3, "judged": 1, "holder": "h"}),
             "memory_upkeep",
             json!({"op": "remember_day", "date": d3, "judged": 1, "holder": "h"}),
-        ),
-        (
-            "dream_lease",
-            json!({"day": d3, "holder": "h", "action": "release"}),
-            "memory_upkeep",
-            json!({"op": "dream_lease", "day": d3, "holder": "h", "action": "release"}),
         ),
         ("role", json!({}), "memory_upkeep", json!({"op": "role"})),
         (

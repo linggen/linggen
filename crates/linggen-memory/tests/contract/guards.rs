@@ -417,33 +417,3 @@ async fn today_and_later_cannot_be_remembered_or_harvested() {
         "invalid day \"yesterday\": expected YYYY-MM-DD",
     );
 }
-
-/// The dream lease is retired: an older runbook's acquire / renew /
-/// release, any holder, any action, is answered ok and changes nothing, and
-/// its `holder` on `remember_day` is accepted whoever else "holds" the day.
-#[tokio::test]
-async fn a_retired_dream_lease_is_answered_and_does_nothing() {
-    let m = Mem::start().await;
-    let day = days_ago(1);
-    for (holder, action) in [
-        ("mac-a", "acquire"),
-        ("mac-b", "acquire"),
-        ("mac-a", "renew"),
-        ("x", "steal"),
-        ("mac-b", "release"),
-    ] {
-        let out = m
-            .ok(
-                "dream_lease",
-                json!({"day": day, "holder": holder, "action": action}),
-            )
-            .await;
-        assert_eq!(out["retired"], json!(true), "{holder} {action}");
-    }
-    m.ok("dream_lease", json!({"day": "soon"})).await;
-    assert_eq!(
-        m.ok("remember_day", json!({"date": day, "holder": "mac-b"}))
-            .await["date"],
-        json!(day)
-    );
-}

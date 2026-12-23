@@ -36,7 +36,6 @@ pub mod compact;
 pub mod config;
 pub mod connect;
 pub mod days;
-pub mod lease;
 pub mod memory;
 pub mod migration;
 pub mod network;

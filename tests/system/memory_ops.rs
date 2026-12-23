@@ -730,16 +730,13 @@ async fn dream_pages_resume_and_small_days_still_finish_in_one_turn() {
             text(reply),
         ]
     };
-    // An older runbook's page, as a mission or plugin from before the lease
-    // was dropped sends it: the lease calls and `holder` are answered and
-    // change nothing, `promoted` is ignored.
+    // An older runbook's page, as a mission or plugin from before 3.0 sends
+    // it: `holder` and `promoted` are ignored.
     let old_page = |date: chrono::NaiveDate, reply: &str| {
         let holder = "linggen-engine";
         vec![
-            upkeep("dream_lease", json!({"day": date, "holder": holder, "action": "acquire"})),
             upkeep("remember_day", json!({"date": date, "holder": holder, "page": "open"})),
             upkeep("remember_day", json!({"date": date, "holder": holder, "page": "done", "promoted": 9})),
-            upkeep("dream_lease", json!({"day": date, "holder": holder, "action": "release"})),
             text(reply),
         ]
     };
@@ -1001,14 +998,11 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
     );
     let ops = &own["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];
     assert_eq!(ops.as_array().map(Vec::len), Some(9), "{ops}");
-    // The retired dream lease is listed nowhere, yet an older runbook's
-    // call at either door is answered ok.
-    assert!(!own.to_string().contains("dream_lease"), "{own}");
+    // The dream's lease is gone: an older runbook is told to go on without.
     for door in ["/mcp", "/mem/mcp"] {
         let lease = json!({"op": "dream_lease", "day": "2026-11-01", "holder": "claude-code@old", "action": "acquire"});
         let answer = w.api.post(door, rpc("tools/call", json!({"name": "memory_upkeep", "arguments": lease}))).await;
-        assert_ne!(answer["result"]["isError"], json!(true), "{door}: {answer}");
-        assert!(answer.to_string().contains("retired"), "{door}: {answer}");
+        assert!(answer.to_string().contains("no lease is needed"), "{door}: {answer}");
     }
     for engine_only in ["dream_run", "dream_status"] {
         assert!(!ops.as_array().unwrap().contains(&json!(engine_only)), "{ops}");

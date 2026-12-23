@@ -83,10 +83,6 @@ async fn a_primary_only_route_is_refused_on_a_replica() {
     for (path, body) in [
         ("/api/memory/remember_day", json!({"date": days_ago(1)})),
         ("/api/memory/sweep", json!({})),
-        (
-            "/api/memory/dream_lease",
-            json!({"day": days_ago(1), "holder": "x"}),
-        ),
         ("/api/schema/apply", json!({"confirm": true})),
     ] {
         assert_refused(

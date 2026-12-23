@@ -1549,11 +1549,10 @@ mod tests {
         assert!(load(dir.path()).await.days[&date].has_judged(&late, &Default::default()));
     }
 
-    /// An older client's calls: `dream_lease` (any action) is answered ok
-    /// and changes nothing; `holder` and `promoted` on `remember_day` are
-    /// accepted and read by no one.
+    /// An older client's calls: `holder` and `promoted` on `remember_day`
+    /// are accepted and read by no one.
     #[tokio::test]
-    async fn an_older_clients_lease_and_holder_are_accepted_and_do_nothing() {
+    async fn an_older_clients_holder_is_accepted_and_does_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
@@ -1571,15 +1570,6 @@ mod tests {
                     .unwrap()
             }
         };
-        for action in ["acquire", "renew", "release", "steal"] {
-            call(
-                "dream_lease",
-                json!({"day": date, "holder": "old@mac", "action": action}),
-            )
-            .await;
-        }
-        call("dream_lease", json!({})).await;
-        assert!(!dir.path().join("memory").join(".dream-lease.json").exists());
         let open = call(
             "remember_day",
             json!({"date": date, "holder": "old@mac", "page": "open"}),

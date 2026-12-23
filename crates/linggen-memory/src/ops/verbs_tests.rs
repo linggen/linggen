@@ -23,7 +23,6 @@ fn the_replica_lists_are_the_writes_and_the_dreaming() {
     let primary_only = [
         "/api/memory/remember_day",
         "/api/memory/sweep",
-        "/api/memory/dream_lease",
         "/api/schema/apply",
     ];
     assert_eq!(crate::replica::forward::WRITES, writes);

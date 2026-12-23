@@ -20,7 +20,6 @@ pub(crate) mod connect;
 pub(crate) mod days;
 pub mod envelope;
 mod health;
-pub(crate) mod lease;
 pub(crate) mod local;
 mod mcp;
 mod memory;
@@ -58,7 +57,6 @@ pub fn build_hosted_router(state: SharedState) -> Router {
         .merge(connect::router())
         .merge(sync::router())
         .merge(primary::router())
-        .merge(lease::router())
         .merge(migration::router())
         .merge(compact::router())
         .layer(middleware::from_fn_with_state(

@@ -11,7 +11,6 @@ use crate::handle::Memory;
 use crate::ops;
 use crate::ops::chains::ChainsRequest;
 use crate::ops::days::{DaysRequest, HarvestDayRequest, RememberDayRequest, SweepRequest};
-use crate::ops::lease::RetiredLeaseRequest;
 use crate::ops::memory::dto::{
     AddBatchRequest, AddRequest, CountRequest, DeleteRequest, ForgetRequest, GetRequest,
     ListRequest, RestampRequest, SearchRequest, UpdateRequest,
@@ -246,14 +245,6 @@ pub(crate) const VERBS: &[Verb] = &[
         Owner,
         days::sweep,
         SweepRequest
-    ),
-    verb!(
-        "dream_lease",
-        "/api/memory/dream_lease",
-        PrimaryOnly,
-        Owner,
-        lease::dream_lease,
-        RetiredLeaseRequest
     ),
     verb!(
         "apply_schema",

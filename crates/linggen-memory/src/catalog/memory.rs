@@ -83,8 +83,9 @@ const NOW_ISSUES: &str = "memory_upkeep op=chains kind=solve";
 const NOW_ISSUE_ADD: &str =
     "memory_update status=todo on the row, the doubt added to its text as one \"[YYYY-MM-DD HH:MM] …\" line";
 const NOW_ISSUE_RESOLVE: &str = "memory_update status=close on the row";
+const NOW_DREAM_LEASE: &str = "memory_upkeep op=remember_day: no lease is needed";
 
-/// The ops `memory_upkeep` had for the review queue.
+/// The ops `memory_upkeep` had: the review queue's, and the lock a dream took.
 pub const RETIRED_OPS: &[Retired] = &[
     Retired {
         name: "memory_upkeep op=issues",
@@ -97,6 +98,10 @@ pub const RETIRED_OPS: &[Retired] = &[
     Retired {
         name: "memory_upkeep op=issue_resolve",
         now: NOW_ISSUE_RESOLVE,
+    },
+    Retired {
+        name: "memory_upkeep op=dream_lease",
+        now: NOW_DREAM_LEASE,
     },
 ];
 
@@ -129,7 +134,7 @@ pub const RETIRED: &[Retired] = &[
     },
     Retired {
         name: "memory_dream_lease",
-        now: "memory_upkeep op=dream_lease",
+        now: NOW_DREAM_LEASE,
     },
     Retired {
         name: "memory_role",
@@ -536,30 +541,6 @@ pub const BRANCHES: &[Branch<&str>] = &[
         timeout_ms: CALL_TIMEOUT_MS,
         views: Views::ALL,
         dispatch: "remember_day",
-    },
-    Branch {
-        tool: "memory_upkeep",
-        op: "dream_lease",
-        note: "",
-        schema: || {
-            json!({
-                "type": "object",
-                "properties": {
-                    "day":    {"type": "string"},
-                    "holder": {"type": "string"},
-                    "action": {"type": "string"}
-                }
-            })
-        },
-        extra: None,
-        hidden: &[],
-        stamps: &[],
-        fixed: &[],
-        check: None,
-        timeout_ms: CALL_TIMEOUT_MS,
-        // Retired: an older runbook's lock step, answered ok, never listed.
-        views: Views::RETIRED,
-        dispatch: "dream_lease",
     },
     Branch {
         tool: "memory_upkeep",

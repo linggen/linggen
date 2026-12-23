@@ -103,7 +103,7 @@ fn pick<'a, D: Copy + 'static>(
     visible: &[&'a Branch<D>],
     obj: &mut Map<String, Value>,
 ) -> Result<&'a Branch<D>, String> {
-    let ops = || listed(visible).map(|b| b.op).collect::<Vec<_>>().join(", ");
+    let ops = || visible.iter().map(|b| b.op).collect::<Vec<_>>().join(", ");
     match obj.remove("op") {
         Some(Value::String(op)) => visible
             .iter()
@@ -137,7 +137,9 @@ fn implied<'a, D: Copy + 'static>(
             return Ok(b);
         }
     }
-    let fitting: Vec<&Branch<D>> = listed(visible)
+    let fitting: Vec<&Branch<D>> = visible
+            .iter()
+            .copied()
         .filter(|b| !given.is_empty() && Some(b.op) != implicit && fits(b))
         .collect();
     if let Some(b) = fitting.first() {
@@ -147,15 +149,8 @@ fn implied<'a, D: Copy + 'static>(
             form(b)
         ));
     }
-    let forms: Vec<String> = listed(visible).map(|b| form(b)).collect();
+    let forms: Vec<String> = visible.iter().map(|b| form(b)).collect();
     Err(format!("{name} needs op — {}", forms.join(" · ")))
-}
-
-/// The branches a refusal may name: not a retired op.
-fn listed<'a, 'b, D: Copy + 'static>(
-    branches: &'b [&'a Branch<D>],
-) -> impl Iterator<Item = &'a Branch<D>> + 'b {
-    branches.iter().copied().filter(|b| b.views.listed())
 }
 
 /// The branch's own rules over `obj`; the arguments it runs with.
@@ -180,7 +175,8 @@ fn check<D: Copy + 'static>(
         if b.accepts(key) {
             continue;
         }
-        let owners: Vec<&str> = listed(siblings)
+        let owners: Vec<&str> = siblings
+            .iter()
             .filter(|s| s.op != b.op && s.accepts(key))
             .map(|s| s.op)
             .collect();
@@ -561,7 +557,6 @@ mod tests {
             ("harvest_day", json!({"date": "2026-11-01"})),
             ("days", json!({})),
             ("remember_day", json!({"date": "2026-11-01"})),
-            ("dream_lease", json!({"day": "2026-11-01", "holder": "h"})),
             ("role", json!({})),
             ("sweep", json!({})),
             ("chains", json!({})),
