@@ -141,7 +141,7 @@ pub struct Filters {
     /// (OR within) — the index query's project half; `scope_in` is its
     /// parents.
     pub scope_under: Vec<String>,
-    /// No rows under `~/.linggen/skills` (an app's own rows). Set by
+    /// No app's own rows (those under `~/.linggen/skills` but the person's). Set by
     /// [`Filters::for_search`] on a search outside a skill: weights replace
     /// the scope filter there, but app rows stay out of non-app recall.
     pub no_skills: bool,
@@ -195,9 +195,9 @@ pub struct Filters {
     pub source_session: Option<String>,
     /// The session's recall scope, given as its root (or cwd): see
     /// [`RecallScope`]. On `list` it filters in SQL: an owner root sees rows
-    /// under it, rows at its parents and rows with no scope; a skill's dir
-    /// sees only rows under it; `$HOME`, `~/.linggen` and temp dirs see only
-    /// rows with no scope. On search ([`Filters::for_search`]) a skill's dir
+    /// under it, rows at its parents and rows about the person
+    /// (`scope::is_persons`); a skill's dir sees only rows under it; `$HOME`,
+    /// `~/.linggen` and temp dirs see only rows about the person. On search ([`Filters::for_search`]) a skill's dir
     /// still filters the same way; any other root weighs every non-app row
     /// by its directory's distance ([`super::scope::Kin`]) instead.
     pub scope_root: Option<String>,
@@ -464,7 +464,7 @@ impl Filters {
                 RecallScope::Skill { dir, .. } if self.whole_memory => {
                     format!("({} OR {})", self.no_app_sql(&home), self.subtree_sql(&dir))
                 }
-                scope => self.recall_sql(&scope),
+                scope => self.recall_sql(&scope, &home),
             });
         }
 
@@ -511,10 +511,20 @@ impl Filters {
         (f, Some(ScopeWeigher { root }))
     }
 
-    /// Every row but the apps' own (those under `~/.linggen/skills`).
+    /// Every row but the apps' own: those under `~/.linggen/skills` that are
+    /// not the person's.
     fn no_app_sql(&self, home: &Path) -> String {
         let skills = home.join(super::scope::SKILLS_REL);
-        format!("{} IS NULL OR NOT ({})", self.col(), self.subtree_sql(&skills.to_string_lossy()))
+        format!("{} OR NOT ({})", self.person_sql(home), self.subtree_sql(&skills.to_string_lossy()))
+    }
+
+    /// Rows about the person: `scope::is_persons` in SQL.
+    fn person_sql(&self, home: &Path) -> String {
+        let mut or = format!("{} IS NULL", self.col());
+        for dir in super::scope::own_talk_dirs(home) {
+            or.push_str(&format!(" OR {}", self.subtree_sql(&dir.to_string_lossy())));
+        }
+        or
     }
 
     /// A directory and everything under it. The trailing separator on the
@@ -545,10 +555,10 @@ impl Filters {
         format!("({or})")
     }
 
-    fn recall_sql(&self, scope: &RecallScope) -> String {
+    fn recall_sql(&self, scope: &RecallScope, home: &Path) -> String {
         match scope {
             RecallScope::Owner { root, ancestors } => {
-                let mut or = format!("{} IS NULL OR {}", self.col(), self.subtree_sql(root));
+                let mut or = format!("{} OR {}", self.person_sql(home), self.subtree_sql(root));
                 if !ancestors.is_empty() {
                     let list = ancestors
                         .iter()
@@ -564,7 +574,7 @@ impl Filters {
             // (The phone's `apps` pull keeps the tag until the drop, see
             // `skill_sql`; its rows are filtered to the person's types.)
             RecallScope::Skill { dir, .. } => format!("({})", self.subtree_sql(dir)),
-            RecallScope::NoRoot => format!("{} IS NULL", self.col()),
+            RecallScope::NoRoot => format!("({})", self.person_sql(home)),
         }
     }
 }
@@ -2782,7 +2792,7 @@ mod tests {
         let sql = f.to_sql().unwrap();
         assert!(sql.contains("summary IS NOT NULL"), "{sql}");
         assert!(sql.contains("scope IN ('/w/a')"), "{sql}");
-        assert!(sql.contains("(scope IS NULL OR NOT (scope = '"), "{sql}");
+        assert!(sql.contains("(scope IS NULL OR ") && sql.contains(" OR NOT (scope = '"), "{sql}");
         // A v1 table not yet renamed: the same filter says `cwd`.
         let v1 = Filters {
             legacy_cwd: true,
@@ -2855,7 +2865,7 @@ mod tests {
         assert!(!sql.contains("scope IS NULL"), "{sql}");
         assert!(sql.contains("/.linggen/skills/cfo/%'"), "{sql}");
 
-        // No root: person rows only.
+        // No root: person rows only, their own talk told on the phone too.
         for nowhere in [home.clone(), home.join(".linggen")] {
             let f = Filters {
                 scope_root: Some(nowhere.to_string_lossy().to_string()),
@@ -2863,7 +2873,7 @@ mod tests {
             };
             let sql = f.to_sql().unwrap();
             assert!(
-                sql.contains("scope IS NULL") && !sql.contains("LIKE"),
+                sql.contains("scope IS NULL") && !sql.contains("NOT (") && !sql.contains("/skills/%"),
                 "{sql}"
             );
         }
@@ -3067,11 +3077,51 @@ mod tests {
         );
         let sql = f.to_sql().unwrap();
         assert!(
-            sql.contains("(scope IS NULL OR NOT (scope = '") && sql.contains("/.linggen/skills/%'"),
+            sql.contains("(scope IS NULL OR ") && sql.contains(" OR NOT (scope = '") && sql.contains("/.linggen/skills/%'"),
             "{sql}"
         );
         let (f, w) = Filters::default().for_search();
         assert!(w.is_none() && !f.no_skills);
+    }
+
+    /// What the person tells on the phone is filed in the companion's folder:
+    /// every read from home and from a project takes it in, as it takes a row
+    /// filed nowhere. An app's rows stay out, and at another app its own
+    /// askers see neither.
+    #[tokio::test]
+    async fn what_is_told_on_the_phone_is_found_from_home_and_an_apps_rows_are_not() {
+        let (store, _dir) = fresh_store().await;
+        let home = crate::memory::scope::home();
+        let mut v = vec![0.0_f32; VECTOR_DIM as usize];
+        v[0] = 1.0;
+        let row = |content: &str, dir: &str| {
+            let mut m = make_fact(content, MemoryType::Fact);
+            m.scope = Some(home.join(dir).to_string_lossy().to_string());
+            m.vector = Some(v.clone());
+            m
+        };
+        store
+            .insert(&[
+                row("told on the phone", ".linggen/skills/yinyue"),
+                row("cfo's", ".linggen/skills/cfo"),
+                row("a game's", ".linggen/skills/lingjing"),
+            ])
+            .await
+            .unwrap();
+        for (root, want) in [
+            (home.clone(), vec!["told on the phone"]),
+            (home.join("w/linggen"), vec!["told on the phone"]),
+            (home.join(".linggen/skills/cfo"), vec!["cfo's"]),
+        ] {
+            let f = Filters { scope_root: Some(root.to_string_lossy().to_string()), ..Default::default() };
+            let listed = store.list(&f, SortOrder::Newest, 10, 0).await.unwrap();
+            let listed: Vec<String> = listed.into_iter().map(|r| r.content).collect();
+            assert_eq!(listed, want, "list at {root:?}");
+            let ask = crate::memory::Ask::new(&v, "", 10, crate::memory::Bar::Unasked);
+            let found = store.hybrid_scored(&ask, &f).await.unwrap();
+            let found: Vec<(String, f32)> = found.into_iter().map(|h| (h.memory.content, h.weight)).collect();
+            assert_eq!(found, [(want[0].to_string(), 1.0)], "search at {root:?}");
+        }
     }
 
     /// The owner's own agent at an app finds what it finds at home, and the

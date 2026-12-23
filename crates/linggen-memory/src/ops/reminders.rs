@@ -11,6 +11,7 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
+use crate::memory::bars::says_enough;
 use crate::memory::AccountScope;
 use crate::memory::Memory as Row;
 use crate::ops::memory::dto::SearchRequest;
@@ -229,10 +230,6 @@ pub fn recall_line(row: &Row, score: f32) -> String {
     )
 }
 
-/// A prompt shorter than this recalls nothing ("ok", "yes"): its search
-/// would rank noise. The next-todo line is still said.
-const MIN_PROMPT_CHARS: usize = 8;
-
 /// A turn's recall: a search, rendered.
 #[derive(Debug, Deserialize)]
 pub struct RecallRequest {
@@ -263,7 +260,7 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
     let scope_root = req.search.filters.scope_root.clone();
     let fitted = &req.search.filters.scope;
     let whose = AccountScope::from_args(fitted.account.clone(), fitted.home, fitted.all_accounts);
-    let hits = if req.search.query.trim().chars().count() < MIN_PROMPT_CHARS {
+    let hits = if !says_enough(&req.search.query) {
         Vec::new()
     } else {
         match crate::ops::memory::read::recalled_hits(state, req.search).await {

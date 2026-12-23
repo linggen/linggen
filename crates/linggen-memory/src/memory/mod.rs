@@ -15,6 +15,8 @@ pub mod hybrid;
 pub mod index;
 pub mod maintenance;
 pub mod recall;
+#[cfg(test)]
+mod recall_cases_tests;
 pub mod schema;
 pub mod schema_version;
 pub mod scope;

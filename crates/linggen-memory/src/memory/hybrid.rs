@@ -63,6 +63,7 @@
 //! at ~100k rows (same threshold the vector path and `list` flag).
 
 use std::collections::{HashMap, HashSet};
+use std::sync::LazyLock;
 
 use super::bars::Bar;
 use super::types::Memory;
@@ -154,7 +155,7 @@ fn script(c: char) -> Option<Script> {
 
 /// Han, kana, Hangul and their punctuation-free extensions: scripts written
 /// without spaces, indexed as character bigrams.
-fn is_cjk(c: char) -> bool {
+pub(super) fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x3040..=0x30FF   // Hiragana, Katakana
         | 0x3400..=0x4DBF // CJK Extension A
@@ -168,7 +169,7 @@ fn is_cjk(c: char) -> bool {
 /// Latin/digits (and other spaced scripts) split on anything else, so
 /// `和move有` yields `move`; a CJK run becomes its character bigrams
 /// (`有什么` → `有什`, `什么`), a lone CJK character itself. No stemming.
-fn tokenize(text: &str) -> Vec<String> {
+pub(super) fn tokenize(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut run: Vec<char> = Vec::new();
     let mut kind: Option<Script> = None;
@@ -201,25 +202,17 @@ fn flush(run: &mut Vec<char>, kind: Option<Script>, out: &mut Vec<String>) {
 /// matched `no-go` in an unrelated row) and, being rare, would weigh most.
 /// CJK bigrams are two characters but not ASCII, so they count. Nor when it
 /// says nothing by itself ([`EMPTY_WORDS`]).
-fn boostable(term: &str) -> bool {
-    !(term.is_ascii() && term.len() <= 2) && !EMPTY_WORDS.contains(&term)
+pub(super) fn boostable(term: &str) -> bool {
+    !(term.is_ascii() && term.len() <= 2) && !EMPTY_WORDS.contains(term)
 }
 
-/// Words of grammar. In a large store IDF makes them weigh next to nothing; in
-/// a store of a few dozen rows "the" is rare enough to be a question's one
-/// match, and to bring a passport to "what's the capital of Portugal?".
-const EMPTY_WORDS: [&str; 112] = [
-    "about", "after", "again", "all", "also", "and", "any", "are", "because", "been", "before",
-    "being", "between", "both", "but", "can", "could", "did", "does", "doing", "don", "down",
-    "during", "each", "few", "for", "from", "further", "had", "has", "have", "having", "her",
-    "here", "hers", "him", "his", "how", "into", "its", "just", "may", "might", "more", "most",
-    "must", "nor", "not", "now", "off", "once", "only", "other", "our", "ours", "out", "over",
-    "own", "same", "shall", "she", "should", "some", "such", "than", "that", "the", "their",
-    "them", "then", "there", "these", "they", "this", "those", "through", "too", "under", "until",
-    "very", "was", "were", "what", "when", "where", "which", "while", "who", "whom", "why", "will",
-    "with", "would", "you", "your", "yours", "什么", "怎么", "一个", "这个", "那个", "一下",
-    "可以", "没有", "我的", "你的", "是不", "不是", "有什", "为什", "多少", "哪个",
-];
+/// Words of grammar (`empty_words.json`, which the phone's search reads too).
+/// In a large store IDF makes them weigh next to nothing; in a store of a few
+/// dozen rows "the" is rare enough to be a question's one match, and to bring a
+/// passport to "what's the capital of Portugal?".
+static EMPTY_WORDS: LazyLock<HashSet<String>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("empty_words.json")).expect("empty_words.json parses")
+});
 
 /// Inverse document frequency with `+1` smoothing — always positive, and a
 /// term present in every doc lands near `0` (so common words barely count).

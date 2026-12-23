@@ -585,6 +585,34 @@ async fn every_asker_is_answered_through_the_call() {
     assert_eq!(env["data"], json!([]), "the owner's row is not the guest's");
 }
 
+/// What the owner told their phone is recalled at the Mac, though the phone's
+/// companion filed it in its own folder. What another app keeps there, and what
+/// another person told their phone, is not.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_move_told_on_the_phone_is_recalled_at_home_and_a_guests_is_not() {
+    let s = store().await;
+    for (who, app, content) in [
+        (Who::OwnersPhone, "yinyue", "Moved to Halifax this year"),
+        (Who::OwnersPhone, "dj", "Moved to a new playlist this year"),
+        (Who::GuestsPhone, "yinyue", "Moved to Lunenburg this year"),
+    ] {
+        let cwd = format!("~/.linggen/skills/{app}");
+        let note = json!({"content": content, "episodic": true, "from": "user", "cwd": cwd, "occurred_at": "2026-06-01"});
+        assert_eq!(door(&s.base, who, "add", note).await.0, 200);
+    }
+    for (who, told) in [
+        (Who::Owner, "Moved to Halifax this year"),
+        (Who::GuestsPhone, "Moved to Lunenburg this year"),
+    ] {
+        let ask =
+            json!({"query": "Moved this year", "scope_root": "~", "limit": 9, "min_score": 0.0});
+        let (_, env) = door(&s.base, who, "recall", ask).await;
+        let rows = env["data"]["rows"].as_array().unwrap();
+        let said: Vec<_> = rows.iter().map(|r| r["content"].clone()).collect();
+        assert_eq!(said, [json!(told)], "{env}");
+    }
+}
+
 /// The core block reads the hosted store in-process, from sync prompt
 /// code waiting on an engine worker: a core row comes back.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

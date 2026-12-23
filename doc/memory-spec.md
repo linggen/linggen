@@ -188,6 +188,11 @@ scope), and nobody is asked questions to fill it in.
 - Recall sees rows under the session root, at its parents, and about the
   person. A skill's own session sees only its rows. Home, `~/.linggen` and temp
   see the person's rows plus at most two strong matches filed under a directory.
+- **What is told on the phone is the person's own talk** (2026-12-23). The
+  phone's companion files its notes in its own skill folder; a row there counts
+  as one with no scope: from home, from a project, for the bars and in the global
+  index. The folders are declared in `memory/own_talk.json`; `scope::is_persons`
+  decides for every reader. Every other app's rows stay the app's.
 - The day's session (Ling and Yinyue, `sess-day-…`) recalls as if at `$HOME`:
   every scope, top-k by relevance (`recall_scope_root`, `runtime.rs`). Project
   sessions keep the scoping above.
@@ -846,7 +851,7 @@ ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
 
 Built 2026-12-23: § Fields (v4), § Read, § Dream; the list is
 `crates/linggen-memory/src/memory/uses.json`, the text that has her search is in
-`agents/ling.md`. The phone's own recall is not changed yet.
+`agents/ling.md`. The phone's half: `phone-memory-spec.md` § Recall.
 
 Hanli: 「问题是到时候能recall出来才对」. Measured 2026-12-23 on a large, mostly
 work-filled store with 16 made-up life facts and 48 questions and remarks, half
@@ -867,6 +872,9 @@ has the same bar: it can answer "nothing" while the row stands first.
   judges. The bar belongs to what is shown unasked.
 - **Unasked, two bars**: facts about the person 0.5, rows of work 0.7 as now. To be
   settled by the same measure, on a small store as well as a large one.
+- **A greeting recalls nothing**: what is said must hold about eight letters, a
+  Chinese, Japanese or Korean character counting as two, punctuation as none:
+  「好的」 no, 「我今年搬过家吗」 yes. One place for every host: `bars::says_enough`.
 - **A fact carries what it is for** (Hanli 2026-12-23: 「记录的时候, 能否加一个keyword,
   也就是记录recall的目标」 · 「但要agnet的AI模型有税务知识, 知道搬家和报税相关, 这个可能也是问题」).
   Two fields, embedded apart from the text, a row being as near as its nearest:
