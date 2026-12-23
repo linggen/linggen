@@ -78,7 +78,7 @@ test('a session that takes no mode: one read-only line of what its grants allow'
 
 test('only the owner\'s own chat, at its home place, on a page at this Mac, picks a mode', () => {
   assert.equal(picksMode(OWNERS, false, 'localhost'), true);
-  assert.equal(picksMode(OWNERS, true, 'localhost'), false, 'an app\'s or a mission\'s panel');
+  assert.equal(picksMode(OWNERS, true, 'localhost'), false, 'an app\'s panel');
   assert.equal(picksMode(OWNERS, false, 'mac.local'), false, 'a page from elsewhere');
   assert.equal(picksMode({ takes_approval: false }, false, 'localhost'), false, 'a sent task, a mission, an app chat');
   assert.equal(picksMode(null, false, 'localhost'), false);

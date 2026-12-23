@@ -64,6 +64,40 @@ struct PermissionFile {
     places: BTreeMap<String, Vec<PathMode>>,
 }
 
+/// The slot of a run's grants while a person holds its session; like
+/// `turn_place::HOME_KEY`, no skill's name.
+const RUN_KEY: &str = ":run";
+/// The slot of the person's grants while the run goes on again.
+const PERSON_KEY: &str = ":person";
+
+/// Rewrite `{session_dir}/permission.json` under its lock: `change` is given
+/// the file as it is (`None`: not there yet).
+fn rewrite<R>(
+    session_dir: &Path,
+    change: impl FnOnce(Option<PermissionFile>) -> (PermissionFile, R),
+) -> io::Result<R> {
+    fs::create_dir_all(session_dir)?;
+    // Lock a separate inode: the permission file itself is replaced.
+    let lock = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(session_dir.join("permission.lock"))?;
+    lock.lock()?;
+    let path = session_dir.join("permission.json");
+    let file = match fs::read_to_string(&path) {
+        Ok(text) => Some(serde_json::from_str(&text).map_err(io::Error::other)?),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => return Err(e),
+    };
+    let (file, out) = change(file);
+    let mut temp = tempfile::NamedTempFile::new_in(session_dir)?;
+    serde_json::to_writer_pretty(&mut temp, &file).map_err(io::Error::other)?;
+    temp.flush()?;
+    temp.persist(&path)?;
+    Ok(out)
+}
+
 impl PermissionFile {
     /// `place`'s view of the file: its grants, with the session's flags.
     fn view(mut self, place: Option<&str>) -> SessionPermissions {
@@ -159,33 +193,51 @@ impl SessionPermissions {
     /// Apply a change to the latest grants of this place, returning them only
     /// once the new file is in place. A new file starts with this view.
     pub fn edit_saved(&self, session_dir: &Path, edit: impl FnOnce(&mut Self)) -> io::Result<Self> {
-        fs::create_dir_all(session_dir)?;
-        // Lock a separate inode: the permission file itself is replaced.
-        let lock = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(session_dir.join("permission.lock"))?;
-        lock.lock()?;
-        let path = session_dir.join("permission.json");
-        let (file, mut saved) = match fs::read_to_string(&path) {
-            Ok(text) => {
-                let file: PermissionFile = serde_json::from_str(&text).map_err(io::Error::other)?;
-                let saved = file.clone().view(self.place.as_deref());
-                (file, saved)
+        rewrite(session_dir, |file| {
+            let (file, mut saved) = match file {
+                Some(file) => {
+                    let saved = file.clone().view(self.place.as_deref());
+                    (file, saved)
+                }
+                None => (PermissionFile::default(), self.clone()),
+            };
+            saved.own_dir = Some(session_dir.to_path_buf());
+            edit(&mut saved);
+            (file.with(&saved), saved)
+        })
+    }
+
+    /// The person takes a run's session over (`session_spec::hands`): the
+    /// run's grants are laid aside under [`RUN_KEY`], and the session's own
+    /// are the person's — theirs from before, or none yet — and ask them.
+    pub fn lay_the_runs_aside(session_dir: &Path) -> io::Result<()> {
+        rewrite(session_dir, |file| {
+            let mut file = file.unwrap_or_default();
+            if !file.places.contains_key(RUN_KEY) {
+                let theirs = file.places.remove(PERSON_KEY).unwrap_or_default();
+                let runs = std::mem::replace(&mut file.own.path_modes, theirs);
+                file.places.insert(RUN_KEY.into(), runs);
+                file.own.interactive = true;
+                file.own.ask_caller = false;
             }
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                (PermissionFile::default(), self.clone())
+            (file, ())
+        })
+    }
+
+    /// A delegated run goes on in its session: its own grants again, and its
+    /// caller answers beyond them. What the person allowed waits for them
+    /// under [`PERSON_KEY`]; none of it reaches the run.
+    pub fn take_the_runs_up(session_dir: &Path) -> io::Result<()> {
+        rewrite(session_dir, |file| {
+            let mut file = file.unwrap_or_default();
+            if let Some(runs) = file.places.remove(RUN_KEY) {
+                let theirs = std::mem::replace(&mut file.own.path_modes, runs);
+                file.places.insert(PERSON_KEY.into(), theirs);
+                file.own.interactive = false;
+                file.own.ask_caller = true;
             }
-            Err(e) => return Err(e),
-        };
-        saved.own_dir = Some(session_dir.to_path_buf());
-        edit(&mut saved);
-        let mut temp = tempfile::NamedTempFile::new_in(session_dir)?;
-        serde_json::to_writer_pretty(&mut temp, &file.with(&saved)).map_err(io::Error::other)?;
-        temp.flush()?;
-        temp.persist(&path)?;
-        Ok(saved)
+            (file, ())
+        })
     }
 
     /// [`Self::set_path_mode`] from a skill's `permission:` block
@@ -245,6 +297,51 @@ impl SessionPermissions {
         if now.is_none_or(|now| now < before) {
             self.set_path_mode(&own_folder.to_string_lossy(), before);
         }
+    }
+}
+
+#[cfg(test)]
+mod changing_hands_tests {
+    use super::*;
+
+    /// A run's grants and its caller are laid aside while the person holds the
+    /// session, and come back as they were; neither side gets the other's.
+    #[test]
+    fn a_runs_grants_and_the_persons_never_mix() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut run = SessionPermissions {
+            interactive: false,
+            ask_caller: true,
+            ..Default::default()
+        };
+        run.set_path_mode("/run", PermissionMode::Edit);
+        run.save(dir.path());
+        let paths = |p: &SessionPermissions| {
+            p.path_modes
+                .iter()
+                .map(|m| m.path.clone())
+                .collect::<Vec<_>>()
+        };
+
+        // Twice: a crash between this file and the session's record repeats it.
+        for _ in 0..2 {
+            SessionPermissions::lay_the_runs_aside(dir.path()).unwrap();
+            let theirs = SessionPermissions::load(dir.path());
+            assert!(theirs.interactive && !theirs.ask_caller && theirs.path_modes.is_empty());
+        }
+        SessionPermissions::default()
+            .edit_saved(dir.path(), |p| {
+                p.set_path_mode("/theirs", PermissionMode::Admin)
+            })
+            .unwrap();
+        for _ in 0..2 {
+            SessionPermissions::take_the_runs_up(dir.path()).unwrap();
+            let again = SessionPermissions::load(dir.path());
+            assert!(!again.interactive && again.ask_caller);
+            assert_eq!(paths(&again), ["/run"]);
+        }
+        SessionPermissions::lay_the_runs_aside(dir.path()).unwrap();
+        assert_eq!(paths(&SessionPermissions::load(dir.path())), ["/theirs"]);
     }
 }
 

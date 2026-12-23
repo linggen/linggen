@@ -798,10 +798,35 @@ Drop it when the conversation moves on.
 ## Session lifecycle and storage
 
 A session is created explicitly or on first use, runs, goes idle and can be
-resumed or deleted. Deletion stops its running work. Taking over a mission
-run keeps its id and thread and makes the person's turn interactive.
+resumed or deleted. Deletion stops its running work. A run's
+session a person types in keeps its id and thread and becomes their chat.
 Kept sessions live under one global sessions directory, not one per project.
 See [storage](storage-spec.md) for metadata, messages, grants and attachments.
+
+### A run's session, once a person types there
+
+- About ten places read who answers a turn and with what (the chat door, the
+  seat, the mission's frame, the preset, the model picker, the prompt export,
+  the page's row, restart, the composer). One decides: `session_spec::hands`.
+- It changes the session's record (`typed_over_run_of`, Ling first at the
+  table), so all of them see an ordinary chat of the person's: her full tools,
+  their approval mode, the thread read as it stands, nothing sent elsewhere.
+- What a line typed in each kind of session is:
+
+| Session | A line the person types |
+|:---|:---|
+| A mission's | Ling's, whichever agent ran it. While the mission runs the line waits for its end; it never joins the run. |
+| A delegated run's, over | Ling's. When the caller goes on with it (`agent_run` with `session_id`) it is the run's again: its agent, its tools, its grants, the caller asked. |
+| A delegated run's, still going | Part of the run, on the run's tools. A run is over when its turn, tasks and subagents have ended and none waits. |
+| An app's | As before: its place and its declared cast. |
+
+The run's grants and the person's never mix: the ones not in use are kept
+aside in `permission.json` ([storage](storage-spec.md)). A line never reaches
+an `internal` agent because a page names it. The page's row says `run: true`
+until the person types there; the page never reopens such a session by itself
+(`ui/src/lib/reopenChat.mts`). A spoken talk opened on an untouched run's
+session does not take it over yet. Lock:
+`lock_tests::whose_hands_a_session_is_in_is_decided_once`.
 
 ### Whose a session is
 

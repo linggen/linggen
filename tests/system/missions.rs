@@ -483,3 +483,106 @@ async fn a_failed_kickoff_run_is_continued_with_each_row_once_in_order() {
     let order = [counted[0], results[0], reply[0], second[0], counted[1], results[1], go_on[0]];
     assert!(order.windows(2).all(|p| p[0] < p[1]), "out of order {order:?}: {thread:#?}");
 }
+
+/// The beacon's mission, run by `agent` with one tool of its own.
+fn install_narrow(skills: &Path, agent: Agent) {
+    install_beacon(skills);
+    let file = skills.join("beacon/missions/nightly/mission.md");
+    let md = std::fs::read_to_string(&file).unwrap();
+    let md = md.replace("agent: ling\n", &format!("agent: {}\nallowed-tools: [Read]\n", agent.id()));
+    std::fs::write(&file, md).unwrap();
+}
+
+async fn start_mission(w: &World) -> String {
+    let path = format!("/api/missions/{}/trigger", urlencoding::encode(MISSION));
+    let resp = w.api.post(&path, json!({})).await;
+    resp["session_id"].as_str().unwrap_or_else(|| panic!("no session: {resp}")).to_string()
+}
+
+fn has(names: &[String], tool: &str) -> bool {
+    names.iter().any(|n| n == tool)
+}
+
+/// Words a person types in the session a mission left are Ling's, in that
+/// same session, whichever agent ran it (2026-12-23: they were the memory
+/// keeper's, which said it has only memory tools): her whole set, what was
+/// said there read, no mission in charge, the person asked. The run itself
+/// kept its narrow tools, and its grants stay its own.
+#[tokio::test]
+async fn a_line_typed_in_a_missions_session_is_lings_with_her_whole_set() {
+    const RUNBOOK: &str = "Ping the lamp once and say how it went in one line.";
+    for ran in [Agent::Memory, Agent::Ling] {
+        let mut setup = Setup::default();
+        let told = vec![text("It is me."), text("Still me.")];
+        setup = match ran {
+            Agent::Ling => setup.script(ran, [vec![text("The lamp is lit. DONE")], told].concat()),
+            _ => setup.script(ran, vec![text("The lamp is lit. DONE")]).script(Agent::Ling, told),
+        };
+        let w = World::start(setup).await;
+        install_narrow(&w.home.linggen_home().join("skills"), ran);
+        w.api.post("/api/skills/reload", json!({})).await;
+        set_exit(&w, 0);
+        let mark = w.mark();
+        let sid = start_mission(&w).await;
+        w.finish_run(&sid, ran, mark).await;
+        let run = w.model.calls_of(ran).remove(0);
+        assert!(run.text().contains(RUNBOOK), "the run has its runbook");
+        assert!(!has(&run.tool_names(), "Bash"), "{ran:?} ran on {:?}", run.tool_names());
+
+        // The page stands on the run's session and names its agent, as an
+        // older page does; then it names nobody.
+        let mark = w.mark();
+        let body = json!({"session_id": sid, "project_root": w.work(), "message": "Did something get lost?",
+            "agent_id": ran.id(), "mission_id": MISSION});
+        let sent = w.api.post("/api/chat", body).await;
+        assert_eq!((&sent["agent_id"], &sent["session_id"]), (&json!("ling"), &json!(sid)), "{sent}");
+        w.finish_run(&sid, Agent::Ling, mark).await;
+        w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+
+        let calls = w.model.calls_of(Agent::Ling);
+        for call in &calls[calls.len() - 2..] {
+            let names = call.tool_names();
+            for tool in ["Bash", "Write", "Task", "AskUser", "find_tools"] {
+                assert!(has(&names, tool), "after {ran:?}: no {tool} in {names:?}");
+            }
+            assert!(call.text().contains("The lamp is lit."), "Ling reads what was said there");
+            assert!(!call.text().contains(RUNBOOK), "a mission is still in charge");
+        }
+        let perms = w.home.linggen_home().join("sessions").join(&sid).join("permission.json");
+        let perms: Value = serde_json::from_str(&std::fs::read_to_string(perms).unwrap()).unwrap();
+        assert_eq!(perms["interactive"], true, "the person is asked: {perms}");
+        // Any chat may read its own folder; the mission's edit grant stays the run's.
+        assert!(!perms["path_modes"].to_string().contains("edit"), "the run's grants are not theirs: {perms}");
+        assert!(perms["places"][":run"].to_string().contains("edit"), "{perms}");
+        w.assert_all_scripted();
+    }
+}
+
+/// Typed while the mission still runs, the line waits for its end — never
+/// taken into the run, with the few tools it has — and is then Ling's.
+#[tokio::test]
+async fn a_line_typed_while_a_mission_runs_waits_and_is_lings() {
+    let run = vec![crate::support::model::slow(text("The lamp is lit, all is well. DONE"))];
+    let w = World::start(Setup::default().script(Agent::Memory, run).script(Agent::Ling, vec![text("It is me.")])).await;
+    install_narrow(&w.home.linggen_home().join("skills"), Agent::Memory);
+    w.api.post("/api/skills/reload", json!({})).await;
+    set_exit(&w, 0);
+    let sid = start_mission(&w).await;
+    while w.model.calls_of(Agent::Memory).is_empty() {
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let sent = w.api.chat(&sid, &w.work(), "What is this?").await;
+    assert_eq!(sent["status"], "queued", "{sent}");
+    let start = Instant::now();
+    while w.model.calls_of(Agent::Ling).is_empty() && start.elapsed() < Duration::from_secs(30) {
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let run = w.model.calls_of(Agent::Memory);
+    assert_eq!(run.len(), 1, "the line is not taken into the run");
+    assert!(!has(&run[0].tool_names(), "Bash"));
+    let calls = w.model.calls_of(Agent::Ling);
+    assert_eq!(calls.len(), 1, "the line, once the run ended");
+    assert!(has(&calls[0].tool_names(), "Bash"), "{:?}", calls[0].tool_names());
+    let read = calls[0].text();
+    assert!(read.contains("What is this?") && read.contains("The lamp is lit, all is well."), "{read}");
+}

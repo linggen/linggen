@@ -230,7 +230,7 @@ Stored at `~/.linggen/credentials.json`. Keyed by model `id` from `linggen.toml`
 }
 ```
 
-Stored at `~/.linggen/sessions/{session_id}/permission.json`. Per-session, cleared on session end. `path_modes[]` is the grant table of the session's own place (its skill, or home); `places` (absent until used) holds every other place's table by its key, `{"zz-game": [{path, mode}]}` (`session.md` § A turn's place). Only explicit user approvals, mission frontmatter, and skill frontmatter write to it. See `permission-spec.md` for the full model.
+Stored at `~/.linggen/sessions/{session_id}/permission.json`. Per-session, cleared on session end. `path_modes[]` is the grant table of the session's own place (its skill, or home); `places` (absent until used) holds every other place's table by its key, `{"zz-game": [{path, mode}]}` (`session.md` § A turn's place). Two keys are no place: `:run` keeps a run's grants while a person holds its session, `:person` the person's while the run's caller goes on with it (`session.md` § A run's session, once a person types there); `params.typed_over_run_of` in `session.yaml` names the run's agent meanwhile. Only explicit user approvals, mission frontmatter, and skill frontmatter write to it. See `permission-spec.md` for the full model.
 
 There is no `[permissions]` block in `linggen.toml` and no project-level `permissions.json`. The engine's hardcoded deny floor is baked into the binary, not user-configurable.
 

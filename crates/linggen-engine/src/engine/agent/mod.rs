@@ -712,7 +712,7 @@ impl AgentManager {
         // without needing to be re-pushed on every iframe mount.
         if let Some(meta) = &meta {
             engine.set_compaction(meta.compact_threshold, meta.compact_focus.clone());
-            let creator = meta.creator.clone();
+            let creator = crate::engine::session_spec::hands::owner_word(meta).to_string();
             engine.respec(|spec| spec.creator = Some(creator));
             // An `agent_run` delegate keeps its toolset and its caller in its
             // record, and no door restores them for a turn the engine starts
@@ -781,6 +781,13 @@ impl AgentManager {
             .retain(|(sid, _, _), _| sid != session_id);
         self.session_turns.lock_ok().remove(session_id);
         self.session_floors.lock_ok().remove(session_id);
+    }
+
+    /// Drop a session's engines, whose session changed under them
+    /// (`session_spec::hands`): the next turn builds them from its record and
+    /// its file. Its line of turns stays — the caller holds the turn lock.
+    pub async fn renew_session_engines(&self, session_id: &str) {
+        self.session_engines.lock().await.retain(|(sid, _, _), _| sid != session_id);
     }
 
     /// The session's line of turns (`turn_line`). A turn — any member's,

@@ -1,5 +1,5 @@
 use crate::engine::agent::AgentManager;
-use crate::engine::session_spec::Driver;
+use crate::engine::session_spec::{preset_of, Driver, Preset};
 use crate::engine::skill::QueueMode;
 use crate::engine::turn_place::entrance::{
     LiveState, ModelStep, Seat, SessionOnTools, SessionTurn,
@@ -343,7 +343,9 @@ pub(crate) fn client_id_of(raw: &str) -> Option<String> {
 /// Who a message goes to, and its words: a leading `@name` naming an agent
 /// by id or declared alias (`@银月`, [`leading_mention`]); else the agent
 /// the request names; else the session's default responder. The bool says
-/// the message addressed its agent — one not seated yet joins for good.
+/// the message addressed its agent — one not seated yet joins for good. An
+/// internal agent (the memory keeper) is no one a person talks with: a page
+/// that names one names nobody.
 async fn route_target(
     state: &Arc<ServerState>,
     req: &ChatRequest,
@@ -355,7 +357,11 @@ async fn route_target(
         return (agent_id, body.to_string(), true);
     }
     let named = req.agent_id.trim().to_lowercase();
-    if !named.is_empty() {
+    let internal = match state.manager.agents.find(root, &named).await {
+        Ok(Some(agent)) => agent.spec.internal && req.sender.is_none(),
+        _ => false,
+    };
+    if !named.is_empty() && !internal {
         return (named, req.message.clone(), true);
     }
     (
@@ -751,38 +757,8 @@ fn turn_only(manager: &AgentManager, session_id: &str) -> bool {
     manager.daily_session() && crate::server::day_session::is_day(session_id)
 }
 
-/// Promote a session created by the mission scheduler to a user-owned
-/// session the moment a real user takes over the conversation.
-///
-/// The mission scheduler never goes through `chat_handler` (it calls
-/// `dispatch_mission_prompt` directly), so any request landing here on a
-/// mission-creator session means a human picked it up. Invalidate the
-/// cached system prompt so the next loop rebuilds for the new creator.
-async fn promote_mission_session_to_user(
-    engine: &mut crate::engine::AgentEngine,
-    state: &Arc<ServerState>,
-    session_id: Option<&str>,
-) {
-    let Some(sid) = session_id else { return };
-    let promoted = state
-        .manager
-        .global_sessions
-        .edit(sid, |meta| {
-            if meta.creator != "mission" {
-                return false;
-            }
-            meta.creator = "user".to_string();
-            true
-        })
-        .unwrap_or(false);
-    if !promoted {
-        return;
-    }
-    engine.respec(|spec| spec.creator = Some("user".to_string()));
-}
-
 /// The spec of a turn a person typed into `session_id` (its meta read after
-/// any promotion): the session's preset, typed by `policy`, its memory that
+/// it changed hands, `hands::take_over`): the session's preset, typed by `policy`, its memory that
 /// of who the turn belongs to (`turn_place::turn_creator`), at no more than
 /// the level its request was judged at (`ChatRequest::level`).
 pub(crate) fn typed_spec(
@@ -862,14 +838,12 @@ async fn dispatch_turn(
 /// recall — and keeps every turn fast. The cap is kept in chunks (up to half
 /// again over it between cuts, [`trim_live_history`]) so the prompt cache holds.
 /// Re-bind the session's mission context (session meta `mission_id`) so a
-/// chat turn in a mission session sees what the mission run saw: the mission
-/// body via `active_mission`, its allowed-tools, and the mission prompt
-/// profile. The scheduler sets all of this on the engine it dispatches, but
-/// that engine is in-memory — after a daemon restart,
-/// `get_or_create_session_agent` hands the turn a fresh engine and the
-/// mission context silently vanished (observed 2026-08-31: a chat turn in an
-/// attended dream session built its prompt with `active_mission=false,
-/// include_memory=true`).
+/// turn nobody typed, told in a mission's own session, sees what the mission
+/// run saw: the mission body via `active_mission`, its allowed-tools, and the
+/// mission prompt profile. The scheduler sets all of this on the engine it
+/// dispatches, but that engine is in-memory, gone after a restart. A line a
+/// person types there is not the mission's: the session is theirs by then
+/// (`session_spec::hands`), and no mission is in charge of it.
 async fn apply_session_bound_mission(engine: &mut crate::engine::AgentEngine, ctx: &ChatRunCtx) {
     if engine.runs_mission() {
         return;
@@ -878,7 +852,9 @@ async fn apply_session_bound_mission(engine: &mut crate::engine::AgentEngine, ct
         return;
     };
     let mission_id = match ctx.manager.global_sessions.get_session_meta(sid) {
-        Ok(meta) => meta.and_then(|m| m.mission_id),
+        Ok(meta) => meta
+            .filter(|m| preset_of(m) == Preset::Mission)
+            .and_then(|m| m.mission_id),
         Err(e) => {
             tracing::warn!("Failed to read session meta for {}: {}", sid, e);
             return;
@@ -1323,6 +1299,8 @@ pub(crate) struct Stood {
     pub(crate) words: String,
     pub(crate) addressed: bool,
     pub(crate) sid: String,
+    /// The line takes a run's session over as its turn starts (`hands`).
+    pub(crate) takes_over: bool,
 }
 
 /// Why a person's turn does not start.
@@ -1383,10 +1361,20 @@ pub(crate) async fn stand(
     if meta.as_ref().is_some_and(|m| m.is_old_claude()) {
         return Err(TurnedAway::OldClaude);
     }
+    // A person's own line in a run's session is Ling's: from here on the
+    // session is read as theirs (`hands`, which alone decides it).
+    let theirs = req.sender.is_none() && origin != TurnOrigin::LingsEvent;
+    let (meta, takes_over) = match meta {
+        Some(meta) if theirs => {
+            let (meta, takes) = super::hands::as_typed(&state.manager, meta);
+            (Some(meta), takes)
+        }
+        other => (other, false),
+    };
     // Where this turn stands: the page's app, else the session's own.
     let turn_place =
         crate::engine::turn_place::TurnPlace::of_request(req.skill_name.as_deref(), meta.as_ref());
-    let session_creator = super::turn_place::turn_creator(req.mission_id.as_deref(), &turn_place);
+    let session_creator = super::turn_place::turn_creator(&turn_place);
     let skill = match turn_place.skill.as_deref() {
         Some(name) => state.manager.skills.get_skill(name).await,
         None => None,
@@ -1451,6 +1439,7 @@ pub(crate) async fn stand(
         words: clean_msg,
         addressed,
         sid,
+        takes_over,
     })
 }
 
@@ -1477,6 +1466,7 @@ pub(crate) async fn start_turn(
         words: clean_msg,
         addressed,
         sid,
+        takes_over,
         ..
     } = stood;
     let project_root_str = root.to_string_lossy().to_string();
@@ -1611,6 +1601,9 @@ pub(crate) async fn start_turn(
         true => crate::server::resident::gives_way(&effective_session_id, typed),
         false => GivesWay::No,
     };
+    // The run that goes on is not the person's turn: their line waits for its
+    // end and is never taken into it, with its agent's few tools.
+    let queue = if takes_over { Meets::AfterRun } else { queue };
     let mut waiting = None;
     let queue = match gives_way {
         GivesWay::Ends => {
@@ -1785,6 +1778,18 @@ pub(crate) async fn start_turn(
             ),
         };
         let queued_item_id = queued_item_id.filter(|_| !shown);
+        let agent = match takes_over {
+            false => agent,
+            true => match super::hands::engine_of_theirs(&manager, (&session_id_for_queue, &root_clone), &target_id_clone, agent).await {
+                Ok(agent) => agent,
+                Err(why) => {
+                    tracing::warn!("{session_id_for_queue} could not be taken over: {why:#}");
+                    super::policy::keep_access_refusal(&state_clone, &session_id_for_queue, &target_id_clone, &why.to_string()).await;
+                    super::runtime::close_turn(&state_clone, target_id_clone, session_id, None).await;
+                    return;
+                }
+            },
+        };
         let mut engine = agent.lock().await;
 
         // Refresh the engine's model_manager from live state so it sees
@@ -1960,8 +1965,6 @@ pub(crate) async fn start_turn(
             crate::server::resident::tune_companion(&mut engine, &pet);
         }
         engine.tools.builtins.set_session_id(session_id.clone());
-
-        promote_mission_session_to_user(&mut engine, &state_clone, session_id.as_deref()).await;
 
         // A person's turn: the session's spec typed by this policy — the
         // lead's tools, verbatim, its memory the turn's (an app's or a

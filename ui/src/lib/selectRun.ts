@@ -6,7 +6,8 @@ import { showChatHome } from './appHost';
 export function selectRun(sessionId: string): void {
   const store = useSessionStore.getState();
   const session = store.allSessions.find((item) => item.id === sessionId);
-  store.setActiveSessionId(sessionId);
+  // Looked at, not moved into: the page comes back to the chat before it.
+  store.setActiveSessionId(sessionId, { remember: false });
   store.setIsMissionSession(true);
   store.setIsSkillSession(false);
   store.setActiveSkillName(null);

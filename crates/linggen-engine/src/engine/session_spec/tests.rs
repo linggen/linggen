@@ -566,14 +566,15 @@ fn each_kind_keeps_its_seat_thread_and_runtime() {
         (spec.seat, spec.folder),
         (Seat::MissionAgent, Folder::Mission)
     );
-    // Promoted to a person's: still the mission's session.
+    // Marked a person's by an older engine: the mission's until they type
+    // there again (`hands`).
     let mut promoted = mission;
     promoted.creator = "user".into();
     assert_eq!(preset_of(&promoted), Preset::Mission);
 }
 
-/// A person typing into a delegate's session: its toolset and its caller
-/// stay; the words reach the model verbatim.
+/// A person typing into a delegate's run while it goes on: its toolset and
+/// its caller stay; the words reach the model verbatim.
 #[test]
 fn a_typed_turn_in_a_delegates_session_keeps_its_spec() {
     let mut meta = meta("sess-4-d", "external", None);

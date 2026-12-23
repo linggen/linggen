@@ -414,7 +414,7 @@ async fn model_asked_about_effort(
     if let Some(model) = req.model_id.as_deref().filter(|m| !m.is_empty()) {
         return Some(model.to_string());
     }
-    let members = crate::server::chat::members::of_session(&state.manager, &req.session_id).await;
+    let members = crate::server::chat::members::as_typed(&state.manager, &req.session_id).await;
     let member = req
         .agent_id
         .clone()
@@ -531,7 +531,7 @@ pub(crate) async fn rename_session_api(
                 Some(model_id.clone())
             };
             let members =
-                crate::server::chat::members::of_session(&state.manager, &req.session_id).await;
+                crate::server::chat::members::as_typed(&state.manager, &req.session_id).await;
             let member = req
                 .agent_id
                 .clone()
@@ -544,12 +544,13 @@ pub(crate) async fn rename_session_api(
                 new_val.clone(),
             )
             .await;
-            // On a mission session the model picker is the only model control
-            // the user is shown, so it has to be the mission's model — not a
-            // per-session override the next scheduled run overwrites (the
-            // scheduler stamps `mission.model` onto every session it opens).
-            // Anything else is a knob that moves and changes nothing.
-            if let Some(mission_id) = meta.mission_id.clone() {
+            // On a run's own session the model picker is the only control of
+            // the mission's model the person is shown, so a pick there is kept
+            // for its next runs too (the scheduler stamps `mission.model` onto
+            // every session it opens). Once they talk there it is their chat:
+            // the pick is Ling's alone.
+            let held = crate::engine::session_spec::hands::is_held(&meta);
+            if let Some(mission_id) = meta.mission_id.clone().filter(|_| !held) {
                 let draft = crate::extensions::missions::MissionDraft {
                     model: Some(new_val),
                     ..Default::default()

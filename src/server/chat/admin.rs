@@ -77,12 +77,14 @@ pub(crate) async fn get_system_prompt_api(
     // A stale `selectedProjectRoot` in the UI used to 400 here; that's a
     // session/UI staleness issue, not something the user needs to fix
     // before exporting the prompt.
+    // As a line typed there now finds it: a run's session answers with Ling.
     let session_meta = state
         .manager
         .global_sessions
         .get_session_meta(sid)
         .ok()
-        .flatten();
+        .flatten()
+        .map(|meta| super::hands::as_typed(&state.manager, meta).0);
     // An existing session's own cwd first: where its turns stand.
     let mut candidates: Vec<String> = Vec::new();
     if let Some(ref m) = session_meta {
@@ -140,8 +142,8 @@ pub(crate) async fn get_system_prompt_api(
     };
     // A person's turn: the session's spec under the owner policy, as the
     // chat path applies it — the same creator rule a real turn follows (a
-    // skill's or a mission's session gets no core block and no memory
-    // protocol), and the world as its creator decides.
+    // skill's session gets no core block and no memory protocol), and the
+    // world as its creator decides.
     export_spec(session_meta.as_ref(), &place).driven_by(query.driver).apply(&mut engine);
     // The turn shown is one a person's words start: whose tools the
     // companion holds hangs on it (`turn_place::toolset`).
@@ -150,9 +152,9 @@ pub(crate) async fn get_system_prompt_api(
     let at = session_meta.as_ref().map(|m| (m.id.as_str(), &place));
     seat_for_export(&state, &mut engine, (&root, at), &members, agent_id).await;
 
-    // Apply session-bound skill or mission so the exported prompt matches what
-    // the model actually sees during a chat turn. Without this, the export
-    // shows a "cold engine" view missing SKILL.md / mission body.
+    // Apply the session-bound skill so the exported prompt matches what the
+    // model actually sees during a chat turn. Without this, the export shows a
+    // "cold engine" view missing SKILL.md.
     if let Some(meta) = session_meta {
         engine.withhold_session_tools(&state.manager.global_sessions, Some(&meta.id));
         // A place's folder is kept by session: unnamed, it would not be the
@@ -162,23 +164,6 @@ pub(crate) async fn get_system_prompt_api(
         // index, its tools, its SKILL.md, its folder).
         let skill = crate::engine::turn_place::skill_at(&state.manager, &meta.id, &place).await;
         engine.enter_place(place, skill, ActivationMode::Export).await;
-        if let Some(ref mission_id) = meta.mission_id {
-            let mission = state
-                .missions
-                .reload_one(mission_id)
-                .or_else(|| state.missions.get_mission(mission_id).ok().flatten());
-            if let Some(mission) = mission {
-                // The same entry the scheduler's dispatch uses, so the export
-                // shows the prompt and tools the real run has.
-                crate::extensions::missions::enter::enter_mission(
-                    &mut engine,
-                    &mission,
-                    &state.missions,
-                    &state.manager.skills,
-                )
-                .await;
-            }
-        }
     }
 
     export_prompt(engine)
@@ -195,7 +180,7 @@ fn export_spec(
     let Some(meta) = meta else {
         return SessionSpec::unclaimed(None).typed(owner, Memory::Full, None);
     };
-    let turn_owner = super::turn_place::turn_creator(meta.mission_id.as_deref(), place);
+    let turn_owner = super::turn_place::turn_creator(place);
     SessionSpec::of(meta).typed(owner, Memory::of_turn(turn_owner), None)
 }
 
@@ -214,7 +199,7 @@ async fn seat_for_export(
     // The lead is read as a turn's seat reads it: from the session's own
     // members (`handler::seat_member`).
     let seated = match at {
-        Some(_) => super::members::of_session(&state.manager, sid).await,
+        Some(_) => super::members::as_typed(&state.manager, sid).await,
         None => members.to_vec(),
     };
     let seat = super::members::seat_of(&state.manager, root, &seated, agent_id, sid, place).await;

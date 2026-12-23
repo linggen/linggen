@@ -14,6 +14,7 @@ import { UNSPOKEN_SENDERS } from '../messageUtils';
 import { interruptedResend, INTERRUPTED_TEXT } from '../interruptedTurn.mts';
 import { stillOn } from '../sessionLoad.mts';
 import { sessionRootOf } from '../sessionRoot.mts';
+import { chatToReopen } from '../reopenChat.mts';
 import { isOldClaude } from '../oldClaude.mts';
 import { listedAsk, settleAsks } from '../askQueue.mts';
 import { noteUiBuild, type PageFacts } from '../uiBuild.mts';
@@ -72,12 +73,10 @@ function applyGlobalLists(ps: PageState): void {
   if (ps.all_sessions) {
     useSessionStore.setState({ allSessions: ps.all_sessions, allSessionsLoaded: true });
     // Auto-select session if none is active (e.g. on init/restart):
-    // 1. Try to restore from localStorage (last used session)
-    // 2. Fall back to first session in the list
+    // the last used chat, else the newest one (lib/reopenChat.mts).
     const store = useSessionStore.getState();
-    if (!store.activeSessionId && ps.all_sessions.length > 0) {
-      const saved = window.localStorage.getItem('linggen:active-session');
-      const pick = ps.all_sessions.find((s) => s.id === saved) || ps.all_sessions[0];
+    const pick = chatToReopen(ps.all_sessions, window.localStorage.getItem('linggen:active-session'));
+    if (!store.activeSessionId && pick) {
       store.setActiveSessionId(pick.id);
       // The restored session's own folder — never one kept from another.
       store.setSelectedProjectRoot(sessionRootOf(pick));

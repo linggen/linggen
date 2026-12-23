@@ -308,7 +308,7 @@ function permissionOf(f: BarFacts, narrow: boolean): BarView['permission'] {
 const AT_THIS_MAC = ['localhost', '127.0.0.1', '[::1]'];
 
 /** Whether this page picks a mode (Ask / Auto / Full Access) for the session: the owner's own chat
- *  (`takes_approval`, engine `Preset::takes_approval`), at its home place (not an app's or a mission's
+ *  (`takes_approval`, engine `Preset::takes_approval`), at its home place (not an app's
  *  panel), on a page at this Mac — the only turns the engine takes a page's mode for (`TurnStart::accepts_approval`).
  *  The one place the page decides it: the bar and the chat request both ask here. */
 export function picksMode(

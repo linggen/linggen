@@ -48,6 +48,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         3,
         "tests",
     ),
+    (
+        "crates/linggen-engine/src/engine/permission/store.rs",
+        4,
+        "the file's flags as a run's session changes hands (`session_spec::hands`)",
+    ),
     ("crates/linggen-engine/src/engine/tool_exec.rs", 1, "a test"),
     ("crates/linggen-engine/src/engine/permission/ceiling_tests.rs", 1, "a test"),
     ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 1, "a test"),
@@ -137,6 +142,7 @@ fn permission_flag_writers_are_accounted_for() {
             "tools/delegation.rs" => (1, 0),   // Inherit the parent's flag.
             "tool_exec.rs" => (1, 4),          // Preserve flags on a grant update; fixtures.
             "permission/mod.rs" => (3, 0),     // Tests.
+            "permission/store.rs" => (4, 0),   // The file's, as a session changes hands.
             "permission/ceiling_tests.rs" => (1, 0), // Test.
             "tool_exec/app_gate_tests.rs"
             | "tool_exec_app_action_tests.rs"
@@ -173,7 +179,7 @@ const GRANTS: &[&str] = &["set_path_mode(", "declare_path_mode(", "apply_grants(
 const GRANT_WRITERS: &[(&str, usize, &str)] = &[
     (
         "crates/linggen-engine/src/engine/permission/store.rs",
-        9,
+        11,
         "the writers themselves: the person's answer (grant_from_answer keeps the session's own folder), a skill's block, and their tests (a removed grant's too)",
     ),
     (
@@ -405,4 +411,49 @@ fn an_assignment_is_told_from_a_comparison() {
         assignments("let session_creator = x;", ".session_creator"),
         0
     );
+}
+
+/// Who a person's typed line is for in a run's session is decided in
+/// `session_spec/hands.rs`, and asked at one door (`server/chat/hands.rs`):
+/// a second place that takes a session over, gives it back, reads the mark or
+/// puts a mission in charge again fails here.
+#[test]
+fn whose_hands_a_session_is_in_is_decided_once() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut files = Vec::new();
+    for dir in ["src", "crates/linggen-engine/src"] {
+        crate::lock_scan::rust_files(&root.join(dir), &mut files);
+    }
+    let decides = "crates/linggen-engine/src/engine/session_spec/hands.rs";
+    let door = "src/server/chat/hands.rs";
+    let here = "crates/linggen-engine/src/engine/session_spec/lock_tests.rs";
+    let missions = "crates/linggen-engine/src/extensions/missions/";
+    let rules: &[(&str, &[(&str, usize)])] = &[
+        ("typed_over_run_of", &[(decides, 1)]),
+        ("typing_takes_over(", &[(door, 1)]),
+        // The page row's own test takes one over to show it.
+        ("hands::take(", &[(door, 1), ("src/server/rtc/page_state.rs", 1)]),
+        ("hands::take)", &[(door, 1)]),
+        ("hands::give_back)", &[(door, 1)]),
+        ("lay_the_runs_aside(", &[(door, 1)]),
+        ("take_the_runs_up(", &[(door, 1)]),
+        ("enter_mission(", &[("src/server/chat/handler.rs", 1)]),
+    ];
+    for file in files {
+        let rel = file.strip_prefix(&root).unwrap().to_str().unwrap().to_string();
+        let own_file = |word: &str| {
+            rel == here
+                || rel == decides && word != "typed_over_run_of"
+                || rel == "crates/linggen-engine/src/engine/permission/store.rs"
+                || word == "enter_mission(" && rel.starts_with(missions)
+        };
+        let text = std::fs::read_to_string(&file).unwrap();
+        for (word, listed) in rules {
+            if own_file(word) {
+                continue;
+            }
+            let want = listed.iter().find(|(f, _)| *f == rel).map_or(0, |(_, n)| *n);
+            assert_eq!(text.matches(word).count(), want, "{rel}: `{word}` — ask `session_spec::hands`");
+        }
+    }
 }

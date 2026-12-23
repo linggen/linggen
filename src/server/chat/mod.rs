@@ -28,6 +28,7 @@ pub(crate) mod fold;
 mod compact_rows;
 #[cfg(test)]
 mod entrance_lock;
+pub(crate) mod hands;
 mod handler;
 pub(super) mod helpers;
 mod light;

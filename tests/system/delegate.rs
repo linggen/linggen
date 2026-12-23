@@ -1,7 +1,7 @@
 //! An `agent_run` delegate's session (`doc/session.md` § The session
-//! spec): a person typing into it keeps the delegate's spec.
+//! spec, § A run's session, once a person types there).
 
-use crate::support::model::Agent;
+use crate::support::model::{slow, Agent};
 use crate::support::{error, text, tool, Setup, World};
 use serde_json::{json, Value};
 
@@ -49,69 +49,83 @@ fn sorted(mut names: Vec<String>) -> Vec<String> {
     names
 }
 
-/// A person typing into a delegated run's session: the same toolset as
-/// the run (no Task, no AskUser, no Bash on a read run), and the session
-/// still answers to its caller.
+/// The grants and flags a session keeps on disk.
+fn permissions(w: &World, sid: &str) -> Value {
+    let file = w.home.linggen_home().join("sessions").join(sid).join("permission.json");
+    serde_json::from_str(&std::fs::read_to_string(file).unwrap()).unwrap()
+}
+
+/// A person typing into a finished delegated run is with Ling, in that same
+/// session: her whole set, what was said there read, themselves asked. Its
+/// host going on with it finds the run as it left it: its few tools, its own
+/// grants, itself asked.
 #[tokio::test]
-async fn a_person_typing_into_a_delegated_session_keeps_its_toolset() {
-    let setup = Setup::default().script(Agent::Ling, vec![text("Done."), text("Still here.")]);
+async fn a_line_typed_into_a_finished_run_is_lings_and_the_run_goes_on_as_it_was() {
+    let setup = Setup::default().script(
+        Agent::Ling,
+        vec![text("Done."), text("Still here."), text("Went on."), text("Here again.")],
+    );
     let w = World::start(setup).await;
-    let call = json!({
-        "jsonrpc": "2.0", "id": 1, "method": "tools/call",
-        "params": {"name": "agent_run", "arguments": {"prompt": "Say done."}}
-    });
-    let ran = w.api.post("/mcp", call).await;
+    let ran = w.api.post("/mcp", agent_run(json!({"prompt": "Say done."}))).await;
     assert_eq!(ran["result"]["content"][0]["text"], "Done.", "{ran}");
     let sid = delegate_session(&w);
+    let runs = permissions(&w, &sid);
+    assert_eq!((&runs["interactive"], &runs["ask_caller"]), (&json!(false), &json!(true)));
 
-    let cwd = {
-        let meta = std::fs::read_to_string(
-            w.home
-                .linggen_home()
-                .join("sessions")
-                .join(&sid)
-                .join("session.yaml"),
-        )
-        .unwrap();
-        let line = meta
-            .lines()
-            .find(|l| l.starts_with("cwd:"))
-            .unwrap()
-            .to_string();
-        line.trim_start_matches("cwd:")
-            .trim()
-            .trim_matches('\'')
-            .to_string()
-    };
-    w.turn(&sid, &cwd, "And now?", Agent::Ling).await;
+    w.turn(&sid, &w.work(), "And now?", Agent::Ling).await;
+    let theirs = permissions(&w, &sid);
+    assert_eq!(theirs["interactive"], true, "{theirs}");
+    assert!(theirs.get("ask_caller").is_none(), "{theirs}");
+
+    let again = w.api.post("/mcp", agent_run(json!({"prompt": "Go on.", "session_id": sid}))).await;
+    assert_eq!(again["result"]["content"][0]["text"], "Went on.", "{again}");
+    let back = permissions(&w, &sid);
+    assert_eq!((&back["interactive"], &back["ask_caller"]), (&json!(false), &json!(true)));
+    assert_eq!(back["path_modes"], runs["path_modes"], "the run's grants, not the person's");
+
+    w.turn(&sid, &w.work(), "And after that?", Agent::Ling).await;
 
     let calls = w.model.calls_of(Agent::Ling);
-    assert_eq!(calls.len(), 2, "the run, then the typed turn");
-    let run = sorted(calls[0].tool_names());
-    let typed = sorted(calls[1].tool_names());
-    assert!(
-        !run.contains(&"Bash".to_string()),
-        "a read run has no Bash: {run:?}"
-    );
-    assert_eq!(typed, run, "the typed turn keeps the delegate's toolset");
-
-    let perms: Value = serde_json::from_str(
-        &std::fs::read_to_string(
-            w.home
-                .linggen_home()
-                .join("sessions")
-                .join(&sid)
-                .join("permission.json"),
-        )
-        .unwrap(),
-    )
-    .unwrap();
-    assert_eq!(perms["interactive"], false, "{perms}");
-    assert_eq!(
-        perms["ask_caller"], true,
-        "it still answers to its caller: {perms}"
-    );
+    assert_eq!(calls.len(), 4, "the run, the line, the run again, the line again");
+    let tools = |i: usize| sorted(calls[i].tool_names());
+    assert!(!tools(0).contains(&"Bash".to_string()), "a read run has no Bash: {:?}", tools(0));
+    for typed in [1, 3] {
+        for tool in ["Bash", "Task", "AskUser", "Write", "find_tools"] {
+            assert!(tools(typed).contains(&tool.to_string()), "line {typed} has no {tool}: {:?}", tools(typed));
+        }
+    }
+    assert_eq!(tools(2), tools(0), "the run goes on with its own tools");
+    assert!(calls[1].text().contains("Say done."), "Ling reads what was said there");
+    assert!(calls[2].text().contains("And now?"), "and so does the run");
     w.assert_all_scripted();
+}
+
+/// A run that is going is not broken into: a line typed there is part of it,
+/// on its tools, and its caller still answers.
+#[tokio::test]
+async fn a_line_typed_into_a_going_run_is_the_runs() {
+    let setup = Setup::default().script(
+        Agent::Ling,
+        vec![slow(text("Looking around the whole place now.")), text("Heard."), text("Heard.")],
+    );
+    let w = World::start(setup).await;
+    let post = w.api.post("/mcp", agent_run(json!({"prompt": "Look around."})));
+    let type_in = async {
+        while w.model.calls_of(Agent::Ling).is_empty() {
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let sid = delegate_session(&w);
+        w.api.chat(&sid, &w.work(), "One more thing.").await;
+        sid
+    };
+    let (_, sid) = tokio::join!(post, type_in);
+    w.events_when(|_| w.model.calls_of(Agent::Ling).iter().any(|c| c.text().contains("One more thing."))).await;
+    let calls = w.model.calls_of(Agent::Ling);
+    for call in &calls {
+        assert_eq!(sorted(call.tool_names()), sorted(calls[0].tool_names()), "the run's tools throughout");
+    }
+    let perms = permissions(&w, &sid);
+    assert_eq!((&perms["interactive"], &perms["ask_caller"]), (&json!(false), &json!(true)));
 }
 
 /// The delegate's effort is a session choice, not a change to the chat default.

@@ -93,6 +93,20 @@ pub(crate) async fn of_session(manager: &AgentManager, session_id: &str) -> Vec<
     effective(&meta, skill.as_ref())
 }
 
+/// The members a line a person types in the session now finds at the table
+/// (`hands::as_typed`): who the page's model picker is about.
+pub(crate) async fn as_typed(manager: &AgentManager, session_id: &str) -> Vec<SessionMember> {
+    let Ok(Some(meta)) = manager.global_sessions.get_session_meta(session_id) else {
+        return default_members(None);
+    };
+    let (meta, _) = super::hands::as_typed(manager, meta);
+    let skill = match meta.skill.as_deref() {
+        Some(name) => manager.skills.get_skill(name).await,
+        None => None,
+    };
+    effective(&meta, skill.as_ref())
+}
+
 /// Seat `id` in the session for good (a no-op when it is there already).
 /// True when it was added.
 pub(crate) async fn seat(manager: &AgentManager, session_id: &str, id: &str) -> bool {
@@ -178,7 +192,7 @@ pub(crate) async fn default_model_of(
 ) -> Option<Choice> {
     let meta = manager.global_sessions.get_session_meta(session_id).ok().flatten()?;
     let root = std::path::PathBuf::from(&meta.cwd);
-    let members = of_session(manager, session_id).await;
+    let members = as_typed(manager, session_id).await;
     let id = default_responder(&members);
     let may_switch = manager.session_may_switch(session_id);
     let app = super::turn_place::of_session_id(manager, session_id).skill;

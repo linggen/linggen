@@ -300,6 +300,7 @@ export interface SessionInfo {
   model_fallback?: boolean; // false: a failed model call is not answered by another model (absent = true)
   coding?: boolean;         // server-derived: a coding session — its folder is a project (engine session_spec::codes)
   takes_approval?: boolean; // server-derived: the owner's own chat, which takes Ask / Auto / Full Access (engine Preset::takes_approval)
+  run?: boolean;            // server-derived: a mission's or a delegated run's session nobody has typed in (engine session_spec::hands)
   day?: boolean;            // server-derived: the day's session (doc/session.md § Linggen's daily session)
 }
 

@@ -173,6 +173,11 @@ const LISTED: &[(&str, usize, &str)] = &[
         "a test (SessionMeta)",
     ),
     (
+        "crates/linggen-engine/src/engine/session_spec/hands.rs",
+        1,
+        "a test (SessionMeta)",
+    ),
+    (
         "crates/linggen-engine/src/engine/steer_loop_tests.rs",
         1,
         "a test",

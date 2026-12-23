@@ -177,8 +177,7 @@ pub async fn run(
         }
         let agent_id = agent
             .map(str::to_string)
-            .or_else(|| meta.agents.first().map(|m| m.id.clone()))
-            .unwrap_or_else(|| "ling".into());
+            .unwrap_or_else(|| crate::engine::session_spec::hands::run_agent(&meta));
         clear_denials(session);
         if let Some(allowed) = model_fallback {
             state
@@ -758,7 +757,7 @@ const DEFAULT_HOST: &str = "claude-code";
 /// The host that started a run (kept in its session as `host`), which its
 /// follow-up turns are sent as: [`DEFAULT_HOST`] for a run kept before the
 /// host was. Every reader of the run's host asks this.
-fn run_host(meta: &crate::state_fs::sessions::SessionMeta) -> String {
+pub(crate) fn run_host(meta: &crate::state_fs::sessions::SessionMeta) -> String {
     meta.params
         .get(HOST_PARAM)
         .map(String::as_str)
@@ -1142,10 +1141,11 @@ fn with_denials(session: &str, mut reply: String) -> String {
 /// The one rule for "this run is finished for its caller": its turn has
 /// ended, its own background work (shells, subagents) has ended, and no turn
 /// waits to run — the turn that tells of a task's end is part of the run.
-/// `await_run` (through `settled`), the wait stream, `agent_status` and
-/// `close` all ask it; `a_runs_end_is_decided_in_wait_ready_alone` fails when
+/// `await_run` (through `settled`), the wait stream, `agent_status`, `close`
+/// and the door of a line a person types into it (`chat::hands`) all ask it;
+/// `a_runs_end_is_decided_in_wait_ready_alone` fails when
 /// a second reading of the running turn appears.
-fn wait_ready(work: &super::api::sessions::RunningWork, pending_turn: bool) -> bool {
+pub(crate) fn wait_ready(work: &super::api::sessions::RunningWork, pending_turn: bool) -> bool {
     !work.turn && work.tasks == 0 && work.subagents == 0 && !pending_turn
 }
 
