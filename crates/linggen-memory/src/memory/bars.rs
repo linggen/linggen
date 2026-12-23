@@ -9,6 +9,7 @@
 //! - A number someone chose holds for every row: a caller's `min_score`, or
 //!   a setting moved off its default ([`chosen`]).
 
+use super::scope::{home, is_persons};
 use super::types::{Memory, MemoryType, Tier};
 
 /// The unasked bar for facts about the person.
@@ -57,12 +58,12 @@ pub fn chosen(setting: f32, default: f32) -> Option<f32> {
     ((setting - default).abs() > 1e-4).then_some(setting)
 }
 
-/// Is the row a fact about the person's life: about no directory, a fact or a
-/// preference, no open task (the dream closes a fact it found still true, so
+/// Is the row a fact about the person's life: about the person and no work
+/// ([`is_persons`]), a fact or a preference, no open task (the dream closes a fact it found still true, so
 /// `close` is one). A `core` row is left out: every session has it in its
 /// prompt, so it needs no low bar and no uses.
 pub fn about_the_person(row: &Memory) -> bool {
-    row.scope.is_none()
+    is_persons(row.scope.as_deref(), &home())
         && matches!(row.r#type, MemoryType::Fact | MemoryType::Preference)
         && !row.status.is_open()
         && row.tier != Tier::Core
@@ -82,6 +83,11 @@ mod tests {
         assert!(about_the_person(&fact()));
         assert!(about_the_person(&Memory {
             r#type: MemoryType::Preference,
+            ..fact()
+        }));
+        let told_on_the_phone = super::super::scope::own_talk_dirs(&home()).next().unwrap();
+        assert!(about_the_person(&Memory {
+            scope: Some(told_on_the_phone.to_string_lossy().into()),
             ..fact()
         }));
         assert!(about_the_person(&Memory {

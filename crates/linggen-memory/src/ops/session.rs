@@ -310,16 +310,17 @@ impl IndexOf<'_> {
     fn rank(&self, scope: Option<&str>) -> Option<(u8, usize)> {
         match self {
             IndexOf::Project(p) => scope.and_then(|s| p.rank(Path::new(s))),
-            IndexOf::Global(home) => match scope {
-                None => Some((0, 0)),
-                Some(s) => (Path::new(s).parent() == Some(*home)).then_some((1, 0)),
-            },
+            IndexOf::Global(home) if scope::is_persons(scope, home) => Some((0, 0)),
+            IndexOf::Global(home) => {
+                scope.and_then(|s| (Path::new(s).parent() == Some(*home)).then_some((1, 0)))
+            }
         }
     }
 
     fn heading(&self, scope: Option<&str>) -> String {
         match (self, scope) {
             (IndexOf::Project(p), Some(s)) => p.display(Path::new(s)),
+            (IndexOf::Global(home), s) if scope::is_persons(s, home) => "you".to_string(),
             // No project root to show it under: as a path from home (`~/w`).
             (IndexOf::Global(home), Some(s)) => scope::display(Path::new(s), Path::new("/"), home),
             (_, None) => "you".to_string(),

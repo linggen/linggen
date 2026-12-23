@@ -14,8 +14,11 @@
 //! - **recall scope**: which rows a session may recall ([`RecallScope`]),
 //!   and how much a row's directory weighs on its score ([`Kin`]).
 //! - **index chain**: the directories whose index loads at start.
+//! - **the person's own**: a row about the person ([`is_persons`]) is filed
+//!   nowhere, or in a folder of their own talk (`own_talk.json`).
 
 use std::path::{Component, Path, PathBuf};
+use std::sync::LazyLock;
 
 /// Where installed skills live, relative to `$HOME`. A session under
 /// `~/.linggen/skills/<name>` is that skill's: it sees only its own rows.
@@ -51,6 +54,36 @@ const SKIP_DIRS: [&str; 15] = [
 
 /// How many marked subdirectories the candidates list carries at most.
 const MAX_MARKED: usize = 30;
+
+/// A folder under `~/.linggen/skills` that is no app's: what is filed there is
+/// the person's own talk. Declared in `own_talk.json`, one entry each.
+#[derive(serde::Deserialize)]
+struct OwnTalk {
+    /// Relative to `$HOME`.
+    dir: String,
+}
+
+static OWN_TALK: LazyLock<Vec<OwnTalk>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("own_talk.json")).expect("own_talk.json parses")
+});
+
+/// The folders of the person's own talk. A query's half of [`is_persons`]
+/// (`Filters::person_sql`).
+pub fn own_talk_dirs(home: &Path) -> impl Iterator<Item = PathBuf> + '_ {
+    OWN_TALK.iter().map(|t| home.join(&t.dir))
+}
+
+/// Is a row with this scope about the person: filed nowhere, or in a folder of
+/// their own talk. The one place that decides it, for the scope weights, the
+/// bars, the index and (through [`own_talk_dirs`]) the queries. Whose *session*
+/// a path is stays [`RecallScope`]'s: one standing in such a folder still sees
+/// that folder alone.
+pub fn is_persons(scope: Option<&str>, home: &Path) -> bool {
+    let Some(scope) = scope.filter(|s| !s.trim().is_empty()) else {
+        return true;
+    };
+    expand(scope, home).is_some_and(|p| own_talk_dirs(home).any(|dir| p.starts_with(dir)))
+}
 
 /// `$HOME` for the daemon's user.
 pub fn home() -> PathBuf {
@@ -116,7 +149,7 @@ pub enum Kin {
     Near,
     /// Further: another project, or the root is no project at all.
     Far,
-    /// No scope: the row is about the person.
+    /// The row is about the person ([`is_persons`]).
     Person,
 }
 
@@ -139,10 +172,10 @@ impl Kin {
     /// `None` when the session sent a path that does not parse: every
     /// scoped row is then [`Kin::Far`].
     pub fn of(root: Option<&Path>, scope: Option<&str>, home: &Path) -> Self {
-        let Some(scope) = scope.filter(|s| !s.trim().is_empty()) else {
+        if is_persons(scope, home) {
             return Self::Person;
-        };
-        let (Some(root), Some(row)) = (root, expand(scope, home)) else {
+        }
+        let (Some(root), Some(row)) = (root, scope.and_then(|s| expand(s, home))) else {
             return Self::Far;
         };
         let up = depth(root) - common_depth(root, &row);
@@ -511,6 +544,24 @@ mod tests {
 
     fn h() -> PathBuf {
         PathBuf::from("/Users/alex")
+    }
+
+    #[test]
+    fn the_persons_own_talk_is_about_them_and_an_apps_rows_are_not() {
+        let home = PathBuf::from("/Users/alex");
+        let dirs: Vec<PathBuf> = own_talk_dirs(&home).collect();
+        assert!(!dirs.is_empty());
+        for dir in &dirs {
+            let dir = to_str(dir);
+            assert!(is_persons(Some(&dir), &home), "{dir}");
+            assert_eq!(Kin::of(Some(&home), Some(&dir), &home), Kin::Person);
+            // A session standing there is still held to it.
+            assert!(matches!(RecallScope::of(&dir, &home), RecallScope::Skill { .. }));
+        }
+        assert!(is_persons(None, &home) && is_persons(Some(" "), &home));
+        for filed in ["~/.linggen/skills/cfo", "~/.linggen/skills", "~/w/linggen", "relative"] {
+            assert!(!is_persons(Some(filed), &home), "{filed}");
+        }
     }
 
     #[test]
