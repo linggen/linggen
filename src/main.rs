@@ -441,8 +441,6 @@ async fn run() -> Result<()> {
             let (cfg_host, cfg_port) = config.server.addr();
             let port = global_port.unwrap_or(cfg_port);
             let host = global_host.clone().unwrap_or(cfg_host);
-            // Captured before the config moves into the manager below.
-            let migrated_legacy_addr = config.server.migrated_legacy_addr;
             let config_problems = config.problems.clone();
 
             // Memory is hosted in this process: open its store before the
@@ -525,12 +523,6 @@ async fn run() -> Result<()> {
                 }
                 tracing::info!("Workspace Root: {}", ws_root.display());
                 tracing::info!("Server Address: {host}:{port}");
-                if migrated_legacy_addr {
-                    tracing::info!(
-                        "[server] host/port are superseded by `url = \"{host}:{port}\"` \
-                         — still honoured, write the one field when convenient"
-                    );
-                }
                 if let Some(dir) = log_dir.as_ref() {
                     tracing::info!("Log Directory: {}", dir.display());
                 }

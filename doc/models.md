@@ -204,10 +204,7 @@ Settings → Models sets the default:
 - **The default-model card** — the default for new sessions, then the hand-set fallbacks in order (`routing.default_models`). Changing the default keeps the fallback list, except for the new default itself. An unavailable fallback stays listed until removed. The UI writes these choices through `/api/uses`; `Config::make_default` decides how to replace the first entry.
 
 A Claude model runs natively, with an API key or the Claude subscription
-sign-in. The 2.5.1 key for the retired Claude sessions' default,
-`routing.claude_default_model`, is read once on load: when the config names
-no other default it becomes the default, so a person who ran only Claude keeps
-it (`Config::migrate_retired_claude_default`); it is never written again.
+sign-in.
 
 **A sign-in makes work possible.** When a person signs in (ChatGPT, or the
 Linggen account) and the default cannot run now, the first model that sign-in

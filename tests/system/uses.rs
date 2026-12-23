@@ -119,22 +119,6 @@ model = "test"
     assert!(!config.routing.model_fallback);
 }
 
-#[test]
-fn old_use_settings_migrate_effort_and_drop_app_and_live_choices() {
-    use linggen_engine::config::Config;
-    let mut base = Config::default();
-    base.routing.default_models = vec!["reasoning".into()];
-    let old = toml::to_string(&base).unwrap() + "\n[uses]\nspeak = 'system'\nlive = 'google'\nchat_effort = 'high'\n[uses.apps]\nmodel-lesson = 'fake-eye'\n";
-    let config = Config::from_toml(&old).unwrap();
-    assert_eq!(config.uses.model_effort["reasoning"], "high");
-    assert_eq!(config.uses.speak.as_deref(), Some("system"));
-    let saved = toml::to_string(&config).unwrap();
-    assert!(!saved.contains("[uses.apps]"));
-    assert!(!saved.contains("chat_effort"));
-    assert!(!saved.contains("live ="));
-    assert_eq!(linggen_engine::config::Config::from_toml(&saved).unwrap().uses, config.uses);
-}
-
 #[tokio::test]
 async fn the_chain_names_the_last_resort_it_ends_on_unless_the_person_listed_it_or_switching_is_off() {
     const CLOUD: &str = r#"

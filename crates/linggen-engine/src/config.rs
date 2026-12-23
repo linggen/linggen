@@ -11,37 +11,15 @@ pub use explicit::Explicit;
 pub use sign_in::{AuthMode, ProviderKind, SignIn};
 
 /// Defaults for uses other than the legacy chat chain. Missing choices keep
-/// the built-in order. Speaker stays in `pet.voice`, including for downgrade.
+/// the built-in order; a key this version does not know (an older or newer
+/// engine's choice) is ignored, never a config that will not load. Speaker stays in `pet.voice`, including for downgrade.
 #[derive(Debug, Default, PartialEq, Eq, Serialize, Deserialize, Clone)]
-#[serde(default, deny_unknown_fields)]
+#[serde(default)]
 pub struct Uses {
-    #[serde(
-        rename = "live",
-        skip_serializing,
-        deserialize_with = "ignore_preference"
-    )]
-    _retired_live: (),
     #[serde(skip_serializing_if = "Option::is_none")]
     pub speak: Option<String>,
     #[serde(skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub model_effort: std::collections::BTreeMap<String, String>,
-    #[serde(rename = "chat_effort", skip_serializing)]
-    legacy_chat_effort: Option<String>,
-    // Retired preference: accept any old value without retaining it.
-    #[serde(
-        rename = "apps",
-        skip_serializing,
-        deserialize_with = "ignore_preference"
-    )]
-    _retired_apps: (),
-    // Retired 3.2 with the drawing choice (pictures are Linggen Cloud's only):
-    // a saved `draw` must not stop the engine from starting.
-    #[serde(
-        rename = "draw",
-        skip_serializing,
-        deserialize_with = "ignore_preference"
-    )]
-    _retired_draw: (),
 }
 
 /// `cloud_started` as written now (a bool), or the `family_starts` list an
@@ -57,10 +35,6 @@ fn started_once<'de, D: serde::Deserializer<'de>>(value: D) -> Result<bool, D::E
         Started::Now(done) => done,
         Started::Before(keys) => keys.iter().any(|k| k == "linggen-cloud"),
     })
-}
-
-fn ignore_preference<'de, D: serde::Deserializer<'de>>(value: D) -> Result<(), D::Error> {
-    serde::de::IgnoredAny::deserialize(value).map(|_| ())
 }
 
 impl Uses {
@@ -135,10 +109,6 @@ pub struct Config {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
     pub chatgpt_unticked: Vec<String>,
-    /// Old files hold `live_off` (a removed live line); it is read and ignored, never written.
-    #[serde(default, skip_serializing)]
-    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
-    live_off: Option<serde_json::Value>,
     /// What was wrong in the file and was set right on load rather than
     /// refusing the whole config. Runtime-only — never read from or written to the file —
     /// so the log and `ling status` can say it.
@@ -339,12 +309,6 @@ pub struct ServerConfig {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host: Option<String>,
 
-    /// Set at load when a legacy pair was folded into `url`. Runtime-only —
-    /// never read from or written to the file — so the startup banner can say
-    /// so at a point where the log actually goes somewhere.
-    #[serde(skip)]
-    pub migrated_legacy_addr: bool,
-
     /// The open-network switch: while on, a caller from this machine's own
     /// network is let in without pairing and acts as the owner
     /// (`server::open_lan`). Off unless the machine's administrator turned
@@ -385,20 +349,16 @@ impl ServerConfig {
         self.addr().1
     }
 
-    /// Fold a legacy `host` + `port` pair into `url`, so the next write emits
-    /// one field. Returns whether it did, because config load runs BEFORE the
-    /// tracing subscriber exists — a message logged here goes nowhere, and a
-    /// config that changes shape under the user in silence is the hidden state
-    /// this whole change is against. The caller reports it where the user looks.
-    pub fn migrate_legacy_fields(&mut self) -> bool {
+    /// Fold an older file's `host` + `port` pair into `url`, so the next
+    /// write emits one field.
+    fn fold_host_and_port(&mut self) {
         if self.url.is_some() || (self.host.is_none() && self.port.is_none()) {
-            return false;
+            return;
         }
         let (host, port) = self.addr();
         self.url = Some(format!("{host}:{port}"));
         self.host = None;
         self.port = None;
-        true
     }
 }
 
@@ -605,12 +565,6 @@ pub struct RoutingConfig {
     /// Ordered list of model IDs selected as defaults by the user.
     /// The first model in the list is the primary default; others are fallbacks.
     pub default_models: Vec<String>,
-    /// Retired with the Claude Agent SDK session (2.6.0): the 2.5.1 default
-    /// for Claude sessions. Read on load only, by
-    /// [`Config::migrate_retired_claude_default`], never written.
-    #[serde(skip_serializing)]
-    #[cfg_attr(any(test, feature = "test-support"), ts(skip))]
-    claude_default_model: Option<String>,
     // The retired `auto_fallback` key is ignored, whatever its value.
     /// When true, automatically try the next model on transient errors
     /// (timeout, rate limit, 502/503, connection failures). Default: true.
@@ -629,7 +583,6 @@ impl Default for RoutingConfig {
     fn default() -> Self {
         Self {
             default_models: Vec::new(),
-            claude_default_model: None,
             model_fallback: true,
             first_event_timeout_secs: None,
         }
@@ -693,20 +646,9 @@ impl Config {
     /// A config file's text, read and brought up to date.
     pub fn from_toml(content: &str) -> Result<Self> {
         let mut config: Config = toml::from_str(content)?;
-        config.server.migrated_legacy_addr = config.server.migrate_legacy_fields();
+        config.server.fold_host_and_port();
         config.migrate_retired_chatgpt_builtins();
-        config.migrate_retired_claude_default();
         config.agent.fold_retired_coding_limit();
-        if let (Some(model), Some(value)) = (
-            config.routing.default_models.first(),
-            config.uses.legacy_chat_effort.take(),
-        ) {
-            config
-                .uses
-                .model_effort
-                .entry(model.clone())
-                .or_insert(value);
-        }
         Ok(config)
     }
 
@@ -817,20 +759,6 @@ impl Config {
         self.routing.default_models = std::iter::once(id.to_owned())
             .chain(chain.into_iter().skip(1).filter(|model| model != id))
             .collect();
-    }
-
-    /// Upgrade from 2.5.1, kept for safe operation: the retired Claude
-    /// sessions' default becomes the default model when the config named no
-    /// other, so a person who ran only Claude keeps working on it — natively —
-    /// with no step of theirs. Test:
-    /// `a_claude_session_default_is_read_as_the_native_default`.
-    fn migrate_retired_claude_default(&mut self) {
-        let Some(model) = self.routing.claude_default_model.take() else {
-            return;
-        };
-        if self.routing.default_models.is_empty() && !model.is_empty() {
-            self.routing.default_models.push(model);
-        }
     }
 
     /// What `ling status` says about the config files themselves: one that
@@ -1040,7 +968,6 @@ impl Default for Config {
                 url: Some(format!("{}:{DEFAULT_PORT}", default_server_host())),
                 port: None,
                 host: None,
-                migrated_legacy_addr: false,
                 open_lan: false,
             },
             agent: AgentConfig {
@@ -1082,7 +1009,6 @@ impl Default for Config {
             outside_apps: Vec::new(),
             cloud_started: false,
             chatgpt_unticked: Vec::new(),
-            live_off: None,
             problems: Vec::new(),
         }
     }
@@ -1192,13 +1118,16 @@ mod tests {
         }
     }
 
-    /// A 3.1 config that chose a painter (`[uses] draw = "local"`) still
-    /// loads, and the retired choice is not written back.
+    /// A choice an older engine wrote under `[uses]` and this one does not
+    /// know never keeps the config from loading, and is not written back.
     #[test]
-    fn retired_draw_use_is_ignored() {
-        let uses: Uses = toml::from_str("speak = 'linggen-cloud'\ndraw = 'local'").unwrap();
+    fn a_retired_use_is_ignored() {
+        let uses: Uses = toml::from_str(
+            "speak = 'linggen-cloud'\ndraw = 'local'\nlive = 'google'\nchat_effort = 'high'\n[apps]\nx = 'y'",
+        )
+        .unwrap();
         assert_eq!(uses.speak.as_deref(), Some("linggen-cloud"));
-        assert!(!toml::to_string(&uses).unwrap().contains("draw"));
+        assert_eq!(toml::to_string(&uses).unwrap().trim(), "speak = \"linggen-cloud\"");
     }
 
     // Config::default() no longer carries a hardcoded model (built-ins cover
@@ -1241,37 +1170,6 @@ mod tests {
         assert_eq!(cfg.pet.recall_count, 4);
         assert!((cfg.pet.recall_min_score - 0.6).abs() < 1e-6);
         assert!(!cfg.pet.muted);
-    }
-
-    /// Upgrade from 2.5.1: the retired Claude-session default
-    /// (`routing.claude_default_model`) becomes the default model when the
-    /// config named no other, so a person who used only Claude keeps it with
-    /// no step of theirs; the key is never written again.
-    #[test]
-    fn a_claude_session_default_is_read_as_the_native_default() {
-        // A 2.5.1 file: the whole default config, its `[routing]` as given.
-        let file = |routing: &str| {
-            let mut cfg = Config::default();
-            cfg.routing.default_models.clear();
-            let text = toml::to_string(&cfg).unwrap();
-            let (head, tail) = text.split_once("[routing]\n").unwrap();
-            let tail = tail.replacen("default_models = []\n", "", 1);
-            Config::from_toml(&format!("{head}[routing]\n{routing}{tail}")).unwrap()
-        };
-        let only = file("claude_default_model = \"claude-sonnet-5-5\"\n");
-        assert_eq!(
-            only.routing.default_models,
-            vec!["claude-sonnet-5-5".to_string()]
-        );
-        assert!(!toml::to_string(&only)
-            .unwrap()
-            .contains("claude_default_model"));
-        let both =
-            file("default_models = [\"m1\"]\nclaude_default_model = \"claude-sonnet-5-5\"\n");
-        assert_eq!(both.routing.default_models, vec!["m1".to_string()]);
-        assert!(!toml::to_string(&both)
-            .unwrap()
-            .contains("claude_default_model"));
     }
 
     /// Settings → Agents writes Ling's pick to the front of the default chain
@@ -1790,12 +1688,11 @@ mode = "pinned"
         assert_eq!(cfg.addr(), ("0.0.0.0".to_string(), 9527));
     }
 
-    /// …and folds into one field on the next write, saying so rather than
-    /// changing shape under the user in silence.
+    /// …and folds into one field on the next write.
     #[test]
     fn the_legacy_pair_migrates_to_one_field() {
         let mut cfg: ServerConfig = toml::from_str("port = 9600\nhost = \"0.0.0.0\"").unwrap();
-        cfg.migrate_legacy_fields();
+        cfg.fold_host_and_port();
         assert_eq!(cfg.url.as_deref(), Some("0.0.0.0:9600"));
         assert!(cfg.port.is_none() && cfg.host.is_none());
         assert_eq!(
