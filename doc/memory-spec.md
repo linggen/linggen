@@ -815,15 +815,32 @@ has the same bar: it can answer "nothing" while the row stands first.
   也就是记录recall的目标」 · 「但要agnet的AI模型有税务知识, 知道搬家和报税相关, 这个可能也是问题」).
   Two fields, embedded apart from the text, a row being as near as its nearest:
   - `keywords`: six to ten short words, in the person's languages and English;
-  - `uses`: ticked from one short, general list (taxes, money owed or coming,
-    presents, travel, meals, health, children, parents, friends and favours, home,
-    car, purchases, exercise, sleep, books and films, work, still to do). **Never
+  - `uses`: ticked from the one general list below (Hanli: 「用途清单给长点」). **Never
     left to the model to think of**: asked freely, a local model wrote ten words
     for a move and not "tax"; given the list, it ticked taxes. An app may look up
     a whole use: the tax adviser reads every row for taxes of the year.
   - The dream fills both for every fact and a row without them is put right the
     next night: a field left to the day's agent stays empty. Too many uses
     ticked costs little; a missing one loses the fact.
+
+  | Group | Uses |
+  |---|---|
+  | money | taxes · money owed to them · money they owe · bills and subscriptions · insurance · big purchases and savings · income and benefits |
+  | things | shopping, what to buy · warranty and returns · where a thing is kept · repairs and maintenance |
+  | home | housing, rent, landlord · moving · household and cleaning · plants and garden · pets |
+  | getting about | car · travel and trips · passport, visa, papers · directions and places |
+  | body | doctor and symptoms · medicine and allergies · teeth and eyes · exercise and sport · sleep and energy · food and diet |
+  | people | partner · children · school and classes · parents and family · friends · birthdays and anniversaries · presents · favours and thanks · promises made · disagreements, what to be careful of |
+  | leisure | eating out · cooking · music · books, films, shows · games · hobbies · events and outings |
+  | mind | mood and worries · faith and customs · goals and habits · what they are proud of |
+  | work and study | job and career · clients and contracts · meetings and colleagues · studying and languages · legal matters · official offices |
+  | time | to do, remind them · every year at this time · emergencies |
+
+  One file holds the list (an id that never changes, words in the person's languages,
+  one line of what belongs there: for taxes "a cost, income or event that could change
+  a tax return: moved, new job, child, doctor, course, gift to charity"). That line is
+  what lets a model without tax knowledge tick rightly. Adding a use is adding a row;
+  old facts are ticked again by the dream, a few a night.
 - **She searches when the subject could touch their life** and nothing came: a
   tax question, a present, a trip. Words alone do not join "what can I save in
   tax" to a move; that is hers to think of, and the text that tells her so is tested.
