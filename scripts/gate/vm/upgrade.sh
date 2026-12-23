@@ -223,7 +223,7 @@ check "store: the old rows read back" $? "$(head -c 160 "$OUT/list.json")"
 # ── Takeover: writes after it, a rollback to both old programs, again ─────
 if [ "$TK_SEEDED" = 1 ]; then
   takeover_writes
-  takeover_rollback "$OUT/ling.old"
+  takeover_rollback "$OUT/ling.old" "$store_stepped" "$schema"
   takeover_again
 fi
 [ "$IP_SEEDED" = 1 ] && inplace_writes
@@ -258,8 +258,8 @@ if real_prev "ling" "$LING" "$OUT/ling.old"; then
   # An engine from before 2.3.0 starts its memory as `ling-mem start`, and
   # ~/.local/bin/ling-mem is the stand-in, which starts nothing: the rollback
   # puts ling-mem.prev back before that engine starts.
-  if [ "$TK_SEEDED" = 1 ] && $store_stepped; then
-    gap "ling update --rollback: memory on ling.prev" "the store stepped v$schema_before → v$schema: the old daemon's refusal across a step is not checked on the takeover path"
+  if [ "$TK_SEEDED" = 1 ] && $store_stepped && ! $prev_hosts_memory; then
+    takeover_engine_rollback_refused "$pv" "$schema"
   elif [ "$TK_SEEDED" = 1 ]; then
     takeover_engine_rollback "$pv" "$prev_hosts_memory"
   elif [ "$IP_SEEDED" = 1 ] && $prev_hosts_memory && $store_stepped; then

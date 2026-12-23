@@ -23,7 +23,8 @@ Never point anything at `~/.linggen`, ports 9527/9528, Hanli's saves or his Chro
      SLOW=1, the lingjing bot sweeps). `--part <name>` (repeatable or `a,b`) narrows it: `--part dj`, `--part lingjing`.
    - `just release-test --list` — what each part declares, nothing run.
    - `just release-gate --local` / `--draft "engine=… app=…"` — the full release: host suites, the play bot, this
-     parts lane, then the clean-Mac VMs (first install, upgrade). Only Hanli says when to publish.
+     parts lane, the two Linux binaries in a container, then the clean-Mac VMs (first install, upgrade).
+     `--from <run dir>` runs a half or a lane again on the release that run mirrored. Only Hanli says when to publish.
    A run lands in `~/.cache/linggen-gate/release-test/<stamp>/` (`release-gate`: `…/runs/<stamp>/`): `results.tsv`,
    each test's log `parts/<part>-<id>.log` and its folder `parts/<part>-<id>/`. Exit 0 only with no FAIL and no REVIEW.
 2. **Read the table.** FAIL: open its log, find the failing test, say the likely cause in one line — a FAIL of an
@@ -55,7 +56,8 @@ The bot lives in the skills repo: `skills/lingjing/tools/playbot/` (`run.sh`, `p
 `serve.mjs`, `report.mjs`, `verdict.mjs`, `seeded-bugs.json`; the review page `review-server.mjs` + `review-ui/`;
 Hanli's answers `rulings.jsonl`). It serves a skills checkout the way the engine serves it, runs the
 page's Verb door as `node rules.mjs` against a scratch data folder, and drives the real page with Playwright at
-430×932, 375×812 and a Mac width: N 降妖 fights, a story fight, a 切磋 bout, and a walk around a kept fight (储物袋,
+430×932, 375×812 and a Mac width: N 降妖 fights, a story fight (won within three deals, two
+lines each, else `story-never-won`), a 切磋 the drawer deals (`bout-not-played` when it is not), and a walk around a kept fight (储物袋,
 饭桶, a road, a reload mid-fight and back). Moves are random among what the page offers as legal, seeded.
 
 1. **Run it** on what you are testing, from the engine repo:

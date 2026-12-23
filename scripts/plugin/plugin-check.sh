@@ -100,22 +100,28 @@ for cmd in $(printf '%s' "$CX" | jq -r '.hooks[][] | .hooks[].command | sub("^([
   [ -x "$CCP/$cmd" ] && pass "Codex hooks: $cmd executable" || fail "Codex hooks: $cmd executable" "missing or not +x"
 done
 # Antigravity: one named hook, only events its docs list, each command a
-# plugin-relative script (it runs in the staged plugin folder) that ships.
+# plugin-relative script (it runs in the staged plugin folder) that ships. A
+# tool event groups its handlers under a matcher; the others list them bare.
 # The installer's MCP registration and staging are tested in
 # hooks/tests/antigravity-install.test.sh (run below with the other hook tests).
 AG="$(cat "$CCP/.antigravity-plugin/hooks.json")"
+AG_HANDLERS='[.linggen[][] | (.hooks // [.])[]]'
 expect "Antigravity hooks: named hook, listed events, command handlers" "$AG" \
-  '(keys == ["linggen"]) and (.linggen | keys | all(IN("SessionStart","PreToolUse","PostToolUse","PreInvocation","PostInvocation","Stop"))) and ([.linggen[][] | .type] | all(. == "command"))' \
-  "not {name:{Event:[{type:command}]}} over Antigravity's events"
-for cmd in $(printf '%s' "$AG" | jq -r '.linggen[][] | .command'); do
+  '(keys == ["linggen"]) and (.linggen | keys | all(IN("SessionStart","PreToolUse","PostToolUse","PreInvocation","PostInvocation","Stop"))) and ('"$AG_HANDLERS"' | length > 0 and all(.type == "command"))' \
+  "not {name:{Event:[{type:command}]}} (or a matcher with such hooks) over Antigravity's events"
+for cmd in $(printf '%s' "$AG" | jq -r "$AG_HANDLERS"'[].command'); do
   case "$cmd" in ./hooks/*) ;; *) fail "Antigravity hooks: $cmd is plugin-relative" "want ./hooks/…"; continue ;; esac
   [ -x "$CCP/${cmd#./}" ] && pass "Antigravity hooks: $cmd executable" || fail "Antigravity hooks: $cmd executable" "missing or not +x"
 done
 CCH="$(cat "$CCP/hooks/hooks.json")"
+# The tools stamp-cwd.sh stamps are the ones its `case` names: the matcher must
+# hand it each of those, and no other tool of the door.
+STAMPED="$(grep -oE '^ *\*__[a-z_]+:' "$CCP/hooks/stamp-cwd.sh" | tr -d ' *:' | sed 's/^__//' | sort -u | jq -R . | jq -sc .)"
+DOOR="$(jq -c '[.tools[].name]' "$CCP/evals-isolated/mocks/linggen/_tools.json")"
 for HJ in "$CCH" "$CX"; do
-  expect "hooks: PreToolUse stamp matcher = add/search/upkeep" "$HJ" \
-    '[.hooks.PreToolUse[] | select(.hooks[0].command | test("stamp-cwd"))][0].matcher as $m | ("mcp__plugin_linggen_linggen__memory_add" | test($m)) and ("mcp__linggen__memory_search" | test($m)) and ("mcp__x__memory_upkeep" | test($m)) and (("mcp__x__memory_delete" | test($m)) | not) and (("mcp__x__memory_update" | test($m)) | not)' \
-    "matcher misses a tool, or takes one the hook never stamps"
+  expect "hooks: PreToolUse matcher = the tools the hook stamps" "$HJ" \
+    '[.hooks.PreToolUse[] | select(.hooks[0].command | test("stamp-cwd"))][0].matcher as $m | '"$DOOR"' as $door | ('"$STAMPED"' | length > 0) and ([$door[] | select("mcp__plugin_linggen_linggen__" + . | test($m))] | sort) == '"$STAMPED"'' \
+    "matcher misses a tool the hook stamps, or takes one it never does"
 done
 
 # One address, one door: every declaration is the one `linggen` server at
@@ -141,7 +147,8 @@ $(grep -rnIF '/mcp/memory' "$CCP" "$REPO/.claude-plugin" 2>/dev/null | grep -vE 
 gone="$(printf '%s' "$gone" | sed '/^$/d')"
 [ -z "$gone" ] && pass "no retired tool names or /mcp/memory in the plugin" \
   || fail "no retired tool names or /mcp/memory in the plugin" "$(printf '%s' "$gone" | head -3 | tr '\n' ' ')"
-old="$(grep -rnIE '9528|LING_MEM_(HOST|PORT|TOKEN)|ling-mem (start|restart|status|upgrade)|install-bin' "$CCP/.mcp.json" "$CCP/.codex-plugin" "$CCP/.antigravity-plugin" "$CCP/hooks" "$CCP/scripts" 2>/dev/null \
+# (The hooks' own tests name the old settings to clear them: not code that ships a call.)
+old="$(grep -rnIE --exclude-dir=tests '9528|LING_MEM_(HOST|PORT|TOKEN)|ling-mem (start|restart|status|upgrade)|install-bin' "$CCP/.mcp.json" "$CCP/.codex-plugin" "$CCP/.antigravity-plugin" "$CCP/hooks" "$CCP/scripts" 2>/dev/null \
   | grep -vE 'retired|old memory|older file|legacy|_ling_pick|pick\(' || true)"
 [ -z "$old" ] && pass "no retired address or daemon verbs in code" \
   || fail "no retired address or daemon verbs in code" "$(printf '%s' "$old" | head -3 | tr '\n' ' ')"
@@ -291,6 +298,9 @@ PY
     skip "stamp add: nested repo keeps the session root" "no sibling repo under a non-git $WS"
   fi
   out="$(stamp mcp__plugin_linggen_linggen__memory_delete '{"id":"x"}' "$PROJ")"
+  expect "stamp delete: who is writing, and nothing else" "$out" \
+    '.hookSpecificOutput.updatedInput == {id:"x", writer_session:"pc-1", writer_host:"claude-code"}' "writer stamp"
+  out="$(stamp mcp__plugin_linggen_linggen__agent_status '{"op":"models"}' "$PROJ")"
   [ -z "$out" ] && pass "stamp: other tools untouched" || fail "stamp: other tools untouched" "$out"
 
   kill "$PROXY" 2>/dev/null

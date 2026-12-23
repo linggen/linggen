@@ -7,9 +7,11 @@
 #   takeover_seed            rows written through the old daemon, its pid, every id
 #   takeover_after <label>   the named checks once the new engine runs
 #   takeover_writes          a write through the stand-in and one through the engine
-#   takeover_rollback        the previous engine + ling-mem.prev back: every row there
-#   takeover_again           the release again: the old daemon stopped, no second backup
+#   takeover_rollback        the previous engine + ling-mem.prev back: every row there — or, when the
+#                            release stepped the store's schema, a plain refusal that changes nothing
+#   takeover_again           the release again: the old daemon stopped, no second backup, every row there
 #   takeover_engine_rollback `ling update --rollback` to the previous release: its memory answers
+#   takeover_engine_rollback_refused  the same across a schema step: the old ling-mem is back and refuses
 #   takeover_engine_forward  `ling update --rollback` again: the engine holds the store, every row there
 #
 # Needs LING (the installed ling), OUT, and the release's bytes at $LING when
@@ -24,6 +26,9 @@ STANDIN="$HOME/.local/bin/ling-mem"
 TK_SEEDED=0 TK_BACKUPS_BEFORE=0 TK_BACKUPS_AFTER=1 TK_OLD_MEM_SHA="" TK_CORE="" OLD_DAEMON_PID=""
 
 tk_backups() { ls -d "$LG"/memory/backups/takeover-*/ 2>/dev/null | wc -l | tr -d ' '; }
+# The old daemon still runs. With no pid there was none (kill -0 0 asks about
+# our own process group, and always says yes).
+old_daemon_alive() { [ -n "$OLD_DAEMON_PID" ] && kill -0 "$OLD_DAEMON_PID" 2>/dev/null; }
 tk_marker() { echo "$LG/memory/backups/takeover-$(ver_of "$LING").done"; }
 
 # Every id in a store, both tables.
@@ -105,8 +110,9 @@ takeover_after() { # phase want-backups
   epid="$(listener_pid "$EP")"
 
   left="$(ling_mem_procs)"
-  ! kill -0 "${OLD_DAEMON_PID:-0}" 2>/dev/null && [ -z "$left" ]
-  check "$p: the old ling-mem daemon is gone" $? "pid ${OLD_DAEMON_PID:-?} alive=$(kill -0 "${OLD_DAEMON_PID:-0}" 2>/dev/null && echo yes || echo no); ling-mem processes: ${left:-none}" "pid ${OLD_DAEMON_PID:-?} stopped"
+  ! old_daemon_alive && [ -z "$left" ]
+  check "$p: the old ling-mem daemon is gone" $? "pid ${OLD_DAEMON_PID:-none} alive=$(old_daemon_alive && echo yes || echo no); ling-mem processes: ${left:-none}" \
+    "$([ -n "$OLD_DAEMON_PID" ] && echo "pid $OLD_DAEMON_PID stopped" || echo "none ran before this start"); no ling-mem process"
   nothing_on "$LP"
   check "$p: nothing listens on the old port $LP" $? "$PORT_DETAIL" "$PORT_DETAIL"
 
@@ -164,19 +170,58 @@ tk_stop_engine() {
   sleep 1
 }
 
-# The previous engine and ling-mem.prev back, started: the rows written
-# after the upgrade must be there, read by the old daemon. Then one more
-# row through the old daemon, for takeover_again to find.
-takeover_rollback() { # previous-engine-binary
+# Every file of the store and its schema mark, by content: two equal prints
+# mean nothing in it was changed.
+tk_store_print() {
+  (cd "$LG/memory" && find memory.lancedb SCHEMA_VERSION -type f -print0 | sort -z | xargs -0 shasum -a 256) 2>/dev/null
+}
+
+# The old ling-mem on a store the release stepped to a newer schema. What is
+# right there (doc/memory-spec.md: an older program refuses a newer store; no
+# readers for old formats): it exits with an error about the store, serves
+# nothing, and leaves every byte as it was. That the release still opens the
+# store, with every row, is checked by the roll forward after it.
+takeover_refused() { # label store-schema store-print-before
+  local p="$1" v pid rc="still running after 60 s" said log="$OUT/ling-mem-refused.log"
+  v="$(ver_of "$STANDIN")"
+  "$STANDIN" serve --port "$LP" >"$log" 2>&1 </dev/null &
+  pid=$!
+  for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
+  if kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  else wait "$pid"; rc=$?; fi
+  said="$(grep -iE 'opening memory store|store schema' "$log" | tail -1)"
+  [[ "$rc" =~ ^[1-9][0-9]*$ ]] && [ -n "$said" ]
+  check "$p: ling-mem v$v refuses the schema v$2 store and says so" $? "exit: $rc — $(tail -2 "$log" 2>/dev/null)" "exit $rc: $said"
+  nothing_on "$LP"
+  check "$p: no old daemon serves the newer store" $? "$PORT_DETAIL" "$PORT_DETAIL"
+  tk_store_print >"$OUT/takeover-store-after.txt"
+  [ -s "$3" ] && cmp -s "$3" "$OUT/takeover-store-after.txt"
+  check "$p: the refusal changed nothing in the store" $? \
+    "$(diff "$3" "$OUT/takeover-store-after.txt" | grep -c '^[<>]') file lines differ: $(diff "$3" "$OUT/takeover-store-after.txt" | grep '^[<>]' | head -3 | awk '{print $1 $3}' | tr '\n' ' ')" \
+    "$(wc -l <"$3" | tr -d ' ') files, the same bytes"
+}
+
+# The previous engine and ling-mem.prev back, started. Within one store
+# schema the rows written after the upgrade must be there, read by the old
+# daemon; then one more row through it, for takeover_again to find. Across a
+# step: takeover_refused.
+takeover_rollback() { # previous-engine-binary store-stepped(true|false) store-schema
   cp "$LING" "$OUT/ling.release"
   tk_stop_engine
+  tk_store_print >"$OUT/takeover-store-before.txt"
   cp "$STANDIN" "$OUT/ling-mem.standin"
   tk_put "$1" "$LING"
   mv -f "$STANDIN.prev" "$STANDIN"
-  start_mem 90
-  start_engine 90
   local v_ling v_mem
+  $2 || start_mem 90
+  start_engine 90
   v_ling="$(curl -fsS -m 3 "http://127.0.0.1:$EP/api/health" | jq -r '.version // .data.version // empty')"
+  if $2; then
+    [ "$v_ling" = "$(ver_of "$1")" ] && ! is_standin "$STANDIN"
+    check "takeover rollback: the previous engine runs, the old ling-mem back in place" $? "engine v${v_ling:-none}, stand-in=$(is_standin "$STANDIN" && echo yes || echo no)" "engine v$v_ling, ling-mem v$(ver_of "$STANDIN")"
+    takeover_refused "takeover rollback" "$3" "$OUT/takeover-store-before.txt"
+    return
+  fi
   v_mem="$(mem_version)"
   [ "$v_ling" = "$(ver_of "$1")" ] && [ "$v_mem" = "$(ver_of "$STANDIN")" ] && ! is_standin "$STANDIN"
   check "takeover rollback: the previous engine and ling-mem.prev run" $? "engine v${v_ling:-none}, $LP v${v_mem:-none} — $(tail -2 "$OUT/ling-mem.log" 2>/dev/null)" "engine v$v_ling, ling-mem v$v_mem"
@@ -225,6 +270,17 @@ takeover_engine_rollback() { # prev-engine-version prev-engine-hosts-memory(true
   check "$p: the rows written after the upgrade are there on $where" $? "missing:$TK_MISSING" "$TK_FOUND ids"
   tk_find_all "$base" "$TK_ALL"
   check "$p: every older row is there too" $? "missing:$TK_MISSING" "$TK_FOUND ids"
+}
+
+# The same across a store schema step. The print is taken here, after that
+# engine started: the release held the store open until the swap, so only the
+# rows (takeover_engine_forward) speak for what happened before.
+takeover_engine_rollback_refused() { # prev-engine-version store-schema
+  local p="ling update --rollback"
+  ! is_standin "$STANDIN" && [ ! -e "$STANDIN.prev" ]
+  check "$p: the old ling-mem is back" $? "stand-in=$(is_standin "$STANDIN" && echo yes || echo no), ling-mem.prev=$([ -e "$STANDIN.prev" ] && echo present || echo gone)" "ling-mem v$(ver_of "$STANDIN") beside ling v$1"
+  tk_store_print >"$OUT/takeover-store-before.txt"
+  takeover_refused "$p" "$2" "$OUT/takeover-store-before.txt"
 }
 
 # Rolled forward again: the engine that hosts memory stopped the old daemon,

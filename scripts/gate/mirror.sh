@@ -5,6 +5,7 @@
 #   build_mirror draft "<specs>"       gh release download; specs like
 #                                      "engine=2.3.0 app=linggen-v2.3.0";
 #                                      a repo left out serves its latest release
+#   build_mirror from "<run dir>"      an earlier run's mirror again (its release, its installers): no download
 #
 # Memory is inside `ling`: the train is the engine (with the Claude Code /
 # Codex plugin bundle, linggen-plugin.tar.gz, on the same release) and the app.
@@ -128,6 +129,7 @@ mirror_draft() { # good specs
     esac
   done
   engine="${engine:-$(latest_tag $ENGINE_REPO)}"
+  ENGINE_TAG="$engine"
   # No app= draft: the app is cut after the engine ships, so the mirror
   # serves the published app — not this train's, and not gated as one.
   APP_IN_TRAIN=1; [ -n "$app" ] || APP_IN_TRAIN=0
@@ -168,11 +170,23 @@ derive_tree() { # good dst version-suffix bad(0|1)
   return 0
 }
 
-build_mirror() { # local | draft "<specs>"
+# An earlier run's good/ tree, cloned; relabel/ and bad/ are derived from it as from a new one.
+mirror_from() { # good run-dir
+  [ -f "$2/mirror/expect.env" ] && cp -Rc "$2/mirror/good/." "$1/" || die "mirror" "$2 holds no mirror"
+  . "$2/mirror/expect.env"
+  derive_tree "$1" "$RUN/mirror/relabel" "-gate" 0
+  derive_tree "$1" "$RUN/mirror/bad" "-gate" 1
+  cp "$2/mirror/expect.env" "$RUN/mirror/expect.env"
+  ENGINE_TAG="$LING_VERSION"
+  record PASS "mirror built" "again from $(basename "$2"): ling $LING_VERSION, app ${APP_VERSION:-none}"
+}
+
+build_mirror() { # local | draft "<specs>" | from <run dir>
   local root="$RUN/mirror" good
   good="$root/good"
   rm -rf "$root"; mkdir -p "$good"
   case "$1" in
+    from) mirror_from "$good" "$2"; return ;;
     local) mirror_local "$good" ;;
     draft) mirror_draft "$good" "$2" ;;
     # The published Latest releases: what to expect; the VM itself installs
