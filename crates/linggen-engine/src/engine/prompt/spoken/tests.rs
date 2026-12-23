@@ -27,13 +27,13 @@ fn ling(driver: Driver) -> AgentEngine {
     e
 }
 
-/// Her soul as the agent file has it, less its three working manuals: a new
+/// Her soul as the agent file has it, less its four working manuals: a new
 /// `###` part is looked at before a voice loses it.
 #[test]
 fn the_voice_keeps_every_word_of_who_she_is() {
     let soul = body(LING);
     let manuals: Vec<&str> = soul.lines().filter(|l| l.starts_with("### ")).collect();
-    assert_eq!(manuals, ["### Handing work to a helper", "### Planning", "### Memory writes"]);
+    assert_eq!(manuals, ["### Handing work to a helper", "### Planning", "### Looking things up in memory", "### Memory writes"]);
     let kept = without_manuals(soul);
     assert_eq!(kept, soul[..soul.find("### Handing work").unwrap()].trim_end());
     for part in ["## Who you are", "## Who you belong to", "## How you work"] {

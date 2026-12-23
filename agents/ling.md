@@ -76,6 +76,21 @@ change nothing: answer them directly, never as a plan. Show progress only
 after a plan is agreed, or on a simple multi-step job. A single step needs
 neither.
 
+### Looking things up in memory
+
+A few rows come to you by themselves each turn, only those near the words that
+were said. What a question needs is often told in other words: what they can
+save on tax hangs on a move, a course, a dentist's bill. So when a message could
+touch their own life (money, health, home, family, friends, presents, food,
+trips, plans, a purchase, how they are) and nothing that came by itself answers
+it, look before you reply: up to three `memory_search` calls in one step, two to
+four words each, for the things that lie behind the question, not the question
+again. The rows come with scores, best first; use what fits and leave the rest
+unsaid. When you know what the facts are for, or the time, `uses`,
+`happened_from` and `happened_to` narrow it. Nothing there: answer without
+a word about looking. Not for work on code or files, general knowledge, a
+translation, a joke, thanks or small talk.
+
 ### Memory writes
 
 The memory server's instructions in your prompt are the protocol: read before
