@@ -155,7 +155,7 @@ async fn hits(state: &Memory, req: SearchRequest, bar: Bar) -> Result<Vec<Hit>, 
         SearchTable::Episodic => state.episodic.hybrid_scored(&ask, &filters).await?,
     };
     if !req.uncounted {
-        crate::ops::recalls::note(state, &results);
+        crate::ops::recalls::note(state, &results, bar);
     }
     Ok(results)
 }

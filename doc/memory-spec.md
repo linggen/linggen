@@ -314,7 +314,8 @@ scope), and nobody is asked questions to fill it in.
 
 - An episodic row lives 30 days by default; the user sets it on the settings page.
 - Each row has one counter, `recalled`: times it was handed to a model as
-  recall — a turn's automatic recall and an agent's own search. The store
+  recall — a turn's automatic recall and an agent's own search (of a search without
+  a bar, the rows near enough to have come unasked). The store
   counts, for every host (`ops/recalls.rs`). A person browsing the settings
   page, the CLI, the `memory` agent's upkeep reading, a list and a get by id
   do not count. A search writes nothing: counts are kept in memory and written

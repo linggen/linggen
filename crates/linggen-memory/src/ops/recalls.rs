@@ -18,7 +18,7 @@
 
 use crate::error::MemError;
 use crate::handle::Memory;
-use crate::memory::Hit;
+use crate::memory::{Bar, Hit};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -46,9 +46,13 @@ impl Recalls {
     }
 }
 
-/// These rows went to whoever searched.
-pub(in crate::ops) fn note(state: &Memory, hits: &[Hit]) {
-    state.recalls.add(hits.iter().map(|h| (h.memory.id.clone(), 1)).collect());
+/// These rows went to whoever searched. A search without a bar hands out its
+/// best rows however far they are; only those near enough to have come unasked
+/// count, or every search would keep ten rows from expiring.
+pub(in crate::ops) fn note(state: &Memory, hits: &[Hit], bar: Bar) {
+    let near = if bar == Bar::None { Bar::Unasked } else { bar };
+    let recalled = hits.iter().filter(|h| near.admits(&h.memory, h.score));
+    state.recalls.add(recalled.map(|h| (h.memory.id.clone(), 1)).collect());
 }
 
 /// Write what was counted: here, or on a replica at its primary (queued
@@ -144,6 +148,21 @@ mod tests {
         assert_eq!(recalled_of(&state, &ids[0]).await, 2, "written once");
         assert!(call(&state, "get", json!({"id": ids[0]})).await.get("updated_at").is_none());
     }
+
+    /// A search without a bar hands out far rows too: those are not counted.
+    #[tokio::test]
+    async fn a_far_row_a_search_hands_out_is_not_counted() {
+        let dir = tempfile::tempdir().unwrap();
+        let state = opened(dir.path()).await;
+        let near = call(&state, "add", json!({"content": "Alex keeps bees"})).await["fact"]["id"].clone();
+        let far = call(&state, "add", json!({"content": "the deploy script needs port 4100"})).await["fact"]["id"].clone();
+        let hits = call(&state, "search", json!({"query": "Alex keeps bees"})).await;
+        assert_eq!(hits.as_array().unwrap().len(), 2);
+        flush(&state).await;
+        assert_eq!(recalled_of(&state, near.as_str().unwrap()).await, 1);
+        assert_eq!(recalled_of(&state, far.as_str().unwrap()).await, 0);
+    }
+
     /// Another account signed in here may not run upkeep, but what its
     /// searches were handed is counted all the same.
     #[tokio::test]
