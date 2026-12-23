@@ -50,6 +50,13 @@ The phone keeps the same table in its own code (linggen-mobile
 (`src/server/chat/session_cases.json`); the phone's test compares every value
 and holds the closed list of where the phone differs, with the reason.
 
+On the phone too a turn is decided once, as it starts (`TurnSpec`): who speaks,
+what they are told, which tools they hold, which memory they read, what becomes
+of the reply. The chat, a live voice and a lesson's voice ask it. An app's
+one-off call there (a bank line, a phrase) keeps no thread, holds no tools of
+hers and carries its own words. The phone's `test/session_spec_lock_test.dart` holds the
+list of files that may ask a model and is red for a new one.
+
 ### Coding follows the folder
 
 A chat, hand-off or delegated session codes when its folder is a project:
@@ -507,7 +514,17 @@ account it stands as now: the home account's plain day, or another
 account's own (see § Whose a session is). An unidentified peer gets no day.
 Missions, delegated runs, a person's New chat, coding sessions and app one-offs
 stay apart.
-The phone's own thread remains on the phone; see [The phone](agent-spec.md#the-phone).
+A page open past 04:00 stays in the day it was opened on; the next open asks
+again.
+
+Yesterday is a session of its own: a row in the Mac's session list, shown whole
+when opened. No digest of it is made. A new day carries over what memory kept, and,
+on the first turn of Yinyue's own, the last line one of them said in the day before,
+cut to 240 characters (`resident/session_roll.rs`). A person's first line to Ling on
+the Mac is told nothing of yesterday but what memory recalls.
+The phone's own thread remains on the phone and is a day's by the same rule
+(`day_session::day_of`, in the phone's case file); see
+[The phone](agent-spec.md#the-phone).
 
 ### A first open on the Mac
 

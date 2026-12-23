@@ -167,7 +167,8 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 every manual. At an ordinary app she carries the same beside the app's own
 tools, with [fewer in hand](session.md#the-apps-tools-and-hers). The voice's hand and
 cards are built, and a live talk is opened with them
-([session](session.md#a-live-talk)). **Not built:** the phone's catalogue.
+([session](session.md#a-live-talk)). **Not built, on purpose:** the phone's
+(the reason is below).
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
@@ -238,8 +239,11 @@ index and the skills listing; it is not a fifth way beside them.
   [The app's tools and hers](session.md#the-apps-tools-and-hers).
 - Keep it thin: a directory and two tools, no ranking or recommendation. The
   search uses memory's embedding.
-- The phone's toolboxes already find before they load; they join the
-  catalogue later.
+- **The phone keeps its toolboxes** (looked at again 2026-12-23). There are six;
+  the place, what plays and the person's words open one before she asks, and
+  `open_toolbox` names every one. A search adds a step on a small model and
+  finds nothing those six names do not. It pays the day the phone holds tools
+  of an app with no toolbox: a Mac app's `remote` tools outside the six.
 
 ### Effective tools and permissions
 
@@ -478,23 +482,24 @@ change to what is built). Words: *model* = she writes from facts; *phrasebook*
 
 | # | Scene — when | Phone | Mac | Words | At most |
 |---|---|---|---|---|---|
-| L1 | **Installed** — first launch of a new person: who she is, one app with places, what to try, Yinyue is found in 灵境; the name, the survey, the three questions | Decided 2026-12-21, not built: speaks by itself (today a tap on the newcomer card) | built: [A first open on the Mac](session.md#a-first-open-on-the-mac) | model | phone once per install; Mac once per account |
-| L2 | **Updated** — first launch of a new version: congratulations, what this version adds; features only, never fixes | Decided 2026-12-21, not built | built: [Ling speaks first on the Mac](session.md#ling-speaks-first-on-the-mac) | model; facts from a what's-new list shipped with the build, one entry per version (a test fails when the version has none) | once per version |
-| L3 | **Signed in** — a sign-in the person did, never a launch: welcome back, what this device has now (Mac, plan, allowance) | Decided 2026-12-21, not built | built: a sign-in from the page or the app | model | each sign-in |
-| L4 | **Signed out** — what stays on this device, what needs signing in again | Decided 2026-12-21, not built | built: said in the signed-out Mac's own chat | model | each sign-out |
-| L5 | **Mac connected** — the Mac's name, what this phone can do at its level, how to get more (the owner grants it in Settings) | Decided 2026-12-21, not built; reverses 2026-11-09 "the Mac link stays silent" | — (see L7) | model | after a pairing, or after ≥ 10 min apart |
-| L6 | **Mac disconnected** — what stops, what still works on the phone alone | Decided 2026-12-21, not built | — (the Mac's devices page shows it) | model | link down ≥ 2 min with the app in front, or unpaired; a drop healed within 2 min says nothing |
+| L1 | **Installed** — first launch of a new person: who she is, one app with places, what to try, Yinyue is found in 灵境; the name, the survey, the three questions | built: speaks by itself on a new install, once the cloud is allowed | built: [A first open on the Mac](session.md#a-first-open-on-the-mac) | model | phone once per install; Mac once per account |
+| L2 | **Updated** — first launch of a new version: congratulations, what this version adds; features only, never fixes | built | built: [Ling speaks first on the Mac](session.md#ling-speaks-first-on-the-mac) | model; facts from a what's-new list shipped with the build, one entry per version (a test fails when the version has none) | once per version |
+| L3 | **Signed in** — a sign-in the person did, never a launch: welcome back, what this device has now (Mac, plan, allowance) | built | built: a sign-in from the page or the app | model | each sign-in |
+| L4 | **Signed out** — what stays on this device, what needs signing in again | built | built: said in the signed-out Mac's own chat | model | each sign-out |
+| L5 | **Mac connected** — the Mac's name, what this phone can do at its level, how to get more (the owner grants it in Settings) | built; reverses 2026-11-09 "the Mac link stays silent" | — (see L7) | model | after a pairing, or after ≥ 10 min apart |
+| L6 | **Mac disconnected** — what stops, what still works on the phone alone | built | — (the Mac's devices page shows it) | model | link down ≥ 2 min with the app in front, or unpaired; a drop healed within 2 min says nothing |
 | L7 | **A phone joined this Mac** — which phone, whose account, its level, how to change it | — | built: an account the phone only claims is said to be unconfirmed | model | each new pairing |
-| L8 | **Trial nearly used** — 20 % left: what is left, what happens at zero, the plans | Decided 2026-12-21, not built (today a fixed banner) | built (the fixed banner is gone) | model | once per crossing |
+| L8 | **Trial nearly used** — 20 % left: what is left, what happens at zero, the plans | built | built (the fixed banner is gone) | model | once per crossing |
 | L9 | **Allowance spent** — the day's or the month's: when it returns, the plans | Decided 2026-12-21, not built (today a phrasebook line in voice, a banner elsewhere) | built: a plan's allowance | model | once per spend |
-| L10 | **Subscribed** — thanks, what it bought | built; Decided 2026-12-21, not built: it speaks through the one entry below | built, through the one entry: [A confirmed purchase on the Mac](session.md#a-confirmed-purchase-on-the-mac) | model | once per purchase |
-| L11 | **Subscription ended** — cancelled and run out, or refunded: what stays free | Decided 2026-12-21, not built | built: from a subscription this Mac knew | model | once per change |
+| L10 | **Subscribed** — thanks, what it bought | built, through the one entry | built, through the one entry: [A confirmed purchase on the Mac](session.md#a-confirmed-purchase-on-the-mac) | model | once per purchase |
+| L11 | **Subscription ended** — cancelled and run out, or refunded: what stays free | built | built: from a subscription this Mac knew | model | once per change |
 | L12 | **Renewed or plan changed** — only when the plan or allowance changed | Decided 2026-12-21, not built | Decided 2026-12-21, not built: the site's entitlement names neither the plan nor the size of its allowance, so a change cannot be seen | model | once per change; needs the entitlement's change history, so built last |
 | L13 | **Refused** — asked for something above this phone's level, or not theirs | built (only what the person asked) | built | phrasebook | once per kind per run |
 | L14 | **Versions out of step** — the phone or the Mac needs an update | built | built | phrasebook | once per run per side |
 | L15 | **Starter tip** — a later day, one thing to try | built; Decided 2026-12-21, not built: a case of the one entry | built (on a tap) | model | one a day; can be turned off |
 | L16 | **A task finished** while the person was away | built (Ling's lock-screen line) | built, told by Yinyue's [herald](#yinyues-behavior) | phrasebook / model | once per task |
 | L17 | **A lesson or scene begins** — one the person started; she opens it | built (灵语, 灵境) | built | model | per start |
+| L18 | **An errand ended** — a photo sync or backup they asked her for ran on after her answer, and is done or failed (`errandEnded`) | built; in an open live talk her voice tells it | — (a [background task](background-tasks-spec.md)'s end is a turn there) | model; a plain status row as the floor | once per errand |
 
 ### Yinyue's scenes
 
@@ -519,7 +524,7 @@ The phone's lanes are in linggen-mobile `doc/yinyue.md`; the Mac's in
 
 ### One rule set, two speakers
 
-Ling's column is her event lines (L1–L12, L15). L13, L14, L16 and L17 keep
+Ling's column is her event lines (L1–L12, L15, L18). L13, L14, L16 and L17 keep
 their built lanes.
 
 | Rule | Ling | Yinyue |
@@ -529,9 +534,9 @@ their built lanes.
 | Budget | outside Yinyue's; once per its key (install, version, purchase, crossing) per account; the Mac link debounced (L5, L6) | phone: wakes 6 a day, notices 1 per 10 min, lock-screen lines 2 a day; Mac: one hourly ceiling shared by glances, unasked moments and woken notes ([Speaking unprompted](#speaking-unprompted)), moments a 10-min cooldown; push 2 a day. Warnings are exempt |
 | Quiet hours | none: she speaks only in the app, in front | Mac 23:00–07:00 ([Speaking unprompted](#speaking-unprompted)); lock screen and push by their own lanes |
 | Not while busy | never into a running turn, an open lesson, a voice talk or music being chosen: it waits | never into a running turn; Mac moments wait for a quiet pause; phone notices wait after a touch, while music plays or deep in a screen |
-| Expiry | waits at most 30 min, then dropped — said late is worse than not said | phone wakes 18 h; Mac moments 15 min, or up to 12 h by the app's `keep` |
+| Expiry | waits at most 30 min, then dropped — said late is worse than not said; an errand's end (L18) up to 18 h | phone wakes 18 h; Mac moments 15 min, or up to 12 h by the app's `keep` |
 | Where | the chat, on the device where it happened; in-app only, no push | chat, lock screen, Mac bubble or stage, push |
-| No model, consent or allowance | dropped; L4, L8, L9 and L11 keep a plain status row as the floor (L4: signed out, there is often no model) | rules lines and her phrasebook still reach the person |
+| No model, consent or allowance | dropped; L4, L8, L9, L11 and L18 keep a plain status row as the floor (L4: signed out, there is often no model) | rules lines and her phrasebook still reach the person |
 | Pairs | the newest of a pair wins (connected, then disconnected before she spoke: only disconnected) | once per key a day |
 | Language | the person's app language | the same |
 | Account | queued and keyed per account: account A's scene never speaks under B | the same: the phone's wake queue is the account's, and a kept Mac moment speaks only to the account it came under |
@@ -539,12 +544,13 @@ their built lanes.
 ### One entry per device
 
 - **Phone:** one closed list of Ling's events and one entry that turns an
-  event into her turn: producers report the event and its facts; one match
-  builds the facts; the entry queues per account and runs Ling's hidden event
-  turn when the chat exists, the app is in front and nothing runs. Welcome
-  (L1), purchase (L10) and tips (L15) become its cases, not three machines.
-  Yinyue keeps her wakes and resident notices, through the same hidden-turn
-  door. **Decided 2026-12-21, not built.**
+  event into her turn (`services/ling_events.dart`): producers report the event
+  and its facts; one match builds the facts; the entry queues per account and
+  runs Ling's hidden event turn when the chat exists, the app is in front and
+  nothing runs. Welcome (L1) and purchase (L10) speak through it, their own
+  rules deciding when. The tip (L15) has its own runner over the same hidden
+  turn. Yinyue keeps her wakes and resident notices, through that door too.
+  Built.
 - **Mac:** built. `server/ling_events` is the engine's one list of Ling's
   events (`LingEvent`), its queue and its one entry
   ([Ling speaks first on the Mac](session.md#ling-speaks-first-on-the-mac));
@@ -554,9 +560,8 @@ their built lanes.
 - **Locks:** a test fails on a second caller of Ling's event turn on either
   device; each scene is a case of the one list; the scene names are shared
   and a test compares the two devices' lists; once-per-key, debounce, expiry
-  and per-account tables are tested. The Mac's are built; its test holds a
-  copy of the phone's names, since the two repositories share no build. The
-  phone's: **Decided 2026-12-21, not built.**
+  and per-account tables are tested. Built on both; the Mac's test holds a
+  copy of the phone's names, since the two repositories share no build.
 
 Order: the phone L1–L11 first; then the Mac L1–L4, L7–L12; L12 last. Not in
 this: new Yinyue scenes, push for Ling's scenes, a Mac line when a phone drops.
@@ -569,6 +574,13 @@ sessions can be viewed remotely, but each thread lives where it started.
 Across devices, continuity comes from shared facts and memory, not a merged
 transcript. The phone checks the Mac's current day when handing off and
 names the receiving app place; that does not move the phone's own thread.
+
+The phone's thread is a day's too, from 04:00 on its own clock. It takes up a
+new day when the app is opened again, or when something lands while nobody is
+looking; an open chat, a turn or a live talk past 04:00 stays in its day. A
+day that is over is kept on the phone, per account, and shown by scrolling up. Every
+turn of the new day, and a live voice, is told the last line said in the day before
+(the Mac's cut, 240 characters), and no more of it.
 
 ## Implementation status
 
