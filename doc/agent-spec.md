@@ -411,7 +411,16 @@ back. A moment kept past the default 15 minutes survives an engine restart:
 it waits on disk for the account it came under, and only that account hears
 it. A `news` moment is something the person has not seen (a crop ripened
 while they were away): she is asked to tell it, where a moment they watched
-only asks her to be there. She words the line herself or stays silent; engine kickoffs are hidden and event turns use the final `<say>` or `SILENT` contract.
+only asks her to be there. She words the line herself or stays silent; engine kickoffs are hidden and event turns use the final `<say>` or `SILENT` contract
+(`<speak>` is read as the same envelope).
+A moment may name what it is about: `about: ["<key>", …]`, the app's own keys, one
+per thing. A key is **said** when her line for that wake was published — not when
+the moment was queued — and is kept so on disk per account (`moments/said.json`: 256
+an app, 180 days). The post then answers `{ queued, said: [keys] }`. With any key
+already said the moment is not queued: the app marks those and offers the rest. News
+of one same key waits once — the newer takes its place — and one being told is left
+alone. So an app whose news lasts offers it again, on a short `keep`, until it is
+said. An asked moment names nothing.
 A moment belongs at the app's table when it names one, subject to presence
 and privacy. A conversation moment can give the lead one short, tool-free
 reply, never a loop. The moment cannot forward to another agent.

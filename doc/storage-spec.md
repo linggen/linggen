@@ -105,7 +105,7 @@ Project path encoding: `/Users/foo/project` → `-Users-foo-project` (same conve
 │       ├── welcome/                  # Its first-open welcome on this Mac (welcome.json: stage, asked; session.md § A first open on the Mac)
 │       ├── purchases/                # The Linggen Cloud purchases Ling thanked, or found already made (thanks.json; session.md § A confirmed purchase on the Mac)
 │       ├── ling-events/              # What Ling is still to say of the app and the account, and what she said once (events.json; session.md § Ling speaks first on the Mac)
-│       ├── moments/                  # App moments kept past a restart, waiting for Yinyue to tell (moments.json; agent-spec.md § App moments)
+│       ├── moments/                  # App moments kept past a restart, waiting for Yinyue to tell (moments.json), and the keys of those she told (said.json; agent-spec.md § App moments)
 │       └── media/                    # Its Photos backup: records (manifest, archive ledger, delete queue, staging/) and backup/ (the originals)
 ├── permissions.json                  # (legacy, ignored — see permission-spec.md)
 ├── missions/

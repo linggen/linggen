@@ -3,7 +3,7 @@
 //!
 //! An app (a game, a player, anything on a page) posts what just happened as a
 //! plain fact: `POST /api/yinyue/event { app, text, big?, asked?, mood?,
-//! session?, converse? }`. Nothing is
+//! session?, converse?, about? }`. Nothing is
 //! said then. The moments wait here until the user has been at the screen and
 //! still for a while — or, for a `big` one (a loss, a hard win), until the
 //! screen has settled — and only then is she woken, once, with everything that
@@ -35,6 +35,7 @@ use std::time::Duration;
 use super::state::ServerState;
 
 mod kept;
+mod said;
 
 /// How often the gate is checked. Cheap: a lock, a few numbers, no model.
 const TICK_SECS: u64 = 5;
@@ -90,6 +91,19 @@ pub(crate) struct Moment {
     /// it was pushed. Kept moments from before offers read as none.
     #[serde(default)]
     pub offers: Vec<crate::perception::offer::Offer>,
+    /// The app's own keys for what the moment is about (one per crop, say).
+    /// Once her line for it is said they are kept as said (`said`), and the
+    /// app that names one again is told so ([`push`]). Never on an ask, which
+    /// is answered each time.
+    #[serde(default)]
+    pub about: Vec<String>,
+}
+
+impl Moment {
+    /// Whether the two are news of one same thing: a key in common.
+    fn shares_key(&self, other: &Moment) -> bool {
+        self.app == other.app && self.about.iter().any(|k| other.about.contains(k))
+    }
 }
 
 /// At most this many offers ride one wake's line.
@@ -137,9 +151,31 @@ pub(crate) fn note_spoke() {
     LAST_SPOKE_AT.store(crate::util::now_ts_secs(), Ordering::Relaxed);
 }
 
-/// The asked moments a wake is answering right now. While it runs, no other
-/// wake starts — what arrives meanwhile waits and goes in one wake after it.
+/// The moments a wake has taken. While it runs, no other wake starts — what
+/// arrives meanwhile waits and goes in one wake after it. Set and cleared by
+/// [`Flight`] alone.
 static IN_FLIGHT: Mutex<Vec<Moment>> = Mutex::new(Vec::new());
+
+/// One wake, from the moments leaving the queue to its end (its drop).
+struct Flight {
+    /// The account the moments were taken from.
+    home: kept::Home,
+}
+
+impl Flight {
+    /// Inside the `queue_change` that takes `taken`: no post can come between
+    /// the queue and here and find its keys in neither.
+    fn start(taken: &[Moment]) -> Self {
+        *IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()) = taken.to_vec();
+        Self { home: kept::home() }
+    }
+}
+
+impl Drop for Flight {
+    fn drop(&mut self) {
+        IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    }
+}
 
 /// The same ask again — a double tap — while the first is queued or being
 /// answered: one answer covers both.
@@ -148,22 +184,64 @@ fn is_repeat_ask(moment: &Moment, queued: &VecDeque<Moment>, in_flight: &[Moment
     moment.asked && (queued.iter().any(same) || in_flight.iter().any(same))
 }
 
-pub(crate) fn push(moment: Moment) {
+/// What became of a pushed moment: the answer to an app that named keys.
+#[derive(Debug, PartialEq, serde::Serialize)]
+pub(crate) struct Pushed {
+    /// It waits now for her to tell it.
+    pub queued: bool,
+    /// Its keys she already told. With any, the moment is not queued: its
+    /// words speak of old news too. The app offers the rest by itself.
+    pub said: Vec<String>,
+}
+
+pub(crate) fn push(moment: Moment) -> Pushed {
     queue_change(|q| {
+        let said = kept::said_of(&moment);
         let in_flight = IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner());
-        if is_repeat_ask(&moment, q, &in_flight) {
-            tracing::info!(
-                "[yinyue-moments] the same ask from {} again; one answer covers it",
-                moment.app
-            );
-            return;
-        }
-        drop(in_flight);
+        push_to(q, &in_flight, said, moment)
+    })
+}
+
+/// [`push`] into the queue `q`, with the moment's keys already `said`. News
+/// of the same thing waits once: the newer takes the older's place, and what
+/// she is telling right now is left alone.
+fn push_to(
+    q: &mut VecDeque<Moment>,
+    in_flight: &[Moment],
+    said: Vec<String>,
+    moment: Moment,
+) -> Pushed {
+    let telling = in_flight.iter().any(|m| m.shares_key(&moment));
+    if is_repeat_ask(&moment, q, in_flight) {
+        tracing::info!(
+            "[yinyue-moments] the same ask from {} again; one answer covers it",
+            moment.app
+        );
+    } else if said.is_empty() && !telling {
+        q.retain(|m| !m.shares_key(&moment));
         q.push_back(moment);
         while q.len() > MAX_MOMENTS {
             q.pop_front();
         }
-    })
+        return Pushed { queued: true, said };
+    }
+    Pushed {
+        queued: false,
+        said,
+    }
+}
+
+/// Her line for `told` was said: their keys are kept as said to the account
+/// they came under, and nothing about them waits any more.
+fn mark_said(home: &kept::Home, told: &[Moment]) {
+    if told.iter().all(|m| m.about.is_empty()) {
+        return;
+    }
+    queue_change(|q| {
+        if kept::note_said(home, told, crate::util::now_ts_secs()) {
+            q.retain(|m| !told.iter().any(|t| t.shares_key(m)));
+        }
+    });
 }
 
 /// What the gate reads of the room — the presence beat, reduced.
@@ -657,9 +735,10 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
             let (taken, stay) = take_for_wake(moments);
             q.clear();
             q.extend(stay);
-            Some(taken)
+            let flight = Flight::start(&taken);
+            Some((taken, flight))
         });
-        let Some(taken) = taken else {
+        let Some((taken, flight)) = taken else {
             continue;
         };
         let pet = state.manager.get_config_snapshot().await.pet;
@@ -687,8 +766,12 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
             app_names(&taken)
         );
         let emotion = mood_of(&taken);
-        *IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()) = taken.clone();
-        tokio::spawn(wake_her(state.clone(), taken, (asked, in_use), emotion));
+        tokio::spawn(wake_her(
+            state.clone(),
+            (taken, flight),
+            (asked, in_use),
+            emotion,
+        ));
     }
 }
 
@@ -696,13 +779,12 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
 /// the moments name.
 async fn wake_her(
     state: Arc<ServerState>,
-    taken: Vec<Moment>,
+    (taken, flight): (Vec<Moment>, Flight),
     (asked, in_use): (bool, bool),
     emotion: String,
 ) {
     let (taken, table) = at_the_table(&state, taken).await;
     if taken.is_empty() {
-        IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).clear();
         return;
     }
     let words = if asked {
@@ -718,7 +800,10 @@ async fn wake_her(
         &offers_of(&taken),
     )
     .await;
-    IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).clear();
+    if said.is_some() {
+        mark_said(&flight.home, &taken);
+    }
+    drop(flight);
     // An ask that got no line (not there at that table any more, the run failed, or silence) is
     // said to be unanswered, so the page that asked falls back at once instead of waiting it out.
     if asked && said.is_none() {
@@ -732,7 +817,7 @@ async fn wake_her(
 mod tests {
     use super::*;
 
-    fn m(at: u64, big: bool) -> Moment {
+    pub(super) fn m(at: u64, big: bool) -> Moment {
         Moment {
             app: "game".into(),
             text: "雷神放出雷霆".into(),
@@ -747,6 +832,7 @@ mod tests {
             keep: STALE_SECS,
             news: false,
             offers: Vec::new(),
+            about: Vec::new(),
         }
     }
     const HERE: Room = Room {
@@ -1009,6 +1095,7 @@ mod tests {
                 keep: STALE_SECS,
                 news: false,
                 offers: Vec::new(),
+                about: Vec::new(),
             },
             Moment {
                 app: "game".into(),
@@ -1024,6 +1111,7 @@ mod tests {
                 keep: STALE_SECS,
                 news: false,
                 offers: Vec::new(),
+                about: Vec::new(),
             },
         ]);
         assert!(k.starts_with("While the user was in game,"));
@@ -1148,6 +1236,53 @@ mod tests {
             ..HERE
         };
         assert!(ready(now, &own, &[m(now - 30, false)], 0));
+    }
+
+    fn about(text: &str, keys: &[&str]) -> Moment {
+        Moment {
+            text: text.into(),
+            about: keys.iter().map(|k| k.to_string()).collect(),
+            ..m(100, false)
+        }
+    }
+
+    #[test]
+    fn news_of_one_thing_waits_once_and_the_newer_takes_its_place() {
+        let queued = Pushed {
+            queued: true,
+            said: Vec::new(),
+        };
+        let mut q = VecDeque::from([about("one ripe", &["0"]), about("no keys", &[])]);
+        let newer = about("two ripe", &["0", "1"]);
+        assert_eq!(push_to(&mut q, &[], Vec::new(), newer.clone()), queued);
+        assert_eq!(Vec::from(q.clone()), [about("no keys", &[]), newer.clone()]);
+        // Another app's same key is another thing; so is a moment with none.
+        let other = Moment {
+            app: "orchard".into(),
+            ..about("ripe", &["0"])
+        };
+        push_to(&mut q, &[newer], Vec::new(), other);
+        push_to(&mut q, &[], Vec::new(), about("no keys", &[]));
+        assert_eq!(q.len(), 4);
+    }
+
+    #[test]
+    fn news_already_said_or_being_told_is_not_queued() {
+        let mut q = VecDeque::new();
+        let news = about("two ripe", &["0", "1"]);
+        let told = push_to(&mut q, &[], vec!["0".into()], news.clone());
+        let said_0 = Pushed {
+            queued: false,
+            said: vec!["0".into()],
+        };
+        assert_eq!(told, said_0);
+        let telling = push_to(&mut q, &[about("one ripe", &["1"])], Vec::new(), news);
+        let left_alone = Pushed {
+            queued: false,
+            said: Vec::new(),
+        };
+        assert_eq!(telling, left_alone);
+        assert!(q.is_empty());
     }
 
     #[test]

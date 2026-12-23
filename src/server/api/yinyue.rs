@@ -218,9 +218,22 @@ pub(crate) struct EventRequest {
     /// opens is what the skill declared (`perception::offer::declared_by`).
     #[serde(default)]
     pub offers: Option<String>,
+    /// The app's own keys for what this news is about, one per thing: the
+    /// engine keeps which were really said and answers so (`event_handler`).
+    #[serde(default)]
+    pub about: Vec<String>,
 }
 
 const EVENT_TEXT_MAX: usize = 300;
+/// The most keys one moment names, and the longest a key is.
+const ABOUT_MAX: usize = 64;
+const ABOUT_KEY_MAX: usize = 80;
+
+/// Whether the keys can be kept as they are. Refused, never trimmed: a key
+/// dropped quietly would never be answered as said.
+fn about_fits(about: &[String]) -> bool {
+    about.len() <= ABOUT_MAX && about.iter().all(|k| !k.trim().is_empty() && k.len() <= ABOUT_KEY_MAX)
+}
 
 /// What a moment of `app` may offer, by the key it named: the app's own
 /// declared places to open. A key not fit to be one (empty, over 32, with a
@@ -245,10 +258,12 @@ fn event_language(tag: Option<&str>) -> Option<String> {
 }
 
 /// POST /api/yinyue/event — `{ app, text, big?, asked?, mood?, session?,
-/// converse?, lang?, keep?, news?, offers? }`. An app tells Yinyue what just happened, as a plain fact.
+/// converse?, lang?, keep?, news?, offers?, about? }`. An app tells Yinyue what just happened, as a plain fact.
 /// Nothing is said now: the moment waits until the user has gone quiet (or,
 /// `big`, until the screen settles), and then she judges whether a word fits
 /// (server/yinyue_moments.rs). A `session` has her line land in that chat.
+/// Answers `ok` — or, to a moment that names keys (`about`), `{ queued, said }`:
+/// `said` are its keys she already told, and with any it is not queued.
 pub(crate) async fn event_handler(
     State(state): State<Arc<ServerState>>,
     headers: axum::http::HeaderMap,
@@ -258,6 +273,9 @@ pub(crate) async fn event_handler(
     let text = req.text.trim();
     if app.is_empty() || app.len() > 40 || text.is_empty() {
         return (StatusCode::BAD_REQUEST, "app and text are required").into_response();
+    }
+    if !about_fits(&req.about) {
+        return (StatusCode::BAD_REQUEST, "about: at most 64 keys of 1 to 80 bytes").into_response();
     }
     let text: String = text.chars().take(EVENT_TEXT_MAX).collect();
     // A mood is a word for her face; anything else is dropped, not refused.
@@ -297,7 +315,10 @@ pub(crate) async fn event_handler(
     if req.asked && !state.manager.get_config_snapshot().await.pet.enabled {
         return (StatusCode::SERVICE_UNAVAILABLE, "unanswered: pet off").into_response();
     }
-    crate::server::yinyue_moments::push(crate::server::yinyue_moments::Moment {
+    // An ask is answered each time it is asked: it names nothing to say once.
+    let about = if req.asked { Vec::new() } else { req.about };
+    let named = !about.is_empty();
+    let pushed = crate::server::yinyue_moments::push(crate::server::yinyue_moments::Moment {
         app: app.to_string(),
         text,
         big: req.big,
@@ -311,8 +332,12 @@ pub(crate) async fn event_handler(
         keep: crate::server::yinyue_moments::shelf_life(req.keep),
         news: req.news,
         offers: moment_offers(app, req.offers.as_deref()),
+        about,
     });
-    (StatusCode::OK, "ok").into_response()
+    match named {
+        true => Json(pushed).into_response(),
+        false => (StatusCode::OK, "ok").into_response(),
+    }
 }
 
 /// Whether the app a moment comes from keeps her away right now — by the

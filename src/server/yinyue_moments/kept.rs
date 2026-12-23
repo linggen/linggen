@@ -9,7 +9,9 @@
 //! changes, the queue is the other account's kept moments — the first
 //! account's stay in its own file for when it is back. Every change to the
 //! queue passes here ([`follow`] before it, [`sync`] after it), through
-//! `yinyue_moments::queue_change`, the one place the queue is locked.
+//! `yinyue_moments::queue_change`, the one place the queue is locked. The
+//! keys of the news that was really said (`said`) are the account's too, in
+//! a file beside this one.
 
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
@@ -17,6 +19,7 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 
+use super::said::Said;
 use super::{fresh, Moment, MAX_MOMENTS, STALE_SECS};
 
 const FILE: &str = "moments.json";
@@ -35,7 +38,14 @@ struct Mirror {
     file: Option<PathBuf>,
     /// The kept moments the file holds now.
     written: Vec<Moment>,
+    /// What the account was already told, by key.
+    said: Said,
 }
+
+/// The account a wake was taken for: what she says is noted as told to it,
+/// whoever is signed in when she is done.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Home(Option<PathBuf>);
 
 /// `None` until the queue is first touched this run.
 static MIRROR: Mutex<Option<Mirror>> = Mutex::new(None);
@@ -63,6 +73,46 @@ pub(super) fn sync(q: &VecDeque<Moment>) {
     }
 }
 
+/// The account the queue is now. Inside `queue_change`, like [`said_of`].
+pub(super) fn home() -> Home {
+    let mirror = MIRROR.lock().unwrap_or_else(|e| e.into_inner());
+    Home(mirror.as_ref().and_then(|m| m.file.clone()))
+}
+
+/// The keys of `m` this account was already told.
+pub(super) fn said_of(m: &Moment) -> Vec<String> {
+    let mirror = MIRROR.lock().unwrap_or_else(|e| e.into_inner());
+    mirror.as_ref().map(|k| k.said.of(m)).unwrap_or_default()
+}
+
+/// The keys of `told` were said to `home`. True when the queue is still
+/// that account's.
+pub(super) fn note_said(home: &Home, told: &[Moment], now: u64) -> bool {
+    let mut mirror = MIRROR.lock().unwrap_or_else(|e| e.into_inner());
+    note_said_to(mirror.as_mut(), home, told, now)
+}
+
+/// [`note_said`] with the mirror `mirror`.
+fn note_said_to(mirror: Option<&mut Mirror>, home: &Home, told: &[Moment], now: u64) -> bool {
+    let (here, wrote) = match (mirror.filter(|m| m.file == home.0), &home.0) {
+        (Some(mirror), file) => {
+            mirror.said.note(told, now);
+            let wrote = file.as_deref().map(|f| mirror.said.write(f));
+            (true, wrote)
+        }
+        (None, Some(file)) => {
+            let mut said = Said::read(file);
+            said.note(told, now);
+            (false, Some(said.write(file)))
+        }
+        (None, None) => (false, None),
+    };
+    if let Some(Err(e)) = wrote {
+        tracing::warn!("[yinyue-moments] what was said could not be written: {e}");
+    }
+    here
+}
+
 /// [`follow`] with the account's file `file`.
 fn follow_to(
     mirror: &mut Option<Mirror>,
@@ -77,9 +127,10 @@ fn follow_to(
         tracing::info!("[yinyue-moments] another account here: the waiting moments are its own");
     }
     let written = file.as_deref().map(read).unwrap_or_default();
+    let said = file.as_deref().map(Said::read).unwrap_or_default();
     let loaded: Vec<Moment> = written
         .iter()
-        .filter(|m| keeps(m) && fresh(m, now))
+        .filter(|m| keeps(m) && fresh(m, now) && said.of(m).is_empty())
         .cloned()
         .collect();
     let skip = loaded.len().saturating_sub(MAX_MOMENTS);
@@ -91,7 +142,11 @@ fn follow_to(
     }
     q.clear();
     q.extend(loaded.into_iter().skip(skip));
-    *mirror = Some(Mirror { file, written });
+    *mirror = Some(Mirror {
+        file,
+        written,
+        said,
+    });
 }
 
 /// [`sync`] into `mirror`.
@@ -142,8 +197,7 @@ fn read(file: &Path) -> Vec<Moment> {
     }
 }
 
-/// The whole file written aside and moved into place; none at all when
-/// nothing is kept.
+/// The kept moments' file; none at all when nothing is kept.
 fn write(file: &Path, moments: &[Moment]) -> std::io::Result<()> {
     if moments.is_empty() {
         return match std::fs::remove_file(file) {
@@ -151,13 +205,18 @@ fn write(file: &Path, moments: &[Moment]) -> std::io::Result<()> {
             _ => Ok(()),
         };
     }
-    if let Some(dir) = file.parent() {
-        std::fs::create_dir_all(dir)?;
-    }
     let body = serde_json::to_vec_pretty(&Kept {
         v: 1,
         moments: moments.to_vec(),
     })?;
+    write_whole(file, &body)
+}
+
+/// A whole file written aside and moved into place.
+pub(super) fn write_whole(file: &Path, body: &[u8]) -> std::io::Result<()> {
+    if let Some(dir) = file.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
     let aside = file.with_extension(format!("json.{}", std::process::id()));
     std::fs::write(&aside, body)?;
     std::fs::rename(&aside, file)
@@ -185,6 +244,7 @@ mod tests {
             keep,
             news: true,
             offers: Vec::new(),
+            about: Vec::new(),
         }
     }
 
@@ -325,6 +385,55 @@ mod tests {
         run.follow(&a, NOW);
         assert_eq!(Vec::from(run.q.clone()), vec![hers]);
         assert_eq!(Vec::from(Run::start(&b, NOW).q), vec![theirs]);
+    }
+
+    fn about(keys: &[&str]) -> Moment {
+        Moment {
+            about: keys.iter().map(|k| k.to_string()).collect(),
+            ..moment("灵草熟了", NIGHT)
+        }
+    }
+
+    impl Run {
+        fn say(&mut self, home: &Path, told: &[Moment]) -> bool {
+            let home = Home(Some(home.to_path_buf()));
+            note_said_to(self.mirror.as_mut(), &home, told, NOW)
+        }
+
+        fn said(&self, m: &Moment) -> Vec<String> {
+            self.mirror.as_ref().unwrap().said.of(m)
+        }
+    }
+
+    /// Said keys outlive a restart, and a moment kept with one of them does
+    /// not wait again (the engine stopped before the file caught up).
+    #[test]
+    fn said_keys_survive_a_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("moments").join(FILE);
+        let mut run = Run::start(&file, NOW);
+        run.change(&file, |q| q.extend([about(&["0"]), about(&["1"])]));
+        assert!(run.say(&file, &[about(&["0"])]));
+        let again = Run::start(&file, NOW + 5);
+        assert_eq!(again.said(&about(&["0", "1"])), ["0"]);
+        assert_eq!(Vec::from(again.q), vec![about(&["1"])]);
+    }
+
+    /// What one account was told, another was not — also when the account
+    /// changed while she was speaking.
+    #[test]
+    fn said_keys_are_separate_per_account() {
+        let dir = tempfile::tempdir().unwrap();
+        let a = dir.path().join("a").join(FILE);
+        let b = dir.path().join("b").join(FILE);
+        let news = about(&["0"]);
+        let mut run = Run::start(&a, NOW);
+        run.follow(&b, NOW);
+        assert!(!run.say(&a, &[news.clone()]), "the queue is b's by now");
+        assert!(run.said(&news).is_empty());
+        assert!(Run::start(&b, NOW).said(&news).is_empty());
+        run.follow(&a, NOW);
+        assert_eq!(run.said(&news), ["0"]);
     }
 
     /// While no account is home nothing is kept on disk; the queue works on.

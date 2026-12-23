@@ -541,8 +541,9 @@ pub(crate) fn speak_reply(
 /// at 320 (`push::compose`) — a line the voice is to say is shorter than both.
 pub(crate) const LINE_MAX: usize = 300;
 
-const SAY_OPEN: &str = "<say>";
-const SAY_CLOSE: &str = "</say>";
+/// The envelope's tags, opening and closing. The contract asks for the first;
+/// a model also writes the second and means the same.
+const SAY_TAGS: [(&str, &str); 2] = [("<say>", "</say>"), ("<speak>", "</speak>")];
 
 /// Why a reply of an engine-started turn said nothing. Logged by name, never
 /// with the text.
@@ -571,26 +572,23 @@ impl Rejected {
     }
 }
 
-/// The one `<say>…</say>` of an engine-started turn's reply: what is inside
+/// The one `<say>…</say>` (or `<speak>…</speak>`) of an engine-started turn's reply: what is inside
 /// it and what follows it. Text before it (a model thinking first) is not
 /// returned — nothing there is read for anything. Two envelopes, an unclosed
-/// or a stray one, or none, is nothing.
+/// or a stray one, one closed by the other tag, or none, is nothing.
 fn envelope(reply: &str) -> Result<(&str, &str), Rejected> {
-    let opens = reply.matches(SAY_OPEN).count();
-    let closes = reply.matches(SAY_CLOSE).count();
+    let opens: usize = SAY_TAGS.iter().map(|(open, _)| reply.matches(open).count()).sum();
+    let closes: usize = SAY_TAGS.iter().map(|(_, close)| reply.matches(close).count()).sum();
     if opens == 0 && closes == 0 {
         return Err(Rejected::NoEnvelope);
     }
     if opens > 1 || closes > 1 {
         return Err(Rejected::Several);
     }
-    let (Some(open), Some(close)) = (reply.find(SAY_OPEN), reply.find(SAY_CLOSE)) else {
-        return Err(Rejected::Unclosed);
-    };
-    if close < open {
-        return Err(Rejected::Unclosed);
-    }
-    Ok((&reply[open + SAY_OPEN.len()..close], &reply[close + SAY_CLOSE.len()..]))
+    SAY_TAGS
+        .iter()
+        .find_map(|(open, close)| reply.split_once(open)?.1.split_once(close))
+        .ok_or(Rejected::Unclosed)
 }
 
 /// The line an engine-started turn's reply speaks, with her labels on the
@@ -1021,6 +1019,21 @@ mod tests {
         assert_eq!(spoken_line(&format!("<say>{}</say>", "字".repeat(301))), None);
     }
 
+    /// Seen live on 2026-12-21: the line came in `<speak>`, and was lost.
+    #[test]
+    fn a_speak_tag_is_the_same_envelope_and_as_strict() {
+        assert_eq!(spoken_line("Thinking. <speak>好了。</speak> \n").as_deref(), Some("好了。"));
+        for reply in [
+            "<speak>Unclosed", "</speak>x<speak>", "<speak></speak>",
+            "<speak>Hi</speak> more", "<speak>Hi\nthere</speak>",
+            "<speak>First</speak><speak>Second</speak>", "<say>First</say><speak>Second</speak>",
+            "<speak>Hi</say>", "<say>Hi</speak>", "<speak><say>Hi</say></speak>",
+        ] {
+            assert_eq!(spoken_line(reply), None, "{reply:?}");
+        }
+        assert_eq!(spoken_line(&format!("<speak>{}</speak>", "字".repeat(301))), None);
+    }
+
     #[test]
     fn the_envelope_limit_and_offer_labels_are_metadata() {
         use super::{finalize_event, LINE_MAX};
@@ -1179,6 +1192,8 @@ mod one_decision {
     fn the_envelope_is_read_in_one_place() {
         let open = format!("{}{}", "\"<", "say>\"");
         check(ALL, &open, &[("src/server/resident/spoken.rs", 1)]);
+        let speak = format!("{}{}", "\"<", "speak>\"");
+        check(ALL, &speak, &[("src/server/resident/spoken.rs", 1)]);
         let fin = format!("{}{}", "finalize_", "event(");
         check(ALL, &fin, &[("src/server/resident/spoken.rs", 2)]);
         let ans = format!("{}{}", "finalize_", "answer(");

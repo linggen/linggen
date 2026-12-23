@@ -5,7 +5,7 @@
 //! over five seconds before a restart, and the word never came.
 
 use crate::support::model::Agent;
-use crate::support::{say, Setup, World};
+use crate::support::{say, text, Setup, World};
 use serde_json::json;
 
 const HERBS: &str = "The herbs on the terrace are ripe.";
@@ -38,4 +38,37 @@ async fn news_handed_over_before_a_restart_is_told_after_it() {
     assert!(told.contains(HERBS), "the news was not told after the restart");
     assert!(!told.contains("rolled a six"), "the moment of minutes outlived the restart");
     assert!(!kept_file(&w).exists(), "taken by her wake, it is gone from disk");
+}
+
+/// An app learns whether its news was really said (`about`): a wake that said
+/// nothing leaves the key open and the news may be offered again; one that
+/// spoke is answered as said, still so after a restart.
+#[tokio::test]
+async fn an_app_is_told_which_of_its_news_was_said() {
+    let setup = Setup::default().script(Agent::Yinyue, vec![text("Not now."), say("Your herbs are ripe.")]);
+    let mut w = World::start(setup).await;
+    let news = json!({"app": "dice", "text": HERBS, "big": true, "news": true, "keep": 3600, "about": ["0@day"]});
+    let beat = json!({"surface": "main-ui", "focused": true, "typing": false, "idle_ms": 200_000, "app": "dice"});
+    let queued = json!({"queued": true, "said": []});
+
+    // Shown right now, so each is told at once, whatever was said before it.
+    let mut now = news.clone();
+    now["now"] = json!(true);
+    for _ in 0..2 {
+        w.api.post("/api/presence", beat.clone()).await;
+        let mark = w.mark();
+        assert_eq!(w.api.post("/api/yinyue/event", now.clone()).await, queued);
+        w.wait_agent(Agent::Yinyue, mark).await;
+        // The wake is over once the engine has read her reply.
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    }
+    let told = json!({"queued": false, "said": ["0@day"]});
+    assert_eq!(w.api.post("/api/yinyue/event", news.clone()).await, told);
+    w.engine.restart(&w.home).await;
+    assert_eq!(w.api.post("/api/yinyue/event", news.clone()).await, told);
+
+    // Keys that cannot be kept are refused, never dropped.
+    let mut long = news;
+    long["about"] = json!(["k".repeat(81)]);
+    assert_eq!(w.api.post_with_status("/api/yinyue/event", long).await.0, 400);
 }
