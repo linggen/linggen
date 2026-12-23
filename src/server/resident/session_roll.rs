@@ -107,7 +107,7 @@ pub(super) fn seed_previously_if_fresh(
     };
     crate::server::chat::thread::add(
         engine,
-        crate::message::ChatMessage::new("system", format!("Previously with Han Li: {prev_line}")),
+        crate::message::ChatMessage::new("system", format!("Before today, the last thing you said to them: {prev_line}")),
     );
 }
 

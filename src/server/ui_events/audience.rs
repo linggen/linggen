@@ -16,7 +16,7 @@ pub(crate) enum Audience<'a> {
     /// person whose session she said it in (`None`: her own thread).
     HerHolder(Option<&'a str>),
     /// Every surface. What it may read of it, its mapping decides (a device
-    /// topic is made for its receiver).
+    /// topic and a quests change are made for their receiver).
     Everyone,
     /// No page: the engine's own signal, or one the channel answers itself.
     NoPage,
@@ -28,10 +28,10 @@ pub(crate) fn audience(event: &ServerEvent) -> Audience<'_> {
         PetSpeak { session_id, .. } | PetExpress { session_id, .. } => {
             Audience::HerHolder(session_id.as_deref())
         }
-        PetVoice { .. } | RoomChat { .. } | DeviceTopic { .. } => Audience::Everyone,
-        // Quests are told by account in their mapping, but reach only the
-        // owner's surfaces: another person's phone is not told of its own.
-        Notification(_) | SkillSaveChanged { .. } | QuestsChanged { .. } => Audience::Owner,
+        // Quests: the mapping makes them for the account whose they are, and
+        // for no other (`ui_events::global`).
+        PetVoice { .. } | RoomChat { .. } | DeviceTopic { .. } | QuestsChanged { .. } => Audience::Everyone,
+        Notification(_) | SkillSaveChanged { .. } => Audience::Owner,
         SessionCreated { session_id, .. }
         | QueueUpdated { session_id, .. }
         | TasksUpdated { session_id, .. }
@@ -106,5 +106,10 @@ mod tests {
             conflicts: Default::default(),
         };
         assert_eq!(audience(&saved), Audience::Owner);
+        let quests = ServerEvent::QuestsChanged {
+            app: "health".into(),
+            place: "/kept".into(),
+        };
+        assert_eq!(audience(&quests), Audience::Everyone);
     }
 }
