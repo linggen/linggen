@@ -111,7 +111,7 @@ pub(super) async fn run_loop_with_tracking(
                             agent_id: agent_id.to_string(),
                             session_id: session_id.map(|s| s.to_string()),
                             run_id: Some(run_id.clone()),
-                            auth_required: msg.contains("AUTH_REQUIRED"),
+                            auth_required: crate::provider::error::asks_to_sign_in(&msg),
                         },
                     ));
                 }

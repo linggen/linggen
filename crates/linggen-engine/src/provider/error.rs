@@ -266,11 +266,18 @@ pub fn billing_reason(msg: &str) -> Option<&'static str> {
     })
 }
 
+/// Whether a refusal's words ask the person to sign in first: every such
+/// refusal leads its reason with `AUTH_REQUIRED:`, which the page turns into
+/// its sign-in card. The one place the mark is looked for.
+pub fn asks_to_sign_in(msg: &str) -> bool {
+    msg.contains("AUTH_REQUIRED")
+}
+
 /// The one reading of an error's words, for errors that arrive as text.
 fn classify_message(msg: &str) -> ProviderErrorKind {
     use ProviderErrorKind::*;
     let lower = msg.to_lowercase();
-    if msg.contains("AUTH_REQUIRED") {
+    if asks_to_sign_in(msg) {
         return Auth;
     }
     if msg.contains("BILLING_REQUIRED") {
@@ -337,6 +344,23 @@ pub(crate) fn named_reset(msg: &str) -> Option<Duration> {
 mod tests {
     use super::ProviderErrorKind::*;
     use super::*;
+
+    /// The sign-in mark is looked for in one place, here and in the server.
+    #[test]
+    fn the_sign_in_mark_is_looked_for_in_one_place() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut files = Vec::new();
+        for dir in ["src", "../../src"] {
+            crate::lock_scan::rust_files(&root.join(dir), &mut files);
+        }
+        let looks = concat!("contains(\"", "AUTH_REQUIRED");
+        let seen: Vec<_> = files
+            .iter()
+            .filter(|f| std::fs::read_to_string(f).unwrap().contains(looks))
+            .map(|f| f.file_name().unwrap().to_string_lossy().to_string())
+            .collect();
+        assert_eq!(seen, ["error.rs"]);
+    }
     use reqwest::StatusCode;
 
     fn http(status: u16, body: &str) -> anyhow::Error {

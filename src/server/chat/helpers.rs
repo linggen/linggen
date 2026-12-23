@@ -27,7 +27,7 @@ use std::sync::Arc;
 /// is in the log. AUTH_REQUIRED keeps its shape — the UI turns it into the
 /// inline sign-in.
 pub(crate) fn format_turn_error(msg: &str) -> String {
-    if msg.contains("AUTH_REQUIRED") {
+    if crate::provider::error::asks_to_sign_in(msg) {
         return format!("Error: {}", msg);
     }
     // A spent Linggen Cloud allowance: the UI turns this into the subscribe
@@ -136,7 +136,7 @@ pub(crate) fn announce_allowance_spent(
 pub(crate) fn model_error_code(msg: &str) -> &'static str {
     use crate::provider::error::{kind_of_message, ProviderErrorKind::*};
     let lower = msg.to_lowercase();
-    if msg.contains("AUTH_REQUIRED") {
+    if crate::provider::error::asks_to_sign_in(msg) {
         return "auth_required";
     }
     if lower.contains("model") && lower.contains("not found") {

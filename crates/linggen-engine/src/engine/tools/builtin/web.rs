@@ -82,7 +82,7 @@ const SEARCH_UNREACHABLE: &str =
     "Search did not answer, but WebFetch still opens pages directly — fetch a page you know, such as the maker's site.";
 
 fn search_error_code(msg: &str) -> &'static str {
-    if msg.contains("AUTH_REQUIRED") {
+    if crate::provider::error::asks_to_sign_in(msg) {
         return "auth_required";
     }
     if msg.contains("failed to reach") {

@@ -362,7 +362,7 @@ pub fn made_default_line(model: &str) -> String {
 /// guest is told nothing of the owner's models; a refusal that is not a
 /// missing sign-in is left as it was.
 pub fn say_next_step(err: anyhow::Error, models: &ModelManager, asker: Asker<'_>) -> anyhow::Error {
-    let signed_out = err.to_string().contains("AUTH_REQUIRED");
+    let signed_out = crate::provider::error::asks_to_sign_in(&err.to_string());
     if !signed_out || !matches!(asker, Asker::Owner) {
         return err;
     }
