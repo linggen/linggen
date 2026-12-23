@@ -31,7 +31,9 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     let losers = locate_rows(state, &req.replace_ids, &whose).await?;
     let warrant = Warrant::of(req.user_directed, req.dream);
     let writer = claim::Writer::of(&req.by, req.dream);
-    guard_user_voice(state, &req.replace_ids, VoiceAction::Replace, warrant).await?;
+    let action = if req.notes.is_empty() { VoiceAction::Replace } else { VoiceAction::Gather };
+    guard_user_voice(state, &req.replace_ids, action, warrant).await?;
+    let notes = if req.dream { std::mem::take(&mut req.notes) } else { Vec::new() };
     // Another session's active task is not this one's to retire.
     claim::check_now(&losers, &writer)?;
 
@@ -89,12 +91,17 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
             }
         }
     }
+    let fact_tier = fact.tier;
     let mut data = write_row(state, fact, &replace_ids, skip_dedup, &whose).await?;
     for was in same_text {
         match locate_row(state, &was.id).await? {
             Some(now) if now.tier == Tier::Episodic => super::update::judged_after(state, &was, &now, warrant).await?,
             _ => {}
         }
+    }
+    if fact_tier != Tier::Episodic && !notes.is_empty() {
+        let fact = data["fact"]["id"].as_str().unwrap_or_default().to_string();
+        data["notes"] = json!(crate::ops::notes::gather(state, &notes, &fact, &whose).await?);
     }
     if let Some(line) = placed {
         data["placed"] = json!(line);
@@ -345,6 +352,9 @@ async fn apply_replace_ids(
         let retired = state.store.expire(id, successor).await.unwrap_or(false)
             || state.episodic.delete(id).await.unwrap_or(false);
         if retired {
+            if let Err(e) = crate::ops::notes::follow(state, id, successor).await {
+                tracing::warn!("memory: the notes under {id} did not follow it: {}", e.message);
+            }
             replaced.push(id.clone());
         } else {
             replaced_failed.push(id.clone());

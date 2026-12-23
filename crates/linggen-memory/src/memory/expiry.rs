@@ -1,7 +1,10 @@
 //! Expiry of episodic rows — "second chance". THE one place that decides it.
 //!
-//! A row lives [`DEFAULT_TTL_DAYS`] days (the user sets it; `ops::config`),
-//! counted from when it was last written ([`Memory::activity_timestamp`]:
+//! A note of the person's life ([`about_the_person`]) lives [`LIFE_DAYS`]
+//! (Hanli 2026-12-23: 「你定的留一年, 可以」): the fact the dream made of it can
+//! be made again, and a particular the fact left out is still found. Every
+//! other row lives [`DEFAULT_TTL_DAYS`] days (the user sets it; `ops::config`).
+//! Both are counted from when it was last written ([`Memory::activity_timestamp`]:
 //! `updated_at`, else `created_at`) — never from `occurred_at`, or a row
 //! about June told in December would be past its life the day it is told.
 //! Past its life:
@@ -17,10 +20,20 @@
 
 use chrono::{DateTime, Duration, Utc};
 
+use super::bars::about_the_person;
 use super::types::Memory;
 
 /// Default life of an episodic row, in days. The only copy of this number.
 pub const DEFAULT_TTL_DAYS: u32 = 30;
+
+/// Life of a note of the person's life, in days. A longer choice in Settings
+/// holds for it too; a shorter one is for the rest.
+pub const LIFE_DAYS: u32 = 365;
+
+/// How many days this row lives when `ttl_days` is the setting.
+fn lives(row: &Memory, ttl_days: u32) -> u32 {
+    if about_the_person(row) { ttl_days.max(LIFE_DAYS) } else { ttl_days }
+}
 
 /// Settings range for the user's choice.
 pub const TTL_DAYS_RANGE: std::ops::RangeInclusive<u32> = 1..=365;
@@ -42,10 +55,10 @@ pub fn day_clock(row: &Memory) -> DateTime<Utc> {
 }
 
 /// Is the row past its life? A full period from its last write, however long
-/// ago the thing it tells of happened. (`list past_ttl` asks the same in SQL:
-/// `Filters::written_before`.)
+/// ago the thing it tells of happened. (`list past_ttl` reads the rows older
+/// than the setting, `Filters::written_before`, and asks this of each.)
 pub fn expired(row: &Memory, now: DateTime<Utc>, ttl_days: u32) -> bool {
-    now - row.activity_timestamp() > Duration::days(ttl_days as i64)
+    now - row.activity_timestamp() > Duration::days(lives(row, ttl_days).into())
 }
 
 /// The second-chance rule.
@@ -64,8 +77,9 @@ mod tests {
     use super::*;
     use crate::memory::types::{MemoryType, Origin};
 
+    /// A note of work; [`life`] is one of the person's life.
     fn row(age_days: i64, recalled: u32) -> Memory {
-        let mut m = Memory::new("x", MemoryType::Fact, Origin::Agent);
+        let mut m = Memory::new("x", MemoryType::Learned, Origin::Agent);
         m.created_at = Utc::now() - Duration::days(age_days);
         m.recalled = recalled;
         m
@@ -91,6 +105,19 @@ mod tests {
         };
         assert_eq!(verdict(&told(1), Utc::now(), 30), Verdict::Keep);
         assert_eq!(verdict(&told(31), Utc::now(), 30), Verdict::Delete);
+    }
+
+    fn life(age_days: i64) -> Memory {
+        Memory { r#type: MemoryType::Fact, ..row(age_days, 0) }
+    }
+
+    #[test]
+    fn a_note_of_a_life_lives_a_year_whatever_shorter_time_is_set() {
+        assert_eq!(verdict(&life(364), Utc::now(), 30), Verdict::Keep);
+        assert_eq!(verdict(&life(366), Utc::now(), 30), Verdict::Delete);
+        assert_eq!(verdict(&life(366), Utc::now(), 400), Verdict::Keep);
+        let about_work = Memory { scope: Some("/work/rowtool".into()), ..life(31) };
+        assert_eq!(verdict(&about_work, Utc::now(), 30), Verdict::Delete);
     }
 
     #[test]

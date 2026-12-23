@@ -167,10 +167,14 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     // An explicit `until`/`older_than` from the caller wins (caller knows
     // best); we only fill in when nothing is set.
     let mut written_before = None;
+    let mut past = None;
     if req.filters.past_ttl && req.filters.until.is_none() {
         let cfg = crate::ops::config::load(&state.data_dir).await;
-        written_before =
-            Some(chrono::Utc::now() - chrono::Duration::days(cfg.episodic_ttl_days as i64));
+        let now = chrono::Utc::now();
+        written_before = Some(now - chrono::Duration::days(cfg.episodic_ttl_days as i64));
+        // How long a row lives is its own (`memory::expiry`): the date above
+        // only spares reading the young ones.
+        past = Some((now, cfg.episodic_ttl_days));
     }
     // `past_ttl` is an episodic-TTL concept and the tool schema promises
     // "implies tier=episodic" — scope the read accordingly unless the
@@ -196,9 +200,10 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
         .saturating_add(req.offset)
         .saturating_add(unjudged.as_ref().map_or(0, |(rec, kept)| rec.judged_ids.len() + kept.len()));
     for store in stores_for_read(state, req.episodic) {
-        let rows = store.list(&filters, sort, take, 0).await?;
+        let rows = store.list(&filters, sort, if past.is_some() { usize::MAX } else { take }, 0).await?;
         combined.extend(
             rows.into_iter()
+                .filter(|row| past.is_none_or(|(now, ttl)| crate::memory::expiry::expired(row, now, ttl)))
                 .filter(|row| unjudged.as_ref().is_none_or(|(rec, kept)| !rec.has_judged(row, kept))),
         );
     }

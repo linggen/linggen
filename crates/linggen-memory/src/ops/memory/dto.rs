@@ -208,6 +208,10 @@ pub struct AddRequest {
     /// the call before anything is written.
     #[serde(default)]
     pub replace_ids: Vec<String>,
+    /// The dream's: the short-term notes this long-term fact was written
+    /// from. They stay, under it (`ops::notes`).
+    #[serde(default)]
+    pub notes: Vec<String>,
     /// Assert that the user directed this change — their current message
     /// states it as settled (a command, declaration, or commitment), or
     /// the host resolved the conflict with them via an ask. Required when

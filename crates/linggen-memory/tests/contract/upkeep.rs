@@ -82,12 +82,12 @@ async fn sweep_removes_judged_rows_past_the_ttl() {
     let m = Mem::start().await;
     let old = days_ago(40);
     let judged = m
-        .add(json!({"content": "Alex hiked", "occurred_at": local_noon(&old)}))
+        .add(json!({"type": "learned", "content": "Alex hiked", "occurred_at": local_noon(&old)}))
         .await;
     m.ok("remember_day", json!({"date": old})).await;
-    m.add(json!({"content": "Alex saw a lynx", "occurred_at": local_noon(&old)}))
+    m.add(json!({"type": "learned", "content": "Alex saw a lynx", "occurred_at": local_noon(&old)}))
         .await;
-    m.add(json!({"content": "Alex swam", "occurred_at": local_noon(&days_ago(41))}))
+    m.add(json!({"type": "learned", "content": "Alex swam", "occurred_at": local_noon(&days_ago(41))}))
         .await;
     m.written_ago(&id(&judged), 40).await;
     m.add(json!({"content": "Alex kept a diary", "tier": "semantic", "user_directed": true, "occurred_at": local_noon(&old)})).await;
@@ -119,14 +119,14 @@ async fn a_row_filed_while_a_day_is_dreamed_stays_unjudged() {
     let m = Mem::start().await;
     let old = days_ago(40);
     let seen = m
-        .add(json!({"content": "Alex hiked", "occurred_at": local_noon(&old)}))
+        .add(json!({"type": "learned", "content": "Alex hiked", "occurred_at": local_noon(&old)}))
         .await;
     let page = m
         .ok("remember_day", json!({"date": old, "page": "open"}))
         .await;
     assert_eq!(page["rows"][0]["id"], json!(id(&seen)));
     let late = m
-        .add(json!({"content": "Alex saw a lynx", "occurred_at": local_noon(&old)}))
+        .add(json!({"type": "learned", "content": "Alex saw a lynx", "occurred_at": local_noon(&old)}))
         .await;
     let done = m
         .ok(
@@ -184,7 +184,7 @@ async fn a_row_told_late_is_not_swept_the_night_it_is_judged() {
     assert_eq!(m.ok("list", json!({"past_ttl": true})).await, json!([]));
     assert_eq!(m.ok("sweep", json!({})).await["removed"], 0);
 
-    m.written_ago(&id(&told), 31).await;
+    m.written_ago(&id(&told), 366).await;
     assert_eq!(m.ok("list", json!({"past_ttl": true})).await[0]["id"], json!(id(&told)));
     assert_eq!(m.ok("sweep", json!({})).await["removed"], 1);
 }

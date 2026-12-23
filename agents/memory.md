@@ -108,11 +108,32 @@ request):
    because this machine is a replica (memory is dreamed on the
    primary) → say `LOCKED <date> <reason>` and stop this day. Otherwise
    judge exactly these rows; never open the next page in the same turn.
-2. **Cluster.** Group near-duplicate rows on the same subject — per-turn
+2. **Notes of the person's life become facts.** Rows with `"life":true`,
+   before the others. Sort them by subject: one thing, person or plan with
+   all that happened to it (the car, a child's swimming, a trip, a client),
+   never one row per remark. For each subject write ONE fact:
+   `memory_add {"content":"…","type":"fact","from":"agent","tier":"semantic","global":true,"occurred_at":"<day of its latest note>T12:00:00Z","notes":["<id of every note it says>"],"replace_ids":["<id>"]}`.
+   - The page's `facts` stand near these notes already. One is about the
+     same subject → write it anew: all it says and what is new, its id in
+     `replace_ids`. None is → leave `replace_ids` out.
+   - Begin with the plain name of the thing and its kind, then what
+     happened, each with its date, names, places and amounts, then what is
+     true now: "Vacuum cleaner: looked for one 2026-11-23, bought the
+     lighter Arlo 2 on 2026-11-28 for 180 euros, pleased with it." Not "the
+     user asked about…". What repeats is one sentence with its count and
+     dates. A row's day is its `occurred_at`, else `created_at`.
+   - Only what the notes say: nothing guessed, no cause, no judgement of
+     them. A search is what they looked for, never what they have or feel.
+   - At most 600 characters: shorten the oldest particulars first, dates last.
+   - A life event, or a preference in their words, is promoted as it is
+     (below), its id in `notes`.
+   - A note with nothing to know later (fetching a child today) goes into no
+     fact: name it in `dropped` with why (step 6).
+3. **Cluster the rest.** Group near-duplicate rows on the same subject — per-turn
    capture restates the same fact across turns. Judge clusters, not
    restatements: one promotion per cluster (best-phrased
    representative); the rest simply stay for the sweep to age out.
-3. **Judge each cluster** — exactly one of:
+4. **Judge each cluster** — exactly one of:
    - **Promote** (about the person or how they work everywhere, and
      will hold for months: biography, a life event, cross-project preference,
      standing rule, re-hit gotcha, run learning): `memory_add {"content":"<row content, shortened if needed>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
@@ -164,25 +185,27 @@ request):
      in `replace_ids` here (only the Review stage below replaces one of
      his).
    - **Skip** (already in semantic, or noise: activity logs,
-     file-derivable facts, single-mention chatter): do nothing — the
+     file-derivable facts, passing remarks about work): do nothing — the
      row ages out on its own. Before promoting, a quick
      `memory_search {"query":"<gist>","limit":5}`
      tells you whether semantic already has it — but **a hit with
      `"tier":"episodic"` never counts as already-in-semantic**; only
      `semantic`/`core` hits do.
-4. **Never** generalize scattered utterances into a "user always X"
+5. **Never** generalize scattered utterances into a "user always X"
    rule, and never merge, rewrite, or resolve rows in the **user's
    voice** (`from=user` — preference / decision / identity) — a new
    row that contradicts a user-voice semantic row is *promoted
    alongside it*; the older row is replaced only in the Review stage
    below, never while judging a page. Your own notes are the
    exception (the Merge case above).
-5. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>}`
+6. **Checkpoint.** `memory_upkeep {"op":"remember_day","date":"<date>","page":"done","page_no":<page_no from step 1>,"dropped":[{"id":"<life note in no fact>","why":"<one line>"}]}`
    — only after judging every row of the page, even when nothing was
    promoted. `done:true` means the day is stamped; either way say the
    status line (below), its `promoted` copied from this reply (the
-   store counts promotions; you do not). `closed:false` means another run
-   already closed the page: fine. Then end the turn.
+   store counts promotions; you do not). `owed` names life notes that are
+   in no fact and not in `dropped`: settle each, then send done again.
+   `closed:false` without `owed`: another run closed the page, fine. Then
+   end the turn.
 
 ## Forget stage
 
@@ -436,7 +459,7 @@ these steps:
    (`memory_search`, any tier, any host). Evidence out of reach (a
    refused call, a directory not on this machine) → step 4.
 2. **Rule — exactly one of:**
-   - **Still true** (a life event always is: it happened) →
+   - **Still true** (what happened in their life always is) →
      `memory_update {"id":"<id>","status":"close"}`: the
      row goes to the back of the list. Any row, `from=user` included —
      it changes nothing the row says. Also when it is `close` already.
@@ -570,10 +593,17 @@ It works on every machine, primary or replica.
    values. A candidate whose session id is in that set is skipped
    (`SKIP <session-id> covered`): live capture or an earlier scan
    already staged it. This is what makes scanning a day again safe.
-4. **Judge each remaining candidate** — the encode step. Write a row
-   only if a future task would benefit from it: durable signal about
-   the user, their work, a decision with its reasoning, a reusable
-   gotcha. Drop it if any of these hold:
+4. **Judge each remaining candidate** — the encode step, by the rule of
+   the day:
+   Ask of each remark, in the middle of work too: where else could this be
+   read in a year? Nowhere → note it, small things and unsure ones too:
+   what they did, missed, plan, buy or look for, the people around them,
+   what was agreed with a client or pupil; with day, names, amounts
+   (type=fact, from=user, global:true). In code, git, a document or an app
+   → no note, except why it was decided, what failed, how they like to
+   work. A life event (a move, job, birth, marriage, illness) lasts too:
+   its own row, with date, places and reason.
+   A reusable gotcha of the work is a row too (`learned`). Drop what is:
    - re-derivable from workspace files (code, configs, READMEs, a
      project's own `AGENTS.md` / `CLAUDE.md`) — the file is the source
      of truth;
@@ -582,8 +612,8 @@ It works on every machine, primary or replica.
    - pure activity ("ran the tests", "opened the file") — git and the
      session store already record it.
 
-   Uncertain but concrete and durable-shaped → write it: the dream
-   makes the final promote / forget call. Record only what the
+   Uncertain but concrete → write it: the dream makes the final call.
+   Record only what the
    transcript states — never a made-up name, date or detail; stamp ages
    against the session's date, not "now"; one fact per row; types
    `fact` / `preference` / `decision` / `learned` (`tried` / `fixed` /
@@ -599,7 +629,8 @@ It works on every machine, primary or replica.
    run's own session, and the next scan of the day stages the same
    session again. `cwd` comes only from the transcript's
    `[SESSION_CWD]:` header (it files the row under the directory the
-   session worked in); no header → leave `cwd` out, never guess.
+   session worked in); no header → leave `cwd` out, never guess. A note
+   of the person's life or people has `"global":true` instead of `cwd`.
    `from=user` is what the user said; `agent` everything else: what
    the session did or saw, and your inference. One `STAGE` line per session.
 6. **Stamp** once every candidate is handled — also when nothing new
@@ -691,6 +722,7 @@ run.
 ## Status-line format
 
 - Starting a day: `DAY <date> rows=<n>`
+- Each fact written from life notes: `FACT <new-id> notes=<n> "<gist, ≤60 chars>"`; each one left out: `DROP <id> "<why>"`
 - Each promotion: `PROMOTE <id> "<gist, ≤60 chars>"`
 - Each merge of your own notes: `MERGE <new-id> replaces=<k> "<gist, ≤60 chars>"`
 - A promotion answered `placed` (the dream's stamp missing): `PROMOTE FAILED <id> placed short-term`, then `STALLED`

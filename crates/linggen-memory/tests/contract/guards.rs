@@ -296,12 +296,12 @@ async fn a_malformed_body_is_axums_plain_text_refusal() {
 async fn list_past_ttl_is_staged_rows_older_than_the_ttl() {
     let m = Mem::start().await;
     let stale = m
-        .add(json!({"content": "Alex fed the cat"}))
+        .add(json!({"type": "learned", "content": "Alex fed the cat"}))
         .await;
     m.written_ago(&id(&stale), 30).await;
     m.add(json!({"content": "Alex fed the dog"})).await;
     let kept = m
-        .add(json!({"content": "Alex adopted a cat", "tier": "semantic", "user_directed": true}))
+        .add(json!({"type": "learned", "content": "Alex adopted a cat", "tier": "semantic", "user_directed": true}))
         .await;
     m.written_ago(&id(&kept), 30).await;
     let past = m.ok("list", json!({"past_ttl": true})).await;

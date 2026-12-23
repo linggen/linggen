@@ -8,6 +8,7 @@ use crate::handle::Memory;
 use crate::memory::expiry::{self, Verdict};
 use crate::memory::{AccountScope, Filters, Memory as Row, SortOrder};
 use crate::ops::memory::dto::AccountScopeDTO;
+use crate::ops::notes;
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -54,6 +55,13 @@ pub struct DayRecord {
     /// ([`DaysState::kept`]). On disk under its first name.
     #[serde(default, rename = "moved_ids", skip_serializing_if = "BTreeSet::is_empty")]
     kept_ids: BTreeSet<String>,
+    /// Life notes the dream left out of every fact, each with its reason
+    /// (`ops::notes`). A note's goes with the note.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    dropped: BTreeMap<String, String>,
+    /// How often the open page was refused for notes nothing was said of.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    asked: u32,
 }
 
 fn is_zero(n: &u32) -> bool {
@@ -160,6 +168,7 @@ impl DaysState {
     fn drop_kept(&mut self, id: &str) {
         for rec in self.days.values_mut() {
             rec.kept_ids.remove(id);
+            rec.dropped.remove(id);
         }
     }
 }
@@ -465,6 +474,9 @@ pub struct RememberDayRequest {
     /// page is closed. Older callers send none and close the open page.
     #[serde(default)]
     pub page_no: Option<u32>,
+    /// With `page: done`: the life notes left out of every fact, and why.
+    #[serde(default)]
+    pub dropped: Vec<notes::Dropped>,
     // `promoted` and `holder` from older callers are read by no one: the
     // promoted count is the store's (`promoted_for`), and there is no lease.
     /// The rows the pass judges: the fitted scope (the home account's).
@@ -486,7 +498,7 @@ pub(in crate::ops) async fn remember_day(
     }
 
     if let Some(step) = req.page {
-        return remember_page(state, &key, step, req.page_no, &whose).await;
+        return remember_page(state, &key, step, req.page_no, &req.dropped, &whose).await;
     }
     // A whole-day stamp (a hand stamp that skips a day) does not know what
     // its caller read: it covers every row filed before this call. The
@@ -536,6 +548,7 @@ async fn remember_page(
     key: &str,
     step: PageStep,
     page_no: Option<u32>,
+    dropped: &[notes::Dropped],
     whose: &AccountScope,
 ) -> Result<Value, MemError> {
     let _guard = lock().await;
@@ -557,7 +570,18 @@ async fn remember_page(
 
     // `done` closes the page its caller was handed and nothing else: a page
     // another executor already closed, or one opened since, is left alone.
-    let closes = step == PageStep::Done && rec.opened && page_no.is_none_or(|n| n == rec.page_no);
+    let mut closes = step == PageStep::Done && rec.opened && page_no.is_none_or(|n| n == rec.page_no);
+    let on_page = |rec: &DayRecord| rows.iter().filter(|row| rec.page_ids.contains(&row.id)).collect::<Vec<_>>();
+    let mut owed = Vec::new();
+    let mut left_out = BTreeMap::new();
+    if closes {
+        match notes::settle(on_page(rec).into_iter(), dropped, rec.asked) {
+            notes::Settled::All(reasons) => left_out = reasons,
+            notes::Settled::Owed(ids) => (closes, owed) = (false, ids),
+        }
+        rec.asked = if closes { 0 } else { rec.asked + 1 };
+        rec.dropped.extend(left_out.clone());
+    }
     if closes {
         rec.judged = rec.judged.saturating_add(rec.page_ids.len() as u32);
         rec.judged_ids.extend(rec.page_ids.drain(..));
@@ -583,13 +607,9 @@ async fn remember_page(
             .map(|row| row.id.clone())
             .collect();
     }
-    let page: Vec<_> = if step == PageStep::Open {
-        rows.iter()
-            .filter(|row| rec.page_ids.contains(&row.id))
-            .map(crate::ops::memory::dto::fact_public)
-            .collect()
-    } else {
-        Vec::new()
+    let (page, facts) = match step {
+        PageStep::Open => notes::page(state, &on_page(rec), whose).await?,
+        PageStep::Done => Default::default(),
     };
     let mut out = json!({
         "date": key, "done": done, "remaining": remaining, "judged": rec.judged,
@@ -600,6 +620,19 @@ async fn remember_page(
     }
     if step == PageStep::Done {
         out["closed"] = json!(closes);
+    }
+    if !facts.is_empty() {
+        out["facts"] = json!(facts);
+    }
+    if !owed.is_empty() {
+        out["owed"] = json!(owed);
+        out["why"] = json!("Not closed: these life notes are in no fact. Write each into its subject's fact (memory_add with notes), or name it in dropped with a reason; then send done again.");
+    }
+    if !left_out.is_empty() {
+        out["dropped"] = rows
+            .iter()
+            .filter_map(|row| Some(json!({"note": row.content, "why": left_out.get(&row.id)?})))
+            .collect();
     }
     save(&state.data_dir, &days)
         .await
@@ -910,7 +943,7 @@ mod tests {
     async fn staged_aged(state: &Memory, age_days: i64, recalled: u32) -> Row {
         let mut row = Row::new(
             format!("row {age_days} {recalled}"),
-            crate::memory::MemoryType::Fact,
+            crate::memory::MemoryType::Learned,
             crate::memory::Origin::Agent,
         );
         row.tier = crate::memory::Tier::Episodic;
@@ -968,7 +1001,7 @@ mod tests {
         let homes = staged_aged(&state, 40, 0).await;
         let mut theirs = Row::new(
             "their row",
-            crate::memory::MemoryType::Fact,
+            crate::memory::MemoryType::Learned,
             crate::memory::Origin::Agent,
         );
         theirs.tier = crate::memory::Tier::Episodic;
@@ -1078,7 +1111,7 @@ mod tests {
             .unwrap();
         let mut row = Row::new(
             "the 3.0 plan ships Friday",
-            crate::memory::MemoryType::Fact,
+            crate::memory::MemoryType::Learned,
             crate::memory::Origin::Agent,
         );
         row.created_at = Utc::now() - chrono::Duration::days(60);
@@ -1241,7 +1274,7 @@ mod tests {
         let state = store_of(&dir).await;
         let row = staged_aged(&state, 60, 0).await;
         mark_kept(dir.path(), &[&row]).await.unwrap();
-        let add = |status: &str| serde_json::from_value(json!({"content": row.content, "status": status})).unwrap();
+        let add = |status: &str| serde_json::from_value(json!({"type": "learned", "content": row.content, "status": status})).unwrap();
         crate::ops::memory::write::add(&state, add("active")).await.unwrap();
         let now = state.episodic.get(&row.id).await.unwrap().unwrap();
         assert_eq!((now.status, day_of(&now)), (crate::memory::Status::Active, today_local()));
@@ -1444,7 +1477,7 @@ mod tests {
     async fn late_row(state: &Memory, like: &Row) -> Row {
         let mut late = Row::new(
             "filed late",
-            crate::memory::MemoryType::Fact,
+            crate::memory::MemoryType::Learned,
             crate::memory::Origin::Agent,
         );
         late.tier = crate::memory::Tier::Episodic;
