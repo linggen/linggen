@@ -386,6 +386,18 @@ fn doing_and_questions_are_what_runs_now() {
     );
 }
 
+/// Live items share one order: they are said as they were built, the same
+/// each time (a hash map's order once decided it).
+#[test]
+fn items_of_one_order_stay_as_built() {
+    let sections = [Section::Doing, Section::Asked, Section::Did];
+    let made = || sections.iter().enumerate().map(|(n, s)| Item::new(format!("i{n}"), *s, "x".into(), 7)).collect();
+    for _ in 0..50 {
+        let ids: Vec<String> = capped(made()).into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, ["i0", "i1", "i2"]);
+    }
+}
+
 /// Each section keeps its newest few; the render is whole lines, open first,
 /// and never longer than a voice is given.
 #[test]

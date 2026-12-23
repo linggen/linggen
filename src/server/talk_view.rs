@@ -971,20 +971,22 @@ fn tasks_doing(live: &Live) -> impl Iterator<Item = Item> + '_ {
 }
 
 /// Each section held to its count, newest first; Asked is kept by
-/// [`keep_asked`].
-fn capped(items: Vec<Item>) -> Vec<Item> {
-    let mut by_section: HashMap<Section, Vec<Item>> = HashMap::new();
-    for item in items {
-        by_section.entry(item.section).or_default().push(item);
+/// [`keep_asked`]. Items of one order (a running turn and an open card, both
+/// live) stay as they were built, as on the phone (`_capped`).
+fn capped(mut items: Vec<Item>) -> Vec<Item> {
+    let mut newest: Vec<usize> = (0..items.len()).collect();
+    newest.sort_by_key(|&i| std::cmp::Reverse(items[i].order));
+    let mut seen: HashMap<Section, usize> = HashMap::new();
+    let mut keep = vec![false; items.len()];
+    for i in newest {
+        let n = seen.entry(items[i].section).or_default();
+        keep[i] = *n < items[i].section.caps().items;
+        *n += 1;
     }
-    let mut kept = Vec::new();
-    for (section, mut items) in by_section {
-        items.sort_by_key(|item| std::cmp::Reverse(item.order));
-        items.truncate(section.caps().items);
-        kept.extend(items);
-    }
-    kept.sort_by_key(|item| item.order);
-    kept
+    let mut keep = keep.into_iter();
+    items.retain(|_| keep.next().unwrap_or(false));
+    items.sort_by_key(|item| item.order);
+    items
 }
 
 /// The (place, tool) pairs among the text side's calls in `rows` that are an
