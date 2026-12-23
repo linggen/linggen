@@ -259,16 +259,6 @@ pub const DIRTY_GLOBAL: u64 = 0b0000_0001;
 pub const DIRTY_SCOPED: u64 = 0b0000_0010;
 pub const DIRTY_ALL: u64 = DIRTY_GLOBAL | DIRTY_SCOPED;
 
-/// Whether a session made for `made_for` is listed to the viewer whose id is
-/// `viewer`: one made for them; one made for no one (kept before sessions
-/// had a person) to the owner at admin (`is_admin`).
-fn listed_for(made_for: Option<&str>, viewer: &str, is_admin: bool) -> bool {
-    match made_for {
-        Some(id) => id == viewer,
-        None => is_admin,
-    }
-}
-
 /// What the page is told of rooms: `(rooms_on, room_enabled)`. A consumer is
 /// told neither; the owner always learns whether rooms are on, and whether
 /// its own room is enabled only while they are.
@@ -280,33 +270,23 @@ fn room_facts(rooms_on: bool, is_consumer: bool, enabled: bool) -> (Option<bool>
 }
 
 /// Build the page state from server state + view context + user context.
-/// All data is filtered by user_id. Permission level controls what data categories are included.
-/// `person`: the person behind the peer (`peer::control::person_for`) — a
-/// day is shown only to its own person. `whose`: whose sessions a peer below
-/// the owner's standing is shown (`peer::standing::seen_as`); `None` for the
-/// owner, who is shown the sessions of the account this Mac stands as now
-/// (`day_session::may_enter`).
+/// `viewer`: whose sessions the peer is shown (`peer::standing::viewer`), by
+/// the rule the live channel streams them by (`day_session::may_be_sent`);
+/// the owner is shown the rest of this Mac's state too. `person`: the person
+/// behind the peer (`peer::control::person_for`).
 pub async fn build_page_state(
     state: &Arc<ServerState>,
     ctx: &ViewContext,
     dirty: u64,
     (user, identified): (&super::UserContext, bool),
-    (whose, person): (Option<&str>, &crate::server::person::Person),
+    (viewer, person): (&crate::server::person::Person, &crate::server::person::Person),
 ) -> PageState {
-    let (shown, refused) = ctx.shown_to(person);
+    let (shown, refused) = ctx.shown_to(viewer);
     let ctx = &shown;
-    let theirs = |sid: &str| crate::server::day_session::may_enter(sid, person);
+    let theirs = |sid: &str| crate::server::day_session::may_be_sent(sid, viewer) == Some(true);
     let include_global = (dirty & DIRTY_GLOBAL) != 0;
     let include_scoped = (dirty & DIRTY_SCOPED) != 0;
-    let is_admin =
-        whose.is_none() && user.permission == crate::engine::permission::PermissionMode::Admin;
-    // The owner is named as this Mac's account is now, not as it was when
-    // the channel opened: its list follows a switch of account.
-    let owner_now = (whose.is_none() && person.is_owner()).then(|| person.wire());
-    let user_id = &whose
-        .map(str::to_string)
-        .or(owner_now)
-        .unwrap_or_else(|| user.user_id.clone());
+    let is_admin = viewer.is_owner();
 
     // Load room config — needed for consumer filtering and owner room_enabled status.
     let room_cfg = super::room_config::load_room_config();
@@ -348,20 +328,6 @@ pub async fn build_page_state(
         files: None,
     };
 
-    // Collect user's session IDs for filtering busy_sessions and pending_ask_user:
-    // only those the person may enter (`day_session::may_enter`).
-    let user_session_ids: std::collections::HashSet<String> =
-        if let Ok(sessions) = state.manager.global_sessions.list_sessions() {
-            sessions
-                .iter()
-                .filter(|s| listed_for(s.user_id.as_deref(), user_id, is_admin))
-                .filter(|s| crate::server::day_session::may_enter_kept(s, person))
-                .map(|s| s.id.clone())
-                .collect()
-        } else {
-            std::collections::HashSet::new()
-        };
-
     // Wrap room config for consumer filtering
     let room_cfg = if user.is_consumer() {
         Some(room_cfg)
@@ -373,12 +339,12 @@ pub async fn build_page_state(
     // and don't render the sidebar/mission list that these fields feed) --
     let is_embed_view = ctx.view.as_deref() == Some("embed");
     if include_global && !is_embed_view {
-        // All sessions — filtered by user_id
+        // The sessions the viewer may enter.
         if let Ok(sessions) = state.manager.global_sessions.list_sessions() {
             ps.all_sessions = Some(
                 sessions
                     .into_iter()
-                    .filter(|s| user_session_ids.contains(&s.id))
+                    .filter(|s| crate::server::day_session::may_enter_kept(s, viewer))
                     .filter_map(session_row)
                     .collect(),
             );
@@ -484,9 +450,9 @@ pub async fn build_page_state(
                 .collect(),
         );
 
-        // Embed peers are pinned to one session — narrow user_session_ids to
-        // just that session so pending_ask_user and busy_sessions can't leak
-        // across sessions owned by the same user.
+        // Embed peers are pinned to one session — narrowed to it, so
+        // pending_ask_user and busy_sessions can't leak across sessions of
+        // the same person.
         let is_embed = ctx.view.as_deref() == Some("embed");
         let pinned = if is_embed {
             ctx.session_id.as_deref()
@@ -494,14 +460,7 @@ pub async fn build_page_state(
             None
         };
         let scope_check = |sid: &str| -> bool {
-            if refused || !theirs(sid) {
-                return false;
-            }
-            if let Some(pin) = pinned {
-                sid == pin
-            } else {
-                is_admin || user_session_ids.contains(sid)
-            }
+            !refused && pinned.is_none_or(|pin| sid == pin) && theirs(sid)
         };
 
         // Pending ask-user — filtered to user's sessions (+ pinned for embed)
@@ -561,7 +520,7 @@ pub async fn build_page_state(
                 let project_sessions: Vec<_> = all
                     .into_iter()
                     .filter(|s| s.project.as_deref() == Some(root.as_str()) || s.cwd == *root)
-                    .filter(|s| crate::server::day_session::may_enter_kept(s, person))
+                    .filter(|s| crate::server::day_session::may_enter_kept(s, viewer))
                     .take(50)
                     .filter_map(|s| serde_json::to_value(s).ok())
                     .collect();
@@ -786,19 +745,6 @@ mod tests {
             ..Default::default()
         };
         assert!(!other.shown_to(&friend).1);
-    }
-
-    /// A session made for a person is listed to that person; one made for
-    /// no one only to the owner at admin — never below it, whatever id the
-    /// viewer goes by.
-    #[test]
-    fn a_session_made_for_no_one_is_listed_only_at_the_owners_standing() {
-        assert!(listed_for(Some("u-friend"), "u-friend", false));
-        assert!(!listed_for(Some("u-friend"), "u-other", true));
-        assert!(listed_for(None, "u-owner", true));
-        assert!(!listed_for(None, "u-friend", false));
-        let local = crate::server::person::Person::from_wire(None).wire();
-        assert!(!listed_for(None, &local, false), "{local}");
     }
 
     /// The day's row in the session list is marked; no other row changes.

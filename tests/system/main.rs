@@ -48,6 +48,7 @@ mod live_talk;
 mod live_token;
 mod missions;
 mod notes;
+mod peer_sessions;
 mod person_lan;
 mod pictures;
 mod place_rules;

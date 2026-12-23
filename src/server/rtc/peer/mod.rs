@@ -387,12 +387,8 @@ struct PeerLoop {
     /// When this peer's first request came in; how long a request waits for
     /// the peer to name its device is counted from here (`IDENTIFY_GRACE`).
     first_request: Option<Instant>,
-    /// Track which session IDs belong to this user (for event filtering).
-    /// Populated from session store on connect and again when the peer's
-    /// person changes, updated on SessionCreated events.
-    user_session_ids: HashSet<String>,
     /// The one rule's recent answers for the sessions this peer is sent
-    /// events of (`forward::EventFilter::may_enter`).
+    /// events of (`forward::EventFilter::may_be_sent`).
     entered_sessions: HashMap<String, (bool, Instant)>,
     /// The standing this peer is judged by (`standing::PeerStanding`).
     standing: standing::PeerStanding,
@@ -627,39 +623,14 @@ fn put_place(
     standing.person().store(crate::account::data::Store::Media).ok()
 }
 
-/// Whether a peer may be streamed a session, before the one rule is asked
-/// (`may_stream_session`): the owner (`whose` is none) any; another only its
-/// own person's (`owns`: the session is among its
-/// known ones; `owner_of`: the session's owner, from the store).
-fn may_stream(whose: Option<&str>, owns: bool, owner_of: Option<&str>) -> bool {
-    match whose {
-        None => true,
-        Some(whose) => owns || owner_of == Some(whose),
-    }
-}
-
-/// The ids of the sessions `user_id` owns.
-fn sessions_of(state: &ServerState, user_id: &str) -> HashSet<String> {
-    let Ok(sessions) = state.manager.global_sessions.list_sessions() else {
-        return HashSet::new();
-    };
-    sessions
-        .into_iter()
-        .filter(|s| s.user_id.as_deref() == Some(user_id))
-        .map(|s| s.id)
-        .collect()
-}
-
 impl PeerLoop {
     /// The standing this peer is judged by now; when its person changed,
-    /// the sessions it is given are that person's.
+    /// what the rule answered for the last one is forgotten.
     fn standing(&mut self) -> crate::server::person::Standing {
         let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
         let (now, moved) = self.standing.current(&self.user_ctx, device);
         if moved {
-            let whose = standing::seen_as(&now);
-            self.user_session_ids =
-                sessions_of(&self.state, whose.as_deref().unwrap_or(&self.user_ctx.user_id));
+            self.entered_sessions.clear();
         }
         now
     }
@@ -682,8 +653,6 @@ impl PeerLoop {
         }
         let device = peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
         let standing = standing::PeerStanding::new(&user_ctx, device);
-        let whose = standing::seen_as(standing.resolved());
-        let user_session_ids = sessions_of(&state, whose.as_deref().unwrap_or(&user_ctx.user_id));
         Self {
             rtc,
             state,
@@ -709,7 +678,6 @@ impl PeerLoop {
             last_heard: Instant::now(),
             born: Instant::now(),
             first_request: None,
-            user_session_ids,
             entered_sessions: HashMap::new(),
             standing,
             view_ctx: super::page_state::ViewContext::default(),
@@ -847,48 +815,13 @@ impl PeerLoop {
         }
     }
 
-    /// Whether this peer's person may be streamed session `session_id`, by
-    /// the one rule (`day_session::may_enter`): a day only to its own
-    /// person, resolved from the device the peer named
-    /// (`control::person_for`); this Mac's own use only the sessions of the
-    /// account it stands as now.
-    fn may_stream_session(&mut self, session_id: &str) -> bool {
-        let person = self.standing().person().clone();
-        crate::server::day_session::may_enter(session_id, &person)
-    }
-
+    /// Open session `session_id`'s own channel, when its person may be sent
+    /// the session (`day_session::may_be_sent`, asked anew: a session made a
+    /// moment ago opens at once).
     fn open_session_channel(&mut self, id: str0m::channel::ChannelId, session_id: &str) {
-        // Verify session ownership below the owner's standing: a peer is
-        // streamed only its own person's sessions (`standing::seen_as`).
-        // Check user_session_ids first (fast), then fall back to session store
-        // (handles race where channel opens before session_created event).
         let now = self.standing();
-        let whose = standing::seen_as(&now);
-        let owns = self.user_session_ids.contains(session_id);
-        let mut allowed = may_stream(whose.as_deref(), owns, None);
-        if !allowed {
-            // Check session store — session may have just been created
-            let owner_of = self
-                .state
-                .manager
-                .global_sessions
-                .get_session_meta(session_id)
-                .ok()
-                .flatten()
-                .and_then(|m| m.user_id);
-            if may_stream(whose.as_deref(), false, owner_of.as_deref()) {
-                self.user_session_ids.insert(session_id.to_string());
-                allowed = true;
-            }
-        }
-        if !allowed {
-            tracing::warn!(
-                "Rejected session channel for {session_id} — not owned by user {}",
-                self.user_ctx.user_id
-            );
-            return;
-        }
-        if !self.may_stream_session(session_id) {
+        let viewer = standing::viewer(&self.user_ctx, &now);
+        if crate::server::day_session::may_be_sent(session_id, &viewer) != Some(true) {
             tracing::warn!("Rejected session channel for {session_id} — not this person's");
             return;
         }
@@ -1327,11 +1260,9 @@ impl PeerLoop {
             self.behind += 1; // what follows is dropped at the queue
         }
         let now = self.standing();
-        let whose = standing::seen_as(&now);
+        let viewer = standing::viewer(&self.user_ctx, &now);
         let mut filter = EventFilter {
-            session_ids: &mut self.user_session_ids,
-            user_id: whose.as_deref().unwrap_or(&self.user_ctx.user_id),
-            is_admin: whose.is_none() && self.user_ctx.permission == PermissionMode::Admin,
+            viewer: &viewer,
             person: now.person(),
             view: self.view_ctx.view.as_deref(),
             pinned_session_id: if self.view_ctx.view.as_deref() == Some("embed") {
@@ -1436,10 +1367,10 @@ impl PeerLoop {
         let identified = self.peer_actor.lock_ok().is_some();
         let now = self.standing();
         let person = now.person().clone();
-        let whose = standing::seen_as(&now);
+        let viewer = standing::viewer(&self.user_ctx, &now);
         tokio::spawn(async move {
             let who = (&user_ctx_clone, identified);
-            let seen = (whose.as_deref(), &person);
+            let seen = (&viewer, &person);
             let ps = super::page_state::build_page_state(&st, &ctx, flags, who, seen).await;
             if let Ok(data) = serde_json::to_value(&ps) {
                 if forced {
@@ -1580,16 +1511,6 @@ mod greeting_tests {
             None,
         );
         assert!(!may_put(&room, &home(PermissionMode::Edit)));
-    }
-
-    /// Below the owner a peer is streamed only its own person's sessions.
-    #[test]
-    fn a_session_stream_below_the_owner_is_its_persons_only() {
-        assert!(super::may_stream(None, false, Some("u-owner")), "the owner, any");
-        assert!(!super::may_stream(Some("u-friend"), false, Some("u-owner")));
-        assert!(!super::may_stream(Some("u-friend"), false, None));
-        assert!(super::may_stream(Some("u-friend"), false, Some("u-friend")));
-        assert!(super::may_stream(Some("u-friend"), true, None));
     }
 
     /// The greeting says the level the peer stands at.

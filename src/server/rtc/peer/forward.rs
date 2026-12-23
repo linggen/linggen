@@ -3,9 +3,9 @@
 //! Extracted from peer.rs to keep the main event loop focused on str0m
 //! orchestration. The logic here is pure: in = a ServerEvent + channel/state
 //! references, out = mutations to `pending_dc_writes` / `pending_events` /
-//! `dirty_flags` and (rarely) `filter.session_ids`.
+//! `dirty_flags`.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -17,14 +17,12 @@ use super::{DcWrite, MAX_DC_WRITE_QUEUE};
 pub(super) const MAX_PENDING_EVENTS: usize = 2000;
 
 /// Event filter context — passed to forward_event_to_channels for all peers.
-/// Admin peers see the sessions of the account this Mac stands as; non-admin
-/// peers only their own sessions.
+/// A peer is sent the sessions its viewer may enter, by the one rule.
 /// The `view` and `pinned_session_id` fields further scope broadcasts for embed
 /// peers so a skill iframe can't observe activity from the user's other sessions.
 pub(super) struct EventFilter<'a> {
-    pub(super) session_ids: &'a mut HashSet<String>,
-    pub(super) user_id: &'a str,
-    pub(super) is_admin: bool,
+    /// Whose sessions this peer is given (`standing::viewer`).
+    pub(super) viewer: &'a crate::server::person::Person,
     pub(super) person: &'a crate::server::person::Person,
     /// Which UI entry is connected: "main" | "embed" | "consumer" | None (pre-PR2).
     pub(super) view: Option<&'a str>,
@@ -33,19 +31,20 @@ pub(super) struct EventFilter<'a> {
     /// This peer's id in the Yinyue presenter registry — used to decide whether
     /// THIS surface is the singleton holder (gets her voice/expression) or not.
     pub(super) peer_id: u64,
-    /// What the one rule (`day_session::may_enter`) last answered for a
-    /// session an admin peer is sent events of, and when ([`ENTERED_FOR`]).
+    /// What the one rule (`day_session::may_be_sent`) last answered for a
+    /// session, and when ([`ENTERED_FOR`]).
     pub(super) entered: &'a mut HashMap<String, (bool, Instant)>,
 }
 
-/// How long an answer of [`EventFilter::may_enter`] is kept: a switch of
+/// How long an answer of [`EventFilter::may_be_sent`] is kept: a switch of
 /// account at this Mac is seen within it.
 const ENTERED_FOR: Duration = Duration::from_secs(2);
 
 impl EventFilter<'_> {
-    /// Whether this peer's person may be sent session `sid`'s events: the
-    /// one rule, asked at most once per [`ENTERED_FOR`] for a session.
-    fn may_enter(&mut self, sid: &str) -> bool {
+    /// Whether this peer may be sent session `sid`'s events: the one rule,
+    /// asked at most once per [`ENTERED_FOR`] for a kept session. One not
+    /// kept yet is asked again at its next event: it may be theirs by then.
+    fn may_be_sent(&mut self, sid: &str) -> bool {
         let now = Instant::now();
         if let Some((ok, at)) = self.entered.get(sid) {
             if now.duration_since(*at) < ENTERED_FOR {
@@ -55,7 +54,9 @@ impl EventFilter<'_> {
         if self.entered.len() > 512 {
             self.entered.clear();
         }
-        let ok = crate::server::day_session::may_enter(sid, self.person);
+        let Some(ok) = crate::server::day_session::may_be_sent(sid, self.viewer) else {
+            return false;
+        };
         self.entered.insert(sid.to_string(), (ok, now));
         ok
     }
@@ -148,61 +149,22 @@ pub(super) fn forward_event_to_channels(
     let dbg_kind = ui_msg.kind.clone();
     let dbg_view = filter.view.unwrap_or("-");
     let dbg_pinned = filter.pinned_session_id.unwrap_or("-");
-    let dbg_user = filter.user_id;
+    let dbg_user = filter.viewer.wire();
 
-    // Session isolation: non-admin peers only see their own sessions. An
-    // admin peer — this Mac's own use — is sent the sessions of the account
-    // it stands as now (`day_session::may_enter`).
-    if filter.is_admin {
-        if let Some(sid) = ui_msg.session_id.as_deref().filter(|sid| *sid != "global") {
-            if !filter.may_enter(sid) {
-                return;
-            }
+    // Session isolation: a session's events go to those who may enter it;
+    // what is no session's to the owner, but for what every surface hears.
+    let given = match ui_msg.session_id.as_deref() {
+        Some("global") | None => {
+            filter.viewer.is_owner()
+                || matches!(
+                    ui_msg.kind.as_str(),
+                    "room_chat" | "pet_speak" | "pet_express" | "pet_voice" | "device_topic"
+                )
         }
-    }
-    if !filter.is_admin {
-        match ui_msg.session_id.as_deref() {
-            Some("global") | None => {
-                // Room chat and Yinyue's voice/expression must reach all peers
-                // regardless of permission level — user-level global signals.
-                if ui_msg.kind != "room_chat"
-                    && ui_msg.kind != "pet_speak"
-                    && ui_msg.kind != "pet_express"
-                    && ui_msg.kind != "pet_voice"
-                    && ui_msg.kind != "device_topic"
-                {
-                    tracing::debug!(
-                        "[fwd] DROP(user-filter global) user={} view={} sid={} kind={}",
-                        dbg_user,
-                        dbg_view,
-                        dbg_sid,
-                        dbg_kind
-                    );
-                    return;
-                }
-            }
-            Some(sid) => {
-                // For SessionCreated events, check if the new session belongs to us
-                if ui_msg.kind == "session_created" {
-                    if let Ok(Some(meta)) = state.manager.global_sessions.get_session_meta(sid) {
-                        if meta.user_id.as_deref() == Some(filter.user_id) {
-                            filter.session_ids.insert(sid.to_string());
-                        }
-                    }
-                }
-                if !filter.session_ids.contains(sid) {
-                    tracing::debug!(
-                        "[fwd] DROP(sid-not-in-filter) user={} view={} sid={} kind={} known={}",
-                        dbg_user,
-                        dbg_view,
-                        dbg_sid,
-                        dbg_kind,
-                        filter.session_ids.len()
-                    );
-                    return;
-                }
-            }
-        }
+        Some(sid) => filter.may_be_sent(sid),
+    };
+    if !given {
+        return;
     }
 
     // Embed peers are pinned to a single session. They receive that session's

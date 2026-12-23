@@ -8,7 +8,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::server::person::Standing;
+use crate::server::person::{Person, Standing};
 use crate::server::rtc::UserContext;
 
 /// How long a resolved standing is taken as current.
@@ -55,12 +55,18 @@ impl PeerStanding {
     }
 }
 
-/// Whose sessions and events a peer is given when it is not the owner: its
-/// person's (a room consumer's is its own account, `person::consumer`) —
-/// never the channel's user id, which for a device on the LAN is the
-/// owner's. `None` for the owner, who is given everything.
-pub(super) fn seen_as(standing: &Standing) -> Option<String> {
-    (!standing.is_owner()).then(|| standing.person().wire())
+/// The person whose sessions and events a peer is given
+/// (`day_session::may_be_sent`): its standing's (a room consumer's is its
+/// own account, `person::consumer`) — never the channel's user id, which for
+/// a device on the LAN is the owner's. The owner on a channel below admin (a
+/// phone still on the one it paired over) is given no one's until it
+/// connects again.
+pub(super) fn viewer(user_ctx: &UserContext, standing: &Standing) -> Person {
+    let admin = user_ctx.permission == crate::engine::permission::PermissionMode::Admin;
+    match standing.is_owner() && !admin {
+        true => crate::server::person::no_one(),
+        false => standing.person().clone(),
+    }
 }
 
 #[cfg(test)]
@@ -77,24 +83,21 @@ mod tests {
             reached_by: Reach::Lan,
             ..UserContext::owner(Some("u-owner".into()))
         };
-        let unnamed = PeerStanding::new(&lan, None);
-        assert_eq!(
-            seen_as(unnamed.resolved()).as_deref(),
-            Some(crate::server::person::no_one().wire().as_str())
-        );
-        let unknown = PeerStanding::new(&lan, Some("not-paired".into()));
-        assert_eq!(
-            seen_as(unknown.resolved()).as_deref(),
-            Some(crate::server::person::no_one().wire().as_str())
-        );
+        let given = |ctx: &UserContext, device: Option<&str>| {
+            viewer(ctx, PeerStanding::new(ctx, device.map(str::to_string)).resolved())
+        };
+        assert!(given(&lan, None).is_no_one());
+        assert!(given(&lan, Some("not-paired")).is_no_one());
         let here = UserContext {
             reached_by: Reach::ThisMachine,
             ..UserContext::owner(Some("u-owner".into()))
         };
-        assert_eq!(
-            seen_as(PeerStanding::new(&here, None).resolved()),
-            None
-        );
+        assert!(given(&here, None).is_owner());
+        let below = UserContext {
+            permission: crate::engine::permission::PermissionMode::Chat,
+            ..here
+        };
+        assert!(given(&below, None).is_no_one(), "the owner, on a channel below admin");
         let room = UserContext::consumer(
             "u-room".into(),
             "browser".into(),
@@ -102,10 +105,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(
-            seen_as(PeerStanding::new(&room, None).resolved()).as_deref(),
-            Some("u-room")
-        );
+        assert_eq!(given(&room, None).wire(), "u-room");
     }
 
     /// A room consumer whose id is not an account's own is given what no one
@@ -119,10 +119,7 @@ mod tests {
             None,
             None,
         );
-        assert_eq!(
-            seen_as(PeerStanding::new(&room, None).resolved()),
-            Some(crate::server::person::no_one().wire())
-        );
+        assert!(viewer(&room, PeerStanding::new(&room, None).resolved()).is_no_one());
     }
 
     /// A newly named device is resolved at once, and says the person moved.

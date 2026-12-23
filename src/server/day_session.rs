@@ -68,6 +68,32 @@ pub(crate) fn may_enter(session_id: &str, asker: &Person) -> bool {
     may_enter_in(store, session_id, asker, crate::account::data::this_mac())
 }
 
+/// Whether the person `asker` may be sent session `session_id`'s events —
+/// the rule every channel and page state asks. [`may_enter`], but a session
+/// not kept yet is nobody's to follow: only the owner is sent its events
+/// (this Mac's own runs start before they are kept). `None` says so, for a
+/// caller that keeps answers for a while: it may be kept, and theirs, a
+/// moment later.
+pub(crate) fn may_be_sent(session_id: &str, asker: &Person) -> Option<bool> {
+    let store = crate::state_fs::SessionStore::global();
+    may_be_sent_in(store, session_id, asker, crate::account::data::this_mac())
+}
+
+/// [`may_be_sent`] against the sessions kept in `store`, with this Mac
+/// standing as `mac`.
+fn may_be_sent_in(
+    store: &crate::state_fs::SessionStore,
+    session_id: &str,
+    asker: &Person,
+    mac: crate::account::data::DataAccount,
+) -> Option<bool> {
+    let day = day_session::day_in(session_id).is_some();
+    if !day && !asker.is_owner() && matches!(kept_for(store, session_id), Kept::No) {
+        return None;
+    }
+    Some(may_enter_in(store, session_id, asker, mac))
+}
+
 /// [`may_enter`] for this Mac's own use standing as `account`, whatever is
 /// signed in now: for a use that acts for an account of its own choosing
 /// (memory's scan, for the account memory is kept for).
@@ -352,6 +378,49 @@ mod tests {
         assert!(!enters("sess-2-friend", None), "another account's session is not the builder's");
     }
 
+    /// What a person is sent is what they may enter, less a session not kept
+    /// yet: that is the owner's alone until it is somebody's.
+    #[test]
+    fn a_person_is_sent_only_what_is_kept_for_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::state_fs::SessionStore::with_sessions_dir(dir.path().into());
+        let mac = crate::account::data::this_mac();
+        let sent = |sid: &str, who: &Person| may_be_sent_in(&store, sid, who, mac.clone());
+        let friend = Person::from_wire(Some("u-friend"));
+        assert_eq!(sent("sess-1-new", &friend), None, "nobody's yet");
+        assert_eq!(sent("sess-1-new", &Person::test_no_one()), None);
+        assert_eq!(sent("sess-1-new", &Person::test_owner()), Some(true));
+        let mut meta = crate::state_fs::sessions::SessionMeta::default();
+        meta.id = "sess-1-new".into();
+        meta.user_id = Some("u-friend".into());
+        store.add_session(&meta).unwrap();
+        assert_eq!(sent("sess-1-new", &friend), Some(true), "kept for them");
+        assert_eq!(sent("sess-1-new", &Person::from_wire(Some("u-other"))), Some(false));
+        assert_eq!(sent("sess-1-new", &Person::test_no_one()), Some(false));
+        assert_eq!(sent("sess-1-new", &Person::test_owner()), Some(false));
+        assert_eq!(sent("../sess-1-new", &friend), Some(false));
+        assert_eq!(sent("sess-day-2026-11-16", &friend), Some(false), "the owner's day");
+    }
+
+    /// Whose a session is, is not read again on the channel's side: nothing
+    /// under `rtc/` reads a session's `user_id` (a `.user_id` there is the
+    /// channel's own), and the rule is asked where these files ask it.
+    #[test]
+    fn the_channel_judges_no_session_by_itself() {
+        let files = crate::server::lock_scan::production_code(&["src/server/rtc"]);
+        assert!(files.len() > 10, "the scan reads rtc/");
+        for (file, code) in files {
+            for (at, _) in code.match_indices(".user_id") {
+                let before = code[..at].trim_end();
+                let of = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+                assert!(
+                    matches!(of, "user_ctx" | "user"),
+                    "{file}: reads `{of}.user_id`: whose a session is, is `day_session::may_be_sent`'s to say"
+                );
+            }
+        }
+    }
+
     #[test]
     fn a_session_bound_or_withholding_is_kept_apart() {
         use crate::engine::session_spec::is_kept_apart;
@@ -411,11 +480,10 @@ mod tests {
     /// session's content (`false`, with the reason). A new list fails here
     /// until it is looked at and listed.
     const LISTS: &[(&str, usize, bool, &str)] = &[
-        ("src/server/rtc/page_state.rs", 3, true, "the page's sessions, its project's, and their runs and questions"),
+        ("src/server/rtc/page_state.rs", 2, true, "the page's sessions, its project's, and their runs and questions"),
         ("src/server/api/sessions.rs", 1, true, "an app's sessions"),
         ("src/server/resident/triggers.rs", 1, true, "where an agent's message to an app is delivered"),
         ("src/server/resident/session_roll.rs", 1, true, "her thread's last line, carried into the next"),
-        ("src/server/rtc/peer/mod.rs", 1, true, "a peer's own sessions, streamed only as the rule admits"),
         ("src/server/api/workspace.rs", 1, false, "the folders the file browser may open; no session is shown"),
         ("crates/linggen-engine/src/engine/agent/met.rs", 1, false, "whether an agent has spoken yet; no session is shown"),
         ("src/server/welcome.rs", 1, true, "whether an account has used this Mac: its own sessions, as the rule admits; none is shown"),
