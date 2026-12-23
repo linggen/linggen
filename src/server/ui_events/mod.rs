@@ -5,12 +5,14 @@
 //! seq/rev/ts header without repeating it.
 
 mod activity;
+mod audience;
 mod chat;
 mod data;
 mod global;
 mod pet;
 mod place;
 
+pub(crate) use audience::{audience, Audience};
 pub(crate) use place::{pending_ask, with_place};
 
 /// Offers under her labels as a page draws them: one button each, in the

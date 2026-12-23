@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use crate::server::ServerState;
 
 use super::{DcWrite, MAX_DC_WRITE_QUEUE};
+use crate::server::ui_events::Audience;
 
 /// Max buffered events per session before the channel opens.
 pub(super) const MAX_PENDING_EVENTS: usize = 2000;
@@ -117,6 +118,21 @@ pub(super) fn forward_event_to_channels(
         return;
     }
 
+    let reaches = match crate::server::ui_events::audience(event) {
+        Audience::NoPage => false,
+        Audience::Everyone => true,
+        Audience::Owner => filter.viewer.is_owner(),
+        Audience::Session(Some(sid)) if sid != "global" => filter.may_be_sent(sid),
+        Audience::Session(_) => filter.viewer.is_owner(),
+        // With several surfaces open (tabs, apps, the desktop pet) she shows
+        // and speaks in one: the holder among the surfaces of the person
+        // whose session she said it in, and nowhere while nobody holds her.
+        Audience::HerHolder(session) => state.yinyue_line_holder(session) == Some(filter.peer_id),
+    };
+    if !reaches {
+        return;
+    }
+
     // Prune expired pending event buffers (older than 60s)
     let now = Instant::now();
     pending_events.retain(|_, (created, _)| now.duration_since(*created) < Duration::from_secs(60));
@@ -130,42 +146,11 @@ pub(super) fn forward_event_to_channels(
             None => return,
         };
 
-    // Yinyue singleton: her voice (`pet_speak`) and expression (`pet_express`)
-    // go ONLY to the presenter — the FCFS lock holder — so that with multiple
-    // surfaces open (tabs, apps, the desktop pet) she renders and speaks in just
-    // one place. Applies to every peer, admin included (the gate sits above the
-    // user-filter, which otherwise whitelists these global kinds to all peers).
-    // With the daily session on, a line goes to the holder among the
-    // surfaces of the person whose session she said it in.
-    let holder = match is_her_cue(&ui_msg.kind) {
-        true => state.yinyue_line_holder(her_cue_session(event)),
-        false => None,
-    };
-    if !yinyue_cue_reaches(&ui_msg.kind, holder, filter.peer_id) {
-        return;
-    }
-
     let dbg_sid = ui_msg.session_id.clone().unwrap_or_else(|| "-".to_string());
     let dbg_kind = ui_msg.kind.clone();
     let dbg_view = filter.view.unwrap_or("-");
     let dbg_pinned = filter.pinned_session_id.unwrap_or("-");
     let dbg_user = filter.viewer.wire();
-
-    // Session isolation: a session's events go to those who may enter it;
-    // what is no session's to the owner, but for what every surface hears.
-    let given = match ui_msg.session_id.as_deref() {
-        Some("global") | None => {
-            filter.viewer.is_owner()
-                || matches!(
-                    ui_msg.kind.as_str(),
-                    "room_chat" | "pet_speak" | "pet_express" | "pet_voice" | "device_topic"
-                )
-        }
-        Some(sid) => filter.may_be_sent(sid),
-    };
-    if !given {
-        return;
-    }
 
     // Embed peers are pinned to a single session. They receive that session's
     // events via its sess-{id} channel and never need activity from other
@@ -228,8 +213,7 @@ pub(super) fn forward_event_to_channels(
     // lines) produce duplicates.
     let is_broadcast = matches!(
         ui_msg.kind.as_str(),
-        "agent_status"
-            | "activity"
+        "activity"
             | "run"
             | "notification"
             | "ask_user"
@@ -356,87 +340,4 @@ pub(super) fn forward_event_to_channels(
 /// carry the final state and ARE buffered normally.
 fn is_ephemeral_stream(kind: &str) -> bool {
     matches!(kind, "token" | "text_segment" | "tool_progress")
-}
-
-/// Whether an event of `kind` reaches `peer_id` given who holds her now. Her
-/// voice and expression go to the holder alone — never to every surface that
-/// hosts her, and to nobody while nobody holds her. Everything else passes.
-fn yinyue_cue_reaches(kind: &str, holder: Option<u64>, peer_id: u64) -> bool {
-    !is_her_cue(kind) || holder == Some(peer_id)
-}
-
-/// Her voice and expression: the cues only the holder gets.
-fn is_her_cue(kind: &str) -> bool {
-    matches!(kind, "pet_speak" | "pet_express")
-}
-
-/// The session a cue of hers was said in (`None`: her own thread).
-fn her_cue_session(event: &crate::server::ServerEvent) -> Option<&str> {
-    use crate::server::ServerEvent::{PetExpress, PetSpeak};
-    match event {
-        PetSpeak { session_id, .. } | PetExpress { session_id, .. } => session_id.as_deref(),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod yinyue_cue_tests {
-    use super::yinyue_cue_reaches;
-    use crate::server::person::Person;
-    use crate::server::state::{yinyue_holder_of, YinyuePresenter};
-
-    /// Two Lingjing tabs, each a stage (2026-09-24): her line is addressed
-    /// to the newest stage only; the other tab, and the desktop corner, get
-    /// nothing to speak.
-    #[test]
-    fn her_voice_reaches_the_presenter_alone() {
-        let reg = [
-            YinyuePresenter {
-                peer_id: 1,
-                stage: false,
-                session: None,
-                person: Person::test_owner(),
-            },
-            YinyuePresenter {
-                peer_id: 4,
-                stage: true,
-                session: None,
-                person: Person::test_owner(),
-            },
-            YinyuePresenter {
-                peer_id: 10,
-                stage: true,
-                session: None,
-                person: Person::test_owner(),
-            },
-        ];
-        let holder = yinyue_holder_of(&reg);
-        let hear: Vec<u64> = reg
-            .iter()
-            .map(|p| p.peer_id)
-            .filter(|&id| yinyue_cue_reaches("pet_speak", holder, id))
-            .collect();
-        assert_eq!(hear, [10]);
-        assert!(!yinyue_cue_reaches("pet_express", holder, 4));
-        assert!(
-            !yinyue_cue_reaches("pet_speak", None, 1),
-            "nobody holds her"
-        );
-        assert!(
-            yinyue_cue_reaches("pet_voice", holder, 4),
-            "mute reaches all"
-        );
-    }
-
-    /// The desktop pet window, alone, holds her and speaks there.
-    #[test]
-    fn a_lone_desktop_pet_speaks() {
-        let reg = [YinyuePresenter {
-            peer_id: 2,
-            stage: false,
-            session: None,
-            person: Person::test_owner(),
-        }];
-        assert!(yinyue_cue_reaches("pet_speak", yinyue_holder_of(&reg), 2));
-    }
 }
