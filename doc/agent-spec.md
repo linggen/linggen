@@ -571,6 +571,11 @@ Across devices, continuity comes from shared facts and memory, not a merged
 transcript. The phone checks the Mac's current day when handing off and
 names the receiving app place; that does not move the phone's own thread.
 
+The phone's thread is a day's too, from 04:00 on its own clock. It takes up a
+new day when the app is opened again, or when something lands while nobody is
+looking; an open chat, a turn or a live talk past 04:00 stays in its day. A
+day that is over is kept on the phone, per account.
+
 ## Implementation status
 
 - **Built (source read):** engine tool registry, `AppTool` and its index,
