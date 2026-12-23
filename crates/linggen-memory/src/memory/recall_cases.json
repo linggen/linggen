@@ -1,0 +1,122 @@
+{
+  "bars": {
+    "life": 0.5,
+    "work": 0.7
+  },
+  "rows": [
+    {
+      "content": "Alex keeps bees",
+      "type": "fact",
+      "tier": "semantic",
+      "life": true
+    },
+    {
+      "content": "Alex likes the window seat",
+      "type": "preference",
+      "tier": "semantic",
+      "life": true
+    },
+    {
+      "content": "Alex moved in June",
+      "type": "fact",
+      "tier": "episodic",
+      "life": true
+    },
+    {
+      "content": "Alex moved in May",
+      "type": "fact",
+      "tier": "episodic",
+      "life": true,
+      "scope": "~/.linggen/skills/yinyue"
+    },
+    {
+      "content": "Alex works from home",
+      "type": "fact",
+      "tier": "semantic",
+      "life": true,
+      "status": "close"
+    },
+    {
+      "content": "Alex saves for a car",
+      "type": "fact",
+      "tier": "semantic",
+      "life": false,
+      "scope": "~/.linggen/skills/cfo"
+    },
+    {
+      "content": "Alex's build runs at night",
+      "type": "fact",
+      "tier": "semantic",
+      "life": false,
+      "scope": "~/w/shop"
+    },
+    {
+      "content": "Alex takes the smaller hall",
+      "type": "decision",
+      "tier": "semantic",
+      "life": false
+    },
+    {
+      "content": "Alex calls the dentist",
+      "type": "fact",
+      "tier": "episodic",
+      "life": false,
+      "status": "todo"
+    },
+    {
+      "content": "Alex",
+      "type": "fact",
+      "tier": "core",
+      "life": false
+    }
+  ],
+  "words": [
+    {
+      "text": "What's the capital of Portugal?",
+      "words": [
+        "capital",
+        "portugal"
+      ]
+    },
+    {
+      "text": "Did I move this year?",
+      "words": [
+        "move",
+        "year"
+      ]
+    },
+    {
+      "text": "我今年搬家了吗",
+      "words": [
+        "我今",
+        "今年",
+        "年搬",
+        "搬家",
+        "家了",
+        "了吗"
+      ]
+    },
+    {
+      "text": "和move有什么关系",
+      "words": [
+        "和",
+        "move",
+        "么关",
+        "关系"
+      ]
+    },
+    {
+      "text": "Élodie's vélo, v2, GO",
+      "words": [
+        "élodie",
+        "vélo"
+      ]
+    },
+    {
+      "text": "牙",
+      "words": [
+        "牙"
+      ]
+    }
+  ]
+}
