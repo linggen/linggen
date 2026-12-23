@@ -680,9 +680,10 @@ mod tests {
         assert_eq!(finish.len(), 5);
         assert!(finish[4].ends_with("DONE."), "{}", finish[4]);
         // The review of dated rows is its own stage, before the digest.
-        assert!(finish[2].contains("\"kind\":\"due\""), "{}", finish[2]);
-        // What facts are for: its own stage, on every variant of the run.
-        assert!(finish[3].contains("\"op\":\"cues\""), "{}", finish[3]);
+        assert!(finish[3].contains("\"kind\":\"due\""), "{}", finish[3]);
+        // What facts are for: its own stage on every variant of the run, before
+        // the audits, whose reading a small model may not find back from.
+        assert!(finish[1].contains("\"op\":\"cues\""), "{}", finish[1]);
         for run in [&dream.kickoff_day, &dream.kickoff_attended] {
             assert!(run.iter().any(|item| item.contains("\"op\":\"cues\"")));
         }

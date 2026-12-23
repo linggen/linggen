@@ -52,7 +52,13 @@ kickoff-then:
       scan → no lines). End with `CONDENSE merged=<k>`, then stop and
       wait.
     - >-
-      Finish-up 2 of 5 — the marker audit per your system prompt: ONE
+      Finish-up 2 of 5 — what facts are for, per your system prompt: ONE
+      `memory_upkeep({"op":"cues"})` fetch; then ONE
+      `memory_upkeep({"op":"cues","rows":[{"id":"…","keywords":["…"],"uses":["…"]}]})`
+      with every row it handed out. No rows handed out → write nothing. End
+      with `CUES filled=<k> waiting=<w>`, then stop and wait.
+    - >-
+      Finish-up 3 of 5 — the marker audit per your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"marker","limit":5})` fetch; merge each
       candidate that clears the completion bar (a `MERGE` line); settle
       the rest from evidence yourself — `memory_search` op=get the rows,
@@ -63,7 +69,7 @@ kickoff-then:
       only for the three reasons in your system prompt (a `QUEUE` line). End with
       `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
     - >-
-      Finish-up 3 of 5 — the review of old rows, per
+      Finish-up 4 of 5 — the review of old rows, per
       your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch. For
       each row read the evidence you can reach (its files, git, newer
@@ -74,12 +80,6 @@ kickoff-then:
       (a `QUEUE` line). Change nothing you cannot
       decide. End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`,
       then stop and wait.
-    - >-
-      Finish-up 4 of 5 — what facts are for, per your system prompt: ONE
-      `memory_upkeep({"op":"cues"})` fetch; then ONE
-      `memory_upkeep({"op":"cues","rows":[{"id":"…","keywords":["…"],"uses":["…"]}]})`
-      with every row it handed out. No rows handed out → write nothing. End
-      with `CUES filled=<k> waiting=<w>`, then stop and wait.
     - >-
       Finish-up 5 of 5 — the quiet-subject digest per your system
       prompt: ONE
@@ -164,6 +164,11 @@ kickoff-day:
     scan → no lines). End with `CONDENSE merged=<k>`, then stop and
     wait.
   - >-
+    What facts are for, per your system prompt: ONE
+    `memory_upkeep({"op":"cues"})` fetch, then ONE call with `rows` for every
+    row it handed out. End with `CUES filled=<k> waiting=<w>`, then stop and
+    wait.
+  - >-
     The marker audit per your system prompt: ONE
     `memory_upkeep({"op":"chains","kind":"marker","limit":5})` fetch (`MERGE` /
     `SETTLE` / `QUEUE` lines — settle from evidence first, leave for the
@@ -175,11 +180,6 @@ kickoff-day:
     / `QUEUE` lines — read the evidence first, change only what it
     settles). End with
     `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`, then stop and
-    wait.
-  - >-
-    What facts are for, per your system prompt: ONE
-    `memory_upkeep({"op":"cues"})` fetch, then ONE call with `rows` for every
-    row it handed out. End with `CUES filled=<k> waiting=<w>`, then stop and
     wait.
   - >-
     Last turn for this run: the quiet-subject digest per your system
@@ -289,7 +289,10 @@ For evidence, prefer Read, Grep and Glob before Bash.
   `memory_upkeep({"op":"chains","kind":"cited","limit":10,"derived_only":true})`
   — collapse each chain per your condense doctrine, one current-truth
   row via `replace_ids`, a `MERGE` line each, end with
-  `CONDENSE merged=<k>`; (2) `memory_upkeep({"op":"chains","kind":"marker","limit":5})`
+  `CONDENSE merged=<k>`; (2) `memory_upkeep({"op":"cues"})` — what facts
+  are for: keywords and uses for every row it hands out, in one call back;
+  end with `CUES filled=<k> waiting=<w>`; (3)
+  `memory_upkeep({"op":"chains","kind":"marker","limit":5})`
   — MERGE when the completion bar is met (a strictly newer
   same-subject neighbor of your own asserts the marked work done); settle
   the rest from evidence yourself — the rows in full, a newer row on
@@ -298,7 +301,7 @@ For evidence, prefer Read, Grep and Glob before Bash.
   the newest row (a `QUEUE` line) only when a user-voice
   row would change, the user must pick, or the answer needs code or
   git this run cannot read; end with
-  `MARKERS merged=<k> settled=<s> queued=<q>`; (3)
+  `MARKERS merged=<k> settled=<s> queued=<q>`; (4)
   `memory_upkeep({"op":"chains","kind":"due","limit":10})` — the review
   stage: the rows that read as true for a period, then the rest, each
   the longest untouched first; ten a night. Read the evidence you can reach
@@ -308,10 +311,7 @@ For evidence, prefer Read, Grep and Glob before Bash.
   deleted) or move it down; cannot tell → `status: todo` with the
   question as `log_line`. A `LOOK` line for every ruling; `QUEUE` only
   for what you cannot decide; end
-  with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`; (4)
-  `memory_upkeep({"op":"cues"})` — what facts are for: keywords and uses for
-  every row it hands out, in one call back; end with
-  `CUES filled=<k> waiting=<w>`; (5)
+  with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`; (5)
   `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
   — the digest stage: collapse each quiet cluster you are confident
   shares one subject into a single digest row (a `MERGE` line each);

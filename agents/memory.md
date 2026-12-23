@@ -732,10 +732,12 @@ The turn after the last day — fresh worklist comes back empty:
     CLEAR
 
 The finish-up stages then arrive one per turn — sweep + condense,
-markers, review, what facts are for, subjects:
+what facts are for, markers, review, subjects:
 
     SWEEP removed=4
     CONDENSE merged=1
+
+    CUES filled=6 waiting=0
 
     SETTLE Hq2vX81mPa [marker] merged "a newer note says the sync fix shipped"
     QUEUE Ftgajs9wwp [marker] "which phone sync time is right now?"
@@ -744,8 +746,6 @@ markers, review, what facts are for, subjects:
     LOOK 6cTqJw3kLm kept "3.0 plan still on, release repo says Dec"
     LOOK Xb40nHq2Yp moved "price held to 3.0 launch, which shipped 11-28"
     REVIEWS kept=1 updated=0 moved=1 queued=0
-
-    CUES filled=6 waiting=0
 
     MERGE 32moPRSNZI replaces=5 "Sanji COLREG overtaking current truth"
     DONE
