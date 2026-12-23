@@ -506,15 +506,21 @@ async fn home_is_whole_after_an_interrupted_turn_at_the_app() {
             }
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
         }
-        let events = w.events();
-        let run = events
-            .iter()
-            .rev()
-            .find_map(|e| {
+        // The command can be at work before its block's event is read here.
+        let run = loop {
+            let seen = w.events().iter().rev().find_map(|e| {
                 (e["kind"] == "content_block" && e["data"]["tool"] == "Bash")
-                    .then(|| e["run_id"].as_str())?
-            })
-            .expect("the Bash block's run");
+                    .then(|| e["run_id"].as_str().map(str::to_string))?
+            });
+            if let Some(run) = seen {
+                break run;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the Bash block's run"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        };
         w.api
             .post("/api/agent-cancel", json!({"run_id": run}))
             .await;

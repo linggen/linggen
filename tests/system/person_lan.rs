@@ -811,7 +811,7 @@ async fn pair_me_lists_the_persons_models() {
     // Only the ticked Linggen Cloud model (the starter) is theirs to use; the unticked one is not offered.
     assert_eq!(
         body["models"],
-        json!([{"id": "qwen3.8-flash", "kind": "cloud"}])
+        json!([{"id": "qwen3.8-flash", "kind": "cloud", "vision": false}])
     );
     assert_eq!(body["settings"]["models"], json!(["gpt-6.2-sol"]));
 
