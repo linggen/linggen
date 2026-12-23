@@ -173,10 +173,10 @@ pub struct Filters {
     pub status_not: Vec<Status>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
-    /// Only rows whose episodic life clock (`memory::expiry::life_clock`:
-    /// `updated_at`, else occurred/created) is before this instant — what
-    /// `list past_ttl` asks, so it agrees with the sweep.
-    pub life_before: Option<DateTime<Utc>>,
+    /// Only rows last written before this instant (`updated_at`, else
+    /// `created_at`): what `list past_ttl` asks, the SQL twin of
+    /// `memory::expiry::expired`, so it agrees with the sweep.
+    pub written_before: Option<DateTime<Utc>>,
     /// Only rows last written at or after this instant (`updated_at`, else
     /// `created_at`, never the back-dated `occurred_at`). A judged day's new
     /// work is exactly its rows written since the day's `remembered_at`.
@@ -240,7 +240,7 @@ impl Filters {
             status_not: Vec::new(),
             since: None,
             until: None,
-            life_before: None,
+            written_before: None,
             written_since: None,
             source_session: None,
             scope_root: None,
@@ -271,7 +271,7 @@ impl Filters {
             && self.status_not.is_empty()
             && self.since.is_none()
             && self.until.is_none()
-            && self.life_before.is_none()
+            && self.written_before.is_none()
             && self.written_since.is_none()
             && self.source_session.is_none()
             && self.scope_root.is_none()
@@ -291,8 +291,8 @@ impl Filters {
     /// `expired_at IS NULL`.
     ///
     /// `since` / `until` (and a `day`) compare against the table's own
-    /// clock: long-term rows by when it happened, short-term ones by their
-    /// life clock, the day the dream judges them on.
+    /// clock: long-term rows by when it happened, short-term ones by
+    /// `memory::expiry::day_clock`, the day the dream judges them on.
     fn to_sql(&self) -> Option<String> {
         let mut clauses: Vec<String> = Vec::new();
         let home = super::scope::home();
@@ -384,10 +384,13 @@ impl Filters {
             clauses.push(status_sql(&self.status_not, false));
         }
 
-        // The SQL twin of the dates in `memory::expiry::life_clock`
+        // The SQL twin of the dates in `memory::expiry::day_clock`
         // (short-term) and `Memory::effective_timestamp` (long-term).
-        let life = "COALESCE(updated_at, occurred_at, created_at)";
-        let dated = if self.short_term { life } else { "COALESCE(occurred_at, created_at)" };
+        let dated = if self.short_term {
+            "COALESCE(updated_at, occurred_at, created_at)"
+        } else {
+            "COALESCE(occurred_at, created_at)"
+        };
 
         if let Some(since) = self.since {
             clauses.push(format!(
@@ -403,9 +406,9 @@ impl Filters {
             ));
         }
 
-        if let Some(before) = self.life_before {
+        if let Some(before) = self.written_before {
             clauses.push(format!(
-                "{life} < TIMESTAMP '{}'",
+                "COALESCE(updated_at, created_at) < TIMESTAMP '{}'",
                 before.format("%Y-%m-%d %H:%M:%S%.6f")
             ));
         }
@@ -2598,7 +2601,7 @@ mod tests {
             status_not: Vec::new(),
             since: None,
             until: None,
-            life_before: None,
+            written_before: None,
             written_since: None,
             source_session: None,
             scope_root: None,

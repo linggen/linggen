@@ -69,6 +69,17 @@ impl Mem {
         }));
     }
 
+    /// As if the row had been written `days` ago (no verb back-dates that:
+    /// a staged row's life is counted from it).
+    pub async fn written_ago(&self, row: &str, days: i64) {
+        for store in [&self.state.episodic, &self.state.store] {
+            if let Some(mut aged) = store.get(row).await.unwrap() {
+                aged.created_at = chrono::Utc::now() - chrono::Duration::days(days);
+                store.update_full_public(row, &aged).await.unwrap();
+            }
+        }
+    }
+
     /// The address the routes are served on, `127.0.0.1:<port>`.
     pub fn addr(&self) -> SocketAddr {
         self.addr

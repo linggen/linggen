@@ -391,7 +391,7 @@ async fn the_published_surface_is_locked() {
     let local = shown(View::Local);
     let expected_local: &[(&str, &str)] = &[
         ("memory_search", "882dd8bfc15a6f78"),
-        ("memory_add", "2629430d0c097b83"),
+        ("memory_add", "ae3091615937879e"),
         ("memory_update", "ae152ab57eba9ad1"),
         ("memory_delete", "1237fd6a0622faa7"),
         ("memory_upkeep", "554ccccf28863154"),
@@ -409,7 +409,7 @@ async fn the_published_surface_is_locked() {
     let remote = shown(View::Remote);
     let expected_remote: &[(&str, &str)] = &[
         ("memory_search", "882dd8bfc15a6f78"),
-        ("memory_add", "2629430d0c097b83"),
+        ("memory_add", "ae3091615937879e"),
         ("memory_update", "ae152ab57eba9ad1"),
         ("memory_delete", "1237fd6a0622faa7"),
         ("memory_upkeep", "48798d33d1bbb8e3"),
@@ -423,8 +423,8 @@ async fn the_published_surface_is_locked() {
     assert_eq!(
         texts,
         (
-            "91b427baeb82cb8e".to_string(),
-            "b22abd2a79041998".to_string()
+            "1d8a93e28498ae9a".to_string(),
+            "3a6cf527b8f51029".to_string()
         ),
         "server texts changed: {texts:?}"
     );

@@ -25,7 +25,7 @@
 //! store schema is untouched.
 //!
 //! Day attribution: a short-term row belongs to the **local calendar day**
-//! of its life clock (`updated_at ?? occurred_at ?? created_at`,
+//! of its day clock (`updated_at ?? occurred_at ?? created_at`,
 //! `ops::days::day_of`) — the calendar is a human-facing surface, so local
 //! days, not UTC.
 

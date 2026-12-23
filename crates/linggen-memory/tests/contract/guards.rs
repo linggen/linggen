@@ -295,13 +295,15 @@ async fn a_malformed_body_is_axums_plain_text_refusal() {
 #[tokio::test]
 async fn list_past_ttl_is_staged_rows_older_than_the_ttl() {
     let m = Mem::start().await;
-    let old = (chrono::Utc::now() - chrono::Duration::days(30)).to_rfc3339();
     let stale = m
-        .add(json!({"content": "Alex fed the cat", "occurred_at": old}))
+        .add(json!({"content": "Alex fed the cat"}))
         .await;
+    m.written_ago(&id(&stale), 30).await;
     m.add(json!({"content": "Alex fed the dog"})).await;
-    m.add(json!({"content": "Alex adopted a cat", "tier": "semantic", "user_directed": true, "occurred_at": old}))
+    let kept = m
+        .add(json!({"content": "Alex adopted a cat", "tier": "semantic", "user_directed": true}))
         .await;
+    m.written_ago(&id(&kept), 30).await;
     let past = m.ok("list", json!({"past_ttl": true})).await;
     assert_eq!(
         past.as_array().unwrap().iter().map(id).collect::<Vec<_>>(),

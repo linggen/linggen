@@ -25,7 +25,10 @@ core at all. Both are what this spec replaced.
    she decides what is worth keeping. One writer, one voice in the file.
 2. **Facts, not events.** Every note is born long-term and tagged with the app
    it serves. Events live in the activity log (three days) and are never
-   written to memory. The phone holds no short-term tier.
+   written to memory. The phone holds no short-term tier. An event of the
+   person's own life is not one of those: a move, a new job, a birth lasts, and
+   is kept with its date, places and reason (the engine's `LIFE_EVENT_RULE`,
+   one sentence in both repos; `memory-spec.md` § Tiers).
 3. **Few notes.** She writes what will still be true next month: who they are,
    the music they reach for, the budgets they watch, the conditions and goals
    they are working on, the devices they own. The dream throws away; she only

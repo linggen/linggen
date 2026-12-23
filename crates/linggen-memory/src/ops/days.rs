@@ -84,11 +84,11 @@ impl DayRecord {
 }
 
 /// The day a short-term row belongs to, for the dream, the sweep and the
-/// calendar alike: the day of its life clock, so an edited row is today's
+/// calendar alike: the day of its [`expiry::day_clock`], so an edited row is today's
 /// and is judged with today's rows. (The `day` filter's SQL says the same:
 /// `Filters::since`.)
 fn day_of(row: &Row) -> String {
-    local_day(expiry::life_clock(row))
+    local_day(expiry::day_clock(row))
 }
 
 /// The one rule for what a dream promoted: a long-term row about a day
@@ -318,7 +318,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
 
     let days_state = load(&state.data_dir).await;
     let cfg = crate::ops::config::load(&state.data_dir).await;
-    let ttl_cutoff = Utc::now() - chrono::Duration::days(cfg.episodic_ttl_days as i64);
+    let now = Utc::now();
 
     // Rows per local day across BOTH tables — which days hold rows at
     // all. Feeds the console calendar's "rows ▸" jump; kept OUT of the
@@ -359,8 +359,7 @@ pub(in crate::ops) async fn days(state: &Memory, req: DaysRequest) -> Result<Val
         if !judged && !crate::ops::memory::settle::unsettled(&row) {
             bucket.unjudged += 1;
         }
-        // The life clock of `memory::expiry`, the one the sweep uses.
-        if expiry::life_clock(&row) < ttl_cutoff {
+        if expiry::expired(&row, now, cfg.episodic_ttl_days) {
             bucket.past_ttl += 1;
         }
     }

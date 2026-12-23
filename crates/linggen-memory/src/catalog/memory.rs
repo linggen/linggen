@@ -606,7 +606,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
 /// Fields only the folded `memory_add` advertises.
 fn add_extra() -> Value {
     json!({
-        "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."}
+        "occurred_at": {"type": "string", "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day, never its rank or TTL."}
     })
 }
 
