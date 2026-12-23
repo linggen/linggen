@@ -270,7 +270,7 @@ pub(crate) async fn wake_to_tell(
     kickoff: String,
     emotion: &str,
 ) -> Option<Line> {
-    wake_and_speak(state, (kickoff, None), emotion, Origin::TaskEnd, Reach::Open, None).await
+    wake_and_speak(state, (kickoff, None), emotion, Origin::TaskEnd, TurnBounds::Open, None).await
 }
 
 /// The origin of an app moment's turn: asked for, from the app the person is
@@ -286,7 +286,7 @@ pub(crate) fn moment_origin(asked: bool, in_use: bool) -> Origin {
 /// The guardrail an unasked moment's turn answers to, read before the turn
 /// from the same mapping the last word uses ([`unprompted_source`]).
 pub(crate) fn moment_source(in_use: bool) -> Option<Source> {
-    unprompted_source(Reach::Sealed, moment_origin(false, in_use))
+    unprompted_source(TurnBounds::Sealed, moment_origin(false, in_use))
 }
 
 /// The app chat a moment's turn runs at: its session, and the app the
@@ -314,7 +314,7 @@ pub(super) async fn wake_fault(state: Arc<ServerState>, fact: String) -> Option<
         (fact, None),
         "neutral",
         Origin::Fault,
-        Reach::Open,
+        TurnBounds::Open,
         None,
     )
     .await
@@ -323,7 +323,7 @@ pub(super) async fn wake_fault(state: Arc<ServerState>, fact: String) -> Option<
 /// Wake her for an app moment; `origin` is [`moment_origin`]. `Asked`: the
 /// user asked her for this — the same spoken final paragraph, under the
 /// contract that offers no SILENT. Sealed either way: her line is the whole
-/// of her answer (`Reach::Sealed`). `table`: the app chat the moment names —
+/// of her answer (`TurnBounds::Sealed`). `table`: the app chat the moment names —
 /// her turn runs there. `offers`: what the moment's app declared under the
 /// key it named (`perception::offer::declared_by`) — her line may carry them
 /// as buttons, under her labels; they raise no condition. Returns her line
@@ -336,7 +336,7 @@ pub(crate) async fn wake_for_moment(
     offers: &[crate::perception::offer::Offer],
 ) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
     let offered = Offered { offers, condition: None };
-    wake_and_offer(state, moment, (emotion, origin), Reach::Sealed, language, offered).await
+    wake_and_offer(state, moment, (emotion, origin), TurnBounds::Sealed, language, offered).await
 }
 
 /// Wake her, and speak her line. Returns the line she said aloud — `None`
@@ -346,7 +346,7 @@ pub(super) async fn wake_and_speak(
     moment: (String, Option<Table>),
     emotion: &str,
     origin: Origin,
-    reach: Reach,
+    reach: TurnBounds,
     language: Option<String>,
 ) -> Option<Line> {
     let said = wake_and_offer(state, moment, (emotion, origin), reach, language, Offered::NONE).await;
@@ -378,7 +378,7 @@ pub(super) async fn wake_and_offer(
     state: Arc<ServerState>,
     (kickoff, table): (String, Option<Table>),
     (emotion, origin): (&str, Origin),
-    reach: Reach,
+    reach: TurnBounds,
     language: Option<String>,
     offered: Offered<'_>,
 ) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
@@ -391,16 +391,16 @@ pub(super) async fn wake_and_offer(
     // A failure of hers held for a turn that can carry it rides this one —
     // her own thread's unprompted turns only: never an app's table, an asked
     // reading or a tap's outcome, whose answer is about something else.
-    let carries = table.is_none() && origin != Origin::Asked && reach != Reach::Sealed;
+    let carries = table.is_none() && origin != Origin::Asked && reach != TurnBounds::Sealed;
     let (kickoff, rode) = match carries {
         true => super::run_fault::ride(kickoff),
         false => (kickoff, None),
     };
     // `None`: the run failed or she produced nothing.
     let reply = match reach {
-        Reach::Open => run_yinyue_turn(&state, kickoff, origin).await,
-        Reach::Sealed => run_moment_turn(&state, (kickoff, table), origin, language).await,
-        Reach::SpeakOnly => {
+        TurnBounds::Open => run_yinyue_turn(&state, kickoff, origin).await,
+        TurnBounds::Sealed => run_moment_turn(&state, (kickoff, table), origin, language).await,
+        TurnBounds::SpeakOnly => {
             super::turn::run_home(&state, kickoff, crate::server::chat::TurnStart::at_her_door(origin), reach, language, None).await
         }
     };
@@ -422,7 +422,7 @@ async fn deliver(
     state: &Arc<ServerState>,
     reply: Option<&Turned>,
     said_in: Option<&Table>,
-    (emotion, origin, reach): (&str, Origin, Reach),
+    (emotion, origin, reach): (&str, Origin, TurnBounds),
     offered: Offered<'_>,
 ) -> Option<(Line, Vec<crate::perception::offer::Shown>)> {
     let said = reply.and_then(Turned::finalize);
@@ -472,15 +472,15 @@ async fn deliver(
 /// What woke an unprompted turn of hers — `None` for a reply: her ordinary
 /// turns (a person's words, a herald of a run they started) and anything
 /// asked. Only these are under the guardrails.
-pub(super) fn unprompted_source(reach: Reach, origin: Origin) -> Option<Source> {
+pub(super) fn unprompted_source(reach: TurnBounds, origin: Origin) -> Option<Source> {
     match (reach, origin) {
         (_, Origin::Person | Origin::Asked) => None,
-        (Reach::Open, Origin::Fault) => Some(Source::Fault),
-        (Reach::Open, _) => None,
-        (Reach::Sealed, Origin::InUse) => Some(Source::InUse),
-        (Reach::Sealed, _) => Some(Source::Moment),
-        (Reach::SpeakOnly, Origin::Note) => Some(Source::Note),
-        (Reach::SpeakOnly, _) => Some(Source::Glance),
+        (TurnBounds::Open, Origin::Fault) => Some(Source::Fault),
+        (TurnBounds::Open, _) => None,
+        (TurnBounds::Sealed, Origin::InUse) => Some(Source::InUse),
+        (TurnBounds::Sealed, _) => Some(Source::Moment),
+        (TurnBounds::SpeakOnly, Origin::Note) => Some(Source::Note),
+        (TurnBounds::SpeakOnly, _) => Some(Source::Glance),
     }
 }
 

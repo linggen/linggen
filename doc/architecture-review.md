@@ -248,9 +248,9 @@ never reach one model (`engine/tools/memory_mcp.rs` header) — keep that rule.
   `session_roll.rs`); root `~/.linggen` (`turn.rs::her_root`).
 - Two kinds of turn (`turn.rs`): `run_home` on her own thread, and
   `run_at_table` — she is **seated in an app's session** (`chat::members::seat`)
-  and runs with that session's `cwd`, `Reach::Sealed`.
+  and runs with that session's `cwd`, `TurnBounds::Sealed`.
 - Per-turn knobs already exist: `ready_for_turn` (`turn.rs:376`) sets
-  `withheld_tools` from `Reach`, `turn_tool_allowlist` (glance =
+  `withheld_tools` from `TurnBounds`, `turn_tool_allowlist` (glance =
   `sense`, `recent_activity`), `turn_language`, `SessionPolicy::owner()`,
   `set_session_id`; `apply_her_model` sets her model each turn.
 - So her session is already "one thread, settings chosen per turn" for

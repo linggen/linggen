@@ -72,7 +72,7 @@ pub(super) fn viewer(user_ctx: &UserContext, standing: &Standing) -> Person {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::server::rtc::{Reach, UserContext};
+    use crate::server::rtc::{ReachedBy, UserContext};
 
     /// A device on the LAN arrives on the owner's context; what it is given
     /// is its person's, not that context's user id. The owner's own page is
@@ -80,16 +80,19 @@ mod tests {
     #[test]
     fn a_peer_is_given_its_persons_never_the_channels() {
         let lan = UserContext {
-            reached_by: Reach::Lan,
+            reached_by: ReachedBy::Lan,
             ..UserContext::owner(Some("u-owner".into()))
         };
         let given = |ctx: &UserContext, device: Option<&str>| {
-            viewer(ctx, PeerStanding::new(ctx, device.map(str::to_string)).resolved())
+            viewer(
+                ctx,
+                PeerStanding::new(ctx, device.map(str::to_string)).resolved(),
+            )
         };
         assert!(given(&lan, None).is_no_one());
         assert!(given(&lan, Some("not-paired")).is_no_one());
         let here = UserContext {
-            reached_by: Reach::ThisMachine,
+            reached_by: ReachedBy::ThisMachine,
             ..UserContext::owner(Some("u-owner".into()))
         };
         assert!(given(&here, None).is_owner());
@@ -97,7 +100,10 @@ mod tests {
             permission: crate::engine::permission::PermissionMode::Chat,
             ..here
         };
-        assert!(given(&below, None).is_no_one(), "the owner, on a channel below admin");
+        assert!(
+            given(&below, None).is_no_one(),
+            "the owner, on a channel below admin"
+        );
         let room = UserContext::consumer(
             "u-room".into(),
             "browser".into(),

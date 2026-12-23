@@ -19,7 +19,7 @@ pub(crate) async fn run_yinyue_turn(
     task: String,
     origin: Origin,
 ) -> Option<Turned> {
-    run_home(state, task, crate::server::chat::TurnStart::at_her_door(origin), Reach::Open, None, None).await
+    run_home(state, task, crate::server::chat::TurnStart::at_her_door(origin), TurnBounds::Open, None, None).await
 }
 
 /// A person's words to her avatar, typed or spoken (`start`:
@@ -32,11 +32,11 @@ pub(crate) async fn run_avatar_turn(
     start: crate::server::chat::TurnStart,
     heard: Option<String>,
 ) -> Option<Turned> {
-    run_home(state, task, start, Reach::Open, None, heard).await
+    run_home(state, task, start, TurnBounds::Open, None, heard).await
 }
 
 /// Her turn woken by an app moment: her line is all she gives — spoken — or
-/// SILENT. She reaches no other agent from it ([`Reach::Sealed`]). `table`:
+/// SILENT. She reaches no other agent from it ([`TurnBounds::Sealed`]). `table`:
 /// the app chat the moment names — her turn runs there, a member at its
 /// table, reading its whole thread, and her line is a row of it (a moment is
 /// a turn like any other, `doc/session.md`). `None`: on her own
@@ -49,13 +49,13 @@ pub(crate) async fn run_moment_turn(
 ) -> Option<Turned> {
     match table {
         Some(table) => run_at_table(state, table, task, origin, language).await,
-        None => run_home(state, task, crate::server::chat::TurnStart::at_her_door(origin), Reach::Sealed, language, None).await,
+        None => run_home(state, task, crate::server::chat::TurnStart::at_her_door(origin), TurnBounds::Sealed, language, None).await,
     }
 }
 
 /// What a turn of hers may reach past her own line.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Reach {
+pub(super) enum TurnBounds {
     /// Her ordinary turns: she may message another agent (`agent_chat`).
     Open,
     /// An app moment: she speaks, or is SILENT. The one exchange with an
@@ -78,11 +78,11 @@ const SEALED_WITHHOLDS: &[&str] = &["agent_chat"];
 pub(super) const QUIET_TOOLS: &[&str] = &["sense", "recent_activity", "note_write", "note_done"];
 
 /// The tools withheld from a turn with this reach.
-pub(super) fn withheld_for(reach: Reach) -> std::collections::HashSet<String> {
+pub(super) fn withheld_for(reach: TurnBounds) -> std::collections::HashSet<String> {
     match reach {
-        Reach::Open => Default::default(),
-        Reach::Sealed => SEALED_WITHHOLDS.iter().map(|t| t.to_string()).collect(),
-        Reach::SpeakOnly => Default::default(),
+        TurnBounds::Open => Default::default(),
+        TurnBounds::Sealed => SEALED_WITHHOLDS.iter().map(|t| t.to_string()).collect(),
+        TurnBounds::SpeakOnly => Default::default(),
     }
 }
 
@@ -91,7 +91,7 @@ pub(super) async fn run_home(
     state: &Arc<ServerState>,
     task: String,
     start: crate::server::chat::TurnStart,
-    reach: Reach,
+    reach: TurnBounds,
     language: Option<String>,
     heard: Option<String>,
 ) -> Option<Turned> {
@@ -181,7 +181,7 @@ async fn run_at_table(
     let turn = Turn {
         session_id,
         root,
-        reach: Reach::Sealed,
+        reach: TurnBounds::Sealed,
         home: false,
         language,
         heard: None,
@@ -200,7 +200,7 @@ fn her_root() -> std::path::PathBuf {
 struct Turn {
     session_id: String,
     root: std::path::PathBuf,
-    reach: Reach,
+    reach: TurnBounds,
     /// Her own rolling thread (kept short, seeded across a roll) — else an
     /// app chat's table.
     home: bool,
@@ -387,7 +387,7 @@ pub(crate) async fn prepare_told_turn(
     let turn = Turn {
         session_id: session_id.to_string(),
         root: root.to_path_buf(),
-        reach: Reach::Open,
+        reach: TurnBounds::Open,
         home: super::is_own_session(session_id),
         language,
         heard: None,
@@ -570,7 +570,7 @@ fn turn_settings(turn: &Turn, origin: Origin) -> crate::engine::turn_place::Turn
     crate::engine::turn_place::TurnSettings {
         heard: turn.heard.clone(),
         withheld: withheld_for(turn.reach),
-        allowlist: (turn.reach == Reach::SpeakOnly)
+        allowlist: (turn.reach == TurnBounds::SpeakOnly)
             .then(|| QUIET_TOOLS.iter().map(|t| t.to_string()).collect()),
         language: turn.language.clone(),
         fault: origin == Origin::Fault,
@@ -717,14 +717,14 @@ mod tests {
     /// A moment turn cannot reach another agent; her own turns can.
     #[test]
     fn a_sealed_turn_withholds_agent_chat_and_an_open_one_nothing() {
-        assert!(withheld_for(Reach::Sealed).contains("agent_chat"));
-        assert!(withheld_for(Reach::Open).is_empty());
+        assert!(withheld_for(TurnBounds::Sealed).contains("agent_chat"));
+        assert!(withheld_for(TurnBounds::Open).is_empty());
     }
 
     #[test]
     fn quiet_turn_classifies_declared_tools_and_open_turn_restores_them() {
         let mut engine = her_engine();
-        let quiet = Turn { reach: Reach::SpeakOnly, ..turn(true) };
+        let quiet = Turn { reach: TurnBounds::SpeakOnly, ..turn(true) };
         ready(&mut engine, &quiet);
         // Her own turn's set (`turn_place::toolset` `HER_OWN_TURN`).
         let own_turn = ["mcp__memory", "WebSearch", "WebFetch", "Express", "Voice", "sense", "recent_activity", "note_write", "note_done", "answer_prompt", "agent_chat", "AppTool"];
@@ -732,7 +732,7 @@ mod tests {
             assert_eq!(!engine.is_withheld(tool), QUIET_TOOLS.contains(&tool), "{tool}");
         }
         for tool in ["agent_chat", "AppTool", "Write", "mcp__memory__memory_add"] { assert!(engine.is_withheld(tool)); }
-        ready(&mut engine, &Turn { reach: Reach::Open, ..turn(true) });
+        ready(&mut engine, &Turn { reach: TurnBounds::Open, ..turn(true) });
         for tool in ["agent_chat", "AppTool"] { assert!(!engine.is_withheld(tool)); }
     }
 
@@ -743,7 +743,7 @@ mod tests {
     fn a_woken_note_turn_offers_only_tools_that_do_not_act() {
         let mut engine = her_engine();
         engine.agent_id = Some(YINYUE_AGENT.to_string());
-        let woken = Turn { reach: Reach::SpeakOnly, ..turn(true) };
+        let woken = Turn { reach: TurnBounds::SpeakOnly, ..turn(true) };
         ready(&mut engine, &woken);
         let (_, allowed, _) = engine.prepare_loop_messages(
             "[HIDDEN] You set a time to look again at your note n1.",
@@ -824,7 +824,7 @@ mod tests {
         Turn {
             session_id: "sess-1758700000-cfo".to_string(),
             root: std::env::temp_dir(),
-            reach: Reach::Sealed,
+            reach: TurnBounds::Sealed,
             home,
             language: None,
             heard: None,

@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use super::{Origin, Reach, ServerState};
+use super::{Origin, ServerState, TurnBounds};
 
 /// The most of a tool's result she is shown.
 const RESULT_MAX: usize = 600;
@@ -29,8 +29,15 @@ pub(crate) fn say(state: &Arc<ServerState>, label: String, answer: String, resul
     let state = state.clone();
     tokio::spawn(async move {
         let kickoff = kickoff(&label, &answer, &result);
-        super::triggers::wake_and_speak(state, (kickoff, None), "neutral", Origin::Asked, Reach::SpeakOnly, None)
-            .await;
+        super::triggers::wake_and_speak(
+            state,
+            (kickoff, None),
+            "neutral",
+            Origin::Asked,
+            TurnBounds::SpeakOnly,
+            None,
+        )
+        .await;
     });
 }
 
@@ -40,11 +47,21 @@ mod tests {
 
     #[test]
     fn the_result_turn_is_an_answer_outside_the_budget_and_cannot_act() {
-        assert_eq!(super::super::triggers::unprompted_source(Reach::SpeakOnly, Origin::Asked), None);
-        let k = kickoff("Look what's big", "done", "{\"exit_code\":0,\"stdout\":\"DISK 12 GB free\"}");
+        assert_eq!(
+            super::super::triggers::unprompted_source(TurnBounds::SpeakOnly, Origin::Asked),
+            None
+        );
+        let k = kickoff(
+            "Look what's big",
+            "done",
+            "{\"exit_code\":0,\"stdout\":\"DISK 12 GB free\"}",
+        );
         assert!(k.contains("Look what's big") && k.contains("DISK 12 GB free"));
         assert!(k.contains("cannot act"));
         let long = "x".repeat(5000);
-        assert!(kickoff("l", "done", &long).len() < 1200, "a result is bounded");
+        assert!(
+            kickoff("l", "done", &long).len() < 1200,
+            "a result is bounded"
+        );
     }
 }

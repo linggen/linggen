@@ -18,13 +18,13 @@
 //! of whose a call is; [`AccountScope`] only renders it.
 //!
 //! A person's call (a phone) runs only a verb the table keeps per person
-//! (`ops::verbs`, [`Reach::Person`]); so does this machine's own use when
+//! (`ops::verbs`, [`RunnableBy::Person`]); so does this machine's own use when
 //! another account than home is signed in here: the upkeep records are
 //! the home account's.
 
 use crate::error::MemError;
 use crate::memory::AccountScope;
-use crate::ops::verbs::{self, Reach};
+use crate::ops::verbs::{self, RunnableBy};
 use serde_json::{json, Map, Value};
 
 /// Who a call is for. Every call names one; there is no default.
@@ -180,12 +180,12 @@ pub(crate) fn fit(
         ));
     };
     let home_use = own_machine && matches!(asker, Asker::Home { .. });
-    if home_use && reach(verb) == Some(Reach::ThisMachine) {
+    if home_use && reach(verb) == Some(RunnableBy::ThisMachine) {
         // The host's own machinery (a device's re-stamp, the accounts
         // listing): its body names accounts on purpose.
         return Ok(());
     }
-    if !home_use && reach(verb) != Some(Reach::Person) {
+    if !home_use && reach(verb) != Some(RunnableBy::Person) {
         return Err(MemError::forbidden(format!(
             "{verb} is not kept per account, so only the home account at this machine may run it"
         )));
@@ -203,14 +203,14 @@ pub(crate) fn fit(
     Ok(())
 }
 
-fn reach(verb: &str) -> Option<Reach> {
+fn reach(verb: &str) -> Option<RunnableBy> {
     verbs::find(verb).map(|v| v.reach)
 }
 
 /// May only this machine's owner run `verb` — not a phone, even the
 /// owner's? (A verb that crosses account lines by design.)
 pub fn machine_only(verb: &str) -> bool {
-    reach(verb) == Some(Reach::ThisMachine)
+    reach(verb) == Some(RunnableBy::ThisMachine)
 }
 
 /// Can the fitting mark this body? It must be an object, and every element

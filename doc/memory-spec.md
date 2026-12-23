@@ -187,7 +187,7 @@ a live file carries the old sentences or a fixture drifts from the server text.
   `~/.linggen`, temp) gets the summarized rows about the person (no scope)
   and those filed at a folder right under `$HOME` (`~/workspace`), the
   person's first; never every project's rules (recall reaches those).
-  `global_filters` and `Reach` in `ops/session.rs` decide it. Linggen's own
+  `global_filters` and `IndexOf` in `ops/session.rs` decide it. Linggen's own
   agent keys a session's memory by its project (`memory_root`, `prompt/mod.rs`
   `owner_memory`), all no-project folders sharing one key: a move inside a
   project reloads nothing; the first move into another project loads that

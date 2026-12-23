@@ -139,7 +139,7 @@ pub(super) fn user_info_msg(
 pub async fn create_peer(
     offer_sdp: String,
     state: Arc<ServerState>,
-    reached_by: super::Reach,
+    reached_by: super::ReachedBy,
     device: Option<crate::server::api::pair::Actor>,
 ) -> Result<String> {
     // WHIP — owner with Admin permission; how it was reached is kept for
@@ -1533,7 +1533,7 @@ mod greeting_tests {
             ..crate::server::rtc::UserContext::owner(Some("u-owner".into()))
         };
         let lan = crate::server::rtc::UserContext {
-            reached_by: crate::server::rtc::Reach::Lan,
+            reached_by: crate::server::rtc::ReachedBy::Lan,
             ..lan
         };
         let below = crate::server::person::standing_of("not-paired");

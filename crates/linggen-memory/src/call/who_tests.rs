@@ -56,7 +56,7 @@ const ONE_ACCOUNT: [&str; 15] = [
 fn the_table_keeps_exactly_these_verbs_per_account() {
     for v in verbs::VERBS {
         assert_eq!(
-            v.reach == Reach::Person,
+            v.reach == RunnableBy::Person,
             ONE_ACCOUNT.contains(&v.name),
             "{}",
             v.name

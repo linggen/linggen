@@ -303,16 +303,16 @@ fn folders_under_home(home: &Path) -> Vec<String> {
 /// Which index a session's rows are ranked and headed for: its project's,
 /// or the global one when it stands in none. The one place that says how
 /// each orders, heads and closes its block.
-enum Reach<'a> {
+enum IndexOf<'a> {
     Project(&'a Place),
     Global(&'a Path),
 }
 
-impl Reach<'_> {
+impl IndexOf<'_> {
     fn rank(&self, scope: Option<&str>) -> Option<(u8, usize)> {
         match self {
-            Reach::Project(p) => scope.and_then(|s| p.rank(Path::new(s))),
-            Reach::Global(home) => match scope {
+            IndexOf::Project(p) => scope.and_then(|s| p.rank(Path::new(s))),
+            IndexOf::Global(home) => match scope {
                 None => Some((0, 0)),
                 Some(s) => (Path::new(s).parent() == Some(*home)).then_some((1, 0)),
             },
@@ -321,17 +321,17 @@ impl Reach<'_> {
 
     fn heading(&self, scope: Option<&str>) -> String {
         match (self, scope) {
-            (Reach::Project(p), Some(s)) => p.display(Path::new(s)),
+            (IndexOf::Project(p), Some(s)) => p.display(Path::new(s)),
             // No project root to show it under: as a path from home (`~/w`).
-            (Reach::Global(home), Some(s)) => scope::display(Path::new(s), Path::new("/"), home),
+            (IndexOf::Global(home), Some(s)) => scope::display(Path::new(s), Path::new("/"), home),
             (_, None) => "you".to_string(),
         }
     }
 
     fn footer(&self) -> &'static str {
         match self {
-            Reach::Project(_) => INDEX_FOOTER,
-            Reach::Global(_) => GLOBAL_INDEX_FOOTER,
+            IndexOf::Project(_) => INDEX_FOOTER,
+            IndexOf::Global(_) => GLOBAL_INDEX_FOOTER,
         }
     }
 }
@@ -385,8 +385,8 @@ impl SessionStart {
         // With no place, the rows fetched (if any) are the global index's.
         let home = scope::home();
         let reach = match place {
-            Some(p) => Reach::Project(p),
-            None => Reach::Global(&home),
+            Some(p) => IndexOf::Project(p),
+            None => IndexOf::Global(&home),
         };
         let (index, index_block, skipped) = render_reach(index, &reach);
         let (open, open_block, open_skipped) = render_open(open);
@@ -532,11 +532,11 @@ fn render_upkeep(undreamed: usize, oldest: &str, to_check: u64, offer: UpkeepOff
 /// Returns the rows shown, the block and how many rows the budget skipped.
 #[cfg(test)]
 fn render_index(rows: Vec<Row>, place: &Place) -> (Vec<Row>, String, usize) {
-    render_reach(rows, &Reach::Project(place))
+    render_reach(rows, &IndexOf::Project(place))
 }
 
 /// [`render_index`] for either reach: a project's, or the global one.
-fn render_reach(mut rows: Vec<Row>, reach: &Reach) -> (Vec<Row>, String, usize) {
+fn render_reach(mut rows: Vec<Row>, reach: &IndexOf) -> (Vec<Row>, String, usize) {
     let rank = |r: &Row| reach.rank(r.scope.as_deref());
     rows.retain(|r| rank(r).is_some());
     // One folder's rows stay together (the path breaks a tie in distance), so
@@ -748,7 +748,7 @@ mod tests {
             rule("proj", "/Users/alex/w/linggen", Some("a project's rule")),
             rule("app", "/Users/alex/.linggen/skills/dj", Some("an app's rule")),
         ];
-        let (shown, block, skipped) = render_reach(rows, &Reach::Global(&home));
+        let (shown, block, skipped) = render_reach(rows, &IndexOf::Global(&home));
         assert_eq!(skipped, 0);
         assert_eq!(shown_dirs(&block), ["reply in Chinese", "workspace rule"], "{block}");
         // The person's rows first, then `~/w`; no project's, no app's.

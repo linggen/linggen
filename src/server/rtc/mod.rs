@@ -77,7 +77,7 @@ pub struct UserContext {
     pub consumer_type: Option<String>,
     /// How the peer's channel was opened. Decides what the tunnel tells a
     /// handler about a peer that has not named a device ([`Self::tunnel_mark`]).
-    pub reached_by: Reach,
+    pub reached_by: ReachedBy,
     /// What the relay said of this peer's account: it dialled with that
     /// account's credential (the owner's offer), or sent it beside its
     /// device grant (a paired offer). What `identify` verifies a phone's
@@ -110,7 +110,7 @@ impl Vouched {
 
 /// How a peer's channel was opened.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reach {
+pub enum ReachedBy {
     /// WHIP from this machine: the local web UI, the app shell.
     ThisMachine,
     /// WHIP from the LAN, with a paired device's token.
@@ -137,7 +137,7 @@ impl UserContext {
             token_budget_daily: None,
             room_name: None,
             consumer_type: None,
-            reached_by: Reach::Relay,
+            reached_by: ReachedBy::Relay,
             vouched: Vouched::Nobody,
         }
     }
@@ -176,7 +176,7 @@ impl UserContext {
             token_budget_daily: None,
             room_name: None,
             consumer_type: None,
-            reached_by: Reach::Relay,
+            reached_by: ReachedBy::Relay,
             vouched: Vouched::Nobody,
         }
     }
@@ -198,7 +198,7 @@ impl UserContext {
             token_budget_daily,
             room_name,
             consumer_type: Some(consumer_type),
-            reached_by: Reach::Relay,
+            reached_by: ReachedBy::Relay,
             vouched: Vouched::Nobody,
         }
     }
@@ -239,8 +239,8 @@ impl UserContext {
     pub fn tunnel_mark(&self) -> &'static str {
         use crate::server::api::pair::{TUNNEL_LOCAL, TUNNEL_OWNER};
         match (self.reached_by, self.kind) {
-            (Reach::ThisMachine, _) => TUNNEL_LOCAL,
-            (Reach::Relay, PeerKind::Owner) => TUNNEL_OWNER,
+            (ReachedBy::ThisMachine, _) => TUNNEL_LOCAL,
+            (ReachedBy::Relay, PeerKind::Owner) => TUNNEL_OWNER,
             _ => "1",
         }
     }
@@ -337,13 +337,13 @@ pub async fn whip_handler(
 pub(crate) fn whip_reach(
     peer: std::net::SocketAddr,
     headers: &HeaderMap,
-) -> (Reach, Option<crate::server::api::pair::Actor>) {
+) -> (ReachedBy, Option<crate::server::api::pair::Actor>) {
     if crate::server::api::ling_mem_connect::is_at_this_mac(peer, headers) {
-        return (Reach::ThisMachine, None);
+        return (ReachedBy::ThisMachine, None);
     }
     let device = crate::memory_host::caller::token_from_headers(headers)
         .and_then(|t| crate::server::api::pair::actor_for_token(&t));
-    (Reach::Lan, device)
+    (ReachedBy::Lan, device)
 }
 
 #[cfg(test)]
@@ -368,17 +368,17 @@ mod tests {
             ("host", "127.0.0.1:9527"),
             ("origin", "http://127.0.0.1:9527"),
         ]);
-        assert_eq!(whip_reach(lo, &page).0, Reach::ThisMachine);
+        assert_eq!(whip_reach(lo, &page).0, ReachedBy::ThisMachine);
         let shell = h(&[("host", "127.0.0.1:9527"), ("origin", "tauri://localhost")]);
-        assert_eq!(whip_reach(lo, &shell).0, Reach::ThisMachine);
+        assert_eq!(whip_reach(lo, &shell).0, ReachedBy::ThisMachine);
         let ext = h(&[
             ("host", "127.0.0.1:9527"),
             ("origin", "chrome-extension://abc"),
         ]);
-        assert!(matches!(whip_reach(lo, &ext), (Reach::Lan, None)));
+        assert!(matches!(whip_reach(lo, &ext), (ReachedBy::Lan, None)));
         let lan: std::net::SocketAddr = "192.168.1.5:5000".parse().unwrap();
         let unknown = h(&[("host", "192.168.1.2:9527"), ("x-linggen-device", "nobody")]);
-        assert!(matches!(whip_reach(lan, &unknown), (Reach::Lan, None)));
+        assert!(matches!(whip_reach(lan, &unknown), (ReachedBy::Lan, None)));
     }
 
     /// A phone reaches us two ways and must answer to one name. Over the relay
@@ -404,12 +404,12 @@ mod tests {
             ..ctx
         };
         assert_eq!(
-            reached(UserContext::owner(None), Reach::ThisMachine).tunnel_mark(),
+            reached(UserContext::owner(None), ReachedBy::ThisMachine).tunnel_mark(),
             TUNNEL_LOCAL
         );
         assert_eq!(UserContext::owner(None).tunnel_mark(), TUNNEL_OWNER);
         assert_eq!(
-            reached(UserContext::owner(None), Reach::Lan).tunnel_mark(),
+            reached(UserContext::owner(None), ReachedBy::Lan).tunnel_mark(),
             "1"
         );
         assert_eq!(UserContext::paired().tunnel_mark(), "1");

@@ -74,7 +74,7 @@ pub(super) async fn ambient_glance(state: &Arc<ServerState>) {
     }
     // Quiet hours, or the hour's ceiling reached: no glance at all — and the
     // machine's conditions wait for the next one, unspent.
-    if super::triggers::unprompted_source(Reach::SpeakOnly, Origin::Glance)
+    if super::triggers::unprompted_source(TurnBounds::SpeakOnly, Origin::Glance)
         .and_then(|source| super::guard::held_now(&pet, source))
         .is_some()
     {
@@ -114,7 +114,7 @@ pub(super) async fn ambient_glance(state: &Arc<ServerState>) {
             state.clone(),
             (kickoff, None),
             ("neutral", Origin::Glance),
-            Reach::SpeakOnly,
+            TurnBounds::SpeakOnly,
             None,
             offered,
         )
@@ -133,5 +133,5 @@ pub(super) async fn ambient_glance(state: &Arc<ServerState>) {
         not news. This turn can speak, never act: nothing you say here is done, sent, or handed to anyone — \
         not to Ling, not to the phone. When in doubt, say nothing."
         .to_string();
-    wake_and_speak(state.clone(), (kickoff, None), "neutral", Origin::Glance, Reach::SpeakOnly, None).await;
+    wake_and_speak(state.clone(), (kickoff, None), "neutral", Origin::Glance, TurnBounds::SpeakOnly, None).await;
 }

@@ -147,29 +147,29 @@ fn a_woken_note_glances_and_moments_are_unprompted_and_replies_are_not() {
     use super::super::guard::Source;
     use super::super::triggers::{moment_origin, unprompted_source};
     assert_eq!(
-        unprompted_source(Reach::SpeakOnly, Origin::Note),
+        unprompted_source(TurnBounds::SpeakOnly, Origin::Note),
         Some(Source::Note)
     );
     assert_eq!(
-        unprompted_source(Reach::SpeakOnly, Origin::Glance),
+        unprompted_source(TurnBounds::SpeakOnly, Origin::Glance),
         Some(Source::Glance)
     );
     assert_eq!(
-        unprompted_source(Reach::Sealed, moment_origin(false, false)),
+        unprompted_source(TurnBounds::Sealed, moment_origin(false, false)),
         Some(Source::Moment)
     );
     assert_eq!(
-        unprompted_source(Reach::Sealed, moment_origin(false, true)),
+        unprompted_source(TurnBounds::Sealed, moment_origin(false, true)),
         Some(Source::InUse)
     );
     assert_eq!(
-        unprompted_source(Reach::Sealed, moment_origin(true, true)),
+        unprompted_source(TurnBounds::Sealed, moment_origin(true, true)),
         None
     );
-    assert_eq!(unprompted_source(Reach::Open, Origin::Herald), None, "a herald");
-    assert_eq!(unprompted_source(Reach::Open, Origin::Person), None);
+    assert_eq!(unprompted_source(TurnBounds::Open, Origin::Herald), None, "a herald");
+    assert_eq!(unprompted_source(TurnBounds::Open, Origin::Person), None);
     assert_eq!(
-        unprompted_source(Reach::Open, Origin::Fault),
+        unprompted_source(TurnBounds::Open, Origin::Fault),
         Some(Source::Fault),
         "a mission fault is a source of its own, not a reply"
     );

@@ -40,7 +40,7 @@ pub(crate) enum Kind {
 
 /// Who may run a verb (`call::Who`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reach {
+pub enum RunnableBy {
     /// Kept per person: it reads or changes only the rows of the person the
     /// stamp names, so a person may run it.
     Person,
@@ -59,7 +59,7 @@ pub(crate) struct Verb {
     /// The route it answers at, and the `verb` of a queued write.
     pub path: &'static str,
     pub kind: Kind,
-    pub reach: Reach,
+    pub reach: RunnableBy,
     pub run: Run,
     /// The body check its route makes before the verb runs (`None`: the
     /// route never reads a body) — what `http::verb::answer` gives a caller
@@ -79,7 +79,7 @@ macro_rules! verb {
             name: $name,
             path: $path,
             kind: Kind::$kind,
-            reach: Reach::$reach,
+            reach: RunnableBy::$reach,
             run: |state, args| {
                 Box::pin(async move {
                     let req: $req = parse($name, args)?;
@@ -96,7 +96,7 @@ macro_rules! verb {
             name: $name,
             path: $path,
             kind: Kind::$kind,
-            reach: Reach::$reach,
+            reach: RunnableBy::$reach,
             run: |state, _args| Box::pin(async move { ops::$($op)::+(&state).await }),
             probe: None,
             #[cfg(test)]
@@ -269,7 +269,7 @@ pub(crate) const VERBS: &[Verb] = &[
         name: "stats",
         path: "/api/memory/stats",
         kind: Kind::Read,
-        reach: Reach::Person,
+        reach: RunnableBy::Person,
         run: |state, args| {
             Box::pin(async move {
                 let req: StatsRequest = serde_json::from_value(args).unwrap_or_default();

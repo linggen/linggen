@@ -698,12 +698,12 @@ mod tests {
     fn a_peer_with_no_device_named_is_no_one_unless_the_tunnel_knows_it() {
         assert!(super::person_for(&UserContext::paired(), None).is_no_one());
         let lan = UserContext {
-            reached_by: crate::server::rtc::Reach::Lan,
+            reached_by: crate::server::rtc::ReachedBy::Lan,
             ..UserContext::owner(Some("u-owner".into()))
         };
         assert!(super::person_for(&lan, None).is_no_one());
         let here = UserContext {
-            reached_by: crate::server::rtc::Reach::ThisMachine,
+            reached_by: crate::server::rtc::ReachedBy::ThisMachine,
             ..UserContext::owner(Some("u-owner".into()))
         };
         assert!(super::person_for(&here, None).is_owner());
@@ -720,7 +720,7 @@ mod tests {
         use crate::account::data::Store;
         let actor: super::super::PeerActor = Arc::new(Mutex::new(None));
         let here = UserContext {
-            reached_by: crate::server::rtc::Reach::ThisMachine,
+            reached_by: crate::server::rtc::ReachedBy::ThisMachine,
             ..UserContext::owner(Some("u-owner".into()))
         };
         let friend = UserContext::consumer(
@@ -766,7 +766,7 @@ mod tests {
         use crate::engine::permission::PermissionMode;
         assert_eq!(super::media_get(&UserContext::paired(), None, "/api/topic/latest?topic=t"), None);
         let here = UserContext {
-            reached_by: crate::server::rtc::Reach::ThisMachine,
+            reached_by: crate::server::rtc::ReachedBy::ThisMachine,
             ..UserContext::owner(Some("u-owner".into()))
         };
         let got = super::media_get(&here, None, "/api/sessions/day").unwrap();

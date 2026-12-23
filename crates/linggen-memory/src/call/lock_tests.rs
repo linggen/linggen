@@ -318,7 +318,7 @@ fn only_a_fitted_body_runs_as_given() {
 #[tokio::test]
 async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
     use crate::call::{Home, Machine, Person, Who};
-    use crate::ops::verbs::{Reach, VERBS};
+    use crate::ops::verbs::{RunnableBy, VERBS};
     use serde_json::json;
 
     let dir = tempfile::tempdir().unwrap();
@@ -358,7 +358,7 @@ async fn no_verb_kept_per_account_reaches_the_home_accounts_rows() {
         "forget" => Some(json!({"type": "learned", "tier": "core"})),
         _ => None,
     };
-    for verb in VERBS.iter().filter(|v| v.reach == Reach::Person) {
+    for verb in VERBS.iter().filter(|v| v.reach == RunnableBy::Person) {
         let args = body(verb.name).unwrap_or_else(|| panic!("{} has no body here", verb.name));
         // An answer never shows the row; a refusal is a missing row's.
         match state.call(&Who::Owner, verb.name, args).await {
