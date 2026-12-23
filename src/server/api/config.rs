@@ -58,6 +58,42 @@ pub(crate) async fn update_config_api(
     }
 }
 
+/// POST /api/user/language — `{"setting": "<tag>"}`, null for Auto (what GET
+/// answers as `setting`): the language alone, so a phone that changes it
+/// never writes back the rest of a config it read earlier.
+pub(crate) async fn set_user_language(
+    State(state): State<Arc<ServerState>>,
+    Json(body): Json<serde_json::Value>,
+) -> axum::response::Response {
+    let Some(setting) = language_setting(&body) else {
+        return (StatusCode::BAD_REQUEST, "setting is a language tag, or null for Auto").into_response();
+    };
+    let _write = state.settings_write.lock().await;
+    let mut config = state.manager.get_config_snapshot().await;
+    if config.language != setting {
+        config.language = setting;
+        if let Err(e) = state.manager.apply_config(config).await {
+            return (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()).into_response();
+        }
+        crate::server::rtc::proxy_room::reapply_proxy_models(&state).await;
+    }
+    crate::server::api::utils::get_user_language().await.into_response()
+}
+
+/// The `setting` of a language request: `Some(None)` is Auto; `None` when it
+/// is missing or no language tag (letters, digits and `-`).
+fn language_setting(body: &serde_json::Value) -> Option<Option<String>> {
+    match body.get("setting")? {
+        serde_json::Value::Null => Some(None),
+        serde_json::Value::String(tag) => {
+            let plain = |c: char| c.is_ascii_alphanumeric() || c == '-';
+            let is_tag = (2..=35).contains(&tag.len()) && tag.chars().all(plain) && tag != "auto";
+            is_tag.then(|| Some(tag.clone()))
+        }
+        _ => None,
+    }
+}
+
 /// Take the keys out of a posted config into `creds_file` and prune the
 /// per-model overrides of rows it no longer has.
 fn take_credentials(new_config: &mut Config, creds_file: &std::path::Path) -> Result<(), String> {
