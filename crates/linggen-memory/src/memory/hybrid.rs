@@ -234,7 +234,7 @@ fn idf(df: usize, n: usize) -> f32 {
 /// mass)`. So matching the rare, meaningful word counts for most of the
 /// boost and matching only a common word counts for almost none. Presence-
 /// based: term frequency within a doc doesn't change the lift.
-fn keyword_boosts(query_terms: &[String], docs: &[Vec<String>]) -> Vec<f32> {
+fn keyword_boosts(query_terms: &[String], docs: &[HashSet<String>]) -> Vec<f32> {
     let n = docs.len();
     if n == 0 {
         return Vec::new();
@@ -250,10 +250,6 @@ fn keyword_boosts(query_terms: &[String], docs: &[Vec<String>]) -> Vec<f32> {
         .collect();
     terms.sort();
     terms.dedup();
-    let docs: Vec<HashSet<&str>> = docs
-        .iter()
-        .map(|d| d.iter().map(String::as_str).collect())
-        .collect();
     let weighted: Vec<(&str, f32)> = terms
         .into_iter()
         .filter_map(|t| {
@@ -271,7 +267,7 @@ fn keyword_boosts(query_terms: &[String], docs: &[Vec<String>]) -> Vec<f32> {
         .map(|doc| {
             let matched: f32 = weighted
                 .iter()
-                .filter(|(t, _)| doc.contains(t))
+                .filter(|(t, _)| doc.contains(*t))
                 .map(|(_, w)| *w)
                 .sum();
             KEYWORD_BOOST * (matched / idf_total)
@@ -285,7 +281,11 @@ fn keyword_boosts(query_terms: &[String], docs: &[Vec<String>]) -> Vec<f32> {
 /// cues together ("what" is common there), and a word of the question that no
 /// row has still counts against the match. Else one shared common word would
 /// be the whole match.
-fn cue_boosts(query_terms: &[String], texts: &[Vec<String>], cues: &[Vec<String>]) -> Vec<f32> {
+fn cue_boosts(
+    query_terms: &[String],
+    texts: &[HashSet<String>],
+    cues: &[HashSet<String>],
+) -> Vec<f32> {
     let mut terms: Vec<&String> = query_terms.iter().filter(|t| boostable(t)).collect();
     terms.sort();
     terms.dedup();
@@ -309,7 +309,7 @@ fn cue_boosts(query_terms: &[String], texts: &[Vec<String>], cues: &[Vec<String>
         .map(|cue| {
             let matched: f32 = weighted
                 .iter()
-                .filter(|(t, _)| cue.contains(t))
+                .filter(|(t, _)| cue.contains(*t))
                 .map(|(_, w)| *w)
                 .sum();
             KEYWORD_BOOST * matched / total
@@ -318,8 +318,8 @@ fn cue_boosts(query_terms: &[String], texts: &[Vec<String>], cues: &[Vec<String>
 }
 
 /// The words of a row's keywords and uses; none for a row without them.
-fn cue_words(row: &Memory) -> Vec<String> {
-    let mut words: Vec<String> = row.keywords.iter().flat_map(|k| tokenize(k)).collect();
+fn cue_words(row: &Memory) -> HashSet<String> {
+    let mut words: HashSet<String> = row.keywords.iter().flat_map(|k| tokenize(k)).collect();
     for used in row.uses.iter().filter_map(|id| super::uses::find(id)) {
         words.extend(tokenize(&used.words()));
     }
@@ -353,12 +353,12 @@ pub fn fuse(candidates: Vec<Candidate>, ask: &Ask<'_>) -> Vec<Hit> {
     }
 
     let query_terms = tokenize(ask.text);
-    let docs: Vec<Vec<String>> = candidates
+    let docs: Vec<HashSet<String>> = candidates
         .iter()
-        .map(|c| tokenize(&c.memory.content))
+        .map(|c| tokenize(&c.memory.content).into_iter().collect())
         .collect();
     let boosts = keyword_boosts(&query_terms, &docs);
-    let cues: Vec<Vec<String>> = candidates.iter().map(|c| cue_words(&c.memory)).collect();
+    let cues: Vec<HashSet<String>> = candidates.iter().map(|c| cue_words(&c.memory)).collect();
     let cue_boosts = cue_boosts(&query_terms, &docs, &cues);
 
     let mut hits: Vec<Hit> = candidates
