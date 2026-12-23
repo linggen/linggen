@@ -20,7 +20,7 @@ pub(super) async fn resolve_current_session(state: &Arc<ServerState>) -> String 
     if let Some(day) = crate::server::day_session::day_for(&state.manager, &crate::server::person::owner(), None).await {
         return day;
     }
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = crate::days::calendar_today();
     let base = format!("{}-{today}", yinyue_session_prefix());
     let mut seg = 1usize;
     loop {

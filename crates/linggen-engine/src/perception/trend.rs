@@ -47,7 +47,7 @@ fn read_all() -> Vec<Sample> {
 /// five times in an afternoon must not read as five days of history, so the
 /// last value of the day wins.
 pub fn sample(free: u64, total: u64) {
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = crate::days::calendar_today();
     let mut samples = read_all();
     samples.retain(|s| s.day != today);
     samples.push(Sample {

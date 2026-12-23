@@ -95,7 +95,7 @@ pub fn note(host: &str, called: &str, kind: SightingKind) {
     let path = path();
     let mut seen = load(&path);
     let now = crate::util::now_ts_secs() as i64;
-    let day = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let day = crate::days::calendar_today();
     if noted(&mut seen, host, called, kind, now, &day) {
         store(&path, &seen);
     }

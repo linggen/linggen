@@ -815,7 +815,7 @@ fn backup_wireless(media: &StoreRoot) -> anyhow::Result<(usize, usize)> {
     // backup across two `<run>` directories when it crossed midnight — the same
     // run, filed under two dates, which is exactly what `<run>` is meant to
     // deny.
-    let run = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let run = crate::days::calendar_today();
     let mut done = HashSet::new();
     let (mut archived, mut failed) = (0usize, 0usize);
     for r in &rows {

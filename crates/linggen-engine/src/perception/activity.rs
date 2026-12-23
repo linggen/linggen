@@ -19,6 +19,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
+use crate::days::{calendar_day, calendar_today};
 use crate::account::data::{DataAccount, Store, StoreRoot};
 
 /// How long a day file is kept on disk (§7). Long enough that "this month" and
@@ -213,10 +214,6 @@ pub fn activity_dir() -> PathBuf {
         .to_path_buf()
 }
 
-fn day_key(t: chrono::DateTime<chrono::Local>) -> String {
-    t.format("%Y-%m-%d").to_string()
-}
-
 /// A day key back into a date. This module names the files, so it is the one
 /// that knows what a name means — the trend series reads its samples with it
 /// too.
@@ -227,13 +224,13 @@ pub(crate) fn parse_day(day: &str) -> Option<chrono::NaiveDate> {
 /// The days the doorbell window holds, today first.
 fn recent_days() -> std::collections::HashSet<String> {
     (0..RECENT_DAYS)
-        .map(|i| day_key(chrono::Local::now() - chrono::Duration::days(i)))
+        .map(|i| calendar_day(&(chrono::Local::now() - chrono::Duration::days(i))))
         .collect()
 }
 
 /// The oldest day still kept on disk.
 fn oldest_kept_day() -> String {
-    day_key(chrono::Local::now() - chrono::Duration::days(RETAIN_DAYS - 1))
+    calendar_day(&(chrono::Local::now() - chrono::Duration::days(RETAIN_DAYS - 1)))
 }
 
 /// The machine's log. One per process; every writer goes through it so the
@@ -350,8 +347,8 @@ impl ActivityLog {
         }
 
         let day = chrono::DateTime::parse_from_rfc3339(&a.at)
-            .map(|t| day_key(t.with_timezone(&chrono::Local)))
-            .unwrap_or_else(|_| day_key(chrono::Local::now()));
+            .map(|t| calendar_day(&t))
+            .unwrap_or_else(|_| calendar_today());
         if let Err(e) = self.append_line(&day, &a) {
             tracing::debug!("[perception] activity not recorded: {e}");
         }

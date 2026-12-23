@@ -73,7 +73,7 @@ pub(crate) fn default_until(tier: NoticeTier, raised: u64) -> u64 {
 
 /// The local day a push counts against.
 pub(crate) fn day_of(ts: u64) -> String {
-    local(ts).format("%Y-%m-%d").to_string()
+    crate::days::calendar_day(&local(ts))
 }
 
 /// APNs priority: 10 lights the screen now, 5 lets iOS choose.

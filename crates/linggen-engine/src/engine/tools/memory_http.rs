@@ -226,7 +226,7 @@ pub(crate) async fn backup_store_best_effort() {
 async fn try_backup_store() -> Result<()> {
     let dir = crate::paths::linggen_home().join("memory/backups");
     tokio::fs::create_dir_all(&dir).await?;
-    let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+    let today = crate::days::calendar_today();
     let path = dir.join(format!("store-{today}.ndjson"));
     if tokio::fs::try_exists(&path).await.unwrap_or(false) {
         return Ok(()); // one snapshot per day covers every run that day

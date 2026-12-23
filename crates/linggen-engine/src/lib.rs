@@ -8,6 +8,7 @@ pub mod cannot_run;
 pub mod config;
 pub mod credentials;
 pub mod crisis_numbers;
+pub mod days;
 pub mod engine;
 pub mod extensions;
 mod front;

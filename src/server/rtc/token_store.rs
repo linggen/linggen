@@ -3,6 +3,7 @@
 //! Stores daily token counts at `~/.linggen/token_usage.json`.
 //! Auto-resets when the date changes (UTC).
 
+use crate::days::allowance_today;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use tracing::info;
@@ -30,7 +31,7 @@ impl TokenUsageStore {
             .ok()
             .and_then(|s| serde_json::from_str::<TokenUsageFile>(&s).ok())
             .unwrap_or_else(|| TokenUsageFile {
-                date: today(),
+                date: allowance_today(),
                 room_total: 0,
                 consumers: HashMap::new(),
             });
@@ -107,7 +108,7 @@ impl TokenUsageStore {
 
     /// Reset counters if the date has changed.
     fn maybe_reset(&mut self) {
-        let now = today();
+        let now = allowance_today();
         if self.data.date != now {
             info!("Token usage daily reset (was {})", self.data.date);
             self.data.date = now;
@@ -120,8 +121,4 @@ impl TokenUsageStore {
 
 fn usage_path() -> std::path::PathBuf {
     crate::paths::linggen_home().join("token_usage.json")
-}
-
-fn today() -> String {
-    chrono::Utc::now().format("%Y-%m-%d").to_string()
 }

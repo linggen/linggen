@@ -84,11 +84,7 @@ impl Filter {
     /// each side: files are named by local day, and a stretch that began
     /// before `since` may still reach into the span.
     fn holds_day(&self, day: &str) -> bool {
-        let key = |t: DateTime<Utc>, slack: i64| {
-            (t.with_timezone(&Local) + Duration::days(slack))
-                .format("%Y-%m-%d")
-                .to_string()
-        };
+        let key = |t: DateTime<Utc>, slack: i64| crate::days::calendar_day(&(t + Duration::days(slack)));
         let low = self.since.is_none_or(|s| day >= key(s, -1).as_str());
         low && day <= key(self.until, 1).as_str()
     }
@@ -430,7 +426,7 @@ pub fn read(args: &Args, who: Option<&DataAccount>) -> Value {
 }
 
 fn day_of(a: &Activity) -> Option<String> {
-    Some(a.at_utc()?.with_timezone(&Local).format("%Y-%m-%d").to_string())
+    Some(crate::days::calendar_day(&a.at_utc()?))
 }
 
 fn start_of_day(day: &str) -> Option<String> {
