@@ -38,7 +38,7 @@ pub(super) async fn of_session(state: &ServerState, sid: &str, asker: &Person) -
     // A notice said aloud while the person was away marks its run's reply.
     crate::server::resident::mark_rows(sid, messages.iter_mut().map(|(meta, _)| meta));
     let refs = refs_for(
-        &state.manager.global_sessions,
+        state.manager.global_sessions,
         sid,
         messages.iter().map(|(_, words)| words.as_str()),
     );
