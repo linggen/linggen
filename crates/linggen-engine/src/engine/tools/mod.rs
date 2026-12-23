@@ -112,10 +112,6 @@ pub enum ToolResult {
         id: String,
     },
     Success(String),
-    LockResult {
-        acquired: Vec<(String, String)>,
-        denied: Vec<String>,
-    },
     AgentOutcome(crate::engine::AgentOutcome),
     WebSearchResults {
         query: String,

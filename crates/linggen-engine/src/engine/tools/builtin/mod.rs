@@ -97,13 +97,6 @@ pub trait Tool: Send + Sync {
     /// embedding. Shape: `{"name", "args":{k: "type"}, "returns", "notes"?}`.
     fn legacy_schema_entry(&self) -> Value;
 
-    /// True when this tool should appear in the model's advertised tool
-    /// list. Internal tools (lock_paths, unlock_paths) are dispatched
-    /// when called but never listed to the model.
-    fn model_facing(&self) -> bool {
-        true
-    }
-
     /// `Ok` when this machine can run the tool right now (a sign-in, a
     /// local-model lane). A tool that cannot run is never offered, so the
     /// model never reaches for it; its `Err` is the one-line fact of what
@@ -154,8 +147,6 @@ pub(super) fn registry() -> &'static [Arc<dyn Tool>] {
             Arc::new(GenerateImageTool),
             Arc::new(WriteTool),
             Arc::new(EditTool),
-            Arc::new(LockPathsTool),
-            Arc::new(UnlockPathsTool),
             Arc::new(TaskTool),
             Arc::new(SkillTool),
             Arc::new(RunAppTool),
@@ -265,7 +256,7 @@ pub fn tool_max_duration(name: &str) -> Option<Duration> {
 pub(super) fn model_facing_args_schemas() -> Vec<(String, String, Value)> {
     registry()
         .iter()
-        .filter(|t| t.model_facing() && t.offered().is_ok())
+        .filter(|t| t.offered().is_ok())
         .map(|t| {
             (
                 t.name().to_string(),
@@ -281,7 +272,7 @@ pub(super) fn model_facing_args_schemas() -> Vec<(String, String, Value)> {
 pub(super) fn model_facing_legacy_entries() -> Vec<Value> {
     registry()
         .iter()
-        .filter(|t| t.model_facing() && t.offered().is_ok())
+        .filter(|t| t.offered().is_ok())
         .map(|t| t.legacy_schema_entry())
         .collect()
 }
@@ -291,7 +282,7 @@ pub(super) fn model_facing_legacy_entries() -> Vec<Value> {
 pub(crate) fn unavailable(keep: impl Fn(&str) -> bool) -> Vec<(&'static str, String)> {
     registry()
         .iter()
-        .filter(|t| t.model_facing() && keep(t.name()))
+        .filter(|t| keep(t.name()))
         .filter_map(|t| t.offered().err().map(|why| (t.name(), why)))
         .collect()
 }
@@ -368,8 +359,6 @@ mod max_duration_tests {
             "recent_activity",
             "answer_prompt",
             "agent_chat",
-            "lock_paths",
-            "unlock_paths",
             "browser_open",
             "browser_read",
             "browser_act",

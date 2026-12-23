@@ -1,6 +1,6 @@
 //! File writes: Write, Edit, and path locks.
 
-use super::super::write_tools::{EditFileArgs, LockPathsArgs, UnlockPathsArgs, WriteFileArgs};
+use super::super::write_tools::{EditFileArgs, WriteFileArgs};
 use super::super::{ToolCall, ToolResult, Tools};
 use super::Tool;
 use crate::engine::permission::PermissionMode;
@@ -94,69 +94,5 @@ impl Tool for EditTool {
             )
         })?;
         tools.edit_file(args).await
-    }
-}
-
-pub struct LockPathsTool;
-#[async_trait]
-impl Tool for LockPathsTool {
-    // This Mac's files.
-    fn reaches_host(&self) -> bool {
-        true
-    }
-    fn name(&self) -> &'static str {
-        "lock_paths"
-    }
-    fn description(&self) -> &'static str {
-        "Acquire exclusive write locks on a set of glob patterns to prevent races with sibling agents."
-    }
-    fn tier(&self) -> PermissionMode {
-        PermissionMode::Admin
-    }
-    fn args_schema(&self) -> Value {
-        json!({"type": "object"})
-    }
-    fn legacy_schema_entry(&self) -> Value {
-        json!({"name": "lock_paths"})
-    }
-    fn model_facing(&self) -> bool {
-        false
-    }
-    async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {
-        let args: LockPathsArgs = serde_json::from_value(call.args)
-            .map_err(|e| anyhow::anyhow!("invalid args for lock_paths: {}", e))?;
-        tools.lock_paths(args).await
-    }
-}
-
-pub struct UnlockPathsTool;
-#[async_trait]
-impl Tool for UnlockPathsTool {
-    // This Mac's files.
-    fn reaches_host(&self) -> bool {
-        true
-    }
-    fn name(&self) -> &'static str {
-        "unlock_paths"
-    }
-    fn description(&self) -> &'static str {
-        "Release locks acquired via lock_paths."
-    }
-    fn tier(&self) -> PermissionMode {
-        PermissionMode::Admin
-    }
-    fn args_schema(&self) -> Value {
-        json!({"type": "object"})
-    }
-    fn legacy_schema_entry(&self) -> Value {
-        json!({"name": "unlock_paths"})
-    }
-    fn model_facing(&self) -> bool {
-        false
-    }
-    async fn execute(&self, tools: &Tools, call: ToolCall) -> Result<ToolResult> {
-        let args: UnlockPathsArgs = serde_json::from_value(call.args)
-            .map_err(|e| anyhow::anyhow!("invalid args for unlock_paths: {}", e))?;
-        tools.unlock_paths(args).await
     }
 }

@@ -3,7 +3,7 @@
 //!
 //! The list comes from two sources, in order:
 //! 1. The built-in tool registry ([`super::builtin`]) — each registered
-//!    `Tool` whose `model_facing()` is true contributes name, description,
+//!    `Tool` this machine can run contributes name, description,
 //!    and args schema.
 //! 2. Plan-mode tools (`EnterPlanMode`, `ExitPlanMode`, `UpdatePlan`)
 //!    which are parsed as `ModelAction`s in `actions.rs` and don't have

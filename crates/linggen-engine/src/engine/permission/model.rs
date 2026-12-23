@@ -688,7 +688,7 @@ fn is_within(path: &str, root: &str) -> bool {
 /// Lookup order:
 /// 1. Built-in tools — `engine::tools::builtin_tier(name)`. Owns Read,
 ///    Write, Edit, Bash, Glob, Grep, Task, Skill,
-///    RunApp, lock_paths, unlock_paths, WebSearch, WebFetch, AskUser.
+///    RunApp, WebSearch, WebFetch, AskUser.
 /// 2. Plan-mode tools (`EnterPlanMode`, `ExitPlanMode`, `UpdatePlan`) —
 ///    routed through actions.rs, not Tools::execute, but still need a
 ///    permission tier for the gate.

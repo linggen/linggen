@@ -763,7 +763,7 @@ mod pins {
             assert_eq!(tool.name(), name);
             assert_eq!(tool.tier(), PermissionMode::Read, "{name}");
             assert!(!tool.cacheable(), "{name}");
-            assert!(tool.model_facing() && tool.offered().is_ok(), "{name}");
+            assert!(tool.offered().is_ok(), "{name}");
             assert_eq!(
                 tool.max_duration(),
                 Some(std::time::Duration::from_secs(300)),

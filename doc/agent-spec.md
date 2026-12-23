@@ -159,7 +159,6 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 | `AskUser`, `EnterPlanMode`, `ExitPlanMode`, `UpdatePlan` | Ask a structured question and manage plan or progress state |
 | `sense`, `recent_activity`, `note_write`, `note_done` | Read the room and activity log; keep agent-owned notes |
 | `agent_chat`, `Express`, `Voice`, `answer_prompt` | Forward once, move the avatar, set mute, relay a person's answer |
-| `lock_paths`, `unlock_paths` | Internal file locks, not model-facing |
 
 ### The tool catalogue
 

@@ -73,7 +73,7 @@ Redesign of the plan feature, aligned with Claude Code. Separates planning (read
 
 Tools available: `Read`, `Glob`, `Grep`, `WebSearch`, `WebFetch`, `AskUser`, `ExitPlanMode`, `Task`. `UpdatePlan` is not among them: the steps belong in the plan `ExitPlanMode` submits. A model that calls it anyway is told it is not available while planning, and nothing shows.
 
-Tools blocked (removed from API call): `Write`, `Edit`, `Bash`, `lock_paths`, `unlock_paths`, `Skill`.
+Tools blocked (removed from API call): `Write`, `Edit`, `Bash`, `Skill`.
 
 Model researches the codebase (directly or by delegating to a subagent via Task for complex tasks), then writes a self-contained markdown plan and calls `ExitPlanMode`. If the request turns out to change nothing, the model just answers; that reply ends plan mode. Delegation keeps the main agent's context clean — research results stay in the subagent's context, and only the analysis is returned.
 

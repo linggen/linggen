@@ -58,9 +58,6 @@ pub fn render_tool_result(r: &ToolResult) -> String {
         } => render_picture(caption, source, *seconds, saved.as_ref(), id),
         ToolResult::PictureFile { .. } => render_picture_file(r, true),
         ToolResult::Success(msg) => format!("success: {}", msg),
-        ToolResult::LockResult { acquired, denied } => {
-            format!("lock_result: acquired={:?}, denied={:?}", acquired, denied)
-        }
         ToolResult::AgentOutcome(outcome) => match outcome {
             crate::engine::AgentOutcome::None => {
                 "agent completed (no structured result)".to_string()

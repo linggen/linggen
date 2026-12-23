@@ -3,7 +3,7 @@ use super::{ToolResult, Tools};
 use anyhow::Result;
 use serde::Deserialize;
 use std::path::Path;
-use std::time::{Duration, SystemTime};
+use std::time::SystemTime;
 
 #[derive(PartialEq, Eq)]
 pub(super) struct FileStamp {
@@ -52,17 +52,6 @@ pub(super) struct EditFileArgs {
     pub(super) replace_all: Option<bool>,
 }
 
-#[derive(Debug, Deserialize)]
-pub(super) struct LockPathsArgs {
-    pub(super) globs: Vec<String>,
-    pub(super) ttl_ms: Option<u64>,
-}
-
-#[derive(Debug, Deserialize)]
-pub(super) struct UnlockPathsArgs {
-    pub(super) tokens: Vec<String>,
-}
-
 impl Tools {
     pub(super) fn record_seen_file(&self, path: &Path, stamp: std::io::Result<FileStamp>) {
         if let Ok(stamp) = stamp {
@@ -93,26 +82,6 @@ impl Tools {
         Ok(())
     }
 
-    pub(super) async fn enforce_write_access(&self, rel: &str) -> Result<()> {
-        if let (Some(manager), Some(agent_id)) = (&self.manager, &self.agent_id) {
-            // 1. Check path access
-            if !manager.is_path_allowed(&self.cwd(), agent_id, rel).await {
-                anyhow::bail!(
-                    "Path {} is outside the allowed WorkScope for agent {}",
-                    rel,
-                    agent_id
-                );
-            }
-
-            // 2. Check locks
-            let locked_by_other = manager.locks.lock().await.is_locked_by_other(agent_id, rel);
-            if locked_by_other {
-                anyhow::bail!("Path {} is locked by another agent", rel);
-            }
-        }
-        Ok(())
-    }
-
     pub(super) async fn write_file(&self, args: WriteFileArgs) -> Result<ToolResult> {
         let expanded = expand_file_tool_path(&args.path, dirs::home_dir().as_deref());
         let abs_path = Path::new(&expanded);
@@ -123,7 +92,6 @@ impl Tools {
             (abs_path.to_path_buf(), args.path.clone())
         } else {
             let rel = sanitize_rel_path(&self.cwd(), &args.path)?;
-            self.enforce_write_access(&rel).await?;
             let p = self.cwd().join(&rel);
             (p, rel)
         };
@@ -171,7 +139,6 @@ impl Tools {
             (abs_path.to_path_buf(), args.path.clone())
         } else {
             let rel = sanitize_rel_path(&self.cwd(), &args.path)?;
-            self.enforce_write_access(&rel).await?;
             let p = self.cwd().join(&rel);
             (p, rel)
         };
@@ -225,35 +192,6 @@ impl Tools {
             replaced,
             if replaced == 1 { "" } else { "s" }
         )))
-    }
-
-    pub(super) async fn lock_paths(&self, args: LockPathsArgs) -> Result<ToolResult> {
-        let (manager, agent_id) = match (&self.manager, &self.agent_id) {
-            (Some(m), Some(id)) => (m, id),
-            _ => anyhow::bail!("Locking requires AgentManager context"),
-        };
-
-        let ttl = Duration::from_millis(args.ttl_ms.unwrap_or(300_000)); // Default 5 min
-        let res = manager
-            .locks
-            .lock()
-            .await
-            .acquire(agent_id, args.globs, ttl);
-
-        Ok(ToolResult::LockResult {
-            acquired: res.acquired,
-            denied: res.denied,
-        })
-    }
-
-    pub(super) async fn unlock_paths(&self, args: UnlockPathsArgs) -> Result<ToolResult> {
-        let (manager, agent_id) = match (&self.manager, &self.agent_id) {
-            (Some(m), Some(id)) => (m, id),
-            _ => anyhow::bail!("Locking requires AgentManager context"),
-        };
-
-        manager.locks.lock().await.release(agent_id, args.tokens);
-        Ok(ToolResult::Success("Locks released".to_string()))
     }
 }
 

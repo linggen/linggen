@@ -1,5 +1,4 @@
 use crate::config::Config;
-use crate::engine::agent::locks::LockManager;
 use crate::engine::agent::record::{AgentSpec, AgentSpecFile};
 use crate::engine::agent::registry::AgentRegistry;
 use crate::engine::mission::MissionRegistry;
@@ -24,7 +23,6 @@ use tokio::time::Instant;
 use tracing::warn;
 
 pub mod event;
-pub mod locks;
 pub mod met;
 pub mod presence;
 pub(crate) mod mac_input;
@@ -45,7 +43,6 @@ pub struct AgentManager {
     /// The folders opened since the engine started, canonical: a file route
     /// reads under one of these or a session's own (`opened_folders`).
     opened: std::sync::Mutex<HashSet<PathBuf>>,
-    pub locks: Mutex<LockManager>,
     pub models: RwLock<Arc<ModelManager>>,
     /// Mission lookup. The daemon's loader implements it; editing and
     /// scheduling go through the loader the server holds, not through here.
@@ -387,7 +384,6 @@ impl AgentManager {
                 config: RwLock::new(config),
                 config_dir,
                 opened: Default::default(),
-                locks: Mutex::new(LockManager::new()),
                 models: RwLock::new(models),
                 missions,
                 skills,
@@ -898,20 +894,6 @@ impl AgentManager {
         // depth + max_depth itself based on the parent engine's depth.
         self.build_engine_for_agent(&project_root, &normalized_id, false)
             .await
-    }
-
-    pub async fn is_path_allowed(
-        &self,
-        project_root: &PathBuf,
-        agent_id: &str,
-        path: &str,
-    ) -> bool {
-        // Important: do NOT lock a live agent engine here.
-        // `write_file` is called while the engine mutex is already held by run_agent_loop,
-        // and re-locking that same engine causes a deadlock.
-        // All paths are currently allowed (no per-agent path restrictions).
-        let _ = (project_root, agent_id, path);
-        true
     }
 
     /// The agents that are here: every installed spec, less the ones that

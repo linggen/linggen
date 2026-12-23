@@ -48,7 +48,7 @@ pub struct Catalogue {
 
 fn folder(name: &str) -> Option<&'static str> {
     Some(match name {
-        "Read" | "Write" | "Edit" | "Glob" | "Grep" | "lock_paths" | "unlock_paths" => "files",
+        "Read" | "Write" | "Edit" | "Glob" | "Grep" => "files",
         "Bash" => "shell",
         "WebSearch" | "WebFetch" => "web",
         "ImageSearch" | "VideoSearch" | "GenerateImage" => "media",
