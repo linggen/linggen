@@ -9,7 +9,7 @@
 //! binary chunks:
 //!
 //! ```text
-//! → {"type":"put_begin","id","local_id","name","size","sha256","created_ms"[,"account"]}
+//! → {"type":"put_begin","id","local_id","name","size","sha256","created_ms"[,"role"][,"account"]}
 //! → <binary chunk> …                      (raw file bytes, in order)
 //! → {"type":"put_end","id"}
 //! ← {"type":"put_ok","id","bytes"} | {"type":"put_err","id","error"}
@@ -43,6 +43,8 @@ use tokio::io::AsyncWriteExt;
 pub(super) struct MediaTransfer {
     id: String,
     local_id: String,
+    /// Which part of the photo this is (`api::media::photo`).
+    role: String,
     name: String,
     declared_sha: String,
     declared_size: u64,
@@ -326,6 +328,11 @@ async fn begin(
     Ok(MediaTransfer {
         id,
         local_id,
+        role: msg
+            .get("role")
+            .and_then(Value::as_str)
+            .unwrap_or(crate::server::api::media::photo::CURRENT)
+            .to_string(),
         name,
         declared_sha,
         declared_size,
@@ -366,8 +373,9 @@ async fn finish(mut t: MediaTransfer) -> String {
     }
 
     // Same landing as the HTTP upload — one definition of "ingested".
-    let (local_id, name, tmp, size, created_ms) = (
+    let (local_id, role, name, tmp, size, created_ms) = (
         t.local_id.clone(),
+        t.role.clone(),
         t.name.clone(),
         t.tmp.clone(),
         t.received,
@@ -378,7 +386,7 @@ async fn finish(mut t: MediaTransfer) -> String {
     let media = t.media.clone();
     let placed = tokio::task::spawn_blocking(move || {
         crate::server::api::media::finalize_ingest(
-            &media, &local_id, &sha, created_ms, &name, &tmp, size, by,
+            &media, (&local_id, &role), &sha, created_ms, &name, &tmp, size, by,
         )
     })
     .await;
