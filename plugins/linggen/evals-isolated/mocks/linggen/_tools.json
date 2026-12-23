@@ -142,7 +142,7 @@
               "semantic",
               "episodic"
             ],
-            "description": "Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic."
+            "description": "Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. A life event (a move, job, birth, marriage, illness) lasts too: its own row, with date, places and reason. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic."
           },
           "scope": {
             "type": "string",
@@ -193,7 +193,7 @@
           },
           "occurred_at": {
             "type": "string",
-            "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day and TTL, never its rank."
+            "description": "RFC 3339 time the row is about — for an imported or promoted row; dates its day, never its rank or TTL."
           }
         },
         "additionalProperties": false,

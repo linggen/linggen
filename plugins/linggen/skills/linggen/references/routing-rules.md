@@ -81,6 +81,10 @@ dates, equipment, the people and animals around them.
   other detail to make the entry feel complete — fabricated specifics
   mislead every future retrieval.
 
+- A life event (a move, job, birth, marriage, illness) lasts too: its
+  own row, with date, places and reason. It happened, so it passes both questions
+  above; what the user did not say stays out, and is not asked for.
+
 - **Append at extraction; reconcile at retrieval.** When the user
   revises a fact, append a new timestamped row — don't overwrite the
   existing one. Reconciliation happens at read time: when multiple

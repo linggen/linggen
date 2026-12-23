@@ -757,6 +757,36 @@ fn the_tier_rule_is_one_constant() {
     assert!(found.is_empty(), "old tier wording in live files:\n{}", found.join("\n"));
 }
 
+/// The life-event sentence is one constant
+/// (`ling_mem::reminders::LIFE_EVENT_RULE`), part of the tier rule. The texts
+/// that judge or save by their own words say the same sentence: the dream's
+/// bar above all, which would undo what the rule kept. And no live file
+/// words it another way.
+#[test]
+fn the_life_event_rule_is_one_sentence() {
+    let rule = ling_mem::reminders::LIFE_EVENT_RULE;
+    assert!(ling_mem::reminders::TIER_RULE.contains(rule));
+    let prose = |text: &str| text.replace("\n> ", " ").split_whitespace().collect::<Vec<_>>().join(" ");
+    let references = "plugins/linggen/skills/linggen/references";
+    for file in [
+        "agents/memory.md".to_string(),
+        "agents/ling.md".to_string(),
+        format!("{references}/dream-flow.md"),
+        format!("{references}/routing-rules.md"),
+        format!("{references}/extractor-prompt.md"),
+        "doc/memory-spec.md".to_string(),
+    ] {
+        let text = prose(&std::fs::read_to_string(root().join(&file)).unwrap());
+        assert!(text.contains(rule), "{file} does not say the life-event rule");
+    }
+    for path in live_files() {
+        let Ok(text) = std::fs::read_to_string(&path) else { continue };
+        let text = prose(&text);
+        let opened = text.matches("A life event (").count();
+        assert_eq!(opened, text.matches(rule).count(), "{} words the life-event rule its own way", path.display());
+    }
+}
+
 /// What memory says to an agent outside a tool's text is memory's
 /// (`ling_mem::reminders`): the plugin's hooks print what an answer carries,
 /// and no hook or rules file keeps words of its own beside them — no text

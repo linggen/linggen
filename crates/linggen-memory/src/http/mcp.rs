@@ -45,7 +45,7 @@ const SERVER_NAME: &str = "memory";
 /// a save live here; the long form, with examples and the cleanup taxonomy,
 /// is the memory skill. `instructions_fit_claude_codes_cap` holds the line.
 const INSTRUCTIONS: &str = concat!(
-    r#"The user's memory, shared by Claude Code, Codex, OpenClaw and Linggen. Save what makes a future session predict the user better — the person, not the task.
+    r#"The user's memory, shared by all their agents. Save the person, not the task: what helps predict them.
 
 # Tiers
 - core (their profile) — always loaded: name, role/job, location, timezone, languages, family/pets.
@@ -58,17 +58,17 @@ const INSTRUCTIONS: &str = concat!(
 - Before a core/semantic add, memory_search the subject; same claim in other words = conflict.
 - Your own rows (from=agent): merge into one current-truth row via memory_add + replace_ids, never add then delete.
 - The user's rows (from=user): ask first, showing each row's full text and date; then replace_ids + user_directed:true. Never from your own inference.
-- What the user said is from=user. A status row goes to episodic, even when it replaces a semantic one.
+- The user's words are from=user. A status row is episodic, even when it replaces a semantic one.
 - "remember / forget / update X", in any language: search, act, user_directed:true.
 - Anchor relative time to dates ("last month" → "2026-08").
 - A row's scope is the directory it is about (default: the host's cwd); pass scope (one of "Memory scopes here") otherwise, global:true when it is about the person.
-- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true and a one-line summary (≤ 80 chars); the index loads it at session start.
+- A standing rule the user states ("always…", "以后都…"): tier=semantic, user_directed:true and a one-line summary (≤ 80 chars); the index loads it at start.
 - Never save secrets or file bodies you can re-read.
 
 # Recall
 Search when the question may touch past preferences, decisions or gotchas. Show each fact you use: "From memory (3 months ago): …". Never pass type or from to memory_search unless asked.
 
-Full rules and examples: the memory skill."#,
+Full rules: the memory skill."#,
 );
 
 pub fn router() -> Router<SharedState> {
@@ -639,7 +639,7 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "882dd8bfc15a6f78"),
-            ("memory_add", "2629430d0c097b83"),
+            ("memory_add", "ae3091615937879e"),
             ("memory_update", "ae152ab57eba9ad1"),
             ("memory_delete", "1237fd6a0622faa7"),
             ("memory_upkeep", "594b531200701593"),
@@ -655,7 +655,7 @@ mod tests {
             .collect();
         assert_eq!(actual, want, "actual:\n{}", shown.join("\n"));
         let text = fingerprint(&Value::String(INSTRUCTIONS.to_string()));
-        assert_eq!(text, "4747bf2a9cb2e18a", "instructions changed: {text}");
+        assert_eq!(text, "0f46f205c23ecacb", "instructions changed: {text}");
     }
 
     /// `/mcp` publishes memory's six tools and nothing of the engine: no

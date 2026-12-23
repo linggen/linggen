@@ -80,14 +80,23 @@ The rule for every host is one constant, `ling_mem::reminders::TIER_RULE`
 `memory_add`'s `tier` and the capture reminder every turn:
 
 > Save with no tier (episodic): the nightly dream promotes only what is about
-> the person or how they work everywhere and will hold for months. Plans,
-> prices, release decisions, go-aheads and progress stay episodic, even in the
-> user's words. Only "remember this" or a stated standing rule goes straight
+> the person or how they work everywhere and will hold for months. A life event
+> (a move, job, birth, marriage, illness) lasts too: its own row, with date,
+> places and reason. Plans, prices, release decisions, go-aheads and progress stay
+> episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight
 > to semantic or core, with user_directed:true. Unsure: episodic.
 
 `replace_ids` keeps the losers' highest tier, so moving down needs `tier:
 "episodic"`. A repo check (`repo_check::the_tier_rule_is_one_file`) fails when
 a live file carries the old sentences or a fixture drifts from the server text.
+
+Its life-event sentence is a constant of its own (`LIFE_EVENT_RULE`): what
+changes a person's year is asked about long after (「搬家从记忆中取 …
+要在发生时记录」, 2026-12-23). The texts that judge or save by their own words
+(`agents/memory.md`, `agents/ling.md`, the plugin's runbooks) say the same
+sentence, held by `repo_check::the_life_event_rule_is_one_sentence`; the phone
+says it too (`phone-memory-spec.md`). Such a row is about the person (no
+scope), and nobody is asked questions to fill it in.
 
 - **Core** — a few high-confidence universals about the person (name, role,
   place, family). Always loaded; never scoped, never a work rule. ≤ 600 chars.
@@ -277,7 +286,10 @@ a live file carries the old sentences or a fixture drifts from the server text.
   page, the CLI, the `memory` agent's upkeep reading, a list and a get by id
   do not count. A search writes nothing: counts are kept in memory and written
   every ten minutes; a crash loses a few.
-- The sweep: a row past its life (now − updated-at > TTL) with `recalled` 0 is
+- A row's life is counted from when it was last written, never from when the
+  thing happened: a June move told in December has its full period. Which day
+  the dream judges it with is the day it happened (`memory/expiry.rs`).
+- The sweep: a row past its life (now − updated-at, else created-at, > TTL) with `recalled` 0 is
   deleted; otherwise `recalled` resets to 0 and updated-at to now (one more period).
 - Rows of a day the dream has not judged are never deleted.
 - The counter is used ONLY here — not for recall ranking, not for the prompt, not for

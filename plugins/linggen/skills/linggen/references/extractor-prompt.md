@@ -56,6 +56,8 @@ promote/delete call past-TTL. The bar is "useful later", not
   breed, or date. Fabricated detail misleads every future retrieval.
 - **Stamp ages against a date, not "now".** "3-year-old cat" →
   "has a cat, age 3 as of <YYYY-MM-DD from the session date>".
+- A life event (a move, job, birth, marriage, illness) lasts too: its
+  own row, with date, places and reason.
 - **One fact per row.** Pick the narrowest correct `--type` and
   `--from`.
 

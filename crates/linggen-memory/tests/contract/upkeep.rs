@@ -89,6 +89,7 @@ async fn sweep_removes_judged_rows_past_the_ttl() {
         .await;
     m.add(json!({"content": "Alex swam", "occurred_at": local_noon(&days_ago(41))}))
         .await;
+    m.written_ago(&id(&judged), 40).await;
     m.add(json!({"content": "Alex kept a diary", "tier": "semantic", "user_directed": true, "occurred_at": local_noon(&old)})).await;
     assert_eq!(
         m.ok("sweep", json!({"dry_run": true})).await,
@@ -160,7 +161,32 @@ async fn a_row_filed_while_a_day_is_dreamed_stays_unjudged() {
         )
         .await;
     assert_eq!(done["done"], json!(true));
+    for row in [&seen, &late] {
+        m.written_ago(&id(row), 40).await;
+    }
     assert_eq!(m.ok("sweep", json!({})).await["removed"], 2);
+}
+
+/// A thing told months after it happened, and dated so: its day is long
+/// past, but the night that judges it does not sweep it. It has a full
+/// period from the telling, as any row has.
+#[tokio::test]
+async fn a_row_told_late_is_not_swept_the_night_it_is_judged() {
+    let m = Mem::start().await;
+    let june = days_ago(205);
+    let told = m
+        .add(json!({"content": "Alex moved from Toronto to Halifax that day, for a new job",
+            "from": "user", "occurred_at": local_noon(&june)}))
+        .await;
+    m.ok("remember_day", json!({"date": june})).await;
+    let days = m.ok("days", json!({"from": june, "to": june})).await;
+    assert_eq!((&days["days"][0]["dreamed"], &days["days"][0]["past_ttl"]), (&json!(true), &json!(0)));
+    assert_eq!(m.ok("list", json!({"past_ttl": true})).await, json!([]));
+    assert_eq!(m.ok("sweep", json!({})).await["removed"], 0);
+
+    m.written_ago(&id(&told), 31).await;
+    assert_eq!(m.ok("list", json!({"past_ttl": true})).await[0]["id"], json!(id(&told)));
+    assert_eq!(m.ok("sweep", json!({})).await["removed"], 1);
 }
 
 #[tokio::test]
