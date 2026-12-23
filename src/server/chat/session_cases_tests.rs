@@ -234,6 +234,86 @@ fn days() -> Vec<Value> {
     .collect()
 }
 
+/// `past_talk` on the days of a made-up person: what each question answers.
+fn past_talk() -> Value {
+    use crate::state_fs::past_talk::{answer, Line, DAY, DESCRIPTION, TOOL, WORDS};
+    let line = |who: &str, said: &str| Line {
+        who: who.into(),
+        said: said.into(),
+        at: None,
+    };
+    let long = format!("{}The spare key is under the blue pot.{}", "It rained again. ".repeat(30), " Then it stopped.".repeat(30));
+    let at_an_app = Line {
+        at: Some("cfo".into()),
+        ..line("them", "Lunch was 14 dollars.")
+    };
+    let days: Vec<(&str, Vec<Line>)> = vec![
+        ("2026-12-22", vec![line("them", "Is the flight on time today?")]),
+        (
+            "2026-12-21",
+            vec![
+                line("them", "My sister Mia is flying in on Thursday, her flight lands at 6:40 pm."),
+                line("ling", "That sounds fun! Shall I remind you to leave for the airport?"),
+                line("them", "She is allergic to peanuts."),
+                line("yinyue", "Then no satay for Mia."),
+                at_an_app,
+            ],
+        ),
+        (
+            "2026-12-19",
+            vec![
+                line("them", "妹妹周四的航班晚上六点四十到。"),
+                line("ling", "好，我记下了。"),
+                line("them", &long),
+            ],
+        ),
+        (
+            "2026-12-01",
+            (0..40).map(|i| line("ling", &format!("{i}: {}", "a long evening ".repeat(20)))).collect(),
+        ),
+        ("2026-11-30", vec![]),
+    ];
+    let on = |iso: &str| iso.parse::<chrono::NaiveDate>().unwrap();
+    let today = on("2026-12-22");
+    let kept: Vec<_> = days.iter().map(|(iso, _)| on(iso)).collect();
+    let read = |day| days.iter().find(|(iso, _)| on(iso) == day).map(|(_, lines)| lines.clone()).unwrap_or_default();
+    let asks: Vec<(&str, Option<&str>, Option<&str>)> = vec![
+        ("yesterday", Some("yesterday"), None),
+        ("a day by its date", Some("2026-12-19"), None),
+        ("a day too long to be read whole", Some("2026-12-01"), None),
+        ("today, when it is asked for", Some(" Today "), None),
+        ("a day nothing is kept of", Some("2026-12-20"), None),
+        ("a day kept with nothing said in it", Some("2026-11-30"), None),
+        ("a day that is none", Some("last week"), None),
+        ("a date in another shape", Some("2026-1-5"), None),
+        ("neither", None, None),
+        ("empty is not given", Some(""), Some(" ")),
+        ("words, the best line first, and none of today", None, Some("sister flight land time")),
+        ("words in another case, a number", None, Some("MIA 6:40")),
+        ("Chinese words, by their pairs", None, Some("妹妹航班几点")),
+        ("words deep in a long line", None, Some("spare key")),
+        ("words nobody said", None, Some("dentist zebra")),
+        ("only common words", None, Some("what did you say")),
+        ("words in one day", Some("2026-12-21"), Some("lunch")),
+        ("words in one day that has none", Some("yesterday"), Some("spare key")),
+    ];
+    let cases: Vec<Value> = asks
+        .into_iter()
+        .map(|(name, day, words)| json!({"name": name, "day": day, "words": words, "answer": answer(day, words, today, &kept, read)}))
+        .collect();
+    let kept: serde_json::Map<String, Value> = days
+        .iter()
+        .map(|(iso, lines)| {
+            let lines = lines.iter().map(|l| json!({"who": l.who, "said": l.said, "at": l.at})).collect();
+            (iso.to_string(), Value::Array(lines))
+        })
+        .collect();
+    json!({
+        "tool": TOOL, "description": DESCRIPTION, "day": DAY, "words": WORDS,
+        "today": today.to_string(), "kept": kept, "cases": cases,
+    })
+}
+
 /// The file as the engine says it now.
 fn exported() -> Value {
     let hands: serde_json::Map<String, Value> = crate::engine::turn_place::hands()
@@ -241,12 +321,13 @@ fn exported() -> Value {
         .map(|(name, tools)| (name.to_string(), json!(tools)))
         .collect();
     json!({
-        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level. days: which day a talk begun at a local clock belongs to (state_fs/day_session.rs day_of).",
+        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level. days: which day a talk begun at a local clock belongs to (state_fs/day_session.rs day_of). past_talk: the tool that reads an earlier day back (state_fs/past_talk.rs), its words, a few kept days and what each question of them answers.",
         "presets": presets(),
         "turns": TurnStart::exported(),
         "hands": hands,
         "narrowed": narrowed(),
         "days": days(),
+        "past_talk": past_talk(),
     })
 }
 

@@ -157,6 +157,7 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 | `WebSearch`, `WebFetch`, `ImageSearch`, `VideoSearch`, `GenerateImage` | Find sources, show real media or draw new pictures (`GenerateImage`: Linggen Cloud's `qwen-image-3.0`, subscribers only, $0.03 a picture — `models.md` § Linggen Cloud) |
 | `browser_open`, `browser_read`, `browser_act` | Navigate, inspect and act in the controlled browser; same catalogue as MCP |
 | `AskUser`, `EnterPlanMode`, `ExitPlanMode`, `UpdatePlan` | Ask a structured question and manage plan or progress state |
+| `past_talk` | Read back what was said on an earlier day of the daily chat: a day by date, or the nearest lines to some words |
 | `sense`, `recent_activity`, `note_write`, `note_done` | Read the room and activity log; keep agent-owned notes |
 | `agent_chat`, `Express`, `Voice`, `answer_prompt` | Forward once, move the avatar, set mute, relay a person's answer |
 
@@ -578,9 +579,11 @@ names the receiving app place; that does not move the phone's own thread.
 The phone's thread is a day's too, from 04:00 on its own clock. It takes up a
 new day when the app is opened again, or when something lands while nobody is
 looking; an open chat, a turn or a live talk past 04:00 stays in its day. A
-day that is over is kept on the phone, per account, and shown by scrolling up. Every
-turn of the new day, and a live voice, is told the last line said in the day before
-(the Mac's cut, 240 characters), and no more of it.
+day that is over is kept on the phone, per account, and shown by scrolling up; the
+menu on its line deletes it, with the pictures only it named. Every turn of the new
+day, and a live voice, is told the last line said in the day before (the Mac's cut,
+240 characters). The rest she reads with `past_talk`, the Mac's tool by name, words
+and answers, on the days this phone keeps; a live voice asks her text side for it.
 
 ## Implementation status
 

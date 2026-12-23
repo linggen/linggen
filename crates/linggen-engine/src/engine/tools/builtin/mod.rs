@@ -21,6 +21,7 @@ mod fs;
 mod image;
 mod media;
 mod notes;
+mod past_talk;
 mod pet;
 mod sense;
 mod tasks;
@@ -41,6 +42,7 @@ pub use fs::*;
 pub use image::*;
 pub use media::*;
 pub use notes::*;
+pub use past_talk::*;
 pub use pet::*;
 pub use sense::*;
 pub use tasks::*;
@@ -158,6 +160,7 @@ pub(super) fn registry() -> &'static [Arc<dyn Tool>] {
             Arc::new(VoiceTool),
             Arc::new(SenseTool),
             Arc::new(RecentActivityTool),
+            Arc::new(PastTalkTool),
             Arc::new(NoteWriteTool),
             Arc::new(NoteDoneTool),
             Arc::new(AnswerPromptTool),
@@ -357,6 +360,7 @@ mod max_duration_tests {
             "WebFetch",
             "sense",
             "recent_activity",
+            "past_talk",
             "answer_prompt",
             "agent_chat",
             "browser_open",

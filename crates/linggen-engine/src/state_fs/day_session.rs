@@ -9,6 +9,7 @@
 //! does: a full thread compacts, as every shared session's does.
 
 use super::sessions::{SessionMember, SessionMeta};
+use crate::account::data::DataAccount;
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Timelike};
 
 /// The hour, local, a new day begins.
@@ -48,6 +49,21 @@ pub fn id_for(day: NaiveDate, person: Option<&str>) -> String {
     match person.map(person_key).filter(|k| !k.is_empty()) {
         Some(key) => format!("{}{PERSON}{key}", id_of(day)),
         None => id_of(day),
+    }
+}
+
+/// The id the owner goes by while this Mac is signed out.
+pub const LOCAL_OWNER: &str = "__local__";
+
+/// The person this Mac's own days are kept under, standing as `mac` with
+/// the home account `home`: `None` is the home account's plain day
+/// ([`id_of`]); any other account's, and a signed-out Mac's once a home is
+/// kept, is its own.
+pub fn owner_key(mac: &DataAccount, home: Option<&DataAccount>) -> Option<String> {
+    match mac {
+        _ if home == Some(mac) => None,
+        DataAccount::Account(id) => Some(id.clone()),
+        DataAccount::Local => Some(LOCAL_OWNER.to_string()),
     }
 }
 
