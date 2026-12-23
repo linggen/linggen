@@ -16,7 +16,8 @@
 #   ./scripts/check.sh js       node tests for the shared page helpers
 #   ./scripts/check.sh plugin   the plugin's hook tests (plugins/linggen/hooks/tests)
 #   ./scripts/check.sh gate     the release gate's own tests (scripts/gate/parts.test.sh:
-#                               the parts runner, and the lock that it alone discovers parts)
+#                               the parts runner, and the lock that it alone discovers parts;
+#                               scripts/gate/takeover.test.sh: the rollback across a schema step)
 #   ./scripts/check.sh live [flags]
 #                               the live regression suite against the running
 #                               engine on 9527 (scripts/live-check.sh; --no-model
@@ -101,6 +102,7 @@ fi
 
 if [ "$what" = all ] || [ "$what" = gate ]; then
   step bash scripts/gate/parts.test.sh
+  step bash scripts/gate/takeover.test.sh
 fi
 
 [ "$fail" = 0 ] && echo "all checks passed" || echo "some checks failed"

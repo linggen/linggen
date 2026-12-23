@@ -214,6 +214,12 @@ engine that does not host memory puts `ling-mem.prev` back over the stand-in
 before that engine starts (it starts memory through `ling-mem`): the gate
 checks that the old daemon answers on 9528 with every row, including those
 written after the upgrade, and that rolling forward takes the store over again.
+Across a store schema step (2.2.1 → 3.1.0 on: v2 → v3; memory-spec.md) no older
+program opens the store, by design, so both rollbacks are judged by that: the
+old ling-mem ends with an error that names the store, nothing serves on 9528,
+every store file keeps its bytes, and rolling forward finds every row. Whether
+the schema stepped is read from the store, never from a version list; from
+3.1.0 on nothing steps and the rollback is checked in full.
 
 In place (2.3.0 on, `scripts/gate/vm/inplace.sh`): rows are written through
 the baseline engine's `/mem` (three long-term, one staged, one core), the
