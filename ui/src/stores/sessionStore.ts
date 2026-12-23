@@ -13,6 +13,7 @@ import { sessionApi } from '../lib/endpoints';
 import { newChatRequest } from '../lib/sessionBinding.mts';
 import { afterNewChat } from '../lib/sessionRoot.mts';
 import { removedIds } from '../lib/removedIds.mts';
+import { isRemembered } from '../lib/reopenChat.mts';
 
 const ACTIVE_SESSION_STORAGE_KEY = 'linggen:active-session';
 
@@ -49,7 +50,10 @@ interface SessionState {
 
   // Actions
   setSelectedProjectRoot: (root: string) => void;
-  setActiveSessionId: (id: string | null) => void;
+  /** Show a session. A page reopens it on its next load, unless it is a run's or `remember` is false (lib/reopenChat.mts). */
+  setActiveSessionId: (id: string | null, opts?: { remember?: boolean }) => void;
+  /** The person typed in it: it is the chat this page comes back to. */
+  rememberSession: (id: string) => void;
   setIsMissionSession: (val: boolean) => void;
   setActiveMissionId: (id: string | null) => void;
   setIsSkillSession: (val: boolean) => void;
@@ -91,12 +95,14 @@ export const useSessionStore = create<SessionState>((set, get) => ({
   boundParams: {},
 
   setSelectedProjectRoot: (root) => set({ selectedProjectRoot: root }),
-  setActiveSessionId: (id) => {
-    if (id) window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, id);
-    else window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+  setActiveSessionId: (id, opts) => {
+    const remember = opts?.remember !== false && isRemembered(get().allSessions.find((s) => s.id === id));
+    if (!id) window.localStorage.removeItem(ACTIVE_SESSION_STORAGE_KEY);
+    else if (remember) get().rememberSession(id);
     set({ activeSessionId: id });
     void refreshPendingAskFor(id);
   },
+  rememberSession: (id) => window.localStorage.setItem(ACTIVE_SESSION_STORAGE_KEY, id),
   setIsMissionSession: (val) => set({ isMissionSession: val }),
   setActiveMissionId: (id) => set({ activeMissionId: id }),
   setIsSkillSession: (val) => set({ isSkillSession: val }),

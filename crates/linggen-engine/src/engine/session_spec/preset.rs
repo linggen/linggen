@@ -17,9 +17,11 @@ pub enum Preset {
     Companion,
     /// A thread an agent hands a message into (`sess-handoff-…`).
     Handoff,
-    /// A mission's run, and the session it leaves.
+    /// A mission's run, and the session it leaves until a person types there
+    /// (`hands`).
     Mission,
-    /// An `agent_run` delegate, made by an external host.
+    /// An `agent_run` delegate, made by an external host, while no person
+    /// holds its session (`hands`).
     Delegate,
     /// An app's one-off job: bound to its own values or with tools withheld.
     OneOff,
@@ -131,11 +133,11 @@ fn old_claude(meta: &SessionMeta) -> bool {
 }
 
 fn mission_run(meta: &SessionMeta) -> bool {
-    meta.creator == "mission" || meta.mission_id.is_some()
+    !super::hands::is_held(meta) && (meta.creator == "mission" || meta.mission_id.is_some())
 }
 
 fn delegated(meta: &SessionMeta) -> bool {
-    meta.creator == "external"
+    !super::hands::is_held(meta) && meta.creator == "external"
 }
 
 fn day(meta: &SessionMeta) -> bool {

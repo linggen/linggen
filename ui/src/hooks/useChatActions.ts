@@ -357,7 +357,7 @@ export function useChatActions(
       if (sid) useServerStore.getState().setPendingSend(sid, true, agentToUse);
       // The hint answered the turn before this one.
       if (sid) useSuggestionStore.getState().clearHint(sid);
-      const { isMissionSession, activeMissionId } = useSessionStore.getState();
+      if (sid && onMainPage()) useSessionStore.getState().rememberSession(sid);
       const skillName = pageSkillName();
       const sessionModel = useUiStore.getState().sessionModel;
       const data = await getTransport().sendChat({
@@ -365,11 +365,10 @@ export function useChatActions(
         agent_id: addressed,
         // A mode only once this page picked one; else the engine starts the turn in its default mode.
         ...(sid && useApproval.getState().choices.has(sid)
-          && picksMode(useSessionStore.getState().allSessions.find(s => s.id === sid), !!skillName || isMissionSession)
+          && picksMode(useSessionStore.getState().allSessions.find(s => s.id === sid), !!skillName)
           ? { approval_mode: useApproval.getState().choices.get(sid) } : {}),
         message: userMessage,
         session_id: sid,
-        ...(isMissionSession && activeMissionId ? { mission_id: activeMissionId } : {}),
         ...(skillName ? { skill_name: skillName } : {}),
         ...(sessionModel ? { model_id: sessionModel } : {}),
         ...(images && images.length > 0 ? { images } : {}),

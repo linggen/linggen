@@ -4,6 +4,7 @@
 //! change, the server pushes a single `PageState` message over the WebRTC
 //! control data channel at 0.5 Hz (every 2 seconds), only when state changed.
 
+use crate::server::chat::hands::row_as_typed;
 use crate::server::{model_list::Listed, ServerState};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -214,19 +215,29 @@ fn queued_entries(
 /// `coding: true` (`preset::codes`: it follows the folder), and a
 /// session that takes an approval mode `takes_approval: true`
 /// (`Preset::takes_approval`) — the rules are the spec's, told to the page
-/// so it does not keep a copy.
-fn session_row(s: crate::state_fs::sessions::SessionMeta) -> Option<serde_json::Value> {
-    use crate::engine::session_spec::{codes, preset_of};
+/// so it does not keep a copy. `s` is the session as a line typed there now
+/// finds it (`chat::hands::row_as_typed`): its members and its approval mode
+/// are what the person would talk with. Who made it is `kept`'s word, and a
+/// session its run still leads is marked `run: true`: a page never reopens
+/// it by itself as the person's chat.
+fn session_row(
+    s: crate::state_fs::sessions::SessionMeta,
+    kept: &crate::state_fs::sessions::SessionMeta,
+) -> Option<serde_json::Value> {
+    use crate::engine::session_spec::{codes, hands, preset_of, Preset};
     let updated_at = s.updated_at;
     let day = crate::server::day_session::is_day(&s.id);
     let coding = codes(&s);
-    let takes_approval = preset_of(&s).takes_approval(&s.creator);
+    let takes_approval = preset_of(&s).takes_approval(hands::owner_word(&s));
+    let run = matches!(preset_of(kept), Preset::Mission | Preset::Delegate);
     let mut v = serde_json::to_value(s).ok()?;
     v["updated_at"] = serde_json::Value::from(updated_at);
+    v["creator"] = serde_json::Value::from(kept.creator.as_str());
     for (key, on) in [
         ("day", day),
         ("coding", coding),
         ("takes_approval", takes_approval),
+        ("run", run),
     ] {
         if on {
             v[key] = serde_json::Value::Bool(true);
@@ -348,7 +359,7 @@ pub async fn build_page_state(
                 sessions
                     .into_iter()
                     .filter(|s| crate::server::day_session::may_enter_kept(s, viewer))
-                    .filter_map(session_row)
+                    .filter_map(|s| session_row(row_as_typed(&state.manager, s.clone()), &s))
                     .collect(),
             );
         }
@@ -645,6 +656,36 @@ mod tests {
     use crate::engine::events::QueuedChatItem;
     use std::collections::HashMap;
 
+    /// The row of a session no line would take over.
+    fn row_of(meta: crate::state_fs::sessions::SessionMeta) -> Option<serde_json::Value> {
+        session_row(meta.clone(), &meta)
+    }
+
+    /// A run's row says who a line typed there talks with — Ling, in the
+    /// person's approval mode — and still who made it; it is a run's until
+    /// they do.
+    #[test]
+    fn a_runs_row_shows_who_a_typed_line_talks_with() {
+        use crate::engine::session_spec::hands;
+        for creator in ["mission", "external"] {
+            let kept = crate::state_fs::sessions::SessionMeta {
+                id: "sess-9-m".into(),
+                creator: creator.into(),
+                agents: vec![crate::state_fs::sessions::SessionMember::new("memory")],
+                ..Default::default()
+            };
+            let mut typed = kept.clone();
+            hands::take(&mut typed);
+            let row = session_row(typed.clone(), &kept).unwrap();
+            assert_eq!(row["agents"][0]["id"], "ling");
+            assert_eq!(
+                (&row["creator"], &row["takes_approval"], &row["run"]),
+                (&creator.into(), &true.into(), &true.into())
+            );
+            assert!(row_of(typed).unwrap().get("run").is_none(), "theirs now");
+        }
+    }
+
     /// The top bar's ChatGPT allowance follows the engine's sign-in answer:
     /// a `chatgpt_oauth` model on another provider counts, a Linggen Cloud
     /// one on the `chatgpt` provider does not.
@@ -673,8 +714,8 @@ mod tests {
             effort: effort.map(Into::into),
             ..Default::default()
         };
-        assert_eq!(session_row(meta(Some("high"))).unwrap()["effort"], "high");
-        assert!(session_row(meta(None)).unwrap().get("effort").is_none());
+        assert_eq!(row_of(meta(Some("high"))).unwrap()["effort"], "high");
+        assert!(row_of(meta(None)).unwrap().get("effort").is_none());
     }
 
     #[test]
@@ -756,12 +797,12 @@ mod tests {
             id: "sess-day-2026-11-16".into(),
             ..Default::default()
         };
-        assert_eq!(session_row(day).unwrap()["day"], true);
+        assert_eq!(row_of(day).unwrap()["day"], true);
         let other = crate::state_fs::sessions::SessionMeta {
             id: "sess-1-a".into(),
             ..Default::default()
         };
-        assert!(session_row(other).unwrap().get("day").is_none());
+        assert!(row_of(other).unwrap().get("day").is_none());
     }
 
     /// The page is told which sessions take an approval mode and which are
@@ -778,7 +819,7 @@ mod tests {
             cwd: project.path().to_string_lossy().into(),
             ..Default::default()
         };
-        let chat = session_row(in_project("sess-1-a", "user", None)).unwrap();
+        let chat = row_of(in_project("sess-1-a", "user", None)).unwrap();
         assert_eq!(
             (chat["takes_approval"].clone(), chat["coding"].clone()),
             (true.into(), true.into())
@@ -789,7 +830,7 @@ mod tests {
             cwd: crate::paths::default_workspace().to_string_lossy().into(),
             ..Default::default()
         };
-        let plain = session_row(plain).unwrap();
+        let plain = row_of(plain).unwrap();
         assert_eq!(plain["takes_approval"], true);
         assert!(plain.get("coding").is_none());
         for (id, creator, skill) in [
@@ -797,7 +838,7 @@ mod tests {
             ("sess-3-c", "mission", None),
             ("sess-4-d", "external", None),
         ] {
-            let row = session_row(in_project(id, creator, skill)).unwrap();
+            let row = row_of(in_project(id, creator, skill)).unwrap();
             assert!(row.get("takes_approval").is_none(), "{id}");
         }
         // The owner's day takes a mode too, though the engine made it.
@@ -805,11 +846,11 @@ mod tests {
             chrono::NaiveDate::from_ymd_opt(2026, 12, 19).unwrap(),
             None,
         );
-        let day = session_row(in_project(&day_id, "agent", None)).unwrap();
+        let day = row_of(in_project(&day_id, "agent", None)).unwrap();
         assert_eq!(day["takes_approval"], true);
-        let app = session_row(in_project("sess-2-b", "skill", Some("dice"))).unwrap();
+        let app = row_of(in_project("sess-2-b", "skill", Some("dice"))).unwrap();
         assert!(app.get("coding").is_none());
-        let run = session_row(in_project("sess-4-d", "external", None)).unwrap();
+        let run = row_of(in_project("sess-4-d", "external", None)).unwrap();
         assert_eq!(run["coding"], true);
     }
 

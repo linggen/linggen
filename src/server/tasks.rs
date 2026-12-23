@@ -314,6 +314,21 @@ pub(crate) fn tell_marked(
     )
 }
 
+/// `agent`'s engine in `session`, for a turn told there; `None`: it has none.
+async fn engine_to_tell(
+    state: &super::ServerState,
+    session: &str,
+    root: &std::path::PathBuf,
+    agent: &str,
+) -> Option<std::sync::Arc<tokio::sync::Mutex<crate::engine::AgentEngine>>> {
+    let made = state
+        .manager
+        .get_or_create_session_agent(session, root, agent)
+        .await;
+    made.map_err(|error| tracing::warn!("[tasks] could not wake {agent} in {session}: {error}"))
+        .ok()
+}
+
 /// `started_in`: the place of the turn that started the task being told
 /// of — in a day's session its end is told there; else the session's own.
 async fn tell_in_place(
@@ -335,16 +350,8 @@ async fn tell_in_place(
         return;
     }
     let root = std::path::PathBuf::from(meta.project.clone().unwrap_or_else(|| meta.cwd.clone()));
-    let engine = match state
-        .manager
-        .get_or_create_session_agent(&session, &root, &agent)
-        .await
-    {
-        Ok(engine) => engine,
-        Err(error) => {
-            tracing::warn!("[tasks] could not wake {agent} in {session}: {error}");
-            return;
-        }
+    let Some(mut engine) = engine_to_tell(&state, &session, &root, &agent).await else {
+        return;
     };
     // A restart's own continue turn (`mark`) is never held back; any other
     // notice still waiting for its place when a restart freezes is kept in
@@ -423,6 +430,21 @@ async fn tell_in_place(
         }
     }
     drop(gate);
+    // The caller of a delegated run goes on with it where a person had typed:
+    // the session is the run's again, for this turn on.
+    if sender == super::mcp_agent::run_host(&meta) {
+        match super::chat::hands::give_back(&state.manager, &session).await {
+            Ok(false) => {}
+            Ok(true) => match engine_to_tell(&state, &session, &root, &agent).await {
+                Some(own) => engine = own,
+                None => return,
+            },
+            Err(error) => {
+                tracing::warn!("[tasks] {session} not given back to its caller: {error}");
+                return;
+            }
+        }
+    }
     // What kind of turn this is for the one it is told to: her turns have an
     // origin, every other agent's is answered as ever.
     // Her words are in the person's language, as for every turn of hers.

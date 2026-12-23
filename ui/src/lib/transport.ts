@@ -50,7 +50,6 @@ export interface ChatRequest {
   agent_id: string;
   message: string;
   session_id?: string | null;
-  mission_id?: string;
   model_id?: string;
   images?: string[];
   /** The words were spoken aloud at a page that heard them: the saved row is marked. */

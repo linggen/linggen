@@ -116,17 +116,15 @@ fn told_place(meta: Option<&crate::state_fs::sessions::SessionMeta>, key: Option
     TurnPlace::of_request(skill, meta)
 }
 
-/// Who a turn belongs to: "mission", "skill" or "user" — a mission's, else
-/// the app's its place stands in (`TurnPlace::of_request`: the page's skill
+/// Who a person's turn belongs to: "skill" or "user" — the app's its place
+/// stands in (`TurnPlace::of_request`: the page's skill
 /// for a new session; a session already bound to a skill stays the skill's
 /// whatever surface the turn came from). The main chat and the phone send no
 /// `skill_name`, and reading the request alone ran their turns in a skill
 /// session as the user's — the core block and a full biography recall landed
-/// in the skill's context.
-pub(super) fn turn_creator(mission_id: Option<&str>, place: &TurnPlace) -> &'static str {
-    if mission_id.is_some() {
-        return "mission";
-    }
+/// in the skill's context. Never a mission's: a line typed in a mission's
+/// session is the person's (`session_spec::hands`).
+pub(super) fn turn_creator(place: &TurnPlace) -> &'static str {
     if place.skill.is_some() {
         return "skill";
     }
@@ -154,9 +152,8 @@ mod tests {
     #[test]
     fn turn_creator_follows_the_request_for_a_new_session() {
         let health = TurnPlace::of_request(Some("health"), None);
-        assert_eq!(turn_creator(Some("dream"), &TurnPlace::home()), "mission");
-        assert_eq!(turn_creator(None, &health), "skill");
-        assert_eq!(turn_creator(None, &TurnPlace::of_request(None, None)), "user");
+        assert_eq!(turn_creator(&health), "skill");
+        assert_eq!(turn_creator(&TurnPlace::of_request(None, None)), "user");
     }
 
     #[test]
@@ -168,7 +165,6 @@ mod tests {
             ..Default::default()
         };
         let place = TurnPlace::of_request(None, Some(&game));
-        assert_eq!(turn_creator(None, &place), "skill");
-        assert_eq!(turn_creator(Some("dream"), &place), "mission");
+        assert_eq!(turn_creator(&place), "skill");
     }
 }

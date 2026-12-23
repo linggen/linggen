@@ -93,6 +93,8 @@ Locked by `routes::classes::tests::every_route_into_a_store_is_listed`, `every_s
 
 ## Session grants
 
+A mission's or delegated run's grants are the run's alone: a person who types in its session has their own, and is asked themselves ([a run's session](session.md#a-runs-session-once-a-person-types-there)).
+
 Each grant pairs a permission level with a scope: a directory and its children, or **all directories** (`*`). The most specific directory grant takes precedence; the all-directories grant is the fallback. Without a matching grant, the level is `chat`.
 
 | Level | Agent capability |

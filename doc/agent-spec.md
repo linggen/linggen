@@ -44,7 +44,10 @@ file is gone goes on with what it had.
 ### Who answers
 
 An explicit address goes to that member. Otherwise Ling answers when seated,
-else the table's first member. No classifier chooses between them. Keep a
+else the table's first member. A line typed in the session a mission or a
+finished delegated run left is Ling's too, with her full tools
+([a run's session](session.md#a-runs-session-once-a-person-types-there)).
+No classifier chooses between them. Keep a
 visible, removable `@Yinyue` address when the conversation is with her; clearing
 it returns the next message to the default responder. A companion moment can
 wake her without waking Ling. See [Addressing an agent](session.md#addressing-an-agent)

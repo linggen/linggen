@@ -11,6 +11,7 @@ mod apply;
 pub mod delegate;
 mod driver;
 mod grants;
+pub mod hands;
 mod preset;
 
 pub use driver::Driver;
@@ -318,7 +319,7 @@ impl SessionSpec {
             permission: row.permission,
             context,
             model_fallback: meta.model_fallback,
-            creator: Some(meta.creator.clone()),
+            creator: Some(hands::owner_word(meta).to_string()),
             policy,
             ceiling: None,
             driver: Driver::Typed,

@@ -85,7 +85,7 @@ function useBarView(sessionId: string, width: number): BarView {
   const roomPermission = useUserStore((s) => s.userPermission);
   const session = useSessionStore((s) => s.allSessions.find((item) => item.id === sessionId) ?? s.appSessions.find((item) => item.id === sessionId));
   const appSkill = useSessionStore((s) => (s.isSkillSession ? s.activeSkillName : null));
-  const atAPlace = useSessionStore((s) => s.isSkillSession || s.isMissionSession);
+  const atAPlace = useSessionStore((s) => s.isSkillSession);
   const pickedApproval = useApproval((s) => s.choices.get(sessionId) ?? null);
   const defaultApproval = useServerStore((s) => s.defaultApproval);
   const consumer = userType === 'consumer';
