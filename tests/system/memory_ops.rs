@@ -997,7 +997,7 @@ async fn hosts_reach_memory_at_the_one_door_and_the_engines_own_at_its_own() {
         ["memory_search", "memory_add", "memory_update", "memory_delete", "memory_upkeep", "task_get"]
     );
     let ops = &own["result"]["tools"][4]["inputSchema"]["properties"]["op"]["enum"];
-    assert_eq!(ops.as_array().map(Vec::len), Some(9), "{ops}");
+    assert_eq!(ops.as_array().map(Vec::len), Some(10), "{ops}");
     // The dream's lease is gone: an older runbook is told to go on without.
     for door in ["/mcp", "/mem/mcp"] {
         let lease = json!({"op": "dream_lease", "day": "2026-11-01", "holder": "claude-code@old", "action": "acquire"});
