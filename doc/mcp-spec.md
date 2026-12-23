@@ -105,7 +105,7 @@ only: the six memory tools, eleven upkeep ops). It is not for hosts.
 - **`task_get`** (read-only, built 2026-12-11) — the person's tasks: short-term
   rows with status `todo` or `active` (memory-spec.md § Tasks). No arguments:
   the open ones, `active` first, then newest touched; `task_status` (`todo`,
-  `active`, `close`), `count` (default 20, at most 100), `task_id` (one row in
+  `active`, `close`), `count` (default 20; the store gives at most 1000), `task_id` (one row in
   full), `scope_root` (filled by the host: the rows a list there reads),
   `held_by` (a hook's own, hidden from models: a session's id — only the
   `active` tasks it wrote last, with a `reminder`). The

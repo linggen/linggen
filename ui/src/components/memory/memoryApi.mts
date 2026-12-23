@@ -80,7 +80,7 @@ export interface Tasks {
 export interface Brief { text: string; isDefault: boolean }
 
 /** The most tasks one list asks for (the store's own cap). */
-export const TASKS_MAX = 100;
+export const TASKS_MAX = 1000;
 
 export interface MemoryDay {
   date: string; state?: string; dreamed?: boolean; scanned?: boolean; rows: number; unjudged: number; past_ttl: number;
