@@ -123,3 +123,17 @@ fn who_reads_whose_days() {
         Some(day_session::LOCAL_OWNER.into())
     );
 }
+
+/// Work another agent handed over reads no day of the person's, unless the
+/// person spoke in it; a `Task` child reads none.
+#[test]
+fn a_brief_reads_no_day() {
+    let mut tools = Tools::new(std::env::temp_dir()).unwrap();
+    assert!(tools.days_of().is_some());
+    tools.delegated_session = true;
+    assert_eq!(tools.days_of(), None);
+    tools.person_spoke = true;
+    assert!(tools.days_of().is_some());
+    tools.set_delegation_depth(1);
+    assert_eq!(tools.days_of(), None);
+}

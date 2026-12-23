@@ -683,7 +683,14 @@ impl Tools {
     }
 
     /// Whose kept days this run may read back (`session_policy::days_under`).
+    /// None for work another agent handed over, unless the person spoke in it,
+    /// and none for a `Task` child: a person's talk with Ling is not a brief's
+    /// to read.
     pub fn days_of(&self) -> Option<Option<String>> {
+        let handed = self.delegated_session && !self.person_spoke;
+        if handed || self.delegation_depth() > 0 {
+            return None;
+        }
         crate::engine::session_policy::days_under(self.session_policy.as_ref())
     }
 
