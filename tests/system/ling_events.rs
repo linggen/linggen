@@ -151,6 +151,26 @@ async fn look(w: &World) {
     w.api.get("/api/account").await;
 }
 
+/// [`look`], waiting until that read is kept: an engine stopped before then
+/// takes its next read as the account's first.
+async fn look_kept(w: &World) {
+    look(w).await;
+    let file = w.home.linggen_home().join("ling-events/events.json");
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let kept = || {
+        let text = std::fs::read(&file).ok()?;
+        let record: serde_json::Value = serde_json::from_slice(&text).ok()?;
+        record["subscribed"].as_bool()
+    };
+    while kept().is_none() {
+        assert!(
+            Instant::now() < deadline,
+            "the account's read was never kept"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 /// The model calls a kickoff holding `fact` opened, scripted or not.
 fn told(w: &World, fact: &str) -> Vec<String> {
     w.model
@@ -561,7 +581,7 @@ async fn where_no_model_can_answer_a_row_stands_and_no_error() {
     };
     let mut w =
         World::start_with_home(setup, |home| write_account(&home.linggen_home(), "u-a")).await;
-    look(&w).await;
+    look_kept(&w).await;
     for (says, row) in [
         (spent("day"), "allowance is used up"),
         (ended("canceled"), "subscription has ended"),
