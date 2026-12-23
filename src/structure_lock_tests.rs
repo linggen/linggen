@@ -109,10 +109,8 @@ const OFFER_WRITER: &str = "src/server/resident/spoken.rs::keep_row";
 /// the wire mapping, and her writer handing the row's to its live message.
 /// The rest are other types' fields, listed so a new reader is looked at.
 const OFFER_READS: &[&str] = &[
-    // A row's: read off it, then put on its meta.
-    "src/server/api/row_meta.rs::of",
-    "src/server/api/row_meta.rs::onto",
-    "src/server/api/row_meta.rs::onto",
+    // A row's: put on its meta.
+    "src/server/api/page_rows.rs::meta_of",
     // An app moment's key, as its request named it.
     "src/server/api/yinyue.rs::event_handler",
     // Her writer, handing the row's offers to its live message.
@@ -959,7 +957,7 @@ fn the_scan_finds_a_rows_mark_but_not_another_structs_nor_test_fixtures() {
 fn a_rows_offers_are_written_by_her_row_writer_and_read_for_the_wire_in_one_place() {
     let found = production();
     assert_eq!(found.offer_marks, [OFFER_WRITER], "a row's `offers` are `Vec::new()`, or her labelled offers in `spoken::keep_row`");
-    assert_eq!(found.offer_reads, OFFER_READS, "a row's `offers` reach a page through `api::row_meta` alone; any other `.offers` read: look at it, then list it");
+    assert_eq!(found.offer_reads, OFFER_READS, "a row's `offers` reach a page through `api::page_rows` alone; any other `.offers` read: look at it, then list it");
 }
 
 #[test]

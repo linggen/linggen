@@ -839,7 +839,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...(meta.via_note ? { viaNote: String(meta.via_note) } : {}),
               // A day's session: the place it was written in, for the page to fold.
               ...(typeof meta.place === 'string' ? { place: meta.place } : {}),
-              // Her offers on her line, each a button under her label (`api::row_meta`).
+              // Her offers on her line, each a button under her label (`api::page_rows`).
               ...(!isUser && Array.isArray(meta.offers) && meta.offers.length ? { offers: meta.offers as OfferButton[] } : {}),
               // Yinyue told of this reply aloud while the person was away.
               ...(toldOf(meta) ? { toldAloud: toldOf(meta) } : {}),

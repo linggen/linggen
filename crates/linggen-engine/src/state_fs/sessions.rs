@@ -454,7 +454,7 @@ pub struct ChatMsg {
     /// Her offers on this line of hers, each under her label: buttons a page
     /// draws under her words (`doc/perception-spec.md` §5). Written by her one
     /// row writer (`resident::spoken::keep_row`) and read for the wire by
-    /// `api::row_meta` alone (`structure_lock_tests.rs`). Rows before
+    /// `api::page_rows` alone (`structure_lock_tests.rs`). Rows before
     /// 2026-12-20 kept her labels as `[offer N: label]` text in `content`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub offers: Vec<crate::perception::offer::Shown>,

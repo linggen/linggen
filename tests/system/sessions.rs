@@ -5,7 +5,7 @@
 use crate::support::engine::RunEnd;
 use crate::support::model::Agent;
 use crate::support::{snap, snap_text, text, tool, Setup, World};
-use serde_json::json;
+use serde_json::{json, Value};
 
 fn work_meta(w: &World, sid: &str) -> serde_json::Value {
     serde_norway::from_str(
@@ -907,4 +907,48 @@ api_key = "test-not-a-key"
     let back = json!({"session_id": sid, "effort": ""});
     assert_eq!(w.api.patch_status("/api/sessions", back).await, 200);
     assert!(work_meta(&w, &sid).get("effort").is_none());
+}
+
+/// One saved row reads the same from the three history doors — a project's
+/// chat, an app's and a mission's — with every mark it has: the pictures it
+/// carried, where it was said, that it was heard, her offers, a silent
+/// turn's calls.
+#[tokio::test]
+async fn a_saved_row_reads_the_same_from_every_history_door() {
+    let w = World::start(Setup::default()).await;
+    let sid = w.api.create_session(json!({"title": "Rows"})).await;
+    let row = |from: &str, to: &str, content: &str, more: Value| {
+        let mut row = json!({
+            "agent_id": "ling", "from_id": from, "to_id": to, "content": content,
+            "timestamp": 1_700_000_000, "is_observation": false,
+        });
+        row.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        format!("{row}\n")
+    };
+    let rows = [
+        row("user", "ling", "Look at this.", json!({
+            "images": ["a.png"], "client_id": "c-1", "via": "Phone", "via_note": "from the kitchen", "heard": true,
+        })),
+        row("yinyue", "user", "The field is ripe.", json!({
+            "run_id": "r-1", "offers": [{"label": "Go", "offer": {"kind": "open", "skill": "dice", "view": null}}],
+        })),
+        row("ling", "user", "SILENT", json!({"run_id": "r-2"})),
+        row("ling", "user", "Seen.", json!({"run_id": "r-3"})),
+    ];
+    let file = w.home.linggen_home().join("sessions").join(&sid).join("messages.jsonl");
+    std::fs::write(&file, rows.concat()).unwrap();
+
+    let chat = w.api.history(&sid, &w.work()).await["messages"].clone();
+    let shown = chat.as_array().unwrap();
+    assert_eq!(shown.len(), 3, "a silent reply of Ling's shows no row: {chat}");
+    let meta = &shown[0][0];
+    assert_eq!(meta["images"].as_array().map(Vec::len), Some(1), "{meta}");
+    assert_eq!((&meta["client_id"], &meta["via"], &meta["via_note"], &meta["heard"]), (&json!("c-1"), &json!("Phone"), &json!("from the kitchen"), &json!(true)));
+    assert_eq!(shown[1][0]["offers"][0]["label"], "Go", "{chat}");
+    for door in [
+        format!("/api/missions/sessions/state?mission_id=any&session_id={sid}"),
+        format!("/api/skill-sessions/state?skill=dice&session_id={sid}"),
+    ] {
+        assert_eq!(w.api.get(&door).await["messages"], chat, "{door}");
+    }
 }

@@ -3,7 +3,6 @@
 
 use crate::engine::agent::{AgentRunRecord, AgentRunStatus};
 use crate::engine::events::BackgroundTask;
-use crate::server::chat::run_calls;
 use crate::server::ServerState;
 use axum::{
     extract::{Json, Query, State},
@@ -324,75 +323,8 @@ pub(crate) async fn get_skill_session_state(
         return (StatusCode::GONE, crate::server::old_claude::READ_ONLY).into_response();
     }
 
-    // A day is shown to its own person, with each row's place.
-    let (messages, day) = crate::server::day_session::rows_for_page(
-        &state.manager,
-        &session_id,
-        &crate::server::person::Person::from_wire(query.user_id.as_deref()),
-    );
-
-    let running = run_calls::session_running(&state.manager, &session_id).await;
-    let mut mapped = run_calls::with_run_calls(
-        messages,
-        running,
-        |m, calls| {
-            if m.is_observation
-                || crate::engine::prompt::world::is_world_row(&m)
-                || crate::server::resident::is_engine_prompt(&m.from_id, &m.content)
-            {
-                return None;
-            }
-            let silent = crate::server::resident::is_silent_reply(&m.from_id, &m.content);
-            if silent && calls.is_empty() && m.from_id != "yinyue" {
-                return None;
-            }
-            let cleaned = match silent {
-                true => String::new(),
-                false => super::row_meta::words(
-                    &m.from_id,
-                    crate::engine::tool_render::sanitize_message_for_ui(&m.from_id, &m.content)?,
-                ),
-            };
-            let meta = serde_json::json!({
-                "id": format!("msg-{}", m.timestamp),
-                "from": m.from_id,
-                "to": m.to_id,
-                "ts": m.timestamp,
-                "task_id": null,
-                "client_id": m.client_id,
-                "via": m.via,
-                "via_note": m.via_note
-            });
-            let mut meta = crate::server::day_session::with_place(meta, &m, day.as_ref());
-            if silent {
-                meta["silent"] = true.into();
-            }
-            // Its marks (heard, her offers): the same in `workspace::get_workspace_state`.
-            super::row_meta::Marks::of(&m).onto(&mut meta);
-            let meta = crate::state_fs::session_images::with_urls(meta, &session_id, &m.images);
-            Some(serde_json::json!([
-                run_calls::with_tools(meta, m.run_id.as_deref(), calls),
-                cleaned
-            ]))
-        },
-        |run| serde_json::json!([run.meta(), ""]),
-    );
-    // A notice said aloud while the person was away marks its run's reply.
-    crate::server::resident::mark_rows(
-        &session_id,
-        mapped.iter_mut().filter_map(|row| row.get_mut(0)),
-    );
-
-    let refs = crate::engine::answer_refs::view::refs_for(
-        &state.manager.global_sessions,
-        &session_id,
-        mapped.iter().filter_map(|row| row[1].as_str()),
-    );
-    Json(serde_json::json!({
-        "messages": mapped,
-        "refs": refs
-    }))
-    .into_response()
+    let asker = crate::server::person::Person::from_wire(query.user_id.as_deref());
+    Json(super::page_rows::of_session(&state, &session_id, &asker).await).into_response()
 }
 
 #[derive(Deserialize)]

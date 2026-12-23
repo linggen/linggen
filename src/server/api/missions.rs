@@ -1,6 +1,5 @@
 use crate::engine::permission::PermissionMode;
 use crate::extensions::missions::{self, MissionDraft, MissionPermission};
-use crate::server::chat::run_calls;
 use crate::server::{ServerEvent, ServerState};
 use axum::{
     extract::{Path, Query, State},
@@ -655,50 +654,8 @@ pub(crate) async fn get_mission_session_state(
         return Json(serde_json::json!({ "messages": [] })).into_response();
     };
 
-    let messages = state
-        .manager
-        .global_sessions
-        .get_chat_history(&session_id)
-        .unwrap_or_default();
-
-    let running = run_calls::session_running(&state.manager, &session_id).await;
-    let mut mapped = run_calls::with_run_calls(
-        messages,
-        running,
-        |m, calls| {
-            if m.is_observation {
-                return None;
-            }
-            let cleaned =
-                crate::engine::tool_render::sanitize_message_for_ui(&m.from_id, &m.content)?;
-            let meta = serde_json::json!({
-                "id": format!("msg-{}", m.timestamp),
-                "from": m.from_id,
-                "to": m.to_id,
-                "ts": m.timestamp,
-                "task_id": null,
-                "client_id": m.client_id
-            });
-            Some(serde_json::json!([
-                run_calls::with_tools(meta, m.run_id.as_deref(), calls),
-                cleaned
-            ]))
-        },
-        |run| serde_json::json!([run.meta(), ""]),
-    );
-    // A notice said aloud while the person was away marks its run's reply.
-    crate::server::resident::mark_rows(&session_id, mapped.iter_mut().filter_map(|row| row.get_mut(0)));
-
-    let refs = crate::engine::answer_refs::view::refs_for(
-        &state.manager.global_sessions,
-        &session_id,
-        mapped.iter().filter_map(|row| row[1].as_str()),
-    );
-    Json(serde_json::json!({
-        "messages": mapped,
-        "refs": refs
-    }))
-    .into_response()
+    let owner = crate::server::person::owner();
+    Json(super::page_rows::of_session(&state, &session_id, &owner).await).into_response()
 }
 
 #[derive(Deserialize)]

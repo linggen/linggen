@@ -245,16 +245,12 @@ mod one_entry {
         }
     }
 
-    /// Every history view marks its rows: a file that builds a page's rows
-    /// (`with_run_calls`) calls `mark_rows` as often.
+    /// One place turns saved rows into a page's, and it marks them.
     #[test]
     fn every_history_view_carries_the_marks() {
         let p = |a: &str, b: &str| format!("{a}{b}");
-        let mut views: Vec<(String, usize)> = count(&p("run_calls::with_", "run_calls("));
-        let mut marks: Vec<(String, usize)> = count(&p("resident::mark_", "rows("));
-        views.sort();
-        marks.sort();
-        assert!(views.len() >= 3, "{views:?}");
-        assert_eq!(marks, views, "a history view without the marks");
+        let views = count(&p("run_calls::with_", "run_calls("));
+        assert_eq!(views, [("src/server/api/page_rows.rs".to_string(), 1)], "another history view: use `api::page_rows::of_session`");
+        assert_eq!(count(&p("resident::mark_", "rows(")), views, "a history view without the marks");
     }
 }
