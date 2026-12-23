@@ -872,6 +872,9 @@ has the same bar: it can answer "nothing" while the row stands first.
   judges. The bar belongs to what is shown unasked.
 - **Unasked, two bars**: facts about the person 0.5, rows of work 0.7 as now. To be
   settled by the same measure, on a small store as well as a large one.
+- **A greeting recalls nothing**: what is said must hold about eight letters, a
+  Chinese, Japanese or Korean character counting as two, punctuation as none:
+  「好的」 no, 「我今年搬过家吗」 yes. One place for every host: `bars::says_enough`.
 - **A fact carries what it is for** (Hanli 2026-12-23: 「记录的时候, 能否加一个keyword,
   也就是记录recall的目标」 · 「但要agnet的AI模型有税务知识, 知道搬家和报税相关, 这个可能也是问题」).
   Two fields, embedded apart from the text, a row being as near as its nearest:

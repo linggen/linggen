@@ -5,13 +5,13 @@
 //! doc/phone-memory-spec.md § Recall). It has no embeddings, so its scores are
 //! its own; what it must share is here, built through the functions that decide
 //! it: the two bars, which one a row gets, how a text falls into words and
-//! which of them count. The phone's tests read a copy of `recall_cases.json`;
+//! which of them count, and what is too little to recall by. The phone's tests read a copy of `recall_cases.json`;
 //! this test fails when the file is not what memory does now.
 //!
 //! Rewrite it after a change on purpose:
 //! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh -p linggen-memory recall_cases`.
 
-use super::bars::{about_the_person, Bar, LIFE_BAR, WORK_BAR};
+use super::bars::{about_the_person, says_enough, Bar, LIFE_BAR, WORK_BAR};
 use super::hybrid::{boostable, tokenize};
 use super::scope::own_talk_dirs;
 use super::types::Memory;
@@ -96,6 +96,28 @@ fn words() -> Vec<Value> {
     .collect()
 }
 
+/// What a person says, and whether it holds enough to recall by.
+const SAID: [(&str, bool); 18] = [
+    ("ok", false),
+    ("Thanks!", false),
+    ("Hi there!!!", true),
+    ("My taxes", true),
+    ("好的", false),
+    ("好的！！！！！！", false),
+    ("你好", false),
+    ("早上好", false),
+    ("谢谢你", false),
+    ("晚安 ❤️❤️❤️", false),
+    ("ありが", false),
+    ("我要报税", true),
+    ("牙又疼了", true),
+    ("我今年搬过家吗", true),
+    ("好的ok", false),
+    ("猫 vet?", false),
+    ("이사했나요", true),
+    ("", false),
+];
+
 #[test]
 fn the_cases_the_phone_reads_are_what_memory_does() {
     let tenth = |bar: f32| (f64::from(bar) * 100.0).round() / 100.0;
@@ -103,6 +125,10 @@ fn the_cases_the_phone_reads_are_what_memory_does() {
         "bars": { "life": tenth(LIFE_BAR), "work": tenth(WORK_BAR) },
         "rows": rows(),
         "words": words(),
+        "enough": SAID.map(|(text, enough)| {
+            assert_eq!(says_enough(text), enough, "{text}");
+            json!({ "text": text, "enough": enough })
+        }),
     });
     let now = format!("{}\n", serde_json::to_string_pretty(&now).unwrap());
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join(FILE);

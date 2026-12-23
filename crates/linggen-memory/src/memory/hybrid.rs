@@ -155,7 +155,7 @@ fn script(c: char) -> Option<Script> {
 
 /// Han, kana, Hangul and their punctuation-free extensions: scripts written
 /// without spaces, indexed as character bigrams.
-fn is_cjk(c: char) -> bool {
+pub(super) fn is_cjk(c: char) -> bool {
     matches!(c as u32,
         0x3040..=0x30FF   // Hiragana, Katakana
         | 0x3400..=0x4DBF // CJK Extension A

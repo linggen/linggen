@@ -9,6 +9,7 @@
 //! - A number someone chose holds for every row: a caller's `min_score`, or
 //!   a setting moved off its default ([`chosen`]).
 
+use super::hybrid::is_cjk;
 use super::scope::{home, is_persons};
 use super::types::{Memory, MemoryType, Tier};
 
@@ -68,6 +69,27 @@ pub fn about_the_person(row: &Memory) -> bool {
         && !row.status.is_open()
         && row.tier != Tier::Core
 }
+
+/// Does what a person said hold enough to recall by? "ok", "thanks" and 好的 do
+/// not: their search would rank noise. A Chinese, Japanese or Korean character
+/// says about what two letters do, so 我今年搬过家吗 is a question and not a
+/// greeting; punctuation says nothing. The phone asks the same
+/// (`recall_cases.json`).
+pub fn says_enough(prompt: &str) -> bool {
+    let held: usize = prompt
+        .trim()
+        .chars()
+        .map(|c| match c {
+            _ if is_cjk(c) => 2,
+            _ if c.is_alphanumeric() || c.is_whitespace() => 1,
+            _ => 0,
+        })
+        .sum();
+    held >= ENOUGH_TO_RECALL
+}
+
+/// In letters: eight, or four characters of Chinese.
+const ENOUGH_TO_RECALL: usize = 8;
 
 #[cfg(test)]
 mod tests {

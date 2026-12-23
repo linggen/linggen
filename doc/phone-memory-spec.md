@@ -79,7 +79,7 @@ must come back"; this is what they mean on the phone.
   another day.
 - **One copy**: the uses and the empty words are the engine's files, and
   `recall_cases.json`, written by the engine's tests, holds the phone to the same
-  bars, kinds of row and words.
+  bars, kinds of row and words, and to what is too short to recall by.
 
 ## Cap
 

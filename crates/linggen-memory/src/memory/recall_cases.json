@@ -118,5 +118,79 @@
         "牙"
       ]
     }
+  ],
+  "enough": [
+    {
+      "text": "ok",
+      "enough": false
+    },
+    {
+      "text": "Thanks!",
+      "enough": false
+    },
+    {
+      "text": "Hi there!!!",
+      "enough": true
+    },
+    {
+      "text": "My taxes",
+      "enough": true
+    },
+    {
+      "text": "好的",
+      "enough": false
+    },
+    {
+      "text": "好的！！！！！！",
+      "enough": false
+    },
+    {
+      "text": "你好",
+      "enough": false
+    },
+    {
+      "text": "早上好",
+      "enough": false
+    },
+    {
+      "text": "谢谢你",
+      "enough": false
+    },
+    {
+      "text": "晚安 ❤️❤️❤️",
+      "enough": false
+    },
+    {
+      "text": "ありが",
+      "enough": false
+    },
+    {
+      "text": "我要报税",
+      "enough": true
+    },
+    {
+      "text": "牙又疼了",
+      "enough": true
+    },
+    {
+      "text": "我今年搬过家吗",
+      "enough": true
+    },
+    {
+      "text": "好的ok",
+      "enough": false
+    },
+    {
+      "text": "猫 vet?",
+      "enough": false
+    },
+    {
+      "text": "이사했나요",
+      "enough": true
+    },
+    {
+      "text": "",
+      "enough": false
+    }
   ]
 }
