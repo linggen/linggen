@@ -1191,12 +1191,17 @@ fn ensure_archived(
     file: &Waiting,
     dest: &Path,
 ) -> anyhow::Result<()> {
-    if !dest.exists() {
+    // The row says these bytes are there, and a phone deletes its photo on it:
+    // a file already under this name is read too, never taken for them.
+    let copied = !dest.exists();
+    if copied {
         std::fs::copy(staging_dir(media).join(file.staged), dest)?;
-        if sha256_file(dest)? != file.sha {
+    }
+    if sha256_file(dest)? != file.sha {
+        if copied {
             let _ = std::fs::remove_file(dest);
-            anyhow::bail!("archive copy failed hash verify");
         }
+        anyhow::bail!("archive copy failed hash verify");
     }
     let size = file.row.get("size").and_then(Value::as_u64).unwrap_or(0);
     let mut row =
@@ -1550,6 +1555,21 @@ mod tests {
                 "IMG_1.MOV = another day"
             ]
         );
+    }
+
+    /// Two parts that would bear one name: the second is not backed up, and
+    /// the photo is not called so on the first one's bytes.
+    #[test]
+    fn a_name_already_holding_other_bytes_is_no_backup() {
+        let mac = Mac::new();
+        let parts: &[Made] = &[
+            (CURRENT, Some("shown"), "IMG_5.MOV"),
+            ("movie", Some("other"), "IMG_5.MOV"),
+        ];
+        mac.sync("odd", "IMG_5.MOV", parts);
+        assert_eq!(backup_wireless(&mac.media).unwrap(), (1, 1));
+        assert_eq!(mac.archive(), ["IMG_5.MOV = shown"]);
+        assert!(!mac.whole("odd", "IMG_5.MOV", parts));
     }
 
     #[test]
