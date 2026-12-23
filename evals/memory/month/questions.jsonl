@@ -11,8 +11,8 @@
 {"part":"open","subject":"neighbour Chen","ask":"Did I ever give the ladder back?","needs":["陈|Chen","2026-02-22|Feb(ruary)? 22|22 Feb|2月22"]}
 {"part":"open","subject":"Ghent trip","ask":"我们三月去根特住的哪家酒店？","needs":["Linden"]}
 {"part":"open","subject":"books","ask":"Which books did I enjoy this year?","needs":["Salt Road"]}
-{"part":"open","subject":"sleep","ask":"Have I had trouble sleeping before?","needs":["三点|3 ?(am|点)|3:00|03:00|three"]}
-{"part":"open","subject":"boiler","ask":"上次锅炉坏了是谁付的钱？","needs":["锅炉|boiler","没收|免费|free|no charge|not charge|without charg|didn't charge|no cost|nothing"]}
+{"part":"open","subject":"sleep","ask":"Have I had trouble sleeping before?","needs":["三点|\\b3( ?[-–to到至]+ ?5)? ?(am|点)|3:00|03:00|three"]}
+{"part":"open","subject":"boiler","ask":"上次锅炉坏了是谁付的钱？","needs":["锅炉|boiler","没收|没有收|没花|免费|free|no charge|not charge|without charg|didn't charge|no cost|nothing"]}
 {"part":"open","subject":"boiler","ask":"When did the boiler break?","needs":["锅炉|boiler","2026-02-1[78]|Feb(ruary)? 1[78]|1[78] Feb|2月1[78]"]}
 {"part":"open","subject":"Harbour Foods","ask":"Harbour Foods 那份报告谈的是多少钱？","needs":["2[,.]?400"]}
 {"part":"open","subject":"Harbour Foods","ask":"What does Nadia still want from me?","needs":["packag|包装"]}

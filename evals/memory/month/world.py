@@ -2,7 +2,7 @@
 
 Everything lives under ~/.cache/linggen-daynotes; the person's store and the
 ports 9527 / 9528 are never touched. The engine runs in a sandbox that lets it
-reach this machine alone. Its model address is a recorder (below), so that the
+reach its own files and the local model alone. Its model address is a recorder (below), so that the
 exact request the engine composes can be replayed with another message."""
 import http.server, json, os, pathlib, re, signal, subprocess, threading, time, urllib.error, urllib.request
 
@@ -33,10 +33,16 @@ keep_alive = "30m"
 context_window = 65536
 supports_tools = true
 """
+# Ling has a shell here: neither the person's files nor their own Linggen may
+# be within its reach.
 SANDBOX = """(version 1)
 (allow default)
 (deny network-outbound (remote ip "*:*"))
-(allow network-outbound (remote ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:{port}") (remote ip "localhost:{recorder}"))
+(deny file-read* file-write* (subpath "{real}"))
+(allow file-read-metadata (subpath "{real}"))
+(allow file-read* file-write* (subpath "{home}"))
+(allow file-read* process-exec (literal "{binary}"))
 """
 
 
@@ -57,8 +63,9 @@ def http_json(method, url, body=None, timeout=100):
 
 
 class Recorder(http.server.BaseHTTPRequestHandler):
-    """Passes the engine's calls to the local model on, and keeps each body."""
-    bodies, protocol_version = [], "HTTP/1.0"
+    """Passes the engine's calls to the local model on, and keeps each body.
+    With `answer` set, no model is asked: that text is what it said."""
+    bodies, answer, protocol_version = [], None, "HTTP/1.0"
 
     def log_message(self, *_): pass
 
@@ -85,6 +92,12 @@ class Recorder(http.server.BaseHTTPRequestHandler):
         data = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         if self.path == "/api/chat":
             Recorder.bodies.append(json.loads(data))
+            if Recorder.answer:
+                said = {"message": {"role": "assistant", "content": Recorder.answer}, "done": True, "done_reason": "stop"}
+                self.send_response(200)
+                self.send_header("Content-Type", "application/x-ndjson")
+                self.end_headers()
+                return self.wfile.write(json.dumps(said).encode() + b"\n")
         self.relay(data)
 
 
@@ -103,7 +116,8 @@ class World:
             src = pathlib.Path.home() / ".cache/huggingface/hub/models--Qwen--Qwen3-Embedding-0.6B"
             subprocess.run(["cp", "-c", "-R", str(src), str(cache / "hub")], check=True)
         (data / "config/linggen.runtime.toml").write_text(CONFIG.format(port=PORT, recorder=RECORDER, model=self.model))
-        (W / "offline.sb").write_text(SANDBOX)
+        (W / "offline.sb").write_text(SANDBOX.format(port=PORT, recorder=RECORDER, real=pathlib.Path.home(),
+                                                      home=self.home, binary=pathlib.Path(self.binary).resolve()))
         self.recorder = http.server.ThreadingHTTPServer(("127.0.0.1", RECORDER), Recorder)
         threading.Thread(target=self.recorder.serve_forever, daemon=True).start()
         env = {"PATH": os.environ["PATH"], "USER": "alex", "HOME": str(self.home), "TMPDIR": os.environ.get("TMPDIR", ""),

@@ -36,7 +36,7 @@ pub const TOOLS: &[ToolDoc] = &[
     },
     ToolDoc {
         name: "memory_add",
-        description: "Save one row, never secrets. built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. When you save a standing rule, give it a one-line summary: it puts the row in its directory's index at once. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD HH:MM] why it is open\"; if such a row exists, memory_update it instead of adding another.",
+        description: concat!("Save one row, never secrets. ", crate::note_rule!(), " built/fixed/tried rows are placed episodic whatever tier is asked; a semantic row or profile (tier `core`) row is one conclusion + a file path, max 600 chars. The user's own words are from=user; without it the row is yours (agent). scope is the directory the row is about (one of the session's scope candidates), global:true when it is about the person. When you save a standing rule, give it a one-line summary: it puts the row in its directory's index at once. host, source_session, cwd and root are the host's to fill. Merge your own rows atomically with replace_ids, never add then delete; replacing a from=user row needs the user's answer and user_directed:true. occurred_at (RFC 3339) dates an imported or promoted row. A talk that ends undecided, or work not done yet, is kept as one row with status=todo and a line \"[YYYY-MM-DD HH:MM] why it is open\"; if such a row exists, memory_update it instead of adding another."),
         implicit_op: None,
     },
     ToolDoc {
@@ -407,7 +407,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // `dream` is the engine's stamp for its `memory` agent — accepted,
         // never shown to a model (`place::Warrant`). The dream's `summary`
         // only fills a missing one (`memory::index`).
-        hidden: &["skip_dedup", "force", "dream"],
+        // `notes`: the notes the dream wrote a fact from (`agents/memory.md`).
+        hidden: &["skip_dedup", "force", "dream", "notes"],
         stamps: &[
             Stamp::always("host"),
             Stamp::always("source_session"),
@@ -537,9 +538,10 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        // Sent by older runbooks; read by no one (the promoted count is the
+        // `dropped`: the dream's, named in its runbook. The other two are sent
+        // by older runbooks and read by no one (the promoted count is the
         // store's, and there is no lease).
-        hidden: &["holder", "promoted"],
+        hidden: &["dropped", "holder", "promoted"],
         stamps: &[],
         fixed: &[],
         check: Some(counts_rule),

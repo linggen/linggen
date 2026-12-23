@@ -595,14 +595,16 @@ It works on every machine, primary or replica.
    already staged it. This is what makes scanning a day again safe.
 4. **Judge each remaining candidate** — the encode step, by the rule of
    the day:
-   Ask of each remark, in the middle of work too: where else could this be
-   read in a year? Nowhere → note it, small things and unsure ones too:
-   what they did, missed, plan, buy or look for, the people around them,
-   what was agreed with a client or pupil; with day, names, amounts
-   (type=fact, from=user, global:true). In code, git, a document or an app
-   → no note, except why it was decided, what failed, how they like to
-   work. A life event (a move, job, birth, marriage, illness) lasts too:
-   its own row, with date, places and reason.
+   Ask of each remark, half a sentence inside a work request too: where
+   else could this be read in a year? Nowhere → note it, small things and
+   unsure ones too: what they did, missed, plan, buy, like or not, the
+   people around them, what was agreed with a client or pupil; a thing or
+   trip they have you look up is one they want: note it too. With day,
+   names, amounts (type=fact, from=user, global:true). In code, git, a
+   document or an app → no note. Why it was decided, what failed and how
+   they like to work stand in no code: note them. A life event (a move,
+   job, birth, marriage, illness) lasts too: its own row, with date,
+   places and reason.
    A reusable gotcha of the work is a row too (`learned`). Drop what is:
    - re-derivable from workspace files (code, configs, READMEs, a
      project's own `AGENTS.md` / `CLAUDE.md`) — the file is the source

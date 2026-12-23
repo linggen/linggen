@@ -167,8 +167,9 @@ core.
 Three rules decide whether a candidate earns its place. Routing (core
 vs long-term tier) is a separate concern — these rules answer only
 **should this be saved at all?** Memory never writes to project files
-(`AGENTS.md`, `CLAUDE.md`, code, docs); candidates that don't fit core
-or long-term are dropped.
+(`AGENTS.md`, `CLAUDE.md`, code, docs). They are for a long-term row; what is
+noted by day, with no tier, is the rule every turn's memory reminder carries
+(`references/routing-rules.md` § By day).
 
 1. **Don't memorize what lives in workspace files.** The agent reads
    them when needed. Putting the same content in memory creates a stale
@@ -203,7 +204,8 @@ dream decides.
 Detect these patterns semantically, not lexically — works in any
 language. *"我的猫叫 …"*, *"以后别再 …"* trigger the same routing.
 
-Skip activity descriptions, project-specific technical facts (drop —
+The person's own life, small things too, is a note (the reminder's rule).
+Skip activity of the work, project-specific technical facts (drop —
 the agent will read the code), inferred preferences, opinions without
 commitment.
 

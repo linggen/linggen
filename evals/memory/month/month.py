@@ -57,6 +57,7 @@ def record(o):
         (code / "src/lib.rs").write_text(CODE)
         for place, root in (("home", w.home), ("code", code)):
             Recorder.bodies.clear()
+            Recorder.answer = "Fine."
             w.chat(MARK, root=root)
             body = next(b for b in Recorder.bodies if b.get("tools") and MARK in json.dumps(b["messages"]))
             (o.dir / f"request-{place}.json").write_text(json.dumps(body, ensure_ascii=False, indent=1))
@@ -125,7 +126,8 @@ def told(o, message, steps=10):
 def capture(o):
     out = o.dir / "capture.jsonl"
     done = {(r["id"], r["try"]) for r in lines(out)}
-    todo = [m for m in month(o.part) if not o.sample or m["id"] in SAMPLE]
+    only = o.ids.split(",") if o.ids else SAMPLE if o.sample else None
+    todo = [m for m in month(o.part) if not only or m["id"] in only]
     for n in range(o.tries):
         for m in todo:
             if (m["id"], n) in done:
@@ -261,7 +263,8 @@ def verdict(r):
 
 def score_ask(o):
     asked = [r for r in lines(o.dir / "ask.jsonl") if o.part in ("all", r["part"])]
-    v = [verdict(r) for r in asked]
+    needs = {q["ask"]: q["needs"] for q in questions("all")}
+    v = [verdict(r | {"needs": needs[r["ask"]]}) for r in asked]
     if v:
         print(f"  of {len(v)} questions: came unasked {sum(x[0] for x in v)}, or she searched {sum(x[1] for x in v)}, answered right {sum(x[2] for x in v)}")
     if o.show:
@@ -287,6 +290,7 @@ def main():
     p.add_argument("--tries", type=int, default=1)
     p.add_argument("--minutes", type=float, default=9)
     p.add_argument("--sample", action="store_true")
+    p.add_argument("--ids", help="these messages alone, with commas")
     p.add_argument("--fresh", action="store_true")
     p.add_argument("--show", action="store_true")
     o = p.parse_args()

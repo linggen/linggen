@@ -42,7 +42,7 @@ Show this table whenever memory's fields are discussed.
 | `updated_at` | time | yes | store | last edit; the expiry and dream clock |
 | `occurred_at` | time | yes | store | when the thing happened, if not when written |
 | `expired_at` | time | yes | store | when a merge or digest retired the row; empty = live |
-| `superseded_by` | text | yes | store | the row that replaced it |
+| `superseded_by` | text | yes | store | the row that replaced it; on a live short-term note, the fact that says it (`ops/notes.rs`) |
 | `source_session` | text | yes | store | the session it came from |
 | `host` | text | yes | store | `linggen` · `claude-code` · `codex` · … |
 | `writer_host` | text | yes | store | the program of the session that wrote the row last; empty = read as `host` (see `writer_session`) |
@@ -91,18 +91,18 @@ The rule for every host is one constant, `ling_mem::reminders::TIER_RULE`
 (`crates/linggen-memory/src/ops/reminders.rs`), said by the server texts,
 `memory_add`'s `tier` and the capture reminder every turn:
 
-> Save with no tier (episodic): the nightly dream promotes only what is about
-> the person or how they work everywhere and will hold for months. A life event
-> (a move, job, birth, marriage, illness) lasts too: its own row, with date,
-> places and reason. Plans, prices, release decisions, go-aheads and progress stay
-> episodic, even in the user's words. Only "remember this" or a stated standing rule goes straight
-> to semantic or core, with user_directed:true. Unsure: episodic.
+> Save with no tier (episodic): the nightly dream decides what lasts. Plans,
+> prices, go-aheads and progress stay episodic, even in the user's words. Only
+> "remember this" or a stated standing rule goes straight to semantic or core,
+> with user_directed:true.
+
+What is noted by day is another, `NOTE_RULE` (§ "By day: what is noted").
 
 `replace_ids` keeps the losers' highest tier, so moving down needs `tier:
 "episodic"`. A repo check (`repo_check::the_tier_rule_is_one_file`) fails when
 a live file carries the old sentences or a fixture drifts from the server text.
 
-Its life-event sentence is a constant of its own (`LIFE_EVENT_RULE`): what
+The life-event sentence at the end of `NOTE_RULE` is a constant of its own (`LIFE_EVENT_RULE`): what
 changes a person's year is asked about long after (「搬家从记忆中取 …
 要在发生时记录」, 2026-12-23). The texts that judge or save by their own words
 (`agents/memory.md`, `agents/ling.md`, the plugin's runbooks) say the same
@@ -318,6 +318,9 @@ scope), and nobody is asked questions to fill it in.
 ## Expiry (episodic) — built 2026-11-26
 
 - An episodic row lives 30 days by default; the user sets it on the settings page.
+  A note of the person's life (about the person, a fact or a preference:
+  `bars::about_the_person`) lives a year, or as long as the setting when that is
+  longer (Hanli 2026-12-23: 「你定的留一年, 可以」). `expiry::lives` alone decides.
 - Each row has one counter, `recalled`: times it was handed to a model as
   recall — a turn's automatic recall and an agent's own search (of a search without
   a bar, the rows near enough to have come unasked). The store
@@ -828,6 +831,24 @@ One question decides, remark by remark, never by the kind of session (people say
 A search counts: looking for a good vacuum cleaner is a thing they want. Unsure:
 note it. Quietly, with the day and the particulars (who, where, which, how it
 ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
+
+The words are one constant, `NOTE_RULE` (`crates/linggen-memory/src/ops/reminders.rs`):
+
+> Ask of each remark, half a sentence inside a work request too: where else
+> could this be read in a year? Nowhere → note it, small things and unsure
+> ones too: what they did, missed, plan, buy, like or not, the people around
+> them, what was agreed with a client or pupil; a thing or trip they have you
+> look up is one they want: note it too. With day, names, amounts (type=fact,
+> from=user, global:true). In code, git, a document or an app → no note. Why
+> it was decided, what failed and how they like to work stand in no code: note
+> them. A life event (a move, job, birth, marriage, illness) lasts too: its
+> own row, with date, places and reason.
+
+Every turn's reminder says it (`CAPTURE_REMINDER`), and `memory_add`'s
+description for a host without one. `agents/ling.md`, the scan in
+`agents/memory.md` and the plugin's runbooks carry it word for word, held by
+`repo_check::the_note_rule_is_one_text`. The server texts are full (2048
+characters) and say only the tier rule.
 
 ### By night: notes become facts
 

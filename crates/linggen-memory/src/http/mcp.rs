@@ -45,7 +45,7 @@ const SERVER_NAME: &str = "memory";
 /// a save live here; the long form, with examples and the cleanup taxonomy,
 /// is the memory skill. `instructions_fit_claude_codes_cap` holds the line.
 const INSTRUCTIONS: &str = concat!(
-    r#"The user's memory, shared by all their agents. Save the person, not the task: what helps predict them.
+    r#"The user's memory, shared by all their agents. Save the person, not the task.
 
 # Tiers
 - core (their profile) — always loaded: name, role/job, location, timezone, languages, family/pets.
@@ -640,7 +640,7 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "35ab37bbce64ac47"),
-            ("memory_add", "ae3091615937879e"),
+            ("memory_add", "21f9ab638782e991"),
             ("memory_update", "ae152ab57eba9ad1"),
             ("memory_delete", "1237fd6a0622faa7"),
             ("memory_upkeep", "7e4727bb2a9989fb"),
@@ -656,7 +656,7 @@ mod tests {
             .collect();
         assert_eq!(actual, want, "actual:\n{}", shown.join("\n"));
         let text = fingerprint(&Value::String(INSTRUCTIONS.to_string()));
-        assert_eq!(text, "0f46f205c23ecacb", "instructions changed: {text}");
+        assert_eq!(text, "22502aa8411e2dc1", "instructions changed: {text}");
     }
 
     /// `/mcp` publishes memory's six tools and nothing of the engine: no

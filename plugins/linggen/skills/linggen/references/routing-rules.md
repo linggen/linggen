@@ -8,7 +8,25 @@ The principle: **memory grows with genuinely durable signal; drift
 gets reconciled.** Net value goes up over time; row count alone is not
 the measure.
 
-## The durability test — both questions must pass
+## By day: note it, or not
+
+One rule for every host (`NOTE_RULE` in the engine):
+
+> Ask of each remark, half a sentence inside a work request too: where
+> else could this be read in a year? Nowhere → note it, small things and
+> unsure ones too: what they did, missed, plan, buy, like or not, the
+> people around them, what was agreed with a client or pupil; a thing or
+> trip they have you look up is one they want: note it too. With day,
+> names, amounts (type=fact, from=user, global:true). In code, git, a
+> document or an app → no note. Why it was decided, what failed and how
+> they like to work stand in no code: note them. A life event (a move,
+> job, birth, marriage, illness) lasts too: its own row, with date, places
+> and reason.
+
+Such a note has no tier. At night Linggen's dream gathers the notes of a life
+by subject into facts; the note stays a year, any other note 30 days.
+
+## The durability test — for a row you put in long-term yourself
 
 > 1. Would this still be true 6 months from now, in a totally different project?
 > 2. Would a future agent, starting cold, make better predictions about what this user wants and how they work because this memory exists?
@@ -21,7 +39,8 @@ yourself only on the person's "remember this" or a standing rule they state
 (`user_directed:true`; CLI `--user-directed`); in every other case omit the tier — the row lands
 episodic and the nightly dream promotes what holds. Plans, prices, release
 decisions and go-aheads never pass question 1, even in the user's words.
-If either answer is NO → **skip**. The candidate is not memory.
+If either answer is NO → it is no long-term row: a note by the rule above, or
+nothing.
 **Memory does not write to project files** (`<project>/AGENTS.md`,
 `CLAUDE.md`, source, docs); those are user-curated. If the user wants
 project-internal knowledge captured there, that's a hand-edit they
@@ -81,9 +100,8 @@ dates, equipment, the people and animals around them.
   other detail to make the entry feel complete — fabricated specifics
   mislead every future retrieval.
 
-- A life event (a move, job, birth, marriage, illness) lasts too: its
-  own row, with date, places and reason. It happened, so it passes both questions
-  above; what the user did not say stays out, and is not asked for.
+- A life event happened, so it passes both questions above; what the user did
+  not say stays out, and is not asked for.
 
 - **Append at extraction; reconcile at retrieval.** When the user
   revises a fact, append a new timestamped row — don't overwrite the
@@ -192,7 +210,7 @@ When a candidate emerges, route to one of two tiers or drop it.
 | `semantic` | Preference / standing rule / learning the person asked to remember | `ling mem add "..." --tier semantic --user-directed --type <type> [--scope <dir>\|--global] ...` |
 | (skip) | Project-internal implementation detail / activity / session-arc / meta-feedback | Drop. The agent reads code or user-authored project files when needed. |
 
-Most candidates skip. The core tier grows slowly by design — a noisy
+Most candidates for long-term skip. The core tier grows slowly by design — a noisy
 `core` set pollutes every session's prompt. Long-term stays dense;
 we'd rather miss 3 saves than force the user to curate 30 low-signal
 rows.
