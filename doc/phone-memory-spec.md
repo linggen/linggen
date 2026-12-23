@@ -32,7 +32,8 @@ core at all. Both are what this spec replaced.
    appends.
 4. **The Mac's memory is read-only on the phone.** The phone maintains its own
    rows and hands them up. It never edits, promotes or deletes a Mac row by
-   itself; the user may, from the phone, because user actions are never gated.
+   itself; the user may, from the phone (§ Settings → Memory, § The task wall),
+   because user actions are never gated.
 5. **Every row names its person.** Two phones with two accounts can pair to
    one Mac; a row from a phone carries the account it came from, stamped by the
    Mac from the pairing record, never asserted by the phone.
@@ -142,16 +143,60 @@ the root because it is the phone's, not a person's.
   first run, whoever is signed in takes it: there is no telling whose it was.
 - Settings → Memory says whose lines it shows.
 
+## The task wall (2026-12-22)
+
+Hanli: 「手机连不到mac上的记忆和任务墙，能同步过来吗？」 The phone of the Mac's own
+account holds a copy of the whole wall (`memory-spec.md` § tasks) and can read
+it with no Mac.
+
+- **What is copied.** The open tasks (`tasks`, 100 a status), the long-term
+  rows to check (`chains`, by the page) and what was done in the last seven
+  days. Full texts are read again only for a card that changed. The copy lives
+  in the person's folder and is replaced only by a whole answer.
+- **What a person can do.** Answer a task that waits for them: their words
+  become a dated line and the task goes back to todo. Close a task. Nothing
+  else moves from the phone.
+- **With no Mac** the change waits in the outbox, in the person's folder, and
+  the card shows it done and on its way. It goes up before the next pull.
+- **Changed on both sides.** The Mac's row wins for its text and its status;
+  the person's line is always added. A task closed on the Mac stays closed, an
+  active one stays active, and one that waits with a new question goes on
+  waiting. A task that is gone sends the words back to the person, on the
+  wall, until they dismiss them.
+- **Never twice.** The phone writes down how many times the line was already
+  there before it sends. After a lost answer it looks before it sends again.
+- **Whose.** Every step checks that the account is still the one that asked. A
+  change never goes up as somebody else, and only the Mac's own account is
+  asked for a wall: the standing the Mac gives it (`admin`,
+  `permission-spec.md`).
+- **An older Mac** with no such verb: one line says to update it.
+
+The wall is never in Yinyue's prompt or in her rows.
+
 ## Settings → Memory
 
-A row on Settings opens the page, the same pattern as Notifications. Rows as
-items, never raw markdown:
+A row on Settings opens the page, the same pattern as Notifications. With a
+Mac it has the Mac page's two parts, 记忆 and 任务墙 (2026-12-22).
+
+- **记忆, the Mac of this account in reach**: all of its memory, by tier and
+  by the page, to search, edit and delete, through the same door as
+  everything else. Rows shown here are for looking at: they are never written
+  on the phone, never in Yinyue's prompt, and change nothing about what the
+  pull brings or the 1000-row cap.
+- **记忆 otherwise**: the rows this phone keeps, as below, and one line that
+  the rest is on the Mac.
+- **任务墙**: above.
+- **A Mac of another account**: that person's own rows, as always, and one line
+  that names this phone's account and the Mac, and says what to do. The Mac
+  does not tell whose it is, so the line cannot either.
+
+The phone's own rows are items, never raw markdown:
 
 - **About them** — tap to edit, item menu to delete.
 - Blocks per app — edit and delete alike.
 - The Mac's copies sit in the same blocks she reads them in, marked "From
-  your Mac", and take delete only. Deleting one deletes the Mac's row through
-  the same door; the row is the user's.
+  your Mac", and are read-only there; they are edited in the Mac's part of
+  the page.
 - **From your Mac** — one line that says the truth (no Mac paired, not in
   reach, when the copy last came down) and a *Sync now* button (2026-09-09,
   Hanli: the user must be able to sync from here). The run answers in words
@@ -165,8 +210,8 @@ row back until the next sync reaps it there. An edit is the user's voice: the
 dream keeps an edited row verbatim and never merges over it. Yinyue reads the
 same rows, so a change is in her next turn with nothing to sync.
 
-This screen shows her memory, not a memory browser. No search, no calendar,
-no tiers to pick between; those stay on the Mac console.
+Without a Mac this screen is her memory, not a memory browser: no search, no
+tiers to pick between. The calendar and upkeep stay on the Mac console.
 
 ## Build order
 
