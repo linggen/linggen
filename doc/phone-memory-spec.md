@@ -5,7 +5,7 @@ guide: |
   Product specification — describe what the system should do and why.
   Keep it brief. Aim to guide design and implementation, not document code.
   Avoid implementation details like function signatures, variable types, or code snippets.
-status: designed and built 2026-09-08 (ling-mem 1.8.0, engine 6e331e9, phone); per-person folders on the phone 2026-09-09; the dream's per-account iteration on the Mac is the one open piece
+status: designed and built 2026-09-08 (ling-mem 1.8.0, engine 6e331e9, phone); recall 2026-12-23; per-person folders on the phone 2026-09-09; the dream's per-account iteration on the Mac is the one open piece
 ---
 
 # Phone Memory
@@ -51,9 +51,35 @@ core at all. Both are what this spec replaced.
   (Before the 2026-10-04 scope change this was a `contexts` tag; a Mac on the
   older store still answers with the tag, and the phone reads both.)
 
-All rows ride in every prompt, About them first, then one block per app, so
-the DJ facts sit together when she is picking music. No search on the phone.
-When a Mac is reachable, her deeper lookup searches the Mac's full store.
+- **Life facts from the Mac** — what the Mac knows of the person under no app's
+  name. Kept to be found (§ Recall), never in the prompt.
+
+All other rows ride in every prompt, About them first, then one block per app,
+so the DJ facts sit together when she is picking music.
+
+## Recall (2026-12-23)
+
+Hanli: 「问题是到时候能recall出来才对」. The Mac's rules are `memory-spec.md` § "It
+must come back"; this is what they mean on the phone.
+
+- **With the Mac**: what comes back by itself is the Mac's own judgement (its
+  `recall`). The phone names no score unless the person moved that setting on
+  the Mac. At home it asks for the person's rows and no app's; at an app, for
+  that app's only. A Mac without the verb is searched as before.
+- **Without it**: the phone judges its life facts itself. It has no embeddings,
+  so it goes by words, and a fact's keywords and uses are what joins a question
+  to it, across languages too. The bars are the Mac's, 0.5 and 0.7, on a scale of
+  its own: a question that names a keyword or a use whole is over 0.5; words only
+  shared count by how rare they are, and one alone never passes. A score chosen
+  on the Mac does not apply to this scale. At an app nothing comes unasked: its
+  rows are in the prompt.
+- **Her own search** (`memory_search`: words, uses, days) has no bar, offline
+  too. It says when no Mac answered.
+- **A line shows its dates**: when it was told, and when it happened if that is
+  another day.
+- **One copy**: the uses and the empty words are the engine's files, and
+  `recall_cases.json`, written by the engine's tests, holds the phone to the same
+  bars, kinds of row and words.
 
 ## Cap
 
@@ -87,12 +113,16 @@ minus the short-term step, and changes to one should be made to the other.
 Mac's dream decides whether it lasts and in which tier. Exact duplicates are
 refused by the store at add time; near-duplicates are the dream's job on both
 sides, never a phone-side search before every note. The add's reply carries
-the Mac's row id, and the phone keeps it on its copy.
+the Mac's row id, and the phone keeps it on its copy. A note told with the day
+it happened carries that day.
 
 **Down.** The pull returns everything the Mac holds for this account that this
 phone's apps can act on: the core tier, long-term facts and preferences
-filed under a phone app's dir (`apps` on the list call), and the ids of rows
-still staged short-term. Only
+filed under a phone app's dir (`apps` on the list call), the same two types
+about the person with no app (long-term and staged, never a task: kept for
+§ Recall), and the ids of rows still staged short-term. Each comes with its
+keywords, uses and dates; an older Mac sends none, and the phone then keeps those
+it had while the words are the same. Only
 those two types come down: built, fixed, learned and decision rows are notes
 about work, and an app scope on them belongs to the project, not the person
 (settled 2026-09-09, when a developer's own phone filled with engineering

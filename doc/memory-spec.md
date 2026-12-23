@@ -188,6 +188,11 @@ scope), and nobody is asked questions to fill it in.
 - Recall sees rows under the session root, at its parents, and about the
   person. A skill's own session sees only its rows. Home, `~/.linggen` and temp
   see the person's rows plus at most two strong matches filed under a directory.
+- **What is told on the phone is the person's own talk** (2026-12-23). The
+  phone's companion files its notes in its own skill folder; a row there counts
+  as one with no scope: from home, from a project, for the bars and in the global
+  index. The folders are declared in `memory/own_talk.json`; `scope::is_persons`
+  decides for every reader. Every other app's rows stay the app's.
 - The day's session (Ling and Yinyue, `sess-day-…`) recalls as if at `$HOME`:
   every scope, top-k by relevance (`recall_scope_root`, `runtime.rs`). Project
   sessions keep the scoping above.
@@ -846,7 +851,7 @@ ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
 
 Built 2026-12-23: § Fields (v4), § Read, § Dream; the list is
 `crates/linggen-memory/src/memory/uses.json`, the text that has her search is in
-`agents/ling.md`. The phone's own recall is not changed yet.
+`agents/ling.md`. The phone's half: `phone-memory-spec.md` § Recall.
 
 Hanli: 「问题是到时候能recall出来才对」. Measured 2026-12-23 on a large, mostly
 work-filled store with 16 made-up life facts and 48 questions and remarks, half
