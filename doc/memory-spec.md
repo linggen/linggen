@@ -742,38 +742,72 @@ must be easy to write, hard to miss, and visible to the person.
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
   index).
 
-## Decided 2026-12-23: the small things of a life are kept too (not built)
+## Decided 2026-12-23: note much, keep it as facts (not built)
 
 Hanli: 「跟用户生活相关的, 尽量都记下来, 不一定要大事. 昨天修车的appointment去晚了,
-带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」
+带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」 ·
+「工作中, 写代码说的话, 如果代码里能读到可以不记或者记录到任务墙, 如果是任务的话.
+工作和生活要稍微区分一下. 如果工作不是编码, 情况又不太一样」 · 「安全的做法是多记,
+但不记成流水账, 工作log. 最好是加工整理后的事实」
 
-The one who knows a person knows the small things. A life event
-(`LIFE_EVENT_RULE`) is the large end of this; the rest is kept as well.
+**Two steps, because the two mistakes differ.** A thing not noted is lost; a
+thing noted badly can be put right the same night. So by day she notes freely,
+and at night the dream turns notes into facts.
 
-- **What**: what the person did, planned, missed, bought, looked for, ate, saw, or
-  said of the people around them. Said to her, or **asked of her**: a search for a
-  good vacuum cleaner is a thing they want, though they never said so.
-- **How**: one short row each, with its day and what makes it findable later (who,
-  where, which one, how it ended). Written quietly, no word about it in the reply.
-  A thing that goes on is one row brought up to date (searched → bought), not five.
-- **Its own type, `life`**: it lives a year from the last writing, not 30 days,
-  and is never put before her unasked in bulk: recall finds it when the subject
-  comes up. After a year the dream keeps what still says something of the person.
-- **Not these**: work and code (they have their rules), what an app already keeps
-  (steps, payments, songs), her own talk, secrets. Asked not to keep something, or
-  to forget it: at once, and nothing said of it again.
-- **Tact, when used**: to help, never to hold up a failing. After a forgotten
-  class: "shall I remind you on Thursdays?", once; not "you forgot again". No row
-  judges the person ("is always late"): it says what happened.
-- **Others** (a child, a partner, a friend) appear only as the person told it, in
-  this person's memory, on this account.
-- The person sees the rows under Memory, by day, and removes any of them.
-- Mac and phone, typed and spoken, the same rule from the same one place.
+### By day: what is noted
 
-Done means: twenty small remarks in ordinary talk, both languages, on Mac and
-phone: at least 17 kept with day and particulars; ten work or empty remarks: none
-kept; a question ten months later finds the right one; the reply never mentions
-the writing.
+One question decides, remark by remark, never by the kind of session (people say
+"I have to fetch my son at three" in the middle of code):
+**where else could this be read a year from now?**
+
+| Said or asked | Where it goes |
+|---|---|
+| life, small things too: did, missed, planned, bought, looked for, people | a note |
+| work, readable elsewhere: code, git, a document, an app's own data | nothing |
+| work, something to be done | the task wall |
+| coding: why it was decided so, what was tried and failed, how they like to work | a note |
+| other work (clients, patients, pupils, meetings, contracts): who, what was agreed, promised, by when | a note, as for life: nothing else holds it; a promise is a task too |
+
+A search counts: looking for a good vacuum cleaner is a thing they want. Unsure:
+note it. Quietly, with the day and the particulars (who, where, which, how it
+ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
+
+### By night: notes become facts
+
+- The dream gathers the day's notes **by subject**, and brings that subject's one
+  row up to date: a fact in plain words with its dates, not one row per remark.
+  "Vacuum cleaner: looked 23 Nov, chose between two, bought the lighter one 28 Nov,
+  pleased with it." Not four rows, not "the user asked about…".
+- **Every life note ends in some fact, or is named as dropped, with why**, in the
+  run's record: nothing vanishes silently. This replaces "single-mention chatter"
+  for the person's own life. Notes themselves still live their 30 days, so a bad
+  fact can be made again from them.
+- A subject row stays under 600 characters: older particulars are shortened first,
+  dates of things that happened last. A subject that ended (bought, moved) stays as
+  what is true now, with when.
+- What repeats becomes one sentence with its count and period, told as what
+  happened ("three classes missed this autumn"), never a judgement of the person.
+- Work progress is never made into a fact here; the rules above stand.
+
+### Limits
+
+- Illness, faith, politics, love, money trouble: only what they said of
+  themselves, as said; never concluded from a search or a purchase.
+- Others appear only as the person told it. Secrets never. "Don't keep that", or
+  "forget it": at once, note and fact, and not said again.
+- Used to help, when the subject comes up; after a forgotten class one offer to
+  remind, never "you forgot again".
+- The person sees facts first, the day's notes under them, and can correct or
+  remove either. Mac and phone, typed and spoken, one rule from one place.
+
+### Done means
+
+A made-up month of ordinary talk, both languages, on the models people really
+have: a life, coding, and work that is not coding, mixed in the same sessions.
+Of the things of life and people at least 9 in 10 are found by a question ten
+months later, right in day and particulars; of what code or an app already holds
+at most 1 in 20 is kept; at least three notes to a fact; no fact says what was
+not said. The same month run on each new model.
 
 ## Open / next
 
