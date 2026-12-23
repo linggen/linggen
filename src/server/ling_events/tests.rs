@@ -34,7 +34,7 @@ fn every_event() -> Vec<LingEvent> {
 /// the phone's list, kept by hand: the two repositories share no build.
 #[test]
 fn the_names_are_shared_with_the_phone() {
-    const PHONE: [&str; 9] = [
+    const PHONE: [&str; 10] = [
         "installed",
         "updated",
         "signedIn",
@@ -44,8 +44,9 @@ fn the_names_are_shared_with_the_phone() {
         "trialLow",
         "subscribed",
         "subscriptionEnded",
+        "errandEnded",
     ];
-    const PHONE_ONLY: [&str; 2] = ["macConnected", "macDisconnected"];
+    const PHONE_ONLY: [&str; 3] = ["macConnected", "macDisconnected", "errandEnded"];
     const MAC_ONLY: [&str; 3] = ["phoneJoined", "allowanceSpent", "starterTip"];
     let mut here: Vec<&str> = every_event().iter().map(|e| e.name()).collect();
     let mut want: Vec<&str> = PHONE

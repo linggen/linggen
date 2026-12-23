@@ -50,6 +50,13 @@ The phone keeps the same table in its own code (linggen-mobile
 (`src/server/chat/session_cases.json`); the phone's test compares every value
 and holds the closed list of where the phone differs, with the reason.
 
+On the phone too a turn is decided once, as it starts (`TurnSpec`): who speaks,
+what they are told, which tools they hold, which memory they read, what becomes
+of the reply. The chat, a live voice and a lesson's voice ask it. An app's
+one-off call there (a bank line, a phrase) keeps no thread, holds no tools of
+hers and carries its own words. The phone's `test/session_spec_lock_test.dart` holds the
+list of files that may ask a model and is red for a new one.
+
 ### Coding follows the folder
 
 A chat, hand-off or delegated session codes when its folder is a project:
