@@ -205,7 +205,7 @@ pub async fn mission_scheduler_loop(state: Arc<SchedulerHost>) {
                 continue;
             }
 
-            // Working dir: `cwd` → legacy `project` → env cwd, with
+            // Working dir: `cwd` → env cwd, with
             // `~`/`$VAR` expansion (so the agent's Bash tool can spawn in it).
             let (root, project_path) = mission_root(mission);
 
@@ -351,15 +351,16 @@ pub fn mission_kickoff_messages(
     )]
 }
 
-/// A mission run's session: it works in the mission's `cwd:` (else its
-/// project, else where a plain chat does), on the mission's agent and model.
+/// A mission run's session: it works in the mission's `cwd:` (else
+/// where a plain chat does), on the mission's agent and model.
 pub(crate) fn mission_session_meta(
     mission: &Mission,
     session_id: &str,
 ) -> crate::state_fs::sessions::SessionMeta {
-    let mission_cwd = mission.cwd.clone().or_else(|| mission.project.clone());
-    // A mission with no `cwd:` works where a plain chat does.
-    let cwd = mission_cwd.unwrap_or_else(|| crate::state_fs::sessions::fallback_cwd(None));
+    let cwd = mission
+        .cwd
+        .clone()
+        .unwrap_or_else(|| crate::state_fs::sessions::fallback_cwd(None));
     let mut meta = crate::state_fs::sessions::SessionMeta {
         runtime: Default::default(),
         parent_session_id: None,
@@ -446,18 +447,14 @@ pub async fn dispatch_mission_prompt_public(
 }
 
 /// Resolve a mission's working dir the same way the scheduler loop does:
-/// `cwd` → legacy `project` → current dir, with `~`/`$VAR` expansion.
+/// `cwd` → current dir, with `~`/`$VAR` expansion.
 fn mission_root(mission: &Mission) -> (std::path::PathBuf, String) {
-    let raw_cwd = mission
-        .cwd
-        .clone()
-        .or_else(|| mission.project.clone())
-        .unwrap_or_else(|| {
-            std::env::current_dir()
-                .unwrap_or_default()
-                .to_string_lossy()
-                .to_string()
-        });
+    let raw_cwd = mission.cwd.clone().unwrap_or_else(|| {
+        std::env::current_dir()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string()
+    });
     let root = crate::util::resolve_path(std::path::Path::new(&raw_cwd));
     let project_path = root.to_string_lossy().to_string();
     (root, project_path)

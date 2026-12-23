@@ -97,8 +97,8 @@ pub(crate) struct CreateMissionRequest {
     prompt: Option<String>,
     #[serde(default)]
     model: Option<String>,
-    /// Working directory. Accepts legacy `project` alias during Phase 1.
-    #[serde(default, alias = "project")]
+    /// Working directory.
+    #[serde(default)]
     cwd: Option<String>,
     /// Default mode applied to every entry in `permission_paths` if those
     /// entries are bare strings. Web UI sends a single mode + a list of
@@ -110,10 +110,6 @@ pub(crate) struct CreateMissionRequest {
     permission_paths: Option<Vec<String>>,
     #[serde(default)]
     permission_warning: Option<String>,
-    /// Legacy mission mode: "agent" | "app".
-    /// Phase 1 compat: "app" rejected.
-    #[serde(default)]
-    mode: Option<String>,
     #[serde(default)]
     kickoff: Option<Vec<String>>,
     #[serde(default)]
@@ -134,20 +130,8 @@ pub(crate) async fn create_mission(
         }
     }
 
-    // Legacy mode handling — kept to absorb old UI payloads.
-    let mode = req.mode.as_deref().unwrap_or("agent");
-    if mode == "app" {
-        return (
-            StatusCode::BAD_REQUEST,
-            "mode: app is no longer supported".to_string(),
-        )
-            .into_response();
-    }
-
     let prompt = req.prompt.unwrap_or_default();
-    let prompt_is_empty = prompt.trim().is_empty();
-
-    if mode == "agent" && prompt_is_empty {
+    if prompt.trim().is_empty() {
         return (
             StatusCode::BAD_REQUEST,
             "Mission requires a prompt body".to_string(),
@@ -172,14 +156,13 @@ pub(crate) async fn create_mission(
         name: req.name,
         description: req.description,
         schedule: Some(req.schedule),
-        prompt: if prompt_is_empty { None } else { Some(prompt) },
+        prompt: Some(prompt),
         enabled: Some(true),
-        cwd: Some(req.cwd.clone()),
+        cwd: Some(req.cwd),
         model: Some(req.model),
         kickoff: req.kickoff,
         allowed_tools: req.allowed_tools,
         permission: Some(permission),
-        project: Some(req.cwd),
         ..Default::default()
     };
 
@@ -276,7 +259,7 @@ pub(crate) struct UpdateMissionRequest {
     prompt: Option<String>,
     #[serde(default)]
     model: Option<Option<String>>,
-    #[serde(default, alias = "project")]
+    #[serde(default)]
     cwd: Option<Option<String>>,
     #[serde(default)]
     enabled: Option<bool>,
@@ -286,8 +269,6 @@ pub(crate) struct UpdateMissionRequest {
     permission_paths: Option<Vec<String>>,
     #[serde(default)]
     permission_warning: Option<String>,
-    #[serde(default)]
-    mode: Option<String>,
     #[serde(default)]
     kickoff: Option<Vec<String>>,
     #[serde(default)]
@@ -310,14 +291,6 @@ pub(crate) async fn update_mission(
             return (StatusCode::BAD_REQUEST, e).into_response();
         }
     }
-    if req.mode.as_deref() == Some("app") {
-        return (
-            StatusCode::BAD_REQUEST,
-            "mode: app is no longer supported".to_string(),
-        )
-            .into_response();
-    }
-
     // Unwrap Option<Option<String>> for name; other Option<Option<T>> fields
     // are passed through directly.
     let name_draft = req.name;
@@ -338,22 +311,17 @@ pub(crate) async fn update_mission(
         Err(e) => return (StatusCode::BAD_REQUEST, e).into_response(),
     };
 
-    // cwd alias: update cwd and the legacy `project` field together so both
-    // stay in sync through the Phase 1 migration window.
-    let cwd_pair = req.cwd.clone();
-
     let draft = MissionDraft {
         name: name_draft.and_then(|n| n),
         description: req.description,
         schedule: req.schedule,
         prompt: req.prompt,
         enabled: req.enabled,
-        cwd: cwd_pair.clone(),
+        cwd: req.cwd,
         model: req.model,
         kickoff: req.kickoff,
         allowed_tools: req.allowed_tools,
         permission: permission_update,
-        project: cwd_pair,
         ..Default::default()
     };
 
@@ -515,12 +483,11 @@ pub(crate) async fn trigger_mission_core(
         None => None,
     };
 
-    // Determine project root: from request, mission cwd (or legacy project), or env cwd.
+    // Determine project root: from request, mission cwd, or env cwd.
     // Expand `~` and `$VAR` so `cwd: ~/.linggen` resolves to an absolute path
     // the agent's Bash tool can spawn in.
     let raw_cwd = project_root
         .or_else(|| mission.cwd.clone())
-        .or_else(|| mission.project.clone())
         .unwrap_or_else(|| {
             std::env::current_dir()
                 .unwrap_or_default()

@@ -60,7 +60,7 @@ const MissionNav: React.FC<{
         )}
 
         {missions.map(mission => {
-          const projLabel = folderLabel(mission.cwd || mission.project);
+          const projLabel = folderLabel(mission.cwd);
           const trouble = lastRunTrouble(mission.last_run);
 
           return (

@@ -123,10 +123,6 @@ pub struct Mission {
     #[serde(default = "default_mission_agent")]
     pub agent_id: String,
 
-    /// Legacy project scoping. Prefer `cwd` for new missions.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub project: Option<String>,
-
     /// The skill that ships this mission (`<skill>/missions/<name>/`).
     /// Stamped by the loader, never read from frontmatter. `None` for the
     /// user's own missions and built-ins.

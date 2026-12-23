@@ -247,7 +247,6 @@ impl MissionLoader {
                 .agent
                 .clone()
                 .unwrap_or_else(|| MISSION_AGENT_ID.to_string()),
-            project: draft.project.clone().flatten(),
             skill: None,
             created_at: crate::util::now_ts_secs(),
         };
@@ -356,9 +355,6 @@ impl MissionLoader {
         }
         if let Some(p) = draft.prompt {
             mission.prompt = p;
-        }
-        if let Some(p) = draft.project {
-            mission.project = p;
         }
 
         let before = fs::read_to_string(self.mission_path(mission_id)).ok();
@@ -1026,125 +1022,38 @@ mod tests {
         assert_eq!(by_id(&runs, "run-2"), "interrupted");
     }
 
-    /// A new-format file that only mentions the old key — in a description,
-    /// in a comment — keeps its tools.
+    /// A file with keys no mission has any more still loads, on the ones it
+    /// knows; they grant nothing and are gone at the next save.
     #[test]
-    fn mentioning_the_old_key_does_not_make_a_file_old() {
-        let content = "---\n\
-            description: \"replaces the old permission_tier: field\"\n\
-            # permission_tier: was here once\n\
-            schedule: 0 23 * * *\n\
-            allowed-tools: [Read, Bash]\n\
-            ---\n\
-            Do it.\n";
-        let m = parse_mission_md("mentions", content).unwrap();
-        assert_eq!(m.allowed_tools, vec!["Read".to_string(), "Bash".to_string()]);
-        let legacy = "---\nschedule: 0 23 * * *\npermission_tier: standard\n---\nx\n";
-        assert!(parser::yaml_looks_legacy(legacy.split("---").nth(1).unwrap()));
-        assert!(parser::yaml_looks_legacy("mode: agent\nschedule: x\n"));
-        assert!(!parser::yaml_looks_legacy("permission:\n  mode: read\n"));
-    }
-
-    #[test]
-    fn test_legacy_frontmatter_parses() {
-        // Legacy mission file — permission_tier + mode + top-level policy.
-        let content = "---\n\
-            schedule: 0 23 * * *\n\
-            enabled: true\n\
-            permission_tier: standard\n\
-            policy: strict\n\
-            created_at: 123\n\
-            ---\n\
-            \n\
-            Do the nightly scan.\n";
-        let m = parse_mission_md("nightly", content).unwrap();
-        assert_eq!(m.schedule, "0 23 * * *");
-        assert!(m.enabled);
-        assert!(m.permission.is_none()); // legacy permission_tier no longer honored
-        assert_eq!(m.prompt, "Do the nightly scan.");
-        assert_eq!(m.created_at, 123);
-    }
-
-    #[test]
-    fn test_legacy_permission_tier_not_honored() {
-        // Legacy `permission_tier` is no longer mapped to a mode — such
-        // missions load with no permission grants; authors must migrate to
-        // the per-path `permission.paths` shape.
-        let ro = "---\nschedule: 0 * * * *\nenabled: true\npermission_tier: readonly\n---\nHi\n";
-        let std_ = "---\nschedule: 0 * * * *\nenabled: true\npermission_tier: standard\n---\nHi\n";
-        let full = "---\nschedule: 0 * * * *\nenabled: true\npermission_tier: full\n---\nHi\n";
-
-        assert!(parse_mission_md("a", ro).unwrap().permission.is_none());
-        assert!(parse_mission_md("b", std_).unwrap().permission.is_none());
-        assert!(parse_mission_md("c", full).unwrap().permission.is_none());
-    }
-
-    #[test]
-    fn test_legacy_app_mode_rejected() {
-        let content = "---\n\
-            schedule: 0 9 * * *\n\
-            enabled: true\n\
-            mode: app\n\
-            entry: /some/url\n\
-            ---\n\
-            \n";
-        let result = parse_mission_md("bad", content);
-        assert!(result.is_err());
-        let err = result.unwrap_err().to_string();
-        assert!(err.contains("mode: app"), "error was: {}", err);
-    }
-
-    #[test]
-    fn test_legacy_script_mode_drops_body() {
-        // Legacy script mode used to set entry + drop body. The entry
-        // field is now removed entirely; legacy files load but the
-        // entry command is no longer honored, and the body still drops
-        // to match the prior "script mode = no agent" intent.
-        let content = "---\n\
-            schedule: 0 9 * * *\n\
-            enabled: true\n\
-            mode: script\n\
-            entry: echo hi\n\
-            ---\n\
-            \n\
-            Some ignored body.\n";
-        let m = parse_mission_md("s", content).unwrap();
-        assert_eq!(m.prompt, "");
-        assert!(m.kickoff.is_empty());
-    }
-
-    #[test]
-    fn test_legacy_rewrites_to_new_format_on_update() {
+    fn a_retired_key_is_ignored_and_not_written_back() {
         let (store, dir) = temp_store();
-        // Seed a legacy mission file directly on disk.
-        let legacy_md = "---\n\
-            schedule: 0 9 * * *\n\
+        let old = "---\n\
+            schedule: 0 23 * * *\n\
             enabled: true\n\
             permission_tier: full\n\
+            mode: agent\n\
+            project: ~/work\n\
+            allowed-tools: [Read]\n\
+            created_at: 123\n\
             ---\n\
-            Hello\n";
-        let mdir = dir.path().join("legacy");
+            Do the nightly scan.\n";
+        let mdir = dir.path().join("nightly");
         std::fs::create_dir_all(&mdir).unwrap();
-        std::fs::write(mdir.join("mission.md"), legacy_md).unwrap();
+        std::fs::write(mdir.join("mission.md"), old).unwrap();
         store.reload();
-
-        // Update triggers a re-serialize in the new format.
-        store
-            .update_mission(
-                "legacy",
-                MissionDraft {
-                    description: Some("migrated".into()),
-                    ..Default::default()
-                },
-            )
-            .unwrap();
-
-        let content = std::fs::read_to_string(mdir.join("mission.md")).unwrap();
-        assert!(!content.contains("permission_tier"));
-        assert!(content.contains("description: migrated"));
-        // Legacy permission_tier is dropped, not migrated to permission.paths,
-        // so the rewritten new-format file carries no `permission:` block.
-        assert!(!content.contains("permission:"));
+        let draft = MissionDraft {
+            description: Some("kept".into()),
+            ..Default::default()
+        };
+        let m = store.update_mission("nightly", draft).unwrap();
+        assert_eq!((m.schedule.as_str(), m.enabled, m.created_at), ("0 23 * * *", true, 123));
+        assert_eq!(m.prompt, "Do the nightly scan.");
+        assert_eq!(m.allowed_tools, ["Read"]);
+        assert!(m.permission.is_none());
+        let saved = std::fs::read_to_string(mdir.join("mission.md")).unwrap();
+        for gone in ["permission", "mode:", "project:"] {
+            assert!(!saved.contains(gone), "{gone}: {saved}");
+        }
     }
 
     #[test]

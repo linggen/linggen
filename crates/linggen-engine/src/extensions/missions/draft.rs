@@ -21,7 +21,6 @@ pub struct MissionDraft {
     pub allowed_tools: Option<Vec<String>>,
     pub permission: Option<Option<MissionPermission>>,
     pub prompt: Option<String>,
-    pub project: Option<Option<String>>,
 }
 
 impl MissionDraft {
@@ -37,7 +36,6 @@ impl MissionDraft {
             || self.allowed_tools.is_some()
             || self.permission.is_some()
             || self.prompt.is_some()
-            || self.project.is_some()
     }
 
     /// True when the draft changes anything beyond on/off and the schedule —
@@ -53,6 +51,5 @@ impl MissionDraft {
             || self.allowed_tools.is_some()
             || self.permission.is_some()
             || self.prompt.is_some()
-            || self.project.is_some()
     }
 }

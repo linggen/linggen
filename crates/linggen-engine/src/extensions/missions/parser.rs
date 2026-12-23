@@ -1,26 +1,16 @@
 //! Mission `.md` parser + serializer.
 //!
-//! Reads two on-disk shapes:
-//! - **New format** — frontmatter mirrors SKILL.md (`description`,
-//!   `allowed-tools`, `permission`) plus mission-specific
-//!   scheduling fields (`schedule`, `enabled`, `catchup_hours`,
-//!   `cwd`, `agent`, `kickoff`).
-//! - **Legacy format** — pre-redesign shape with `mode:` and
-//!   `permission_tier:`. Detected by sentinel fields, mapped on
-//!   read, migrated on next write. `mode: app` is rejected (no
-//!   longer supported).
-//!
-//! Writes only the new format. `mission_to_md` reconstructs the
-//! markdown from a `Mission`; round-tripping a legacy file therefore
-//! migrates it next time the loader saves.
+//! The frontmatter mirrors SKILL.md (`description`, `allowed-tools`,
+//! `permission`) plus a mission's own fields (`schedule`, `enabled`,
+//! `catchup_hours`, `cwd`, `agent`, `kickoff`). A key it does not know is
+//! ignored, and gone at the next save.
 
 use crate::engine::mission::record::{Mission, MissionPermission, MISSION_AGENT_ID};
 use crate::extensions::frontmatter::split as split_frontmatter;
-use anyhow::{bail, Result};
+use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-/// YAML frontmatter for a `mission.md` file in the new (skill-shaped)
-/// format. Internal to the parser — the engine consumes `Mission`.
+/// YAML frontmatter for a `mission.md` file. Internal to the parser — the engine consumes `Mission`.
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 struct MissionFrontmatter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,8 +81,6 @@ struct MissionFrontmatter {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     permission: Option<MissionPermission>,
 
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    project: Option<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
     created_at: u64,
 }
@@ -101,44 +89,7 @@ fn is_zero(n: &u64) -> bool {
     *n == 0
 }
 
-/// Pre-redesign shape with `mode:` / `permission_tier:`. Parser
-/// falls back to this when the new parse looks empty or fails.
-#[derive(Debug, Serialize, Deserialize, Clone, Default)]
-struct LegacyFrontmatter {
-    #[serde(default)]
-    schedule: String,
-    #[serde(default)]
-    enabled: bool,
-    #[serde(default)]
-    mode: Option<String>,
-    #[serde(default)]
-    model: Option<String>,
-    #[serde(default)]
-    project: Option<String>,
-    #[serde(default)]
-    permission_tier: Option<String>,
-    #[serde(default)]
-    policy: Option<String>,
-    #[serde(default)]
-    created_at: u64,
-}
-
-/// True if the YAML has legacy markers: a top-level `permission_tier` or
-/// `mode` key — decided by the parsed keys, so a description or comment
-/// that only mentions one, or the new format's nested `permission.mode`,
-/// is not one.
-pub(super) fn yaml_looks_legacy(yaml: &str) -> bool {
-    let Ok(serde_norway::Value::Mapping(top)) = serde_norway::from_str(yaml) else {
-        return false;
-    };
-    ["permission_tier", "mode"]
-        .iter()
-        .any(|key| top.contains_key(*key))
-}
-
-/// Parse a mission `.md` file. Tries the new format first; on
-/// failure (or when the YAML looks legacy) falls back to the
-/// legacy parser. Returns an error for `mode: app`.
+/// Parse a mission `.md` file.
 pub(crate) fn parse_mission_md(id: &str, content: &str) -> Result<Mission> {
     let id = id.to_string();
     let (yaml_opt, body_raw) = split_frontmatter(content);
@@ -147,10 +98,6 @@ pub(crate) fn parse_mission_md(id: &str, content: &str) -> Result<Mission> {
     let Some(yaml) = yaml_opt else {
         return Ok(default_mission(id, content.to_string()));
     };
-
-    if yaml_looks_legacy(yaml) {
-        return parse_legacy(&id, yaml, body);
-    }
 
     let fm: MissionFrontmatter = serde_norway::from_str(yaml)
         .map_err(|e| anyhow::anyhow!("Bad frontmatter in {}: {}", id, e))?;
@@ -176,7 +123,6 @@ pub(crate) fn parse_mission_md(id: &str, content: &str) -> Result<Mission> {
         permission: fm.permission,
         prompt: body,
         agent_id: fm.agent.unwrap_or_else(|| MISSION_AGENT_ID.to_string()),
-        project: fm.project,
         skill: None,
         created_at: fm.created_at,
     })
@@ -204,64 +150,12 @@ fn default_mission(id: String, prompt: String) -> Mission {
         permission: None,
         prompt,
         agent_id: MISSION_AGENT_ID.to_string(),
-        project: None,
         skill: None,
         created_at: 0,
     }
 }
 
-fn parse_legacy(id: &str, yaml: &str, body: String) -> Result<Mission> {
-    let fm: LegacyFrontmatter = serde_norway::from_str(yaml)
-        .map_err(|e| anyhow::anyhow!("Bad legacy frontmatter in {}: {}", id, e))?;
-
-    if fm.mode.as_deref() == Some("app") {
-        bail!(
-            "Mission '{}' uses legacy mode: app — no longer supported. \
-             Convert to a script-only mission or remove.",
-            id
-        );
-    }
-
-    let prompt = if fm.mode.as_deref() == Some("script") {
-        String::new()
-    } else {
-        body
-    };
-
-    // Legacy `permission_tier` is no longer honored; missions now
-    // use the per-path `permission.paths` shape exclusively. Files
-    // in the legacy format load with no permission grants — authors
-    // must migrate to `permission.paths`.
-    let permission = None::<MissionPermission>;
-
-    Ok(Mission {
-        id: id.to_string(),
-        name: Some(id_to_display_name(id)),
-        description: String::new(),
-        schedule: fm.schedule,
-        enabled: fm.enabled,
-        catchup_hours: None,
-        run_if: None,
-        prepare: Vec::new(),
-        cwd: fm.project.clone(),
-        model: fm.model,
-        kickoff: Vec::new(),
-        kickoff_day: Vec::new(),
-        kickoff_attended: Vec::new(),
-        kickoff_stop: Vec::new(),
-        kickoff_fresh: false,
-        kickoff_then: Default::default(),
-        allowed_tools: Vec::new(),
-        permission,
-        prompt,
-        agent_id: MISSION_AGENT_ID.to_string(),
-        project: fm.project,
-        skill: None,
-        created_at: fm.created_at,
-    })
-}
-
-/// Convert a mission to its `.md` file content in the new format.
+/// Convert a mission to its `.md` file content.
 /// `agent:` is omitted from the frontmatter when it's the default
 /// (`MISSION_AGENT_ID`) — keeps mission.md files clean for the
 /// common case.
@@ -290,7 +184,6 @@ pub(super) fn mission_to_md(mission: &Mission) -> String {
         kickoff_then: mission.kickoff_then.clone(),
         allowed_tools: mission.allowed_tools.clone(),
         permission: mission.permission.clone(),
-        project: mission.project.clone(),
         created_at: mission.created_at,
     };
     let yaml = serde_norway::to_string(&fm).unwrap_or_default();
