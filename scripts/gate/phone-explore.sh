@@ -129,17 +129,6 @@ phone_cell_ready() { # who level link size
   esac
 }
 
-# RESULT<TAB>status<TAB>check<TAB>detail lines → rows; the rest goes to the lane's output.
-record_results() {
-  local line status check detail
-  while IFS= read -r line; do
-    case "$line" in
-      RESULT$'\t'*) IFS=$'\t' read -r _ status check detail <<<"$line"; record "$status" "$check" "$detail" ;;
-      *) printf '%s\n' "$line" ;;
-    esac
-  done
-}
-
 # The Mac's side: every page of its UI as its owner has it, with the other accounts' marks looked for (ui-check.mjs).
 mac_pages() {
   local e2e="${GATE_E2E_DIR:-$PHONE_SRC/../../tests/e2e}" port pid out

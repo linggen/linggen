@@ -48,6 +48,19 @@ record() { # status check [detail]
   printf '  %-4s %s%s\n' "$status" "$check" "${detail:+ — $detail}"
 }
 
+# A lane's output: its RESULT<TAB>status<TAB>check<TAB>detail lines → rows, the rest passed on. With a file named, the
+# GATE_EXIT line's code (vm/common.sh) goes there and only the rows are shown: the rest is in the lane's own log.
+record_results() { # [exit-file]
+  local line status check detail
+  while IFS= read -r line; do
+    case "$line" in
+      RESULT$'\t'*) IFS=$'\t' read -r _ status check detail <<<"$line"; record "$status" "$check" "$detail" ;;
+      GATE_EXIT$'\t'*) [ -z "${1:-}" ] || printf '%s\n' "${line##*$'\t'}" >"$1" ;;
+      *) [ -n "${1:-}" ] || printf '%s\n' "$line" ;;
+    esac
+  done
+}
+
 say() { printf '\n==> %s\n' "$*"; }
 die() { record FAIL "$1" "${2:-}"; exit 1; }
 
@@ -203,7 +216,7 @@ vm_require_no_telemetry() { # vm
 # GATE_EXIT<TAB>rc last: no such line (ssh dropped, VM died) or rc != 0
 # (set -u abort, a crash) means checks after that point never ran.
 vm_run() { # vm script [VAR=value…]
-  local vm="$1" script="$2" line status check detail ssh_rc done_file; shift 2
+  local vm="$1" script="$2" ssh_rc done_file; shift 2
   done_file="$RUN/vm-$vm.$script.exit"
   rm -f "$done_file"
   vm_ssh "$vm" "rm -rf ~/gate && mkdir -p ~/gate" || die "copy scripts" "ssh failed"
@@ -217,15 +230,8 @@ vm_run() { # vm script [VAR=value…]
     || die "$vm: telemetry disabled" 'could not create guest opt-out file'
   vm_require_no_telemetry "$vm"
   record PASS "$vm: telemetry disabled" '~/.linggen/no-telemetry'
-  vm_ssh "$vm" "cd ~/gate && env $* bash ./$script" 2>&1 | tee -a "$RUN/vm-$vm.log" | \
-  while IFS= read -r line; do
-    case "$line" in
-      RESULT$'\t'*)
-        IFS=$'\t' read -r _ status check detail <<<"$line"
-        record "$status" "$check" "$detail" ;;
-      GATE_EXIT$'\t'*) printf '%s\n' "${line##*$'\t'}" >"$done_file" ;;
-    esac
-  done
+  vm_ssh "$vm" "cd ~/gate && env $* bash ./$script" 2>&1 | tee -a "$RUN/vm-$vm.log" \
+    | record_results "$done_file"
   ssh_rc="${PIPESTATUS[0]}"
   local rc; rc="$(cat "$done_file" 2>/dev/null)"
   if [ -z "$rc" ]; then

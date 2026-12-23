@@ -219,12 +219,19 @@ that discovers parts (`scripts/gate/parts.test.sh`, run by `check.sh gate`, fail
 host tests on a scratch home, each in its own process group with its time limit — one row per test (part · test ·
 status · detail) in `results.tsv`; exit 77 is a GAP; `vm`/`sim`/`pair` tests are GAP rows until those lanes exist.
 The gate runs it after the play bot, before the VMs (a FAIL stops it; `--skip-parts` is a GAP); a test another lane
-runs (`lane`: host-checks, playbot, first-install, upgrade) is a pointer row there, not a second run; a test marked
+runs (`lane`: host-checks, playbot, linux, first-install, upgrade) is a pointer row there, not a second run; a test marked
 `"gate": false` (the play bot's own selftest) is run by `just release-test` only. Alone:
 `just release-test [--part <name>]… [--quick] [--list]` (`--quick`: logic only, SLOW=0). The `release-test` skill
 (`.claude/skills/release-test`, once `playtest`) runs it, reviews each lane's screenshots and reports per part.
 Design: `~/.cache/linggen-tasks/phone-mac-e2e/design.md` § 0 (the rest of it is the phone and phone ↔ Mac lane,
 `sim` and `pair`, built next); then each app's missing journeys, one app at a time.
+
+**Linux** (`scripts/gate/linux.sh`, in the container `linux-run.sh`; built 2026-12-23). `build-linux.yml` builds both
+binaries on Ubuntu 24.04; the lane runs each there, in a clean container on this Mac's Docker (x86_64 emulated): install.sh
+into an empty home, the installed file the archive's own, `ling` starts the engine, health, the page with a script of it,
+memory answers, `ling stop`, a wrong sha256 refused. A Docker that was not running is started and stopped again; no Docker
+is a GAP. Alone: `just release-gate --from <run dir> --linux-only`. Not covered: another distribution, a model turn, an update.
+`--from <run dir>` takes the release an earlier run mirrored — any half or lane again after a fix of the gate itself.
 
 **Phone ↔ Mac** (`scripts/gate/phone.sh`, built 2026-12-22: journeys, explorer, invariants). The gate runs it after the first install, on
 the mirror's Linggen.app (`--skip-phone` is a GAP; the phone's `pair` test points to it, lane `phone`); alone:

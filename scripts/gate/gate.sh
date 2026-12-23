@@ -10,7 +10,10 @@
 #                                                   from linggen.dev + GitHub Latest,
 #                                                   no mirror (first install only)
 #
-#   --first-only / --upgrade-only   run one half
+#   just release-gate --from <run dir>              the release an earlier run mirrored, again: no download, no
+#                                                   baseline saved — for one half or lane after a fix of the gate
+#
+#   --first-only / --upgrade-only / --linux-only    run one half, or the Linux lane alone
 #   --rebuild-prev                  remake linggen-prev from the published releases
 #   --save-prev                     on green, the upgraded VM becomes linggen-prev
 #                                   (default for --draft; --local keeps the baseline)
@@ -20,6 +23,7 @@
 #   --skip-playbot                  don't play 灵境 on the released skills (a GAP)
 #   --skip-parts                    don't run the parts' declared tests (parts.sh; a GAP)
 #   --skip-phone                    don't run the phone ↔ Mac lane (phone.sh; a GAP)
+#   --skip-linux                    don't run the Linux binaries (linux.sh; a GAP)
 #   --phone-quick                   its journeys and one cell of the explorer, not the whole matrix (hours): for a
 #                                   phone build between releases (a GAP row says the cells not run)
 #   --verdict <run dir>             re-read that run's play-bot reviews (review.json)
@@ -37,30 +41,34 @@ set -uo pipefail
 . "$GATE_SRC/playbot.sh"
 . "$GATE_SRC/parts.sh"
 . "$GATE_SRC/phone.sh"
+. "$GATE_SRC/linux.sh"
 
-usage() { echo "release-gate: $*" >&2; sed -n '2,32p' "$0" >&2; exit 2; }
+usage() { echo "release-gate: $*" >&2; sed -n '2,36p' "$0" >&2; exit 2; }
 needs_arg() { [ $# -ge 2 ] && [ -n "$2" ] && [ "${2#--}" = "$2" ] || usage "$1 needs a value"; }
 
-SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1 PARTS_RUN=1 PHONE_RUN=1
+SOURCE=local SPECS="" FIRST=1 UPGRADE=1 REBUILD_PREV=0 SAVE_PREV="" KEEP=0 HOST_CHECKS=1 PLAYBOT_RUN=1 PARTS_RUN=1 PHONE_RUN=1 LINUX_RUN=1
 read -ra EXTRA_PREVS <<<"${GATE_PREV_VMS:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --local) SOURCE=local; shift ;;
     --draft) needs_arg "$@"; SOURCE=draft; SPECS="$2"; shift 2 ;;
+    --from) needs_arg "$@"; SOURCE=from; SPECS="$2"; shift 2 ;;
     --prev) needs_arg "$@"; EXTRA_PREVS+=("$2"); shift 2 ;;
     --skip-host-checks) HOST_CHECKS=0; shift ;;
     --skip-playbot) PLAYBOT_RUN=0; shift ;;
     --skip-parts) PARTS_RUN=0; shift ;;
     --skip-phone) PHONE_RUN=0; shift ;;
+    --skip-linux) LINUX_RUN=0; shift ;;
     --phone-quick) PHONE_EXPLORE=quick; shift ;;
     --verdict) needs_arg "$@"; verdict_of "$2"; exit $? ;;
     --public) SOURCE=public; UPGRADE=0; shift ;;
     --first-only) UPGRADE=0; shift ;;
     --upgrade-only) FIRST=0; shift ;;
+    --linux-only) FIRST=0 UPGRADE=0 PHONE_RUN=0; shift ;;
     --rebuild-prev) REBUILD_PREV=1; shift ;;
     --save-prev) SAVE_PREV=1; shift ;;
     --keep) KEEP=1; shift ;;
-    -h|--help) sed -n '2,32p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,36p' "$0"; exit 0 ;;
     *) usage "unknown flag $1" ;;
   esac
 done
@@ -80,7 +88,7 @@ record PASS "host: telemetry disabled" "LINGGEN_NO_TELEMETRY=1"
 for tool in tart jq curl python3 ssh scp; do
   command -v "$tool" >/dev/null || die "preflight: $tool" "not installed"
 done
-[ "$SOURCE" != local ] && { command -v gh >/dev/null || die "preflight: gh" "not installed"; }
+[ "$SOURCE" = draft ] || [ "$SOURCE" = public ] && { command -v gh >/dev/null || die "preflight: gh" "not installed"; }
 free_gb="$(df -g "$HOME" | awk 'NR==2{print $4}')"
 [ "$free_gb" -ge 8 ] && record PASS "preflight: disk" "${free_gb} GB free" \
   || record WARN "preflight: disk" "only ${free_gb} GB free — a VM run writes 2-4 GB"
@@ -233,6 +241,10 @@ ui_check() { # vm label
 }
 
 phase_fails() { awk -F'\t' -v p="$1" '$1==p && $3=="FAIL"' "$RESULTS" | wc -l | tr -d ' '; }
+
+# ── Linux: both binaries installed and started (scripts/gate/linux.sh) ─────
+if [ "$LINUX_RUN" = 1 ]; then linux_lane
+else PHASE=linux; record GAP "linux: both binaries run" "skipped (--skip-linux)"; fi
 
 # ── First install ──────────────────────────────────────────────────────────
 if [ "$FIRST" = 1 ]; then

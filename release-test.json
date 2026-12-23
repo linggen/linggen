@@ -11,6 +11,7 @@
     { "id": "web-ui", "kind": "journey", "run": "./scripts/check.sh e2e", "where": "host", "timeout_s": 3600, "lane": "host-checks" },
     { "id": "first-install", "kind": "journey", "run": null, "where": "vm", "timeout_s": 3600, "lane": "first-install" },
     { "id": "upgrade", "kind": "journey", "run": null, "where": "vm", "timeout_s": 3600, "lane": "upgrade" },
+    { "id": "linux", "kind": "journey", "run": null, "where": "vm", "timeout_s": 1800, "lane": "linux" },
     { "id": "mac-pages", "kind": "journey", "run": null, "where": "vm", "timeout_s": 1800,
       "gap": "the VM's pages are only checked to render — no walk of every page as a person yet" }
   ]
