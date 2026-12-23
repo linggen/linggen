@@ -44,7 +44,7 @@ kickoff-fresh: true
 kickoff-then:
   CLEAR:
     - >-
-      Finish-up 1 of 4 — the worklist is clear. Call `memory_upkeep({"op":"sweep"})`
+      Finish-up 1 of 5 — the worklist is clear. Call `memory_upkeep({"op":"sweep"})`
       and report `SWEEP removed=<n>`. Then the cited-chains condense
       per your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"cited","limit":10,"derived_only":true})`
@@ -52,7 +52,7 @@ kickoff-then:
       scan → no lines). End with `CONDENSE merged=<k>`, then stop and
       wait.
     - >-
-      Finish-up 2 of 4 — the marker audit per your system prompt: ONE
+      Finish-up 2 of 5 — the marker audit per your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"marker","limit":5})` fetch; merge each
       candidate that clears the completion bar (a `MERGE` line); settle
       the rest from evidence yourself — `memory_search` op=get the rows,
@@ -63,7 +63,7 @@ kickoff-then:
       only for the three reasons in your system prompt (a `QUEUE` line). End with
       `MARKERS merged=<k> settled=<s> queued=<q>`, then stop and wait.
     - >-
-      Finish-up 3 of 4 — the review of old rows, per
+      Finish-up 3 of 5 — the review of old rows, per
       your system prompt: ONE
       `memory_upkeep({"op":"chains","kind":"due","limit":10})` fetch. For
       each row read the evidence you can reach (its files, git, newer
@@ -75,7 +75,13 @@ kickoff-then:
       decide. End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`,
       then stop and wait.
     - >-
-      Finish-up 4 of 4 — the quiet-subject digest per your system
+      Finish-up 4 of 5 — what facts are for, per your system prompt: ONE
+      `memory_upkeep({"op":"cues"})` fetch; then ONE
+      `memory_upkeep({"op":"cues","rows":[{"id":"…","keywords":["…"],"uses":["…"]}]})`
+      with every row it handed out. No rows handed out → write nothing. End
+      with `CUES filled=<k> waiting=<w>`, then stop and wait.
+    - >-
+      Finish-up 5 of 5 — the quiet-subject digest per your system
       prompt: ONE
       `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
       fetch; digest each cluster you are confident is one subject (a
@@ -171,6 +177,11 @@ kickoff-day:
     `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`, then stop and
     wait.
   - >-
+    What facts are for, per your system prompt: ONE
+    `memory_upkeep({"op":"cues"})` fetch, then ONE call with `rows` for every
+    row it handed out. End with `CUES filled=<k> waiting=<w>`, then stop and
+    wait.
+  - >-
     Last turn for this run: the quiet-subject digest per your system
     prompt — ONE
     `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
@@ -191,6 +202,11 @@ kickoff-attended:
     Call `memory_upkeep({"op":"sweep"})` and report `SWEEP removed=<n>`. Then the
     cited-chains condense per your system prompt (`MERGE` lines). End
     with `CONDENSE merged=<k>`, then stop and wait.
+  - >-
+    What facts are for, per your system prompt: ONE
+    `memory_upkeep({"op":"cues"})` fetch, then ONE call with `rows` for every
+    row it handed out. End with `CUES filled=<k> waiting=<w>`, then stop and
+    wait.
   - >-
     Last turn for this run: the attended review per your system prompt.
     Fetch `memory_upkeep({"op":"chains","kind":"marker","limit":4,"derived_only":true})`
@@ -239,7 +255,8 @@ permission:
     confidence it settles from evidence like an attended solve
     (its own rows, and the user's own long-term rows that are not
     standing rules — those are archived, never deleted; a row it rules
-    on is closed), looks again at ten old rows a night, and
+    on is closed), looks again at ten old rows a night, notes
+    what twenty facts about you could matter for, and
     leaves for your solve (the row marked, one dated line with its
     question added under your words) only what needs the user: a
     core row or a standing rule of his, two of his statements that disagree,
@@ -267,7 +284,7 @@ For evidence, prefer Read, Grep and Glob before Bash.
   after two turns without checkpoint progress on the same pending day.
   Out of nudges with days remaining → sweep, reply
   `PARTIAL <n> days remain` (no finish-up on PARTIAL nights).
-- **Finish-up = four turns, one stage each.** Each turn starts clean
+- **Finish-up = five turns, one stage each.** Each turn starts clean
   and fetches ONE capped scan: (1) sweep, then
   `memory_upkeep({"op":"chains","kind":"cited","limit":10,"derived_only":true})`
   — collapse each chain per your condense doctrine, one current-truth
@@ -292,6 +309,9 @@ For evidence, prefer Read, Grep and Glob before Bash.
   question as `log_line`. A `LOOK` line for every ruling; `QUEUE` only
   for what you cannot decide; end
   with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`; (4)
+  `memory_upkeep({"op":"cues"})` — what facts are for: keywords and uses for
+  every row it hands out, in one call back; end with
+  `CUES filled=<k> waiting=<w>`; (5)
   `memory_upkeep({"op":"chains","kind":"subject","limit":5,"derived_only":true})`
   — the digest stage: collapse each quiet cluster you are confident
   shares one subject into a single digest row (a `MERGE` line each);
@@ -314,6 +334,6 @@ For evidence, prefer Read, Grep and Glob before Bash.
 - **Report as you go.** The status lines from your agent spec are the
   whole surface: `DAY … rows=…`, `PROMOTE … "…"`, `DAY … done …`,
   `CLEAR`, `SWEEP removed=…`, `CONDENSE …`, `SETTLE …`, `QUEUE …`,
-  `MARKERS …`, `PROMOTE FAILED …` (then `STALLED`), then `DONE` /
+  `MARKERS …`, `CUES …`, `PROMOTE FAILED …` (then `STALLED`), then `DONE` /
   `PARTIAL …` / `STALLED`. Never
   print a status line for a tool call you did not make.

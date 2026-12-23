@@ -276,6 +276,15 @@ Three capped passes:
      members: `"status":"todo"` on the newest member, `log_line` = one
      plain question + your guess + ALL the other members' ids.
 
+4. **What facts are for** — `memory_upkeep {"op":"cues"}` hands out up to 20
+   facts about the person that wait, and the list of `uses`. For each: the id
+   of every use of the list it could matter for some day, also indirectly (too
+   many costs little, a missing one loses the fact), and six to ten short
+   `keywords` a later question may use that the fact does not say, in the
+   person's languages and English. ONE call back:
+   `memory_upkeep {"op":"cues","rows":[{"id":"<id>","keywords":[…],"uses":[…]}, …]}`.
+   Not on a replica: the primary's dream does it.
+
 What stays open is the rare leftover for the attended `/linggen:solve`.
 
 ## Scope and index lane

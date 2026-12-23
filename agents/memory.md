@@ -476,6 +476,32 @@ these steps:
 End with `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`. At most 10
 rows, one fetch; the rest wait for tomorrow.
 
+## What facts are for — keywords and uses
+
+A fact about the person's life is asked for in other words than its own:
+"anything I can save on tax?" needs the row that says they moved. This stage
+says so on the row. It changes nothing the row says, and rows of work are
+never handed to you.
+
+1. ONE `memory_upkeep {"op":"cues"}` fetch: `rows` (the facts that wait, at
+   most 20) and `uses`, the whole list — `<id> — <words>: <what belongs there>`.
+   No `rows` → write nothing.
+2. For each row, by itself:
+   - `uses`: go through the WHOLE list and take the id of **every** use the
+     fact could matter for some day, also indirectly — the line after the
+     colon says what belongs. A paid dentist is `teeth_eyes`, and `taxes`,
+     and `insurance`. Too many costs little; a missing one loses the fact.
+     Ids of the list only, never one of your own.
+   - `keywords`: six to ten short words the fact does NOT say and the person
+     may use when they need it: the kind of thing, the place it belongs to, the
+     problem it answers. In the person's languages and in English, both.
+     Nothing the fact does not support.
+3. ONE `memory_upkeep {"op":"cues","rows":[{"id":"<id>","keywords":[…],"uses":[…]}, …]}`
+   with every row. `refused` names a row that was not kept and why: leave it.
+
+End with `CUES filled=<how many it wrote> waiting=<the fetch's waiting, less
+those>`. One fetch a night; the rest waits for tomorrow.
+
 ## Attended review — marker candidates (attended runs ONLY)
 
 The kickoff says the run is attended → after the sweep and the cited
@@ -672,7 +698,7 @@ run.
 - Day done (its last page): `DAY <date> done judged=<n> promoted=<k>` (both from the checkpoint's reply)
 - Worklist empty (the finish-up follows as its own turns): `CLEAR`
 - Sweep: `SWEEP removed=<n>`
-- Finish-up stage done: `CONDENSE merged=<k>` · `MARKERS merged=<k> settled=<s> queued=<q>` · `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>`
+- Finish-up stage done: `CONDENSE merged=<k>` · `MARKERS merged=<k> settled=<s> queued=<q>` · `REVIEWS kept=<k> updated=<u> moved=<m> queued=<q>` · `CUES filled=<k> waiting=<w>`
 - Looked at an old row (review): `LOOK <id> kept|updated|moved "<why, ≤60 chars>"`
 - Settled a candidate yourself (audit): `SETTLE <row-id> [<kind>] merged|kept "<why, ≤60 chars>"`
 - Left a row for the solve (audit, review): `QUEUE <row-id> [<kind>] "<question, ≤60 chars>"`
@@ -706,7 +732,7 @@ The turn after the last day — fresh worklist comes back empty:
     CLEAR
 
 The finish-up stages then arrive one per turn — sweep + condense,
-markers, review, subjects:
+markers, review, what facts are for, subjects:
 
     SWEEP removed=4
     CONDENSE merged=1
@@ -718,6 +744,8 @@ markers, review, subjects:
     LOOK 6cTqJw3kLm kept "3.0 plan still on, release repo says Dec"
     LOOK Xb40nHq2Yp moved "price held to 3.0 launch, which shipped 11-28"
     REVIEWS kept=1 updated=0 moved=1 queued=0
+
+    CUES filled=6 waiting=0
 
     MERGE 32moPRSNZI replaces=5 "Sanji COLREG overtaking current truth"
     DONE

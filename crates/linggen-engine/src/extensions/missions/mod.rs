@@ -677,10 +677,15 @@ mod tests {
         assert!(dream.kickoff_fresh);
         assert_eq!(dream.kickoff_stop, ["DONE", "STALLED"]);
         let finish = &dream.kickoff_then["CLEAR"];
-        assert_eq!(finish.len(), 4);
-        assert!(finish[3].ends_with("DONE."), "{}", finish[3]);
+        assert_eq!(finish.len(), 5);
+        assert!(finish[4].ends_with("DONE."), "{}", finish[4]);
         // The review of dated rows is its own stage, before the digest.
         assert!(finish[2].contains("\"kind\":\"due\""), "{}", finish[2]);
+        // What facts are for: its own stage, on every variant of the run.
+        assert!(finish[3].contains("\"op\":\"cues\""), "{}", finish[3]);
+        for run in [&dream.kickoff_day, &dream.kickoff_attended] {
+            assert!(run.iter().any(|item| item.contains("\"op\":\"cues\"")));
+        }
         assert!(dream
             .kickoff
             .iter()

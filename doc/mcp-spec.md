@@ -108,11 +108,13 @@ announces no change notifications, so it answers 404).
   fields.
 - **`memory_upkeep`** — `op` is required: `session_start`, `recall`,
   `task_commit`, `harvest_day`, `days`, `remember_day`, `role`, `sweep`,
-  `chains`, `dream_status`, `dream_run`. `session_start`, `recall` and
+  `chains`, `cues`, `dream_status`, `dream_run`. `session_start`, `recall` and
   `task_commit` are the hosts' calls (the hooks and the engine's chat):
   `recall` is a turn's recall, rendered — `{rows, block, capture}`, every
   word memory's (`ops/reminders.rs`); `task_commit {message, sha}` is a
   commit whose `Task: <id>` lines move those tasks (`ops/tasks.rs`).
+  `cues` is the dream's: the facts that wait for keywords and uses, and its
+  answer (`ops/cues.rs`; the primary's alone).
   `issues`, `issue_add` and `issue_resolve` are gone with the review queue
   (2026-12-04), `dream_lease` with the dream's lock (2026-11-30): a call is answered like a retired name — nothing runs,
   `UPGRADE_PLUGIN`, and the form that does the work now

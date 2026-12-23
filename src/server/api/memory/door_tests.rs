@@ -450,8 +450,8 @@ async fn every_person_verb_stays_inside_the_persons_rows() {
         .collect();
     assert_eq!(
         hits,
-        vec![json!("tried soy milk")],
-        "the owner's exact row is not found"
+        vec![json!("tried soy milk"), json!("the guest lives in Porto")],
+        "the owner's exact row is not found, the guest's own come best first"
     );
     let (_, env) = guest("list", json!({"sort": "oldest"})).await;
     let seen: Vec<Value> = env["data"]
