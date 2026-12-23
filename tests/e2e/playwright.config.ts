@@ -21,7 +21,7 @@ export default defineConfig({
     screenshot: 'only-on-failure',
     trace: (process.env.E2E_TRACE as 'on' | undefined) ?? 'retain-on-failure',
     launchOptions: {
-      args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+      args: ['--mute-audio', '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
     },
   },
   projects: [{ name: 'chromium' }],

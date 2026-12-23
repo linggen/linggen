@@ -28,6 +28,8 @@ export type Scenario = {
    *  (`cache/cloud-models.json`), so the site is never asked. */
   cloudModels?: { updated: string; starter: string; models: { id: string; label: string }[] };
   scripts?: { ling?: Reply[]; yinyue?: Reply[] };
+  /** More of the engine's environment (a stand-in service's address, say). */
+  env?: Record<string, string>;
 };
 
 export type ModelCall = { agent: string | null; matched: boolean; model: string; path: string };

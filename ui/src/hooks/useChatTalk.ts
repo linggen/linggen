@@ -29,13 +29,18 @@ export function useChatTalk(sessionId: string | null | undefined, root: string |
   const allowed = !!offer;
   const [rendered, setRendered] = useState<{ controller: TalkController; view: TalkSnapshot; hint: boolean }>();
   const controllerRef = useRef<TalkController | null>(null);
+  // Read as each spoken line is sent. The folder moves while she works (her
+  // first Bash, a `cd`): it is never a reason to end the talk, so it is not
+  // among the effect's dependencies below.
+  const rootRef = useRef(root);
+  rootRef.current = root;
 
   useEffect(() => {
     if (!sessionId || !person || !allowed) return;
     const account = person;
     const controller = createLiveTalk({
       sessionId, app: app ?? undefined, language: language(),
-      chat: { project_root: effectiveProjectRoot(root), get model_id() { return useUiStore.getState().sessionModel ?? undefined; } },
+      chat: { get project_root() { return effectiveProjectRoot(rootRef.current); }, get model_id() { return useUiStore.getState().sessionModel ?? undefined; } },
       consent: () => preferences.consent(account, () => confirmDialog(TALK_CONSENT)),
     }, { post });
     controllerRef.current = controller;
@@ -67,7 +72,7 @@ export function useChatTalk(sessionId: string | null | undefined, root: string |
       unsubscribe();
       if (talkActive(controller.view())) leave();
     };
-  }, [sessionId, root, app, person, allowed]);
+  }, [sessionId, app, person, allowed]);
 
   const shown = allowed && rendered?.controller === controllerRef.current ? rendered : undefined;
   const view = shown?.view ?? idle;

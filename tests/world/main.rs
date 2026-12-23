@@ -20,6 +20,7 @@
 //! model the default chain starts as, and `"cloudModels"` Linggen Cloud's
 //! model list as the site answers it, written as the kept answer
 //! (`cache/cloud-models.json`), so the site is never called.
+//! `"env"` is more of the engine's environment (a stand-in service's address).
 //!
 //! Once up it prints one JSON line — `{"url", "root", "work", "linggen_home"}`
 //! — and then reads commands on stdin, one per line:
@@ -58,6 +59,10 @@ fn setup(scenario: &Value) -> Setup {
         default_model: scenario["defaultModel"].as_str().map(leak),
         ..Setup::default()
     };
+    for (name, value) in scenario["env"].as_object().into_iter().flatten() {
+        let value = value.as_str().expect("an env value is text");
+        setup.env.push((leak(name), value.to_string()));
+    }
     let scripts = scenario["scripts"].as_object().cloned().unwrap_or_default();
     for (who, replies) in scripts {
         let agent = match who.as_str() {
