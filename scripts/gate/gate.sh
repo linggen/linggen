@@ -27,7 +27,7 @@
 #   --keep                          leave the scratch VMs (stopped) for a look
 #
 # Exit 0 only when no check FAILs; the table at the end lists every check.
-# Local builds can be overridden: GATE_LING_BIN, GATE_APP; the plugin bundle
+# Local builds can be overridden: GATE_LING_BIN, GATE_APP, GATE_PHONE_APP; the plugin bundle
 # is packed from this checkout. The installers: GATE_SITE_PUBLIC (mirror.sh).
 # The VM image: GATE_IMAGE, else linggen-gate-base if present, else vanilla.
 
@@ -272,7 +272,7 @@ elif [ "$PHONE_RUN" = 0 ]; then
 elif [ -z "${APP_VERSION:-}" ]; then
   PHASE=phone; record GAP "phone: lane" "no Linggen.app in the mirror"
 else
-  PHONE_APP="$RUN/mirror/good/$APP_REPO/linggen-$APP_VERSION-darwin-arm64.tar.gz" PHONE_KEEP="$KEEP"
+  PHONE_APP="${GATE_PHONE_APP:-$RUN/mirror/good/$APP_REPO/linggen-$APP_VERSION-darwin-arm64.tar.gz}" PHONE_KEEP="$KEEP"
   phone_lane
 fi
 

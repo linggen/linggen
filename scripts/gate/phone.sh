@@ -167,6 +167,7 @@ phone_vm_up() {
   vm_ssh "$PHONE_VM" "curl -fsS -m 5 http://127.0.0.1:$VM_SITE_PORT/api/auth/me -H 'authorization: Bearer $TOKEN_A' >/dev/null" \
     || { record FAIL "phone: VM reaches the local site" "tunnel down (see $dir/tunnel.log)"; return 1; }
   phone_mac_open || { record FAIL "phone: Mac app runs" "no engine health 90 s after opening Linggen.app"; return 1; }
+  phone_mac_is_current || return 1
   sleep 5
   line="$(vm_ssh "$PHONE_VM" "sed 's/\x1b\[[0-9;]*m//g' ~/.linggen/logs/linggen.* 2>/dev/null | grep -m1 'Configured Models' -A3 | grep -o 'URL: [^ ]*' | tr '\n' ' '")"
   if phone_mac_names_live_site; then
@@ -186,6 +187,17 @@ phone_vm_up() {
   PHONE_MACLOG_PID=$!
   PHONE_MAC_NAME="$(vm_ssh "$PHONE_VM" 'curl -fsS -m 5 http://127.0.0.1:9527/api/pair/info' | jq -r '.mac_name // empty')"
   record PASS "phone: Mac signed in to A on the local site" "Linggen.app $(vm_ssh "$PHONE_VM" 'plutil -extract CFBundleShortVersionString raw /Applications/Linggen.app/Contents/Info.plist') at $ip as '$PHONE_MAC_NAME'"
+}
+
+# The app's engine is the one under test: an app from an older build fails cases that are fixed since (2026-12-22: the
+# mirror's was six days old, three false FAILs after two hours). In the gate it ends the lane; alone (an app picked by hand) it warns.
+phone_mac_is_current() {
+  local at n verdict=FAIL; [ "$PHONE_ALONE" = 1 ] && verdict=WARN
+  at="$(vm_ssh "$PHONE_VM" 'curl -fsS -m 5 http://127.0.0.1:9527/api/health' | jq -r '.commit // empty')"
+  n="$(git -C "$PHONE_SRC" rev-list --count "${at:-none}..HEAD" -- ':/src' ':/crates' ':/ui/src' 2>/dev/null)"
+  [ "$n" = 0 ] && { record PASS "phone: the Mac app is the engine under test" "$at"; return 0; }
+  record "$verdict" "phone: the Mac app is the engine under test" "its engine is ${at:-of no known commit}, ${n:-?} code commits behind — make one with app-with-ling.sh and set GATE_PHONE_APP"
+  [ "$verdict" = WARN ]
 }
 
 # As a person opens it: LaunchServices, so the engine is the app's child (the app's privacy, not SSH's). `open --env` is
