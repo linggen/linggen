@@ -811,6 +811,19 @@ has the same bar: it can answer "nothing" while the row stands first.
   judges. The bar belongs to what is shown unasked.
 - **Unasked, two bars**: facts about the person 0.5, rows of work 0.7 as now. To be
   settled by the same measure, on a small store as well as a large one.
+- **A fact carries what it is for** (Hanli 2026-12-23: 「记录的时候, 能否加一个keyword,
+  也就是记录recall的目标」 · 「但要agnet的AI模型有税务知识, 知道搬家和报税相关, 这个可能也是问题」).
+  Two fields, embedded apart from the text, a row being as near as its nearest:
+  - `keywords`: six to ten short words, in the person's languages and English;
+  - `uses`: ticked from one short, general list (taxes, money owed or coming,
+    presents, travel, meals, health, children, parents, friends and favours, home,
+    car, purchases, exercise, sleep, books and films, work, still to do). **Never
+    left to the model to think of**: asked freely, a local model wrote ten words
+    for a move and not "tax"; given the list, it ticked taxes. An app may look up
+    a whole use: the tax adviser reads every row for taxes of the year.
+  - The dream fills both for every fact and a row without them is put right the
+    next night: a field left to the day's agent stays empty. Too many uses
+    ticked costs little; a missing one loses the fact.
 - **She searches when the subject could touch their life** and nothing came: a
   tax question, a present, a trip. Words alone do not join "what can I save in
   tax" to a move; that is hers to think of, and the text that tells her so is tested.
@@ -818,6 +831,18 @@ has the same bar: it can answer "nothing" while the row stands first.
   ("vacuum cleaner", "dentist"), the people, the place, the date it happened. The
   recalled line shows that date, not only the day it was written.
 - A question of time ("in March", "last summer") filters by when it happened.
+- Measured the same day, the 48 and 32 new questions of a looser kind, bar 0.5 for
+  what comes unasked, a local model writing keywords, uses and searches:
+
+  | | the 48 | the 32 new | life facts on 16 unrelated |
+  |---|---|---|---|
+  | today (0.7, text only) | 14 | 1 | 0 |
+  | bar 0.5 | 38 | 6 | 0 |
+  | and keywords, uses | 41 | 18 | 1 |
+  | and she searches first (three short searches) | 46 | 30 | 2 |
+
+  Small and made up: 16 facts, one store, all messages given to the model at once,
+  which can leak between them. The task measures again one by one.
 - Every change of the bar, the embedding model or the writing runs this measure.
 
 ### Limits
