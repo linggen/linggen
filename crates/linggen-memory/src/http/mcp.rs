@@ -640,7 +640,7 @@ mod tests {
             .collect();
         let expected: &[(&str, &str)] = &[
             ("memory_search", "35ab37bbce64ac47"),
-            ("memory_add", "ae3091615937879e"),
+            ("memory_add", "890883ec49a03161"),
             ("memory_update", "ae152ab57eba9ad1"),
             ("memory_delete", "1237fd6a0622faa7"),
             ("memory_upkeep", "7e4727bb2a9989fb"),

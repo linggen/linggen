@@ -142,7 +142,12 @@ pub(super) fn resume_lapsed(row: &Row, status: Option<Status>, writer: &super::c
 /// a commit may name only such a row (`ops::tasks::task_commit`), and a task's
 /// link to one is answered with its status (`ops::tasks` `link_item`).
 pub(crate) fn is_task(row: &Row) -> bool {
-    row.tier == Tier::Episodic && row.status != Status::None
+    makes_task(row.tier, row.status)
+}
+
+/// [`is_task`] for a row not made yet.
+pub(super) fn makes_task(tier: Tier, status: Status) -> bool {
+    tier == Tier::Episodic && status != Status::None
 }
 
 /// What a commit naming a task does to it: one dated line, and a `todo`

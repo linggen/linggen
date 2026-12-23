@@ -157,6 +157,7 @@ impl AgentEngine {
         self.put_back_turn_settings();
         self.last_run_id = None;
         self.last_assistant_text = None;
+        self.near_day = None;
         self.run_usage = Default::default();
         self.run_faults = Default::default();
         self.refills = Default::default();

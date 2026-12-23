@@ -161,7 +161,7 @@
           },
           "scope": {
             "type": "string",
-            "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."
+            "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory; a task (a row with a status) takes no directory unless you name it. Stored as the row's `scope` (absolute path; none = about the person)."
           },
           "summary": {
             "type": "string",
@@ -177,7 +177,7 @@
           },
           "cwd": {
             "type": "string",
-            "description": "HOST-FILLED, request only — leave it out; the host stamps the session's working directory: the stored scope when you name none, and the base a named one is checked against. Never stored under this name."
+            "description": "HOST-FILLED, request only — leave it out; the host stamps the session's working directory: the stored scope when you name none (never a task's), and the base a named one is checked against. Never stored under this name."
           },
           "root": {
             "type": "string",

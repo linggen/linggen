@@ -133,7 +133,7 @@ pub(in crate::ops) async fn update(state: &Memory, req: UpdateRequest) -> Result
     }
     super::settle::why_todo(Some(&existing), patch.status, patch.content.as_deref().unwrap_or(&existing.content))?;
     super::settle::require_waiting_for(patch.status.unwrap_or(existing.status), patch.content.as_deref().unwrap_or(&existing.content))?;
-    crate::ops::tasks::check_start(
+    crate::ops::tasks::check_dates(
         state,
         &whose,
         patch.status.unwrap_or(existing.status),

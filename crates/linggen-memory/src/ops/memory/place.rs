@@ -126,15 +126,41 @@ pub(super) fn check_cap(tier: Tier, from: Origin, content: &str) -> Result<(), M
 /// this session; a replacement with no named scope takes its losers' common
 /// scope; otherwise the host's stamped session cwd, if it can be a scope.
 pub(super) fn resolve_scope(req: &AddRequest, losers: &[Row], tier: Tier) -> Option<String> {
-    if req.global || tier == Tier::Core {
-        return None;
+    given_scope(req, losers, tier).unwrap_or_else(|| session_scope(req))
+}
+
+/// A new task's scope, and the folder it was not given: the folder is said,
+/// never guessed (`doc/memory-spec.md` § Decided 2026-12-23: which task is
+/// brought up). Most tasks are a person's errands, wherever they were told;
+/// the session's folder is handed back for the answer to name.
+pub(super) fn task_scope(req: &AddRequest, losers: &[Row], tier: Tier) -> (Option<String>, Option<String>) {
+    match given_scope(req, losers, tier) {
+        Some(scope) => (scope, None),
+        None => (None, session_scope(req)),
     }
+}
+
+/// The host's stamped session cwd, if it can be a scope.
+fn session_scope(req: &AddRequest) -> Option<String> {
+    session_dir(req).map(|s| s.to_string_lossy().to_string())
+}
+
+fn session_dir(req: &AddRequest) -> Option<std::path::PathBuf> {
     let home = crate::memory::scope::home();
-    let session = req
-        .cwd
+    req.cwd
         .as_deref()
         .and_then(|c| crate::memory::scope::expand(c, &home))
-        .filter(|c| crate::memory::scope::is_scope_dir(c, &home));
+        .filter(|c| crate::memory::scope::is_scope_dir(c, &home))
+}
+
+/// The scope the write itself says: `Some(None)` = it says there is none;
+/// `None` = it says nothing (or names no valid directory).
+fn given_scope(req: &AddRequest, losers: &[Row], tier: Tier) -> Option<Option<String>> {
+    if req.global || tier == Tier::Core {
+        return Some(None);
+    }
+    let home = crate::memory::scope::home();
+    let session = session_dir(req);
     let root = req
         .root
         .as_deref()
@@ -157,13 +183,13 @@ pub(super) fn resolve_scope(req: &AddRequest, losers: &[Row], tier: Tier) -> Opt
                 .filter(|d| d.is_dir() && crate::memory::scope::is_scope_dir(d, &home)),
         };
         if let Some(dir) = chosen {
-            return Some(dir.to_string_lossy().to_string());
+            return Some(Some(dir.to_string_lossy().to_string()));
         }
     } else if !losers.is_empty() {
         let scopes: Vec<Option<String>> = losers.iter().map(|l| l.scope.clone()).collect();
-        return crate::memory::scope::common(&scopes, &home);
+        return Some(crate::memory::scope::common(&scopes, &home));
     }
-    session.map(|s| s.to_string_lossy().to_string())
+    None
 }
 
 /// The `scope` a batch-imported row is stored with: `global` wins, an empty

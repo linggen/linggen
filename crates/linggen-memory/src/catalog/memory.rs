@@ -265,7 +265,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
             })
         },
         extra: None,
-        hidden: &[],
+        // Ling's own talk names no open task at its start.
+        hidden: &["tasks"],
         stamps: &[Stamp::always("cwd"), Stamp::always("root")],
         fixed: &[],
         check: None,
@@ -315,7 +316,7 @@ pub const BRANCHES: &[Branch<&str>] = &[
         },
         extra: None,
         // As on the semantic search (its fields), and `tasks`: an app's own
-        // recall says no next-todo line.
+        // recall says no next-todo line. `near_day`: Ling's own talk.
         hidden: &[
             "min_score",
             "type",
@@ -325,6 +326,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
             "whole_memory",
             "push",
             "tasks",
+            "near_day",
+            "near_told",
             "delegated",
         ],
         stamps: &[Stamp::always("scope_root")],
@@ -390,11 +393,11 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "type":     {"type": "string", "enum": ["fact", "preference", "decision", "tried", "fixed", "learned", "built"]},
                     "from":     {"type": "string", "enum": ["user", "agent"], "description": "Whose words: user = the user stated or decided it (a preference, a decision, a fact about them); agent (default) = everything else: what you did, saw or inferred."},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": concat!("Destination tier; core = tiny always-injected identity, semantic = long-term (both search-first). ", crate::tier_rule!())},
-                    "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory. Stored as the row's `scope` (absolute path; none = about the person)."},
+                    "scope":    {"type": "string", "description": "The directory this row is about, when it is not where you stand: one of the session's \"Memory scopes here\" candidates (e.g. skills/lingjing, ~/workspace). Omit for the session's own directory; a task (a row with a status) takes no directory unless you name it. Stored as the row's `scope` (absolute path; none = about the person)."},
                     "summary":  {"type": "string", "description": "For a standing rule the user states (\"always…\", \"from now on…\"), and for nothing else: one line, ≤ 80 chars, saying what the rule is. It puts the row in its scope's index at once: the line loads at every session start in that directory or below. Leave it out on an ordinary row; a short-term row takes none."},
                     "host":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the committing runtime."},
                     "source_session": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps this session. Only a promote pass carrying an original row's session forward passes it."},
-                    "cwd":      {"type": "string", "description": "HOST-FILLED, request only — leave it out; the host stamps the session's working directory: the stored scope when you name none, and the base a named one is checked against. Never stored under this name."},
+                    "cwd":      {"type": "string", "description": "HOST-FILLED, request only — leave it out; the host stamps the session's working directory: the stored scope when you name none (never a task's), and the base a named one is checked against. Never stored under this name."},
                     "root":     {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root that `scope` resolves against."},
                     "global":   {"type": "boolean", "description": "true = the row is about the person, not a directory: stored with no scope, recalled everywhere."},
                     "replace_ids": {"type": "array", "items": {"type": "string"}, "description": "Row ids this row replaces — inserted and deleted atomically. For merges and resolved conflicts; never separate add + delete calls."},

@@ -707,7 +707,8 @@ must be easy to write, hard to miss, and visible to the person.
   Linggen's work): session start, a turn's next-todo line and the Stop hook
   name only tasks about the project the session stands in — filed at its root,
   below it, or at a folder that holds it — and session start gives the count of
-  the rest. A task with no folder is told where no project is (`$HOME`). One
+  the rest. A task with no folder is told where no project is (`$HOME`); in
+  Ling's own talk the moments of 2026-12-23 (below) decide instead. One
   function decides: `ops/tasks.rs` `at_hand`. Also: `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
@@ -954,7 +955,7 @@ months later, right in day and particulars; of what code or an app already holds
 at most 1 in 20 is kept; at least three notes to a fact; no fact says what was
 not said. The same month run on each new model.
 
-## Decided 2026-12-23: which task is brought up, for anybody (not built)
+## Decided 2026-12-23: which task is brought up, for anybody (built)
 
 Hanli: 「任务区分项目是因为我们的任务都是编码任务, 你设计得要通用一些,
 linggen的任务墙用户大部分不是编码任务」 · 「可以, 都按你建议来」.
@@ -995,6 +996,27 @@ keep in order. "What is left for the move?" is a search by subject, with links.
 **Locks:** the day session's recall holds no next-todo line; a day near is said
 once a day; a task written with a cwd and no scope is stored with none and the
 answer says so; the folder tests of 2026-12-23 stay green.
+
+**Built.**
+
+- *Whose talk it is* is decided once, `engine/own_talk.rs`: the day's session
+  wherever it stands, and any chat standing in no project; never a mission, a
+  delegated run or a helper. Both readers ask it: the turn's recall
+  (`tasks_said`) and the prompt's memory block, which then lists no open task
+  (`session_start` `tasks: false`) and ends with the three moments
+  (`reminders::TALK_TASKS`).
+- *The day near*: at a person's turn the engine sends `near_day`, its own day
+  (04:00 to 04:00); memory (`ops/tasks.rs` `near`) answers until the engine
+  says her reply is out (`near_told`), so a turn cut off or failed loses no
+  reminder: the next one is told. The day told is kept for each account in
+  `<data>/memory/.near-told.json`. At most five, the nearest first, then a
+  count. A turn nobody spoke at sends no day: it may end in silence. A day with
+  none near at its first turn is told too: a task written later is said the next.
+- *The folder*: `place.rs` `task_scope`; the answer's line is `folder`
+  (`reminders::no_folder`). A task that replaces others keeps their folder. An
+  app's session files none either: its task is the person's. An import
+  (`add_batch`) keeps the folder it carries.
+- `task_get` items carry `day`; the wall does not show it yet.
 
 ## Open / next
 

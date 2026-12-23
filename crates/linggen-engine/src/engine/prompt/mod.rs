@@ -791,7 +791,7 @@ impl AgentEngine {
                 return mem.clone();
             }
         }
-        let mem = core_block::owner_block_with_note(&self.prompt_store, &cwd);
+        let mem = core_block::owner_block_with_note(&self.prompt_store, &cwd, self.own_talk());
         if mem.answered {
             self.owner_memory = Some((stands, mem.clone()));
         }

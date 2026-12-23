@@ -20,6 +20,7 @@ mod foreground_task;
 #[cfg(test)]
 mod held_loop_tests;
 mod held_tasks;
+pub mod own_talk;
 pub mod image_relevance;
 pub mod image_search;
 mod instruction_files;

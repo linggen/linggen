@@ -10,7 +10,7 @@ use crate::memory::{AccountScope, InsertOutcome, MemoryType, Tier};
 use crate::ops::memory::claim;
 use crate::ops::memory::dto::{fact_public, AddBatchRequest, AddRequest};
 use crate::ops::memory::place::{
-    floor_of, lock_tier, resolve_scope, resolve_tier, tier_rank, written_scope,
+    floor_of, lock_tier, resolve_scope, resolve_tier, task_scope, tier_rank, written_scope,
     Warrant,
 };
 use crate::ops::memory::voice::{guard_user_voice, VoiceAction};
@@ -41,13 +41,17 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     let ty = req.r#type.unwrap_or(MemoryType::Fact);
     let from = req.from.unwrap_or_default();
     let (tier, placed) = lock_tier(asked, floor_of(&losers), ty, from, &req.content, warrant)?;
-    let scope = resolve_scope(&req, &losers, tier);
+    let status = req.status.unwrap_or_else(|| super::settle::inherited(&losers));
+    let (scope, not_given) = match super::settle::makes_task(tier, status) {
+        true => task_scope(&req, &losers, tier),
+        false => (resolve_scope(&req, &losers, tier), None),
+    };
     let mut fact = Row::new(req.content, ty, from);
     fact.tier = tier;
-    fact.status = req.status.unwrap_or_else(|| super::settle::inherited(&losers));
+    fact.status = status;
     super::settle::why_todo(None, req.status, &fact.content)?;
     super::settle::require_waiting_for(fact.status, &fact.content)?;
-    crate::ops::tasks::check_start(state, &whose, fact.status, None, &fact.content).await?;
+    crate::ops::tasks::check_dates(state, &whose, fact.status, None, &fact.content).await?;
     super::settle::raise(&fact, fact.status, tier, warrant)?;
     for row in &losers {
         super::settle::raise(row, fact.status, tier, warrant)?;
@@ -101,6 +105,10 @@ pub(in crate::ops) async fn add(state: &Memory, mut req: AddRequest) -> Result<V
     }
     if let Some(note) = settled.note {
         data[index::NOTE_KEY] = json!(note);
+    }
+    // A row it merged into keeps the folder it had.
+    if let Some(dir) = not_given.filter(|_| data["fact"]["scope"].is_null()) {
+        data["folder"] = json!(crate::ops::reminders::no_folder(&dir));
     }
     Ok(data)
 }

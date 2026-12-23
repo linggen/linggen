@@ -81,6 +81,10 @@ pub struct SessionStartRequest {
     /// it every turn; a host that loads the block once at session start asks.
     #[serde(default)]
     pub upkeep: Option<UpkeepOffer>,
+    /// Name the open tasks. Ling's own talk says no: there a task comes up
+    /// at its moment (`ops::tasks::near`), not at the head of every turn.
+    #[serde(default = "yes")]
+    pub tasks: bool,
 }
 
 fn yes() -> bool {
@@ -95,6 +99,7 @@ impl Default for SessionStartRequest {
             root: None,
             core: true,
             upkeep: None,
+            tasks: true,
         }
     }
 }
@@ -146,7 +151,7 @@ pub(in crate::ops) async fn session_start(
         }
     }
     let mut open = (Vec::new(), 0);
-    if let Some((_, _, root)) = paths(req.cwd.as_deref(), req.root.as_deref()) {
+    if let Some((_, _, root)) = paths(req.cwd.as_deref(), req.root.as_deref()).filter(|_| req.tasks) {
         let root = root.to_string_lossy().to_string();
         open = crate::ops::tasks::open_here(state, account, Some(&root)).await?;
     }

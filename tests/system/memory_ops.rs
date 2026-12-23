@@ -2,7 +2,7 @@
 //! (the way back), Scan and solve): `ling mem scan` on a fixture home's session logs, and the
 //! `memory-scan` / `memory-solve` missions run through the trigger route.
 
-use crate::support::model::Agent;
+use crate::support::model::{error, Agent};
 use crate::support::engine::RunEnd;
 use crate::support::{text, tool, Setup, World};
 use serde_json::{json, Value};
@@ -1061,20 +1061,22 @@ async fn an_old_plugins_call_is_remembered_for_the_person() {
 
 /// A Ling turn's recall is memory's words, by the engine's own call
 /// (`chat/runtime.rs` → `memory_upkeep op=recall`): the recalled row's line
-/// and the next todo (no count; an active task is not one to take) reach
-/// the model.
+/// reaches the model. In her own talk — the day's session, a chat in no
+/// project — no turn names a next todo and the prompt lists no task; one
+/// whose day is near is told until a reply is out, then not again that day
+/// (doc/memory-spec.md § Decided 2026-12-23).
 #[tokio::test]
-async fn a_turn_recalls_in_memorys_words_and_names_the_next_todo() {
+async fn her_own_talk_recalls_and_names_a_task_only_when_its_day_is_near() {
     if !crate::support::memory::embedder_available() {
         crate::support::skipped(
-            "a_turn_recalls_in_memorys_words_and_names_the_next_todo",
+            "her_own_talk_recalls_and_names_a_task_only_when_its_day_is_near",
             "no embedding model in ~/.cache/huggingface",
         );
         return;
     }
     let setup = Setup {
         embedder: true,
-        ..Setup::default().script(Agent::Ling, vec![text("Noted.")])
+        ..Setup::default().script(Agent::Ling, vec![error(400, "bad request"), text("Noted."), text("Sleep well.")])
     };
     let w = World::start(setup).await;
     let bees = w
@@ -1093,14 +1095,32 @@ async fn a_turn_recalls_in_memorys_words_and_names_the_next_todo() {
         .call("add", json!({"content": "Renew the passport before March\n[2026-12-11] due", "status": "todo", "global": true}))
         .await;
     let todo = todo["fact"]["id"].as_str().unwrap().to_string();
+    let books = w
+        .memory
+        .call("add", json!({"content": "Return the library books\n日子: 2026-12-20\n[2026-12-11] borrowed", "status": "todo", "global": true}))
+        .await;
+    let books = books["fact"]["id"].as_str().unwrap().to_string();
     let home = w.home.home().display().to_string();
+    // A turn that failed told the person nothing: the next is told as well.
+    let failed = w.api.create_session(json!({"title": "failed", "project_root": home})).await;
+    w.turn(&failed, &home, "Good morning to you", Agent::Ling).await;
+    let last = || w.model.calls_of(Agent::Ling).last().unwrap().text();
+    let near = format!("- past (2026-12-20): Return the library books (id={books})");
+    assert!(last().contains(&near), "{}", last());
     let sid = w.api.create_session(json!({"title": "bees", "project_root": home})).await;
     w.turn(&sid, &home, "Where does Alex keep the bees on the shop roof?", Agent::Ling).await;
-    let said = w.model.calls_of(Agent::Ling)[0].text();
+    let said = last();
     assert!(said.contains("from=user, ") && said.contains(&format!("id={bees}): Alex keeps bees")), "{said}");
-    let next = format!("Next todo: {todo} Renew the passport b… — take it");
-    assert!(said.contains(&next), "{said}");
-    assert!(!said.contains("(task_get lists them)") && !said.contains(&format!("Next todo: {task}")), "{said}");
+    assert!(said.contains(&near), "{said}");
+    assert!(said.contains(ling_mem::reminders::TALK_TASKS.split('"').next().unwrap()), "{said}");
+    let day = w.api.get("/api/sessions/day").await["id"].as_str().unwrap().to_string();
+    w.turn(&day, &home, "I am so tired today, good night", Agent::Ling).await;
+    let tired = last();
+    assert!(!tired.contains(&near), "told once a day: {tired}");
+    for turn in [&said, &tired] {
+        assert!(!turn.contains("Next todo:") && !turn.contains("## Open tasks"), "{turn}");
+        assert!(!turn.contains(&todo) && !turn.contains(&format!("(id={task})")), "{turn}");
+    }
 }
 
 /// An older `ling forget --type fact --indexed false --yes`, at the
