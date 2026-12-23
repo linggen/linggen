@@ -910,6 +910,22 @@ has the same bar: it can answer "nothing" while the row stands first.
 
   Small and made up: 16 facts, one store, all messages given to the model at once,
   which can leak between them. The task measures again one by one.
+- Measured on what was built, 2026-12-23: keywords and uses from the dream's own
+  run on a local model (`qwen4:35b-a3b-nvfp4`), each message alone in a fresh
+  talk with Ling on the same model. A fact counts when it came unasked or was
+  among the rows her first searches brought. The 30 were written before any
+  result was seen.
+
+  | | the 48 | the 32 | the 30 unseen | life facts on 16 unrelated |
+  |---|---|---|---|---|
+  | large store, before | 14 | 1 | 2 | 0 |
+  | large store, unasked | 40 | 16 | 18 | 2 |
+  | large store, and she searches | 46 | 28 | 26 | 2 |
+  | small store (28 rows), unasked | 39 | 19 | 20 | 2 |
+  | small store, and she searches | 46 | 31 | 28 | 2 |
+
+  On the unrelated remarks she never searched. The two are near misses of a
+  use: a joke about cats and dogs (pets), "slept well" (sleep).
 - Every change of the bar, the embedding model or the writing runs this measure.
 
 ### Limits
