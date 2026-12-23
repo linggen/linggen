@@ -702,7 +702,13 @@ must be easy to write, hard to miss, and visible to the person.
   session start and the next-todo line read too): open tasks by default.
   Tasks are the person's, not a project's (Hanli 2026-12-11): every session
   lists all of them, those filed under its root first, then `active` first;
-  an app's own session sees only its own; `task_id`, `task_status`, `count`. Its description: these are your open
+  an app's own session sees only its own. Being **told** of one is another
+  thing (Hanli 2026-12-23: a session in another project was sent to do
+  Linggen's work): session start, a turn's next-todo line and the Stop hook
+  name only tasks about the project the session stands in — filed at its root,
+  below it, or at a folder that holds it — and session start gives the count of
+  the rest. A task with no folder is told where no project is (`$HOME`). One
+  function decides: `ops/tasks.rs` `at_hand`. Also: `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
 - **Manager brief** (decided and built 2026-12-16, task udxwp6qXGH; Hanli:
@@ -947,6 +953,48 @@ Of the things of life and people at least 9 in 10 are found by a question ten
 months later, right in day and particulars; of what code or an app already holds
 at most 1 in 20 is kept; at least three notes to a fact; no fact says what was
 not said. The same month run on each new model.
+
+## Decided 2026-12-23: which task is brought up, for anybody (not built)
+
+Hanli: 「任务区分项目是因为我们的任务都是编码任务, 你设计得要通用一些,
+linggen的任务墙用户大部分不是编码任务」 · 「可以, 都按你建议来」.
+
+**Who it is for.** Most tasks are a person's: the dentist on Wednesday, the
+passport, a present for their mother. They have no folder. A folder is one clue
+about a task, right for work done on files (code, a manuscript, tax papers).
+So the question is never "which project" but "is now a good moment".
+
+**In Ling's own talk** she can read every task and brings one up at three
+moments only:
+
+1. **The talk touches it**: the recall found it by its subject.
+2. **Its day is near**: today, tomorrow, or past and still open; once a day
+   for one task, at the day's first turn.
+3. **The person asks** what is left: `task_get`.
+
+No next-todo line at any other turn. "I am so tired today" is answered as
+that, and with no errand beside it.
+
+**At work in a folder** (Claude Code, Codex, a Linggen session on a project)
+today's rule stays: that folder's tasks, "take it", the Stop hook, the count
+of the others (`ops/tasks.rs` `at_hand`). A person's own task is not said there.
+
+**The day.** One content line `日子: 2026-12-30`, a line of the kind `开始` and
+`等你` are, one date, checked by the same function. `开始` says not before;
+`日子` says when it is. Not `occurred_at`: that dates what has happened.
+
+**The folder is said, never guessed.** A task written without `scope` has none;
+the stamped cwd is no longer its default (for other rows it stays). So that work
+is not lost to its folder, the answer to such a write says in one line that it is
+the person's own, and names the folder to set if the work is in it.
+Rows already written keep theirs.
+
+**Not doing:** a project name, a category, a priority, anything the person must
+keep in order. "What is left for the move?" is a search by subject, with links.
+
+**Locks:** the day session's recall holds no next-todo line; a day near is said
+once a day; a task written with a cwd and no scope is stored with none and the
+answer says so; the folder tests of 2026-12-23 stay green.
 
 ## Open / next
 

@@ -11,7 +11,7 @@
 use crate::error::MemError;
 use crate::handle::Memory;
 use crate::memory::Memory as Row;
-use crate::memory::{scope, AccountScope, Filters, SortOrder, Status};
+use crate::memory::{scope, AccountScope, Filters, RecallScope, SortOrder, Status};
 use crate::ops::memory::dto::{fact_public, AccountScopeDTO, WriterDTO};
 use crate::ops::memory::{claim, links, settle};
 use crate::ops::reminders;
@@ -162,6 +162,42 @@ fn filed_under(row: &Row, root: Option<&Path>, home: &Path) -> bool {
         .as_deref()
         .and_then(|s| scope::expand(s, home))
         .is_some_and(|dir| dir.starts_with(root))
+}
+
+/// The task may be put before a session unasked — the next todo, a session
+/// start's open tasks: it is about the project the session stands in. THE one
+/// place that says so. Listing is another thing: `task_get` and the wall show
+/// every task (they are the person's), but naming one to a session is asking it
+/// to work on it, and a session in one project took up another's
+/// (Hanli 2026-12-23: 「claude打开其他project的session, 也会被推任务墙的任务」).
+///
+/// About the project: filed at its root, below it, or at a folder that holds it
+/// (`~/w/suite` for `~/w/suite/app`), though not at one right under `$HOME`,
+/// which holds every project. A task with no folder is the person's own and is
+/// told where no project is: a session with no root, or at `$HOME`.
+fn at_hand(row: &Row, scope_root: Option<&str>, home: &Path) -> bool {
+    let Some(root) = scope_root.and_then(|r| scope::expand(r, home)) else { return true };
+    if RecallScope::of(&root.to_string_lossy(), home) == RecallScope::NoRoot {
+        return true;
+    }
+    let Some(dir) = row.scope.as_deref().and_then(|s| scope::expand(s, home)) else { return false };
+    let holds_all = home.starts_with(&dir) || dir.parent() == Some(home);
+    dir.starts_with(&root) || (root.starts_with(&dir) && !holds_all)
+}
+
+/// The open tasks a session is told of when it starts: those [`at_hand`], and
+/// how many open ones are elsewhere.
+pub(crate) async fn open_here(
+    state: &Memory,
+    whose: AccountScope,
+    scope_root: Option<&str>,
+) -> Result<(Vec<Row>, usize), MemError> {
+    let home = scope::home();
+    let (here, elsewhere): (Vec<Row>, Vec<Row>) = open_tasks(state, whose, scope_root)
+        .await?
+        .into_iter()
+        .partition(|r| at_hand(r, scope_root, &home));
+    Ok((here, elsewhere.len()))
 }
 
 /// The open tasks: [`tasks_of`] with the open statuses.
@@ -335,7 +371,7 @@ async fn held_by(
     if !rows.is_empty() {
         let held: Vec<(&str, String)> = rows.iter().map(|r| (r.id.as_str(), title(r))).collect();
         out["reminder"] = json!(reminders::held_tasks(&held));
-    } else if let Some(next) = next_todo(state, &whose, &open).await? {
+    } else if let Some(next) = next_todo(state, &whose, &open, scope_root).await? {
         // Holding nothing, the session is told the next task to take
         // (Hanli 2026-12-17): the same line every turn's recall ends with.
         out["next"] = json!(next.id);
@@ -345,14 +381,17 @@ async fn held_by(
 }
 
 /// The next task to take: the first `todo` in the tasks' order ([`tasks_of`]:
-/// this folder's first, oldest decided first) that can start today — one
-/// whose 开始 line is not yet met is skipped ([`ready`]).
+/// oldest decided first) of this project ([`at_hand`]) that can start today —
+/// one whose 开始 line is not yet met is skipped ([`ready`]).
 pub(crate) async fn next_todo<'a>(
     state: &Memory,
     whose: &AccountScope,
     open: &'a [Row],
+    scope_root: Option<&str>,
 ) -> Result<Option<&'a Row>, MemError> {
-    let todos: Vec<&Row> = open.iter().filter(|r| settle::to_take(r.status)).collect();
+    let home = scope::home();
+    let todos: Vec<&Row> =
+        open.iter().filter(|r| settle::to_take(r.status) && at_hand(r, scope_root, &home)).collect();
     let waited_on = awaited(state, whose, todos.iter().copied()).await?;
     let today = today();
     Ok(todos.into_iter().find(|r| ready(r, today, &waited_on)))
@@ -987,7 +1026,8 @@ mod tests {
         assert!(listed["tasks"][0].get("untouched_days").is_none());
         assert_eq!(listed["tasks"][0]["waiting_for"], "Try it");
         assert_eq!(listed["tasks"][0]["next"], "NOW: router ready");
-        let start = state.call(&crate::Who::Owner, "session_start", json!({"cwd":"/w/proj", "root":"/w/proj"})).await.unwrap().into_result().unwrap();
+        let home = scope::home().to_string_lossy().to_string();
+        let start = state.call(&crate::Who::Owner, "session_start", json!({"cwd": home, "root": home})).await.unwrap().into_result().unwrap();
         assert!(start["open_block"].as_str().unwrap().contains("Waiting for the person: Try the new router — asks: Try it"));
     }
 
@@ -1028,15 +1068,15 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn task_get_and_the_session_starts_open_block_are_one_list() {
+    async fn a_session_is_told_its_project_s_tasks_and_task_get_lists_them_all() {
         let (_dir, state) = scratch().await;
-        let here = task("here", Status::Todo, 1);
+        let person = task("the person's own", Status::Todo, 1);
         let mut elsewhere = task("elsewhere", Status::Active, 0);
         elsewhere.scope = Some("/w/other".into());
         let elsewhere_id = elsewhere.id.clone();
         let mut there = task("there", Status::Active, 2);
         there.scope = Some("/w/proj/sub".into());
-        state.episodic.insert(&[here.clone(), elsewhere, there.clone()]).await.unwrap();
+        state.episodic.insert(&[person.clone(), elsewhere, there.clone()]).await.unwrap();
         let listed = get(&state, json!({ "scope_root": "/w/proj" })).await;
         let start = state
             .call(&crate::Who::Owner, "session_start", json!({ "cwd": "/w/proj", "root": "/w/proj" }))
@@ -1051,9 +1091,48 @@ mod tests {
             .map(|r| r["id"].as_str().unwrap().to_string())
             .collect();
         // The project's own task first; then the rest, active first.
-        assert_eq!(ids(&listed), [there.id.clone(), elsewhere_id.clone(), here.id.clone()]);
-        assert_eq!(shown, ids(&listed));
+        assert_eq!(ids(&listed), [there.id.clone(), elsewhere_id.clone(), person.id.clone()]);
+        assert_eq!(shown, [there.id.clone()]);
+        assert!(start["open_block"].as_str().unwrap().ends_with(&reminders::open_elsewhere(2)));
     }
+
+    /// Hanli 2026-12-23: a session in another project was sent to do Linggen's.
+    #[tokio::test]
+    async fn a_session_is_sent_to_no_other_project_s_todo() {
+        let (_dir, state) = scratch().await;
+        let mut suite = task("ship the suite", Status::Todo, 1);
+        suite.scope = Some("/w/suite".into());
+        state.episodic.insert(std::slice::from_ref(&suite)).await.unwrap();
+        let stop = |root: &str| get(&state, json!({ "held_by": "nobody-1", "scope_root": root }));
+        let other = stop("/w/doc").await;
+        assert!(other.get("next").is_none() && other.get("reminder").is_none(), "{other}");
+        let recall = state
+            .call(&crate::Who::Owner, "recall", json!({ "query": "ok", "scope_root": "/w/doc" }))
+            .await.unwrap().into_result().unwrap();
+        assert_eq!(recall["block"], "");
+        // In the project, and in a folder of it, it is the next one.
+        assert_eq!(stop("/w/suite").await["next"], suite.id.as_str());
+        assert_eq!(stop("/w/suite/app").await["next"], suite.id.as_str());
+    }
+
+    #[test]
+    fn a_task_is_at_hand_in_its_project_and_a_folderless_one_outside_any() {
+        let home = Path::new("/Users/alex");
+        let at = |scope: Option<&str>, root: Option<&str>| {
+            let mut r = task("t", Status::Todo, 0);
+            r.scope = scope.map(str::to_string);
+            at_hand(&r, root, home)
+        };
+        let app = Some("/Users/alex/w/suite/app");
+        assert!(at(app, app) && at(Some("/Users/alex/w/suite/app/ui"), app));
+        assert!(at(Some("/Users/alex/w/suite"), app), "the folder that holds it");
+        assert!(!at(Some("/Users/alex/w"), app), "right under home holds every project");
+        assert!(!at(Some("/Users/alex/w/doc"), app) && !at(Some("/Users/alex/w/suite/ap"), app));
+        assert!(!at(None, app));
+        // At home, or with no folder said, all of them.
+        assert!(at(None, Some("/Users/alex")) && at(app, Some("/Users/alex")) && at(app, None));
+    }
+
     // ── expiry: an active task untouched 2 h goes back to todo ──────────────
 
     /// A short-term task last written `minutes` ago by `session`.
@@ -1352,7 +1431,7 @@ mod tests {
         state.episodic.insert(&[release.clone(), later.clone(), after.clone(), free.clone(), past.clone()]).await.unwrap();
 
         let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
-        let next = next_todo(&state, &AccountScope::Any, &open).await.unwrap().unwrap();
+        let next = next_todo(&state, &AccountScope::Any, &open, None).await.unwrap().unwrap();
         assert_eq!(next.id, free.id, "got {:?}", title(next));
         let listed = get(&state, json!({})).await;
         let card = |id: &str| listed["tasks"].as_array().unwrap().iter().find(|t| t["id"] == id).unwrap().clone();
@@ -1368,7 +1447,7 @@ mod tests {
         // Once what it awaits is closed, it is the next one (decided before `free`).
         state.episodic.update(&release.id, &MemoryPatch { status: Some(Status::Close), ..Default::default() }).await.unwrap();
         let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
-        assert_eq!(next_todo(&state, &AccountScope::Any, &open).await.unwrap().unwrap().id, after.id);
+        assert_eq!(next_todo(&state, &AccountScope::Any, &open, None).await.unwrap().unwrap().id, after.id);
     }
 
     /// The store refuses a start line that is no date or ids of rows the
