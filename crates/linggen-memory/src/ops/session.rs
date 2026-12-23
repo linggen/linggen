@@ -5,10 +5,10 @@
 //! - **core** — who the user is (`tier = core`). Every session.
 //! - **candidates** — given a `cwd`, the scopes a row written here may take
 //!   (see `memory::scope`), as one line the model reads once.
-//! - **open** — given a `cwd`, the open tasks seen from its root
-//!   (`ops::tasks`, active first), one line each, within
-//!   [`OPEN_BUDGET_CHARS`], under the words of `ops::reminders`. Each turn's
-//!   recall then says how many are open and which it touched.
+//! - **open** — given a `cwd`, the open tasks about its project
+//!   (`ops::tasks::open_here`, active first), one line each, within
+//!   [`OPEN_BUDGET_CHARS`], under the words of `ops::reminders`; of the other
+//!   folders' tasks only the count.
 //! - **index** — given a `cwd`, the summaries of the rows filed anywhere in
 //!   its project (the session root and every folder below it) and at the
 //!   parents up to `$HOME`: the cwd's own directory first, then its parents,
@@ -145,12 +145,10 @@ pub(in crate::ops) async fn session_start(
             );
         }
     }
-    let mut open = Vec::new();
+    let mut open = (Vec::new(), 0);
     if let Some((_, _, root)) = paths(req.cwd.as_deref(), req.root.as_deref()) {
-        // The open tasks seen from the session's root: the list `task_get`
-        // shows there (`ops::tasks`).
         let root = root.to_string_lossy().to_string();
-        open = crate::ops::tasks::open_tasks(state, account, Some(&root)).await?;
+        open = crate::ops::tasks::open_here(state, account, Some(&root)).await?;
     }
     let upkeep = match req.upkeep {
         Some(offer) => upkeep_line(state, upkeep_scope, offer).await,
@@ -362,12 +360,12 @@ pub struct SessionStart {
 }
 
 impl SessionStart {
-    /// `open` is every open row the session could see (the budget cuts it
-    /// here); `upkeep` the upkeep line, empty when the host did not ask.
+    /// `open` is the open tasks about this project (the budget cuts them here)
+    /// and how many are about other folders; `upkeep` the upkeep line, empty when the host did not ask.
     pub fn build(
         core: Vec<Row>,
         index: Vec<Row>,
-        open: Vec<Row>,
+        (open, elsewhere): (Vec<Row>, usize),
         upkeep: String,
         place: Option<&Place>,
     ) -> Self {
@@ -389,7 +387,7 @@ impl SessionStart {
             None => Reach::Global(&home),
         };
         let (index, index_block, skipped) = render_reach(index, &reach);
-        let (open, open_block, open_skipped) = render_open(open);
+        let (open, open_block, open_skipped) = render_open(open, elsewhere);
         // The profile and the scope line, then what is not settled, then the
         // index; the upkeep line is last.
         let block = [
@@ -468,15 +466,22 @@ fn open_line(row: &Row) -> String {
 
 /// The open tasks in the order [`crate::ops::tasks`] gives them (active
 /// first), within [`OPEN_BUDGET_CHARS`] (words and "more" line included).
-/// Returns the rows shown, the block and how many the budget left out; no
-/// rows, no block.
-fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
+/// Returns the rows shown, the block and how many the budget left out. With
+/// `elsewhere` tasks about other folders the block ends with their count; with
+/// no rows it is that line alone, and with neither it is empty.
+fn render_open(mut rows: Vec<Row>, elsewhere: usize) -> (Vec<Row>, String, usize) {
+    let others = match elsewhere {
+        0 => String::new(),
+        n => crate::ops::reminders::open_elsewhere(n),
+    };
     if rows.is_empty() {
-        return (rows, String::new(), 0);
+        return (rows, others, 0);
     }
     let lines: Vec<String> = rows.iter().map(open_line).collect();
     let size = |n: usize| {
         crate::ops::reminders::OPEN_HEADER.chars().count()
+            + others.chars().count()
+            + 1
             + lines[..n]
                 .iter()
                 .map(|l| 1 + l.chars().count())
@@ -499,6 +504,10 @@ fn render_open(mut rows: Vec<Row>) -> (Vec<Row>, String, usize) {
     }
     if skipped > 0 {
         block.push_str(&crate::ops::reminders::open_more(skipped));
+    }
+    if !others.is_empty() {
+        block.push('\n');
+        block.push_str(&others);
     }
     (rows, block, skipped)
 }
@@ -608,7 +617,7 @@ mod tests {
     fn the_block_is_core_rows_with_ids() {
         let mut core = Row::new("Alex — founder", MemoryType::Fact, Origin::User);
         core.tier = Tier::Core;
-        let s = SessionStart::build(vec![core.clone()], vec![], vec![], String::new(), None);
+        let s = SessionStart::build(vec![core.clone()], vec![], (vec![], 0), String::new(), None);
         assert_eq!(
             s.block,
             format!(
@@ -904,7 +913,7 @@ mod tests {
             "2026-12-01T12:00:00Z",
         );
         let new = open_row("pick the flight", "2026-12-03T12:00:00Z");
-        let (shown, block, skipped) = render_open(vec![new.clone(), old.clone()]);
+        let (shown, block, skipped) = render_open(vec![new.clone(), old.clone()], 0);
         assert_eq!((shown.len(), skipped), (2, 0));
         let want = format!(
             "{}pick the flight ({}, id={})\n- move the dentist ({}, id={})",
@@ -957,7 +966,7 @@ mod tests {
             })
             .collect();
         let given: Vec<String> = rows.iter().map(|r| r.id.clone()).collect();
-        let (shown, block, skipped) = render_open(rows);
+        let (shown, block, skipped) = render_open(rows, 0);
         assert!(skipped > 0 && shown.len() + skipped == 60);
         assert!(
             block.chars().count() <= OPEN_BUDGET_CHARS,
@@ -978,16 +987,25 @@ mod tests {
     #[test]
     fn all_rows_that_fit_carry_no_more_line() {
         let rows = vec![open_row("one", "2026-12-01T12:00:00Z")];
-        let (_, block, skipped) = render_open(rows);
+        let (_, block, skipped) = render_open(rows, 0);
         assert_eq!(skipped, 0);
         assert!(!block.contains("more:"));
     }
 
     #[test]
+    fn tasks_about_other_folders_are_a_count_and_no_name() {
+        let line = crate::ops::reminders::open_elsewhere(7);
+        let (_, block, _) = render_open(vec![open_row("one", "2026-12-01T12:00:00Z")], 7);
+        assert!(block.ends_with(&format!("\n{line}")), "{block}");
+        // None of its own: that line alone, with no heading over an empty list.
+        assert_eq!(render_open(vec![], 7).1, line);
+    }
+
+    #[test]
     fn no_open_rows_no_block() {
-        let (shown, block, skipped) = render_open(vec![]);
+        let (shown, block, skipped) = render_open(vec![], 0);
         assert!(shown.is_empty() && block.is_empty() && skipped == 0);
-        let s = SessionStart::build(vec![], vec![], vec![], String::new(), None);
+        let s = SessionStart::build(vec![], vec![], (vec![], 0), String::new(), None);
         assert_eq!(s.open_block, "");
         assert_eq!(s.to_json()["open"], json!([]));
     }
@@ -1000,7 +1018,7 @@ mod tests {
         let idx = rule("rules", "/Users/alex/w/linggen/skills", Some("the rule"));
         let open = open_row("not settled", "2026-12-01T12:00:00Z");
         let upkeep = render_upkeep(3, "2026-12-01", 0, UpkeepOffer::Local);
-        let s = SessionStart::build(vec![core], vec![idx], vec![open], upkeep.clone(), Some(&p));
+        let s = SessionStart::build(vec![core], vec![idx], (vec![open], 0), upkeep.clone(), Some(&p));
         let at = |needle: &str| {
             s.block
                 .find(needle)
@@ -1061,7 +1079,7 @@ mod tests {
 
     #[test]
     fn an_empty_store_renders_nothing() {
-        let s = SessionStart::build(vec![], vec![], vec![], String::new(), None);
+        let s = SessionStart::build(vec![], vec![], (vec![], 0), String::new(), None);
         assert_eq!(s.block, "");
     }
 }

@@ -167,6 +167,12 @@ pub fn open_more(more: usize) -> String {
     format!("\n({more} more: task_get lists them)")
 }
 
+/// Said at a session's start when open tasks belong to other folders than the
+/// session's: a count, so nobody believes the list is whole, and no name.
+pub fn open_elsewhere(count: usize) -> String {
+    format!("({count} open tasks are about other folders: leave them unless the person asks; task_get lists them)")
+}
+
 /// The next task to take (Hanli 2026-12-17: no count, only the first todo,
 /// its id and summary or first words): ends every turn's recall while a todo
 /// is open, and a host's Stop hook says it when the session holds nothing
@@ -257,7 +263,7 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
     }
     if req.tasks {
         let open = crate::ops::tasks::open_tasks(state, whose.clone(), scope_root.as_deref()).await?;
-        if let Some(next) = crate::ops::tasks::next_todo(state, &whose, &open).await? {
+        if let Some(next) = crate::ops::tasks::next_todo(state, &whose, &open, scope_root.as_deref()).await? {
             if !lines.is_empty() {
                 lines.push(String::new());
             }

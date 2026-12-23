@@ -654,7 +654,13 @@ must be easy to write, hard to miss, and visible to the person.
   session start and the next-todo line read too): open tasks by default.
   Tasks are the person's, not a project's (Hanli 2026-12-11): every session
   lists all of them, those filed under its root first, then `active` first;
-  an app's own session sees only its own; `task_id`, `task_status`, `count`. Its description: these are your open
+  an app's own session sees only its own. Being **told** of one is another
+  thing (Hanli 2026-12-23: a session in another project was sent to do
+  Linggen's work): session start, a turn's next-todo line and the Stop hook
+  name only tasks about the project the session stands in — filed at its root,
+  below it, or at a folder that holds it — and session start gives the count of
+  the rest. A task with no folder is told where no project is (`$HOME`). One
+  function decides: `ops/tasks.rs` `at_hand`. Also: `task_id`, `task_status`, `count`. Its description: these are your open
   tasks — check them before work, continue the related ones, `close` when
   done.
 - **Manager brief** (decided and built 2026-12-16, task udxwp6qXGH; Hanli:

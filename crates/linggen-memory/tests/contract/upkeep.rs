@@ -377,12 +377,11 @@ async fn session_start_answers_core_memory_as_a_block() {
     );
 }
 
-/// The rows not settled that a session sees: every short-term open row of
-/// the person, those filed under its root first (tasks are the person's,
-/// Hanli 2026-12-11); none of another account, a closed row, an ordinary row
-/// or a long-term one.
+/// The open tasks a session is told of: the short-term ones about its project,
+/// and of the others only the count (Hanli 2026-12-23); none of another
+/// account, a closed row, an ordinary row or a long-term one.
 #[tokio::test]
-async fn session_start_lists_the_open_rows_this_session_could_recall() {
+async fn session_start_lists_the_open_tasks_of_its_project() {
     let m = Mem::start().await;
     let solve =
         |content: &str, cwd: &str| json!({"content": format!("{content}\n[2026-12-01] asked"), "cwd": cwd, "status": "todo"});
@@ -425,9 +424,12 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         .await;
     let shown: Vec<String> = start["open"].as_array().unwrap().iter().map(id).collect();
     // The ferns row is the sixth: same directory as the vet row, also open.
-    assert_eq!(shown.len(), 6, "{start}");
-    for w in [&here, &below, &above, &person, &other_project] {
+    assert_eq!(shown.len(), 4, "{start}");
+    for w in [&here, &below, &above] {
         assert!(shown.contains(&id(w)), "{} missing from {start}", id(w));
+    }
+    for w in [&person, &other_project] {
+        assert!(!shown.contains(&id(w)), "{} in {start}", id(w));
     }
     // The three filed under the root come first.
     let first: Vec<&String> = shown.iter().take(3).collect();
@@ -447,8 +449,9 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         )),
         "{block}"
     );
-    assert!(block.contains("sell the old bicycle"), "{block}");
+    assert!(block.contains("(2 open tasks are about other folders"), "{block}");
     for gone in [
+        "sell the old bicycle",
         "book the dentist",
         "Alex keeps goats",
         "long hike",
@@ -457,7 +460,7 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         assert!(!block.contains(gone), "{gone} in {block}");
     }
     assert!(start["block"].as_str().unwrap().contains(block));
-    // No cwd, no open rows; another root sees its own first.
+    // No cwd, no open rows; another root sees its own.
     assert_eq!(m.ok("session_start", json!({})).await["open"], json!([]));
     let other = m
         .ok(
@@ -470,8 +473,7 @@ async fn session_start_lists_the_open_rows_this_session_could_recall() {
         .unwrap()
         .contains("sell the old bicycle"));
     let other_block = other["open_block"].as_str().unwrap();
-    let (bicycle, vet) = (other_block.find("sell the old bicycle"), other_block.find("vet visit"));
-    assert!(bicycle.is_some() && vet.is_some() && bicycle < vet, "{other_block}");
+    assert!(!other_block.contains("vet visit"), "{other_block}");
     // The guest sees the guest's row only.
     let guest = m
         .ok_given(
