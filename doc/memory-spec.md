@@ -732,8 +732,9 @@ must be easy to write, hard to miss, and visible to the person.
   to check offers 关掉 (close, as checked) and 改写 (rewrite, then close).
   One ⋯ menu and long-press per card, no drag: a move
   is `update {status}`, and back to `todo` asks for the reason line the
-  store requires. A folder filter keeps one directory. The phone has no
-  board.
+  store requires. A folder filter keeps one directory. The phone of
+  the Mac's own account keeps a copy of the wall, to answer and to close
+  (`phone-memory-spec.md` § The task wall, 2026-12-22).
 - **`summary`**: the agent writes the index line when it saves a standing
   rule, and the rule is in the index at once; the dream fills a missing one
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
