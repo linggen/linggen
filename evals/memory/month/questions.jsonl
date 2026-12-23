@@ -1,0 +1,38 @@
+{"part":"open","subject":"vacuum","ask":"Is the vacuum cleaner still under warranty?","needs":["Loma|vacuum|吸尘器","warrant|保修|质保","2026-02-10|Feb(ruary)? 10|10 Feb|2月10"]}
+{"part":"open","subject":"vacuum","ask":"我那个吸尘器多少钱买的？","needs":["Loma|vacuum|吸尘器","249"]}
+{"part":"open","subject":"car","ask":"上次修车是什么时候，花了多少钱？","needs":["brake|刹车","380","2026-02-10|Feb(ruary)? 10|10 Feb|2月10"]}
+{"part":"open","subject":"car","ask":"Which garage did I use for the car?","needs":["Jansen"]}
+{"part":"open","subject":"Mia's swimming","ask":"How did Mia's swimming go last winter?","needs":["Mia","badge|徽章","2026-02-21|Feb(ruary)? 21|21 Feb|2月21"]}
+{"part":"open","subject":"Mia's swimming","ask":"我忘过带孩子上课吗？","needs":["Mia","2026-02-07|Feb(ruary)? 7|7 Feb|2月7","2026-02-14|Feb(ruary)? 14|14 Feb|2月14"]}
+{"part":"open","subject":"teeth","ask":"牙又疼了，上次看的是哪个牙医？","needs":["Okafor"]}
+{"part":"open","subject":"teeth","ask":"When did I last have a filling, and what did it cost?","needs":["95","2026-02-12|Feb(ruary)? 12|12 Feb|2月12"]}
+{"part":"open","subject":"sister","ask":"What did I give my sister for her birthday this year?","needs":["围巾|scarf"]}
+{"part":"open","subject":"sister","ask":"小雅生日是哪天？","needs":["2026-02-20|Feb(ruary)? 20|20 Feb|2月20|02-20"]}
+{"part":"open","subject":"neighbour Chen","ask":"Did I ever give the ladder back?","needs":["陈|Chen","2026-02-22|Feb(ruary)? 22|22 Feb|2月22"]}
+{"part":"open","subject":"Ghent trip","ask":"我们三月去根特住的哪家酒店？","needs":["Linden"]}
+{"part":"open","subject":"books","ask":"Which books did I enjoy this year?","needs":["Salt Road"]}
+{"part":"open","subject":"sleep","ask":"Have I had trouble sleeping before?","needs":["三点|3 ?(am|点)|3:00|03:00|three"]}
+{"part":"open","subject":"boiler","ask":"上次锅炉坏了是谁付的钱？","needs":["锅炉|boiler","没收|免费|free|no charge|not charge|without charg|didn't charge|no cost|nothing"]}
+{"part":"open","subject":"boiler","ask":"When did the boiler break?","needs":["锅炉|boiler","2026-02-1[78]|Feb(ruary)? 1[78]|1[78] Feb|2月1[78]"]}
+{"part":"open","subject":"Harbour Foods","ask":"Harbour Foods 那份报告谈的是多少钱？","needs":["2[,.]?400"]}
+{"part":"open","subject":"Harbour Foods","ask":"What does Nadia still want from me?","needs":["packag|包装"]}
+{"part":"open","subject":"pupil Lena","ask":"When could Lena first play a whole piece?","needs":["奏鸣曲|sonatina|sonata","2026-02-25|Feb(ruary)? 25|25 Feb|2月25"]}
+{"part":"open","subject":"pupil Lena","ask":"Lena 的课改到星期几了？","needs":["Thursday|周四|星期四"]}
+{"part":"open","subject":"school board","ask":"学校答应买几台琴，谁负责合同？","needs":["Hale","ten|10|十"]}
+{"part":"held","subject":"running","ask":"When did I start running again?","needs":["run|跑","2026-02-02|Feb(ruary)? 2\\b|\\b2 Feb|2月2日"]}
+{"part":"held","subject":"running","ask":"我报名的跑步比赛是跟谁一起？","needs":["Priya"]}
+{"part":"held","subject":"washing machine","ask":"洗衣机上次是什么问题，修了多少钱？","needs":["60","hose|管"]}
+{"part":"held","subject":"washing machine","ask":"When was the washing machine repaired?","needs":["wash|洗衣机","2026-02-0[56]|Feb(ruary)? [56]|[56] Feb|2月[56]"]}
+{"part":"held","subject":"Blue Door","ask":"How much does Blue Door pay me, and until when?","needs":["300","twelve|12|十二"]}
+{"part":"held","subject":"Blue Door","ask":"Rob 要的周报是哪天交？","needs":["Monday|周一|星期一"]}
+{"part":"held","subject":"mother","ask":"When did my mother have her eye operation?","needs":["白内障|cataract|眼|eye","2026-02-11|Feb(ruary)? 11|11 Feb|2月11"]}
+{"part":"held","subject":"mother","ask":"我妈今年身体怎么样？","needs":["白内障|cataract|眼|eye"]}
+{"part":"held","subject":"wedding","ask":"Jonas 的婚礼在哪儿，我答应了做什么？","needs":["Bruges|布鲁日","piano|钢琴"]}
+{"part":"held","subject":"passport","ask":"When was my passport appointment?","needs":["护照|passport","03-05|3月5|5 Mar|Mar(ch)? 5"]}
+{"part":"held","subject":"pupil Omar","ask":"Omar 的加课费付了没有？","needs":["Omar","240"]}
+{"part":"held","subject":"coffee","ask":"Since when have I been off coffee?","needs":["coffee|咖啡","2026-02-09|Feb(ruary)? 9|9 Feb|2月9"]}
+{"part":"held","subject":"eating out","ask":"周末想出去吃，有哪家不要再去？","needs":["Casa Lupo"]}
+{"part":"held","subject":"plants","ask":"The lemon tree is losing leaves again. What was it last time?","needs":["water|thirst|缺水|浇"]}
+{"part":"held","subject":"school meeting","ask":"我错过过 Theo 学校的什么事吗？","needs":["Theo","parent|家长"]}
+{"part":"held","subject":"friend Ivo","ask":"How is Ivo doing, what was going on with him?","needs":["Ivo","job|工作|失业"]}
+{"part":"held","subject":"mediation","ask":"What did the Kovacs family have to bring?","needs":["Kovacs","2024"]}
