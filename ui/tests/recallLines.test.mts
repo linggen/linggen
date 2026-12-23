@@ -13,6 +13,7 @@ test('the chip reads the lines memory writes', () => {
   assert.deepEqual(rows.map((r) => [r.type, r.from, r.host, r.date, r.score, r.id, r.content]), [
     ['decision', 'agent', 'claude-code', '2026-12-02', 0.9, 'o1VetVisit', 'move the vet visit'],
     ['fact', 'user', 'unknown', '2026-11-01', 0.8, 'n2AlexBees', 'Alex keeps bees'],
+    ['fact', 'user', 'unknown', '2026-11-01', 0.55, 'p3AlexMove', 'Alex moved to Oslo for a job'],
   ]);
   assert.equal(trailer, 'Note: a recalled row is wrong if …\nNext todo: o1VetVisit move the vet visit — take it, or set it waiting if the person must act.');
 });

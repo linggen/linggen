@@ -29,6 +29,9 @@ use anyhow::{anyhow, Context, Result};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+/// What this step moves a store to.
+const VERSION: u32 = 3;
+
 /// Each old status word and what it is now (`None`: empty).
 const REWRITE: [(&str, Option<&str>); 3] = [
     ("solve", Some("todo")),
@@ -55,9 +58,6 @@ pub(crate) struct Report {
 pub(crate) async fn run(data_dir: &Path, stores: [&MemoryStore; 2]) -> Result<Report> {
     let mut report = Report::default();
     if !work_left(stores).await? {
-        if stores.iter().all(|s| !s.is_v1_layout()) {
-            schema_version::stamp_current(data_dir)?;
-        }
         return Ok(report);
     }
     report.ran = true;
@@ -67,7 +67,7 @@ pub(crate) async fn run(data_dir: &Path, stores: [&MemoryStore; 2]) -> Result<Re
         let (cleared, named) = store.settle_summaries_by_flag().await?;
         tracing::info!("memory: {}: {cleared} summaries outside the index cleared, {named} rows in it given one", store.table_name());
     }
-    schema_version::write_version(data_dir, schema_version::STORE_SCHEMA_VERSION)?;
+    schema_version::write_version(data_dir, VERSION)?;
     for store in stores {
         for (old, now) in REWRITE {
             store.rewrite_status(old, now).await?;
@@ -198,7 +198,10 @@ mod tests {
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
             .unwrap();
-        assert_eq!(read_version(dir.path()), Some(3));
+        assert_eq!(
+            read_version(dir.path()),
+            Some(schema_version::STORE_SCHEMA_VERSION)
+        );
         let want: Vec<(String, arrow_schema::DataType)> = {
             let mut cols: Vec<_> = crate::memory::schema::build_schema()
                 .fields()
@@ -265,7 +268,7 @@ mod tests {
             for store in [&semantic, &episodic] {
                 store.settle_summaries_by_flag().await.unwrap();
             }
-            write_version(dir.path(), schema_version::STORE_SCHEMA_VERSION).unwrap();
+            write_version(dir.path(), VERSION).unwrap();
             for store in [&semantic, &episodic] {
                 for (old, now) in REWRITE {
                     store.rewrite_status(old, now).await.unwrap();
@@ -284,17 +287,23 @@ mod tests {
         let open = rows.iter().find(|(_, w, _)| *w == "solve").unwrap();
         let now = state.store.get(&open.0.id).await.unwrap().unwrap();
         assert_eq!(now.status, crate::memory::Status::Todo);
-        assert_eq!(read_version(dir.path()), Some(3));
+        assert_eq!(
+            read_version(dir.path()),
+            Some(schema_version::STORE_SCHEMA_VERSION)
+        );
     }
 
-    /// A store this build made is v3 from the start: nothing to move.
+    /// A store this build made is of its version from the start.
     #[tokio::test]
-    async fn a_new_store_is_v3_and_the_step_does_nothing() {
+    async fn a_new_store_has_nothing_to_move() {
         let dir = tempfile::tempdir().unwrap();
         let state = crate::hosted::open_quiet_fake(dir.path(), String::new())
             .await
             .unwrap();
-        assert_eq!(read_version(dir.path()), Some(3));
+        assert_eq!(
+            read_version(dir.path()),
+            Some(schema_version::STORE_SCHEMA_VERSION)
+        );
         let report = run(dir.path(), [&state.store, &state.episodic])
             .await
             .unwrap();

@@ -482,7 +482,8 @@ mod tests {
                 "remember_day",
                 "role",
                 "sweep",
-                "chains"
+                "chains",
+                "cues"
             ]
         );
         assert_eq!(cat.retired().len(), 13);

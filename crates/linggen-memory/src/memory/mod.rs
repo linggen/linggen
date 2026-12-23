@@ -8,6 +8,7 @@
 //! pipelines live in sibling modules.
 
 pub mod backups;
+pub mod bars;
 pub mod changes;
 pub mod expiry;
 pub mod hybrid;
@@ -19,8 +20,10 @@ pub mod schema_version;
 pub mod scope;
 pub mod store;
 pub mod types;
+pub mod uses;
 
-pub use hybrid::{Candidate, Hit};
+pub use bars::Bar;
+pub use hybrid::{Ask, Candidate, Hit};
 pub use recall::Recall;
 pub use schema::{
     build_schema, memories_to_record_batch, record_batch_to_memories, SEMANTIC_TABLE_NAME,

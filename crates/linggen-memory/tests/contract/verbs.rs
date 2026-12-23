@@ -177,11 +177,12 @@ async fn search_finds_the_row_and_never_returns_its_vector() {
     want["hybrid_score"] = json!(1.0);
     want["raw_hybrid"] = json!(1.2999999523162842);
     want["scope_weight"] = json!(1.0);
-    assert_eq!(hits, json!([want]));
-
-    // Two of its seven words: cosine ≈ 0.53, over the 0.7 floor only with
-    // the keyword boost.
-    let hits = m.ok("search", json!({"query": "green tea"})).await;
+    assert_eq!(hits[0], want);
+    // Nobody named a bar: the far row comes too, with its score.
+    assert_eq!(hits.as_array().unwrap().len(), 2, "{hits}");
+    assert!(hits[1]["score"].as_f64().unwrap() < 0.5, "{hits}");
+    // Two of its seven words: cosine ≈ 0.53, over 0.7 only with the boost.
+    let hits = m.ok("search", json!({"query": "green tea", "min_score": 0.7})).await;
     assert_eq!(hits.as_array().unwrap().len(), 1);
     assert_eq!(hits[0]["id"], tea["id"]);
     assert_eq!(hits[0]["score"], json!(0.534522533416748));
@@ -194,7 +195,8 @@ async fn search_finds_the_row_and_never_returns_its_vector() {
         .await;
     assert_eq!(none, json!([]));
     assert_eq!(
-        m.ok("search", json!({"query": "violin lessons"})).await,
+        m.ok("search", json!({"query": "violin lessons", "min_score": 0.7}))
+            .await,
         json!([])
     );
     // A table that does not hold it: nothing.

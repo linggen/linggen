@@ -146,6 +146,7 @@ async fn the_tools_answer_and_write_as_the_routes() {
             "memory_upkeep",
             json!({"op": "chains"}),
         ),
+        ("cues", json!({}), "memory_upkeep", json!({"op": "cues"})),
         (
             "days",
             json!({"undreamed_only": true}),

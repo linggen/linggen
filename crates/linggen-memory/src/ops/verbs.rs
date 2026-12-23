@@ -10,6 +10,7 @@ use crate::error::MemError;
 use crate::handle::Memory;
 use crate::ops;
 use crate::ops::chains::ChainsRequest;
+use crate::ops::cues::CuesRequest;
 use crate::ops::days::{DaysRequest, HarvestDayRequest, RememberDayRequest, SweepRequest};
 use crate::ops::memory::dto::{
     AddBatchRequest, AddRequest, CountRequest, DeleteRequest, ForgetRequest, GetRequest,
@@ -261,6 +262,15 @@ pub(crate) const VERBS: &[Verb] = &[
         Owner,
         chains::chains,
         ChainsRequest
+    ),
+    // The dream's: what facts about the person are for.
+    verb!(
+        "cues",
+        "/api/memory/cues",
+        PrimaryOnly,
+        Owner,
+        cues::cues,
+        CuesRequest
     ),
     // Any body or none, as its route has always taken it: a body that is
     // not a `StatsRequest` reads as the empty one (the scope is the fitted

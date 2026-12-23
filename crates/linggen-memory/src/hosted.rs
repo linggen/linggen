@@ -191,6 +191,7 @@ fn then_apply_kept(
         let _ = warmup.await;
         if state.embedder.is_ready() {
             crate::call::kept::apply_all(&state).await;
+            crate::ops::cues::embed_uses(&state).await;
         }
     })
 }
@@ -245,11 +246,14 @@ async fn open_with(
             .await
             .with_context(|| format!("opening episodic store under {}", data_dir.display()))?,
     );
-    // Before anything is served or logged as a change: a v2 store moves to
-    // v3 here, or the open fails.
+    // Before anything is served or logged as a change: an older store moves
+    // to v3, then v4, here, or the open fails.
     crate::ops::store_v3::run(data_dir, [&semantic, &episodic])
         .await
         .with_context(|| format!("moving the memory store under {} to v3", data_dir.display()))?;
+    crate::ops::store_v4::run(data_dir, [&semantic, &episodic])
+        .await
+        .with_context(|| format!("moving the memory store under {} to v4", data_dir.display()))?;
     attach_change_log(data_dir, &semantic, &episodic).await?;
     let recall = Arc::new(Recall::new(Arc::clone(&semantic), Arc::clone(&episodic)));
     let embedder = Arc::new(LoadOnce::new(load));
@@ -390,7 +394,7 @@ pub async fn export(store: &MemoryStore, path: &Path) -> Result<()> {
         File::create(path).with_context(|| format!("creating {}", path.display()))?,
     );
     for f in &mut facts {
-        f.vector = None;
+        f.without_vectors();
         serde_json::to_writer(&mut out, f).context("serializing a row")?;
         out.write_all(b"\n")?;
     }

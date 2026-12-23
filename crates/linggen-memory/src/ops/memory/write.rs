@@ -371,7 +371,7 @@ fn merge_with_existing(
     let mut merged = existing.clone();
     super::settle::merge_status(&mut merged, candidate);
     if candidate.content.len() > existing.content.len() {
-        merged.content = candidate.content.clone();
+        merged.reword(candidate.content.clone());
         merged.vector = candidate.vector.clone();
         merged.links = candidate.links.clone();
     }

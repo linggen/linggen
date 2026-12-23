@@ -17,6 +17,7 @@ mod chains;
 mod compact;
 pub(crate) mod config;
 pub(crate) mod connect;
+mod cues;
 pub(crate) mod days;
 pub mod envelope;
 mod health;
@@ -50,6 +51,7 @@ pub fn build_hosted_router(state: SharedState) -> Router {
         .merge(memory::router())
         .merge(days::router())
         .merge(chains::router())
+        .merge(cues::router())
         .merge(stats::router())
         .merge(session::router())
         .merge(mcp::router())

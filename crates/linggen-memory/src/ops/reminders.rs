@@ -199,16 +199,22 @@ pub fn next_todo_line(id: &str, label: &str) -> String {
 
 /// One recalled row as the model reads it (and the chat's recall chip parses
 /// it: `ui/src/lib/recallLines.mts`, held to this by the fixture
-/// `ui/tests/fixtures/recall-line.txt`).
+/// `ui/tests/fixtures/recall-line.txt`). When it happened is said only when
+/// that is another day than the row's own date.
 pub fn recall_line(row: &Row, score: f32) -> String {
     let open = if row.status.is_open() {
         ", not settled"
     } else {
         ""
     };
-    let date = row.created_at.format("%Y-%m-%d");
+    let day = |at: chrono::DateTime<chrono::Utc>| at.format("%Y-%m-%d").to_string();
+    let date = day(row.created_at);
+    let happened = match row.occurred_at.map(day) {
+        Some(on) if on != date => format!(", happened {on}"),
+        _ => String::new(),
+    };
     format!(
-        "From memory ({}, from={}, {}, {date}{open}, score={score:.2}, id={}): {}",
+        "From memory ({}, from={}, {}, {date}{happened}{open}, score={score:.2}, id={}): {}",
         row.r#type.as_str(),
         row.origin.as_str(),
         row.host.as_deref().unwrap_or("unknown"),
@@ -254,7 +260,7 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
     let hits = if req.search.query.trim().chars().count() < MIN_PROMPT_CHARS {
         Vec::new()
     } else {
-        match crate::ops::memory::read::search_hits(state, req.search).await {
+        match crate::ops::memory::read::recalled_hits(state, req.search).await {
             Ok(hits) => hits,
             Err(e) if matches!(e.code, crate::ErrorCode::WarmingUp) => Vec::new(),
             Err(e) => return Err(e),
@@ -311,10 +317,15 @@ mod tests {
         let mut plain = Row::new("Alex keeps bees", MemoryType::Fact, Origin::User);
         plain.id = "n2AlexBees".into();
         plain.created_at = "2026-11-01T10:00:00Z".parse().unwrap();
+        plain.occurred_at = Some("2026-11-01T08:00:00Z".parse().unwrap());
+        let mut past = Row::new("Alex moved to Oslo for a job", MemoryType::Fact, Origin::User);
+        past.id = "p3AlexMove".into();
+        past.created_at = "2026-11-01T10:00:00Z".parse().unwrap();
+        past.occurred_at = Some("2026-06-01T00:00:00Z".parse().unwrap());
         let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../ui/tests/fixtures/recall-line.txt");
         let want = std::fs::read_to_string(fixture).unwrap();
-        let got = format!("{}\n{}\n", recall_line(&row, 0.9), recall_line(&plain, 0.8));
+        let got = format!("{}\n{}\n{}\n", recall_line(&row, 0.9), recall_line(&plain, 0.8), recall_line(&past, 0.55));
         assert_eq!(got, want);
     }
 

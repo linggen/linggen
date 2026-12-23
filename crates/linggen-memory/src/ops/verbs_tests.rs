@@ -24,6 +24,7 @@ fn the_replica_lists_are_the_writes_and_the_dreaming() {
         "/api/memory/remember_day",
         "/api/memory/sweep",
         "/api/schema/apply",
+        "/api/memory/cues",
     ];
     assert_eq!(crate::replica::forward::WRITES, writes);
     assert_eq!(crate::replica::forward::PRIMARY_ONLY, primary_only);

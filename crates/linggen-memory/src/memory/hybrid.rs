@@ -37,13 +37,22 @@
 //! - A match on only a common word barely moves the score, so it can't
 //!   inflate an otherwise-irrelevant row.
 //!
+//! ## The three handles
+//!
+//! A fact about the person can be found by its text, by the keywords the
+//! dream gave it, and by what it is for ([`super::uses`]): "anything I can
+//! save on tax?" shares no word and little meaning with "moved in June". Each
+//! handle is scored by itself and the row takes its **nearest**; a row the
+//! dream gave nothing (all rows of work) scores exactly as its text does. Rows
+//! brought by the same use tie, and the text decides between them.
+//!
 //! ## Floor
 //!
-//! `min_score` gates the **weighted** score (not raw cosine). The default
-//! (`recall_min_score`, 0.7) thus admits a keyword hit whose cosine alone
-//! would fall under it — because the boost lifts it over the line — while
-//! still dropping low-cosine rows with no real keyword match. The console
-//! passes `min_score: 0` to show every match for inspection.
+//! The [`Bar`] gates the **weighted** score (not raw cosine). It thus admits
+//! a keyword hit whose cosine alone would fall under it — because the boost
+//! lifts it over the line — while still dropping low-cosine rows with no real
+//! keyword match. The console passes `min_score: 0` to show every match for
+//! inspection.
 //!
 //! ## Why in-process
 //!
@@ -53,8 +62,9 @@
 //! unfindable by keyword until a reindex — the very bug this fixes. Revisit
 //! at ~100k rows (same threshold the vector path and `list` flag).
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use super::bars::Bar;
 use super::types::Memory;
 
 /// Maximum lift a perfect lexical match (every query term present, weighted
@@ -62,6 +72,30 @@ use super::types::Memory;
 /// recall floor and ranks above non-matches, while a match on only a common
 /// (low-IDF) word adds almost nothing.
 const KEYWORD_BOOST: f32 = 0.3;
+
+/// What is asked of the tables.
+pub struct Ask<'a> {
+    /// The question's embedding.
+    pub vector: &'a [f32],
+    pub text: &'a str,
+    pub limit: usize,
+    pub bar: Bar,
+    /// How near the question is to each use of the list, by id
+    /// (`ops::cues::nearness`); empty while the uses are not embedded yet.
+    pub uses: HashMap<&'static str, f32>,
+}
+
+impl<'a> Ask<'a> {
+    pub fn new(vector: &'a [f32], text: &'a str, limit: usize, bar: Bar) -> Self {
+        Self {
+            vector,
+            text,
+            limit,
+            bar,
+            uses: HashMap::new(),
+        }
+    }
+}
 
 /// A search candidate: a stored row plus its cosine similarity to the query
 /// (already computed by the store from the row's vector; `0.0` for rows
@@ -71,6 +105,8 @@ const KEYWORD_BOOST: f32 = 0.3;
 pub struct Candidate {
     pub memory: Memory,
     pub cosine: f32,
+    /// The question's cosine to the row's keywords, when it has any.
+    pub keywords: Option<f32>,
     pub weight: f32,
 }
 
@@ -78,13 +114,17 @@ pub struct Candidate {
 #[derive(Debug, Clone)]
 pub struct Hit {
     pub memory: Memory,
-    /// Raw dense similarity.
+    /// Raw dense similarity of the row's nearest handle.
     pub cosine: f32,
-    /// `cosine + keyword_boost`, unclamped (can exceed 1.0).
+    /// The text's own `cosine + keyword_boost`: what orders rows that one use
+    /// brought at the same score.
+    pub text: f32,
+    /// The nearest handle's `cosine + keyword_boost`, unclamped (can exceed
+    /// 1.0).
     pub hybrid: f32,
     /// The row's scope weight in this session.
     pub weight: f32,
-    /// `hybrid × weight`, unclamped: what `min_score` gates and rows rank by.
+    /// `hybrid × weight`, unclamped: what the bar gates and rows rank by.
     pub score: f32,
 }
 
@@ -223,56 +263,117 @@ fn keyword_boosts(query_terms: &[String], docs: &[Vec<String>]) -> Vec<f32> {
         .collect()
 }
 
+/// The keyword boost of each row's keywords and uses, scaled like
+/// [`keyword_boosts`]. Two things differ, because a cue is a few words and few
+/// rows have any: a word is weighed by how rare it is in the rows' texts and
+/// cues together ("what" is common there), and a word of the question that no
+/// row has still counts against the match. Else one shared common word would
+/// be the whole match.
+fn cue_boosts(query_terms: &[String], texts: &[Vec<String>], cues: &[Vec<String>]) -> Vec<f32> {
+    let mut terms: Vec<&String> = query_terms.iter().filter(|t| boostable(t)).collect();
+    terms.sort();
+    terms.dedup();
+    let n = texts.len();
+    let weighted: Vec<(&String, f32)> = terms
+        .into_iter()
+        .map(|t| {
+            let df = texts
+                .iter()
+                .zip(cues)
+                .filter(|(text, cue)| text.contains(t) || cue.contains(t))
+                .count();
+            (t, idf(df, n))
+        })
+        .collect();
+    let total: f32 = weighted.iter().map(|(_, w)| *w).sum();
+    if total <= 0.0 {
+        return vec![0.0; n];
+    }
+    cues.iter()
+        .map(|cue| {
+            let matched: f32 = weighted
+                .iter()
+                .filter(|(t, _)| cue.contains(t))
+                .map(|(_, w)| *w)
+                .sum();
+            KEYWORD_BOOST * matched / total
+        })
+        .collect()
+}
+
+/// The words of a row's keywords and uses; none for a row without them.
+fn cue_words(row: &Memory) -> Vec<String> {
+    let mut words: Vec<String> = row.keywords.iter().flat_map(|k| tokenize(k)).collect();
+    for used in row.uses.iter().filter_map(|id| super::uses::find(id)) {
+        words.extend(tokenize(&used.words()));
+    }
+    words
+}
+
+/// How near the question is to what the row is for: the nearest of its
+/// keywords and its uses.
+fn cue_cosine(c: &Candidate, uses: &HashMap<&'static str, f32>) -> Option<f32> {
+    let by_use = c
+        .memory
+        .uses
+        .iter()
+        .filter_map(|id| uses.get(id.as_str()).copied());
+    by_use.chain(c.keywords).max_by(f32::total_cmp)
+}
+
 /// Score and rank `candidates`, returning the admitted rows ordered by
 /// weighted relevance.
 ///
-/// - `query_text` is tokenized for the keyword boost; with no terms (or no
+/// - `ask.text` is tokenized for the keyword boost; with no terms (or no
 ///   corpus matches) the result degrades to pure-cosine ordering.
-/// - Each row's score is `(cosine + boost) × weight`, unclamped, so a
-///   weight below 1 still lets a strong match through and one above 1 still
-///   separates two strong matches. `min_score` gates that score (`None` =
-///   no floor); [`Hit::shown`] clamps it for display.
-/// - Result is truncated to `limit`.
-pub fn fuse(
-    candidates: Vec<Candidate>,
-    query_text: &str,
-    limit: usize,
-    min_score: Option<f32>,
-) -> Vec<Hit> {
-    if candidates.is_empty() || limit == 0 {
+/// - Each row's score is its nearest handle's `(cosine + boost) × weight`,
+///   unclamped, so a weight below 1 still lets a strong match through and one
+///   above 1 still separates two strong matches. `ask.bar` gates that score;
+///   [`Hit::shown`] clamps it for display.
+/// - Result is truncated to `ask.limit`.
+pub fn fuse(candidates: Vec<Candidate>, ask: &Ask<'_>) -> Vec<Hit> {
+    if candidates.is_empty() || ask.limit == 0 {
         return Vec::new();
     }
 
-    let query_terms = tokenize(query_text);
+    let query_terms = tokenize(ask.text);
     let docs: Vec<Vec<String>> = candidates
         .iter()
         .map(|c| tokenize(&c.memory.content))
         .collect();
     let boosts = keyword_boosts(&query_terms, &docs);
+    let cues: Vec<Vec<String>> = candidates.iter().map(|c| cue_words(&c.memory)).collect();
+    let cue_boosts = cue_boosts(&query_terms, &docs, &cues);
 
     let mut hits: Vec<Hit> = candidates
         .into_iter()
-        .zip(boosts)
-        .map(|(c, boost)| {
-            let hybrid = (c.cosine + boost).max(0.0);
+        .zip(boosts.into_iter().zip(cue_boosts))
+        .map(|(c, (boost, cue_boost))| {
+            let text = (c.cosine + boost).max(0.0);
+            let (cosine, hybrid) = match cue_cosine(&c, &ask.uses) {
+                Some(cue) if cue + cue_boost > text => (cue, cue + cue_boost),
+                _ => (c.cosine, text),
+            };
             Hit {
                 score: hybrid * c.weight,
                 memory: c.memory,
-                cosine: c.cosine,
+                cosine,
+                text,
                 hybrid,
                 weight: c.weight,
             }
         })
-        .filter(|h| min_score.is_none_or(|floor| h.score >= floor))
+        .filter(|h| ask.bar.admits(&h.memory, h.score))
         .collect();
 
-    // Order by score; tie-break by cosine so equal-score rows stay stable.
+    // By score; between rows that one use brought alike, by their text.
     hits.sort_by(|a, b| {
         b.score
             .total_cmp(&a.score)
+            .then(b.text.total_cmp(&a.text))
             .then(b.cosine.total_cmp(&a.cosine))
     });
-    hits.truncate(limit);
+    hits.truncate(ask.limit);
     hits
 }
 
@@ -280,6 +381,90 @@ pub fn fuse(
 mod tests {
     use super::*;
     use crate::memory::types::{MemoryType, Origin};
+
+    fn fuse(rows: Vec<Candidate>, text: &str, limit: usize, floor: Option<f32>) -> Vec<Hit> {
+        super::fuse(rows, &Ask::new(&[], text, limit, Bar::asked(floor)))
+    }
+
+    /// A fact found by what it is for: its text is far from the question.
+    fn cued(content: &str, cosine: f32, keywords: &[&str], near: f32, uses: &[&str]) -> Candidate {
+        let mut c = cand(content, cosine);
+        c.memory.keywords = keywords.iter().map(|k| k.to_string()).collect();
+        c.memory.uses = uses.iter().map(|u| u.to_string()).collect();
+        c.keywords = (!keywords.is_empty()).then_some(near);
+        c
+    }
+
+    #[test]
+    fn a_row_ranks_by_its_nearest_handle() {
+        let rows = vec![
+            cued(
+                "moved in June",
+                0.20,
+                &["relocation"],
+                0.30,
+                &["taxes", "moving"],
+            ),
+            cued("keeps bees", 0.35, &["honey"], 0.45, &["hobbies"]),
+            cand("a row of work", 0.40),
+        ];
+        let mut ask = Ask::new(&[], "", 10, Bar::None);
+        ask.uses = HashMap::from([("taxes", 0.60), ("moving", 0.10), ("pets", 0.90)]);
+        let out = super::fuse(rows, &ask);
+        let got: Vec<(&str, f32)> = out
+            .iter()
+            .map(|h| (h.memory.content.as_str(), h.score))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("moved in June", 0.60),
+                ("keeps bees", 0.45),
+                ("a row of work", 0.40)
+            ]
+        );
+    }
+
+    #[test]
+    fn rows_one_use_brings_are_ordered_by_their_text() {
+        let rows = vec![
+            cued("took a course", 0.10, &[], 0.0, &["taxes"]),
+            cued("dentist, $240", 0.30, &[], 0.0, &["taxes"]),
+        ];
+        let mut ask = Ask::new(&[], "", 1, Bar::None);
+        ask.uses = HashMap::from([("taxes", 0.60)]);
+        assert_eq!(super::fuse(rows, &ask)[0].memory.content, "dentist, $240");
+    }
+
+    #[test]
+    fn a_cue_never_changes_the_score_of_a_row_without_one() {
+        let work = |rows: Vec<Candidate>| {
+            let out = fuse(rows, "tax in the parser", 10, None);
+            out.iter()
+                .find(|h| h.memory.content == "parser of tax forms")
+                .unwrap()
+                .hybrid
+        };
+        let alone = work(vec![cand("parser of tax forms", 0.5), cand("other", 0.2)]);
+        let beside = work(vec![
+            cand("parser of tax forms", 0.5),
+            cued("other", 0.2, &["tax", "parser"], 0.1, &["taxes"]),
+        ]);
+        assert_eq!(alone, beside);
+    }
+
+    #[test]
+    fn one_common_word_shared_with_a_use_is_no_match() {
+        // "shopping, what to buy" shares only "what" with the question.
+        let rows = vec![
+            cued("bought a kettle", 0.2, &[], 0.0, &["shopping"]),
+            cand("x", 0.1),
+        ];
+        let mut ask = Ask::new(&[], "What is the capital of Portugal?", 10, Bar::None);
+        ask.uses = HashMap::from([("shopping", 0.33)]);
+        let out = super::fuse(rows, &ask);
+        assert!(out[0].score < 0.45, "{}", out[0].score);
+    }
 
     fn cand(content: &str, cosine: f32) -> Candidate {
         weighed(content, cosine, 1.0)
@@ -289,6 +474,7 @@ mod tests {
         Candidate {
             memory: Memory::new(content, MemoryType::Fact, Origin::User),
             cosine,
+            keywords: None,
             weight,
         }
     }

@@ -44,6 +44,8 @@ pub struct Memory {
     pub(crate) kept: crate::call::kept::Kept,
     /// Rows handed to a model, not written to the tables yet.
     pub(crate) recalls: crate::ops::recalls::Recalls,
+    /// The uses' own vectors, embedded once after the warm-up.
+    pub(crate) uses: crate::ops::cues::UseVectors,
     /// Primary or replica, and a replica's sync state — see `crate::replica`.
     pub replica: crate::replica::Replica,
     /// The host's answer to whose this machine's own use is now
@@ -97,6 +99,7 @@ impl Memory {
             presence: Default::default(),
             kept: Default::default(),
             recalls: Default::default(),
+            uses: Default::default(),
             machine: std::sync::RwLock::new(None),
 
             started: Instant::now(),

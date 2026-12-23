@@ -16,7 +16,7 @@
 use crate::call::{Machine, Person};
 use crate::memory::index::Asked;
 use crate::memory::{
-    AccountScope, Filters, MemoryPatch, MemoryStore, MemoryType, Origin, Recall,
+    AccountScope, Ask, Bar, Filters, MemoryPatch, MemoryStore, MemoryType, Origin, Recall,
     SortOrder, Tier,
 };
 use anyhow::{anyhow, Context, Result};
@@ -1053,11 +1053,8 @@ async fn cmd_search(
     let vec = embedder.embed_query(&args.query)?;
     let results = store
         .hybrid_scored(
-            &vec,
-            &args.query,
+            &Ask::new(&vec, &args.query, args.limit, Bar::asked(args.min_score)),
             &args.filters.into_filters(&own.rows)?,
-            args.limit,
-            args.min_score,
         )
         .await?;
     emit_scored_facts(&results, format)
@@ -1076,11 +1073,8 @@ async fn cmd_search_recall(
     let vec = embedder.embed_query(&args.query)?;
     let results = recall
         .query(
-            &vec,
-            &args.query,
+            &Ask::new(&vec, &args.query, args.limit, Bar::asked(args.min_score)),
             &args.filters.into_filters(&own.rows)?,
-            args.limit,
-            args.min_score,
         )
         .await?;
     emit_scored_facts(&results, format)
@@ -1318,7 +1312,7 @@ async fn cmd_export(
     // Strip embeddings — they bloat the dump ~1024 floats/row and are
     // re-derived from `content` on import.
     for f in &mut facts {
-        f.vector = None;
+        f.without_vectors();
     }
 
     let mut out: Box<dyn Write> = if file == "-" {

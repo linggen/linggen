@@ -1,12 +1,11 @@
-//! The read verbs: `get` one row, `search` by meaning (the configured
-//! recall floor when the call names none), `list` a page across both
+//! The read verbs: `get` one row, `search` by meaning, `list` a page across both
 //! tables, `count`; and the filter block they share, `day` folded into
 //! `since`/`until`.
 
 use crate::embed::Patience;
 use crate::error::MemError;
 use crate::handle::Memory;
-use crate::memory::{Filters, Hit};
+use crate::memory::{uses, Ask, Bar, Filters, Hit};
 use crate::ops::memory::dto::{
     fact_public, facts_public, scored_facts_public, CountRequest, FilterDTO, GetRequest,
     ListRequest, SearchRequest, SearchTable,
@@ -35,6 +34,10 @@ impl FilterDTO {
 
     pub(crate) fn into_filters(mut self) -> Result<Filters, MemError> {
         self.resolve_day()?;
+        let happened = |day: Option<String>| {
+            day.filter(|d| !d.trim().is_empty()).map(|d| crate::ops::days::parse_day(&d)).transpose()
+        };
+        let (happened_from, happened_to) = (happened(self.happened_from)?, happened(self.happened_to)?);
         let mut types = self.types;
         if let Some(t) = self.r#type {
             if !types.contains(&t) {
@@ -63,6 +66,9 @@ impl FilterDTO {
             origin: self.from,
             since: self.since,
             until: self.until,
+            happened_from,
+            happened_to,
+            uses: uses_named(&self.uses)?,
             written_before: None,
             written_since: None,
             tier: self.tier,
@@ -75,6 +81,17 @@ impl FilterDTO {
             superseded_by: self.superseded_by,
         })
     }
+}
+
+/// The ids of the uses a caller named. One that is not in the list is
+/// refused with the list, so that the next call is right.
+fn uses_named(named: &[String]) -> Result<Vec<String>, MemError> {
+    let named = named.iter().filter(|n| !n.trim().is_empty());
+    let found: Result<Vec<String>, &String> = named.map(|n| uses::find(n).map(|u| u.id.clone()).ok_or(n)).collect();
+    found.map_err(|unknown| {
+        let ids: Vec<&str> = uses::all().iter().map(|u| u.id.as_str()).collect();
+        MemError::bad_request(format!("no use {unknown:?}; one of: {}", ids.join(", ")))
+    })
 }
 
 pub(in crate::ops) async fn get(state: &Memory, req: GetRequest) -> Result<Value, MemError> {
@@ -91,13 +108,21 @@ pub(in crate::ops) async fn get(state: &Memory, req: GetRequest) -> Result<Value
 }
 
 pub(in crate::ops) async fn search(state: &Memory, req: SearchRequest) -> Result<Value, MemError> {
-    Ok(Value::Array(scored_facts_public(&search_hits(state, req).await?)))
+    let bar = Bar::asked(req.min_score);
+    Ok(Value::Array(scored_facts_public(&hits(state, req, bar).await?)))
 }
 
-/// [`search`]'s rows, scored, before they are put into words — what a
-/// turn's recall renders (`ops::reminders`). Counted as handed to a model
-/// unless `uncounted`.
-pub(in crate::ops) async fn search_hits(state: &Memory, req: SearchRequest) -> Result<Vec<Hit>, MemError> {
+/// The rows a turn's recall brings unasked (`ops::reminders` puts them into
+/// words).
+pub(in crate::ops) async fn recalled_hits(state: &Memory, req: SearchRequest) -> Result<Vec<Hit>, MemError> {
+    let setting = crate::ops::config::load(&state.data_dir).await.recall_min_score;
+    let bar = Bar::unasked(req.min_score, setting);
+    hits(state, req, bar).await
+}
+
+/// The rows nearest the query that `bar` admits. Counted as handed to a
+/// model unless `uncounted`.
+async fn hits(state: &Memory, req: SearchRequest, bar: Bar) -> Result<Vec<Hit>, MemError> {
     if req.query.trim().is_empty() {
         return Err(MemError::bad_request("query must not be empty"));
     }
@@ -114,67 +139,25 @@ pub(in crate::ops) async fn search_hits(state: &Memory, req: SearchRequest) -> R
         .map_err(MemError::internal)?;
     let filters = req.filters.into_filters()?;
 
-    // Store-wide recall floor: when the client omits `min_score`, apply the
-    // daemon's configured `recall_min_score` so every host shares one recall
-    // selectivity. An explicit per-call `min_score` overrides. (Same
-    // server-owns-it pattern as `episodic_ttl_days`.)
-    let min_score = match req.min_score {
-        Some(s) => Some(s),
-        None => Some(
-            crate::ops::config::load(&state.data_dir)
-                .await
-                .recall_min_score,
-        ),
-    };
-
     // Hybrid retrieval: each row scored as cosine + an IDF-weighted keyword
     // boost, so exact-keyword queries rank correctly without inventing
-    // relevance for unrelated rows. `min_score` gates the hybrid score,
-    // applied inside the fuse step (see crate::memory::hybrid).
+    // relevance for unrelated rows (see crate::memory::hybrid).
+    let mut ask = Ask::new(&vector, &req.query, req.limit, bar);
+    ask.uses = crate::ops::cues::nearness(state, &vector);
     let table = match req.episodic {
         Some(true) => SearchTable::Episodic,
         Some(false) => SearchTable::Semantic,
         None => req.table,
     };
-    let results = scored(
-        state, &table, &vector, &req.query, &filters, req.limit, min_score,
-    )
-    .await?;
+    let results = match table {
+        SearchTable::Both => state.recall.query(&ask, &filters).await?,
+        SearchTable::Semantic => state.store.hybrid_scored(&ask, &filters).await?,
+        SearchTable::Episodic => state.episodic.hybrid_scored(&ask, &filters).await?,
+    };
     if !req.uncounted {
         crate::ops::recalls::note(state, &results);
     }
     Ok(results)
-}
-
-async fn scored(
-    state: &Memory,
-    table: &SearchTable,
-    vector: &[f32],
-    query: &str,
-    filters: &Filters,
-    limit: usize,
-    min_score: Option<f32>,
-) -> Result<Vec<Hit>, MemError> {
-    Ok(match table {
-        SearchTable::Both => {
-            state
-                .recall
-                .query(vector, query, filters, limit, min_score)
-                .await?
-        }
-        SearchTable::Semantic => {
-            state
-                .store
-                .hybrid_scored(vector, query, filters, limit, min_score)
-                .await?
-        }
-        SearchTable::Episodic => {
-            state
-                .episodic
-                .hybrid_scored(vector, query, filters, limit, min_score)
-                .await?
-        }
-    })
 }
 
 pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result<Value, MemError> {

@@ -120,6 +120,7 @@ async fn add_stdin(base: &str, user_directed: bool, format: OutputFormat) -> Res
             .with_context(|| format!("parsing JSON on stdin line {}", i + 1))?;
         if let Some(obj) = fact.as_object_mut() {
             obj.remove("vector");
+            obj.remove("keywords_vector");
             obj.remove("id");
             obj.remove("created_at");
             // Bulk imports always skip dedup (matches direct-mode semantics).

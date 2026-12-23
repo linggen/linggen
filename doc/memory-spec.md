@@ -51,6 +51,10 @@ Show this table whenever memory's fields are discussed.
 | `account_name` | text | yes | store | that account's display name |
 | `recalled` | count | yes | store | times handed to a model; empty = 0 |
 | `links` | list of ids | yes | store | the ids of live rows of the same person that the text names (at most 20, first named first), derived on every write of the text; NULL until derived — the store's open derives those once |
+| `keywords` | list of text | yes | dream | six to ten short words the text does not say and a later question may use, in the person's languages and English; only on facts about the person |
+| `uses` | list of ids | yes | dream | what the fact can be for, from the one list (`memory/uses.json`); only on facts about the person |
+| `keywords_vector` | 1024 floats | yes | store | embedding of `keywords`, apart from the text's |
+| `cued_at` | time | yes | store | when the dream filled the two from the words the row has now; empty = it waits for the dream (new, or its text changed) |
 
 `tags` and `contexts` were dropped in the v2 store; only a v1 table not yet
 migrated still has them. The v3 store (built 2026-12-11) dropped
@@ -65,6 +69,14 @@ The store's step to v3 runs at its open: a copy under
 sidecar set to 3 (an older engine then refuses the store), the old status
 words rewritten in place (`solve` → `todo`, `solved` → `close`, `new` →
 empty; `updated_at` kept), the columns dropped last.
+
+The step to v4 (2026-12-23) runs right after it: a copy under
+`backups/schema-v4-<ts>/`, the sidecar set to 4 (an older engine writes rows
+whole and would empty the new columns, so it refuses the store), the four
+columns above added empty. No row is rewritten: the dream fills them. A replica
+sets its cursor to 0 in the step and pulls every row once more, since the
+primary may have filled rows while the replica could not keep it; either
+machine may move first.
 
 **Decided 2026-12-11** (Hanli; § Tasks): the store derives `links`
 (built: `ops/memory/links.rs`; a caller never writes it). `summary` was the
@@ -147,6 +159,21 @@ scope), and nobody is asked questions to fill it in.
 - **Per turn:** relevant rows are recalled into the turn (engine; plugin hook
   on Claude Code / Codex). Recall never holds a prompt: while the embedding
   model warms, automatic recall skips the turn quietly.
+- **How near a row is** (`memory/hybrid.rs`): the nearest of its text, its
+  keywords and its uses, each cosine plus a boost for shared words. A row
+  without keywords and uses (all rows of work) goes by its text alone.
+- **How near it must be** (`memory/bars.rs`, the one place): what comes unasked,
+  0.5 for a fact about the person and 0.7 for the rest. About the person =
+  no `scope`, type `fact` or `preference`, no open task, not `core` (that is in
+  the prompt already). A search someone makes has no bar: the best rows with
+  their scores. A number the person chose in Settings holds for every row; a
+  setting still at its default (0.7, the companion's 0.8) is no choice.
+- **By use and by time**: `memory_search` and its `op=list` take `uses` (any of
+  them) and `happened_from` / `happened_to` (days, both included, by
+  `occurred_at`, else `created_at`). They narrow what the caller may see already;
+  they open nothing.
+- **The recalled line** says when it happened if that is another day than the one
+  it was written on.
 - **Cite:** a fact used in a reply is cited ("From memory: …").
 - **Fix on read:** a recalled row that disagrees with the user's turn, with
   what you see now (files, git, a tool result) or with another row is wrong.
@@ -275,6 +302,12 @@ scope), and nobody is asked questions to fill it in.
   (`ops::memory::voice` decides who may do what to such a row); a core row, a
   row with a summary, rewriting his words in place and moving them down are the
   person's, or the solve's with the person's answer.
+- **What facts are for** (its own stage, twenty facts a night, newest first): the
+  dream gives each fact about the person that waits its `keywords` and `uses`
+  (`memory_upkeep` op=cues hands out the facts with the list, and takes the
+  answer). A fact waits when it was never done, when its text changed, or when a
+  use was added to the list since. It is no edit: `updated_at` stays, so a row
+  keeps its age, its expiry and its day. Rows of work are never handed out.
 - Runs only on the primary's engine, once a day.
 
 ## Expiry (episodic) — built 2026-11-26
@@ -754,7 +787,7 @@ must be easy to write, hard to miss, and visible to the person.
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
   index).
 
-## Decided 2026-12-23: note much, keep it as facts (not built)
+## Decided 2026-12-23: note much, keep it as facts (built: "It must come back"; by day and by night not built)
 
 Hanli: 「跟用户生活相关的, 尽量都记下来, 不一定要大事. 昨天修车的appointment去晚了,
 带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」 ·
@@ -803,6 +836,10 @@ ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
 - Work progress is never made into a fact here; the rules above stand.
 
 ### It must come back
+
+Built 2026-12-23: § Fields (v4), § Read, § Dream; the list is
+`crates/linggen-memory/src/memory/uses.json`, the text that has her search is in
+`agents/ling.md`. The phone's own recall is not changed yet.
 
 Hanli: 「问题是到时候能recall出来才对」. Measured 2026-12-23 on a large, mostly
 work-filled store with 16 made-up life facts and 48 questions and remarks, half

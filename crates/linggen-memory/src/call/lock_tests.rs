@@ -232,6 +232,8 @@ const UNFILTERED: &[(&str, &str)] = &[
         "ops/tasks.rs",
         "if let Some(row) = store.get(id).await?.filter(|r| whose.admits(r)) {",
     ),
+    // A fact the dream says the use of: `admits` before it is written.
+    ("ops/cues.rs", "let Some(row) = store.get(id).await? else {"),
     // A task the expiry pass listed, read again before it is moved: it
     // changes only an `active` row that is still lapsed.
     (

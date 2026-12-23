@@ -28,7 +28,7 @@ use anyhow::{Context, Result};
 
 use std::collections::HashSet;
 
-use crate::memory::{Candidate, Filters, Hit, MemoryStore};
+use crate::memory::{Ask, Candidate, Filters, Hit, MemoryStore};
 
 /// Dual-table read path. Holds shared handles to the `semantic` and
 /// `episodic` stores and owns the merge/dedup policy.
@@ -61,22 +61,15 @@ impl Recall {
     /// Hybrid recall across both tables. Scores each row as (cosine + an
     /// IDF-weighted keyword boost over the *combined* candidate pool) × its
     /// scope weight, so the ranking is global, not per-table-then-merged.
-    /// `query_text` drives the keyword boost; `min_score` gates the weighted
+    /// `ask.text` drives the keyword boost; `ask.bar` gates the weighted
     /// score (see [`crate::memory::hybrid`]).
-    pub async fn query(
-        &self,
-        query_vec: &[f32],
-        query_text: &str,
-        filters: &Filters,
-        limit: usize,
-        min_score: Option<f32>,
-    ) -> Result<Vec<Hit>> {
+    pub async fn query(&self, ask: &Ask<'_>, filters: &Filters) -> Result<Vec<Hit>> {
         // Pull the full filtered candidate pool from both tables. Fusion and
         // the floor happen once over the union, not per table — so a row's
         // rank reflects the whole corpus.
         let (semantic, episodic) = tokio::try_join!(
-            self.semantic.scored_candidates(query_vec, filters),
-            self.episodic.scored_candidates(query_vec, filters),
+            self.semantic.scored_candidates(ask.vector, filters),
+            self.episodic.scored_candidates(ask.vector, filters),
         )?;
 
         // Cross-table + episodic-internal dedup BEFORE fusion. Semantic
@@ -92,9 +85,7 @@ impl Recall {
             }
         }
 
-        Ok(crate::memory::hybrid::fuse(
-            pool, query_text, limit, min_score,
-        ))
+        Ok(crate::memory::hybrid::fuse(pool, ask))
     }
 }
 
@@ -110,8 +101,8 @@ fn dup_key(content: &str) -> String {
 mod tests {
     use super::*;
     use crate::memory::types::{MemoryType, Origin};
-    use crate::memory::Memory;
     use crate::memory::VECTOR_DIM;
+    use crate::memory::{Bar, Memory};
     use tempfile::TempDir;
 
     /// One-hot unit vector; cosine with its twin is 1.0, with a
@@ -145,7 +136,10 @@ mod tests {
     async fn query_spans_both_tables() {
         let (r, _d) = recall_with(vec![mem("semantic hit", 0)], vec![mem("episodic hit", 1)]).await;
         let got = r
-            .query(&vec_at(0), "", &Filters::default(), 10, None)
+            .query(
+                &Ask::new(&vec_at(0), "", 10, Bar::None),
+                &Filters::default(),
+            )
             .await
             .unwrap();
         let contents: Vec<_> = got.iter().map(|h| h.memory.content.as_str()).collect();
@@ -162,7 +156,10 @@ mod tests {
         )
         .await;
         let got = r
-            .query(&vec_at(3), "", &Filters::default(), 10, None)
+            .query(
+                &Ask::new(&vec_at(3), "", 10, Bar::None),
+                &Filters::default(),
+            )
             .await
             .unwrap();
         assert_eq!(got.len(), 1, "exact-content dup across tables collapses");
@@ -183,7 +180,10 @@ mod tests {
         )
         .await;
         let got = r
-            .query(&vec_at(5), "", &Filters::default(), 10, None)
+            .query(
+                &Ask::new(&vec_at(5), "", 10, Bar::None),
+                &Filters::default(),
+            )
             .await
             .unwrap();
         assert_eq!(got.len(), 2, "a contradiction must surface both rows");
@@ -197,7 +197,7 @@ mod tests {
         )
         .await;
         let got = r
-            .query(&vec_at(0), "", &Filters::default(), 3, None)
+            .query(&Ask::new(&vec_at(0), "", 3, Bar::None), &Filters::default())
             .await
             .unwrap();
         assert_eq!(got.len(), 3, "distinct union truncated to limit");

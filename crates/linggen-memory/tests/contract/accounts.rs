@@ -334,3 +334,41 @@ fn stamped(content: &str, account: Option<&str>) -> ling_mem::memory::Memory {
     row.vector = Some(vec![0.0; ling_mem::memory::schema::VECTOR_DIM as usize]);
     row
 }
+
+/// A look-up by use or by time narrows what the caller may see; it opens
+/// nothing of another account, and refuses a use that is not in the list.
+#[tokio::test]
+async fn a_look_up_by_use_shows_no_other_accounts_rows() {
+    let m = Mem::start().await;
+    let at = At::on(&m);
+    let mut told = Vec::new();
+    for (who, content) in [(HOME, "Alex moved to Oslo"), (OTHER, "Sam moved to Rome")] {
+        at.signed_in(Some(who));
+        let row = m
+            .add(json!({"content": content, "from": "user", "occurred_at": "2026-06-01T09:00:00Z"}))
+            .await;
+        told.push(id(&row));
+    }
+    at.signed_in(Some(HOME));
+    let handed = m.ok("cues", json!({})).await;
+    assert_eq!(contents(&handed["rows"]), ["Alex moved to Oslo"]);
+    let cue = |id: &str| json!({"id": id, "keywords": ["relocation"], "uses": ["taxes"]});
+    let said = m
+        .ok("cues", json!({"rows": [cue(&told[0]), cue(&told[1])]}))
+        .await;
+    assert_eq!(said["written"], json!([told[0]]), "{said}");
+    assert_eq!(said["refused"][0]["id"], json!(told[1]), "{said}");
+
+    let year = json!({"uses": ["taxes"], "happened_from": "2026-01-01", "happened_to": "2026-12-31"});
+    assert_eq!(contents(&m.ok("list", year.clone()).await), ["Alex moved to Oslo"]);
+    let mut asked = year.clone();
+    asked["query"] = json!("anything to save");
+    assert_eq!(contents(&m.ok("search", asked).await), ["Alex moved to Oslo"]);
+    at.signed_in(Some(OTHER));
+    assert_eq!(contents(&m.ok("list", year).await), Vec::<String>::new());
+
+    at.signed_in(Some(HOME));
+    let (status, env) = m.call("list", json!({"uses": ["astrology"]})).await;
+    assert_eq!(status, 400, "{env}");
+    assert!(env.to_string().contains("taxes"), "the answer names the list: {env}");
+}

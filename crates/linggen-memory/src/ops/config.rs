@@ -21,12 +21,10 @@ pub struct Config {
     #[serde(default = "default_episodic_ttl_days")]
     pub episodic_ttl_days: u32,
 
-    /// Store-wide cosine floor for `search`. Applied server-side when a
-    /// search request omits `min_score`, so every host (engine auto-recall,
-    /// the CC/Codex recall hook, the CLI) shares one recall selectivity
-    /// instead of each hardcoding its own. An explicit per-call `min_score`
-    /// still overrides. Same role as `episodic_ttl_days`: a store property
-    /// the daemon owns and clients defer to.
+    /// The bar for what memory brings unasked, on every host. Left at its
+    /// default it is no choice, and the two bars of `memory::bars` hold;
+    /// moved, it holds for every row. A call's own `min_score` wins, and a
+    /// search someone makes has no bar.
     #[serde(default = "default_recall_min_score")]
     pub recall_min_score: f32,
 
@@ -41,7 +39,7 @@ fn default_episodic_ttl_days() -> u32 {
 }
 
 fn default_recall_min_score() -> f32 {
-    0.7
+    crate::memory::bars::WORK_BAR
 }
 
 impl Default for Config {

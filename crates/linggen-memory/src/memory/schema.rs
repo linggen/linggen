@@ -111,10 +111,28 @@ pub fn build_schema() -> Arc<Schema> {
         // `host` and `source_session`.
         Field::new("writer_host", DataType::Utf8, true),
         Field::new("writer_session", DataType::Utf8, true),
+        // v4 (2026-12-23, `ops::store_v4`): what a fact can be for.
+        cue_columns()[0].clone(),
+        cue_columns()[1].clone(),
+        cue_columns()[2].clone(),
+        cue_columns()[3].clone(),
     ]))
 }
 
-/// The type of the `links` column: a list of row ids.
+/// The columns v4 added, which the dream fills for facts about the person
+/// (`ops::cues`): `keywords`, `uses`, the keywords' own vector, and when they
+/// were filled. A table without them is a v3 table.
+pub fn cue_columns() -> [Field; 4] {
+    let float_item = Arc::new(Field::new("item", DataType::Float32, true));
+    [
+        Field::new("keywords", links_type(), true),
+        Field::new("uses", links_type(), true),
+        Field::new("keywords_vector", DataType::FixedSizeList(float_item, VECTOR_DIM), true),
+        Field::new("cued_at", DataType::Timestamp(TimeUnit::Microsecond, Some(TZ_UTC.into())), true),
+    ]
+}
+
+/// The type of a list-of-words column: `links`, `keywords`, `uses`.
 pub fn links_type() -> DataType {
     DataType::List(Arc::new(Field::new("item", DataType::Utf8, true)))
 }
@@ -237,7 +255,12 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
     let writer_hosts = StringArray::from_iter(facts.iter().map(|f| f.writer_host.clone()));
     let writer_sessions = StringArray::from_iter(facts.iter().map(|f| f.writer_session.clone()));
 
-    let vectors = build_vector_column(facts)?;
+    let vectors = build_vector_column(facts, |f| f.vector.as_ref())?;
+    let keyword_vectors = build_vector_column(facts, |f| f.keywords_vector.as_ref())?;
+    let cued_at = TimestampMicrosecondArray::from_iter(
+        facts.iter().map(|f| f.cued_at.map(|t| t.timestamp_micros())),
+    )
+    .with_timezone(TZ_UTC);
     let summaries = StringArray::from_iter(facts.iter().map(|f| f.summary.clone()));
     let recalled = UInt32Array::from_iter(facts.iter().map(|f| Some(f.recalled)));
 
@@ -294,9 +317,13 @@ pub fn memories_to_record_batch(facts: &[Memory]) -> Result<RecordBatch> {
             Arc::new(StringArray::from_iter(
                 facts.iter().map(|f| f.status.stored()),
             )),
-            Arc::new(build_links_column(facts)),
+            Arc::new(build_list_column(facts, |f| f.links.as_ref())),
             Arc::new(writer_hosts),
             Arc::new(writer_sessions),
+            Arc::new(build_list_column(facts, |f| Some(&f.keywords))),
+            Arc::new(build_list_column(facts, |f| Some(&f.uses))),
+            Arc::new(keyword_vectors),
+            Arc::new(cued_at),
         ],
     )
     .context("building facts RecordBatch")
@@ -340,7 +367,15 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
         .unwrap_or_else(|| vec![None; n]);
     let recalled = col_u32_missing_ok(batch, "recalled");
     let statuses = col_utf8_opt_missing_ok(batch, "status");
-    let links = col_links(batch);
+    let links = col_list_missing_ok(batch, "links");
+    // The cues — a table before v4 has none.
+    let keywords = col_list_missing_ok(batch, "keywords");
+    let uses = col_list_missing_ok(batch, "uses");
+    let keyword_vectors = match batch.column_by_name("keywords_vector") {
+        Some(_) => col_vector(batch, "keywords_vector")?,
+        None => vec![None; n],
+    };
+    let cued_at = col_timestamp_opt_missing_ok(batch, "cued_at");
     // The last writer — added 2026-12-16; same leniency.
     let writer_hosts = col_utf8_opt_missing_ok(batch, "writer_host");
     let writer_sessions = col_utf8_opt_missing_ok(batch, "writer_session");
@@ -387,6 +422,10 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
             account_name: account_names.get(i).cloned().flatten(),
             recalled: recalled[i],
             links: links[i].clone(),
+            keywords: keywords[i].clone().unwrap_or_default(),
+            uses: uses[i].clone().unwrap_or_default(),
+            keywords_vector: keyword_vectors[i].clone(),
+            cued_at: cued_at[i],
         });
     }
     Ok(out)
@@ -394,10 +433,13 @@ pub fn record_batch_to_memories(batch: &RecordBatch) -> Result<Vec<Memory>> {
 
 // ── column builders ─────────────────────────────────────────────────────────
 
-fn build_vector_column(facts: &[Memory]) -> Result<FixedSizeListArray> {
+fn build_vector_column(
+    facts: &[Memory],
+    of: impl Fn(&Memory) -> Option<&Vec<f32>>,
+) -> Result<FixedSizeListArray> {
     let mut builder = FixedSizeListBuilder::new(Float32Builder::new(), VECTOR_DIM);
     for fact in facts {
-        match &fact.vector {
+        match of(fact) {
             Some(v) => {
                 if v.len() != VECTOR_DIM as usize {
                     return Err(anyhow!(
@@ -423,14 +465,17 @@ fn build_vector_column(facts: &[Memory]) -> Result<FixedSizeListArray> {
     Ok(builder.finish())
 }
 
-/// The `links` column: a row's list, NULL where it is not derived yet.
-fn build_links_column(facts: &[Memory]) -> arrow_array::ListArray {
+/// A list-of-words column: a row's list, NULL where it has none to say.
+fn build_list_column(
+    facts: &[Memory],
+    of: impl Fn(&Memory) -> Option<&Vec<String>>,
+) -> arrow_array::ListArray {
     let mut builder = arrow_array::builder::ListBuilder::new(arrow_array::builder::StringBuilder::new());
     for fact in facts {
-        match &fact.links {
-            Some(ids) => {
-                for id in ids {
-                    builder.values().append_value(id);
+        match of(fact) {
+            Some(words) => {
+                for word in words {
+                    builder.values().append_value(word);
                 }
                 builder.append(true);
             }
@@ -442,12 +487,12 @@ fn build_links_column(facts: &[Memory]) -> arrow_array::ListArray {
 
 // ── column extractors ───────────────────────────────────────────────────────
 
-/// The `links` column read back: `None` where NULL (or for a table without
-/// the column).
-fn col_links(batch: &RecordBatch) -> Vec<Option<Vec<String>>> {
+/// A list-of-words column read back: `None` where NULL (or for a table
+/// without the column).
+fn col_list_missing_ok(batch: &RecordBatch, name: &str) -> Vec<Option<Vec<String>>> {
     let n = batch.num_rows();
     let Some(list) = batch
-        .column_by_name("links")
+        .column_by_name(name)
         .and_then(|c| c.as_any().downcast_ref::<arrow_array::ListArray>())
     else {
         return vec![None; n];
@@ -703,6 +748,10 @@ mod tests {
         f2.occurred_at = Some(f2.created_at - Duration::hours(3));
         f2.source_session = Some("sess-abc".into());
         f2.recalled = 4;
+        f2.keywords = vec!["idle timeout".into(), "超时".into()];
+        f2.uses = vec!["repairs".into()];
+        f2.keywords_vector = Some(vec![0.2; VECTOR_DIM as usize]);
+        f2.cued_at = Some(f2.created_at + Duration::days(1));
 
         // f3 leaves updated_at None — proves the null path round-trips too.
         let f3 = Memory::new("", MemoryType::Learned, Origin::Agent);
@@ -730,9 +779,9 @@ mod tests {
     }
 
     #[test]
-    fn schema_has_twenty_two_fields() {
+    fn schema_has_twenty_six_fields() {
         let schema = build_schema();
-        assert_eq!(schema.fields().len(), 22);
+        assert_eq!(schema.fields().len(), 26);
         assert!(schema.field_with_name("contexts").is_err());
         assert!(schema.field_with_name("tags").is_err());
     }
@@ -766,6 +815,10 @@ mod tests {
                 "links",
                 "writer_host",
                 "writer_session",
+                "keywords",
+                "uses",
+                "keywords_vector",
+                "cued_at",
             ]
         );
     }

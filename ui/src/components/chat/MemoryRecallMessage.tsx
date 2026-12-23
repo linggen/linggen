@@ -8,7 +8,7 @@
  *
  * Content shape (one row per line, memory's `recall_line`; parsed in
  * `lib/recallLines.mts`):
- *   From memory (<type>, from=<who>, <host>, <YYYY-MM-DD>[, not settled], score=0.NN, id=<uuid>): <content>
+ *   From memory (<type>, from=<who>, <host>, <YYYY-MM-DD>[, happened <YYYY-MM-DD>][, not settled], score=0.NN, id=<uuid>): <content>
  *   ...
  *   Note: ... (optional reconcile footer when ≥2 rows)
  *

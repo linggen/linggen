@@ -630,7 +630,7 @@ async fn stats_counts_each_tier() {
             "open_issues": 0,
             "per_tier": {"core": 1, "semantic": 1, "episodic": 1},
             "remembered_days": 0,
-            "schema_version": 3,
+            "schema_version": 4,
             "total": 3,
             "ttl_days": 30,
         })
@@ -756,7 +756,7 @@ async fn the_schema_step_runs_on_a_scratch_store_and_backs_it_up() {
     let (status, env) = m.post("/api/schema/apply", json!({"confirm": true})).await;
     assert_eq!(status, 200, "{env}");
     let data = &env["data"];
-    assert_eq!(data["schema_version"], 3);
+    assert_eq!(data["schema_version"], 4);
     let backup = std::path::PathBuf::from(data["backup_dir"].as_str().unwrap());
     assert!(
         backup.starts_with(m.data_dir().join("memory/backups")),

@@ -175,6 +175,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "query":    {"type": "string", "description": "Natural-language description of what to find."},
                     "tier":     {"type": "string", "enum": ["core", "semantic", "episodic"], "description": "Restrict to one tier. Omit to span all."},
                     "scope_root": {"type": "string", "description": "HOST-FILLED — leave it out; the host stamps the session root, which weighs each row by how near its stored scope is to the root (a skill's dir sees only its own rows)."},
+                    "uses":     {"type": "array", "items": {"type": "string"}, "description": "Only facts that can be for one of these, whatever their words: taxes, travel, presents, doctor, car, children, promises, … (an unknown one answers the whole list)."},
+                    "happened_from": {"type": "string", "description": "Only what happened on or after this day, YYYY-MM-DD."},
+                    "happened_to":   {"type": "string", "description": "Only what happened on or before this day, YYYY-MM-DD."},
                     "limit":    {"type": "integer", "description": "Max rows. Default 10."}
                 },
                 "required": ["query"]
@@ -185,9 +188,8 @@ pub const BRANCHES: &[Branch<&str>] = &[
         // (Linggen's auto-recall) can set a floor — but advertising a
         // relevance threshold to a model invites exactly the over-fill
         // failure these narrow schemas exist to prevent: a guessed value
-        // silently narrows recall to zero rows. Omitted here, the daemon's
-        // store-wide `recall_min_score` applies. `type` and `types` are the
-        // same: an app's auto-recall names the types it wants; a model is
+        // silently narrows recall to zero rows. Omitted, a search has no bar
+        // (`memory::bars`). `type` and `types` are the same: an app's auto-recall names the types it wants; a model is
         // told never to pass them. `skip_if_warming` too: only the automatic
         // recall sets it, so it is refused at once while memory warms
         // instead of waiting for the warm-up. `uncounted` is for a reader
@@ -224,6 +226,9 @@ pub const BRANCHES: &[Branch<&str>] = &[
                     "status": {"type": "string", "enum": Status::NAMES, "description": "todo, active and waiting = open, close = done or given up. Asked what is left, list the open ones: a short-term one is the person's task; the long-term todo ones are old rows to check, said as one count (/linggen:solve goes through them)."},
                     "scope_root": {"type": "string", "description": "A session root: rows whose stored scope is under it or at its parents, and rows about the person (no scope). A skill's dir sees only its own rows."},
                     "has_summary": {"type": "boolean", "description": "Only rows with a summary (true): the standing rules, each in its scope's index. Or only the rest (false)."},
+                    "uses":     {"type": "array", "items": {"type": "string"}, "description": "Only facts that can be for one of these, whatever their words: taxes, travel, presents, doctor, car, children, promises, … (an unknown one answers the whole list)."},
+                    "happened_from": {"type": "string", "description": "Only what happened on or after this day, YYYY-MM-DD."},
+                    "happened_to":   {"type": "string", "description": "Only what happened on or before this day, YYYY-MM-DD."},
                     "past_ttl": {"type": "boolean", "description": "Return only rows past the configured episodic TTL. Implies tier=episodic."},
                     "day":      {"type": "string", "description": "One local calendar day, YYYY-MM-DD — the remember stage lists a single day's worklist with this."},
                     "unjudged": {"type": "boolean", "description": "With day: only the rows no remember pass has judged yet — a re-opened day's new rows, not the whole day."},
@@ -600,6 +605,35 @@ pub const BRANCHES: &[Branch<&str>] = &[
         timeout_ms: CALL_TIMEOUT_MS,
         views: Views::ALL,
         dispatch: "chains",
+    },
+    Branch {
+        tool: "memory_upkeep",
+        op: "cues",
+        note: "",
+        schema: || {
+            json!({
+                "type": "object",
+                "properties": {
+                    "rows": {"type": "array", "description": "What each fact is for. Leave it out to be handed the facts that wait, with the list of uses.", "items": {
+                        "type": "object",
+                        "properties": {
+                            "id": {"type": "string"},
+                            "keywords": {"type": "array", "items": {"type": "string"}, "description": "Six to ten short words a later question may use that the fact does not say, in the person's languages and English."},
+                            "uses": {"type": "array", "items": {"type": "string"}, "description": "Every use of the list the fact could matter for some day."}
+                        },
+                        "required": ["id"]
+                    }}
+                }
+            })
+        },
+        extra: None,
+        hidden: &["limit"],
+        stamps: &[],
+        fixed: &[],
+        check: None,
+        timeout_ms: CALL_TIMEOUT_MS,
+        views: Views::ALL,
+        dispatch: "cues",
     },
 ];
 

@@ -20,7 +20,7 @@ export interface ParsedRecall {
 
 // `from=` and `score=` are optional so old persisted messages from before
 // those fields were added still parse. New backend output carries both.
-const ROW_RE = /^From memory \(([^,]+), (?:from=([^,]+), )?([^,]+), ([^,]+)(?:, not settled)?(?:, score=([0-9.]+))?, id=([^)]+)\): (.+)$/;
+const ROW_RE = /^From memory \(([^,]+), (?:from=([^,]+), )?([^,]+), ([^,]+)(?:, happened [0-9-]+)?(?:, not settled)?(?:, score=([0-9.]+))?, id=([^)]+)\): (.+)$/;
 
 export function parseRecallText(text: string): ParsedRecall {
   const rows: ParsedRow[] = [];

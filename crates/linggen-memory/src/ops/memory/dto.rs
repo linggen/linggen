@@ -78,14 +78,16 @@ where
 }
 
 /// Serialize a fact for HTTP response, stripping the 1024-dim embedding
-/// vector. Callers never need the raw vector over the wire, and including
+/// vectors (and the dream's own mark, `cued_at`). Callers never need the raw vector over the wire, and including
 /// it bloats every response by ~13 KB / row (noisy for the model, for logs,
 /// and for the data UI). The CLI's NDJSON output keeps vectors — they
 /// matter for `add --stdin` round-trips.
 pub(crate) fn fact_public(fact: &Row) -> Value {
     let mut v = serde_json::to_value(fact).unwrap_or_else(|_| Value::Null);
     if let Some(obj) = v.as_object_mut() {
-        obj.remove("vector");
+        for inner in ["vector", "keywords_vector", "cued_at"] {
+            obj.remove(inner);
+        }
         // A row that names no other row says nothing of links.
         if obj.get("links").and_then(Value::as_array).is_some_and(Vec::is_empty) {
             obj.remove("links");
@@ -100,8 +102,8 @@ pub(crate) fn facts_public(facts: &[Row]) -> Vec<Value> {
 
 /// Like [`fact_public`] but adds the relevance fields for search responses:
 ///
-/// - `score` — the raw **cosine** similarity (`[0,1]`), the absolute
-///   dense-relevance signal. Kept for the recall hook, CLI, and cross-host
+/// - `score` — the raw **cosine** similarity (`[0,1]`) of the row's nearest
+///   handle, the absolute dense-relevance signal. Kept for the recall hook, CLI, and cross-host
 ///   comparisons that already read it.
 /// - `hybrid_score` — the shown relevance: (cosine + IDF-weighted keyword
 ///   boost) × the row's scope weight, clamped to `[0,1]` (see
@@ -116,6 +118,8 @@ pub(crate) fn scored_facts_public(hits: &[Hit]) -> Vec<Value> {
         .map(|h| {
             let mut v = fact_public(&h.memory);
             if let Some(obj) = v.as_object_mut() {
+                // What found the row, not what it says: words the reader pays for.
+                obj.remove("keywords");
                 obj.insert("score".into(), json!(h.cosine));
                 obj.insert("hybrid_score".into(), json!(h.shown()));
                 obj.insert("raw_hybrid".into(), json!(h.hybrid));
@@ -378,6 +382,16 @@ pub struct FilterDTO {
         deserialize_with = "deserialize_optional_datetime"
     )]
     pub until: Option<DateTime<Utc>>,
+    /// Only rows about something that happened on or after this day
+    /// (YYYY-MM-DD, local), whichever table holds them.
+    #[serde(default)]
+    pub happened_from: Option<String>,
+    /// … on or before this day.
+    #[serde(default)]
+    pub happened_to: Option<String>,
+    /// Only rows that can be for one of these (`memory::uses`), by id or word.
+    #[serde(default)]
+    pub uses: Vec<String>,
     /// Narrow to one `source_session` id. Powers dashboard deep-links
     /// like `?session=<sid>` so the user can drill into rows the agent
     /// wrote during one engine session.
@@ -431,9 +445,8 @@ pub struct SearchRequest {
     pub filters: FilterDTO,
     #[serde(default = "default_search_limit")]
     pub limit: usize,
-    /// Drop rows whose cosine similarity to the query falls below this
-    /// threshold. Range `[-1.0, 1.0]`; in practice Qwen3-Embedding-0.6B
-    /// outputs land in `[0.0, 1.0]`. Omit to disable filtering.
+    /// Drop rows whose score falls below this. Left out, a search has no bar
+    /// and a turn's recall its own two (`memory::bars`).
     #[serde(default)]
     pub min_score: Option<f32>,
     /// Which table(s) to query. Default is `both` (cross-table recall —

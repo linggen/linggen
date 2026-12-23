@@ -18,7 +18,7 @@ use super::scope::RecallScope;
 use super::types::{LastWriter, Memory, MemoryType, Origin, Status, Tier};
 use anyhow::{anyhow, Context, Result};
 use arrow_array::{Array, RecordBatch, RecordBatchIterator, RecordBatchReader};
-use chrono::{DateTime, SubsecRound, Utc};
+use chrono::{DateTime, NaiveDate, SubsecRound, Utc};
 use futures::TryStreamExt;
 use lancedb::{
     connect,
@@ -173,6 +173,14 @@ pub struct Filters {
     pub status_not: Vec<Status>,
     pub since: Option<DateTime<Utc>>,
     pub until: Option<DateTime<Utc>>,
+    /// Only rows about something that happened on this local day or later, by
+    /// `occurred_at`, else `created_at`: the same clock in both tables,
+    /// unlike `since`, which in the short-term one is the dream's day.
+    pub happened_from: Option<NaiveDate>,
+    /// Only rows about something that happened on this local day or before.
+    pub happened_to: Option<NaiveDate>,
+    /// Only rows that have one of these uses (ids of `memory::uses`).
+    pub uses: Vec<String>,
     /// Only rows last written before this instant (`updated_at`, else
     /// `created_at`): what `list past_ttl` asks, the SQL twin of
     /// `memory::expiry::expired`, so it agrees with the sweep.
@@ -240,6 +248,9 @@ impl Filters {
             status_not: Vec::new(),
             since: None,
             until: None,
+            happened_from: None,
+            happened_to: None,
+            uses: Vec::new(),
             written_before: None,
             written_since: None,
             source_session: None,
@@ -271,6 +282,9 @@ impl Filters {
             && self.status_not.is_empty()
             && self.since.is_none()
             && self.until.is_none()
+            && self.happened_from.is_none()
+            && self.happened_to.is_none()
+            && self.uses.is_empty()
             && self.written_before.is_none()
             && self.written_since.is_none()
             && self.source_session.is_none()
@@ -404,6 +418,18 @@ impl Filters {
                 "{dated} < TIMESTAMP '{}'",
                 until.format("%Y-%m-%d %H:%M:%S%.6f")
             ));
+        }
+
+        if let Some(day) = self.happened_from {
+            clauses.push(happened_sql(">=", day));
+        }
+        if let Some(next) = self.happened_to.and_then(|day| day.succ_opt()) {
+            clauses.push(happened_sql("<", next));
+        }
+
+        if !self.uses.is_empty() {
+            let list: Vec<String> = self.uses.iter().map(|u| format!("'{}'", escape_sql(u))).collect();
+            clauses.push(format!("array_has_any(uses, make_array({}))", list.join(", ")));
         }
 
         if let Some(before) = self.written_before {
@@ -564,6 +590,17 @@ pub enum SortOrder {
     Oldest,
 }
 
+/// What the dream said one row is for ([`MemoryStore::put_cues`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Cue {
+    pub id: String,
+    /// The words it was read from.
+    pub content: String,
+    pub keywords: Vec<String>,
+    pub uses: Vec<String>,
+    pub vector: Option<Vec<f32>>,
+}
+
 /// Per-field changes for [`MemoryStore::update`].
 ///
 /// Each field carries **three** states: `None` means "leave unchanged";
@@ -597,10 +634,7 @@ impl MemoryPatch {
     /// [`MemoryStore::update`]; exposed for tests.
     pub fn apply(&self, f: &mut Memory) {
         if let Some(v) = &self.content {
-            if *v != f.content {
-                f.links = None;
-            }
-            f.content = v.clone();
+            f.reword(v.clone());
         }
         if let Some(v) = &self.links {
             f.links = Some(v.clone());
@@ -662,7 +696,8 @@ async fn ensure_late_schema_additions(table: &lancedb::Table) -> Result<()> {
     // (2026-09-08), the scope pair (2026-10-04), the heat pair (2026-11-25),
     // the status (2026-12-04), the links (2026-12-11), the last writer
     // (2026-12-16). The columns v3
-    // dropped (`schema::V2_COLUMNS`) are not added back.
+    // dropped (`schema::V2_COLUMNS`) are not added back, and the ones v4
+    // added (`schema::cue_columns`) come with its step (`ops::store_v4`).
     let late: &[(&str, DataType)] = &[
         ("host", DataType::Utf8),
         (
@@ -759,6 +794,8 @@ struct Layout {
     renamed: bool,
     /// A column v3 dropped (`schema::V2_COLUMNS`).
     v2: bool,
+    /// Without a column v4 added (`schema::cue_columns`).
+    v3: bool,
 }
 
 impl Layout {
@@ -772,6 +809,8 @@ impl Layout {
             super::schema_version::LEGACY_LAYOUT
         } else if self.v2 {
             2
+        } else if self.v3 {
+            3
         } else {
             super::schema_version::STORE_SCHEMA_VERSION
         }
@@ -789,6 +828,7 @@ async fn read_layout(table: &lancedb::Table) -> Result<Layout> {
             .iter()
             .any(|(old, _)| has(old)),
         v2: super::schema::V2_COLUMNS.iter().any(|c| has(c)),
+        v3: super::schema::cue_columns().iter().any(|f| !has(f.name())),
     })
 }
 
@@ -825,6 +865,19 @@ fn status_sql(set: &[Status], is: bool) -> String {
         (false, true, false) => format!("(status IS NOT NULL AND status NOT IN ({list}))"),
         (false, false, _) => format!("(status IS NULL OR status NOT IN ({list}))"),
     }
+}
+
+/// When a row's thing happened against the start of `day`. A date given
+/// without a time is kept as midnight UTC and means that date wherever the
+/// person is; any other time is compared with the local day.
+fn happened_sql(than: &str, day: NaiveDate) -> String {
+    const AT: &str = "COALESCE(occurred_at, created_at)";
+    let local = crate::ops::days::local_day_bounds(day).0.format("%Y-%m-%d %H:%M:%S%.6f");
+    let whole = "date_trunc('day', occurred_at)";
+    format!(
+        "((occurred_at = {whole} AND occurred_at {than} TIMESTAMP '{day} 00:00:00') \
+         OR ((occurred_at IS NULL OR occurred_at <> {whole}) AND {AT} {than} TIMESTAMP '{local}'))"
+    )
 }
 
 fn escape_sql(s: &str) -> String {
@@ -895,7 +948,7 @@ fn merge_fact(existing: &Memory, candidate: &Memory) -> Memory {
     crate::ops::memory::settle::merge_status(&mut merged, candidate);
 
     if candidate.content.len() > existing.content.len() {
-        merged.content = candidate.content.clone();
+        merged.reword(candidate.content.clone());
         merged.vector = candidate.vector.clone();
         merged.links = candidate.links.clone();
     }
@@ -1046,7 +1099,7 @@ impl MemoryStore {
 
         // Record the layout this store actually has: the oldest of its
         // tables' (`schema_version::stamp_layout`, which never takes back
-        // the v3 the store's step wrote). Idempotent.
+        // the version a step of the store wrote). Idempotent.
         let layout = read_layout(&table).await?;
         let version = layout.version().min(other_tables_version(&conn, &names, table_name).await?);
         super::schema_version::stamp_layout(data_dir, version)?;
@@ -1584,6 +1637,8 @@ impl MemoryStore {
             .table
             .vector_search(query_vec.to_vec())
             .context("starting vector search")?
+            // Of the row's two vectors, the text's.
+            .column("vector")
             .distance_type(DistanceType::Cosine)
             .limit(limit);
 
@@ -1656,12 +1711,17 @@ impl MemoryStore {
                     .as_ref()
                     .map(|v| cosine_similarity(query_vec, v))
                     .unwrap_or(0.0);
+                let keywords = f
+                    .keywords_vector
+                    .as_ref()
+                    .map(|v| cosine_similarity(query_vec, v));
                 let weight = weigher
                     .as_ref()
                     .map_or(1.0, |w| w.weight(f.scope.as_deref(), &home));
                 super::Candidate {
                     memory: f,
                     cosine,
+                    keywords,
                     weight,
                 }
             })
@@ -1671,20 +1731,15 @@ impl MemoryStore {
     /// Hybrid (dense + lexical) search over this one table. Fetches the
     /// candidate pool ([`Self::scored_candidates`]) and scores each row as
     /// (cosine + an IDF-weighted keyword boost) × its scope weight (see
-    /// [`super::hybrid::fuse`]). Returns up to `limit` hits ordered by that
-    /// score; `min_score` gates it.
+    /// [`super::hybrid::fuse`]). Returns up to `ask.limit` hits ordered by
+    /// that score; `ask.bar` gates it.
     pub async fn hybrid_scored(
         &self,
-        query_vec: &[f32],
-        query_text: &str,
+        ask: &super::Ask<'_>,
         filters: &Filters,
-        limit: usize,
-        min_score: Option<f32>,
     ) -> Result<Vec<super::Hit>> {
-        let candidates = self.scored_candidates(query_vec, filters).await?;
-        Ok(super::hybrid::fuse(
-            candidates, query_text, limit, min_score,
-        ))
+        let candidates = self.scored_candidates(ask.vector, filters).await?;
+        Ok(super::hybrid::fuse(candidates, ask))
     }
 
     /// Non-semantic browse. Returns up to `limit` facts matching `filters`,
@@ -1840,6 +1895,72 @@ impl MemoryStore {
         });
         self.upsert_all(&rows).await?;
         Ok(rows.len())
+    }
+
+    // ── cues (`ops::cues`), and nothing else ─────────────────────────────
+
+    /// Write what the dream said rows are for, in one version of the table.
+    /// A row whose words changed since it was read (`Cue::content`) is left as
+    /// it is. No edit: `updated_at` stays, as for [`Self::add_recalled`].
+    /// Answers the ids written.
+    pub(crate) async fn put_cues(&self, cues: &[Cue], now: DateTime<Utc>) -> Result<Vec<String>> {
+        if cues.is_empty() {
+            return Ok(Vec::new());
+        }
+        let _guard = self.write_lock.lock().await;
+        let by_id: HashMap<&str, &Cue> = cues.iter().map(|c| (c.id.as_str(), c)).collect();
+        let quoted: Vec<String> = by_id.keys().map(|id| format!("'{}'", escape_sql(id))).collect();
+        let mut rows = self
+            .collect_query(self.table.query().only_if(format!("id IN ({})", quoted.join(", "))))
+            .await?;
+        rows.retain(|row| by_id[row.id.as_str()].content == row.content);
+        for row in &mut rows {
+            let cue = by_id[row.id.as_str()];
+            row.keywords = cue.keywords.clone();
+            row.uses = cue.uses.clone();
+            row.keywords_vector = cue.vector.clone();
+            row.cued_at = Some(now.trunc_subsecs(6));
+        }
+        self.upsert_all(&rows).await?;
+        Ok(rows.into_iter().map(|r| r.id).collect())
+    }
+
+    // ── the store's step to v4 (`ops::store_v4`), and nothing else ───────
+
+    /// Is this table without a column v4 added?
+    pub(crate) async fn lacks_cue_columns(&self) -> Result<bool> {
+        Ok(read_layout(&self.table).await?.v3)
+    }
+
+    /// Add the columns v4 added, those this table lacks. Idempotent.
+    pub(crate) async fn add_cue_columns(&self) -> Result<()> {
+        let _guard = self.write_lock.lock().await;
+        let schema = self.table.schema().await.context("reading table schema")?;
+        let missing: Vec<arrow_schema::Field> = super::schema::cue_columns()
+            .into_iter()
+            .filter(|f| schema.field_with_name(f.name()).is_err())
+            .collect();
+        if !missing.is_empty() {
+            let add = Arc::new(arrow_schema::Schema::new(missing));
+            self.table
+                .add_columns()
+                .transform(NewColumnTransform::AllNulls(add))
+                .execute()
+                .await
+                .context("adding the cue columns")?;
+        }
+        let layout = read_layout(&self.table).await?;
+        *self.layout.write().unwrap_or_else(|e| e.into_inner()) = layout;
+        Ok(())
+    }
+
+    /// Take the columns v4 added off the table, as a v3 build left it.
+    #[cfg(any(test, feature = "test-support"))]
+    pub async fn as_a_v3_table(&self) {
+        let cues = super::schema::cue_columns();
+        let names: Vec<&str> = cues.iter().map(|f| f.name().as_str()).collect();
+        self.table.drop_columns(&names).await.unwrap();
+        *self.layout.write().unwrap() = read_layout(&self.table).await.unwrap();
     }
 
     // ── the store's step to v3 (`ops::store_v3`), and nothing else ───────
@@ -2581,6 +2702,51 @@ mod tests {
         );
     }
 
+    /// The look-up an adviser makes: every row that can be for one use, in
+    /// one year, whichever clock wrote its date.
+    #[tokio::test]
+    async fn rows_are_read_by_use_and_by_when_it_happened() {
+        use chrono::{Local, TimeZone};
+        let dir = TempDir::new().unwrap();
+        let store = MemoryStore::open_episodic(dir.path()).await.unwrap();
+        let local = |y, m, d, h| Local.with_ymd_and_hms(y, m, d, h, 30, 0).unwrap().with_timezone(&Utc);
+        let date = |y, m, d| Utc.with_ymd_and_hms(y, m, d, 0, 0, 0).unwrap();
+        let fact = |content: &str, at, uses: &[&str]| {
+            let mut m = Memory::new(content, MemoryType::Fact, Origin::User);
+            m.tier = Tier::Episodic;
+            m.occurred_at = Some(at);
+            m.uses = uses.iter().map(|u| u.to_string()).collect();
+            m
+        };
+        let mut rows = vec![
+            fact("late on New Year's Eve", local(2026, 12, 31, 23), &["taxes"]),
+            fact("early on New Year's Day", local(2026, 1, 1, 0), &["moving", "taxes"]),
+            fact("a date, the first of the year", date(2026, 1, 1), &["taxes"]),
+            fact("the year after, a date", date(2027, 1, 1), &["taxes"]),
+            fact("the year before", local(2025, 12, 31, 23), &["taxes"]),
+            fact("for something else", local(2026, 6, 1, 9), &["pets"]),
+            fact("for nothing yet", local(2026, 6, 1, 9), &[]),
+        ];
+        // Written later: `since` would go by that, this look-up does not.
+        rows[0].updated_at = Some(local(2027, 3, 1, 9));
+        store.insert(&rows).await.unwrap();
+        let day = |y, m, d| NaiveDate::from_ymd_opt(y, m, d);
+        let year = Filters { happened_from: day(2026, 1, 1), happened_to: day(2026, 12, 31), ..Default::default() };
+        assert!(!year.is_empty());
+        let read = |f: Filters| {
+            let store = &store;
+            async move {
+                let mut got: Vec<String> =
+                    store.list(&f, SortOrder::Oldest, 20, 0).await.unwrap().into_iter().map(|m| m.content).collect();
+                got.sort();
+                got
+            }
+        };
+        let taxes = read(Filters { uses: vec!["taxes".into(), "insurance".into()], ..year.clone() }).await;
+        assert_eq!(taxes, ["a date, the first of the year", "early on New Year's Day", "late on New Year's Eve"]);
+        assert_eq!(read(year).await.len(), 5);
+    }
+
     #[tokio::test]
     async fn filters_sql_builds_single_clauses() {
         let f = Filters {
@@ -2601,6 +2767,9 @@ mod tests {
             status_not: Vec::new(),
             since: None,
             until: None,
+            happened_from: None,
+            happened_to: None,
+            uses: Vec::new(),
             written_before: None,
             written_since: None,
             source_session: None,
@@ -2797,7 +2966,7 @@ mod tests {
             ..Default::default()
         };
         let mut got = store
-            .hybrid_scored(&query_vec(), "", &f, 50, floor)
+            .hybrid_scored(&crate::memory::Ask::new(&query_vec(), "", 50, crate::memory::Bar::asked(floor)), &f)
             .await
             .unwrap()
             .into_iter()

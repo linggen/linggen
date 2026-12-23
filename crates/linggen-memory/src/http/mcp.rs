@@ -500,13 +500,14 @@ mod tests {
             "sweep",
             "role",
             "chains",
+            "cues",
             "tasks",
             "recall",
             "task_commit",
         ] {
             assert!(reached.contains(&verb), "verb `{verb}` is routable but no tool reaches it");
         }
-        assert_eq!(reached.len(), 16, "{reached:?}");
+        assert_eq!(reached.len(), 17, "{reached:?}");
     }
 
     /// The audit says what it cannot settle on the row itself: the line is
@@ -638,11 +639,11 @@ mod tests {
             .map(|t| (t["name"].as_str().unwrap().to_string(), fingerprint(t)))
             .collect();
         let expected: &[(&str, &str)] = &[
-            ("memory_search", "882dd8bfc15a6f78"),
+            ("memory_search", "35ab37bbce64ac47"),
             ("memory_add", "ae3091615937879e"),
             ("memory_update", "ae152ab57eba9ad1"),
             ("memory_delete", "1237fd6a0622faa7"),
-            ("memory_upkeep", "594b531200701593"),
+            ("memory_upkeep", "7e4727bb2a9989fb"),
             ("task_get", "f00f4eb810a55212"),
         ];
         let shown: Vec<String> = actual
@@ -660,7 +661,7 @@ mod tests {
 
     /// `/mcp` publishes memory's six tools and nothing of the engine: no
     /// dream branch (a dream run from inside a run would delegate itself),
-    /// no agent and no browser tool; `memory_upkeep` names the nine ops
+    /// no agent and no browser tool; `memory_upkeep` names the ten ops
     /// this server runs and no other.
     #[test]
     fn the_surface_is_memory_alone() {
@@ -672,7 +673,7 @@ mod tests {
         );
         let upkeep = &defs[4]["inputSchema"]["properties"]["op"]["enum"];
         let ops: Vec<&str> = upkeep.as_array().unwrap().iter().map(|v| v.as_str().unwrap()).collect();
-        assert_eq!(ops.len(), 9, "{ops:?}");
+        assert_eq!(ops.len(), 10, "{ops:?}");
         let text = defs[4]["description"].as_str().unwrap();
         assert!(text.contains(&format!("Ops here: {}.", ops.join(", "))), "{text}");
         let all = serde_json::to_string(&defs).unwrap();

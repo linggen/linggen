@@ -165,6 +165,28 @@ pub struct Memory {
     /// derived yet: the store's open derives it (`links::backfill`).
     #[serde(skip_serializing_if = "Option::is_none", default)]
     pub links: Option<Vec<String>>,
+
+    /// Six to ten short words that are not in `content` but that a later
+    /// question may use, in the person's languages and English. Written by
+    /// the dream (`ops::cues`), for facts about the person.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub keywords: Vec<String>,
+
+    /// What the fact could matter for some day: ids from the one list
+    /// ([`super::uses`]). Written with `keywords`.
+    #[serde(skip_serializing_if = "Vec::is_empty", default)]
+    pub uses: Vec<String>,
+
+    /// Embedding of `keywords`, apart from the text's `vector`: a row ranks
+    /// by its nearest (`memory::hybrid`).
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub keywords_vector: Option<Vec<f32>>,
+
+    /// When the dream filled `keywords` and `uses` from the words the row has
+    /// now. `None` = never, or the words changed since: the row waits for the
+    /// dream, and what it was given before still serves.
+    #[serde(skip_serializing_if = "Option::is_none", default)]
+    pub cued_at: Option<DateTime<Utc>>,
 }
 
 impl Memory {
@@ -198,7 +220,32 @@ impl Memory {
             account_name: None,
             recalled: 0,
             links: None,
+            keywords: Vec::new(),
+            uses: Vec::new(),
+            keywords_vector: None,
+            cued_at: None,
         }
+    }
+
+    /// The row as an export keeps it: without its embeddings, which an import
+    /// makes again — the text's at once, the keywords' when the dream next
+    /// comes to the row.
+    pub fn without_vectors(&mut self) {
+        self.vector = None;
+        self.keywords_vector = None;
+        self.cued_at = None;
+    }
+
+    /// Give the row other words. What was read out of the old ones is due
+    /// again: `links` (the store derives them) and the dream's cues. The one
+    /// way a stored row's `content` changes.
+    pub fn reword(&mut self, content: String) {
+        if content == self.content {
+            return;
+        }
+        self.content = content;
+        self.links = None;
+        self.cued_at = None;
     }
 
     /// `occurred_at` if set, otherwise `created_at`. Used as the effective
