@@ -1,4 +1,5 @@
 use crate::engine::agent::AgentEvent;
+use crate::engine::own_talk::TasksSaid;
 use crate::server::chat::helpers::persist_and_emit_message;
 use crate::server::{AgentStatusKind, ServerEvent, ServerState};
 use std::path::PathBuf;
@@ -46,6 +47,9 @@ pub(super) async fn run_loop_with_tracking(
                 // finish_agent_run coerces the stored status; mirror it here so
                 // a stopped run isn't heralded as a completion.
                 let was_cancelled = manager.is_run_cancelled(&run_id).await;
+                if let Some(day) = engine.take_near_said().filter(|_| !was_cancelled) {
+                    keep_near_told(day).await;
+                }
                 let _ = manager
                     .finish_agent_run(
                         &run_id,
@@ -194,12 +198,14 @@ pub(super) async fn persist_and_emit_last_assistant_text(
 
 /// A turn's recall as memory renders it (`ling_mem::reminders`, the
 /// `memory_upkeep op=recall` call): the block the model is shown — the rows'
-/// lines, the reconcile note, the open-task count line — and how many rows
+/// lines, the reconcile note, the task lines — and how many rows
 /// it holds (the chat's recall chip is written only for rows).
 #[derive(Debug)]
 struct Recalled {
     block: String,
     rows: usize,
+    /// The block tells of a task whose day is near.
+    near: bool,
 }
 
 /// Say once, at WARN, that recall is running without memory — then drop to
@@ -249,7 +255,7 @@ fn recall_scope_root(
 
 /// A turn's recall: memory searches and renders (`memory_upkeep op=recall`,
 /// the same call the plugin's recall.sh makes), so every host shows the
-/// model the same words. An app's own recall says no open-task count line.
+/// model the same words. `tasks`: which of the person's tasks it may name.
 ///
 /// Bails silently on any path that could block the user: no memory
 /// reachable within the budget, dispatch errors, malformed responses.
@@ -260,6 +266,7 @@ async fn auto_recall_memory(
     min_score: Option<f32>,
     top_k: usize,
     app_dir: Option<std::path::PathBuf>,
+    tasks: TasksSaid,
 ) -> Option<Recalled> {
     use std::time::Duration;
     const RECALL_BUDGET: Duration = Duration::from_secs(3);
@@ -268,9 +275,9 @@ async fn auto_recall_memory(
     if app && top_k == 0 {
         return None;
     }
-    // Recall Count 0 searches nothing; the count line is still said. Memory
+    // Recall Count 0 searches nothing; the task lines are still said. Memory
     // cuts a prompt too short to search ("ok") the same way.
-    let query = if top_k == 0 { "" } else { prompt.trim() };
+    let query = if top_k == 0 { NO_SEARCH } else { prompt.trim() };
 
     // Memory is a configured MCP server now; no `active_provider("memory")`
     // gate. If it isn't reachable, the call errors and recall bails below —
@@ -318,8 +325,11 @@ async fn auto_recall_memory(
         "query": query,
         "limit": top_k.max(1),
         "skip_if_warming": true,
-        "tasks": !app,
+        "tasks": tasks == TasksSaid::NextTodo,
     });
+    if let TasksSaid::Near(Some(day)) = tasks {
+        args["near_day"] = serde_json::json!(day);
+    }
     if let Some(s) = min_score {
         // Not in the advertised schema, on purpose — a model guessing a
         // relevance threshold narrows recall to nothing. This caller is a
@@ -348,7 +358,8 @@ async fn auto_recall_memory(
         .get("rows")
         .and_then(|v| v.as_array())
         .map_or(0, Vec::len);
-    Some(Recalled { block, rows })
+    let near = answer["near"].as_bool() == Some(true);
+    Some(Recalled { block, rows, near })
 }
 
 /// What an app's own recall may bring back: what is true of the person and
@@ -356,6 +367,10 @@ async fn auto_recall_memory(
 /// about the work, even when a coding session tagged them with the app's name
 /// — the same line the phone draws (`MacMemory.pulledTypes`).
 const APP_RECALL_TYPES: [&str; 2] = ["fact", "preference"];
+
+/// A recall that searches nothing. The door drops an empty string as a field
+/// not given and then refuses the call for its missing `query`.
+const NO_SEARCH: &str = " ";
 
 /// The recall call over the engine's own MCP client, the same way an
 /// agent's tool call reaches memory. A model is needed to CHOOSE a tool, not
@@ -386,6 +401,13 @@ async fn recall_call(
     Some(answer)
 }
 
+/// Her reply is out, so memory keeps the day's near tasks as told
+/// (`ling_mem` `ops/tasks.rs`). Not kept, the next turn is told them again.
+async fn keep_near_told(day: chrono::NaiveDate) {
+    let args = serde_json::json!({ "op": "recall", "query": NO_SEARCH, "tasks": false, "near_day": day, "near_told": true });
+    let _ = recall_call(args, std::time::Duration::from_secs(3)).await;
+}
+
 /// Push the user message onto the engine's chat history with auto-recall
 /// applied. Shared by chat and delegated turn starts.
 pub(crate) async fn recall_into_thread(
@@ -400,6 +422,7 @@ pub(crate) async fn recall_into_thread(
     // Without this, a Pulse turn fires a recall, surfaces hits, and
     // the "🧠 N memories recalled" widget appears in a skill session that
     // shouldn't touch memory at all.
+    let tasks = engine.tasks_said();
     let recalled = if engine.prompt_profile.include_memory {
         // Full recall — the user's biography, project-scoped (core/user sessions).
         auto_recall_memory(
@@ -409,6 +432,7 @@ pub(crate) async fn recall_into_thread(
             engine.cfg.memory_inject_min_score,
             engine.cfg.memory_recall_count,
             None,
+            tasks,
         )
         .await
     } else if let Some(app_dir) = engine.prompt_profile.memory_app_dir.clone() {
@@ -425,15 +449,19 @@ pub(crate) async fn recall_into_thread(
                 .or(engine.cfg.memory_inject_min_score),
             engine.prompt_profile.memory_recall_count.unwrap_or(3),
             Some(app_dir),
+            TasksSaid::No,
         )
         .await
     } else {
         None
     };
     if let Some(recalled) = recalled {
+        if let (true, TasksSaid::Near(Some(day))) = (recalled.near, tasks) {
+            engine.told_near(day);
+        }
         // What the model sees is memory's words, as every host shows them.
         // The chat's recall chip is written only when rows were recalled: a
-        // count line alone is no memory shown.
+        // task line alone is no memory shown.
         super::thread::add(
             engine,
             crate::message::ChatMessage::new("system", recalled.block.clone()),

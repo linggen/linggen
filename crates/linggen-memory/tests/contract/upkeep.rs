@@ -409,26 +409,21 @@ async fn session_start_answers_core_memory_as_a_block() {
 #[tokio::test]
 async fn session_start_lists_the_open_tasks_of_its_project() {
     let m = Mem::start().await;
-    let solve =
-        |content: &str, cwd: &str| json!({"content": format!("{content}\n[2026-12-01] asked"), "cwd": cwd, "status": "todo"});
-    let here = m
-        .add(solve("move the vet visit to Wednesday", "/opt/alex/proj"))
-        .await;
-    let below = m
-        .add(solve("pick the router brand", "/opt/alex/proj/sub"))
-        .await;
-    let above = m
-        .add(solve("renew the passport in spring", "/opt/alex"))
-        .await;
+    // A task takes no folder from where it is written: each is filed after.
+    let filed = async |content: &str, dir: &str| {
+        let row = m.add(json!({"content": format!("{content}\n[2026-12-01] asked"), "status": "todo"})).await;
+        m.ok("update", json!({"id": id(&row), "scope": dir})).await;
+        row
+    };
+    let here = filed("move the vet visit to Wednesday", "/opt/alex/proj").await;
+    let below = filed("pick the router brand", "/opt/alex/proj/sub").await;
+    let above = filed("renew the passport in spring", "/opt/alex").await;
     let person = m
         .add(json!({"content": "learn to bake sourdough\n[2026-12-01] asked", "global": true, "status": "todo"}))
         .await;
-    let other_project = m.add(solve("sell the old bicycle", "/opt/other/shed")).await;
-    m.add(
-        json!({"content": "water the ferns on Sunday\n[2026-12-01] asked", "cwd": "/opt/alex/proj", "status": "todo"}),
-    )
-    .await;
-    let done = m.add(solve("book the dentist", "/opt/alex/proj")).await;
+    let other_project = filed("sell the old bicycle", "/opt/other/shed").await;
+    filed("water the ferns on Sunday", "/opt/alex/proj").await;
+    let done = filed("book the dentist", "/opt/alex/proj").await;
     m.ok("update", json!({"id": id(&done), "status": "close"}))
         .await;
     m.add(json!({"content": "Alex keeps goats", "cwd": "/opt/alex/proj"}))
@@ -439,8 +434,10 @@ async fn session_start_lists_the_open_tasks_of_its_project() {
     // It was stored as not settled: leaving it out below is the tier's doing.
     assert_eq!(long_term["tier"], "semantic");
     assert_eq!(long_term["status"], "todo");
-    m.add_given(json!({"content": "the guest plans a boat trip\n[2026-12-01] asked", "cwd": "/opt/alex/proj", "status": "todo", "account_id": "u-guest"}))
+    let guests = m
+        .add_given(json!({"content": "the guest plans a boat trip\n[2026-12-01] asked", "status": "todo", "account_id": "u-guest"}))
         .await;
+    m.ok_given("update", json!({"id": id(&guests), "scope": "/opt/alex/proj", "account": "u-guest"})).await;
 
     let start = m
         .ok(

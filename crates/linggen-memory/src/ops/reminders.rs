@@ -7,7 +7,8 @@
 //! the engine's prompt takes these constants (`ling_mem::reminders`).
 //!
 //! The `recall` verb (`memory_upkeep op=recall`) is where a turn's recall is
-//! rendered: the rows of a search, then the notes, then the next todo.
+//! rendered: the rows of a search, then the notes, then the next todo (at work
+//! in a folder) or the tasks whose day is near (in Ling's own talk).
 
 use crate::error::MemError;
 use crate::handle::Memory;
@@ -124,7 +125,8 @@ macro_rules! rules_text {
 If `task_get` is not among your tools, ignore this block.
 - Every open item is a task: a short-term memory row with status todo (not started), active (being worked on) or waiting (the person's turn). Check `task_get` before work; continue a related task instead of adding one. Open one when a talk ends undecided or work is left for later.
 - Take only a todo task, and set it active when you start. A task another session has active is not yours: leave it (an active task untouched for 2 h goes back to todo by itself; if yours did, your next line takes it active again by itself). What you start you finish: close it, or set it back to todo or waiting with a dated line saying why.
-- A task names its folder (scope): do its work there — cd into it, or a worktree of it for code — not where the chat started.
+- A task for work on files names its folder (`scope`, never filled in for you): do its work there — cd into it, or a worktree of it for code — not where the chat started. A person's own errand has none.
+- A task with a day of its own (an appointment, a deadline) carries one line 「日子: 2026-12-30」.
 - When the person must answer, try or do something, set status waiting with a dated line saying what; when they answer, set todo or active with a line saying what they said.
 - A waiting task carries 「等你: …」 saying what the person must do; replace it when that changes.
 - A todo that cannot start yet carries one line 「开始: 2026-12-20」 and/or 「开始: 等 <task id>」; until the date has come and those tasks are closed, do not take it.
@@ -139,6 +141,11 @@ If `task_get` is not among your tools, ignore this block.
 
 /// The task rules as Linggen's own agents read them in their prompt.
 pub const RULES_TEXT: &str = rules_text!();
+
+/// Said after [`RULES_TEXT`] in Ling's own talk, where most tasks are the
+/// person's errands (`doc/memory-spec.md` § Decided 2026-12-23: which task is
+/// brought up): the three moments one comes up, and silence at any other.
+pub const TALK_TASKS: &str = "In this talk most tasks are the person's own errands, not work for you to take. Bring one up only when what they just said touches it (then do say it, also when your own search found it), when you are told its day is near, or when they ask what is left (`task_get`). At any other turn answer what was said and name no task: \"I am so tired today\" gets care, not an errand.";
 
 /// The task rules as the plugin writes them into a rules file: the text
 /// between the two marker lines, no newline after the last.
@@ -204,6 +211,34 @@ pub fn next_todo_line(id: &str, label: &str) -> String {
     format!("Next todo: {id} {label} — take it, or set it waiting if the person must act.")
 }
 
+/// The answer to a task written with no folder, from a session in `dir`: it
+/// is the person's own, and how to file it when the work is there.
+pub fn no_folder(dir: &str) -> String {
+    format!("none: kept as the person's own task. If its work is on files in {dir}, memory_update it with scope={dir}")
+}
+
+/// Said at the day's first turn in Ling's own talk when tasks have their day
+/// near `today` ([`crate::ops::tasks::near`]), `more` of them not listed. The
+/// day is said in words too: from a date alone a model took tomorrow for today.
+pub(crate) fn near_tasks(rows: &[Row], more: usize, today: chrono::NaiveDate) -> String {
+    let mut text = String::from(
+        "The day of these tasks is near or past. You are told once today, so if this reply leaves it out they miss it: answer what they said first, then end with a short reminder in your own words, also when they are tired or only say hello.",
+    );
+    for row in rows {
+        let Some(day) = crate::ops::tasks::day_of(&row.content) else { continue };
+        let when = match day.cmp(&today) {
+            std::cmp::Ordering::Less => "past",
+            std::cmp::Ordering::Equal => "today",
+            std::cmp::Ordering::Greater => "tomorrow",
+        };
+        text.push_str(&format!("\n- {when} ({day}): {} (id={})", crate::ops::tasks::title(row), row.id));
+    }
+    if more > 0 {
+        text.push_str(&open_more(more));
+    }
+    text
+}
+
 /// One recalled row as the model reads it (and the chat's recall chip parses
 /// it: `ui/src/lib/recallLines.mts`, held to this by the fixture
 /// `ui/tests/fixtures/recall-line.txt`). When it happened is said only when
@@ -238,8 +273,17 @@ pub struct RecallRequest {
     pub search: SearchRequest,
     /// Say the next-todo line. An app's own recall says no: it is
     /// held to the app's own rows, and the person's tasks are not the app's.
+    /// So does Ling's own talk (`near_day`): nobody there is sent to work.
     #[serde(default = "yes")]
     pub tasks: bool,
+    /// The person's day, at a turn of theirs in Ling's own talk (which says
+    /// no to `tasks`): the tasks whose day is near are said at its first.
+    #[serde(default)]
+    pub near_day: Option<chrono::NaiveDate>,
+    /// Her reply to the turn that was told `near_day`'s tasks is out: the day
+    /// is kept as told, and nothing is recalled.
+    #[serde(default)]
+    pub near_told: bool,
     /// The rows are for a task the host is about to hand to a helper: the
     /// block is [`DELEGATED_HEADER`] and the rows' lines alone.
     #[serde(default)]
@@ -250,16 +294,21 @@ fn yes() -> bool {
     true
 }
 
-/// The `recall` verb: `{rows, block, capture}`. `rows` are the search's
+/// The `recall` verb: `{rows, block, capture, near}`. `rows` are the search's
 /// answer as `memory_search` gives it; `block` is what the model is shown
 /// (the rows' lines, the reconcile note, the next-todo line), empty when there is
-/// nothing to say; `capture` the nudge said every turn. A prompt too short to
+/// nothing to say; `capture` the nudge said every turn; `near` whether the
+/// block tells of a day near (the host then says `near_told` once answered). A prompt too short to
 /// search, or an embedder still warming (with `skip_if_warming`), recalls no
 /// rows and still says the next-todo line: it needs no embedding.
 pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result<Value, MemError> {
     let scope_root = req.search.filters.scope_root.clone();
     let fitted = &req.search.filters.scope;
     let whose = AccountScope::from_args(fitted.account.clone(), fitted.home, fitted.all_accounts);
+    if let Some(day) = req.near_day.filter(|_| req.near_told) {
+        crate::ops::tasks::near_told(state, &whose, day).await?;
+        return Ok(json!({ "rows": [], "block": "" }));
+    }
     let hits = if !says_enough(&req.search.query) {
         Vec::new()
     } else {
@@ -295,10 +344,22 @@ pub(in crate::ops) async fn recall(state: &Memory, req: RecallRequest) -> Result
             lines.push(next_todo_line(&next.id, &crate::ops::tasks::todo_label(next)));
         }
     }
+    let mut near_said = false;
+    if let Some(day) = req.near_day {
+        let (near, more) = crate::ops::tasks::near(state, &whose, day).await?;
+        if !near.is_empty() {
+            if !lines.is_empty() {
+                lines.push(String::new());
+            }
+            lines.push(near_tasks(&near, more, day));
+            near_said = true;
+        }
+    }
     Ok(json!({
         "rows": crate::ops::memory::dto::scored_facts_public(&hits),
         "block": lines.join("\n"),
         "capture": CAPTURE_REMINDER,
+        "near": near_said,
     }))
 }
 
@@ -422,6 +483,34 @@ mod tests {
             "{block}"
         );
         assert!(!block.contains("Open tasks"), "{block}");
+    }
+
+    /// Ling's own talk (`tasks` no, a `near_day`): no next-todo line at any
+    /// turn; a task whose day is near is said at the day's first, with a short
+    /// prompt too.
+    #[tokio::test]
+    async fn her_own_talk_names_no_next_todo_and_a_near_day_once() {
+        let (_dir, state) = scratch().await;
+        let add = |text: &str| json!({ "content": format!("{text}\n[2026-12-11 09:00] opened"), "status": "todo" });
+        call(&state, "add", add("renew the passport")).await;
+        let talk = |day: &str| json!({ "query": "ok", "tasks": false, "near_day": day });
+        assert_eq!(recall_of(&state, talk("2026-12-22")).await["block"], "");
+        let dentist = call(&state, "add", add("Dentist at nine\n日子: 2026-12-24")).await;
+        let id = dentist["fact"]["id"].as_str().unwrap();
+        let block = recall_of(&state, talk("2026-12-23")).await["block"].as_str().unwrap().to_string();
+        assert!(block.ends_with(&format!("\n- tomorrow (2026-12-24): Dentist at nine (id={id})")), "{block}");
+        assert!(!block.contains("Next todo") && !block.contains("passport"), "{block}");
+        assert_eq!(recall_of(&state, talk("2026-12-23")).await["near"], true, "told until her reply is out");
+        let mut out = talk("2026-12-23");
+        out["near_told"] = json!(true);
+        assert_eq!(recall_of(&state, out).await["block"], "");
+        assert_eq!(recall_of(&state, talk("2026-12-23")).await["block"], "", "once a day");
+        // Her talk's start names none of them either.
+        let start = json!({ "cwd": "/w/proj", "root": "/w/proj" });
+        assert_ne!(call(&state, "session_start", start.clone()).await["open_block"], "");
+        let mut own = start;
+        own["tasks"] = json!(false);
+        assert_eq!(call(&state, "session_start", own).await["open_block"], "");
     }
 
     /// Rows recalled for a delegated task: the header and the rows' lines

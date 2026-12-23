@@ -297,10 +297,16 @@ async fn memory_core_candidates_and_index_in_the_prompt() {
         !prompt.contains("Harbor: tabs") && !prompt.contains("Lantern"),
         "a project's rule reached the global index"
     );
-    assert!(prompt.contains("## Open tasks"), "home is not told what is open:\n{prompt}");
-    assert!(prompt.contains("Vet visit"), "the person's open row is missing");
-    // Tasks are the person's: every session lists all of them (4a35bfdf).
-    assert!(prompt.contains("Dock plan"), "a project's open task is missing at $HOME");
+    // Standing in no project is Ling's own talk: she is told when a task may
+    // come up, and no task is named (`own_talk`, Hanli 2026-12-23).
+    assert!(
+        prompt.contains("In this talk most tasks are the person's own errands"),
+        "home is not told when a task comes up:\n{prompt}"
+    );
+    assert!(
+        !prompt.contains("## Open tasks") && !prompt.contains("Vet visit") && !prompt.contains("Dock plan"),
+        "an open task is named in her own talk"
+    );
 
     let project = w
         .api

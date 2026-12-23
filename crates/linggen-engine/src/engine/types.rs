@@ -610,6 +610,8 @@ pub struct AgentEngine {
     /// Set when the loop ends with a text-only response or ExitPlanMode;
     /// used by delegation callers to surface the sub-agent's response.
     pub last_assistant_text: Option<String>,
+    /// The day whose near tasks this turn was told (`own_talk`).
+    pub(crate) near_day: Option<chrono::NaiveDate>,
     /// When true, tool result messages use `role: "tool"` instead of `role: "user"`.
     /// Required by Ollama native tool calling — Ollama expects tool results
     /// after an assistant message with tool_calls.
@@ -892,6 +894,7 @@ impl AgentEngine {
             memory_cwd: None,
             accumulated_token_estimate: 0,
             last_assistant_text: None,
+            near_day: None,
             native_tool_mode: false,
         })
     }

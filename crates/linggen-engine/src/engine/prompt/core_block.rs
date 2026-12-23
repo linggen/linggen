@@ -70,8 +70,9 @@ fn reconcile_footer() -> String {
 /// and root (the project's index). Anywhere else (home, `~/.linggen`, temp)
 /// the cwd alone: memory answers with the global index and what the person
 /// left unsettled (Hanli 2026-12-18 「否则集成全局的索引」).
-fn owner_start_args(cwd: &std::path::Path) -> serde_json::Value {
-    let mut args = serde_json::json!({"verb": "session_start", "core": true});
+/// In Ling's own talk (`own_talk`) no open task is named.
+fn owner_start_args(cwd: &std::path::Path, own_talk: bool) -> serde_json::Value {
+    let mut args = serde_json::json!({"verb": "session_start", "core": true, "tasks": !own_talk});
     if let Some(p) = crate::engine::tools::place_of(cwd) {
         args["cwd"] = serde_json::json!(p.cwd);
         args["root"] = serde_json::json!(p.root);
@@ -98,16 +99,23 @@ pub struct OwnerMemory {
 /// core (or the empty-store bootstrap when there is none), then the shared
 /// tail, then the task rules — the same text the plugin keeps in the other
 /// agents' rules files (`ling_mem::reminders::RULES_TEXT`; Linggen's reader of
-/// those files leaves that block out, `instruction_files`).
+/// those files leaves that block out, `instruction_files`), and in Ling's own
+/// talk when a task comes up there (`reminders::TALK_TASKS`).
 /// Returned with it: the `[memory-start core=N index=M]`
 /// chip note built from the same `session_start` answer (`UI: MemoryStartMessage.tsx`
 /// reads the header). `start_note` is `None` when memory gave no block.
 pub fn owner_block_with_note(
     store: &crate::prompts::PromptStore,
     cwd: &std::path::Path,
+    own_talk: bool,
 ) -> OwnerMemory {
-    let fetched = fetch(owner_start_args(cwd), LOAD_CORE_TIMEOUT);
-    owner_memory_from_fetched(store, fetched, load_core_rows_only)
+    let fetched = fetch(owner_start_args(cwd, own_talk), LOAD_CORE_TIMEOUT);
+    let mut mem = owner_memory_from_fetched(store, fetched, load_core_rows_only);
+    if own_talk {
+        mem.block.push_str("\n\n");
+        mem.block.push_str(ling_mem::reminders::TALK_TASKS);
+    }
+    mem
 }
 
 fn owner_memory_from_fetched(
@@ -371,7 +379,7 @@ mod tests {
     /// cwd, so memory answers with the global index and the open tasks.
     #[test]
     fn a_session_outside_any_project_still_names_its_cwd() {
-        let args = super::owner_start_args(&std::env::temp_dir());
+        let args = super::owner_start_args(&std::env::temp_dir(), false);
         assert!(args["cwd"].is_string(), "{args}");
         assert!(args.get("root").is_none(), "{args}");
     }

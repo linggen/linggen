@@ -339,14 +339,7 @@ pub(in crate::ops) async fn task_brief(state: &Memory, req: TaskBriefRequest) ->
         } else {
             all.insert(slot, json!(text));
         }
-        let path = brief_path(&state.data_dir);
-        if let Some(dir) = path.parent() {
-            tokio::fs::create_dir_all(dir).await.map_err(|e| MemError::internal(anyhow::anyhow!(e)))?;
-        }
-        let tmp = path.with_extension("json.tmp");
-        let bytes = serde_json::to_vec_pretty(&json!({ "briefs": all })).expect("a brief file serializes");
-        tokio::fs::write(&tmp, bytes).await.map_err(|e| MemError::internal(anyhow::anyhow!(e)))?;
-        tokio::fs::rename(tmp, path).await.map_err(|e| MemError::internal(anyhow::anyhow!(e)))?;
+        write_json(&brief_path(&state.data_dir), &json!({ "briefs": all })).await?;
     }
     let brief = brief_of(state, &whose).await?;
     Ok(json!({ "brief": brief.text, "brief_is_default": brief.is_default }))
@@ -395,6 +388,73 @@ pub(crate) async fn next_todo<'a>(
     let waited_on = awaited(state, whose, todos.iter().copied()).await?;
     let today = today();
     Ok(todos.into_iter().find(|r| ready(r, today, &waited_on)))
+}
+
+/// The most tasks one turn is told are near; the rest are a count.
+const NEAR_MAX: usize = 5;
+
+/// The open tasks whose 日子 is near on `day`: that day, the next, or past
+/// (`doc/memory-spec.md` § Decided 2026-12-23: which task is brought up).
+/// Asked at a person's turn in Ling's own talk, and answered until the host
+/// says her reply is out ([`near_told`]), so a task is said once a day and a
+/// turn cut off loses none. With none near the day is told at once: a task
+/// written later that day waits for the next. Any folder's: they are the
+/// person's. The nearest first, at most [`NEAR_MAX`], and how many more.
+pub(crate) async fn near(state: &Memory, whose: &AccountScope, day: NaiveDate) -> Result<(Vec<Row>, usize), MemError> {
+    let Some(slot) = whose.slot() else { return Ok((Vec::new(), 0)) };
+    if told_days(&state.data_dir).await.get(&slot) == Some(&day) {
+        return Ok((Vec::new(), 0));
+    }
+    let mut rows: Vec<(NaiveDate, Row)> = open_tasks(state, whose.clone(), None)
+        .await?
+        .into_iter()
+        .filter_map(|r| Some((day_of(&r.content)?, r)))
+        .filter(|(on, _)| (*on - day).num_days() <= 1)
+        .collect();
+    if rows.is_empty() {
+        near_told(state, whose, day).await?;
+    }
+    rows.sort_by_key(|(on, _)| ((*on - day).num_days().abs(), *on));
+    let more = rows.len().saturating_sub(NEAR_MAX);
+    rows.truncate(NEAR_MAX);
+    Ok((rows.into_iter().map(|(_, r)| r).collect(), more))
+}
+
+/// `<data_dir>/memory/.near-told.json`: `{<account key>: <the last day told>}`.
+/// This machine's own (a replica does not pull it): it is what was said here.
+fn told_path(data_dir: &Path) -> std::path::PathBuf {
+    data_dir.join("memory").join(".near-told.json")
+}
+
+async fn told_days(data_dir: &Path) -> HashMap<String, NaiveDate> {
+    match tokio::fs::read(told_path(data_dir)).await {
+        Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
+        Err(_) => HashMap::new(),
+    }
+}
+
+/// The account was told of `day`'s near tasks: kept on disk, so neither a
+/// later turn nor a restart says them again. The store's own bookkeeping
+/// scope is no person's and keeps nothing.
+pub(crate) async fn near_told(state: &Memory, whose: &AccountScope, day: NaiveDate) -> Result<(), MemError> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Some(slot) = whose.slot() else { return Ok(()) };
+    let _guard = LOCK.lock().await;
+    let mut told = told_days(&state.data_dir).await;
+    told.insert(slot, day);
+    write_json(&told_path(&state.data_dir), &told).await
+}
+
+/// A sidecar written whole: beside it first, then renamed over it.
+async fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<(), MemError> {
+    let failed = |e: std::io::Error| MemError::internal(anyhow::anyhow!(e));
+    if let Some(dir) = path.parent() {
+        tokio::fs::create_dir_all(dir).await.map_err(failed)?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let bytes = serde_json::to_vec_pretty(value).expect("a sidecar serializes");
+    tokio::fs::write(&tmp, bytes).await.map_err(failed)?;
+    tokio::fs::rename(tmp, path).await.map_err(failed)
 }
 
 /// The most characters of a todo's first line its reminder carries when the
@@ -452,14 +512,30 @@ pub(crate) struct Start {
     pub ids: Vec<String>,
 }
 
-/// The value of the first `开始:` line after the title, as written (maybe empty).
-fn start_mark(content: &str) -> Option<&str> {
-    content.lines().skip(1).find_map(start_value).map(str::trim)
+/// The content lines that hold a date: `开始` says not before, `日子` says
+/// when it is.
+const START: &str = "开始";
+const DAY: &str = "日子";
+
+/// The value of the first `<name>:` line after the title, as written (maybe empty).
+fn mark<'a>(content: &'a str, name: &str) -> Option<&'a str> {
+    content.lines().skip(1).find_map(|line| mark_value(line, name)).map(str::trim)
 }
 
-fn start_value(line: &str) -> Option<&str> {
-    let line = line.trim().trim_start_matches("- ");
-    line.strip_prefix("开始:").or_else(|| line.strip_prefix("开始："))
+/// What a `<name>: …` line (either colon) says.
+fn mark_value<'a>(line: &'a str, name: &str) -> Option<&'a str> {
+    let rest = line.trim().trim_start_matches("- ").strip_prefix(name)?;
+    rest.strip_prefix(':').or_else(|| rest.strip_prefix('：'))
+}
+
+fn date(word: &str) -> Option<NaiveDate> {
+    Some(word).filter(|w| w.len() == 10).and_then(|w| NaiveDate::parse_from_str(w, "%Y-%m-%d").ok())
+}
+
+/// The day a task is (`日子: 2026-12-30`): the dentist's, a deadline.
+/// `None` when it has no such line, or one that is no date.
+pub(crate) fn day_of(content: &str) -> Option<NaiveDate> {
+    date(mark(content, DAY)?)
 }
 
 /// A start value as a [`Start`], or why not: words are spaces and commas
@@ -469,7 +545,7 @@ pub(crate) fn parse_start(value: &str) -> Result<Start, String> {
     let mut start = Start { value: value.to_string(), date: None, ids: Vec::new() };
     let words = value.split(|c: char| c.is_whitespace() || matches!(c, ',' | '，' | '、'));
     for word in words.filter_map(|w| Some(w.trim_start_matches('等')).filter(|w| !w.is_empty())) {
-        if let Some(date) = Some(word).filter(|w| w.len() == 10).and_then(|w| NaiveDate::parse_from_str(w, "%Y-%m-%d").ok()) {
+        if let Some(date) = date(word) {
             if start.date.replace(date).is_some() {
                 return Err("开始: has two dates; name one".into());
             }
@@ -488,26 +564,31 @@ pub(crate) fn parse_start(value: &str) -> Result<Start, String> {
 /// The start condition a row's text states; `None` when it has no line or
 /// the line is not one (such a row starts whenever: the write refused it).
 pub(crate) fn start_of(content: &str) -> Option<Start> {
-    parse_start(start_mark(content)?).ok()
+    parse_start(mark(content, START)?).ok()
 }
 
-/// The write-time check of a start line, beside the one a waiting task's
-/// `等你` gets: an open task's new or changed 开始 line must hold a date
-/// and/or ids of rows the writer can see. A line the row already had is left
-/// alone, so a task whose awaited row is deleted since can still be closed.
-pub(crate) async fn check_start(
+/// The write-time check of the 开始 and 日子 lines, beside the one a waiting
+/// task's `等你` gets: an open task's new or changed 日子 line must hold one
+/// date, its 开始 line a date and/or ids of rows the writer can see. A line
+/// the row already had is left alone, so a task whose awaited row is deleted
+/// since can still be closed.
+pub(crate) async fn check_dates(
     state: &Memory,
     whose: &AccountScope,
     status: Status,
     was: Option<&str>,
     content: &str,
 ) -> Result<(), MemError> {
-    let Some(value) = start_mark(content).filter(|_| settle::open(status)) else {
-        return Ok(());
-    };
-    if was.and_then(start_mark) == Some(value) {
+    if !settle::open(status) {
         return Ok(());
     }
+    let changed = |name| mark(content, name).filter(|value| was.and_then(|w| mark(w, name)) != Some(*value));
+    if let Some(value) = changed(DAY).filter(|value| date(value).is_none()) {
+        return Err(MemError::bad_request(format!("日子: \"{value}\" is not one date (YYYY-MM-DD)")));
+    }
+    let Some(value) = changed(START) else {
+        return Ok(());
+    };
     let start = parse_start(value).map_err(MemError::bad_request)?;
     let there = links::linked_now(state, whose, &start.ids).await?;
     match start.ids.iter().find(|id| !there.contains_key(*id)) {
@@ -549,7 +630,8 @@ fn next_line(row: &Row) -> Option<String> {
             !l.is_empty()
                 && !l.starts_with('[')
                 && waiting_mark(l).is_none()
-                && start_value(l).is_none()
+                && mark_value(l, START).is_none()
+                && mark_value(l, DAY).is_none()
                 && !l.ends_with(':')
         })
         .map(|l| l.chars().take(LINE_CHARS).collect())
@@ -587,6 +669,9 @@ fn item(row: &Row, now: DateTime<Utc>, linked: &HashMap<String, Row>) -> Value {
     if let Some(start) = start_of(&row.content) {
         out["ready"] = json!(settle::start_met(&start, today(), linked));
         out["starts"] = json!(start.value);
+    }
+    if let Some(day) = day_of(&row.content) {
+        out["day"] = json!(day);
     }
     if let Some(next) = next_line(row) {
         out["next"] = json!(next);
@@ -1448,6 +1533,91 @@ mod tests {
         state.episodic.update(&release.id, &MemoryPatch { status: Some(Status::Close), ..Default::default() }).await.unwrap();
         let open = open_tasks(&state, AccountScope::Any, None).await.unwrap();
         assert_eq!(next_todo(&state, &AccountScope::Any, &open, None).await.unwrap().unwrap().id, after.id);
+    }
+
+    fn ymd(day: &str) -> NaiveDate {
+        date(day).unwrap()
+    }
+
+    #[test]
+    fn a_day_line_is_one_date_and_no_part_of_what_holds_now() {
+        assert_eq!(day_of("Dentist\n日子: 2026-12-30"), Some(ymd("2026-12-30")));
+        assert_eq!(day_of("Dentist\n- 日子：2026-12-30\nbring the card"), Some(ymd("2026-12-30")));
+        for none in ["日子: 2026-12-30", "T\n日子: soon", "T\n日子: 2026-12-30 09:00", "T\n开始: 2026-12-30"] {
+            assert_eq!(day_of(none), None, "{none}");
+        }
+        assert_eq!(next_line(&task("Dentist\n日子: 2026-12-30\nbring the card", Status::Todo, 0)).as_deref(), Some("bring the card"));
+    }
+
+    /// Refused as a bad 开始 line is, by the same check; `task_get` says the day.
+    #[tokio::test]
+    async fn the_store_refuses_a_day_line_that_is_no_date() {
+        let (_dir, state) = scratch().await;
+        let add = |text: &str| {
+            let args = json!({ "content": format!("Dentist\n{text}\n[2026-12-17 10:00] opened"), "status": "todo", "episodic": true });
+            let state = state.clone();
+            async move { state.call(&crate::Who::Owner, "add", args).await?.into_result() }
+        };
+        for bad in ["日子:", "日子: Wednesday", "日子: 2026-12-30 2026-12-31"] {
+            let e = add(bad).await.unwrap_err();
+            assert!(e.message.contains("日子"), "{bad}: {}", e.message);
+        }
+        add("日子：2026-12-30").await.unwrap();
+        assert_eq!(get(&state, json!({})).await["tasks"][0]["day"], "2026-12-30");
+    }
+
+    /// The tasks whose day is that day, the next, or past, whatever their
+    /// folder: at the day's first ask alone, and again the next day.
+    #[tokio::test]
+    async fn a_day_near_is_said_once_a_day() {
+        let (_dir, state) = scratch().await;
+        let on = |name: &str, day: &str, status| task(&format!("{name}\n日子: {day}"), status, 0);
+        let past = on("past", "2026-12-20", Status::Todo);
+        let today = on("today", "2026-12-23", Status::Waiting);
+        let mut tomorrow = on("tomorrow", "2026-12-24", Status::Active);
+        tomorrow.scope = Some("/w/proj".into());
+        let later = on("later", "2026-12-25", Status::Todo);
+        let done = on("done", "2026-12-23", Status::Close);
+        let mut theirs = on("theirs", "2026-12-23", Status::Todo);
+        theirs.account_id = Some("acct-alex".into());
+        let undated = task("undated", Status::Todo, 0);
+        state.episodic.insert(&[past, today, tomorrow, later, done, theirs, undated]).await.unwrap();
+        let said = async |state: &Arc<Memory>, whose: AccountScope, day: &str| -> Vec<String> {
+            near(state, &whose, ymd(day)).await.unwrap().0.iter().map(title).collect()
+        };
+        let home = || AccountScope::Home(None);
+        assert_eq!(said(&state, home(), "2026-12-23").await, ["today", "tomorrow", "past"]);
+        // Her reply never came: said again, until it did.
+        assert_eq!(said(&state, home(), "2026-12-23").await, ["today", "tomorrow", "past"]);
+        near_told(&state, &home(), ymd("2026-12-23")).await.unwrap();
+        assert!(said(&state, home(), "2026-12-23").await.is_empty(), "once a day");
+        // Another account's own day is its own.
+        assert_eq!(said(&state, AccountScope::Id("acct-alex".into()), "2026-12-23").await, ["theirs"]);
+        assert_eq!(said(&state, home(), "2026-12-24").await, ["tomorrow", "today", "later", "past"]);
+        assert!(said(&state, AccountScope::Any, "2026-12-25").await.is_empty(), "no person's");
+    }
+
+    /// The folder is said, never guessed: a task written with a cwd and no
+    /// scope has none, and the answer says so and names the folder.
+    #[tokio::test]
+    async fn a_task_takes_no_folder_it_was_not_given_and_the_answer_says_so() {
+        let (_dir, state) = scratch().await;
+        let here = std::env::current_dir().unwrap().to_string_lossy().to_string();
+        let add = async |mut args: Value| {
+            (args["cwd"], args["root"]) = (json!(here), json!(here));
+            state.call(&crate::Who::Owner, "add", args).await.unwrap().into_result().unwrap()
+        };
+        let errand = add(json!({ "content": "Buy a present\n[2026-12-17 10:00] opened", "status": "todo" })).await;
+        assert!(errand["fact"]["scope"].is_null(), "{errand}");
+        assert_eq!(errand["folder"], reminders::no_folder(&here));
+        let work = add(json!({ "content": "Fix the build\n[2026-12-17 10:00] opened", "status": "todo", "scope": here })).await;
+        assert_eq!((work["fact"]["scope"].as_str(), work.get("folder")), (Some(here.as_str()), None));
+        // Any other row is still about where it was written.
+        let note = add(json!({ "content": "The build needs clang" })).await;
+        assert_eq!((note["fact"]["scope"].as_str(), note.get("folder")), (Some(here.as_str()), None));
+        // A rewrite keeps the folder of the task it replaces.
+        let again = add(json!({ "content": "Fix the build again\n[2026-12-17 11:00] still red", "status": "todo", "replace_ids": [work["fact"]["id"]] })).await;
+        assert_eq!((again["fact"]["scope"].as_str(), again.get("folder")), (Some(here.as_str()), None));
     }
 
     /// The store refuses a start line that is no date or ids of rows the
