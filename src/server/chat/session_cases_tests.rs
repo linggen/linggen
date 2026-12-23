@@ -10,7 +10,7 @@
 //!
 //! Rewrite it after a change on purpose:
 //! `LINGGEN_WRITE_CASES=1 scripts/scratch-test.sh chat::session_cases_tests`,
-//! then give the phone its copy (`tool/sync_engine_copies.sh` there).
+//! then give the phone its copy (`tool/sync_copies.sh` there).
 //!
 //! Not in it: what a look keeps and a practice place
 //! (`live_talk/watch_cases.json`), and the view a voice's text side keeps
