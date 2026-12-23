@@ -742,6 +742,39 @@ must be easy to write, hard to miss, and visible to the person.
   (Hanli 2026-12-17; first the dream's alone, 2026-12-11). Built (§ Scope &
   index).
 
+## Decided 2026-12-23: the small things of a life are kept too (not built)
+
+Hanli: 「跟用户生活相关的, 尽量都记下来, 不一定要大事. 昨天修车的appointment去晚了,
+带孩子上课忘记了, 小事儿也都记下来, 购物季, 搜一个好用的吸尘器, 都记」
+
+The one who knows a person knows the small things. A life event
+(`LIFE_EVENT_RULE`) is the large end of this; the rest is kept as well.
+
+- **What**: what the person did, planned, missed, bought, looked for, ate, saw, or
+  said of the people around them. Said to her, or **asked of her**: a search for a
+  good vacuum cleaner is a thing they want, though they never said so.
+- **How**: one short row each, with its day and what makes it findable later (who,
+  where, which one, how it ended). Written quietly, no word about it in the reply.
+  A thing that goes on is one row brought up to date (searched → bought), not five.
+- **Its own type, `life`**: it lives a year from the last writing, not 30 days,
+  and is never put before her unasked in bulk: recall finds it when the subject
+  comes up. After a year the dream keeps what still says something of the person.
+- **Not these**: work and code (they have their rules), what an app already keeps
+  (steps, payments, songs), her own talk, secrets. Asked not to keep something, or
+  to forget it: at once, and nothing said of it again.
+- **Tact, when used**: to help, never to hold up a failing. After a forgotten
+  class: "shall I remind you on Thursdays?", once; not "you forgot again". No row
+  judges the person ("is always late"): it says what happened.
+- **Others** (a child, a partner, a friend) appear only as the person told it, in
+  this person's memory, on this account.
+- The person sees the rows under Memory, by day, and removes any of them.
+- Mac and phone, typed and spoken, the same rule from the same one place.
+
+Done means: twenty small remarks in ordinary talk, both languages, on Mac and
+phone: at least 17 kept with day and particulars; ten work or empty remarks: none
+kept; a question ten months later finds the right one; the reply never mentions
+the writing.
+
 ## Open / next
 
 - Scope on Codex is read-side only: its hook cannot stamp the model's writes.
