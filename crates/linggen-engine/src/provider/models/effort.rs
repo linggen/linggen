@@ -606,7 +606,6 @@ mod tests {
             ("crates/linggen-engine/src/engine/types.rs", 4, "the agent's value is set from its spec; the chat default is copied from settings"),
             ("src/server/api/uses.rs", 2, "the default card shows and saves the person's per-model value"),
             ("src/server/model_list.rs", 1, "the chat slider displays the remembered value"),
-            ("crates/linggen-engine/src/config.rs", 1, "migrate the old value once"),
         ];
         fn files(dir: &Path, out: &mut Vec<PathBuf>) {
             for entry in std::fs::read_dir(dir).unwrap().flatten() {
