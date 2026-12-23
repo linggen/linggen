@@ -780,14 +780,45 @@ ended). A life event is the large end of this (`LIFE_EVENT_RULE`).
   pleased with it." Not four rows, not "the user asked about…".
 - **Every life note ends in some fact, or is named as dropped, with why**, in the
   run's record: nothing vanishes silently. This replaces "single-mention chatter"
-  for the person's own life. Notes themselves still live their 30 days, so a bad
-  fact can be made again from them.
+  for the person's own life. Notes of a life live a year
+  (Hanli 2026-12-23: 「你定的留一年, 可以」), other notes their 30 days: a bad fact can
+  be made again, and a particular the fact left out is still found.
 - A subject row stays under 600 characters: older particulars are shortened first,
   dates of things that happened last. A subject that ended (bought, moved) stays as
   what is true now, with when.
 - What repeats becomes one sentence with its count and period, told as what
   happened ("three classes missed this autumn"), never a judgement of the person.
 - Work progress is never made into a fact here; the rules above stand.
+
+### It must come back
+
+Hanli: 「问题是到时候能recall出来才对」. Measured 2026-12-23 on a large, mostly
+work-filled store with 16 made-up life facts and 48 questions and remarks, half
+of the questions in the other language:
+
+| Bar | Wanted fact shown (of 48) | Life facts shown on 16 unrelated remarks |
+|---|---|---|
+| 0.7 (today) | 14 | 0 |
+| 0.6 | 23 | 0 |
+| 0.5 | 38 | 0 |
+| none, first three rows | 43 | - |
+
+So the order is good and **the bar throws the answer away**; a question in another
+language than the fact scores lower, and nearly none pass. An agent's own search
+has the same bar: it can answer "nothing" while the row stands first.
+
+- **Her own search has no bar**: the best rows come with their scores and she
+  judges. The bar belongs to what is shown unasked.
+- **Unasked, two bars**: facts about the person 0.5, rows of work 0.7 as now. To be
+  settled by the same measure, on a small store as well as a large one.
+- **She searches when the subject could touch their life** and nothing came: a
+  tax question, a present, a trip. Words alone do not join "what can I save in
+  tax" to a move; that is hers to think of, and the text that tells her so is tested.
+- A fact is written to be found: the plain name of the thing and of its kind
+  ("vacuum cleaner", "dentist"), the people, the place, the date it happened. The
+  recalled line shows that date, not only the day it was written.
+- A question of time ("in March", "last summer") filters by when it happened.
+- Every change of the bar, the embedding model or the writing runs this measure.
 
 ### Limits
 
