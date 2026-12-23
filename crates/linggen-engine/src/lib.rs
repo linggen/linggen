@@ -22,6 +22,7 @@ pub mod live;
 mod lock_scan;
 pub mod logging;
 pub mod mcp_client;
+pub mod mcp_revision;
 pub mod memory_host;
 pub mod message;
 pub mod mirror;

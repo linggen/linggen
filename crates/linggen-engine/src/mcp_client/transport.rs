@@ -5,6 +5,7 @@
 //! the *client* chooses the transport and we do not own Claude Code's, so a
 //! dialect only we speak would defeat the point of being reachable.
 
+use crate::mcp_revision::mirrored;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -67,8 +68,14 @@ impl HttpTransport {
         for (k, v) in &self.headers {
             req = req.header(k, v);
         }
-        if let Some(sid) = self.session.lock().await.as_deref() {
-            req = req.header("mcp-session-id", sid);
+        let mirrored = mirrored(body);
+        if mirrored.is_empty() {
+            if let Some(sid) = self.session.lock().await.as_deref() {
+                req = req.header("mcp-session-id", sid);
+            }
+        }
+        for (name, value) in mirrored {
+            req = req.header(name, value);
         }
         req.json(body)
             .send()
@@ -91,10 +98,7 @@ impl Transport for HttpTransport {
         }
         let text = res.text().await.context("reading the MCP response")?;
         if !status.is_success() {
-            bail!(
-                "HTTP {status}: {}",
-                text.chars().take(200).collect::<String>()
-            );
+            return Err(HttpError { status, text }.into());
         }
         unwrap_result(parse_maybe_sse(&text)?)
     }
@@ -267,6 +271,33 @@ impl std::fmt::Display for RpcError {
 }
 
 impl std::error::Error for RpcError {}
+
+/// An answer that is not a success, by its HTTP status.
+#[derive(Debug)]
+struct HttpError {
+    status: reqwest::StatusCode,
+    text: String,
+}
+
+impl std::fmt::Display for HttpError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let text: String = self.text.chars().take(200).collect();
+        write!(f, "HTTP {}: {text}", self.status)
+    }
+}
+
+impl std::error::Error for HttpError {}
+
+/// Whether `error` is the server's own no to a request it read — not a
+/// server that is away or failing, and not one that asks who we are.
+pub(super) fn refused(error: &anyhow::Error) -> bool {
+    use reqwest::StatusCode;
+    if let Some(http) = error.downcast_ref::<HttpError>() {
+        let who = [StatusCode::UNAUTHORIZED, StatusCode::FORBIDDEN];
+        return http.status.is_client_error() && !who.contains(&http.status);
+    }
+    error.downcast_ref::<RpcError>().is_some()
+}
 
 /// Pull `result` out of a JSON-RPC envelope, turning `error` into ours.
 fn unwrap_result(msg: Value) -> Result<Value> {

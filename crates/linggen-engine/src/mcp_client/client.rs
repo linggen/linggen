@@ -1,8 +1,17 @@
 //! One connected server: the handshake, what it offers, and calling it.
+//!
+//! A server is opened with `initialize`, which every server before 2026-07-28
+//! and one that speaks both takes. One that refuses it is asked
+//! `server/discover` (that revision has no opening), and from then on every
+//! request carries what the revision asks (`mcp_revision`).
+//!
+//! Not done: a tool that asks for its arguments in headers (`x-mcp-header`)
+//! is called without them, and such a server refuses the call.
 
 use super::config::{McpServerConfig, Transport as TransportKind};
-use super::transport::{HttpTransport, StdioTransport, Transport};
-use anyhow::{Context, Result};
+use super::transport::{refused, HttpTransport, StdioTransport, Transport};
+use crate::mcp_revision::{client_meta, Revision};
+use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::Arc;
@@ -26,7 +35,9 @@ pub struct McpTool {
 pub struct McpClient {
     transport: Arc<dyn Transport>,
     next_id: AtomicI64,
-    /// A server's own guidance, from `initialize`. This is how a server ships
+    /// What this server speaks, settled when it was opened.
+    revision: Revision,
+    /// A server's own guidance, from `initialize` or `server/discover`. This is how a server ships
     /// its doctrine to the agent instead of the host hand-copying it — which
     /// is the whole reason phase 2 collapses the memory protocol's duplicated
     /// surfaces.
@@ -46,9 +57,10 @@ impl McpClient {
         let mut client = Self {
             transport,
             next_id: AtomicI64::new(1),
+            revision: Revision::Handshake,
             instructions: None,
         };
-        client.initialize().await?;
+        client.open().await?;
         Ok(client)
     }
 
@@ -56,27 +68,70 @@ impl McpClient {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    async fn initialize(&mut self) -> Result<()> {
-        let result = self
-            .transport
-            .request(json!({
-                "jsonrpc": "2.0",
-                "id": self.id(),
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-06-18",
-                    "capabilities": {},
-                    "clientInfo": { "name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION") },
-                },
-            }))
-            .await
-            .context("MCP initialize")?;
+    /// One request in this server's revision, and its result.
+    async fn request(&self, method: &str, mut params: Value) -> Result<Value> {
+        if self.revision == Revision::PerRequest {
+            params["_meta"] = Value::Object(client_meta(client_info()));
+        }
+        let mut body = json!({ "jsonrpc": "2.0", "id": self.id(), "method": method });
+        if !params.is_null() {
+            body["params"] = params;
+        }
+        let result = self.transport.request(body).await?;
+        // Absent before 2026-07-28. Anything else is a question back, and we
+        // told the server we answer none.
+        match result.get("resultType").and_then(Value::as_str) {
+            None | Some("complete") => Ok(result),
+            Some(other) => bail!("the server answered `{other}`, which Linggen does not support"),
+        }
+    }
 
-        self.instructions = result
+    async fn open(&mut self) -> Result<()> {
+        let Err(first) = self.initialize().await else {
+            return Ok(());
+        };
+        if !refused(&first) {
+            return Err(first);
+        }
+        self.revision = Revision::PerRequest;
+        // A server that has no discovery either: its first no is the reason.
+        self.discover().await.map_err(|second| {
+            tracing::debug!("MCP server/discover: {second:#}");
+            first
+        })
+    }
+
+    async fn discover(&mut self) -> Result<()> {
+        let result = self.request("server/discover", Value::Null).await?;
+        let speaks = result["supportedVersions"]
+            .as_array()
+            .is_some_and(|all| all.iter().any(|v| v == self.revision.version()));
+        if !speaks {
+            bail!("the server speaks {}", result["supportedVersions"]);
+        }
+        self.keep_instructions(&result);
+        Ok(())
+    }
+
+    fn keep_instructions(&mut self, opened: &Value) {
+        self.instructions = opened
             .get("instructions")
             .and_then(Value::as_str)
             .filter(|s| !s.trim().is_empty())
             .map(str::to_string);
+    }
+
+    async fn initialize(&mut self) -> Result<()> {
+        let params = json!({
+            "protocolVersion": self.revision.version(),
+            "capabilities": {},
+            "clientInfo": client_info(),
+        });
+        let result = self
+            .request("initialize", params)
+            .await
+            .context("MCP initialize")?;
+        self.keep_instructions(&result);
 
         // Required by the spec after a successful initialize. A stateless
         // server ignores it; one that wants it would otherwise refuse
@@ -99,11 +154,13 @@ impl McpClient {
         let mut tools = Vec::new();
         let mut cursor: Option<String> = None;
         for _ in 0..MAX_TOOL_PAGES {
-            let mut req = json!({ "jsonrpc": "2.0", "id": self.id(), "method": "tools/list" });
-            if let Some(c) = cursor.take() {
-                req["params"] = json!({ "cursor": c });
-            }
-            let result = self.transport.request(req).await.context("MCP tools/list")?;
+            let params = cursor
+                .take()
+                .map_or(Value::Null, |c| json!({ "cursor": c }));
+            let result = self
+                .request("tools/list", params)
+                .await
+                .context("MCP tools/list")?;
             if let Some(page) = result.get("tools").and_then(Value::as_array) {
                 tools.extend(page.iter().cloned());
             }
@@ -146,13 +203,7 @@ impl McpClient {
     /// protocol's, not ours.
     pub async fn call_tool(&self, name: &str, args: Value) -> Result<String> {
         let result = self
-            .transport
-            .request(json!({
-                "jsonrpc": "2.0",
-                "id": self.id(),
-                "method": "tools/call",
-                "params": { "name": name, "arguments": args },
-            }))
+            .request("tools/call", json!({ "name": name, "arguments": args }))
             .await
             .with_context(|| format!("MCP tools/call {name}"))?;
 
@@ -169,6 +220,10 @@ impl McpClient {
         }
         Ok(text)
     }
+}
+
+fn client_info() -> Value {
+    json!({ "name": CLIENT_NAME, "version": env!("CARGO_PKG_VERSION") })
 }
 
 /// Flatten MCP content blocks into what a tool result should read like.
@@ -220,11 +275,13 @@ mod tests {
     impl Transport for Paged {
         async fn request(&self, body: Value) -> Result<Value> {
             let tool = |n: &str| json!({"name": n, "inputSchema": {"type": "object"}});
-            Ok(match body.pointer("/params/cursor").and_then(Value::as_str) {
-                None => json!({"tools": [tool("a"), tool("b")], "nextCursor": "p2"}),
-                Some("p2") => json!({"tools": [tool("c")]}),
-                Some(other) => anyhow::bail!("unknown cursor {other}"),
-            })
+            Ok(
+                match body.pointer("/params/cursor").and_then(Value::as_str) {
+                    None => json!({"tools": [tool("a"), tool("b")], "nextCursor": "p2"}),
+                    Some("p2") => json!({"tools": [tool("c")]}),
+                    Some(other) => anyhow::bail!("unknown cursor {other}"),
+                },
+            )
         }
         async fn notify(&self, _body: Value) -> Result<()> {
             Ok(())
@@ -236,10 +293,126 @@ mod tests {
         let client = McpClient {
             transport: Arc::new(Paged),
             next_id: AtomicI64::new(1),
+            revision: Revision::Handshake,
             instructions: None,
         };
-        let names: Vec<String> = client.list_tools().await.unwrap().into_iter().map(|t| t.name).collect();
+        let names: Vec<String> = client
+            .list_tools()
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|t| t.name)
+            .collect();
         assert_eq!(names, ["a", "b", "c"]);
+    }
+
+    /// A server on a free port answering each request with `answer`; keeps
+    /// the methods it was asked.
+    async fn serve(
+        answer: fn(&axum::http::HeaderMap, &Value) -> (u16, Value),
+    ) -> (McpServerConfig, Arc<std::sync::Mutex<Vec<String>>>) {
+        use axum::{extract::Json, http::StatusCode, routing::post, Router};
+        let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let seen = asked.clone();
+        let app = Router::new().route(
+            "/mcp",
+            post(
+                move |headers: axum::http::HeaderMap, Json(body): Json<Value>| async move {
+                    seen.lock()
+                        .unwrap()
+                        .push(body["method"].as_str().unwrap_or_default().to_string());
+                    let (status, said) = answer(&headers, &body);
+                    (StatusCode::from_u16(status).unwrap(), Json(said))
+                },
+            ),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/mcp", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        (
+            McpServerConfig {
+                url: Some(url),
+                ..Default::default()
+            },
+            asked,
+        )
+    }
+
+    /// A server of 2026-07-28 alone: it holds every request to its headers.
+    fn modern_only(headers: &axum::http::HeaderMap, body: &Value) -> (u16, Value) {
+        let want = crate::mcp_revision::mirrored(body);
+        let whole = want.len() >= 2
+            && want
+                .iter()
+                .all(|(n, v)| headers.get(*n).is_some_and(|h| h == v.as_str()));
+        if !whole {
+            return (
+                400,
+                json!({"jsonrpc": "2.0", "id": body["id"], "error": {"code": -32020, "message": "Header mismatch"}}),
+            );
+        }
+        let result = match body["method"].as_str().unwrap() {
+            "server/discover" => {
+                json!({"supportedVersions": ["2026-07-28"], "instructions": "Be kind."})
+            }
+            "tools/list" => json!({"tools": [{"name": "echo", "inputSchema": {"type": "object"}}]}),
+            "tools/call" if body["params"]["name"] == "ask" => {
+                json!({"resultType": "input_required"})
+            }
+            _ => json!({"content": [{"type": "text", "text": body["params"]["arguments"]["t"]}]}),
+        };
+        (
+            200,
+            json!({"jsonrpc": "2.0", "id": body["id"], "result": result}),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_server_without_the_handshake_is_opened_by_discovery() {
+        let (cfg, asked) = serve(modern_only).await;
+        let client = McpClient::connect(&cfg).await.expect("connect");
+        assert_eq!(client.instructions(), Some("Be kind."));
+        assert_eq!(client.list_tools().await.unwrap()[0].name, "echo");
+        assert_eq!(
+            client.call_tool("echo", json!({"t": "hi"})).await.unwrap(),
+            "hi"
+        );
+        let asks = client.call_tool("ask", json!({})).await.unwrap_err();
+        assert!(format!("{asks:#}").contains("input_required"), "{asks:#}");
+        assert_eq!(
+            *asked.lock().unwrap(),
+            [
+                "initialize",
+                "server/discover",
+                "tools/list",
+                "tools/call",
+                "tools/call"
+            ]
+        );
+    }
+
+    /// A server that wants a sign-in, or is failing, is not asked again; one
+    /// that knows neither opening is reported by its first answer.
+    #[tokio::test]
+    async fn only_a_refused_opening_is_tried_the_other_way() {
+        for (status, tries) in [(401, 1), (403, 1), (500, 1), (404, 2)] {
+            let answer: fn(&axum::http::HeaderMap, &Value) -> (u16, Value) = match status {
+                401 => |_, _| (401, json!("sign in")),
+                403 => |_, _| (403, json!("no")),
+                500 => |_, _| (500, json!("broken")),
+                _ => |_, _| (404, json!("nothing here")),
+            };
+            let (cfg, asked) = serve(answer).await;
+            let said = format!(
+                "{:#}",
+                McpClient::connect(&cfg).await.err().expect("refused")
+            );
+            assert!(
+                said.starts_with(&format!("MCP initialize: HTTP {status}")),
+                "{said}"
+            );
+            assert_eq!(asked.lock().unwrap().len(), tries, "{status}");
+        }
     }
 
     #[test]
