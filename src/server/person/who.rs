@@ -15,7 +15,7 @@
 use crate::account::data::{DataAccount, Store, StoreRoot};
 
 /// The id the owner goes by while this Mac is signed out.
-const LOCAL: &str = "__local__";
+const LOCAL: &str = crate::state_fs::day_session::LOCAL_OWNER;
 /// A peer that has not said which device it is.
 const NO_ONE: &str = "__paired__";
 /// A peer that has scanned the QR and is not paired yet: no one as well.
@@ -215,8 +215,7 @@ impl Person {
     /// [`Self::day_key`] with this Mac at `mac` and the home account `home`.
     fn day_key_with(&self, mac: DataAccount, home: Option<&DataAccount>) -> Option<Option<String>> {
         match &self.0 {
-            Kind::Owner if home == Some(&mac) => Some(None),
-            Kind::Owner => Some(Some(self.wire_with(account_id(&mac)))),
+            Kind::Owner => Some(crate::state_fs::day_session::owner_key(&mac, home)),
             Kind::NoOne => None,
             _ => Some(Some(self.wire_with(None))),
         }
@@ -364,6 +363,7 @@ mod tests {
     /// what is on the wire and on disk, nothing else. A new comparison of
     /// one fails here — read it with [`Person::from_wire`] instead.
     const KEPT_STRINGS: &[(&str, usize, &str)] = &[
+        ("crates/linggen-engine/src/state_fs/day_session.rs", 1, "`LOCAL` itself: a signed-out Mac's own days are kept under it"),
         ("src/server/day_session.rs", 2, "tests: a session kept under this machine's id"),
         ("src/server/rtc/mod.rs", 1, "test: a paired peer's placeholder id"),
         ("src/server/person.rs", 3, "tests: a device's stamp"),

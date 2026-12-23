@@ -682,6 +682,11 @@ impl Tools {
         crate::engine::session_policy::account_under(self.session_policy.as_ref())
     }
 
+    /// Whose kept days this run may read back (`session_policy::days_under`).
+    pub fn days_of(&self) -> Option<Option<String>> {
+        crate::engine::session_policy::days_under(self.session_policy.as_ref())
+    }
+
     /// Whether this turn may reach this Mac's host — its tools and its own
     /// readings (`session_policy::host_is_theirs`).
     pub fn host_is_theirs(&self) -> bool {

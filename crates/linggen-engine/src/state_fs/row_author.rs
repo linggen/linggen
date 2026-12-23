@@ -34,6 +34,22 @@ pub const MEMORY_RECALL_SENDER: &str = "memory-recall";
 /// the system prompt was given, shown to the person, never read back to a model.
 pub const MEMORY_START_SENDER: &str = "memory-start";
 
+/// The spoken-line contract every engine-authored kickoff carries. A model
+/// that has to reason before it answers may do so above a blank line; what
+/// reaches her voice is the final paragraph alone. Stated to her, not
+/// inferred — so a model that thinks in its output (deepseek-v4-flash on the
+/// fallback chain, 2026-09-08) is following the rules, not leaking.
+pub const SPOKEN_CONTRACT: &str =
+    "If you need to think first, do it above a blank line: only your \
+    final paragraph is spoken aloud, the rest is discarded.";
+/// What an engine-started kickoff carries: the one way to speak. Anything
+/// else she writes in that turn is dropped (`finalize_event`).
+pub const SAY_CONTRACT: &str =
+    "To speak, put one line in <say>…</say>. Otherwise leave it out.";
+/// The marker on a prompt the engine wrote: kept for the model, never shown
+/// as anyone's words (`doc/session.md`, hidden rows).
+pub const HIDDEN: &str = "[HIDDEN]";
+
 /// Who wrote a row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RowAuthor<'a> {
@@ -104,6 +120,16 @@ impl ChatMsg {
     pub fn author(&self) -> RowAuthor<'_> {
         RowAuthor::of(&self.from_id)
     }
+}
+
+/// A row that is a prompt the engine wrote, not anyone's words: it carries
+/// the hidden marker — or, on a row saved before her kickoffs were marked
+/// (2026-10-14), the spoken contract every engine kickoff has carried since
+/// 2026-09-08 and no person's message does. Kept for the model; the chat
+/// never shows it.
+pub fn is_engine_prompt(from_id: &str, content: &str) -> bool {
+    content.contains(HIDDEN)
+        || (RowAuthor::of(from_id).is_person() && (content.contains(SPOKEN_CONTRACT) || content.contains(SAY_CONTRACT)))
 }
 
 #[cfg(test)]

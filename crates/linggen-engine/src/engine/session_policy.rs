@@ -107,6 +107,23 @@ pub fn host_is_theirs(policy: Option<&SessionPolicy>) -> bool {
     policy.whose == Whose::ThisMac && !policy.locked
 }
 
+/// Whose kept days a run under `policy` may read back: the person they are
+/// kept under (`day_session::id_for`; the inner `None` is the home account's
+/// own), or `None` for a run that reads none — a room's guest, whose policy
+/// stands on the owner's things, and a person who named no account. The same
+/// answer as `server::person::Person::day_key` for the person who asks.
+pub fn days_under(policy: Option<&SessionPolicy>) -> Option<Option<String>> {
+    match policy.map_or(&Whose::ThisMac, |p| &p.whose) {
+        Whose::ThisMac if !host_is_theirs(policy) => None,
+        Whose::ThisMac => {
+            let home = crate::account::data::home();
+            Some(crate::state_fs::day_session::owner_key(&crate::account::data::this_mac(), home.as_ref()))
+        }
+        Whose::Account(DataAccount::Account(id)) => Some(Some(id.clone())),
+        Whose::Account(DataAccount::Local) | Whose::NoAccount => None,
+    }
+}
+
 impl SessionPolicy {
     /// Owner policy — no restrictions, full prompt.
     pub fn owner() -> Self {

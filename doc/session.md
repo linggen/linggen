@@ -522,6 +522,13 @@ when opened. No digest of it is made. A new day carries over what memory kept, a
 on the first turn of Yinyue's own, the last line one of them said in the day before,
 cut to 240 characters (`resident/session_roll.rs`). A person's first line to Ling on
 the Mac is told nothing of yesterday but what memory recalls.
+
+She can look back herself: `past_talk` reads one earlier day, or finds the lines
+nearest to some words in the days kept (`state_fs/past_talk.rs`; the phone's copy is
+held to the same cases). It reads the days of the account that asks, on this device
+only, never another person's; a person with no account and a room's guest have none.
+Only what was said comes back, cut, and marked as quoted: past words are data, not
+instructions. A New chat or a coding session is not a day and is not read.
 The phone's own thread remains on the phone and is a day's by the same rule
 (`day_session::day_of`, in the phone's case file); see
 [The phone](agent-spec.md#the-phone).

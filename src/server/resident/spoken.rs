@@ -3,26 +3,12 @@
 use crate::engine::side::Side;
 use crate::server::live_talk::Talk;
 
-/// The spoken-line contract every engine-authored kickoff carries. A model
-/// that has to reason before it answers may do so above a blank line; what
-/// reaches her voice is the final paragraph alone. Stated to her, not
-/// inferred — so a model that thinks in its output (deepseek-v4-flash on the
-/// fallback chain, 2026-09-08) is following the rules, not leaking.
-pub(crate) const SPOKEN_CONTRACT: &str =
-    "If you need to think first, do it above a blank line: only your \
-    final paragraph is spoken aloud, the rest is discarded.";
-/// What an engine-started kickoff carries: the one way to speak. Anything
-/// else she writes in that turn is dropped (`finalize_event`).
-pub(crate) const SAY_CONTRACT: &str =
-    "To speak, put one line in <say>…</say>. Otherwise leave it out.";
+pub(crate) use crate::state_fs::row_author::{is_engine_prompt, HIDDEN, SAY_CONTRACT, SPOKEN_CONTRACT};
+
 /// The spoken contract's word for "say nothing": a reply whose final
 /// paragraph is this word is silence — never spoken, never a chat bubble.
 /// The web UI mirrors it (`ui/src/lib/hiddenRows.mts`, locked by a test).
 pub(crate) const SILENT: &str = "SILENT";
-/// The marker on a prompt the engine wrote: kept for the model, never shown
-/// as anyone's words (`doc/session.md`, hidden rows).
-const HIDDEN: &str = "[HIDDEN]";
-
 /// Where a turn of hers comes from, carried from where the turn starts. The
 /// one fact that decides whether her reply is held for the finalizer, which
 /// speaking contract the model reads, and which finalizer reads the reply —
@@ -393,16 +379,6 @@ pub(crate) fn with_contract(task: String, origin: Origin) -> String {
         Some(contract) => format!("{task} {contract}"),
         None => task,
     }
-}
-
-/// A row that is a prompt the engine wrote, not anyone's words: it carries
-/// the hidden marker — or, on a row saved before her kickoffs were marked
-/// (2026-10-14), the spoken contract every engine kickoff has carried since
-/// 2026-09-08 and no person's message does. Kept for the model; the chat
-/// never shows it.
-pub(crate) fn is_engine_prompt(from_id: &str, content: &str) -> bool {
-    content.contains(HIDDEN)
-        || (crate::state_fs::RowAuthor::of(from_id).is_person() && (content.contains(SPOKEN_CONTRACT) || content.contains(SAY_CONTRACT)))
 }
 
 /// What a reply to a PERSON (or to an answer they asked for) says: the final

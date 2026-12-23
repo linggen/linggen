@@ -83,6 +83,7 @@ const HER_HAND: &[&str] = &[
     "agent_chat",
     "sense",
     "recent_activity",
+    "past_talk",
     "answer_prompt",
 ];
 

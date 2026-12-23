@@ -472,6 +472,12 @@ mod tests {
             "fixtures: the daily preset's row in the spec's table test, and a day in a project folder never codes",
         ),
         ("src/server/rtc/page_state.rs", 1, "fixture: the owner's day takes an approval mode"),
+        (
+            "crates/linggen-engine/src/engine/tools/builtin/past_talk.rs",
+            3,
+            "reads a person's own earlier days back, by their exact ids; makes none",
+        ),
+        ("crates/linggen-engine/src/engine/tools/builtin/past_talk_tests.rs", 2, "fixtures: kept days to read back"),
     ];
 
     /// Every list of the kept sessions outside the store, and whether it
@@ -487,6 +493,12 @@ mod tests {
         ("src/server/api/workspace.rs", 1, false, "the folders the file browser may open; no session is shown"),
         ("crates/linggen-engine/src/engine/agent/met.rs", 1, false, "whether an agent has spoken yet; no session is shown"),
         ("src/server/welcome.rs", 1, true, "whether an account has used this Mac: its own sessions, as the rule admits; none is shown"),
+        (
+            "crates/linggen-engine/src/engine/tools/builtin/past_talk.rs",
+            1,
+            false,
+            "the dates of one person's own days, by their exact id; whose they are is `session_policy::days_under`",
+        ),
     ];
 
     #[test]

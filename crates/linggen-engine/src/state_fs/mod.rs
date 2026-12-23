@@ -1,5 +1,6 @@
 pub mod day_session;
 pub mod devices;
+pub mod past_talk;
 pub mod row_author;
 pub mod running_places;
 pub mod session_images;
