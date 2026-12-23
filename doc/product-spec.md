@@ -11,9 +11,11 @@ guide: |
 
 ## Vision
 
-Linggen is **a local AI app engine — and your general-purpose personal assistant**. Two faces of the same runtime: out of the box, the assistant chats and acts; install skills and the same runtime hosts them as full apps.
+Linggen is **a personal assistant who knows you and keeps you company** (Hanli, 2026-12-22: 「一个懂你, 陪伴你的私人助理」). Ling and Yinyue are more like people: they remember you, understand you, and grow with you. They live on your own Mac and iPhone; the phone is whole without the Mac.
 
-Architecturally, Linggen is **the root system for AI agents** — the core runtime manages agent processes, communication, and execution; everything else (skills, agents, missions) grows on top as files. Skills follow the [Agent Skills](https://agentskills.io) open standard (aligned with Claude Code) and work across AI tools.
+Under them is a local engine for AI apps. It is how Linggen is made, not what it is sold as: DJ, CFO, Health, Lingyu, Lingjing and Shifu are rooms of the one app, and a skill anyone adds is one more.
+
+Architecturally, the engine is **the root system for AI agents** — the core runtime manages agent processes, communication, and execution; everything else (skills, agents, missions) grows on top as files. Skills follow the [Agent Skills](https://agentskills.io) open standard (aligned with Claude Code) and work across AI tools.
 
 ### The kernel boundary
 

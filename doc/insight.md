@@ -16,11 +16,11 @@ That gap is where Linggen lives. By harnessing the model and exposing a generic 
 
 ## What Linggen Is
 
-Linggen is **a local AI app engine — and your general-purpose personal assistant**. Two faces of the same runtime: out of the box, the assistant chats and acts; install skills and the same runtime hosts them as full apps.
+What Linggen is to a person is said in one place, [`product-spec.md`](product-spec.md) § Vision: a personal assistant who knows you and keeps you company. This page is about the engine under it: out of the box the assistant chats and acts; install skills and the same runtime hosts them as full apps.
 
 An "AI app" in Linggen is a skill, an agent, or a mission — markdown + scripts, not code plugins. The runtime gives every app a process (agent loop), syscalls (built-in tools), a filesystem (memory), permissions, and a network surface (P2P rooms). Apps drop into a folder and run.
 
-Architecturally Linggen is **the root system for AI agents** — agents are processes, skills are dynamic libraries, missions are cron jobs. See [`product-spec.md`](product-spec.md) for the full OS analogy and design principles.
+Architecturally the engine is **the root system for AI agents** — agents are processes, skills are dynamic libraries, missions are cron jobs. See [`product-spec.md`](product-spec.md) for the full OS analogy and design principles.
 
 ---
 
