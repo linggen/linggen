@@ -69,7 +69,10 @@ tools appear in the session.
   defeats the purpose of being a server.
 - **Protocol** — `initialize`, `tools/list`, `tools/call`, notifications.
   `initialize.instructions` is not decoration; phase 2 depends on honouring
-  it.
+  it. A server that refuses `initialize` is asked `server/discover` and then
+  spoken to in the 2026-07-28 revision (built 2026-12-23; `mcp_revision.rs`).
+  Not built: `x-mcp-header`, a tool that wants arguments repeated in headers;
+  such a server refuses the call and says so.
 - **Tool surface** — discovered tools join the session's tool list,
   name-prefixed by server so two servers can both offer `search`.
 - **Failure** — a server that is slow, dead, or never starts must not wedge a

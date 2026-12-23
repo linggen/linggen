@@ -1,7 +1,8 @@
 //! Linggen's one MCP door: `POST /mcp`, a minimal streamable-HTTP MCP
-//! server (stateless JSON-RPC 2.0: `initialize`, `ping`, `tools/list`,
-//! `tools/call`; the session id it mints at `initialize` only says who is
-//! writing, `session`) for third-party hosts — Claude Code, Codex, Cursor, … —
+//! server (stateless JSON-RPC 2.0: `tools/list` and `tools/call`, opened by
+//! `initialize` or asked `server/discover`; it speaks two MCP revisions, and
+//! `protocol` decides which one a request is and all that differs by it)
+//! for third-party hosts — Claude Code, Codex, Cursor, … —
 //! publishing fourteen tools from one catalogue (`catalog`): memory 6,
 //! agents 4, browser 3, apps 1.
 //!
@@ -31,12 +32,13 @@ use crate::server::ServerState;
 mod app;
 mod catalog;
 mod dispatch;
+mod protocol;
 mod session;
 
+use crate::mcp_revision::{code, Revision};
 use catalog::{catalog, Render};
 use ling_mem::catalog::{Resolved, Retired, View};
-
-const PROTOCOL_VERSION: &str = "2025-06-18";
+use protocol::{rpc_error, AtTheDoor, Method};
 
 // What an old plugin is told, wherever it knocks: one sentence it can act on.
 use crate::memory_host::UPGRADE_PLUGIN as UPGRADE;
@@ -85,23 +87,6 @@ fn rpc_result(id: Value, result: Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-fn rpc_error(id: Value, code: i64, message: &str) -> Value {
-    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
-}
-
-fn initialize_result(view: View) -> Value {
-    json!({
-        "protocolVersion": PROTOCOL_VERSION,
-        "capabilities": { "tools": {} },
-        "serverInfo": {
-            "name": "linggen",
-            "title": "Linggen",
-            "version": env!("CARGO_PKG_VERSION"),
-        },
-        "instructions": instructions(view),
-    })
-}
-
 /// A tool result: plain text, an image, or a tool-level error (`isError`).
 fn tool_content(text: String, is_error: bool) -> Value {
     json!({ "content": [{ "type": "text", "text": text }], "isError": is_error })
@@ -143,7 +128,7 @@ struct McpDeps<'a> {
     /// The caller is the owner at this Mac itself — not a device, not a
     /// tunnelled peer: what the `app` tool asks before it looks at an app.
     at_this_mac: bool,
-    /// The MCP session the request names (`session`): the writer a host
+    /// Who the request says is calling (`session`): the writer a host
     /// without a hook of its own is stamped with.
     session: Option<session::McpSession>,
 }
@@ -335,23 +320,35 @@ fn last_run_json(run: &crate::engine::mission::record::MissionRunEntry) -> Value
     })
 }
 
-/// Handle one JSON-RPC message for a caller with `view`. `None` means a
-/// notification (no response).
-async fn handle_rpc(deps: &McpDeps<'_>, view: View, msg: &Value) -> Option<Value> {
-    let method = msg
+/// Handle one JSON-RPC message of `revision` for a caller with `view`.
+/// `None` means a notification (no response).
+async fn handle_rpc(
+    deps: &McpDeps<'_>,
+    view: View,
+    revision: Revision,
+    msg: &Value,
+) -> Option<Value> {
+    let name = msg
         .get("method")
         .and_then(Value::as_str)
         .unwrap_or_default();
-    let id = msg.get("id").cloned();
-    if id.is_none() || method.starts_with("notifications/") {
+    let id = msg.get("id").cloned()?;
+    if name.starts_with("notifications/") {
         return None;
     }
-    let id = id.unwrap();
-    let response = match method {
-        "initialize" => rpc_result(id, initialize_result(view)),
-        "ping" => rpc_result(id, json!({})),
-        "tools/list" => rpc_result(id, tools_list_result(view)),
-        "tools/call" => {
+    let Some(method) = revision.method(name) else {
+        return Some(rpc_error(
+            &id,
+            code::METHOD_NOT_FOUND,
+            format!("method not found: {name}"),
+        ));
+    };
+    let result = match method {
+        Method::Initialize => protocol::initialize_result(instructions(view)),
+        Method::Discover => protocol::discover_result(instructions(view)),
+        Method::Ping => json!({}),
+        Method::ListTools => tools_list_result(view),
+        Method::CallTool => {
             let params = msg.get("params").cloned().unwrap_or_default();
             let name = params
                 .get("name")
@@ -362,13 +359,12 @@ async fn handle_rpc(deps: &McpDeps<'_>, view: View, msg: &Value) -> Option<Value
                 .cloned()
                 .unwrap_or_else(|| json!({}));
             match call_tool(deps, view, name, args).await {
-                Ok(result) => rpc_result(id, result),
-                Err(message) => rpc_error(id, -32602, &message),
+                Ok(result) => result,
+                Err(message) => return Some(rpc_error(&id, code::INVALID_PARAMS, message)),
             }
         }
-        _ => rpc_error(id, -32601, &format!("method not found: {method}")),
     };
-    Some(response)
+    Some(rpc_result(id, revision.result(method, result)))
 }
 
 /// Same posture as the bridge socket: no Origin (CLI/native clients) is fine;
@@ -415,37 +411,36 @@ pub(crate) async fn post_handler(
         crate::memory_host::note_machine(&device.id, peer.ip(), "/mcp");
     }
     note_host_turn(&state, &headers);
+    let revision = match protocol::revision_of(&headers, &body) {
+        Ok(revision) => revision,
+        Err(refusal) => return one_shot((StatusCode::BAD_REQUEST, Json(refusal)).into_response()),
+    };
     let at_this_mac = matches!(caller, Caller::Owner)
         && crate::server::api::ling_mem_connect::is_at_this_mac(peer, &headers)
         && caller::token_from_headers(&headers).is_none();
     let deps = McpDeps {
         bridge: &state.bridge,
         state: Some(&state),
-        read_origin: if at_this_mac { ReadStart::HostAtThisMac } else { ReadStart::NoStanding }.standing(),
+        read_origin: if at_this_mac {
+            ReadStart::HostAtThisMac
+        } else {
+            ReadStart::NoStanding
+        }
+        .standing(),
         at_this_mac,
-        session: session::of(&headers),
+        session: revision.writer(&headers, &body, &caller),
     };
-    match handle_rpc(&deps, view, &body).await {
+    match handle_rpc(&deps, view, revision, &body).await {
         Some(response) => {
             note_old_plugin(&headers, &response);
-            let mut resp = Json(response).into_response();
-            if let Some(id) = minted_session(&body) {
+            let mut resp = (revision.status(&response), Json(response)).into_response();
+            if let Some(id) = revision.minted(&body) {
                 resp.headers_mut().insert(session::HEADER, id);
             }
             one_shot(resp)
         }
         None => one_shot(StatusCode::ACCEPTED.into_response()),
     }
-}
-
-/// At `initialize`, a new session id naming the client (`session::mint`);
-/// every other request keeps the one it sent.
-fn minted_session(body: &Value) -> Option<HeaderValue> {
-    if body.get("method").and_then(Value::as_str) != Some("initialize") {
-        return None;
-    }
-    let client = body["params"]["clientInfo"]["name"].as_str();
-    HeaderValue::from_str(&session::mint(client)).ok()
 }
 
 /// The plugin's recall hook marks the call a person's turn sent with
@@ -468,7 +463,11 @@ fn note_old_plugin(headers: &HeaderMap, response: &Value) {
         .get(axum::http::header::USER_AGENT)
         .and_then(|v| v.to_str().ok());
     let host = crate::perception::old_plugin::host_of(client);
-    crate::perception::old_plugin::note(host, retired, crate::perception::old_plugin::SightingKind::Call);
+    crate::perception::old_plugin::note(
+        host,
+        retired,
+        crate::perception::old_plugin::SightingKind::Call,
+    );
 }
 
 /// `GET /mcp` — this server never pushes; clients poll nothing.

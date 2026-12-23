@@ -21,7 +21,7 @@ fn deps(hub: &BridgeHub) -> McpDeps<'_> {
 }
 
 async fn rpc(view: View, msg: Value) -> Value {
-    handle_rpc(&deps(&hub()), view, &msg).await.unwrap()
+    handle_rpc(&deps(&hub()), view, Revision::Handshake, &msg).await.unwrap()
 }
 
 async fn call(view: View, name: &str, args: Value) -> Value {
@@ -198,7 +198,7 @@ async fn the_server_text_fits_and_carries_what_a_caller_acts_on() {
             json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {} }),
         )
         .await;
-        assert_eq!(res["result"]["protocolVersion"], PROTOCOL_VERSION);
+        assert_eq!(res["result"]["protocolVersion"], "2025-06-18");
         assert_eq!(res["result"]["serverInfo"]["name"], "linggen");
         assert!(res["result"]["capabilities"]["tools"].is_object());
         let text = res["result"]["instructions"].as_str().unwrap();
@@ -636,7 +636,7 @@ const DISPATCH_SOURCES: &[(&str, &str)] = &[
 #[tokio::test]
 async fn notifications_get_no_response() {
     let msg = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-    assert!(handle_rpc(&deps(&hub()), View::Local, &msg).await.is_none());
+    assert!(handle_rpc(&deps(&hub()), View::Local, Revision::Handshake, &msg).await.is_none());
 }
 
 /// The door's tools act as the owner, so only the owner's own computers
@@ -885,7 +885,7 @@ async fn a_host_without_a_hook_writes_as_its_mcp_session() {
     let a_session = a_id.split_once('.').unwrap().0.to_string();
     async fn on(deps: &McpDeps<'_>, name: &str, args: Value) -> Value {
         let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
-        handle_rpc(deps, View::Local, &msg).await.unwrap()
+        handle_rpc(deps, View::Local, Revision::Handshake, &msg).await.unwrap()
     }
     let fact = |res: &Value| -> Value {
         assert_eq!(res["result"]["isError"], false, "{res}");
@@ -930,11 +930,48 @@ async fn a_host_without_a_hook_writes_as_its_mcp_session() {
 #[test]
 fn initialize_mints_a_session_naming_the_client() {
     let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "cursor-vscode", "version": "1"}}});
-    let id = minted_session(&init).unwrap();
+    let id = Revision::Handshake.minted(&init).unwrap();
     let id = id.to_str().unwrap();
     assert!(id.ends_with(".cursor-vscode"), "{id}");
     assert!(session::McpSession::of_id(id).is_some(), "{id}");
-    assert_ne!(minted_session(&init).unwrap().to_str().unwrap(), id, "a new session each time");
+    assert_ne!(Revision::Handshake.minted(&init).unwrap().to_str().unwrap(), id, "a new session each time");
     let list = json!({"jsonrpc": "2.0", "id": 2, "method": "tools/list"});
-    assert!(minted_session(&list).is_none());
+    assert!(Revision::Handshake.minted(&list).is_none());
+}
+
+/// On the revision without sessions a host is its own writer: Cursor's claim
+/// on a task names Cursor and holds against another host; Cursor may go on
+/// with it from any window.
+#[tokio::test]
+async fn a_host_without_a_session_claims_by_its_name() {
+    use crate::memory_host::{TestHost, TEST_HOST};
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = ling_mem::hosted::open_quiet_fake(dir.path(), String::new()).await.unwrap();
+    let hub = hub();
+    let known = |name: &str| McpDeps { session: session::of_client(name, None), ..deps(&hub) };
+    let (cursor, zed) = (known("Cursor"), known("Zed"));
+    async fn on(deps: &McpDeps<'_>, name: &str, args: Value) -> Value {
+        let msg = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": name, "arguments": args}});
+        let res = handle_rpc(deps, View::Local, Revision::PerRequest, &msg).await.unwrap();
+        assert_eq!(res["result"]["resultType"], "complete", "{res}");
+        res
+    }
+    TEST_HOST
+        .scope(TestHost::Store(store.clone()), async {
+            let added = on(&cursor, "memory_add", json!({"content": "Ship it\n[2026-12-23 10:00] opened", "status": "todo"})).await;
+            let added: Value = serde_json::from_str(text(&added)).unwrap();
+            let id = added["fact"]["id"].as_str().unwrap().to_string();
+            on(&cursor, "memory_update", json!({"id": id, "status": "active", "log_line": "taking it"})).await;
+
+            let refused = on(&zed, "memory_update", json!({"id": id, "status": "close", "log_line": "done"})).await;
+            assert_eq!(refused["result"]["isError"], true, "{refused}");
+            assert!(text(&refused).contains("is active in cursor, last written"), "{refused}");
+            let listed: Value = serde_json::from_str(text(&on(&zed, "task_get", json!({})).await)).unwrap();
+            assert_eq!(listed["tasks"][0]["writer"]["host"], "cursor", "{listed}");
+
+            let closed = on(&cursor, "memory_update", json!({"id": id, "status": "close", "log_line": "done"})).await;
+            assert_eq!(closed["result"]["isError"], false, "{closed}");
+        })
+        .await;
 }

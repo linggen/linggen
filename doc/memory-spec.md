@@ -561,7 +561,9 @@ must be easy to write, hard to miss, and visible to the person.
     `commit-task.sh`; a model's own value is taken off first). A host with no
     hook (Cursor) is stamped by the MCP door from its MCP session — the id the
     door mints at `initialize`, naming the client — when its call names no
-    writer (`src/server/mcp/session.rs`, built 2026-12-19); with no hook to
+    writer (`src/server/mcp/session.rs`, built 2026-12-19); a host on the MCP
+    revision without sessions is one writer by its client name
+    (`mcp-spec.md` § Two revisions), and the refusal names the host alone; with no hook to
     take it off, a writer such a host's model types itself is kept. A row written
     before the field reads its `host` + `source_session`. `source_session`
     keeps its meaning: the session that created the row.
