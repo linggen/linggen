@@ -1,83 +1,107 @@
 # Changelog
 
-## [Unreleased]
+## [3.2.0] - 2026-12-22 — three permission modes, tasks with one holder, Ling speaks up
 
-- **Ling and Yinyue say they are AI.** One quiet line over every chat says so,
-  with a link to the Safety page. Asked whether they are a person, they answer
-  plainly, in a game or a lesson too. The care rule now also covers harm to
-  someone else and eating disorders.
-- **When macOS keeps phones away, Linggen says so.** While Linggen is not
-  allowed under Privacy & Security › Local Network, the Devices page shows one
-  line with a button to System Settings. It goes away once allowed, and phones
-  find the Mac again with no restart. A paired phone on the Mac's own Wi-Fi now
-  connects through the relay even while it is not allowed.
+**Chat and permissions**
+
 - **Three modes, like Claude Code.** The chat's permission menu shows only
   Ask, Auto and Full Access. A new chat or a reloaded page starts in Auto
-  (Settings → Session → Default mode; Ask or Auto). Folders you allowed on a
-  card are listed in the chat's folder panel, each with a remove. A sent task,
-  a mission or an app's chat shows one line of what it may do.
+  (Settings → Session → Default mode; Ask or Auto). In Auto a second model
+  reviews what you would have been asked; when none can answer, you are asked.
+  Folders you allowed on a card are listed in the chat's folder panel, each
+  with a remove. A sent task, a mission or an app's chat shows one line of
+  what it may do.
 - **Coding follows the folder.** No Coding switch: a chat in a project folder
   codes, one in your home folder or Linggen's workspace does not. Every
   session has the same step limit (`agent.max_iters`, now 1000 by default;
   an old `coding_max_iters` is folded in). `agent_run` drops its `work`
   parameter.
+- **Long chats keep going.** A chat makes room before it is full, and once
+  more when a model says the request is too long.
+- **Easier to read.** Finished tool calls share one line, a file changed many
+  times keeps one row, and a failed command shows as failed.
+- **Models.** The chat's model menu groups by provider and has a search.
+  DeepSeek with your own key can think at off, low, high or max.
+- **Copy a session's id** from its top bar with one click.
 
-- **You hear about a newer plugin.** `ling status` and `/linggen:status` say
-  when a newer Linggen plugin is published, and `ling update` brings it. Asked
-  at most once a day.
+**Ling and voice**
 
-- **A memory saved while Linggen starts is no longer called failed.** For the
-  first seconds after a start, a page or a phone could be told a write failed
-  though it was kept, and send it twice. It now hears that it is saved.
-
+- **A spoken Work talk no longer hangs up** when Ling starts to work: she
+  stays on the line and tells you the answer.
+- **Answer a card aloud.** In a voice talk, a permission card can be answered
+  by saying "allow" or 「允许」, or a plain yes when she has just asked it.
+- **She does what you ask from anywhere.** Say "play a song" on the home page
+  and the DJ plays it. A failed switch to a talk no longer leaves the page
+  stuck on reconnecting.
 - **Ling speaks up when something changes.** An update and what it adds, a
   sign-in or sign-out, a phone that joins, a trial running low, an allowance
   used up, a subscription that ended: one line of hers in the chat, once.
+- **Ling and Yinyue say they are AI.** One quiet line over every chat says so,
+  with a link to the Safety page. Asked whether they are a person, they answer
+  plainly, in a game or a lesson too.
+- **Care.** When someone may not be safe, they stay with them and help them
+  reach a person, with the crisis numbers for where they are.
+- **Yinyue comes with your account.** Signed out, she is not on the Mac;
+  signing in brings her back as she was.
 
+**Tasks and coding agents**
+
+- **A task has one holder.** An agent takes only a task that is to do; one
+  another session has in progress is refused to it, with who holds it and
+  since when. Your own edits on the board are never refused. A task nobody has
+  written to for two hours goes back to to-do by itself.
+- **Waiting on you.** A task can wait for you: its 「等你」 line says what you
+  must do, and it heads the board in its own lane. The home page has a task
+  wall card, and the wall has a search box.
+- **Nothing is left half-taken.** A Claude Code, Codex or Antigravity session
+  that stops while holding a task is reminded once to finish it or put it
+  back. Codex asks you once to trust the plugin's new hooks.
 - **Cursor follows the task wall.** Installing Linggen also installs Cursor's
   hooks: a new agent session gets the task rules, and a commit whose message
   ends with `Task: <id>` or `Task: <id> close` is written onto that task.
   Other hooks in `~/.cursor/hooks.json` stay.
+- **You hear about a newer plugin.** `ling status` and `/linggen:status` say
+  when a newer Linggen plugin is published, and `ling update` brings it. Asked
+  at most once a day. A newer plugin also works with an older Linggen.
 
-- **A newer plugin works with an older Linggen.** The plugin sends only the
-  fields the Linggen it talks to takes. A 3.2.0 plugin on Linggen 3.1.0 had
-  every memory write and task update refused. Out on its own as plugin 3.2.1.
+**Phones and household**
 
-## [3.1.1] - 2026-12-16 — tasks have one holder, pictures from Linggen Cloud
-
-- **A task has one holder.** An agent takes only a task that is to do; a
-  task another session has in progress is refused to every other session
-  (Claude Code, Codex, Antigravity or Linggen's own chats), with who holds it
-  and since when. Your own edits on the board are never refused.
-- **The wall shows who.** Each task in progress names its agent and session
-  and how long since it wrote. A task nobody has written to for two hours
-  goes back to to-do by itself, so a stopped session never holds it; its
-  holder takes it back with its next line. Log lines carry the hour.
-- **Find a task.** The wall has a search box: a task's words or its id.
-- **The dialog shows the status it just read**, 等你 lines in the card's
-  amber, one × to close; the wall reads itself again every 30 seconds.
-- **Nothing is left half-taken.** A Claude Code, Codex or Antigravity session
-  that stops while holding a task is reminded once to finish it or put it
-  back; so is a Linggen run that ends. Codex asks you once to trust the
-  plugin's new hooks.
-- **Waiting on you.** A task can wait for you: its 「等你」 line says what you
-  must do, and it heads the board in its own lane. The home page's 任务墙 card
-  takes the 模型 card's place.
-- **Copy a session's id.** The session's top bar shows its id; one click
-  copies it.
-- **Voice switching fixed.** A failed switch to a talk no longer leaves the
-  page stuck on reconnecting.
+- **Roles.** Settings → Members & devices gives each person of the household a
+  role — Guest, Family or your own — with their apps, models and daily limit.
+  A person you set nothing for is a Guest.
+- **When macOS keeps phones away, Linggen says so.** While Linggen is not
+  allowed under Privacy & Security › Local Network, the Devices page shows one
+  line with a button to System Settings. It goes away once allowed, and phones
+  find the Mac again with no restart. A paired phone on the Mac's own Wi-Fi now
+  connects through the relay even while it is not allowed.
 - **Back online after sleep.** The Mac reconnects to linggen.dev right after
   waking, and retries passing errors instead of waiting five minutes.
-- **Answer a card aloud.** In a voice talk, a permission card can be
-  answered by saying 「允许」.
+
+**Apps**
+
+- **灵境:** 灵田, a field of your own to plant, water and harvest in real time;
+  the 狰 and other tamed beasts to raise, train and dress; a new opening;
+  格斗 with Street Fighter controls and specials for every foe.
+- **灵语:** B1, B2 and C1 units with a scene, a dialogue, practice and games;
+  VOA recordings to listen to in the lesson; an IELTS General speaking track;
+  a page of your progress. She stops when you speak over her.
+- **CFO** can make a savings rule in Settings, and says plainly what the AI
+  sees. **Photos backup** counts a photo as backed up only while its copy is
+  there.
 - **Pictures come from Linggen Cloud.** Ask Ling for a drawing and Linggen
   Cloud draws it with qwen-image-3.0 — square, portrait or landscape — for
   subscribers, $0.03 a picture from the same allowance. Without a
   subscription she says so in one line. The local picture model (FLUX) and
   drawing through a ChatGPT sign-in are gone, and so is the Models page's
-  drawing choice: a `[uses] draw` line in `linggen.runtime.toml` must be
-  removed by hand.
+  drawing choice.
+
+**Also**
+
+- **A memory saved while Linggen starts is no longer called failed.** For the
+  first seconds after a start, a page or a phone could be told a write failed
+  though it was kept, and send it twice. It now hears that it is saved.
+- **Linux:** a new install brings no apps by itself; add one with
+  `ling skills add <name> --global`.
 
 ## [3.1.0] - 2026-12-13 — the task wall, and voice in every chat on the Mac
 
