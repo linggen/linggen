@@ -174,8 +174,8 @@ async fn a_change_of_config_leaves_a_members_tuned_recall() {
     assert_eq!(engine.cfg.memory_recall_count, 1);
 }
 
-/// The lock. The session engines are dropped with their session
-/// (`remove_session_engine`) and at no other time: a settings, models or
+/// The lock. A session's engines are dropped in one place (`renew_engines_of`):
+/// with their session, and when it changes hands (`session_spec::hands`), at no other time: a settings, models or
 /// skills change is `mark_settings_changed` / `mark_skills_changed`, and each
 /// engine reads it at its next turn (`read_changes_if_any`). The field is
 /// private to `engine::agent`; this holds the module itself to it.
@@ -200,7 +200,7 @@ fn session_engines_are_never_cleared_by_a_change() {
     assert_eq!(
         drops.len(),
         1,
-        "session engines are dropped only with their session (`remove_session_engine`). A \
+        "session engines are dropped in one place (`renew_engines_of`), with their session or when it changes hands. A \
          change of settings, models or skills goes through `mark_settings_changed` / \
          `mark_skills_changed` and each engine reads it at its next turn \
          (`read_changes_if_any`). Found: {drops:#?}"

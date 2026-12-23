@@ -81,7 +81,7 @@ async fn take_over(manager: &AgentManager, session: &str) -> anyhow::Result<bool
     }
     SessionPermissions::lay_the_runs_aside(&store.session_dir(session))?;
     store.edit(session, hands::take)?;
-    manager.renew_session_engines(session).await;
+    manager.renew_engines_of(session).await;
     tracing::info!("[hands] {session} is the person's: Ling answers there");
     Ok(true)
 }
@@ -101,7 +101,7 @@ pub(crate) async fn give_back(manager: &AgentManager, session: &str) -> anyhow::
     if !store.edit(session, hands::give_back)? {
         return Ok(false);
     }
-    manager.renew_session_engines(session).await;
+    manager.renew_engines_of(session).await;
     tracing::info!("[hands] {session} is its caller's again");
     Ok(true)
 }

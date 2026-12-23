@@ -775,10 +775,7 @@ impl AgentManager {
 
     /// Remove a session's engines when the session is deleted.
     pub async fn remove_session_engine(&self, session_id: &str) {
-        self.session_engines
-            .lock()
-            .await
-            .retain(|(sid, _, _), _| sid != session_id);
+        self.renew_engines_of(session_id).await;
         self.session_turns.lock_ok().remove(session_id);
         self.session_floors.lock_ok().remove(session_id);
     }
@@ -786,7 +783,7 @@ impl AgentManager {
     /// Drop a session's engines, whose session changed under them
     /// (`session_spec::hands`): the next turn builds them from its record and
     /// its file. Its line of turns stays — the caller holds the turn lock.
-    pub async fn renew_session_engines(&self, session_id: &str) {
+    pub async fn renew_engines_of(&self, session_id: &str) {
         self.session_engines.lock().await.retain(|(sid, _, _), _| sid != session_id);
     }
 
