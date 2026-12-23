@@ -63,7 +63,7 @@ impl FilterDTO {
             origin: self.from,
             since: self.since,
             until: self.until,
-            life_before: None,
+            written_before: None,
             written_since: None,
             tier: self.tier,
             status: self.status.into_iter().collect(),
@@ -183,10 +183,10 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     // number; the daemon owns the live value and applies it here.
     // An explicit `until`/`older_than` from the caller wins (caller knows
     // best); we only fill in when nothing is set.
-    let mut life_before = None;
+    let mut written_before = None;
     if req.filters.past_ttl && req.filters.until.is_none() {
         let cfg = crate::ops::config::load(&state.data_dir).await;
-        life_before =
+        written_before =
             Some(chrono::Utc::now() - chrono::Duration::days(cfg.episodic_ttl_days as i64));
     }
     // `past_ttl` is an episodic-TTL concept and the tool schema promises
@@ -202,7 +202,7 @@ pub(in crate::ops) async fn list(state: &Memory, mut req: ListRequest) -> Result
     if unjudged.is_some() {
         filters.status_not = super::settle::scanned(filters.account.clone()).status_not;
     }
-    filters.life_before = life_before;
+    filters.written_before = written_before;
     let sort = req.sort.into();
     let mut combined = Vec::new();
     // For each in-scope store, pull `limit + offset` rows so the post-

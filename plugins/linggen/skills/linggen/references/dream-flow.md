@@ -119,7 +119,7 @@ has one.
    representative; the rest simply age out later.
 4. **Judge each cluster** — promote, merge, or skip:
    - **Promote** what is about the person or how they work everywhere
-     and will hold for months (biography, cross-project preference,
+     and will hold for months (biography, a life event, cross-project preference,
      standing rule, re-hit gotcha, run learning): `memory_add` with the row's
      content **verbatim**, its `type`/`from`, `tier=semantic`
      (always explicit — an omitted tier lands episodic), `occurred_at`
@@ -141,7 +141,11 @@ has one.
      X", "pushed Y") fail: skip, or fold into the state row they
      evidence. A plan, price, release decision, go-ahead or progress
      report stays short-term even in the user's words; in doubt, leave
-     it short-term. Only Linggen's own dream may promote: a promotion
+     it short-term. **Life events are the exception.** A life event (a
+     move, job, birth, marriage, illness) lasts too: its own row,
+     with date, places and reason. So promote it, told once or not, in
+     its own words with all of them, also when a row already says the state it led to.
+     Only Linggen's own dream may promote: a promotion
      answered `placed` (it landed short-term) did not happen — stop
      there, mark nothing done, and tell the user the engine's dream
      has to run it. Refused as too long (a long-term row holds at most 600

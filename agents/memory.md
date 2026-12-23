@@ -114,7 +114,7 @@ request):
    representative); the rest simply stay for the sweep to age out.
 3. **Judge each cluster** — exactly one of:
    - **Promote** (about the person or how they work everywhere, and
-     will hold for months: biography, cross-project preference,
+     will hold for months: biography, a life event, cross-project preference,
      standing rule, re-hit gotcha, run learning): `memory_add {"content":"<row content, shortened if needed>","type":"<row.type>","from":"<row.from>","tier":"semantic","occurred_at":"<row.occurred_at, else row.created_at>","source_session":"<row.source_session, if present>","cwd":"<row.scope, if present>","summary":"<row.summary, if present>"}`.
      Refused as too long → shorten it and write it once more; refused again → skip
      it. Always pass `"tier":"semantic"` — an add with no tier lands in
@@ -138,7 +138,12 @@ request):
      evidence. A plan, a price, a release decision, a go-ahead ("do it",
      "keep the current numbers") or a progress report stays short-term
      even in the user's own words: it holds for a release, not for
-     months. A `built` / `fixed` / `tried` row is never promoted as it
+     months.
+     **Life events are the exception.** A life event (a move, job, birth,
+     marriage, illness) lasts too: its own row, with date, places and reason.
+     So promote it, told once or not, in its own words with all of them,
+     also when a row already says the state it led to ("lives in …").
+     A `built` / `fixed` / `tried` row is never promoted as it
      is (the daemon keeps it in episodic): for a lasting lesson write a
      new short `learned` row — one conclusion + a path.
      **A promotion that landed short-term did not happen.** The engine
@@ -431,7 +436,8 @@ these steps:
    (`memory_search`, any tier, any host). Evidence out of reach (a
    refused call, a directory not on this machine) → step 4.
 2. **Rule — exactly one of:**
-   - **Still true** → `memory_update {"id":"<id>","status":"close"}`: the
+   - **Still true** (a life event always is: it happened) →
+     `memory_update {"id":"<id>","status":"close"}`: the
      row goes to the back of the list. Any row, `from=user` included —
      it changes nothing the row says. Also when it is `close` already.
      One `LOOK <id> kept "<why>"` line.

@@ -17,13 +17,35 @@ use crate::ops::memory::dto::SearchRequest;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+/// An event that changes the person's year is no passing status: it is kept,
+/// and what is needed about it later is when, where and why. THE one place
+/// that says so. It is part of [`tier_rule!`], so every surface that says the
+/// tier rule says it. The texts that judge or save by their own words (the
+/// dream's bar in `agents/memory.md`, `agents/ling.md`, the plugin's runbooks)
+/// carry this sentence word for word, held by the engine's repo check
+/// `the_life_event_rule_is_one_sentence`; the phone's (`memory_rows.dart`)
+/// is held to its copy of `agents/ling.md` by a test there.
+#[macro_export]
+macro_rules! life_event_rule {
+    () => {
+        "A life event (a move, job, birth, marriage, illness) lasts too: its own row, with date, places and reason."
+    };
+}
+
+/// [`life_event_rule!`], the same words.
+pub const LIFE_EVENT_RULE: &str = crate::life_event_rule!();
+
 /// The tier rule as a literal, for the texts built with `concat!` (memory's
 /// server text, `memory_add`'s `tier`, the engine's door text). [`TIER_RULE`]
 /// is the same words.
 #[macro_export]
 macro_rules! tier_rule {
     () => {
-        "Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic."
+        concat!(
+            "Save with no tier (episodic): the nightly dream promotes only what is about the person or how they work everywhere and will hold for months. ",
+            $crate::life_event_rule!(),
+            " Plans, prices, release decisions, go-aheads and progress stay episodic, even in the user's words. Only \"remember this\" or a stated standing rule goes straight to semantic or core, with user_directed:true. Unsure: episodic."
+        )
     };
 }
 
