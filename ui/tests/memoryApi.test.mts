@@ -158,9 +158,9 @@ test('the wall asks for the manager brief with its tasks, and saves it through t
   }));
   const read = await memory.tasks(undefined, true);
   assert.equal(read.brief, 'the default');
-  assert.deepEqual(sent[0], { path: '/api/memory/tasks', body: { count: 100, brief: true } });
+  assert.deepEqual(sent[0], { path: '/api/memory/tasks', body: { count: 1000, brief: true } });
   await memory.tasks('close');
-  assert.deepEqual(sent[1].body, { task_status: 'close', count: 100 }, 'no brief unless asked');
+  assert.deepEqual(sent[1].body, { task_status: 'close', count: 1000 }, 'no brief unless asked');
   assert.deepEqual(await memory.saveBrief('Run the wall.'), { text: 'Run the wall.', isDefault: false });
   assert.deepEqual(sent[2], { path: '/api/memory/task_brief', body: { text: 'Run the wall.' } });
 });

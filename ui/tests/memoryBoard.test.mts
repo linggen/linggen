@@ -139,8 +139,8 @@ test('the wall reads the store\'s task lists, and a move sends the status with i
   await memory.tasks('close');
   await memory.update('T1', { status: 'todo', log_line: 'the vet moved the visit' });
   assert.deepEqual(sent, [
-    { path: '/api/memory/tasks', body: { count: 100 } },
-    { path: '/api/memory/tasks', body: { task_status: 'close', count: 100 } },
+    { path: '/api/memory/tasks', body: { count: 1000 } },
+    { path: '/api/memory/tasks', body: { task_status: 'close', count: 1000 } },
     { path: '/api/memory/update', body: { id: 'T1', user_directed: true, status: 'todo', log_line: 'the vet moved the visit' } },
   ]);
 });

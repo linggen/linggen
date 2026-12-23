@@ -23,8 +23,10 @@ use std::path::Path;
 
 
 /// How many `task_get` lists when the caller names no count, and the most.
+/// The most is the wall page's need (`TASKS_MAX` in `memoryApi.mts`): a busy
+/// week closes more than 200 tasks, and the page counts what it is given.
 const DEFAULT_COUNT: usize = 20;
-const MAX_COUNT: usize = 100;
+const MAX_COUNT: usize = 1000;
 
 /// Untouched this many days, a task is marked so.
 const UNTOUCHED_DAYS: i64 = 2;
@@ -1001,6 +1003,17 @@ mod tests {
             .await
             .and_then(|reply| reply.into_result());
         assert!(refused.is_err());
+    }
+
+    /// The wall counts what it is given: 100 stood as "done this week" for good (2026-12-23).
+    #[tokio::test]
+    async fn a_busy_weeks_closed_tasks_are_all_listed_when_asked() {
+        let (_dir, state) = scratch().await;
+        let done: Vec<Row> = (0..130).map(|i| task(&format!("Job {i}"), Status::Close, 0)).collect();
+        state.episodic.insert(&done).await.unwrap();
+        let out = get(&state, json!({ "task_status": "close", "count": 1000 })).await;
+        assert_eq!(out["tasks"].as_array().unwrap().len(), 130);
+        assert!(out.get("more").is_none());
     }
 
     #[tokio::test]
