@@ -93,7 +93,8 @@ phone_lingjing_tests() { # ref
   json="$RUN/phone-lingjing-tests.json"
   # The tests that read the skills themselves (LINGJING_SKILLS, else ../skills — absent beside a scratch worktree) get this ref;
   # those that compare with the engine get this checkout (LINGGEN_DIR), or they skip.
-  (cd "$mob" && "$flutter" pub get >/dev/null 2>&1 && LINGJING_SKILLS="$sk" LINGGEN_DIR="$REPO" "$flutter" test --reporter json --concurrency="${GATE_FLUTTER_CONCURRENCY:-2}" $(cd "$mob" && ls test/lingjing_*_test.dart)) >"$json" 2>"$RUN/phone-lingjing-tests.err"
+  # The *_shots_test.dart files only draw pictures for a person, and only when asked: left out, so a skip here means a real gap.
+  (cd "$mob" && "$flutter" pub get >/dev/null 2>&1 && LINGJING_SKILLS="$sk" LINGGEN_DIR="$REPO" "$flutter" test --reporter json --concurrency="${GATE_FLUTTER_CONCURRENCY:-2}" $(cd "$mob" && ls test/lingjing_*_test.dart | grep -v '_shots_test\.dart$')) >"$json" 2>"$RUN/phone-lingjing-tests.err"
   skipped="$(grep '"type":"testDone"' "$json" | grep -c '"skipped":true')"
   failed="$(grep '"type":"testDone"' "$json" | grep -c '"result":"\(failure\|error\)"')"
   passed="$(grep '"type":"testDone"' "$json" | grep '"hidden":false' | grep '"skipped":false' | grep -c '"result":"success"')"
