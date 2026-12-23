@@ -620,7 +620,7 @@ impl ModelManager {
     /// yes is how a caller comes to offer a camera that fails at send time,
     /// which is the failure this check exists to prevent. So an unrecognised
     /// model is treated as blind, and says so with the models that are not.
-    pub(super) fn declared_or_guessed_vision(tags: &[String], model_name: &str) -> bool {
+    pub fn declared_or_guessed_vision(tags: &[String], model_name: &str) -> bool {
         if tags.iter().any(|t| t.eq_ignore_ascii_case("no-vision")) {
             return false;
         }

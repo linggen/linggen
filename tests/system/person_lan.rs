@@ -1197,3 +1197,40 @@ async fn a_phone_unpairs_itself_by_its_install_id() {
     assert!(left.contains("phone-other"), "only its own row goes: {left}");
     assert_eq!(lan.status("/api/pair/me", Some(TOKEN)).await, 401, "its token no longer opens the Mac");
 }
+
+/// The language is set by its own route, the rest of the config left as it
+/// is now; someone who may not save the config may not set it either.
+#[tokio::test]
+async fn the_language_is_set_alone_and_by_whoever_may_save_the_config() {
+    let w = World::start(Setup { lan: true, ..Setup::default() }).await;
+    pair_friends_phone_with(&w, json!({"contract": 1, "permission": "edit"}));
+    let mut config = w.api.get("/api/config").await;
+    config["agent"]["max_iters"] = json!(77);
+    w.api.post("/api/config", config).await;
+
+    let set = w.api.post("/api/user/language", json!({"setting": "zh-Hans"})).await;
+    assert_eq!((&set["setting"], &set["language"]), (&json!("zh-Hans"), &json!("zh-Hans")));
+    let mut after = w.api.get("/api/config").await;
+    assert_eq!((&after["language"], &after["agent"]["max_iters"]), (&json!("zh-Hans"), &json!(77)));
+
+    let lan = Lan::new(&w);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while lan.status("/api/pair/me", Some(TOKEN)).await != 200 {
+        assert!(std::time::Instant::now() < deadline, "the phone is not known");
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    }
+    assert_eq!(lan.get("/api/user/language").await["setting"], "zh-Hans", "read by anyone");
+    for path in ["/api/user/language", "/api/config"] {
+        let (status, _) = lan.send(reqwest::Method::POST, path, Some(json!({"setting": "en"}))).await;
+        assert_eq!(status, 403, "{path}");
+    }
+    for bad in [json!({}), json!({"setting": 3}), json!({"setting": ""}), json!({"setting": "auto"}), json!({"setting": "en\nx"})] {
+        let resp = lan.client.post(format!("http://127.0.0.1:{}/api/user/language", w.engine.port)).json(&bad).send().await.unwrap();
+        assert_eq!(resp.status().as_u16(), 400, "{bad}");
+    }
+    assert_eq!(w.api.get("/api/user/language").await["setting"], "zh-Hans");
+
+    w.api.post("/api/user/language", json!({"setting": null})).await;
+    after = w.api.get("/api/config").await;
+    assert_eq!((&after["language"], &after["agent"]["max_iters"]), (&Value::Null, &json!(77)));
+}

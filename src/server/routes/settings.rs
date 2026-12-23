@@ -13,8 +13,8 @@ use crate::server::api::agents::{
 };
 use crate::server::api::config::{
     get_codex_auth_status, get_codex_usage, get_config_api,
-    get_credentials_api, get_signed_in_default, start_codex_auth_login, update_config_api,
-    update_credentials_api,
+    get_credentials_api, get_signed_in_default, set_user_language, start_codex_auth_login,
+    update_config_api, update_credentials_api,
 };
 use crate::server::api::marketplace::{
     builtin_skills_install, builtin_skills_list, community_search, marketplace_install,
@@ -110,7 +110,7 @@ pub(super) fn routes() -> Routes {
         .route("/api/status", get(get_status_api))
         .route("/api/account", get(get_account))
         .route("/api/user/name", get(get_user_name))
-        .route("/api/user/language", get(get_user_language))
+        .route("/api/user/language", get(get_user_language).post(set_user_language))
         .route("/api/account/login", post(post_account_login))
         .route("/api/account/callback", get(get_account_callback))
         .route("/api/account/logout", post(post_account_logout))

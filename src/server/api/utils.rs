@@ -39,7 +39,8 @@ pub(crate) async fn get_user_name(
 
 /// GET /api/user/language — the language Linggen writes in for the person.
 /// `language` is the effective tag (the setting, else the Mac's, else "en");
-/// `setting` is the explicit choice, null for Auto.
+/// `setting` is the explicit choice, null for Auto. Set by
+/// `config::set_user_language`.
 pub(crate) async fn get_user_language() -> impl IntoResponse {
     axum::Json(json!({
         "language": crate::language::effective(),

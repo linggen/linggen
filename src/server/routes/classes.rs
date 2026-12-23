@@ -179,6 +179,8 @@ pub(crate) const CLASSES: &[(&str, &str, RouteClass)] = &[
     ("DELETE", "/api/providers/{id}/models/{model_id}", At(Admin)),
     ("GET", "/api/config", At(Admin)),
     ("POST", "/api/config", At(Admin)),
+    // One field of the config, so the config's own class.
+    ("POST", "/api/user/language", At(Admin)),
     ("GET", "/api/credentials", At(Admin)),
     ("PUT", "/api/credentials", At(Admin)),
     ("GET", "/api/auth/codex/status", At(Admin)),

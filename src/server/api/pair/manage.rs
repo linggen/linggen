@@ -93,26 +93,30 @@ pub(super) fn resolve_model_catalog(
             if crate::provider::models::chatgpt_catalog::is_builtin(id) {
                 return serde_json::json!({ "id": id, "kind": "oauth" });
             }
-            match config.chat_models().find(|m| &m.id == id) {
-                Some(m) if m.sign_in() == crate::config::SignIn::LinggenAccount => {
-                    serde_json::json!({ "id": id, "kind": "cloud" })
-                }
-                Some(m) if m.provider_kind() == crate::config::ProviderKind::Ollama => {
-                    serde_json::json!({ "id": id, "kind": "local" })
-                }
-                Some(m) if m.signs_in_with_chatgpt() => {
-                    serde_json::json!({ "id": id, "kind": "oauth", "model": m.model })
-                }
-                Some(m) => serde_json::json!({
+            let Some(m) = config.chat_models().find(|m| &m.id == id) else {
+                return serde_json::json!({ "id": id, "kind": "unknown" });
+            };
+            let mut row = if m.sign_in() == crate::config::SignIn::LinggenAccount {
+                serde_json::json!({ "id": id, "kind": "cloud" })
+            } else if m.provider_kind() == crate::config::ProviderKind::Ollama {
+                // Never run from a phone: whether it sees is not told.
+                return serde_json::json!({ "id": id, "kind": "local" });
+            } else if m.signs_in_with_chatgpt() {
+                serde_json::json!({ "id": id, "kind": "oauth", "model": m.model })
+            } else {
+                serde_json::json!({
                     "id": id,
                     "kind": "byok",
                     "model": m.model,
                     "provider": m.provider,
                     "base_url": m.url,
                     "key": crate::credentials::resolve_api_key(m, &creds),
-                }),
-                None => serde_json::json!({ "id": id, "kind": "unknown" }),
-            }
+                })
+            };
+            // The person's own tags decide it, which a phone cannot read
+            // from a name; a built-in's name is enough there.
+            row["vision"] = crate::provider::models::ModelManager::declared_or_guessed_vision(&m.tags, &m.model).into();
+            row
         })
         .collect()
 }
@@ -373,10 +377,24 @@ mod tests {
         ];
         let allow = ["my-sol".to_string(), "my-claude".to_string(), "gpt-6-luna".to_string()];
         let got = resolve_model_catalog(&allow, &cfg);
-        assert_eq!(got[0], serde_json::json!({"id": "my-sol", "kind": "oauth", "model": "gpt-9-sol"}));
+        assert_eq!(got[0], serde_json::json!({"id": "my-sol", "kind": "oauth", "model": "gpt-9-sol", "vision": true}));
         assert_eq!(got[1]["kind"], "byok");
         assert_eq!(got[1]["model"], "claude-next");
         assert_eq!(got[2], serde_json::json!({"id": "gpt-6-luna", "kind": "oauth"}));
+    }
+
+    /// Whether a model sees is the person's tag first: a phone has only the
+    /// name, and would guess wrong here both ways.
+    #[test]
+    fn the_phone_is_told_which_models_see() {
+        let mut cfg = crate::config::Config::default();
+        let mut sees = configured("home-eye", "openai", "some-local-thing", None);
+        sees.tags = vec!["vision".into()];
+        let mut blind = configured("my-claude", "anthropic", "claude-next", None);
+        blind.tags = vec!["no-vision".into()];
+        cfg.models = vec![sees, blind];
+        let got = resolve_model_catalog(&["home-eye".into(), "my-claude".into()], &cfg);
+        assert_eq!((&got[0]["vision"], &got[1]["vision"]), (&true.into(), &false.into()));
     }
 
     /// A `chatgpt` provider signs in with ChatGPT whatever its auth mode
@@ -387,7 +405,7 @@ mod tests {
         let mut cfg = crate::config::Config::default();
         cfg.models = vec![configured("plain-sol", "chatgpt", "gpt-9-sol", None)];
         let got = resolve_model_catalog(&["plain-sol".to_string()], &cfg);
-        assert_eq!(got[0], serde_json::json!({"id": "plain-sol", "kind": "oauth", "model": "gpt-9-sol"}));
+        assert_eq!(got[0], serde_json::json!({"id": "plain-sol", "kind": "oauth", "model": "gpt-9-sol", "vision": true}));
     }
 
     /// The phone takes the ChatGPT client version and what every older id
