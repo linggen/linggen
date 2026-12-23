@@ -304,3 +304,33 @@ async fn a_replica_learns_its_primarys_home_on_the_pull() {
     );
     assert_eq!(contents(&b).await, ["Alex keeps bees"]);
 }
+
+/// What the primary's dream says a fact is for reaches a replica on its next
+/// pull, vector and all, though the fact itself was not edited; so the replica
+/// finds it as the primary does. The replica is refused the dream's verb.
+#[tokio::test]
+async fn what_a_fact_is_for_reaches_a_replica() {
+    let (a, b, _front) = paired().await;
+    let row = a
+        .add(json!({"content": "Alex moved in June", "tier": "semantic", "user_directed": true}))
+        .await;
+    ling_mem::replica::sync_once(&b.state).await;
+    let id = row["id"].as_str().unwrap();
+    let said = json!({"rows": [{"id": id, "keywords": ["relocation"], "uses": ["taxes"]}]});
+    let (status, _) = b.call("cues", said.clone()).await;
+    assert_ne!(status, 200, "the primary's alone");
+    a.ok("cues", said).await;
+    ling_mem::replica::sync_once(&b.state).await;
+    let [here, there] = [&a, &b].map(|m| std::sync::Arc::clone(&m.state));
+    let (here, there) = (
+        here.store.get(id).await.unwrap().unwrap(),
+        there.store.get(id).await.unwrap().unwrap(),
+    );
+    assert_eq!(there.uses, ["taxes"]);
+    assert_eq!(there.keywords, ["relocation"]);
+    assert!(there.keywords_vector.is_some());
+    assert_eq!(there.keywords_vector, here.keywords_vector);
+    assert_eq!(there.updated_at, None);
+    let found = b.ok("list", json!({"uses": ["taxes"]})).await;
+    assert_eq!(found[0]["id"], json!(id));
+}
