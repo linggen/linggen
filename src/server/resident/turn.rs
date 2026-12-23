@@ -612,14 +612,14 @@ fn ready_for_turn(
     policy
 }
 
-/// Her recall, tuned from the Pet settings (default: one high-relevance
-/// record at ≥0.8) — on her engine's own cfg, in any session she speaks in,
+/// Her recall, tuned from the Pet settings (default: one record, at
+/// memory's own bars) — on her engine's own cfg, in any session she speaks in,
 /// so Ling's full-store recall is untouched.
 pub(crate) fn tune_companion(
     engine: &mut crate::engine::AgentEngine,
     pet: &crate::config::PetConfig,
 ) {
-    engine.tune_recall(pet.recall_count.max(1), Some(pet.recall_min_score));
+    engine.tune_recall(pet.recall_count.max(1), pet.chosen_recall_bar());
 }
 
 /// Resolve Yinyue's model from the `pet.model` setting. An explicit id wins;

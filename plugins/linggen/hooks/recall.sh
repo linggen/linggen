@@ -30,8 +30,8 @@ cwd="$(printf '%s' "$input"   | jq -r '.cwd    // empty' 2>/dev/null || true)"
 # ("ok") recalls no rows; memory decides that too.
 topk="${LINGGEN_RECALL_TOPK:-3}"
 to="${LINGGEN_RECALL_TIMEOUT:-3}"
-# No hardcoded floor: with no `min_score` memory applies its store-wide
-# `recall_min_score` (one selectivity shared by all hosts). Set
+# No hardcoded floor: with no `min_score` memory applies its own
+# bars (one selectivity shared by all hosts). Set
 # LINGGEN_RECALL_MIN_SCORE to tighten it per host; `min_score` is
 # deliberately absent from the advertised schema (a *model* guessing a
 # threshold narrows recall to zero), and this hook is a program.

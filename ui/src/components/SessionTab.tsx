@@ -149,7 +149,7 @@ export const SessionTab: React.FC<{
           </Field>
           <Field
             label="Inject score"
-            hint="Lowest match a memory needs to be added. Default 0.7."
+            hint="Lowest match a memory needs to be added. Default 0.7, facts about you 0.5."
             details="Cosine similarity plus a keyword boost. Below it, a memory is never shown. Range 0–1."
           >
             <NumberInput min={0} max={1} step={0.05} value={a.memory_inject_min_score ?? 0.7} onCommit={(v) => set({ memory_inject_min_score: v })} />

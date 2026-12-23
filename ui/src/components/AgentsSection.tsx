@@ -146,7 +146,7 @@ export const AgentsSection: React.FC<{
               <Field label="Recall count" hint="Memories she gets each turn. Default 1." details="Kept tight so she stays quick. Range 1–20.">
                 <NumberInput integer min={1} max={20} value={her.recall_count ?? 1} onCommit={(v) => setHer({ recall_count: v })} />
               </Field>
-              <Field label="Threshold score" hint="Lowest match a memory needs to reach her. Default 0.8." details="Higher means sharper, fewer memories. Range 0–1.">
+              <Field label="Threshold score" hint="Lowest match a memory needs to reach her. At the default 0.8: work 0.7, facts about you 0.5." details="Higher means sharper, fewer memories. Range 0–1.">
                 <NumberInput min={0} max={1} step={0.05} value={her.recall_min_score ?? 0.8} onCommit={(v) => setHer({ recall_min_score: v })} />
               </Field>
               <Field label="Unprompted lines" hint="Most lines she says unasked in an hour. Default 6; 0 is none." details="Glances, app moments and her notes count. Replies never do.">

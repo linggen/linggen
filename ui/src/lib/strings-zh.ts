@@ -461,7 +461,7 @@ export const ZH: Record<string, string> = {
   'This Mac only. Muted, she still writes every line.': '只对这台 Mac。静音后她仍会写出每一句。',
   'Memories she gets each turn. Default 1.': '她每轮获得的记忆条数。默认 1。',
   'Kept tight so she stays quick. Range 1–20.': '保持少量，她才能快。范围 1–20。',
-  'Lowest match a memory needs to reach her. Default 0.8.': '记忆要到达她所需的最低匹配度。默认 0.8。',
+  'Lowest match a memory needs to reach her. At the default 0.8: work 0.7, facts about you 0.5.': '记忆要到达她所需的最低匹配度。保持默认 0.8 时：工作 0.7，关于你的事 0.5。',
   'Higher means sharper, fewer memories. Range 0–1.': '越高越精准，记忆越少。范围 0–1。',
   'New agent filename (example: reviewer.md):': '新智能体文件名（例如 reviewer.md）：',
   'Invalid markdown frontmatter.': 'markdown frontmatter 无效。',
@@ -508,7 +508,7 @@ export const ZH: Record<string, string> = {
   'What Ling recalls each turn. Yinyue\'s recall is set under Agents.': 'Ling 每轮回忆什么。银月的回忆在“智能体”里设置。',
   'Memories added to each turn. Default 3.': '每轮加入的记忆条数。默认 3。',
   'The top matches after project filtering. Range 1–20.': '按项目筛选后的最佳匹配。范围 1–20。',
-  'Lowest match a memory needs to be added. Default 0.7.': '记忆被加入所需的最低匹配度。默认 0.7。',
+  'Lowest match a memory needs to be added. Default 0.7, facts about you 0.5.': '记忆被加入所需的最低匹配度。默认 0.7，关于你的事 0.5。',
   'Cosine similarity plus a keyword boost. Below it, a memory is never shown. Range 0–1.': '余弦相似度加关键词加成。低于它的记忆不会出现。范围 0–1。',
   // ── Models ──
   'Models': '模型',

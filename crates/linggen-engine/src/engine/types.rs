@@ -177,8 +177,8 @@ pub struct EngineConfig {
     /// Per-row relevance floor for per-turn auto-recall — ling-mem gates
     /// its hybrid score (cosine + keyword boost) against this. Rows
     /// below the floor are dropped by ling-mem before reaching the
-    /// engine; nothing weaker is injected or shown. `None` = defer to the
-    /// daemon's store-wide `recall_min_score`. See `config::AgentConfig`.
+    /// engine; nothing weaker is injected or shown. `None` = nobody chose one:
+    /// memory's own bars. See `config::AgentConfig::chosen_recall_bar`.
     pub memory_inject_min_score: Option<f32>,
     /// Recalled rows injected per turn — the top-K cap applied after the
     /// project-scope filter. See `config::AgentConfig::memory_recall_count`.
@@ -213,7 +213,7 @@ impl EngineConfig {
             consumer_allowed_skills: None,
             compact_threshold_default: config.agent.compact_threshold,
             compact_instructions: None,
-            memory_inject_min_score: config.agent.memory_inject_min_score,
+            memory_inject_min_score: config.agent.chosen_recall_bar(),
             memory_recall_count: config.agent.memory_recall_count,
             recall_tuned: false,
             model_effort: Default::default(),
@@ -234,7 +234,7 @@ impl EngineConfig {
         self.compact_threshold_default = config.agent.compact_threshold;
         self.compact_instructions = config.agent.standing_compact_instructions();
         if !self.recall_tuned {
-            self.memory_inject_min_score = config.agent.memory_inject_min_score;
+            self.memory_inject_min_score = config.agent.chosen_recall_bar();
             self.memory_recall_count = config.agent.memory_recall_count;
         }
     }

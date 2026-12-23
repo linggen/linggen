@@ -1,5 +1,6 @@
 use crate::util::default_true;
 use anyhow::Result;
+use ling_mem::memory::bars;
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -137,7 +138,8 @@ pub struct PetConfig {
     /// Memories injected per pet turn — kept tight for a snappy companion.
     #[serde(default = "default_pet_recall_count")]
     pub recall_count: usize,
-    /// Per-row cosine score floor for her auto-recall.
+    /// Per-row score floor for her auto-recall. The default is no choice, as
+    /// Ling's; read it through [`PetConfig::chosen_recall_bar`].
     #[serde(default = "default_pet_recall_min_score")]
     pub recall_min_score: f32,
     /// LLM model for the companion. "auto" = the metered Linggen Cloud model for
@@ -207,8 +209,17 @@ fn default_pet_model() -> String {
 fn default_pet_recall_count() -> usize {
     1
 }
+const PET_RECALL_MIN_SCORE: f32 = 0.8;
+
 fn default_pet_recall_min_score() -> f32 {
-    0.8
+    PET_RECALL_MIN_SCORE
+}
+
+impl PetConfig {
+    /// The recall bar the person chose for her, or `None`: memory's own bars.
+    pub fn chosen_recall_bar(&self) -> Option<f32> {
+        bars::chosen(self.recall_min_score, PET_RECALL_MIN_SCORE)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -438,8 +449,9 @@ pub struct AgentConfig {
     /// Per-row relevance floor for per-turn auto-recall, as an OVERRIDE of
     /// the ling-mem daemon's store-wide `recall_min_score`. The daemon gates
     /// its HYBRID score (cosine + IDF keyword boost), not the raw cosine.
-    /// Default 0.7. `None` (explicit, not the default) = defer to the
-    /// daemon's configured floor (the engine omits `min_score`). Range 0.0–1.0.
+    /// The default 0.7 and `None` are no choice: memory then holds each kind
+    /// of row to its own bar (`ling_mem::memory::bars`). Read it through
+    /// [`AgentConfig::chosen_recall_bar`]. Range 0.0–1.0.
     #[serde(default = "default_memory_inject_min_score")]
     pub memory_inject_min_score: Option<f32>,
 
@@ -483,6 +495,12 @@ pub enum DefaultApproval {
 }
 
 impl AgentConfig {
+    /// The recall bar the person chose, or `None`: memory's own bars.
+    pub fn chosen_recall_bar(&self) -> Option<f32> {
+        self.memory_inject_min_score
+            .and_then(|bar| bars::chosen(bar, bars::WORK_BAR))
+    }
+
     /// `compact_instructions` as every summary takes it: trimmed, and `None`
     /// when unset or blank.
     pub fn standing_compact_instructions(&self) -> Option<String> {
@@ -520,7 +538,7 @@ fn default_episodic_ttl_days() -> u64 {
 }
 
 fn default_memory_inject_min_score() -> Option<f32> {
-    Some(0.7)
+    Some(bars::WORK_BAR)
 }
 
 fn default_memory_recall_count() -> usize {
@@ -1155,6 +1173,22 @@ mod tests {
             is_builtin: false,
         });
         cfg
+    }
+
+    /// A config is saved whole, so a bar at its default was chosen by nobody;
+    /// one moved counts, for Ling and for the companion.
+    #[test]
+    fn a_recall_bar_counts_only_when_someone_moved_it() {
+        let mut cfg: Config =
+            toml::from_str(&toml::to_string(&Config::default()).unwrap()).unwrap();
+        assert_eq!(cfg.agent.chosen_recall_bar(), None);
+        assert_eq!(cfg.pet.chosen_recall_bar(), None);
+        cfg.agent.memory_inject_min_score = Some(0.8);
+        cfg.pet.recall_min_score = 0.7;
+        assert_eq!(cfg.agent.chosen_recall_bar(), Some(0.8));
+        assert_eq!(cfg.pet.chosen_recall_bar(), Some(0.7));
+        cfg.agent.memory_inject_min_score = None;
+        assert_eq!(cfg.agent.chosen_recall_bar(), None);
     }
 
     #[test]

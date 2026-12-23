@@ -26,7 +26,8 @@ show_text: boolean,
  */
 recall_count: number, 
 /**
- * Per-row cosine score floor for her auto-recall.
+ * Per-row score floor for her auto-recall. The default is no choice, as
+ * Ling's; read it through [`PetConfig::chosen_recall_bar`].
  */
 recall_min_score: number, 
 /**

@@ -45,8 +45,9 @@ episodic_ttl_days: number,
  * Per-row relevance floor for per-turn auto-recall, as an OVERRIDE of
  * the ling-mem daemon's store-wide `recall_min_score`. The daemon gates
  * its HYBRID score (cosine + IDF keyword boost), not the raw cosine.
- * Default 0.7. `None` (explicit, not the default) = defer to the
- * daemon's configured floor (the engine omits `min_score`). Range 0.0–1.0.
+ * The default 0.7 and `None` are no choice: memory then holds each kind
+ * of row to its own bar (`ling_mem::memory::bars`). Read it through
+ * [`AgentConfig::chosen_recall_bar`]. Range 0.0–1.0.
  */
 memory_inject_min_score: number | null, 
 /**

@@ -303,9 +303,9 @@ async fn auto_recall_memory(
 
     // `min_score` is the per-row relevance floor (Settings → General → Memory
     // Inject Score), applied by the daemon to the HYBRID score — cosine plus
-    // keyword boost. `None` means defer to the daemon's store-wide
-    // `recall_min_score` — we omit the field and ling-mem applies its own
-    // floor, so all hosts share one selectivity. `Some(s)` overrides. Either
+    // keyword boost. `None` means nobody chose one — we omit the field and
+    // memory applies its own bars (`ling_mem::memory::bars`: lower for a fact
+    // about the person), so all hosts share them. `Some(s)` overrides. Either
     // way the daemon drops weak rows before they cross the wire; there's no
     // separate aggregate gate.
     // `skip_if_warming`: a recall never holds the turn — while memory warms
