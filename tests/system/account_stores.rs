@@ -353,8 +353,8 @@ async fn each_reads_its_own(lan: &Lan, ats: (&str, &str)) -> Vec<String> {
             format!("l-{}-photo", other.to_lowercase()),
         ];
         let assets = json!({"assets": [
-            {"localId": ids[0], "sha256": sha(&photo(own))},
-            {"localId": ids[1], "sha256": sha(&photo(other))},
+            one_file(&ids[0], &sha(&photo(own))),
+            one_file(&ids[1], &sha(&photo(other))),
         ]});
         let (status, manifest) = lan.call(token, "POST", "/api/media/manifest", assets).await;
         if status != 200
@@ -365,6 +365,12 @@ async fn each_reads_its_own(lan: &Lan, ats: (&str, &str)) -> Vec<String> {
         }
     }
     wrong
+}
+
+/// A photo of one file, as a phone declares it.
+fn one_file(id: &str, sha: &str) -> Value {
+    json!({"localId": id, "sha256": sha, "filename": "a.jpg",
+        "parts": [{"role": "current", "sha256": sha, "byteSize": 1, "filename": "a.jpg"}]})
 }
 
 /// This Mac's own reading with a receiver view is taken from no other

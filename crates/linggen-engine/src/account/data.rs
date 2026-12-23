@@ -558,6 +558,12 @@ pub struct StoreRoot {
 const HOME_MEDIA_APP: &str = "apple-shifu";
 
 impl StoreRoot {
+    /// Another account's `kind` at `dir`, for a test.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn for_test(kind: Store, dir: PathBuf) -> Self {
+        Self { kind, dir, home: false }
+    }
+
     /// Which store this is.
     pub fn kind(&self) -> Store {
         self.kind
