@@ -169,7 +169,7 @@ every manual. At an ordinary app she carries the same beside the app's own
 tools, with [fewer in hand](session.md#the-apps-tools-and-hers). The voice's hand and
 cards are built, and a live talk is opened with them
 ([session](session.md#a-live-talk)). **Not built, on purpose:** the phone's
-([why](#the-tool-catalogue)).
+(the reason is below).
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An
 entry has a name, a folder, one line, its full use, its class and where it may
