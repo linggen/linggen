@@ -29,33 +29,17 @@ fn every_event() -> Vec<LingEvent> {
     ]
 }
 
-/// The names are the phone's (`LingEvent` in linggen-mobile
-/// `services/ling_events.dart`), and three this device alone has. A copy of
-/// the phone's list, kept by hand: the two repositories share no build.
-#[test]
-fn the_names_are_shared_with_the_phone() {
-    const PHONE: [&str; 9] = [
-        "installed",
-        "updated",
-        "signedIn",
-        "macConnected",
-        "macDisconnected",
-        "signedOut",
-        "trialLow",
-        "subscribed",
-        "subscriptionEnded",
-    ];
-    const PHONE_ONLY: [&str; 2] = ["macConnected", "macDisconnected"];
+/// The events' names as the phone keeps them, sorted: those both devices
+/// have, and those this Mac alone has (`phone_facts.json` carries both).
+pub(crate) fn names_for_the_phone() -> (Vec<&'static str>, Vec<&'static str>) {
     const MAC_ONLY: [&str; 3] = ["phoneJoined", "allowanceSpent", "starterTip"];
-    let mut here: Vec<&str> = every_event().iter().map(|e| e.name()).collect();
-    let mut want: Vec<&str> = PHONE
-        .into_iter()
-        .filter(|n| !PHONE_ONLY.contains(n))
-        .chain(MAC_ONLY)
-        .collect();
-    here.sort();
-    want.sort();
-    assert_eq!(here, want);
+    let mut names: Vec<&str> = every_event().iter().map(|e| e.name()).collect();
+    names.sort();
+    names.into_iter().partition(|n| !MAC_ONLY.contains(n))
+}
+
+#[test]
+fn an_event_is_kept_by_its_name() {
     for event in every_event() {
         let kept = serde_json::to_value(&event).unwrap();
         assert_eq!(

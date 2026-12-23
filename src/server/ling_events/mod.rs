@@ -462,3 +462,5 @@ fn phone(device: &str) -> Option<words::Phone> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::names_for_the_phone;

@@ -939,8 +939,29 @@ fn kickoff(facts: &Facts) -> String {
 }
 
 #[cfg(test)]
+pub(crate) use tests::tip_order;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The topics as they come due on a Mac that has every app and has done
+    /// none of them (`phone_facts.json`).
+    pub(crate) fn tip_order() -> Vec<String> {
+        let world = TipWorld {
+            paired: false,
+            apps: TIP_APPS.map(str::to_string).to_vec(),
+            chatgpt_signed_in: false,
+            yinyue_met: false,
+        };
+        let mut j = Journey::enrolled();
+        let mut order = Vec::new();
+        while let Some(tip) = today_tip(&j, &world) {
+            j.tips_seen.insert(tip.topic.clone());
+            order.push(tip.topic);
+        }
+        order
+    }
 
     fn record(stage: Stage) -> Record {
         Record::new(stage, Settled::AtStart)

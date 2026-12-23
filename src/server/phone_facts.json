@@ -1,0 +1,33 @@
+{
+  "chatgpt": {
+    "floor_client_version": "0.169.0",
+    "floor_builtin": "gpt-6-luna"
+  },
+  "cloud_first_run_model": "qwen3.8-flash",
+  "ling_events": {
+    "shared": [
+      "installed",
+      "signedIn",
+      "signedOut",
+      "subscribed",
+      "subscriptionEnded",
+      "trialLow",
+      "updated"
+    ],
+    "mac_only": [
+      "allowanceSpent",
+      "phoneJoined",
+      "starterTip"
+    ]
+  },
+  "starter_tips": [
+    "lingjing",
+    "chatgpt",
+    "pair",
+    "lingyu",
+    "health",
+    "cfo",
+    "dj",
+    "apple-shifu"
+  ]
+}

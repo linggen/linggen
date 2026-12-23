@@ -30,6 +30,8 @@ pub(crate) mod old_claude;
 pub(crate) mod milestones;
 pub(crate) mod people;
 pub(crate) mod person;
+#[cfg(test)]
+mod phone_facts;
 mod push;
 mod quests_watch;
 mod resident;
