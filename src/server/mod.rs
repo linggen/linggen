@@ -457,6 +457,7 @@ mod tests {
                 via: None,
                 via_note: None,
                 images: Vec::new(),
+                offers: Vec::new(),
             },
             ServerEvent::SubagentSpawned {
                 parent_id: "ling".into(),

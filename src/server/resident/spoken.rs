@@ -773,6 +773,17 @@ impl Stage {
     }
 }
 
+/// What a published line carries beside her words: her offers under her
+/// labels (buttons on the bubble and on her row), and — when the line raises
+/// a condition — its key, what a "not now" or a tapped offer is answered
+/// against (`api::yinyue::answer_handler`). Offers alone (an app moment's)
+/// answer nothing.
+#[derive(Debug, Clone, Default)]
+pub(super) struct Buttons {
+    pub problem: Option<String>,
+    pub shown: Vec<crate::perception::offer::Shown>,
+}
+
 /// The one publication of an engine-started turn's line: her row in the
 /// thread, and her stage (the live cue, the bubble, the voice). Every output
 /// takes the finalizer's typed [`Line`]; staleness is the caller's check,
@@ -780,8 +791,8 @@ impl Stage {
 ///
 /// Her row lands when the session is free: while a turn runs there (a
 /// question waits inside it) the cue goes now and the row follows when the
-/// turn is over — except a condition (`problem`), which is published only
-/// with its row kept, so it can be told. `None`: nothing was published.
+/// turn is over — except a condition (`buttons.problem`), which is published
+/// only with its row kept, so it can be told. `None`: nothing was published.
 /// The window between the caller's last check and the row is accepted: two
 /// awaits at most, and the worst is a line a moment late. A routine herald's
 /// row that waits for a turn may land after the person's next message — as on
@@ -791,37 +802,45 @@ pub(super) async fn publish(
     said: Event,
     stage: &Stage,
     emotion: Option<String>,
-    problem: Option<(String, Vec<crate::perception::offer::Shown>)>,
+    buttons: Buttons,
 ) -> Option<Line> {
-    let Event { line, labels, kept } = said;
+    let Event { line, kept, .. } = said;
     let row = (stage.row_session.as_str(), stage.place.as_deref());
+    let shown = buttons.shown.as_slice();
     let mut later = false;
     if !kept && !stage.holds_lock {
         match state.manager.session_turn(&stage.row_session).try_lock_owned() {
             Ok(_turn) => {
-                if !keep_row(state, &line, &labels, row).await {
+                if !keep_row(state, &line, shown, row).await {
                     return None;
                 }
             }
-            Err(_) if problem.is_some() => {
+            Err(_) if buttons.problem.is_some() => {
                 tracing::info!("[yinyue] a condition's row cannot land while a turn runs — held, not told");
                 return None;
             }
             Err(_) => later = true,
         }
-    } else if !kept && !keep_row(state, &line, &labels, row).await {
+    } else if !kept && !keep_row(state, &line, shown, row).await {
         return None;
     }
-    crate::server::api::yinyue::emit_speak_offering(state, line.clone(), emotion, stage.at(), problem);
+    let Buttons { problem, shown } = buttons;
+    crate::server::api::yinyue::emit_speak_offering(state, line.clone(), emotion, stage.at(), problem, shown.clone());
     if later {
-        keep_row_when_free(state.clone(), line.clone(), labels, (stage.row_session.clone(), stage.place.clone()));
+        keep_row_when_free(state.clone(), line.clone(), shown, (stage.row_session.clone(), stage.place.clone()));
     }
     Some(line)
 }
 
-/// Her line copied into another chat an app moment names: a row there, no cue.
-pub(crate) async fn land_row(state: &std::sync::Arc<crate::server::ServerState>, line: &Line, session: &str) {
-    keep_row(state, line, &[], (session, None)).await;
+/// Her line copied into another chat an app moment names: a row there, no
+/// cue — with the same buttons her line carried where it was said.
+pub(crate) async fn land_row(
+    state: &std::sync::Arc<crate::server::ServerState>,
+    line: &Line,
+    shown: &[crate::perception::offer::Shown],
+    session: &str,
+) {
+    keep_row(state, line, shown, (session, None)).await;
 }
 
 /// A turn of hers the engine started in `session` (a told task end), finalized
@@ -835,36 +854,34 @@ pub(crate) async fn say_event(
         return;
     };
     let stage = Stage::of_turn(session, place);
-    publish(state, said, &stage, Some("neutral".to_string()), None).await;
+    publish(state, said, &stage, Some("neutral".to_string()), Buttons::default()).await;
 }
 
 /// The row of a cue that went out while a turn ran: kept once it is over.
 fn keep_row_when_free(
     state: std::sync::Arc<crate::server::ServerState>,
     line: Line,
-    labels: Vec<(usize, String)>,
+    shown: Vec<crate::perception::offer::Shown>,
     (session, place): (String, Option<String>),
 ) {
     tokio::spawn(async move {
         let _turn = state.manager.session_turn(&session).lock_owned().await;
-        keep_row(&state, &line, &labels, (&session, place.as_deref())).await;
+        keep_row(&state, &line, &shown, (&session, place.as_deref())).await;
     });
 }
 
-/// Her line as a row of the thread, her labels kept on it as the record of
-/// what she offered (the UI strips them out of the words) — and the live
-/// message of it. The one writer of her rows and messages: private to this
-/// file. True when the row was kept.
+/// Her line as a row of the thread — her words alone in `content`, her
+/// offers under her labels kept beside them (`ChatMsg::offers`) as the record
+/// of what she offered, which a page draws as buttons — and the live message
+/// of it. The one writer of her rows and messages, and of a row's offers:
+/// private to this file. True when the row was kept.
 async fn keep_row(
     state: &std::sync::Arc<crate::server::ServerState>,
     line: &Line,
-    labels: &[(usize, String)],
+    shown: &[crate::perception::offer::Shown],
     (session, place): (&str, Option<&str>),
 ) -> bool {
-    let mut content = line.text().to_string();
-    for (n, label) in labels {
-        content.push_str(&format!(" [offer {n}: {label}]"));
-    }
+    let content = line.text().to_string();
     let her = crate::engine::agent::COMPANION_AGENT_ID;
     let msg = crate::state_fs::sessions::ChatMsg {
         run_id: None,
@@ -882,6 +899,7 @@ async fn keep_row(
         place: place.map(str::to_string),
         heard: false,
         side: None,
+        offers: shown.to_vec(),
     };
     if let Err(e) = state.manager.global_sessions.add_chat_message(session, &msg) {
         tracing::warn!("[yinyue] her line was not kept as a row: {e}");
@@ -898,6 +916,7 @@ async fn keep_row(
         via: None,
         via_note: None,
         images: Vec::new(),
+        offers: msg.offers,
     });
     true
 }

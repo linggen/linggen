@@ -306,6 +306,10 @@ pub enum ServerEvent {
         /// them as the turn lands — no reload.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<String>,
+        /// Her offers on her line, each under her label (`ChatMsg::offers`):
+        /// the row's buttons as it lands. Only her row writer sets them.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        offers: Vec<crate::perception::offer::Shown>,
     },
     SubagentSpawned {
         parent_id: String,
@@ -613,6 +617,7 @@ impl ServerEvent {
                 via: None,
                 via_note: None,
                 images: Vec::new(),
+                offers: Vec::new(),
             }),
             AgentEvent::SubagentSpawned {
                 parent_id,

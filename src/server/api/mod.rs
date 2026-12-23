@@ -28,6 +28,7 @@ pub(super) mod permissions;
 pub(crate) mod ollama_pull;
 pub(super) mod providers;
 pub(super) mod quests;
+pub(super) mod row_meta;
 pub(super) mod rooms;
 pub(super) mod sessions;
 pub(super) mod skill_cloud;

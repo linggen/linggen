@@ -362,6 +362,7 @@ pub async fn run(
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         },
     );
 
@@ -1582,6 +1583,7 @@ mod wait_ready_tests {
             place: None,
             heard: false,
             side: None,
+            offers: Vec::new(),
         }
     }
 

@@ -572,6 +572,7 @@ pub(crate) async fn trigger_mission_core(
                     place: None,
                     heard: false,
                     side: None,
+                    offers: Vec::new(),
                 },
             );
         }

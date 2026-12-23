@@ -17,6 +17,7 @@ import { frameAllow } from '../lib/frameAllow.mts';
 import { launcherNote, type ListState } from '../lib/launcherNote.mts';
 import { setAppHost } from '../lib/appHost';
 import { cn } from '../lib/cn';
+import { viewLanding, viewMessage } from '../lib/appView.mts';
 
 /** A skill that is a web app. */
 type AppSkill = SkillInfoFull & { app: SkillAppConfig };
@@ -62,7 +63,8 @@ export function useAppTabs({ enabled, covered }: { enabled: boolean; covered: bo
   const [initialListState, setInitialListState] = useState<ListState>('loading');
   const listState = liveSkills ? 'ready' : initialListState;
   const [listTry, setListTry] = useState(0);
-  // The view each app's frame was last asked to land on (a tapped offer's `open`).
+  // The view each app's frame first loads at (a tapped offer's `open`); a frame
+  // already up is told a later view instead (lib/appView.mts).
   const [views, setViews] = useState<Record<string, string>>({});
   // What each app page last said about the companion's body (skill-spec
   // § App-mode: `linggen:companion`). A page that reloads starts from `shown`.
@@ -113,9 +115,12 @@ export function useAppTabs({ enabled, covered }: { enabled: boolean; covered: bo
       open: (name, view, unlisted) => {
         const app = appsRef.current.find((a) => a.name === name);
         if (!app || (!appListed(app) && !unlisted)) return false;
-        // A launch that names a view reloads that app's frame there: the page
-        // reads `?view=` as it loads, and what a view means is its own.
-        if (view) setViews((prev) => ({ ...prev, [name]: view }));
+        // A launch that names a view: a frame not up yet loads there
+        // (`?view=`); one already up is told, never reloaded (lib/appView.mts).
+        const frame = frames.current.get(name);
+        const landing = viewLanding(!!frame, view);
+        if (landing === 'load') setViews((prev) => ({ ...prev, [name]: view! }));
+        if (landing === 'tell') frame?.contentWindow?.postMessage(viewMessage(view!), window.location.origin);
         show(name);
         return true;
       },

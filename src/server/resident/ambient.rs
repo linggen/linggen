@@ -106,10 +106,9 @@ pub(super) async fn ambient_glance(state: &Arc<ServerState>) {
         // It is told when its line is published with a page in front, and
         // there (`wake_and_offer`): a silent reply, a failed turn or a
         // departed page leaves it due for the next glance.
-        let raised = super::triggers::Raised {
-            problem: &notice.topic,
+        let offered = super::triggers::Offered {
             offers: notice.remedy.offers(),
-            notice: &notice,
+            condition: Some((&notice.topic, &notice)),
         };
         let _ = super::triggers::wake_and_offer(
             state.clone(),
@@ -117,7 +116,7 @@ pub(super) async fn ambient_glance(state: &Arc<ServerState>) {
             ("neutral", Origin::Glance),
             Reach::SpeakOnly,
             None,
-            Some(raised),
+            offered,
         )
         .await;
         if !super::triggers::a_page_is_in_front(state) {

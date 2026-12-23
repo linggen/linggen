@@ -26,6 +26,7 @@ pub(super) fn map(event: ServerEvent, ui: Ui) -> Option<UiEvent> {
             via,
             via_note,
             images,
+            offers,
         } => {
             let cleaned = crate::engine::tool_render::sanitize_message_for_ui(&from, &content)?;
             let silent = crate::server::resident::is_silent_reply(&from, &content);
@@ -54,6 +55,7 @@ pub(super) fn map(event: ServerEvent, ui: Ui) -> Option<UiEvent> {
                         via_note,
                         silent,
                         images,
+                        offers: offers.into_iter().map(Into::into).collect(),
                     }),
             )
         }

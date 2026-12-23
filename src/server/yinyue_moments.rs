@@ -85,7 +85,15 @@ pub(crate) struct Moment {
     /// Something the person has not seen (a crop ripened while they were
     /// away): she is asked to tell it, not only to be there (`kickoff`).
     pub news: bool,
+    /// What her line may offer for it: the places its app declared under the
+    /// key the moment named (`perception::offer::declared_by`), resolved when
+    /// it was pushed. Kept moments from before offers read as none.
+    #[serde(default)]
+    pub offers: Vec<crate::perception::offer::Offer>,
 }
+
+/// At most this many offers ride one wake's line.
+const OFFERS_MAX: usize = 3;
 
 /// How long a moment waits for the person: 15 minutes, or what its app says
 /// a fact still true later (a crop that stays ripe) keeps, at most 12 hours.
@@ -256,8 +264,33 @@ pub(crate) fn kickoff(moments: &[Moment]) -> String {
             fact_lines(&news)
         );
     }
-    let ask = if news.is_empty() { WITH_THEM } else { TELL_NEWS };
-    format!("{out}{ask} {YOURS_ALONE}")
+    let ask = if news.is_empty() {
+        WITH_THEM
+    } else {
+        TELL_NEWS
+    };
+    let offers = offers_of(moments);
+    let offered = match offers.is_empty() {
+        true => String::new(),
+        false => format!(" {}.", crate::perception::offer::listed(&offers)),
+    };
+    format!("{out}{ask} {YOURS_ALONE}{offered}")
+}
+
+/// What a wake's line may offer: the moments' offers, each once, oldest
+/// first, at most [`OFFERS_MAX`]. Listed in the kickoff by these numbers
+/// (`kickoff`), bound to her labels by the same (`resident::wake_for_moment`).
+/// An asked moment offers nothing: its answer is kept by the turn itself,
+/// where no button is kept (`asked_kickoff`).
+pub(crate) fn offers_of(moments: &[Moment]) -> Vec<crate::perception::offer::Offer> {
+    let mut out: Vec<crate::perception::offer::Offer> = Vec::new();
+    for o in moments.iter().filter(|m| !m.asked).flat_map(|m| &m.offers) {
+        if !out.contains(o) {
+            out.push(o.clone());
+        }
+    }
+    out.truncate(OFFERS_MAX);
+    out
 }
 
 /// Her ask for what happened while they were in the app, watching.
@@ -470,7 +503,13 @@ async fn at_the_table(
             }
         });
     }
-    let Some(day) = super::day_session::day_for(&state.manager, &crate::server::person::owner(), app.as_deref()).await else {
+    let Some(day) = super::day_session::day_for(
+        &state.manager,
+        &crate::server::person::owner(),
+        app.as_deref(),
+    )
+    .await
+    else {
         return apart_from_the_day(state, moments);
     };
     for m in moments.iter_mut() {
@@ -487,7 +526,10 @@ fn apart_from_the_day(
     mut moments: Vec<Moment>,
 ) -> (Vec<Moment>, Option<super::resident::Table>) {
     for m in moments.iter_mut() {
-        m.session = m.session.take().filter(|sid| !super::day_session::is_day(sid));
+        m.session = m
+            .session
+            .take()
+            .filter(|sid| !super::day_session::is_day(sid));
     }
     let Some(session) = table_of(&moments) else {
         tell_unanswered(state, &moments, "apart");
@@ -505,7 +547,9 @@ fn app_of(moments: &[Moment]) -> Option<String> {
 
 /// The moments of `app`, and the rest.
 fn one_app(moments: Vec<Moment>, app: Option<&str>) -> (Vec<Moment>, Vec<Moment>) {
-    moments.into_iter().partition(|m| Some(m.app.as_str()) == app)
+    moments
+        .into_iter()
+        .partition(|m| Some(m.app.as_str()) == app)
 }
 
 /// When each session last had a conversational exchange.
@@ -554,12 +598,15 @@ pub(crate) fn converse_kickoff() -> String {
 async fn land_in_chats(
     state: &Arc<ServerState>,
     moments: &[Moment],
-    line: Option<&crate::server::resident::Line>,
+    said: Option<&(
+        crate::server::resident::Line,
+        Vec<crate::perception::offer::Shown>,
+    )>,
     table: Option<&str>,
 ) {
     let companion = crate::engine::agent::COMPANION_AGENT_ID;
-    for (sid, wants_reply) in landings(moments, line.is_some()) {
-        let Some(line) = line else { break };
+    for (sid, wants_reply) in landings(moments, said.is_some()) {
+        let Some((line, shown)) = said else { break };
         let Ok(Some(_)) = state.manager.global_sessions.get_session_meta(sid) else {
             continue; // the session is gone
         };
@@ -570,7 +617,7 @@ async fn land_in_chats(
             continue;
         }
         if Some(sid) != table {
-            crate::server::resident::land_row(state, line, sid).await;
+            crate::server::resident::land_row(state, line, shown, sid).await;
         }
         if !wants_reply || !claim_converse(sid, crate::util::now_ts_secs()) {
             continue;
@@ -647,7 +694,12 @@ pub async fn yinyue_moment_loop(state: Arc<ServerState>) {
 
 /// One wake for `taken`: her turn at the table, then her line in the chats
 /// the moments name.
-async fn wake_her(state: Arc<ServerState>, taken: Vec<Moment>, (asked, in_use): (bool, bool), emotion: String) {
+async fn wake_her(
+    state: Arc<ServerState>,
+    taken: Vec<Moment>,
+    (asked, in_use): (bool, bool),
+    emotion: String,
+) {
     let (taken, table) = at_the_table(&state, taken).await;
     if taken.is_empty() {
         IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -658,22 +710,22 @@ async fn wake_her(state: Arc<ServerState>, taken: Vec<Moment>, (asked, in_use): 
     } else {
         kickoff(&taken)
     };
-    let line = super::resident::wake_for_moment(
+    let said = super::resident::wake_for_moment(
         state.clone(),
         (words, table.clone()),
-        &emotion,
-        super::resident::moment_origin(asked, in_use),
+        (&emotion, super::resident::moment_origin(asked, in_use)),
         language_of(&taken),
+        &offers_of(&taken),
     )
     .await;
     IN_FLIGHT.lock().unwrap_or_else(|e| e.into_inner()).clear();
     // An ask that got no line (not there at that table any more, the run failed, or silence) is
     // said to be unanswered, so the page that asked falls back at once instead of waiting it out.
-    if asked && line.is_none() {
+    if asked && said.is_none() {
         tell_unanswered(&state, &taken, "no-line");
     }
     let at = table.as_ref().map(|t| t.session.as_str());
-    land_in_chats(&state, &taken, line.as_ref(), at).await;
+    land_in_chats(&state, &taken, said.as_ref(), at).await;
 }
 
 #[cfg(test)]
@@ -694,6 +746,7 @@ mod tests {
             lang: None,
             keep: STALE_SECS,
             news: false,
+            offers: Vec::new(),
         }
     }
     const HERE: Room = Room {
@@ -955,6 +1008,7 @@ mod tests {
                 lang: None,
                 keep: STALE_SECS,
                 news: false,
+                offers: Vec::new(),
             },
             Moment {
                 app: "game".into(),
@@ -969,6 +1023,7 @@ mod tests {
                 lang: None,
                 keep: STALE_SECS,
                 news: false,
+                offers: Vec::new(),
             },
         ]);
         assert!(k.starts_with("While the user was in game,"));
@@ -980,6 +1035,41 @@ mod tests {
     /// News is told; what happened in view is only kept company — the ripe
     /// crop she was given on 2026-12-19 went unsaid under the "never tell
     /// them what to do" ask.
+    /// A wake's line offers its moments' places, each once, at most three,
+    /// listed in the kickoff by the numbers her labels name; an ask offers
+    /// none (its answer is kept by the turn, where no button is kept).
+    #[test]
+    fn a_wakes_offers_are_its_moments_each_once_and_never_an_asks() {
+        use crate::perception::offer::Offer;
+        let open = |v: &str| Offer::Open {
+            skill: "game".into(),
+            view: Some(v.into()),
+        };
+        let with = |at, views: &[&str]| Moment {
+            offers: views.iter().map(|v| open(v)).collect(),
+            ..m(at, false)
+        };
+        let taken = [
+            with(1, &["field", "bag"]),
+            with(2, &["field", "map", "pond"]),
+        ];
+        assert_eq!(
+            offers_of(&taken),
+            vec![open("field"), open("bag"), open("map")]
+        );
+        let k = kickoff(&taken);
+        assert!(k.contains("1. open the game page at field; 2. open the game page at bag; 3. open the game page at map"), "{k}");
+        assert!(
+            !kickoff(&[m(1, false)]).contains("what can be offered"),
+            "a moment with no offers lists none"
+        );
+        let asked = Moment {
+            asked: true,
+            ..with(3, &["field"])
+        };
+        assert!(offers_of(&[asked]).is_empty());
+    }
+
     #[test]
     fn news_is_asked_to_be_told_and_kept_apart_from_what_happened() {
         let ripe = Moment {

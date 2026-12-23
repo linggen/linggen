@@ -184,6 +184,7 @@ mod tests {
             lang: None,
             keep,
             news: true,
+            offers: Vec::new(),
         }
     }
 
@@ -229,6 +230,21 @@ mod tests {
         });
         let again = Run::start(&file, NOW + 5);
         assert_eq!(Vec::from(again.q), vec![herbs]);
+    }
+
+    /// A file kept before moments named offers (2026-12-20) still reads: its
+    /// news waits, offering nothing.
+    #[test]
+    fn a_file_kept_before_offers_still_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(FILE);
+        let old = r#"{"v":1,"moments":[{"app":"lingjing","text":"灵草熟了","big":false,"asked":false,"now":false,
+            "mood":null,"at":1790000000,"session":null,"converse":false,"lang":null,"keep":21600,"news":true}]}"#;
+        std::fs::write(&file, old).unwrap();
+        let read = read(&file);
+        assert_eq!(read.len(), 1);
+        assert!(read[0].offers.is_empty());
+        assert_eq!(read[0], moment("灵草熟了", NIGHT));
     }
 
     /// Moments that live only minutes are never written, nor an ask, nor a

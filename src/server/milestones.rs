@@ -1072,6 +1072,7 @@ mod tests {
             via: None,
             via_note: None,
             images,
+            offers: Vec::new(),
         };
         assert_eq!(
             sighting_of(&msg("user", vec![])),
@@ -1208,6 +1209,7 @@ mod tests {
             via: None,
             via_note: None,
             images: vec![],
+            offers: Vec::new(),
         };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("linggen.json");

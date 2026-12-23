@@ -173,7 +173,8 @@ mod one_entry {
             &[
                 ("src/server/resident/ambient.rs", 1),
                 ("src/server/resident/look_again.rs", 1),
-                ("src/server/resident/triggers.rs", 4),
+                // An app moment wakes through `wake_and_offer` (its offers), not here.
+                ("src/server/resident/triggers.rs", 3),
                 ("src/server/resident/offer_outcome.rs", 1),
             ],
         );
@@ -181,7 +182,8 @@ mod one_entry {
             &p("wake_and_", "offer("),
             &[
                 ("src/server/resident/ambient.rs", 1),
-                ("src/server/resident/triggers.rs", 2),
+                // Its definition, `wake_and_speak`'s and `wake_for_moment`'s calls.
+                ("src/server/resident/triggers.rs", 3),
             ],
         );
         only_in(

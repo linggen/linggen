@@ -13,6 +13,14 @@ mod place;
 
 pub(crate) use place::{pending_ask, with_place};
 
+/// Offers under her labels as a page draws them: one button each, in the
+/// same shape on her bubble's cue (`pet_speak`), her live row (`message`) and
+/// a saved row's meta (`api::row_meta`).
+pub(crate) fn offer_buttons(shown: Vec<crate::perception::offer::Shown>) -> serde_json::Value {
+    let buttons: Vec<data::OfferButton> = shown.into_iter().map(Into::into).collect();
+    serde_json::to_value(buttons).unwrap_or_default()
+}
+
 use crate::engine::events::{ServerEvent, UiEvent, GLOBAL};
 
 pub(crate) const UI_KIND_MESSAGE: &str = "message";

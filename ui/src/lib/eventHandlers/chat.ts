@@ -208,7 +208,9 @@ export function handleMessage(item: UiEventOf<'message'>): void {
     runId,
     // Sent from another page in the day: the engine names its place, and
     // the row folds with that place's turn while it streams.
-    from === 'user' || clientId ? item.place ?? undefined : undefined);
+    from === 'user' || clientId ? item.place ?? undefined : undefined,
+    // Her offers on her line: the row's buttons as it lands.
+    from !== 'user' && item.data?.offers?.length ? item.data.offers : undefined);
 }
 
 // ---------------------------------------------------------------------------

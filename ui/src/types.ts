@@ -117,6 +117,9 @@ export interface ChatMessage {
   /** In a day's session, the place the row was written in: an app's name,
    *  or `:home` (lib/dayFold.mts). */
   place?: string;
+  /** A line of hers: her offers, each a button under her label (the row's
+   *  `offers`). A row draws only the places to open (`rowOffers`). */
+  offers?: import('./types/generated/OfferButton').OfferButton[];
   /** On a "Message failed to send" line: what was sent, so a tap can resend it. */
   resend?: { text: string; agentId: string; images?: string[]; persisted?: boolean; clientId?: string; heard?: boolean };
   /** A run that ended without a reply: its tool calls, then a short note. */

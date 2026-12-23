@@ -6,6 +6,7 @@
  */
 import { create } from 'zustand';
 import type { AgentRunInfo, ChatMessage, ContentBlock, SubagentTreeEntry, SessionState } from '../types';
+import type { OfferButton } from '../types/generated/OfferButton';
 import { rowForRun, settleTree, subagentHostIndex, unshownChildren } from '../lib/subagentRuns.mts';
 import { isToolStatusText } from '../components/chat/MessagePhase';
 import { dedupFetch } from '../lib/dedupFetch.mts';
@@ -94,7 +95,7 @@ interface ChatState {
   reconcileSubagents: (runs: AgentRunInfo[]) => void;
   /** `place`: a day's row sent from another page, as the engine named it
    *  (lib/dayFold.mts) — it folds with that place's turn while it streams. */
-  finalizeMessage: (agentId: string, content: string, to: string, tsMs: number, elapsed?: number, ctxTokens?: number, isError?: boolean, via?: string, viaNote?: string, clientId?: string, images?: string[], runId?: string, place?: string) => void;
+  finalizeMessage: (agentId: string, content: string, to: string, tsMs: number, elapsed?: number, ctxTokens?: number, isError?: boolean, via?: string, viaNote?: string, clientId?: string, images?: string[], runId?: string, place?: string, offers?: OfferButton[]) => void;
   /** The engine kept a message this surface sent (its bubble's `clientId`):
    *  the bubble takes the kept words. False when no bubble has that id. */
   confirmSent: (clientId: string, text: string, to: string, images?: string[]) => boolean;
@@ -388,7 +389,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
     }
   },
 
-  finalizeMessage: (agentId, content, to, tsMs, elapsed, ctxTokens, isError, via, viaNote, clientId, images, runId, place) => set(mutate((state) => {
+  finalizeMessage: (agentId, content, to, tsMs, elapsed, ctxTokens, isError, via, viaNote, clientId, images, runId, place, offers) => set(mutate((state) => {
     const spoken = isSpokenLine(agentId, clientId);
     if (spoken) {
       state = beforeSpokenLine(state, agentId);
@@ -445,6 +446,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
         toolCount: toolCountOf(existingMsg) || nonTransient.length,
         durationMs: elapsed || existingMsg.durationMs,
         contextTokens: ctxTokens || existingMsg.contextTokens,
+        ...(offers?.length ? { offers } : {}),
       };
       return next;
     }
@@ -463,6 +465,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       ...(viaNote ? { viaNote } : {}),
       ...(images?.length ? { images } : {}),
       ...(place ? { place } : {}),
+      ...(offers?.length ? { offers } : {}),
       ...bubbleOfRun(state, runId),
     };
     // A run's words with no bubble here: the run's row, bound by its id
@@ -836,6 +839,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
               ...(meta.via_note ? { viaNote: String(meta.via_note) } : {}),
               // A day's session: the place it was written in, for the page to fold.
               ...(typeof meta.place === 'string' ? { place: meta.place } : {}),
+              // Her offers on her line, each a button under her label (`api::row_meta`).
+              ...(!isUser && Array.isArray(meta.offers) && meta.offers.length ? { offers: meta.offers as OfferButton[] } : {}),
               // Yinyue told of this reply aloud while the person was away.
               ...(toldOf(meta) ? { toldAloud: toldOf(meta) } : {}),
               // The pictures the row kept: the engine's URLs for each.

@@ -34,3 +34,55 @@ test('her thread row keeps the line and the labels, never the markers', () => {
   assert.deepEqual(r.labels, ['Look what is big', 'Open Files']);
   assert.deepEqual(stripOfferMarkers('Just a line.'), { text: 'Just a line.', labels: [] });
 });
+
+import { rowOffers, tapOffer } from '../src/lib/petOffers.mts';
+
+test('a chat row draws only places to open, never a tool', () => {
+  assert.deepEqual(rowOffers([scan, files, clear]), [files]);
+  assert.deepEqual(rowOffers(undefined), []);
+});
+
+function deps(answer = '{"ok":true,"url":"/apps/lingjing/index.html?view=lingtian"}') {
+  const posts: { url: string; body: unknown }[] = [];
+  const opened: (string | null)[] = [];
+  return {
+    posts,
+    opened,
+    d: {
+      post: async (url: string, body: unknown) => { posts.push({ url, body }); return { ok: true, text: answer }; },
+      open: () => {
+        assert.equal(posts.length, 0, 'the place is asked for in the click, before the launch goes out');
+        return (url: string | null) => { opened.push(url); };
+      },
+    },
+  };
+}
+
+test('a row\'s tap opens the place and answers nothing', async () => {
+  const field = { ...files, label: '去灵田', skill: 'lingjing', view: 'lingtian' };
+  const t = deps();
+  await tapOffer(field, undefined, t.d);
+  assert.deepEqual(t.posts.map((p) => p.url), ['/api/apps/launch']);
+  assert.ok(!t.posts.some((p) => p.url === '/api/yinyue/answer'), 'a row tap posted an answer');
+  assert.deepEqual(t.opened, ['/apps/lingjing/index.html?view=lingtian']);
+});
+
+test('a condition\'s tap is answered on its problem with the outcome', async () => {
+  const t = deps('{"exit_code":0}');
+  await tapOffer(scan, 'storage-filling', t.d);
+  assert.deepEqual(t.posts.map((p) => p.url), ['/api/skills/apple-shifu/tools/ScanDisk', '/api/yinyue/answer']);
+  assert.deepEqual(t.posts[1].body, { problem: 'storage-filling', answer: 'done', result: { exit_code: 0 }, label: 'Look what is big' });
+  assert.deepEqual(t.opened, [], 'a tool opens no page');
+});
+
+test('a launch refused or lost tells the waiting tab there is no page', async () => {
+  const field = { ...files, view: 'lingtian' };
+  const refused = deps();
+  refused.d.post = async () => ({ ok: false, text: '{"error":"no skill"}' });
+  await tapOffer(field, undefined, refused.d);
+  assert.deepEqual(refused.opened, [null]);
+  const lost = deps();
+  lost.d.post = async () => { throw new Error('offline'); };
+  await tapOffer(field, undefined, lost.d);
+  assert.deepEqual(lost.opened, [null]);
+});

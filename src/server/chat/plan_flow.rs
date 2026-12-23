@@ -163,6 +163,7 @@ pub(super) async fn run_plan_execution(
                             via: None,
                             via_note: None,
                             images: Vec::new(),
+                            offers: Vec::new(),
                         });
                     }
                 }
@@ -257,6 +258,7 @@ async fn say_of_plan(
         place,
         heard: false,
         side: None,
+        offers: Vec::new(),
     };
     let event = ServerEvent::Message {
         from: from.to_string(),
@@ -269,6 +271,7 @@ async fn say_of_plan(
         via: None,
         via_note: None,
         images: Vec::new(),
+        offers: Vec::new(),
     };
     let _ = state.events_tx.send(event);
     if let Err(e) = state.manager.global_sessions.add_chat_message(sid, &row) {
@@ -585,6 +588,7 @@ async fn persist_plan_message(
         place,
         heard: false,
         side: None,
+        offers: Vec::new(),
     };
     manager.add_chat_message(root, session_id, &msg).await;
 }

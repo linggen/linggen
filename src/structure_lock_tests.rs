@@ -103,6 +103,30 @@ const SIDE_WRITERS: [&str; 4] = [
 ];
 /// The one place the coding hosts, their records and the installer are named.
 const HOSTS_DECIDER: &str = "crates/linggen-engine/src/host_plugins.rs";
+/// The one writer of a row's offers: her row writer.
+const OFFER_WRITER: &str = "src/server/resident/spoken.rs::keep_row";
+/// Every production read of a field named `offers`. Of a row's (`ChatMsg`):
+/// the wire mapping, and her writer handing the row's to its live message.
+/// The rest are other types' fields, listed so a new reader is looked at.
+const OFFER_READS: &[&str] = &[
+    // A row's: read off it, then put on its meta.
+    "src/server/api/row_meta.rs::of",
+    "src/server/api/row_meta.rs::onto",
+    "src/server/api/row_meta.rs::onto",
+    // An app moment's key, as its request named it.
+    "src/server/api/yinyue.rs::event_handler",
+    // Her writer, handing the row's offers to its live message.
+    "src/server/resident/spoken.rs::keep_row",
+    // What her line may offer (`triggers::Offered`), and a moment's.
+    "src/server/resident/triggers.rs::wake_and_offer",
+    "src/server/resident/triggers.rs::deliver",
+    "src/server/yinyue_moments.rs::offers_of",
+    // A skill's declarations, and a condition's remedy.
+    "crates/linggen-engine/src/extensions/skills/mod.rs::mirror_offers",
+    "crates/linggen-engine/src/extensions/skills/mod.rs::parse_skill_text",
+    "crates/linggen-engine/src/perception/offer.rs::offers",
+    "crates/linggen-engine/src/perception/offer.rs::facts",
+];
 /// The one place a host's permission-mode words are written.
 const HOST_WORDS_DECIDER: &str = "src/server/mcp_agent.rs::word";
 /// The one place a summarizer's prompt is written.
@@ -173,6 +197,11 @@ struct Found {
     summarizer_words: Vec<String>,
     /// `file::fn` of every production call of `summary_prompt`.
     summary_prompts: Vec<String>,
+    /// `file::fn` of every production `ChatMsg { offers: … }` or
+    /// `….offers = …` whose value is not `Vec::new()`.
+    offer_marks: Vec<String>,
+    /// `file::fn` of every production read of a field named `offers`.
+    offer_reads: Vec<String>,
 }
 
 /// Where hosts keep their record of Linggen's plugin, the installer, the id.
@@ -267,6 +296,12 @@ impl Scan<'_> {
         let here = format!("{} <- {by}", self.here());
         self.found.side_marks.push(here);
     }
+}
+
+/// `Vec::new()`: a row that offers nothing.
+fn is_empty_vec(expr: &Expr) -> bool {
+    matches!(expr, Expr::Call(call)
+        if matches!(&*call.func, Expr::Path(p) if p.path.segments.iter().map(|s| s.ident.to_string()).collect::<Vec<_>>() == ["Vec", "new"]))
 }
 
 /// `x.from_id`, or a plain `from_id` / `from` / `sender` binding. Macro
@@ -430,6 +465,13 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if let (true, Some(field)) = (row, side) {
             self.side_mark(&field.expr);
         }
+        let offers = expr.fields.iter().find(|f| matches!(&f.member, syn::Member::Named(n) if n == "offers"));
+        if let (true, Some(field)) = (row, offers) {
+            if !is_empty_vec(&field.expr) {
+                let here = self.here();
+                self.found.offer_marks.push(here);
+            }
+        }
         visit::visit_expr_struct(self, expr);
     }
 
@@ -437,7 +479,25 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         if matches!(&*expr.left, Expr::Field(f) if matches!(&f.member, syn::Member::Named(n) if n == "side")) {
             self.side_mark(&expr.right);
         }
+        let offers = matches!(&*expr.left, Expr::Field(f) if matches!(&f.member, syn::Member::Named(n) if n == "offers"));
+        if offers && !is_empty_vec(&expr.right) {
+            let here = self.here();
+            self.found.offer_marks.push(here);
+        }
+        // The field written is not a read of it.
+        if offers {
+            self.visit_expr(&expr.right);
+            return;
+        }
         visit::visit_expr_assign(self, expr);
+    }
+
+    fn visit_expr_field(&mut self, field: &'ast syn::ExprField) {
+        if matches!(&field.member, syn::Member::Named(n) if n == "offers") {
+            let here = self.here();
+            self.found.offer_reads.push(here);
+        }
+        visit::visit_expr_field(self, field);
     }
 
     fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
@@ -891,3 +951,37 @@ fn the_scan_finds_a_rows_mark_but_not_another_structs_nor_test_fixtures() {
     assert_eq!(found.heard_marks, ["lib.rs::b <- heard_mark", "lib.rs::c <- value", "lib.rs::d <- value"]);
     assert_eq!(found.side_marks, ["lib.rs::g <- on_row"]);
 }
+
+/// Her row's offers are written by her one row writer, and read for a page
+/// by the one wire mapping: no other path puts a button on a row, and no
+/// history reader draws them its own way (`doc/perception-spec.md` §5).
+#[test]
+fn a_rows_offers_are_written_by_her_row_writer_and_read_for_the_wire_in_one_place() {
+    let found = production();
+    assert_eq!(found.offer_marks, [OFFER_WRITER], "a row's `offers` are `Vec::new()`, or her labelled offers in `spoken::keep_row`");
+    assert_eq!(found.offer_reads, OFFER_READS, "a row's `offers` reach a page through `api::row_meta` alone; any other `.offers` read: look at it, then list it");
+}
+
+#[test]
+fn the_scan_finds_a_rows_offers_written_and_read() {
+    let parsed = syn::parse_file(
+        r#"fn a() { let r = ChatMsg { offers: Vec::new(), ..x() }; }
+           fn b(s: Vec<Shown>) { let r = ChatMsg { offers: s, ..x() }; }
+           fn c(r: &mut ChatMsg, s: Vec<Shown>) { r.offers = s; }
+           fn d(r: &ChatMsg) -> usize { r.offers.len() }
+           #[test] fn t() { ChatMsg { offers: s }; }"#,
+    )
+    .unwrap();
+    let mut found = Found::default();
+    Scan {
+        root: Path::new(""),
+        file: Path::new("lib.rs"),
+        modules: Path::new(""),
+        func: String::new(),
+        found: &mut found,
+    }
+    .visit_file(&parsed);
+    assert_eq!(found.offer_marks, ["lib.rs::b", "lib.rs::c"]);
+    assert_eq!(found.offer_reads, ["lib.rs::d"]);
+}
+

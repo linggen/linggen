@@ -41,6 +41,7 @@ mod memory_ops;
 mod met;
 mod model_kinds;
 mod lagging_peer;
+mod moment_offers;
 mod leftovers;
 mod ling_events;
 mod live_talk;

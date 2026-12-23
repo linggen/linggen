@@ -484,6 +484,12 @@ page button would. An entry naming no declared tool, or a page the skill does
 not have, is logged and left out. See
 [perception-spec.md](perception-spec.md) §5.
 
+The same keys serve the skill's own app moments: a moment that names a key
+(`POST /api/yinyue/event {…, offers: "<key>"}`) lets her line carry that key's
+`open` entries as buttons — its `tool` entries are never offered from a moment
+(`lingjing`: `offers: { lingtian-ripe: [{open: lingtian}] }`, posted by its ripe
+mission).
+
 ## Place
 
 An agent's soul is the same everywhere (`doc/persona-design.md`). A skill's sessions seat the agents it declares (`members: [ling, yinyue]`, the lead first; absent → the lead agent alone — `doc/session.md`). For the lead, the SKILL.md body already is its place. `place:` is for the other members at the skill's table, keyed by agent id:
@@ -628,6 +634,7 @@ A page that wants this loads `/shared/app-mode.js` (one file, never a copy of it
 2. Listens on `window.message` and handles:
    - `{ type: "linggen:show-settings" }` → overlay `settings.html` over the page.
    - `{ type: "linggen:hide-settings" }` → hide the overlay.
+   - `{ type: "linggen:view", view }` → land on one of the page's views, while it is up. A launch naming a view (a tapped offer's `open`) loads a page not up yet at `?view=<view>`; one already up in the desktop app's tabs is told by this message and never reloaded (`ui/src/lib/appView.mts`). In a browser, a tap in the app's own chat on a place of this same app reaches the page the same way: the chat bridge (`/shared/chat-bridge.js`) posts the message to the page's own window. So a page accepts it from the window around it or from itself, same origin only. What a view means is the page's own; an unknown view is ignored.
 
 The shell never reaches into skill DOM; it only posts these messages.
 

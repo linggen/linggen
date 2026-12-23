@@ -348,9 +348,10 @@ pub(crate) async fn get_skill_session_state(
             }
             let cleaned = match silent {
                 true => String::new(),
-                false => {
-                    crate::engine::tool_render::sanitize_message_for_ui(&m.from_id, &m.content)?
-                }
+                false => super::row_meta::words(
+                    &m.from_id,
+                    crate::engine::tool_render::sanitize_message_for_ui(&m.from_id, &m.content)?,
+                ),
             };
             let meta = serde_json::json!({
                 "id": format!("msg-{}", m.timestamp),
@@ -366,11 +367,8 @@ pub(crate) async fn get_skill_session_state(
             if silent {
                 meta["silent"] = true.into();
             }
-            // Said aloud and heard: the page draws its small mark (left out when
-            // not; the same in `workspace::get_workspace_state`).
-            if m.heard {
-                meta["heard"] = true.into();
-            }
+            // Its marks (heard, her offers): the same in `workspace::get_workspace_state`.
+            super::row_meta::Marks::of(&m).onto(&mut meta);
             let meta = crate::state_fs::session_images::with_urls(meta, &session_id, &m.images);
             Some(serde_json::json!([
                 run_calls::with_tools(meta, m.run_id.as_deref(), calls),

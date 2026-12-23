@@ -9,6 +9,8 @@
 //! The engine names no app. What a Mac problem can be offered is declared by
 //! the skills (`offers:` in their frontmatter, keyed by the problem), mirrored
 //! here by the skill loader so a glance reads them without waiting on it.
+//! An app moment names one of its own app's keys the same way
+//! ([`declared_by`]): only places to open, never a tool.
 
 use crate::engine::permission::ActionClass;
 use serde::{Deserialize, Serialize};
@@ -40,7 +42,9 @@ impl Offer {
     /// The offer as a fact she reads — what it does, never what it is called.
     fn fact(&self) -> String {
         match self {
-            Offer::Tool { skill, tool, tier, .. } => {
+            Offer::Tool {
+                skill, tool, tier, ..
+            } => {
                 let tier = if tier.changes_things() {
                     "changes things, asks the person first"
                 } else {
@@ -48,14 +52,18 @@ impl Offer {
                 };
                 format!("run {skill}'s {tool} ({tier})")
             }
-            Offer::Open { skill, view: Some(v) } => format!("open the {skill} page at {v}"),
+            Offer::Open {
+                skill,
+                view: Some(v),
+            } => format!("open the {skill} page at {v}"),
             Offer::Open { skill, view: None } => format!("open the {skill} page"),
         }
     }
 }
 
-/// An offer as the person sees it: her label on it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+/// An offer as the person sees it: her label on it. Kept on her row
+/// (`ChatMsg::offers`) and read back from it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Shown {
     pub label: String,
     pub offer: Offer,
@@ -89,14 +97,23 @@ impl Remedy {
         if let Some(why) = self.none {
             return format!("nothing can be offered from here: {why}");
         }
-        let list: Vec<String> = self
-            .offers
-            .iter()
-            .enumerate()
-            .map(|(i, o)| format!("{}. {}", i + 1, o.fact()))
-            .collect();
-        format!("what can be offered, each a button the person may tap: {}", list.join("; "))
+        listed(&self.offers)
     }
+}
+
+/// Offers as she is shown them: numbered, each what it does — the facts her
+/// labels name by number (`resident::offer_labels`). For a condition's remedy
+/// and an app moment's offers alike.
+pub fn listed(offers: &[Offer]) -> String {
+    let list: Vec<String> = offers
+        .iter()
+        .enumerate()
+        .map(|(i, o)| format!("{}. {}", i + 1, o.fact()))
+        .collect();
+    format!(
+        "what can be offered, each a button the person may tap: {}",
+        list.join("; ")
+    )
 }
 
 /// One `offers:` entry as a skill wrote it: exactly one of `tool` (one of its
@@ -151,15 +168,25 @@ pub fn usable(
         };
         for d in decls.into_iter().take(OFFERS_MAX) {
             match resolve(d, skill, tools, has_page) {
-                Ok(offer) => out.push(Declared { problem: problem.clone(), offer }),
-                Err(why) => tracing::warn!("skill '{skill}': offer for '{problem}': {why}; ignored"),
+                Ok(offer) => out.push(Declared {
+                    problem: problem.clone(),
+                    offer,
+                }),
+                Err(why) => {
+                    tracing::warn!("skill '{skill}': offer for '{problem}': {why}; ignored")
+                }
             }
         }
     }
     out
 }
 
-fn resolve(d: Decl, skill: &str, tools: &[(String, ActionClass)], has_page: bool) -> Result<Offer, String> {
+fn resolve(
+    d: Decl,
+    skill: &str,
+    tools: &[(String, ActionClass)],
+    has_page: bool,
+) -> Result<Offer, String> {
     match (d.tool, d.open) {
         (Some(tool), None) => {
             let (_, tier) = tools
@@ -204,18 +231,36 @@ pub(crate) fn declare_for_this_thread(offers: Vec<Declared>) {
     TEST_DECLARED.with(|t| *t.borrow_mut() = Some(offers));
 }
 
-/// What the installed skills offer for `problem`, in their order.
-pub fn declared_for(problem: &str) -> Vec<Offer> {
+/// The loader's declarations (or this thread's, in a test), read by `read`.
+fn with_declared<R>(read: impl FnOnce(&[Declared]) -> R) -> R {
     #[cfg(test)]
     if let Some(d) = TEST_DECLARED.with(|t| t.borrow().clone()) {
-        return pick(&d, problem);
+        return read(&d);
     }
-    pick(&DECLARED.lock().unwrap_or_else(|e| e.into_inner()), problem)
+    read(&DECLARED.lock().unwrap_or_else(|e| e.into_inner()))
 }
 
-fn pick(all: &[Declared], problem: &str) -> Vec<Offer> {
+/// What the installed skills offer for `problem`, in their order.
+pub fn declared_for(problem: &str) -> Vec<Offer> {
+    with_declared(|all| pick(all, problem, |_| true))
+}
+
+/// What `skill` declared under `key`, for an app moment of that skill: only
+/// its pages to open — a tool never runs from a moment's line — and never
+/// another skill's declaration under the same key.
+pub fn declared_by(skill: &str, key: &str) -> Vec<Offer> {
+    with_declared(|all| {
+        pick(
+            all,
+            key,
+            |o| matches!(o, Offer::Open { skill: s, .. } if s == skill),
+        )
+    })
+}
+
+fn pick(all: &[Declared], problem: &str, keep: impl Fn(&Offer) -> bool) -> Vec<Offer> {
     all.iter()
-        .filter(|d| d.problem == problem)
+        .filter(|d| d.problem == problem && keep(&d.offer))
         .map(|d| d.offer.clone())
         .take(OFFERS_MAX)
         .collect()

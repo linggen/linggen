@@ -4,8 +4,13 @@
 // through the app launch route. Neither agent acts here.
 //
 // Her labels ride her reply as `[offer N: label]` markers; the engine takes
-// them out before her voice (`resident::offer_labels`) and the thread takes
-// them out here, keeping the labels as the row's record of what she offered.
+// them out and keeps the offers beside her words — on her bubble's cue and
+// on her row (`offers`). A row saved before 2026-12-20 holds the markers in
+// its words: the engine strips them as it serves the row (`api::row_meta`),
+// and `stripOfferMarkers` stays for any that reach a page another way.
+//
+// One tap for every surface ([`tapOffer`]): the bubble's buttons and a chat
+// row's. Only a condition's line (a `problem`) is answered afterwards.
 
 export type OfferButtonLike = {
   label: string;
@@ -49,4 +54,46 @@ export function outcomeOf(o: OfferButtonLike, ok: boolean, result: unknown): 'do
   if (o.kind !== 'tool') return 'done';
   const code = (result as { exit_code?: number } | null)?.exit_code;
   return code === undefined || code === 0 ? 'done' : 'failed';
+}
+
+/** A chat row's buttons: places to open only. A tool must not run from a
+ *  row read days later, and only her live bubble answers a condition. */
+export function rowOffers<O extends Pick<OfferButtonLike, 'kind'>>(offers: readonly O[] | null | undefined): O[] {
+  return (offers ?? []).filter((o) => o.kind === 'open');
+}
+
+/** What a tap needs from its page: the network, and where this window
+ *  opens an app (`lib/appHost.ts` `openAppLater`). `open` is asked in the
+ *  click itself, before the launch route answers — a browser gives a new tab
+ *  only then — and what it returns is told the page to show, or null.
+ *  Passed in, so the rule is tested alone. */
+export type TapDeps = {
+  post: (url: string, body: unknown) => Promise<{ ok: boolean; text: string }>;
+  open: (skill: string) => (url: string | null) => void;
+};
+
+/** One tap on an offer: run it as the person's own tap, open the page an
+ *  `open` launched, and — only for a condition's line (`problem`) — keep
+ *  the answer on the problem's record, which starts her result turn. A row's
+ *  tap and an app moment's bubble pass no problem: they record nothing. */
+export async function tapOffer(o: OfferButtonLike, problem: string | undefined, deps: TapDeps): Promise<{ ok: boolean; result: unknown }> {
+  const { url, body } = offerRequest(o);
+  const land = o.kind === 'open' ? deps.open(o.skill) : null;
+  let launched: string | null = null;
+  let ok = false;
+  let result: unknown;
+  try {
+    const resp = await deps.post(url, body);
+    ok = resp.ok;
+    result = resp.text;
+    try { result = JSON.parse(resp.text); } catch { /* plain text refusal */ }
+    if (ok) launched = (result as { url?: string } | null)?.url ?? null;
+  } catch (e) {
+    result = String(e);
+  }
+  land?.(launched);
+  if (problem) {
+    await deps.post('/api/yinyue/answer', { problem, answer: outcomeOf(o, ok, result), result, label: o.label }).catch(() => undefined);
+  }
+  return { ok, result };
 }
