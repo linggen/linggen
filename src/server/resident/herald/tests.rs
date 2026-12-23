@@ -212,7 +212,10 @@ mod one_entry {
         // spoken), never a notice's: defined once, called once.
         only_in(
             &p("run_avatar_", "turn("),
-            &[("src/server/resident/turn.rs", 1), ("src/server/api/yinyue.rs", 1)],
+            &[
+                ("src/server/resident/turn.rs", 1),
+                ("src/server/api/yinyue.rs", 1),
+            ],
         );
         // The notice's event by any name, a glob import too.
         only_in(
@@ -221,6 +224,7 @@ mod one_entry {
                 ("crates/linggen-engine/src/engine/events.rs", 1),
                 ("src/server/resident/herald.rs", 1),
                 ("src/server/ui_events/chat.rs", 3),
+                ("src/server/ui_events/audience.rs", 1),
                 ("src/server/ui_events/mod.rs", 1),
                 ("src/server/ui_events/data.rs", 1),
             ],
@@ -234,7 +238,10 @@ mod one_entry {
         let p = |a: &str, b: &str| format!("{a}{b}");
         only_in(
             &p("ServerEvent::", "*"),
-            &[("src/server/ui_events/mod.rs", 1)],
+            &[
+                ("src/server/ui_events/audience.rs", 1),
+                ("src/server/ui_events/mod.rs", 1),
+            ],
         );
         for glob in [
             p("Origin::", "*"),
@@ -250,7 +257,15 @@ mod one_entry {
     fn every_history_view_carries_the_marks() {
         let p = |a: &str, b: &str| format!("{a}{b}");
         let views = count(&p("run_calls::with_", "run_calls("));
-        assert_eq!(views, [("src/server/api/page_rows.rs".to_string(), 1)], "another history view: use `api::page_rows::of_session`");
-        assert_eq!(count(&p("resident::mark_", "rows(")), views, "a history view without the marks");
+        assert_eq!(
+            views,
+            [("src/server/api/page_rows.rs".to_string(), 1)],
+            "another history view: use `api::page_rows::of_session`"
+        );
+        assert_eq!(
+            count(&p("resident::mark_", "rows(")),
+            views,
+            "a history view without the marks"
+        );
     }
 }

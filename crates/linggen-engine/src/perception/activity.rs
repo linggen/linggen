@@ -19,8 +19,8 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 
-use crate::days::{calendar_day, calendar_today};
 use crate::account::data::{DataAccount, Store, StoreRoot};
+use crate::days::{calendar_day, calendar_today};
 
 /// How long a day file is kept on disk (§7). Long enough that "this month" and
 /// "the same week last year" can be asked; rotation deletes what is older.

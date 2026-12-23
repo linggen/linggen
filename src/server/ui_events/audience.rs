@@ -25,7 +25,9 @@ pub(crate) enum Audience<'a> {
 pub(crate) fn audience(event: &ServerEvent) -> Audience<'_> {
     use ServerEvent::*;
     match event {
-        PetSpeak { session_id, .. } | PetExpress { session_id, .. } => Audience::HerHolder(session_id.as_deref()),
+        PetSpeak { session_id, .. } | PetExpress { session_id, .. } => {
+            Audience::HerHolder(session_id.as_deref())
+        }
         PetVoice { .. } | RoomChat { .. } | DeviceTopic { .. } => Audience::Everyone,
         // Quests are told by account in their mapping, but reach only the
         // owner's surfaces: another person's phone is not told of its own.
@@ -73,9 +75,16 @@ mod tests {
     /// names no session of its own to the owner.
     #[test]
     fn each_event_says_who_hears_it() {
-        let express = ServerEvent::PetExpress { emotion: None, action: None, session_id: Some("s".into()) };
+        let express = ServerEvent::PetExpress {
+            emotion: None,
+            action: None,
+            session_id: Some("s".into()),
+        };
         assert_eq!(audience(&express), Audience::HerHolder(Some("s")));
-        assert_eq!(audience(&ServerEvent::PetVoice { muted: true }), Audience::Everyone);
+        assert_eq!(
+            audience(&ServerEvent::PetVoice { muted: true }),
+            Audience::Everyone
+        );
         let made = ServerEvent::SessionCreated {
             session_id: "s".into(),
             title: "T".into(),
@@ -86,9 +95,16 @@ mod tests {
             mission_id: None,
         };
         assert_eq!(audience(&made), Audience::Session(Some("s")));
-        let nowhere = ServerEvent::WidgetResolved { widget_id: "w".into(), session_id: None };
+        let nowhere = ServerEvent::WidgetResolved {
+            widget_id: "w".into(),
+            session_id: None,
+        };
         assert_eq!(audience(&nowhere), Audience::Session(None));
-        let saved = ServerEvent::SkillSaveChanged { skill: "dice".into(), version: 1, conflicts: Default::default() };
+        let saved = ServerEvent::SkillSaveChanged {
+            skill: "dice".into(),
+            version: 1,
+            conflicts: Default::default(),
+        };
         assert_eq!(audience(&saved), Audience::Owner);
     }
 }

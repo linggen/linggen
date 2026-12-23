@@ -1127,7 +1127,10 @@ mod tests {
         )
         .unwrap();
         assert_eq!(uses.speak.as_deref(), Some("linggen-cloud"));
-        assert_eq!(toml::to_string(&uses).unwrap().trim(), "speak = \"linggen-cloud\"");
+        assert_eq!(
+            toml::to_string(&uses).unwrap().trim(),
+            "speak = \"linggen-cloud\""
+        );
     }
 
     // Config::default() no longer carries a hardcoded model (built-ins cover
@@ -1615,7 +1618,12 @@ mode = "pinned"
         let old = with("max_iters = 200\ncoding_max_iters = 1000\n");
         assert_eq!(old.agent.max_iters, 1000);
         assert!(!toml::to_string(&old).unwrap().contains("coding_max_iters"));
-        assert_eq!(with("max_iters = 300\ncoding_max_iters = 50\n").agent.max_iters, 300);
+        assert_eq!(
+            with("max_iters = 300\ncoding_max_iters = 50\n")
+                .agent
+                .max_iters,
+            300
+        );
     }
 
     /// The owner's chat starts in Auto unless the config says Ask; Full Access

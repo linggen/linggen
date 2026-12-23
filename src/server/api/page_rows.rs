@@ -22,7 +22,10 @@ pub(super) struct PageRows {
 /// not enter (`day_session::rows_for_page`), nor of no session.
 pub(super) async fn of_session(state: &ServerState, sid: &str, asker: &Person) -> PageRows {
     if sid.is_empty() {
-        return PageRows { messages: Vec::new(), refs: Default::default() };
+        return PageRows {
+            messages: Vec::new(),
+            refs: Default::default(),
+        };
     }
     let (kept, day) = crate::server::day_session::rows_for_page(&state.manager, sid, asker);
     let running = run_calls::session_running(&state.manager, sid).await;
@@ -45,7 +48,12 @@ pub(super) async fn of_session(state: &ServerState, sid: &str, asker: &Person) -
 /// Row `m` of session `sid` as a page reads it, with the `calls` made before
 /// it; `None` for a row no page shows. `day`: the session's meta when it is
 /// a day, whose rows say the place they were written in.
-fn shown_row(sid: &str, m: &ChatMsg, calls: &[run_calls::RunCall], day: Option<&SessionMeta>) -> Option<(Value, String)> {
+fn shown_row(
+    sid: &str,
+    m: &ChatMsg,
+    calls: &[run_calls::RunCall],
+    day: Option<&SessionMeta>,
+) -> Option<(Value, String)> {
     if m.is_observation
         || crate::engine::prompt::world::is_world_row(m)
         || crate::server::resident::is_engine_prompt(&m.from_id, &m.content)
@@ -65,7 +73,10 @@ fn shown_row(sid: &str, m: &ChatMsg, calls: &[run_calls::RunCall], day: Option<&
     };
     let meta = crate::server::day_session::with_place(meta_of(m, silent), m, day);
     let meta = crate::state_fs::session_images::with_urls(meta, sid, &m.images);
-    Some((run_calls::with_tools(meta, m.run_id.as_deref(), calls), shown))
+    Some((
+        run_calls::with_tools(meta, m.run_id.as_deref(), calls),
+        shown,
+    ))
 }
 
 /// What a row shows beyond its words, read off the row: who and when, and
@@ -80,7 +91,11 @@ fn meta_of(m: &ChatMsg, silent: bool) -> Value {
         "ts": m.timestamp,
         "task_id": null,
     });
-    for (key, value) in [("client_id", &m.client_id), ("via", &m.via), ("via_note", &m.via_note)] {
+    for (key, value) in [
+        ("client_id", &m.client_id),
+        ("via", &m.via),
+        ("via_note", &m.via_note),
+    ] {
         if let Some(value) = value {
             meta[key] = value.as_str().into();
         }

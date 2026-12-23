@@ -58,10 +58,24 @@ mod tests {
                 continue;
             }
             let text = std::fs::read_to_string(&file).unwrap();
-            let code: String = text.split("#[cfg(test)]").next().unwrap_or("").split_whitespace().collect();
-            for clock in ["Local::now()", "Utc::now()", "with_timezone(&Local)", "with_timezone(&chrono::Local)"] {
+            let code: String = text
+                .split("#[cfg(test)]")
+                .next()
+                .unwrap_or("")
+                .split_whitespace()
+                .collect();
+            for clock in [
+                "Local::now()",
+                "Utc::now()",
+                "with_timezone(&Local)",
+                "with_timezone(&chrono::Local)",
+            ] {
                 let made = format!("{clock}.format(\"{KEY}\")");
-                assert!(!code.contains(&made), "{}: a day from the clock: pick one of `days`", file.display());
+                assert!(
+                    !code.contains(&made),
+                    "{}: a day from the clock: pick one of `days`",
+                    file.display()
+                );
             }
         }
     }

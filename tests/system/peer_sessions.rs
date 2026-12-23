@@ -20,10 +20,17 @@ async fn a_device_is_sent_its_persons_new_session_and_no_other() {
         lan: true,
         ..Setup::default()
     }
-    .script(Agent::Ling, vec![text("OWNER-REPLY."), text("FRIEND-REPLY.")]);
+    .script(
+        Agent::Ling,
+        vec![text("OWNER-REPLY."), text("FRIEND-REPLY.")],
+    );
     let w = World::start(setup).await;
     let people = json!({"version": 1, "owner": {"mine_only": []}, "people": {"u-friend": {"models": ["fake-ling"]}}});
-    std::fs::write(w.home.linggen_home().join("people.json"), people.to_string()).unwrap();
+    std::fs::write(
+        w.home.linggen_home().join("people.json"),
+        people.to_string(),
+    )
+    .unwrap();
     pair_friends_phone_with(&w, json!({"contract": 2}));
     wait_for_the_phone(&Lan::new(&w)).await;
     let base = format!("http://{}:{}", lan_address(), w.engine.port);
@@ -36,13 +43,18 @@ async fn a_device_is_sent_its_persons_new_session_and_no_other() {
     w.api.chat(&owners, &w.work(), "OWNER-WORDS").await;
     w.finish_run(&owners, Agent::Ling, mark).await;
     let of_owners = |m: &serde_json::Value| m.to_string().contains(&owners);
-    assert!(!phone.heard_within(Duration::from_secs(2), of_owners).await, "sent the owner's session");
+    assert!(
+        !phone.heard_within(Duration::from_secs(2), of_owners).await,
+        "sent the owner's session"
+    );
 
     let mut mac = Peer::connect(&w.engine.base_url(), None).await;
     mac.send(json!({"type": "set_view_context", "view": "main", "session_id": null, "project_root": null}));
     mac.message(|m| m["kind"] == "page_state").await;
     phone.send(json!({"type": "chat", "request_id": "r-chat", "message": "FRIEND-WORDS", "project_root": w.work()}));
-    let made = phone.message(|m| m["data"]["kind"] == "session_created").await;
+    let made = phone
+        .message(|m| m["data"]["kind"] == "session_created")
+        .await;
     let friends = made["data"]["session_id"].as_str().unwrap().to_string();
     let status = phone.heard_within(Duration::from_secs(20), |m| {
         assert!(!of_owners(m), "sent the owner's session: {m}");
@@ -50,5 +62,8 @@ async fn a_device_is_sent_its_persons_new_session_and_no_other() {
     });
     assert!(status.await, "its own new session's status never came");
     let of_friends = |m: &serde_json::Value| m.to_string().contains(&friends);
-    assert!(!mac.heard_within(Duration::from_secs(3), of_friends).await, "the Mac's page is sent a friend's session");
+    assert!(
+        !mac.heard_within(Duration::from_secs(3), of_friends).await,
+        "the Mac's page is sent a friend's session"
+    );
 }

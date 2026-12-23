@@ -37,7 +37,11 @@ pub(super) fn resolve<'a, D: Copy + 'static>(
     };
     obj.retain(|_, v| !v.is_null());
     (cat.said_empty)(name, &mut obj);
-    if let Some(gone) = obj.get("op").and_then(Value::as_str).and_then(|op| cat.retired_op(name, op)) {
+    if let Some(gone) = obj
+        .get("op")
+        .and_then(Value::as_str)
+        .and_then(|op| cat.retired_op(name, op))
+    {
         return Resolved::Retired(gone);
     }
     let branch = match choose(cat, name, implicit, &visible, &mut obj) {
@@ -138,8 +142,8 @@ fn implied<'a, D: Copy + 'static>(
         }
     }
     let fitting: Vec<&Branch<D>> = visible
-            .iter()
-            .copied()
+        .iter()
+        .copied()
         .filter(|b| !given.is_empty() && Some(b.op) != implicit && fits(b))
         .collect();
     if let Some(b) = fitting.first() {

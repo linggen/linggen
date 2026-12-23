@@ -34,6 +34,7 @@ fn the_facts_file_for_the_phone_is_current() {
         let text = format!("{}\n", serde_json::to_string_pretty(&now).unwrap());
         std::fs::write(&path, text).unwrap();
     }
-    let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap_or_default();
+    let kept: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap_or_default())
+        .unwrap_or_default();
     assert_eq!(kept, now, "{FILE} is not what the engine says now: rewrite it (LINGGEN_WRITE_CASES=1), and change the phone with it");
 }

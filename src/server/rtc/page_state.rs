@@ -279,7 +279,10 @@ pub async fn build_page_state(
     ctx: &ViewContext,
     dirty: u64,
     (user, identified): (&super::UserContext, bool),
-    (viewer, person): (&crate::server::person::Person, &crate::server::person::Person),
+    (viewer, person): (
+        &crate::server::person::Person,
+        &crate::server::person::Person,
+    ),
 ) -> PageState {
     let (shown, refused) = ctx.shown_to(viewer);
     let ctx = &shown;
@@ -459,9 +462,8 @@ pub async fn build_page_state(
         } else {
             None
         };
-        let scope_check = |sid: &str| -> bool {
-            !refused && pinned.is_none_or(|pin| sid == pin) && theirs(sid)
-        };
+        let scope_check =
+            |sid: &str| -> bool { !refused && pinned.is_none_or(|pin| sid == pin) && theirs(sid) };
 
         // Pending ask-user — filtered to user's sessions (+ pinned for embed)
         let pending = state.pending_ask_user.lock().await;
