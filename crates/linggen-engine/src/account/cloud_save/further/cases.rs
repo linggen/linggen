@@ -2,9 +2,9 @@
 //! skills lingjing/tests/further-cases.json, and the phone (linggen-mobile test/lingjing_further_cases_test.dart) runs
 //! the same cases through its own reader (lingjing_further.dart). Given the same two saves they name the same winner.
 //!
-//! Change a case: edit the owner, copy it here and to the phone, and set `PINNED` in the three tests (this one, the
-//! phone's, skills tests/further-cases.test.mjs). The pin holds the copies together with no sibling checkout (CI has
-//! none): a copy edited on one side only goes red in its own repo.
+//! Change a case: edit the owner, copy it here, set `PINNED` in the two tests (this one, skills
+//! tests/further-cases.test.mjs), and run the phone's `tool/sync_copies.sh`. The pin holds this copy with no sibling
+//! checkout (CI has none); the phone's tests compare all three files themselves, and the release test runs them.
 //!
 //! The rule in the file is the resolved form the phone is shipped (each `rank`'s order as its ids). The engine reads an
 //! order from a file of the skill, so each list is written out to a scratch folder and the declaration points at it.
