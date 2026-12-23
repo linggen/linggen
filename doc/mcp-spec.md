@@ -11,10 +11,9 @@ status: 3.0 — one door at /mcp; its tools are the catalogue's (`src/server/mcp
 
 One MCP server, on the engine, for **every** outside agent (Claude Code, Codex,
 Antigravity, Cursor and others): `http://127.0.0.1:9527/mcp`, streamable HTTP, stateless
-JSON-RPC (`initialize`, `ping`, `tools/list`, `tools/call`). At `initialize` it
-mints an `Mcp-Session-Id` naming the client (`clientInfo.name`); a write that
-names no writer of its own is stamped with it (`writer_session` = the session,
-`writer_host` = the client), so a host with no hook, like Cursor, holds its
+JSON-RPC (`tools/list`, `tools/call`), in two protocol revisions (§ Two
+revisions). A write that names no writer of its own is stamped with who the
+request says is calling, so a host with no hook, like Cursor, holds its
 tasks as a hooked one does (`src/server/mcp/session.rs`). Its tools come
 from one catalogue (`src/server/mcp/catalog.rs`, composed with memory's
 `crates/linggen-memory/src/catalog/`). The server is named `linggen`; in Claude
@@ -52,6 +51,33 @@ recorded as that machine's presence (Settings → devices shows it seen).
 
 The engine's own agents reach memory at `/mem/mcp` (internal, this machine
 only: the six memory tools, eleven upkeep ops). It is not for hosts.
+
+## Two revisions (built 2026-12-23)
+
+Hosts move to the 2026-07-28 revision of MCP one by one, so the one address
+serves it and 2025-06-18 at once. A request speaks the revision its own
+`params._meta` names; one that names none is of 2025-06-18, as every request
+was before (the plugin's hooks send a bare `tools/call`).
+`src/server/mcp/protocol.rs` decides which, and all that differs by it (a test
+fails when another file of the door does); the versions and message keys are
+`crates/linggen-engine/src/mcp_revision.rs`, shared with Linggen's own client.
+
+| | 2025-06-18 | 2026-07-28 |
+|:--|:--|:--|
+| Opens with | `initialize`; `ping` answers | nothing; `server/discover` gives versions and the server text |
+| A request | says nothing of itself | names version, client and capabilities in `_meta`; headers repeat version, method and tool name, else 400 |
+| An unknown method / version | a JSON-RPC error, HTTP 200 / not checked | 404 / 400 with the versions the door speaks |
+| A result | as it is | adds `resultType`, the server's name; lists are fresh for a minute, `private` |
+| A hookless writer | `Mcp-Session-Id`, minted at `initialize`: `writer_session` = the session, `writer_host` = the client | the client's name for both (`cursor`; `cursor@<device>` from another computer) |
+
+What the new revision costs a hookless host: nothing in it tells two
+conversations of one host apart, so two Cursor windows on one computer are one
+writer and do not hold a task from each other. The claim still names the host
+and holds against every other one. A hooked host is unchanged.
+
+Who may call and what they see does not differ: Origin, caller and view are
+settled before the revision is acted on. Not served: `subscriptions/listen` (the door
+announces no change notifications, so it answers 404).
 
 ## Memory tools
 
@@ -169,7 +195,7 @@ extension's X module and `/api/bridge/*` stay for Linggen's own apps.
 
 ## Server text and usage limits
 
-`initialize.instructions` is at or under 2,048 characters (Claude Code cuts it
+`initialize.instructions` (and `server/discover`'s, the same text) is at or under 2,048 characters (Claude Code cuts it
 there; a test holds it) and there is one text per view. The local view carries
 the memory rules, the watcher rule for every `agent_run`, how to answer
 `agent_permit`, the browser sentence, one line on what `app` is for, and upkeep through the dream / scan /

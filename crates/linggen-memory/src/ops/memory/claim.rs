@@ -10,7 +10,8 @@
 //! - **Who is writing** is the call's host-filled `writer_host` and
 //!   `writer_session` (the engine's and the plugin hooks' stamp, which a
 //!   model's own value never survives; for a host with no hook, the MCP
-//!   door's stamp from its MCP session, `src/server/mcp/session.rs`),
+//!   door's stamp from its MCP session or, where its protocol has none, its
+//!   client name, `src/server/mcp/session.rs`),
 //!   never a model's words.
 //! - **Refused**: a write to a row whose status is `active` whose last
 //!   writer ([`Row::last_writer`]) is another session. The message names
@@ -109,8 +110,14 @@ pub(crate) fn stamp_row(row: &mut Row, who: &Writer) {
     }
 }
 
-/// How a session reads in a message: its host and its first eight characters.
+/// How a session reads in a message: its host and its first eight characters;
+/// the host alone when that is all the writer is known by (`cursor`,
+/// `cursor@<device>`: the MCP door's writer for a host whose protocol has no
+/// session, `src/server/mcp/session.rs`).
 pub(crate) fn short(host: Option<&str>, session: &str) -> String {
+    if let Some(host) = host.filter(|h| session.split('@').next() == Some(h)) {
+        return host.to_string();
+    }
     let session: String = session.chars().take(8).collect();
     match host {
         Some(host) => format!("{host} session {session}"),
@@ -204,6 +211,14 @@ mod tests {
         assert!(!said.contains("aaaaaaaa-1234"), "{said}");
         assert!(said.contains("2 h ago"), "{said}");
         assert!(said.contains("Ship the claim"), "{said}");
+    }
+
+    #[test]
+    fn a_host_known_by_its_name_alone_reads_as_its_name() {
+        assert_eq!(short(Some("cursor"), "cursor"), "cursor");
+        assert_eq!(short(Some("cursor"), "cursor@a1b2c3d4e5"), "cursor");
+        assert_eq!(short(Some("cursor"), "0123456789"), "cursor session 01234567");
+        assert_eq!(short(None, "cursor"), "session cursor");
     }
 
     #[test]

@@ -1,11 +1,22 @@
-//! Who is calling over one MCP session: the door's stamp for a host whose
-//! calls carry none of their own (Cursor, any host without a Linggen hook).
+//! Who is calling: the door's stamp for a host whose calls carry none of
+//! their own (Cursor, any host without a Linggen hook). Which of the two
+//! ways below a request is known by goes with its MCP revision
+//! (`protocol::AtTheDoor::writer`).
 //!
-//! The door mints an `Mcp-Session-Id` at `initialize` (the streamable-HTTP
+//! **By its session** ([`of`], revisions with a handshake). The door mints an `Mcp-Session-Id` at `initialize` (the streamable-HTTP
 //! session header; the client sends it back on every later request). The id
 //! carries the client's own name from `initialize`'s `clientInfo.name`, so
 //! nothing is kept here and an engine restart forgets nothing: a client
 //! still sending its id after a restart is still the same session.
+//!
+//! **By its client** ([`of_client`], 2026-07-28 on). That revision has no
+//! session and gives a request nothing that tells two conversations of one
+//! host apart: only `clientInfo.name`. So the host itself is the writer —
+//! `cursor`, or `cursor@<device>` from another computer. A claim still names
+//! the host and still holds against every other host; two windows of the same
+//! host on one computer are one writer, and do not hold a task from each
+//! other. The refusal then names the host alone (`ling_mem`
+//! `ops::memory::claim::short`, which reads this shape).
 //!
 //! On a call whose branch the host stamps with a writer (memory's catalogue
 //! decides which: `Branch::host_fills`, the same reading the plugin hooks
@@ -32,12 +43,13 @@ pub(super) const HEADER: &str = "mcp-session-id";
 /// The longest client name kept: `clientInfo.name` is the client's to say.
 const MAX_CLIENT: usize = 40;
 
-/// One MCP session as the door reads it from its header.
+/// The writer a request is known as.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct McpSession {
-    /// The session's own part of the id: what `writer_session` holds.
+    /// The session's own part of the id, or the host itself where there is
+    /// no session: what `writer_session` holds.
     session: String,
-    /// The client's name, as `initialize` gave it: what `writer_host` holds.
+    /// The client's name, as it gave it: what `writer_host` holds.
     client: String,
 }
 
@@ -77,6 +89,20 @@ fn client_word(name: Option<&str>) -> String {
 pub(super) fn of(headers: &HeaderMap) -> Option<McpSession> {
     let id = headers.get(HEADER)?.to_str().ok()?;
     parse(id)
+}
+
+/// The client itself as the writer, on `machine` when it is another
+/// computer; `None` for a client that gave no name.
+pub(super) fn of_client(name: &str, machine: Option<&str>) -> Option<McpSession> {
+    if name.trim().is_empty() {
+        return None;
+    }
+    let client = client_word(Some(name));
+    let session = match machine {
+        Some(device) => format!("{client}@{device}"),
+        None => client.clone(),
+    };
+    Some(McpSession { session, client })
 }
 
 fn parse(id: &str) -> Option<McpSession> {
@@ -145,6 +171,21 @@ mod tests {
         assert_ne!(parse(&mint(Some("cursor"))).unwrap().session, read.session);
         assert_eq!(parse(&mint(None)).unwrap().client, "mcp");
         assert_eq!(parse(&mint(Some("  ¡¡  "))).unwrap().client, "mcp");
+    }
+
+    #[test]
+    fn a_client_without_a_session_is_its_own_writer() {
+        let here = of_client("Cursor Agent", None).unwrap();
+        assert_eq!(
+            (here.session.as_str(), here.client.as_str()),
+            ("cursor-agent", "cursor-agent")
+        );
+        let there = of_client("Cursor Agent", Some("d1")).unwrap();
+        assert_eq!(
+            (there.session.as_str(), there.client.as_str()),
+            ("cursor-agent@d1", "cursor-agent")
+        );
+        assert_eq!(of_client("  ", None), None);
     }
 
     #[test]

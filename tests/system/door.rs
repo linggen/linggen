@@ -335,7 +335,10 @@ async fn an_approved_computer_sees_memory_only() {
     let (_, ran) = post("tok-mac-two", rpc("agent_run", json!({"prompt": "hi"}))).await;
     assert_eq!(ran["error"]["message"], "unknown tool: agent_run", "{ran}");
     let (_, ran) = post("tok-mac-two", rpc("app", json!({"op": "list"}))).await;
-    assert_eq!(ran["error"]["message"], "unknown tool: app", "an approved computer has no app tool: {ran}");
+    assert_eq!(
+        ran["error"]["message"], "unknown tool: app",
+        "an approved computer has no app tool: {ran}"
+    );
     let (_, days) = post("tok-mac-two", rpc("memory_upkeep", json!({"op": "days"}))).await;
     assert_eq!(days["result"]["isError"], false, "{days}");
     let (status, _) = post(
@@ -344,4 +347,178 @@ async fn an_approved_computer_sees_memory_only() {
     )
     .await;
     assert_eq!(status, 403, "a phone is not let in");
+
+    // The same doors for a request of the revision without a handshake.
+    let modern = |token: Option<&'static str>, method: &str, params: Value| {
+        let mut req = per_request(&client, &url, method, params);
+        if let Some(token) = token {
+            req = req.header("x-linggen-device", token);
+        }
+        async move {
+            let resp = req.send().await.expect("LAN POST");
+            let status = resp.status().as_u16();
+            (status, resp.json::<Value>().await.unwrap_or(Value::Null))
+        }
+    };
+    let (status, seen) = modern(Some("tok-mac-two"), "tools/list", json!({})).await;
+    assert_eq!(
+        (status, &seen["result"]["tools"]),
+        (200, &list["result"]["tools"]),
+        "the same six tools"
+    );
+    let (_, found) = modern(Some("tok-mac-two"), "server/discover", json!({})).await;
+    assert_eq!(
+        found["result"]["instructions"], init["result"]["instructions"],
+        "{found}"
+    );
+    let (_, ran) = modern(
+        Some("tok-mac-two"),
+        "tools/call",
+        json!({"name": "agent_run", "arguments": {"prompt": "hi"}}),
+    )
+    .await;
+    assert_eq!(ran["error"]["message"], "unknown tool: agent_run", "{ran}");
+    for method in ["server/discover", "tools/list"] {
+        assert_eq!(
+            modern(Some("tok-phone"), method, json!({})).await.0,
+            403,
+            "a phone: {method}"
+        );
+        assert_eq!(
+            modern(None, method, json!({})).await.0,
+            401,
+            "no token: {method}"
+        );
+        assert_eq!(
+            modern(Some("tok-unknown"), method, json!({})).await.0,
+            401,
+            "an unknown token: {method}"
+        );
+    }
+}
+
+/// A request of the 2026-07-28 revision, whole: its `_meta` and the headers
+/// that repeat it, written out here as a client writes them.
+fn per_request(
+    client: &reqwest::Client,
+    url: &str,
+    method: &str,
+    mut params: Value,
+) -> reqwest::RequestBuilder {
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "Cursor", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let mut req = client
+        .post(url)
+        .header("mcp-protocol-version", "2026-07-28")
+        .header("mcp-method", method);
+    if let Some(name) = params["name"].as_str() {
+        req = req.header("mcp-name", name);
+    }
+    req.json(&json!({"jsonrpc": "2.0", "id": 3, "method": method, "params": params}))
+}
+
+/// One door, two revisions at once: a client with a handshake and one
+/// without each work, and a task the second took is refused to the first by
+/// the host's name.
+#[tokio::test]
+async fn a_client_of_either_revision_works_at_the_one_door() {
+    // The task is written, and a write waits for the embedding model.
+    if !crate::support::memory::embedder_available() {
+        crate::support::skipped(
+            "a_client_of_either_revision_works_at_the_one_door",
+            "no embedding model in ~/.cache/huggingface",
+        );
+        return;
+    }
+    let w = World::start(Setup {
+        embedder: true,
+        ..Setup::default()
+    })
+    .await;
+    let url = format!("{}/mcp", w.engine.base_url());
+    let client = reqwest::Client::new();
+    let modern = |method: &str, params: Value| {
+        let req = per_request(&client, &url, method, params);
+        async move {
+            let resp = req.send().await.unwrap();
+            let minted = resp.headers().contains_key("mcp-session-id");
+            (
+                resp.status().as_u16(),
+                minted,
+                resp.json::<Value>().await.unwrap(),
+            )
+        }
+    };
+    let (status, minted, found) = modern("server/discover", json!({})).await;
+    assert_eq!((status, minted), (200, false), "{found}");
+    assert_eq!(
+        found["result"]["supportedVersions"][0], "2026-07-28",
+        "{found}"
+    );
+    let (status, _, gone) = modern("initialize", json!({})).await;
+    assert_eq!(
+        (status, &gone["error"]["code"]),
+        (404, &json!(-32601)),
+        "{gone}"
+    );
+    let bare = client
+        .post(&url)
+        .header("mcp-protocol-version", "2026-07-28");
+    let bare = bare
+        .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(bare.status().as_u16(), 400);
+    let web =
+        per_request(&client, &url, "tools/list", json!({})).header("origin", "https://example.com");
+    assert_eq!(
+        web.send().await.unwrap().status().as_u16(),
+        403,
+        "a web page stays out"
+    );
+
+    // The older client opens a session, and is served in its own words.
+    let init = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "zed"}}});
+    let opened = client.post(&url).json(&init).send().await.unwrap();
+    let session = opened.headers()["mcp-session-id"]
+        .to_str()
+        .unwrap()
+        .to_string();
+    let opened: Value = opened.json().await.unwrap();
+    assert_eq!(
+        opened["result"]["protocolVersion"], "2025-06-18",
+        "{opened}"
+    );
+    assert!(opened["result"].get("resultType").is_none(), "{opened}");
+
+    let told = |res: &Value| {
+        res["result"]["content"][0]["text"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{res}"))
+            .to_string()
+    };
+    let add = json!({"name": "memory_add", "arguments": {"content": "Water the plants\n[2026-12-23 10:00] opened", "status": "active"}});
+    let (_, _, added) = modern("tools/call", add).await;
+    let added: Value = serde_json::from_str(&told(&added)).unwrap();
+    assert_eq!(added["fact"]["writer_host"], "cursor", "{added}");
+    let close = json!({"id": added["fact"]["id"], "status": "close", "log_line": "done"});
+    let refused = client
+        .post(&url)
+        .header("mcp-session-id", session)
+        .json(&rpc("memory_update", close.clone()));
+    let refused: Value = refused.send().await.unwrap().json().await.unwrap();
+    assert!(
+        told(&refused).contains("is active in cursor, last written"),
+        "{refused}"
+    );
+    let (_, _, closed) = modern(
+        "tools/call",
+        json!({"name": "memory_update", "arguments": close}),
+    )
+    .await;
+    assert_eq!(closed["result"]["isError"], false, "{closed}");
 }
