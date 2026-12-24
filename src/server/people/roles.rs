@@ -53,7 +53,7 @@ pub(crate) fn default_roles() -> Vec<Role> {
             id: DEFAULT_ROLE_ID.to_string(),
             name: "Guest".to_string(),
             level: PermissionMode::Chat,
-            apps: Some(vec!["lingjing".to_string()]),
+            apps: Some(vec!["lingjing".to_string(), "dj".to_string()]),
             models: cloud(),
             daily_tokens: None,
             default_mode: RoleMode::Ask,
@@ -70,6 +70,21 @@ pub(crate) fn default_roles() -> Vec<Role> {
             maximum_mode: RoleMode::Auto,
         },
     ]
+}
+
+/// The Guest of a file kept while a new household's had Lingjing alone:
+/// exactly that, unedited, becomes the present default.
+pub(super) fn bring_guest_up(roles: &mut [Role]) {
+    let Some(now) = default_roles().into_iter().find(|r| r.id == DEFAULT_ROLE_ID) else {
+        return;
+    };
+    let before = Role {
+        apps: Some(vec!["lingjing".to_string()]),
+        ..now.clone()
+    };
+    if let Some(guest) = roles.iter_mut().find(|r| **r == before) {
+        *guest = now;
+    }
 }
 
 /// Validate and normalize a role's mutable fields.

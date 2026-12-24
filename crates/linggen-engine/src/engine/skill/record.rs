@@ -103,6 +103,28 @@ pub struct SyncCompanion {
     pub suffix: Option<String>,
 }
 
+/// What an app lets its owner share of its sync folder with the household.
+/// Declaring it only offers the switch: nothing is shared until the owner
+/// turns it on (`server::people::share`).
+#[derive(Debug, Serialize, Deserialize, Clone, Default)]
+pub struct SyncShare {
+    /// The app's named lists of items, shown with them.
+    #[serde(default)]
+    pub lists: Option<ShareLists>,
+}
+
+/// Where an app keeps its lists of items: a JSON object holding, under
+/// `key`, an array of objects with a `name` and, under `items`, the file
+/// names of its items in order. Nothing else of the file is shared.
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct ShareLists {
+    /// In the app's data folder, or for the home account beside the app's
+    /// own files.
+    pub file: String,
+    pub key: String,
+    pub items: String,
+}
+
 /// A directory the skill asks the engine to serve to paired devices.
 ///
 /// The engine reads this and does something entirely generic with it — it
@@ -131,6 +153,9 @@ pub struct SyncConfig {
     /// open. Never delays the listing; a run already going means no new one.
     #[serde(rename = "on-list", alias = "on_list", default)]
     pub on_list: Option<String>,
+    /// When set, the owner may share the folder, read only (`SyncShare`).
+    #[serde(default)]
+    pub share: Option<SyncShare>,
 }
 
 /// What a skill keeps on linggen.dev for the signed-in account. Declaring it

@@ -9,7 +9,8 @@
 //! sync, and the kernel-boundary rule in `doc/product-spec.md`.
 //!
 //! Read-only by design: ingest (a device writing into the Mac) carries
-//! delete-safety semantics a declaration can't express.
+//! delete-safety semantics a declaration can't express. What the owner shares
+//! of the folder with another account is `share`'s.
 //!
 //! What is served is the asker's account's: the app's sync folder as their
 //! account reaches it (`account::data::AppRoot::sync_dir`), and the ledger
@@ -18,6 +19,7 @@
 mod ledger;
 mod listing;
 mod on_list;
+pub(crate) mod share;
 
 use axum::{
     body::Body,
@@ -72,13 +74,7 @@ async fn surface(
         .and_then(|s| s.sync)
         .ok_or_else(not_found)?;
     let reach = crate::server::person::app_reach(asker, skill)?;
-    let declared = crate::util::resolve_path(std::path::Path::new(&cfg.dir));
-    let base = reach.root().sync_dir(Some(&declared)).ok_or_else(not_found)?;
-    let surface = Surface {
-        skill: skill.to_string(),
-        cfg,
-        base,
-    };
+    let surface = Surface::of(skill, cfg, &reach).ok_or_else(not_found)?;
     Ok((surface, reach))
 }
 
@@ -88,6 +84,17 @@ fn ledger_place(person: &crate::server::person::Person) -> Result<StoreRoot, Res
 }
 
 impl Surface {
+    /// `skill`'s declared folder as `reach`'s account has it.
+    fn of(skill: &str, cfg: SyncConfig, reach: &AppReach) -> Option<Self> {
+        let declared = crate::util::resolve_path(std::path::Path::new(&cfg.dir));
+        let base = reach.root().sync_dir(Some(&declared))?;
+        Some(Self {
+            skill: skill.to_string(),
+            cfg,
+            base,
+        })
+    }
+
     /// Resolve a declared subdir key to a directory. `None` = the base dir.
     /// An undeclared key is an error, never a path.
     fn dir_for(&self, key: Option<&str>) -> Option<PathBuf> {
@@ -214,7 +221,7 @@ pub(crate) async fn get_file(
     let Some(base) = s.dir_for(q.dir.as_deref()) else {
         return (StatusCode::BAD_REQUEST, "bad dir").into_response();
     };
-    let Some((file, len)) = open_file(&base.join(&q.name)).await else {
+    let Some(served) = serve(&base.join(&q.name), &q.name).await else {
         return (StatusCode::NOT_FOUND, "no such file").into_response();
     };
     // Only base-dir fetches count toward coverage — companions are extras.
@@ -226,16 +233,18 @@ pub(crate) async fn get_file(
             }
         }
     }
-    // Streamed, not read whole: an item can be hundreds of MB.
-    let body = Body::from_stream(file_chunks(file));
-    (
-        [
-            (header::CONTENT_TYPE, mime_for(&q.name).to_string()),
-            (header::CONTENT_LENGTH, len.to_string()),
-        ],
-        body,
-    )
-        .into_response()
+    served
+}
+
+/// The file at `path` as an answer, called `name`; `None` when there is none.
+/// Streamed, not read whole: an item can be hundreds of MB.
+async fn serve(path: &std::path::Path, name: &str) -> Option<Response> {
+    let (file, len) = open_file(path).await?;
+    let headers = [
+        (header::CONTENT_TYPE, mime_for(name).to_string()),
+        (header::CONTENT_LENGTH, len.to_string()),
+    ];
+    Some((headers, Body::from_stream(file_chunks(file))).into_response())
 }
 
 /// Read size per chunk of a streamed file.

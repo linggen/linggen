@@ -123,6 +123,16 @@ pub(super) fn user_info_msg(
     if unvouched == crate::server::person::Unvouched::OwnersClaim {
         user["unverified_owner"] = true.into();
     }
+    // The apps this Mac's owner shares with it: turned on or off, a connected
+    // phone is greeted again and asks anew. A room's guest is not of the
+    // household, so it is told none.
+    if !user_ctx.is_consumer() {
+        let owner = crate::account::data::this_mac();
+        let shares = crate::server::people::current().shared_with(standing.person(), &owner);
+        if !shares.is_empty() {
+            user["shares"] = shares.into();
+        }
+    }
     let mut data = if user_ctx.is_consumer() {
         let room_cfg = super::room_config::load_room_config();
         serde_json::json!({

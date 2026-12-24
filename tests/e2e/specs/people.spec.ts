@@ -114,7 +114,7 @@ test('an app the owner keeps is shown as kept in a person\'s list, not as a choi
   pairFriendsPhone(world.linggenHome);
   await friendIsKnown(world, request);
   // The friend has the app to begin with: a person nobody set anything for has
-  // Lingjing alone, and a card set by a role is read-only as a whole.
+  // Lingjing and DJ, and a card set by a role is read-only as a whole.
   const given = await request.put(`${world.url}/api/people/${PHONE.account}`, { data: { apps: [KEEP] } });
   expect(given.status()).toBe(200);
   const theirSkills = async () => {

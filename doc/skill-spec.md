@@ -357,6 +357,8 @@ sync:
     - { name: cover,         exts: [webp, jpg, png] }
     - { name: karaoke_audio, subdir: karaoke, suffix: " (Karaoke)", exts: [mp3] }
   on-list: bash $SKILL_DIR/scripts/chase.sh   # optional — run in the background on each listing
+  share:                    # optional — the owner may share this folder (Share, below)
+    lists: { file: library.json, key: playlists, items: files }
 ```
 
 The engine then serves four generic routes, keyed by skill name — it never learns what the files mean:
@@ -371,6 +373,17 @@ The engine then serves four generic routes, keyed by skill name — it never lea
 The files served are the declared folder as the asker's account has it (§ Data per account: the declared `dir` for the home account, its own root's `sync/` for another). The ledger lives at `{skill}.json` in the asker's account's place (`~/.linggen/sync/` for the home account, `storage-spec.md` § Accounts), `/devices` lists only that account's devices, and it tracks only primary items — companions are extras, not coverage. Serving is read-only and plain-name-only: anything path-like is rejected, and subdirs are chosen by parameter, never by a path inside the name. `topic` additionally starts a debounced watcher so devices are pushed to instead of polling.
 
 `on-list` is a shell command the engine runs each time a device asks for `/items`, so a skill can bring its folder up to date while none of its pages is open (DJ chases missing lyrics). It never delays the listing: the run starts in the background, at most one per skill — a listing that arrives during a run starts nothing. It runs like a declared edit-tier tool in the skill's working folder (`$SKILL_DIR`, the grant check, a process-group kill after 30 minutes), outside the per-skill tool lock, so it keeps its own lock if it writes. No model is involved.
+
+**Share.** An app that declares `share` lets the owner open this folder to the household (`product-spec.md` principle 9's one exception). Declaring it shares nothing: it offers a switch, off until the owner turns it on at this Mac, and the app's own settings page shows it.
+
+| Route | Purpose |
+| :---- | :------ |
+| `GET /api/skill-share/{skill}` | `{on, at_this_mac}`: the owner's switch, and whether the asker may move it (admin) |
+| `PUT /api/skill-share/{skill}` | `{"on": bool}`, only at this Mac |
+| `GET /api/skill-share/{skill}/items` | `{items, lists}`: the rows `/api/skill-sync/{skill}/items` gives the owner, and the app's lists of them |
+| `GET /api/skill-share/{skill}/file?name=…[&dir=…]` | One file `items` names: an item or its companion, nothing else in the folder |
+
+The last two answer another account whose group has the app, while the share is on (`permission-spec.md` § What the owner shares of an app); else `403` `not_your_app` or `not_shared`. `lists` is optional: `file` is a JSON file of the app's data (in its data folder, or for the home account beside the app's own files) that holds under `key` an array of `{name, <items>: [file names]}`; only each list's name and those of its items that are in the folder are given. Reading a share runs no `on-list`, writes no ledger and tells the owner's app nothing. A phone in reach is greeted again when a share it may read is turned on or off (`webrtc-spec.md` § Identify).
 
 Ingest (a device writing *into* the Mac) is not covered — that still needs a skill's own server half.
 

@@ -170,6 +170,7 @@ A global constraint, every app included (the builder, 2026-12-02: "所有app和�
 - Closed by default: a path that cannot say whose data it carries is refused. A new app, sync or route answers that question in its design.
 - Yinyue is an account's too: a machine with none signed in shows no Yinyue, and Ling still answers (`agent-spec.md` § Appearing only once met).
 - One place decides (the engine's judgement of who is asking and what they may use), held by tests; an app never writes its own version of the rule.
+- One exception, opened by the owner's own hand: an app may offer to **share** its synced folder with the household (DJ's music — the builder, 2026-12-23: "DJ 里直接一个设置, 分享 就好了吧"). Off by default, one switch for the whole folder, moved only by the owner at this Mac and taken back the same way. While it is on, another account whose group has the app may see the folder and copy from it; it changes nothing there, its own data stays apart, and nobody is told what another does with the app. What was copied is the other's own from then on. The engine judges it in one place (`skill-spec.md` § Device sync, *Share*).
 
 ### 10. One Ling, one app
 

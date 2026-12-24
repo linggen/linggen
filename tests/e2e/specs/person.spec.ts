@@ -22,7 +22,7 @@ function pairFriendsPhone(home: string) {
 }
 
 /** The owner gives the friend the app these tests open, at read: a person
- *  nobody set anything for is a Guest, with Lingjing alone
+ *  nobody set anything for is a Guest, with Lingjing and DJ
  *  (doc/permission-spec.md § People). Without it every request naming the app is
  *  refused `not_your_app`, whoever's day it names. */
 async function giveDice(world: { url: string }, request: import('@playwright/test').APIRequestContext) {

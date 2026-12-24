@@ -799,6 +799,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     ("src/server/api/workspace.rs", 1, "a page's shell command"),
     ("src/server/app_pages.rs", 2, "a page's data files; the home account's own files in the folder"),
     ("src/server/mcp/app.rs", 1, "the MCP door's app tool"),
+    ("src/server/people/share.rs", 1, "the owner's folder, shared by their own hand (`shared_reach`)"),
     ("src/server/facts.rs", 1, "a quest stamp a phone's fact makes"),
     ("src/server/push/raise.rs", 1, "a notice's facts after a mission"),
     ("src/server/api/skill_sync/mod.rs", 2, "the sync folder as the asker's account has it; the home account's, watched"),
