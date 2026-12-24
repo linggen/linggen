@@ -21,7 +21,12 @@ const ZH: Record<string, string> = new Function(
 )();
 
 const DIRS = ['components/chat', 'components/memory'];
-const SAID_ATTRS = new Set(['title', 'placeholder', 'aria-label', 'label', 'hint', 'any', 'confirmLabel']);
+/** What stands around the chat on its page: the list, the cards, the asks. */
+const AROUND = [
+  'SessionList', 'SessionListFilters', 'HeaderBar', 'InfoPanel', 'CollapsibleCard', 'SkillsCard', 'TaskWallCard',
+  'AskUserCard', 'PendingAskCard', 'ToolPermissionCard', 'DirectoryPermissionChoices', 'ItemMenu', 'WeatherChip',
+];
+const SAID_ATTRS = new Set(['title', 'placeholder', 'aria-label', 'label', 'hint', 'any', 'badge', 'confirmLabel']);
 /** Elements the translator skips (SKIP in lib/i18n.ts). */
 const SKIPPED = new Set(['pre', 'code', 'script', 'style']);
 
@@ -96,18 +101,20 @@ function said(path: string): string[] {
 }
 
 /** Said the same in both languages: a key to press, a form to fill. */
-const SAME = new Set(['7   ⇥ Tab / →', 'YYYY-MM-DD']);
+const SAME = new Set(['7   ⇥ Tab / →', 'YYYY-MM-DD', 'CC', 'Linggen']);
 const isWords = (text: string) => /[A-Za-z]{2}/.test(text) && !SAME.has(text.trim());
 /** In Chinese on the page; a hole that chose "1 row" over "7 rows" counts. */
-const isSaid = (text: string) => [text, text.replace('7', '1')].some((t) => translateFrom(ZH, t) !== null);
+const isSaid = (text: string) => [text, text.replace('7', '1'), text.replace(/7$/, 'Today')].some((t) => translateFrom(ZH, t) !== null);
 
 test('the chat page and Settings → Memory are Chinese in Chinese', () => {
   const left: string[] = [];
-  for (const dir of DIRS) {
-    for (const file of readdirSync(at(dir)).filter((f) => f.endsWith('.tsx'))) {
-      for (const text of new Set(said(`${dir}/${file}`))) {
-        if (isWords(text) && !isSaid(text)) left.push(`${file}: ${text}`);
-      }
+  const files = [
+    ...DIRS.flatMap((dir) => readdirSync(at(dir)).filter((f) => f.endsWith('.tsx')).map((f) => `${dir}/${f}`)),
+    ...AROUND.map((name) => `components/${name}.tsx`),
+  ];
+  for (const file of files) {
+    for (const text of new Set(said(file))) {
+      if (isWords(text) && !isSaid(text)) left.push(`${file}: ${text}`);
     }
   }
   assert.deepEqual(left, []);
@@ -117,6 +124,8 @@ test('the lines the chat builds in code have their Chinese', () => {
   const verbs = readFileSync(at('components/chat/useRunSpinner.ts'), 'utf8').match(/const VERBS = \[([^\]]+)\]/)![1];
   const lines = [
     ...[...verbs.matchAll(/'(\w+)'/g)].map((m) => m[1]),
+    // SessionList: relativeTime, sessionKind
+    'now', 'agent', 'mission', 'skill',
     // sessionStatusText (lib/runStatus.mts)
     'Thinking (local)', 'Model Loading', 'Working', 'Compacting conversation',
     // TurnSummaryFooter

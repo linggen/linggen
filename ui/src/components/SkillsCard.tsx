@@ -63,7 +63,7 @@ function SkillRow({ skill, projectName, onClick }: {
       {skill.tool_defs.length > 0 && (
         <div className="mt-1.5 text-[11px] text-slate-400 dark:text-slate-500 flex items-center gap-1">
           <Wrench size={9} />
-          {skill.tool_defs.length} tool{skill.tool_defs.length !== 1 ? 's' : ''}
+          {`${skill.tool_defs.length} ${skill.tool_defs.length !== 1 ? 'tools' : 'tool'}`}
         </div>
       )}
     </div>

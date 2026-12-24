@@ -419,7 +419,7 @@ export const SessionList: React.FC<{
       {selectMode && (
         <div className="flex items-center justify-between gap-2 px-3 py-1.5 border-b border-slate-200 dark:border-white/5 bg-blue-50/60 dark:bg-blue-500/[0.08]">
           <span className="text-[11px] font-semibold text-blue-700 dark:text-blue-300 tabular-nums">
-            {selectedIds.size} selected
+            {`${selectedIds.size} selected`}
           </span>
           <div className="flex items-center gap-1">
             <button
@@ -547,7 +547,7 @@ export const SessionList: React.FC<{
                       {isOldClaude(session) && <span className="text-[10px] text-orange-600 dark:text-orange-400">Claude</span>}
                       {session.coding && <span className="text-[10px] px-1 rounded bg-blue-500/10 text-blue-600" data-no-i18n>code</span>}
                       {session.project_name && (
-                        <span className="text-[10px] px-1 py-px rounded bg-slate-200/60 dark:bg-white/5 text-slate-500 truncate max-w-[80px]">
+                        <span data-no-i18n className="text-[10px] px-1 py-px rounded bg-slate-200/60 dark:bg-white/5 text-slate-500 truncate max-w-[80px]">
                           {session.project_name}
                         </span>
                       )}
