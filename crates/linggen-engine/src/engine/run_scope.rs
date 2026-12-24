@@ -5,7 +5,7 @@
 use super::AgentEngine;
 use crate::engine::agent::AgentEvent;
 use crate::engine::tool_render::tool_call_status;
-use crate::engine::types::{StreamedToken, ThinkingEvent};
+use crate::engine::types::ThinkingEvent;
 use crate::state_fs::sessions::ChatMsg;
 use std::sync::Mutex;
 
@@ -59,12 +59,16 @@ impl AgentEngine {
         manager.send_event(event, self.session_id.clone()).await;
     }
 
-    /// Stream a token of this run to whoever listens (`thinking_tx`).
-    pub(crate) fn stream(&self, event: ThinkingEvent) {
-        if let Some(tx) = &self.thinking_tx {
-            let run_id = self.run_id.clone();
-            let _ = tx.send(StreamedToken { run_id, event });
+    /// Show a token of this run's reply as it comes, when the run is streamed
+    /// (`RunSetup::streamed`). It goes out by [`Self::emit`], as all the run
+    /// sends does: on a channel of its own it once came after the finished
+    /// reply, and the page showed the reply twice (seen 2026-12-24).
+    pub(crate) async fn stream(&self, event: ThinkingEvent) {
+        if !self.streamed {
+            return;
         }
+        let agent_id = self.agent_id.clone().unwrap_or_else(|| "unknown".to_string());
+        self.emit(event.into_event(agent_id)).await;
     }
 
     /// Save `row` in the session's log as this run's, and this engine's

@@ -115,6 +115,17 @@ pub enum AgentEvent {
         #[serde(default)]
         run_id: Option<String>,
     },
+    /// A piece of the reply as the model writes it (`AgentEngine::stream`).
+    /// It rides this queue like the segment, the message and the turn end
+    /// that follow it, so none of them can overtake it.
+    Token {
+        agent_id: String,
+        token: String,
+        done: bool,
+        thinking: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run_id: Option<String>,
+    },
     TextSegment {
         agent_id: String,
         text: String,
@@ -212,6 +223,7 @@ impl AgentEvent {
         match self {
             Self::Outcome { run_id, .. }
             | Self::Message { run_id, .. }
+            | Self::Token { run_id, .. }
             | Self::TextSegment { run_id, .. }
             | Self::ToolProgress { run_id, .. }
             | Self::Followups { run_id, .. }

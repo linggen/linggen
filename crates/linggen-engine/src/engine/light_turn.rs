@@ -90,9 +90,9 @@ impl AgentEngine {
         self.session_id = Some(session_id.to_string());
         let msgs = light_messages(self.light_system_prompt(), tail, ask);
         // No run of its own: a stale one would read as stopped, and nothing
-        // streams to a forwarder — a SILENT must never flash in the chat.
+        // streams — a SILENT must never flash in the chat.
         self.set_run_id(None);
-        self.thinking_tx = None;
+        self.streamed = false;
         let effort = self.forced_effort.replace("low");
         let result = self.stream_with_fallback(&msgs, None).await;
         self.forced_effort = effort;

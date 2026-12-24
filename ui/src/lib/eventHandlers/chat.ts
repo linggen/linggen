@@ -66,7 +66,9 @@ type TokenBatch = { agentId: string; runId?: string; text: string; isThinking: b
 const _tokenBuffer: Map<string, TokenBatch> = new Map();
 let _tokenFlushScheduled = false;
 
-function flushTokenBuffer(): void {
+/** Draw the words waiting: at the next frame, or before any other event
+ *  is handled (`dispatchEvent`). */
+export function flushTokenBuffer(): void {
   _tokenFlushScheduled = false;
   if (_tokenBuffer.size === 0) return;
   const chatStore = useChatStore.getState();

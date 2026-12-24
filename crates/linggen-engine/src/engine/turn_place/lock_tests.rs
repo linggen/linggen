@@ -14,7 +14,7 @@ const TURN_FIELDS: &[&str] = &[
     "pending_images",
     "reply_held",
     "task_unkept",
-    "thinking_tx",
+    "streamed",
     "inbox",
     "plan_mode",
     "turn_language",
@@ -48,7 +48,7 @@ const PRIVATE: &[&str] = &[
     "observations",
     "pending_images",
     "reply_held",
-    "thinking_tx",
+    "streamed",
     "inbox",
     "plan_mode",
     "turn_language",
@@ -379,6 +379,26 @@ fn the_agent_loop_is_started_from_the_listed_places() {
         wrong.is_empty(),
         "a new caller of the agent loop — start a turn through run_session_turn \
          or begin_turn, or list it (file, found, listed):\n{wrong:#?}"
+    );
+}
+
+/// Every `ServerEvent::Token` named outside its one maker
+/// (`ServerEvent::from_agent_event`, off the agent-event queue), by file.
+const TOKEN_EVENTS: &[(&str, usize, &str)] = &[
+    ("src/server/ui_events/chat.rs", 1, "reads it for the page"),
+    ("src/server/ui_events/tests.rs", 2, "tests"),
+    ("src/server/mod.rs", 1, "a test"),
+];
+
+/// A run's words go out with the rest it sends (`AgentEngine::stream`). Sent
+/// to the bus any other way they can come after their finished reply, which
+/// the page then shows twice.
+#[test]
+fn a_runs_words_are_sent_one_way() {
+    let wrong = mismatches(|text| text.matches("ServerEvent::Token {").count(), TOKEN_EVENTS);
+    assert!(
+        wrong.is_empty(),
+        "stream a run's words by AgentEngine::stream, or list the reader (file, found, listed):\n{wrong:#?}"
     );
 }
 

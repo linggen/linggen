@@ -208,7 +208,7 @@ impl AgentEngine {
     ///
     /// Uses `chat_text_stream` (no format constraint) instead of `chat_json`
     /// so the model can emit prose "thinking" tokens before the JSON action.
-    /// Thinking tokens are forwarded via `self.thinking_tx` and the full
+    /// Thinking tokens are shown by `self.stream` and the full
     /// accumulated text is returned for action parsing.
     pub(crate) async fn stream_with_thinking_model(
         &self,
@@ -262,9 +262,9 @@ impl AgentEngine {
                     if !thinking_ended {
                         if Self::looks_like_json_action_start(&accumulated) {
                             thinking_ended = true;
-                            self.stream(ThinkingEvent::Done);
+                            self.stream(ThinkingEvent::Done).await;
                         } else {
-                            self.stream(ThinkingEvent::Token(token));
+                            self.stream(ThinkingEvent::Token(token)).await;
                         }
                     }
                     // After thinking ended, try to parse the first complete action
@@ -286,7 +286,7 @@ impl AgentEngine {
 
         // If thinking never ended (entire response was prose), signal done.
         if !thinking_ended {
-            self.stream(ThinkingEvent::Done);
+            self.stream(ThinkingEvent::Done).await;
         }
 
         // Strip <think>...</think> blocks from the accumulated text.
@@ -311,7 +311,7 @@ impl AgentEngine {
     ///
     /// Sends tool definitions via the `tools` parameter and accumulates
     /// `StreamChunk::ToolCall` deltas into complete `ParsedToolCall` objects.
-    /// Text content is forwarded via `thinking_tx` for the UI.
+    /// Text content is shown as it comes by `self.stream`.
     pub(crate) async fn stream_with_tool_calling(
         &self,
         model_id: &str,
@@ -376,7 +376,7 @@ impl AgentEngine {
                     // replaces the streaming text with the PlanBlock.
                     let shown = numbers.feed(&think.feed(&token));
                     if !shown.is_empty() {
-                        self.stream(ThinkingEvent::ContentToken(shown));
+                        self.stream(ThinkingEvent::ContentToken(shown)).await;
                     }
                 }
                 StreamChunk::Usage(usage) => spent.report(usage),
@@ -412,11 +412,11 @@ impl AgentEngine {
 
         let shown = numbers.feed(&think.finish()) + &numbers.finish();
         if !shown.is_empty() {
-            self.stream(ThinkingEvent::ContentToken(shown));
+            self.stream(ThinkingEvent::ContentToken(shown)).await;
         }
         // Signal content stream done (not thinking done — avoids re-enabling
         // the UI thinking indicator after content tokens have been streamed).
-        self.stream(ThinkingEvent::ContentDone);
+        self.stream(ThinkingEvent::ContentDone).await;
 
         // What a cut reply was writing: the call it had begun, else words.
         let cut_at = cut.then(|| cut_at_of(&tc_names, &tc_args));

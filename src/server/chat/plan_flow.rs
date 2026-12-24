@@ -14,9 +14,8 @@ use tokio::sync::Mutex;
 
 use super::handler::resolve_request_root;
 use super::runtime::{
-    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status,
-    spawn_thinking_forwarder, unwire_inbox, wire_engine_bridges,
-    wire_inbox,
+    push_user_turn_with_recall, run_loop_with_tracking, send_thinking_status, unwire_inbox,
+    wire_engine_bridges, wire_inbox,
 };
 use super::types::{EditPlanRequest, PlanActionRequest};
 use super::ChatRunCtx;
@@ -34,10 +33,9 @@ pub(super) async fn run_plan_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engi
         .unwrap_or_else(|| ctx.clean_msg.trim());
 
     engine.forget_plan();
-    let (thinking_tx, thinking_rx) = tokio::sync::mpsc::unbounded_channel();
     let mut run = crate::engine::turn_place::RunSetup::task(task_text)
         .planning()
-        .thinking(Some(thinking_tx));
+        .streamed(true);
     // Forward images so the plan-mode sub-loop can see them (pending_images
     // was consumed by std::mem::take in the previous loop's prepare_loop_messages).
     if !engine.has_pending_images() && !ctx.images.is_empty() {
@@ -48,13 +46,6 @@ pub(super) async fn run_plan_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engi
 
     wire_inbox(ctx, engine);
     wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
-    spawn_thinking_forwarder(
-        thinking_rx,
-        ctx.events_tx.clone(),
-        ctx.agent_id.clone(),
-        ctx.session_id.clone(),
-    );
 
     let outcome = run_loop_with_tracking(
         &ctx.manager,
@@ -108,7 +99,7 @@ pub(super) async fn run_plan_dispatch(ctx: &ChatRunCtx, engine: &mut crate::engi
 }
 
 /// Run the execution loop for an approved plan on `task`. Wires
-/// thinking/interrupt channels, runs the loop, and emits outcome events.
+/// the inbox and the bridges, runs the loop, and emits outcome events.
 /// Engine must already have the plan set.
 /// How the run ended.
 pub(super) async fn run_plan_execution(
@@ -116,17 +107,9 @@ pub(super) async fn run_plan_execution(
     engine: &mut crate::engine::AgentEngine,
     task: String,
 ) -> RunEnd {
-    let (thinking_tx, thinking_rx) = tokio::sync::mpsc::unbounded_channel();
-    engine.begin_run(crate::engine::turn_place::RunSetup::task(task).thinking(Some(thinking_tx)));
+    engine.begin_run(crate::engine::turn_place::RunSetup::task(task).streamed(true));
     wire_inbox(ctx, engine);
     wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
-    spawn_thinking_forwarder(
-        thinking_rx,
-        ctx.events_tx.clone(),
-        ctx.agent_id.clone(),
-        ctx.session_id.clone(),
-    );
 
     send_thinking_status(ctx, "Executing plan").await;
 

@@ -1,6 +1,5 @@
 use crate::engine::agent::record::AgentSpec;
 use crate::engine::agent::AgentManager;
-use crate::engine::events::ServerEvent;
 use crate::engine::permission;
 use crate::engine::skill::registry::SkillRegistry;
 use crate::engine::skill::Skill;
@@ -91,29 +90,21 @@ pub enum ThinkingEvent {
     ContentDone,
 }
 
-/// A streamed token with the run that streamed it (`AgentEngine::stream`).
-#[derive(Debug, Clone)]
-pub struct StreamedToken {
-    pub run_id: Option<String>,
-    pub event: ThinkingEvent,
-}
-
-impl StreamedToken {
-    /// The `Token` event a surface reads, stamped with its run.
-    pub fn into_event(self, agent_id: &str, session_id: Option<String>) -> ServerEvent {
-        let (token, done, thinking) = match self.event {
-            ThinkingEvent::Token(t) => (t, false, true),
-            ThinkingEvent::ContentToken(t) => (t, false, false),
-            ThinkingEvent::Done => (String::new(), true, true),
-            ThinkingEvent::ContentDone => (String::new(), true, false),
+impl ThinkingEvent {
+    /// The `Token` event a surface reads.
+    pub(crate) fn into_event(self, agent_id: String) -> crate::engine::agent::AgentEvent {
+        let (token, done, thinking) = match self {
+            Self::Token(t) => (t, false, true),
+            Self::ContentToken(t) => (t, false, false),
+            Self::Done => (String::new(), true, true),
+            Self::ContentDone => (String::new(), true, false),
         };
-        ServerEvent::Token {
-            agent_id: agent_id.to_string(),
+        crate::engine::agent::AgentEvent::Token {
+            agent_id,
             token,
             done,
             thinking,
-            session_id,
-            run_id: self.run_id,
+            run_id: None,
         }
     }
 }
@@ -415,7 +406,8 @@ pub struct AgentEngine {
     /// Session this engine is running in — threaded into every emitted event
     /// so the server can route events without a shared mutable map.
     pub session_id: Option<String>,
-    pub(crate) thinking_tx: Option<mpsc::UnboundedSender<StreamedToken>>,
+    /// This run's reply is shown as it is written (`AgentEngine::stream`).
+    pub(crate) streamed: bool,
     /// This turn's reply is held: the engine started the turn, so nothing the
     /// agent writes is streamed, shown or kept as a row here — the caller
     /// reads it (`last_assistant_text`) and publishes what the agent chose
@@ -834,7 +826,7 @@ impl AgentEngine {
             run_id: None,
             last_run_id: None,
             session_id: None,
-            thinking_tx: None,
+            streamed: false,
             reply_held: false,
             task_unkept: false,
             words_over_silence: false,

@@ -748,6 +748,11 @@ phase a turn is in; tool blocks say what it did. An answer to a shared
 question resolves that same question on all clients. See
 [WebRTC](webrtc-spec.md) for transport and [plans](plan-spec.md) for approvals.
 
+The words a run streams, the finished text, the saved message and the turn's end
+reach the page in the order the run made them: the engine sends them on one
+queue, and the page draws the words it holds before it handles anything else.
+Words that come after their reply is finished would show it twice.
+
 In the day, the engine labels the stream, saved rows, current run, queued
 messages and questions with their place. Chat may show other places;
 an app's scripts receive only their own place's streams and rows. A question

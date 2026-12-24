@@ -21,6 +21,7 @@ import { agentTracker } from './agentTracker';
 import { postToParent } from './parentFrame';
 import { pageAgent } from './pageAgent';
 import { ownsStream, streamEndPayload, streamTokenPayload } from './agentTurns.mts';
+import { flushTokenBuffer } from './eventHandlers/chat';
 import { rememberRunPlaces } from './eventHandlers/pageState';
 import { useServerStore } from '../stores/serverStore';
 import { pageSkillName } from '../stores/sessionStore';
@@ -30,6 +31,9 @@ export { handleAskUser } from './eventHandlers';
 
 export function dispatchEvent(item: UiEvent, sessionIdOverride?: string): void {
   if (!passesSessionFilter(item, sessionIdOverride)) return;
+  // Words wait a frame to be drawn; no event overtakes them. Drawn after the
+  // run's end they opened its finished reply again (tests/lateWords.test.mts).
+  if (item.kind !== 'token') flushTokenBuffer();
   // In a day the engine names the place the running turn stands in: kept
   // first, so the relay below reads the run's place.
   if (item.place && item.run_id) rememberRunPlaces([item]);
