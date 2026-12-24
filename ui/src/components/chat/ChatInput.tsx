@@ -523,7 +523,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           <div className="px-2 py-1.5 text-[12px] rounded-md border border-amber-300/40 bg-amber-50/80 dark:bg-amber-500/10 dark:border-amber-500/20">
             <div className="flex items-center gap-1.5 text-amber-600 dark:text-amber-400 font-medium select-none">
               <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-              <span className="flex-1">{visibleQueued.length} message{visibleQueued.length > 1 ? 's' : ''} queued — agent is busy</span>
+              <span className="flex-1">{`${visibleQueued.length} message${visibleQueued.length > 1 ? 's' : ''} queued — agent is busy`}</span>
             </div>
             <div className="mt-1 space-y-0.5 text-amber-700 dark:text-amber-300/80">
               {visibleQueued.map((item) => queuedHere(item, here) ? (
@@ -600,7 +600,7 @@ export const ChatInput: React.FC<ChatInputProps> = ({
           return (
             <div className="bg-white dark:bg-[#141414] border border-slate-200 dark:border-white/10 rounded-lg shadow-xl max-h-52 overflow-y-auto">
               <div className="px-3 py-1.5 text-[11px] text-slate-500 border-b border-slate-200 dark:border-white/10">
-                /{skillName} • Click a command or type it after /{skillName}
+                {`/${skillName} • Click a command or type it after /${skillName}`}
               </div>
               {subcommands.map((cmd) => {
                 const colonIdx = cmd.indexOf(':');

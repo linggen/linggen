@@ -97,7 +97,7 @@ export const SubagentTreeView: React.FC<{
                   );
                 })}
                 {entry.toolSteps.length > 3 && (
-                  <div className="text-[11px] pl-4 text-slate-400 dark:text-slate-500 italic">+{entry.toolSteps.length - 3} more</div>
+                  <div className="text-[11px] pl-4 text-slate-400 dark:text-slate-500 italic">{`+${entry.toolSteps.length - 3} more`}</div>
                 )}
               </>) : !compact && entry.currentActivity ? (
                 // The "Thinking (model)" fallback is verbose; only show

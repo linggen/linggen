@@ -8,7 +8,8 @@
 //!
 //! A turn whose readings are the same as the last kept block's, but for the
 //! clock (its `as of` time, ages and durations), keeps no new one: the earlier
-//! block still stands, and says when it was read.
+//! block still stands, and says when it was read. A new day is no clock's
+//! tick: the block is where a chat reads today's date, so it is kept anew.
 
 use super::PromptPurpose;
 use crate::engine::AgentEngine;
@@ -80,7 +81,7 @@ impl AgentEngine {
 /// The parts of a block that move with the clock alone.
 static CLOCK_WORDS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
-        r"as of \d{4}-\d{2}-\d{2} \d{2}:\d{2}",
+        r"(?P<day>as of \w+, \d{4}-\d{2}-\d{2}), \d{2}:\d{2}",
         r"|since \d{1,2}:\d{2} \([^)\n]*\)",
         r"|no input for [^\n]*",
         r"|just now|age unknown",
@@ -91,5 +92,5 @@ static CLOCK_WORDS: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether two blocks say the same, but for the clock.
 pub fn same_readings(a: &str, b: &str) -> bool {
-    CLOCK_WORDS.replace_all(a, "~") == CLOCK_WORDS.replace_all(b, "~")
+    CLOCK_WORDS.replace_all(a, "${day}~") == CLOCK_WORDS.replace_all(b, "${day}~")
 }

@@ -15,7 +15,9 @@
 //! and the dashboard — there is no second markdown substrate to keep
 //! in sync.
 
+use regex::Regex;
 use serde::Deserialize;
+use std::sync::LazyLock;
 use std::time::Duration;
 
 /// Upper bound on rows pulled into the system prompt. Core is meant to
@@ -136,9 +138,10 @@ fn owner_memory_from_fetched(
         None => store.render_or_fallback(keys::CORE_MEMORY_BLOCK_EMPTY, &[]),
     };
     let block = format!(
-        "{head}{}\n\n{}",
+        "{head}{}\n\n{}\n{}",
         store.render_or_fallback(keys::CORE_MEMORY_SHARED, &[]),
-        ling_mem::reminders::RULES_TEXT
+        ling_mem::reminders::RULES_TEXT,
+        ling_mem::reminders::PERSON_GOES_ON
     );
     OwnerMemory { block, start_note, answered }
 }
@@ -246,45 +249,53 @@ fn load_core_rows_only() -> Option<CoreContent> {
 /// The user's name, as core memory states it — core is the one authority
 /// for who the user is, so every surface that labels their messages reads
 /// it from here. Deterministic extraction, no model in the loop: a row
-/// saying "…name is X" wins; else the identity row shape "X — …". `None`
-/// until the name is genuinely in core — callers show nothing rather than
-/// a placeholder.
+/// saying "…name is X" or 「用户叫X」 wins, X in any script; else the identity
+/// row shape "X — …". `None` until the name is genuinely in core — callers
+/// show nothing rather than a placeholder.
 pub fn user_name_from_core() -> Option<String> {
     let rows = fetch_core_rows(LOAD_CORE_TIMEOUT)?;
     user_name_from_rows(&rows)
 }
 
-/// Where the ASCII pattern `pat` first occurs in `text`, ignoring ASCII case
-/// — a byte position in `text` itself (a lower-cased copy can be longer).
-/// A match is ASCII bytes only, so it starts and ends on char boundaries.
-fn find_ascii_ci(text: &str, pat: &str) -> Option<usize> {
-    text.as_bytes()
-        .windows(pat.len())
-        .position(|w| w.eq_ignore_ascii_case(pat.as_bytes()))
-}
+/// One word of any script: letters with their marks and digits, joined
+/// inside by an apostrophe, a hyphen or a middle dot (O'Brien, 阿凡·提).
+const NAME_WORD: &str = r"[\p{L}\p{M}\p{N}]+(?:['’·・-][\p{L}\p{M}\p{N}]+)*";
+
+/// The explicit statements, tried in this order on every row.
+static NAME_STATED: LazyLock<Vec<Regex>> = LazyLock::new(|| {
+    [
+        // "The user's name is X", "call them X": the shape Yinyue's onboarding writes.
+        // Another's name is no name of theirs: `whose` is read, "her daughter's name is Mia" is not.
+        r"(?i:(?:(?P<whose>\S+)['’]s (?:\w+ )?)?name is|call them|call me|be called|goes by) ",
+        // 「用户叫X」「用户的名字是X」「我叫X」, at the head of a clause: 「她女儿名叫X」 names someone else.
+        r"(?:^|[\s，。；、,.;])(?:用户|我|本人)(?:的?(?:中文名|名字|姓名|全名|名)\s*(?:叫做|叫作|叫|是|为|：|:)|叫做|叫作|叫)\s*",
+        // 「请叫我X」「希望别人叫他X」.
+        r"(?:请|希望|喜欢)[^，。；,.;\n]{0,8}?(?:称呼|称|叫)(?:用户|我|他|她|TA)(?:为|作|做)?\s*",
+    ]
+    .iter()
+    .map(|said| Regex::new(&format!(r#"{said}["“「]?(?P<name>{NAME_WORD})"#)).expect("name statement"))
+    .collect()
+});
 
 fn user_name_from_rows(rows: &[CoreRow]) -> Option<String> {
-    // Explicit statements first: "the user's name is X", "call them X" —
-    // the shape Yinyue's onboarding writes.
     for r in rows {
-        let c = r.content.trim();
-        for pat in ["name is ", "call them ", "call me ", "be called ", "goes by "] {
-            if let Some(i) = find_ascii_ci(c, pat) {
-                let name: String = c[i + pat.len()..]
-                    .chars()
-                    .take_while(|ch| ch.is_alphanumeric())
-                    .collect();
-                if is_name_shaped(&name) {
-                    return Some(name);
-                }
+        for said in NAME_STATED.iter() {
+            let named = said
+                .captures_iter(&r.content)
+                .filter(|c| c.name("whose").is_none_or(|w| matches!(w.as_str().to_lowercase().as_str(), "user" | "person" | "owner")))
+                .map(|c| c["name"].to_string());
+            if let Some(name) = named.into_iter().find(|n| is_name_shaped(n)) {
+                return Some(name);
             }
         }
     }
-    // The identity-dash row: "Alex — sole founder …". Agent names are not
-    // the user, however their rows are phrased.
+    // The identity-dash row: "Alex — sole founder …". Only a capital tells a
+    // name from a word there, so a script without capitals (「早起 — 每天六点」)
+    // is not read. Agent names are not the user, however their rows are phrased.
     for r in rows {
         if let Some((head, _)) = r.content.trim().split_once(" — ") {
-            if is_name_shaped(head) && !matches!(head, "Yinyue" | "Ling") {
+            let capital = head.chars().next().is_some_and(char::is_uppercase);
+            if capital && is_name_shaped(head) && !matches!(head, "Yinyue" | "Ling") {
                 return Some(head.to_string());
             }
         }
@@ -292,13 +303,17 @@ fn user_name_from_rows(rows: &[CoreRow]) -> Option<String> {
     None
 }
 
-/// One capitalized word, letters and digits only — what a name looks like
-/// at the head of an identity row or after "name is".
+/// What a name looks like: one word ([`NAME_WORD`]) that begins with a letter,
+/// a capital where the script has them ("name is unknown" is none). Han runs
+/// on without spaces, so more than four characters is a sentence.
 fn is_name_shaped(s: &str) -> bool {
-    !s.is_empty()
-        && s.chars().count() <= 24
-        && s.chars().next().is_some_and(|c| c.is_uppercase())
-        && s.chars().all(|c| c.is_alphanumeric())
+    static WHOLE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(&format!("^{NAME_WORD}$")).expect("name word"));
+    static HAN_RUN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\p{Han}{5}").expect("han run"));
+    s.chars().count() <= 24
+        && s.chars().next().is_some_and(|c| c.is_alphabetic() && !c.is_lowercase())
+        && WHOLE.is_match(s)
+        && !HAN_RUN.is_match(s)
 }
 
 /// `- (type, host, YYYY-MM-DD, id=<id>): content` — matches the line
@@ -405,6 +420,7 @@ mod tests {
         let note = built.start_note.expect("start_note present");
         assert_eq!(note, "[memory-start core=1 index=2]\n## Profile\n- Alex (id=a)");
         assert!(built.block.contains("## Profile\n- Alex (id=a)"));
+        assert!(built.block.ends_with(ling_mem::reminders::PERSON_GOES_ON), "after the task rules");
 
         // Empty store still answered cleanly (cacheable), with no start_note chip.
         let empty = super::owner_memory_from_fetched(
@@ -575,6 +591,48 @@ mod tests {
         assert_eq!(user_name_from_rows(&rows).as_deref(), Some("Wei"));
         let rows = [row("İİİİİİİİİİİİ name is Wei")];
         assert_eq!(user_name_from_rows(&rows).as_deref(), Some("Wei"));
+    }
+
+    /// A name in any script is read whole, from a row in either language.
+    #[test]
+    fn a_name_in_any_script_is_read() {
+        for (said, name) in [
+            ("The user's name is 沈芒", "沈芒"),
+            ("The user's name is 沈芒.", "沈芒"),
+            ("The user's name is Shen (沈芒).", "Shen"),
+            ("The user's name is \"沈芒\"; first-year student", "沈芒"),
+            ("用户叫沈芒", "沈芒"),
+            ("用户叫沈芒，大一学生。", "沈芒"),
+            ("用户的名字是沈芒。", "沈芒"),
+            ("大一学生。用户的姓名：沈芒", "沈芒"),
+            ("用户叫 Alex。", "Alex"),
+            ("我叫「沈芒」。", "沈芒"),
+            ("希望别人叫他小芒。", "小芒"),
+            ("The user's name is Мария.", "Мария"),
+            ("The user's name is 김민준.", "김민준"),
+            ("The user's name is さくら.", "さくら"),
+            ("The user's name is अमित.", "अमित"),
+            ("The user's name is O'Brien.", "O'Brien"),
+        ] {
+            assert_eq!(user_name_from_rows(&[row(said)]).as_deref(), Some(name), "{said}");
+        }
+    }
+
+    /// Words that are not the person's name leave the placeholder.
+    #[test]
+    fn what_is_no_name_is_not_read_as_one() {
+        for said in [
+            "The user's name is unknown.",
+            "The user has a daughter; her daughter's name is Mia.",
+            "The user's cat's name is 旺财.",
+            "用户叫沈芒是因为外婆喜欢这个字",
+            "用户的女儿名叫小雨。",
+            "狗的名字叫旺财。",
+            "早起 — 每天六点。",
+            "用户是大一学生。",
+        ] {
+            assert_eq!(user_name_from_rows(&[row(said)]), None, "{said}");
+        }
     }
 
     #[test]

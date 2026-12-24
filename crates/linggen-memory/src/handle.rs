@@ -51,6 +51,9 @@ pub struct Memory {
     /// The host's answer to whose this machine's own use is now
     /// ([`Memory::set_machine`]); none for a store no host told.
     machine: std::sync::RwLock<Option<MachineAnswer>>,
+    /// The host's answer to whether the person went on in another of its
+    /// chats ([`Memory::set_goes_on`]); none for a store no host told.
+    goes_on: std::sync::OnceLock<GoesOnAnswer>,
 
     /// When the store was opened, and when it last served a request —
     /// milliseconds since `started`. Background storage maintenance waits
@@ -74,6 +77,11 @@ fn warmup_error(warming: &WarmingUp) -> MemError {
 /// The host's answer to whose this machine's own use is now: asked at
 /// every call, so a sign-in or sign-out holds from the next call on.
 pub type MachineAnswer = Arc<dyn Fn() -> crate::call::Machine + Send + Sync>;
+
+/// The host's answer, for (the session that writes, the session that holds a
+/// task): the first is a chat the person talks in, and nothing runs in the
+/// second. Asked only when a write meets a held task.
+pub type GoesOnAnswer = Arc<dyn Fn(&str, &str) -> bool + Send + Sync>;
 
 impl Memory {
     /// Build the handle. `started` is stamped here so "idle since" is
@@ -101,6 +109,7 @@ impl Memory {
             recalls: Default::default(),
             uses: Default::default(),
             machine: std::sync::RwLock::new(None),
+            goes_on: Default::default(),
 
             started: Instant::now(),
             last_request_ms: AtomicU64::new(0),
@@ -112,6 +121,17 @@ impl Memory {
     /// use is a home with no account: the unstamped rows, nothing stamped.
     pub fn set_machine(&self, answer: MachineAnswer) {
         *self.machine.write().unwrap_or_else(|e| e.into_inner()) = Some(answer);
+    }
+
+    /// Let the host say when the person goes on in `writer` with what they
+    /// began in `holder` (`ops::memory::claim`). Told once; until then no
+    /// session goes on with another's.
+    pub fn set_goes_on(&self, answer: GoesOnAnswer) {
+        let _ = self.goes_on.set(answer);
+    }
+
+    pub(crate) fn goes_on(&self, writer: &str, holder: &str) -> bool {
+        self.goes_on.get().is_some_and(|answer| answer(writer, holder))
     }
 
     /// Whose this machine's own use is now: the host's answer, except that

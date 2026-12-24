@@ -163,6 +163,10 @@ If `task_get` is not among your tools, ignore this block.
 /// The task rules as Linggen's own agents read them in their prompt.
 pub const RULES_TEXT: &str = rules_text!();
 
+/// Said after [`RULES_TEXT`] to Linggen's own agents: a new chat of the same
+/// person is no other agent (`ops::memory::claim`, [`crate::handle::Memory::goes_on`]).
+pub const PERSON_GOES_ON: &str = "- The person asks to go on with work an earlier Linggen chat left active: it is theirs, so take it here and keep its row. It is another's only while that chat is still running.";
+
 /// Said after [`RULES_TEXT`] in Ling's own talk, where most tasks are the
 /// person's errands (`doc/memory-spec.md` § Decided 2026-12-23: which task is
 /// brought up): the three moments one comes up, and silence at any other.
@@ -270,9 +274,15 @@ pub fn recall_line(row: &Row, score: f32) -> String {
     } else {
         ""
     };
-    let day = |at: chrono::DateTime<chrono::Utc>| at.format("%Y-%m-%d").to_string();
-    let date = day(row.created_at);
-    let happened = match row.occurred_at.map(day) {
+    let local = |at: chrono::DateTime<chrono::Utc>| at.with_timezone(&chrono::Local).format("%Y-%m-%d").to_string();
+    // The person's day: a row written on Thursday evening is not Friday's.
+    let date = local(row.created_at);
+    // A day given alone is kept as midnight UTC (`dto`): it is that day anywhere.
+    let happened_on = row.occurred_at.map(|at| match at.time() == chrono::NaiveTime::MIN {
+        true => at.format("%Y-%m-%d").to_string(),
+        false => local(at),
+    });
+    let happened = match happened_on {
         Some(on) if on != date => format!(", happened {on}"),
         _ => String::new(),
     };
@@ -416,6 +426,19 @@ mod tests {
 
     /// The block is one text, at most 25 lines, between its two markers,
     /// and says how to ignore itself.
+    /// A row is dated by the person's day, whatever day it is in UTC.
+    #[test]
+    fn a_recalled_row_carries_the_local_day_it_was_written() {
+        use chrono::TimeZone;
+        for hour in [0, 12, 23] {
+            let mut row = Row::new("The report is due Friday", MemoryType::Fact, Origin::User);
+            row.created_at = chrono::Local.with_ymd_and_hms(2026, 12, 24, hour, 30, 0).unwrap().into();
+            row.occurred_at = Some(row.created_at);
+            let line = recall_line(&row, 0.9);
+            assert!(line.contains(", 2026-12-24, score="), "{line}");
+        }
+    }
+
     #[test]
     fn the_rules_block_is_short_and_marked() {
         assert!(RULES_BLOCK.lines().count() <= 25, "{} lines", RULES_BLOCK.lines().count());

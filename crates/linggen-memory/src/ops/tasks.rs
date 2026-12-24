@@ -826,7 +826,7 @@ async fn commit_on(
         return Ok(Done("already"));
     }
     // A task another session has active is not this commit's to move.
-    if let Err(held) = claim::check_now(std::slice::from_ref(&row), writer) {
+    if let Err(held) = claim::check_now(state, std::slice::from_ref(&row), writer) {
         return Ok(Committed::Held(held.message));
     }
     let mut patch = settle::committed(&row, &settle::line_stamp(), line, closes);

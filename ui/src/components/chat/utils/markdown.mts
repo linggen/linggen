@@ -38,14 +38,22 @@ function splitFences(text: string): { code: boolean; text: string }[] {
   return parts;
 }
 
+/** "Buy: - milk - eggs" is a list run into its line; the one dash of "Memory - kept on your Mac" is a dash. */
+function splitRunInItems(line: string): string {
+  const inside = /(\S)[^\S\n]+(-\s)/g;
+  const isList = /[:：][^\S\n]+-\s/.test(line) || (line.match(inside)?.length ?? 0) > 1;
+  return isList ? line.replace(inside, '$1\n$2') : line;
+}
+
 /** The pre-parse tidy-up of prose: comments out, a heading or list item run
- *  into the line before it onto its own line. */
+ *  into the line before it onto its own line. An item already on its own line
+ *  keeps its indent, which is what puts it inside the item above. */
 function tidyProse(text: string): string {
   return text
     .replace(/<!--[\s\S]*?-->/g, '')
     .replace(/\s+(#{1,6}\s)/g, '\n\n$1')
-    .replace(/\s+(\d+\.\s)/g, '\n$1')
-    .replace(/\s+(-\s)/g, '\n$1')
+    .replace(/(\S)[^\S\n]+(\d+\.\s)/g, '$1\n$2')
+    .replace(/[^\n]+/g, splitRunInItems)
     .replace(/\n{3,}/g, '\n\n');
 }
 

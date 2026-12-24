@@ -45,7 +45,7 @@ function HandOffRow({ msg }: { msg: ChatMessage }) {
     return (
       <div className="flex items-center gap-2 my-1 text-[11px] text-slate-400 dark:text-slate-500" data-handoff>
         <span className="flex-1 border-t border-slate-200 dark:border-white/10" />
-        <span>from {device}</span>
+        <span><span>from</span> <span data-no-i18n>{device}</span></span>
         <span className="flex-1 border-t border-slate-200 dark:border-white/10" />
       </div>
     );
@@ -53,7 +53,7 @@ function HandOffRow({ msg }: { msg: ChatMessage }) {
   return (
     <div className="my-1 text-[13px] text-slate-500 dark:text-slate-400" data-handoff>
       {msg.viaNote}
-      <span className="ml-2 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500">from {device}</span>
+      <span className="ml-2 text-[10px] uppercase tracking-wide text-slate-400 dark:text-slate-500"><span>from</span> <span data-no-i18n>{device}</span></span>
     </div>
   );
 }
@@ -319,7 +319,7 @@ export const ChatMessageList = React.memo<{
           onClick={onLoadEarlier}
           className="self-center my-1 px-3 py-1 rounded-full text-[12px] text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-white/10 hover:bg-slate-50 dark:hover:bg-white/5"
         >
-          ↑ {from} earlier message{from === 1 ? '' : 's'}
+          {`↑ ${from} earlier message${from === 1 ? '' : 's'}`}
         </button>
       )}
       {foldOthers(messages.slice(from), here).map((item) => {

@@ -23,7 +23,7 @@ pub(in crate::ops) async fn delete(state: &Memory, req: DeleteRequest) -> Result
         }
         // Another session's active task is not this one's to remove.
         let writer = claim::Writer::of(&req.by, false);
-        claim::check_now(std::slice::from_ref(&fact), &writer)?;
+        claim::check_now(state, std::slice::from_ref(&fact), &writer)?;
         if store.delete(&req.id).await? {
             let mut done = json!({"id": req.id, "removed": true});
             if fact.tier != Tier::Episodic {
