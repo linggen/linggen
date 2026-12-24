@@ -30,19 +30,23 @@ fn message(role: &str, content: String) -> ChatMessage {
     }
 }
 
-/// The two messages: her soul + the line's job + the language, then the facts.
+/// The two messages: her soul + the line's job + what the person left alone
+/// (`leave_alone::told`) + the language, then the facts.
 pub(crate) fn messages(
     soul: &str,
-    job: &str,
+    (job, left_alone): (&str, Option<&str>),
     language: &str,
     facts: &serde_json::Value,
 ) -> Vec<ChatMessage> {
     let lang = crate::language::display_name(language);
+    let left_alone = left_alone
+        .map(|told| format!("\n\n{told}"))
+        .unwrap_or_default();
     vec![
         message(
             "system",
             format!(
-                "{soul}\n\n{}\n\nWrite the title and the text in {lang}.",
+                "{soul}\n\n{}{left_alone}\n\nWrite the title and the text in {lang}.",
                 job.trim()
             ),
         ),
@@ -88,7 +92,7 @@ pub(crate) async fn write(
     state: &Arc<ServerState>,
     skill: &Skill,
     decl: &NoticeDecl,
-    language: &str,
+    (language, left_alone): (&str, Option<&str>),
     facts: &serde_json::Value,
 ) -> Result<(String, String), String> {
     // No engine of hers writes this line, so the gate is asked here.
@@ -99,7 +103,7 @@ pub(crate) async fn write(
         .map_err(|e| format!("prompt {}: {e}", decl.prompt))?;
     let soul = her_soul(state).await?;
     let model = her_model(state).await.ok_or("no model for her")?;
-    let msgs = messages(&soul, &job, language, facts);
+    let msgs = messages(&soul, (&job, left_alone), language, facts);
     let reply = ask(state, &model, &msgs, skill.product.as_deref()).await?;
     words(&reply).ok_or_else(|| "her reply was not a line".to_string())
 }
@@ -199,7 +203,13 @@ mod tests {
 
     #[test]
     fn the_facts_go_as_data_and_the_language_is_named() {
-        let m = messages("SOUL", " job ", "zh-Hans", &serde_json::json!([{"a": 1}]));
+        let facts = serde_json::json!([{"a": 1}]);
+        let m = messages("SOUL", (" job ", None), "zh-Hans", &facts);
+        let told = messages("SOUL", (" job ", Some("Leave X.")), "zh-Hans", &facts);
+        assert_eq!(
+            told[0].content.matches("job\n\nLeave X.\n\nWrite").count(),
+            1
+        );
         assert!(m[0].content.starts_with("SOUL\n\njob\n\n"));
         assert!(m[0].content.ends_with("in Simplified Chinese."));
         assert_eq!(

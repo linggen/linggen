@@ -167,7 +167,7 @@ async fn wake(
     about: About,
 ) -> Option<Said> {
     let reply = run_yinyue_turn(state, kickoff, origin).await;
-    let said = reply.as_ref().and_then(Turned::finalize)?;
+    let said = reply.as_ref().and_then(|r| r.finalize(Owed::Yes))?;
     if user_sees(state, Sight::Screen) {
         return None;
     }
@@ -403,7 +403,7 @@ async fn tell_wait_once(
     }
     let kickoff = ask_kickoff(&asked.agent, question_id, &asked.questions);
     let reply = herald_line(state, kickoff).await?;
-    let said = reply.finalize()?;
+    let said = reply.finalize(Owed::Yes)?;
     // Her turn can queue behind others; an answer meanwhile makes it stale.
     if !ask_still_pending(state, question_id).await {
         tracing::info!("[yinyue-watch] ask {question_id} answered while heralding — dropped");

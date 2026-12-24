@@ -36,32 +36,6 @@ pub struct NoteBook {
     unreadable: std::sync::Mutex<Option<String>>,
 }
 
-/// Move an unreadable notes file out of the way under a new name, keeping
-/// it, and say so. An error when it could not be moved: then nothing may be
-/// written in its place.
-fn set_aside(path: &Path, why: &str) -> std::io::Result<()> {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs())
-        .unwrap_or(0);
-    let aside = path.with_extension(format!("json.unreadable-{stamp}"));
-    match std::fs::rename(path, &aside) {
-        Ok(()) => {
-            tracing::warn!(
-                "notes: {} could not be read ({why}); kept as {}",
-                path.display(),
-                aside.display()
-            );
-            Ok(())
-        }
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(std::io::Error::other(format!(
-            "{} cannot be read ({why}) and could not be set aside ({e}); it was left as it is",
-            path.display()
-        ))),
-    }
-}
-
 impl NoteBook {
     /// `agent`'s book in `dir`; empty when there is none yet, or when it
     /// cannot be read — a note is never worth failing a turn over. An
@@ -89,7 +63,7 @@ impl NoteBook {
     pub fn save(&self) -> std::io::Result<()> {
         let mut unreadable = self.unreadable.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(why) = unreadable.as_deref() {
-            set_aside(&self.path, why)?;
+            crate::state_fs::devices::set_aside(&self.path, why)?;
         }
         *unreadable = None;
         drop(unreadable);

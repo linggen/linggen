@@ -17,6 +17,7 @@ pub mod hf_mirror;
 pub mod host_plugins;
 pub mod js_runtime;
 pub mod language;
+pub mod leave_alone;
 pub mod live;
 #[cfg(test)]
 mod lock_scan;

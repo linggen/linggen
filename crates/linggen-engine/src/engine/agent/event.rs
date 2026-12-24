@@ -35,6 +35,8 @@ pub enum AgentEvent {
         /// Optional target app/skill — deliver into that skill's session so the
         /// recipient runs with that app's tools (e.g. "dj" to play music).
         app: Option<String>,
+        /// Sent on a turn a person spoke: what it tells, they asked for.
+        asked: bool,
     },
     /// A native background task started, changed or ended. `notice`, on its
     /// end, is what the agent that started it is told in a turn of its own.

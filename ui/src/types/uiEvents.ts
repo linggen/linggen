@@ -153,6 +153,7 @@ export interface UiEventByKind {
   device_topic: Ev<'device_topic', DeviceTopicData>;
   skill_save_changed: Ev<'skill_save_changed', SkillSaveChangedData>;
   quests_changed: Ev<'quests_changed', QuestsChangedData>;
+  leave_alone_changed: Ev<'leave_alone_changed', never>;
   allowance_spent: Ev<'allowance_spent', AllowanceSpentData>;
 }
 

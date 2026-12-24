@@ -180,6 +180,30 @@ pub fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Move a file that cannot be read (`why`) out of the way under a new name,
+/// keeping it, and say so. An error when it could not be moved: then nothing
+/// may be written in its place. (The config's own, which must first prove it
+/// does not load: `config::set_aside_if_unloadable`.)
+pub fn set_aside(path: &Path, why: &str) -> std::io::Result<()> {
+    let stamp = chrono::Utc::now().timestamp();
+    let aside = path.with_extension(format!("json.unreadable-{stamp}"));
+    match std::fs::rename(path, &aside) {
+        Ok(()) => {
+            tracing::warn!(
+                "{} could not be read ({why}); kept as {}",
+                path.display(),
+                aside.display()
+            );
+            Ok(())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(std::io::Error::other(format!(
+            "{} cannot be read ({why}) and could not be set aside ({e}); it was left as it is",
+            path.display()
+        ))),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

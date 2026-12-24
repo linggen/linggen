@@ -285,6 +285,15 @@ struct TipWorld {
     chatgpt_signed_in: bool,
     /// Yinyue is met here.
     yinyue_met: bool,
+    /// The topics about what they left alone (`leave_alone`).
+    left_alone: BTreeSet<String>,
+}
+
+/// Every topic a tip may have.
+fn tip_topics() -> impl Iterator<Item = (&'static str, Door)> {
+    let settings = [("chatgpt", Door::ChatGpt), ("pair", Door::Pair)];
+    let app = |a: &'static str| (a, Door::App { skill: a.to_string() });
+    settings.into_iter().chain(TIP_APPS.into_iter().map(app))
 }
 
 async fn tip_world(state: &ServerState) -> TipWorld {
@@ -296,12 +305,22 @@ async fn tip_world(state: &ServerState) -> TipWorld {
         .filter(|s| s.app.as_ref().is_some_and(|a| a.launcher == "web" && a.list))
         .map(|s| s.name)
         .collect();
+    let paired = phone_paired();
     TipWorld {
-        paired: phone_paired(),
+        paired,
         apps,
         chatgpt_signed_in: crate::provider::codex_auth::chatgpt_signed_in(),
         yinyue_met: yinyue_met(state),
+        left_alone: left_alone(&data::this_mac(), paired),
     }
+}
+
+fn left_alone(who: &DataAccount, paired: bool) -> BTreeSet<String> {
+    let raises = |topic: &str, door: &Door| {
+        let (what, label) = tip_facts(door, topic, paired);
+        crate::leave_alone::may_raise(Some(who), &format!("{topic}\n{label}\n{what}"))
+    };
+    tip_topics().filter(|(t, d)| !raises(t, d)).map(|(t, _)| t.to_string()).collect()
 }
 
 /// Whether a starter tip may be offered now: after the first-meeting day,
@@ -335,7 +354,7 @@ fn tip_eligible(stage: Stage, j: &Journey, today: chrono::NaiveDate) -> bool {
 /// pairing a phone, then the remaining apps this Mac has.
 fn today_tip(j: &Journey, world: &TipWorld) -> Option<TipView> {
     let needs_request = !matches!(crate::account::cloud_purse().as_deref(), Some("plan" | "developer"));
-    let seen = |t: &str| j.tips_seen.contains(t);
+    let seen = |t: &str| j.tips_seen.contains(t) || world.left_alone.contains(t);
     let app_due = |a: &str| !seen(a) && !j.apps_opened.contains(a) && world.apps.iter().any(|have| have == a);
     let door = |kind: Door| TipView { topic: String::new(), door: kind, needs_request };
     if app_due("lingjing") && !world.yinyue_met {
@@ -355,27 +374,33 @@ fn today_tip(j: &Journey, world: &TipWorld) -> Option<TipView> {
     None
 }
 
-/// What today's tip turn is given: facts for one topic, never a sentence.
-fn tip_kickoff(tip: &TipView, world: &TipWorld) -> String {
-    let what = match (&tip.door, tip.topic.as_str()) {
+/// What is true of a tip's topic, and what its button is called.
+fn tip_facts<'a>(door: &'a Door, topic: &str, paired: bool) -> (String, &'a str) {
+    let what = match (door, topic) {
         (Door::App { .. }, "lingjing") => {
             "Lingjing (in Chinese, 灵境) is the story game on this Mac; Yinyue is found there and has not yet been met.".to_string()
         }
         (Door::App { skill }, _) => format!("The app `{skill}` is on this Mac and has not been opened yet."),
         (Door::ChatGpt, _) => "ChatGPT sign-in is available in Settings → Models and the person is not signed in.".to_string(),
         (Door::Pair, _) => {
-            if world.paired {
+            if paired {
                 "Their phone is already paired with this Mac.".to_string()
             } else {
                 "No phone is paired with this Mac yet; bringing in their phone is possible, and the Mac works without it.".to_string()
             }
         }
     };
-    let label = match &tip.door {
+    let label = match door {
         Door::App { skill } => skill.as_str(),
         Door::ChatGpt => "Settings → Models",
         Door::Pair => "Settings → Phone",
     };
+    (what, label)
+}
+
+/// What today's tip turn is given: facts for one topic, never a sentence.
+fn tip_kickoff(tip: &TipView, world: &TipWorld) -> String {
+    let (what, label) = tip_facts(&tip.door, &tip.topic, world.paired);
     format!(
         "[HIDDEN] This is one optional starter tip for a person who joined Linggen yesterday or earlier — not their first introduction.\n\n\
          What is true: {what}\n\n\
@@ -953,6 +978,7 @@ mod tests {
             apps: TIP_APPS.map(str::to_string).to_vec(),
             chatgpt_signed_in: false,
             yinyue_met: false,
+            left_alone: BTreeSet::new(),
         };
         let mut j = Journey::enrolled();
         let mut order = Vec::new();
@@ -1116,6 +1142,23 @@ mod tests {
         assert!(!tip_eligible(stage, &stopped, next + chrono::Duration::days(2)));
     }
 
+    /// A tip about what they left alone is passed over for the next.
+    #[test]
+    fn a_tip_they_left_alone_is_passed_over() {
+        let who = crate::leave_alone::left_for_test("u-left-tips", &["灵境", "chatgpt"]);
+        let world = TipWorld {
+            paired: false,
+            apps: vec!["lingjing".into(), "cfo".into()],
+            chatgpt_signed_in: false,
+            yinyue_met: false,
+            left_alone: left_alone(&who, false),
+        };
+        assert_eq!(world.left_alone.iter().collect::<Vec<_>>(), ["chatgpt", "lingjing"]);
+        assert_eq!(today_tip(&Journey::enrolled(), &world).unwrap().topic, "pair");
+        let nothing = crate::leave_alone::left_for_test("u-left-tips-none", &[]);
+        assert!(left_alone(&nothing, false).is_empty());
+    }
+
     #[test]
     fn a_tip_picks_one_available_topic_in_order() {
         let j = Journey::enrolled();
@@ -1124,12 +1167,13 @@ mod tests {
             apps: vec!["lingjing".into(), "cfo".into()],
             chatgpt_signed_in: false,
             yinyue_met: false,
+            left_alone: BTreeSet::new(),
         };
         let tip = today_tip(&j, &world).unwrap();
         assert_eq!(tip.topic, "lingjing");
         assert_eq!(tip.door, Door::App { skill: "lingjing".into() });
         // Yinyue met: Lingjing is not offered again; ChatGPT sign-in is next.
-        let met = TipWorld { paired: false, apps: vec!["lingjing".into()], chatgpt_signed_in: false, yinyue_met: true };
+        let met = TipWorld { paired: false, apps: vec!["lingjing".into()], chatgpt_signed_in: false, yinyue_met: true, left_alone: BTreeSet::new() };
         assert_eq!(today_tip(&j, &met).unwrap().topic, "chatgpt");
         // Signed in to ChatGPT too: pairing is next.
         let signed = TipWorld { chatgpt_signed_in: true, ..met };

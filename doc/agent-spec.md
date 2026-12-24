@@ -466,6 +466,36 @@ See [perception](perception-spec.md) for conditions worth raising.
 Every scene where she or Ling speaks first, on both devices, is listed in
 [Speaking first](#speaking-first).
 
+### What is left alone
+
+A person tells Ling 「以后别再提这件事」 on any device, and nothing they did not
+ask for brings it up again: 「别再提」 is one list per account (`leave_alone`),
+the phone's list and this Mac's joined whenever they meet
+([frame](webrtc-spec.md#what-is-left-alone)). It holds what they said no to
+(`never`, or a no for now), what was asked lately, and what the phone has
+promised to ask on a day, which the Mac then leaves to the phone.
+
+One question decides, `leave_alone::may_raise(who, words)`; the words a topic
+is matched by are the phone's rules, held together by one case file
+(`crates/linggen-engine/src/leave_alone/leave_alone_cases.json`).
+
+- **Held:** a glance, an unasked app moment, a note's time, a mission's fault,
+  an agent's unasked message, Ling's events, the starter tip (the next topic is
+  offered), the line back at an app, a pushed line. Where the facts are known
+  they are judged before a turn is spent; the finished line is judged always.
+- **Passes:** an answer, an asked moment, a condition crossed and any warning,
+  Ling's work ready or waiting, a task's end, a restart's notice, a tapped
+  offer's outcome, the greeting.
+- Her prompt is told the list on every road that speaks with that person, and
+  the pushed line's writer too. An empty list changes no byte of a prompt.
+- A person who named no account has no list; a mission or a delegate is told
+  none. The log counts, and never names a topic.
+- A new way to speak unasked fails `src/server/leave_alone_lock_tests.rs`
+  until it asks, or is listed with why it passes; a prompt road is walked in
+  `engine/prompt/left_alone_tests.rs`.
+- **Decided 2026-12-24, not built:** plain words to her on the Mac adding to
+  the list or lifting a `never`.
+
 ## Speaking first
 
 Hanli, 2026-12-21: 「让ling说一些话, 比如断开mac, signout, 试用额度快用光, 订阅成功, 订阅取消. 所有时间, ling都说一些话」 ·

@@ -10,6 +10,7 @@
 
 mod app_index;
 pub mod core_block;
+mod left_alone;
 mod notes;
 pub mod place;
 pub mod profile;
@@ -19,6 +20,8 @@ pub mod world;
 
 #[cfg(test)]
 mod care_tests;
+#[cfg(test)]
+mod left_alone_tests;
 #[cfg(test)]
 mod persona_language_tests;
 #[cfg(test)]
@@ -406,6 +409,7 @@ impl AgentEngine {
                 .unwrap_or_default(),
             // A light turn answers a hidden ask, never the person's typing.
             self.unprompted_language_line(),
+            self.left_alone_note().unwrap_or_default(),
         ]))
     }
 
@@ -1282,6 +1286,10 @@ impl AgentEngine {
         // for each request, never a row another member of the table reads.
         if let Some(notes) = self.notes_block(allowed_tools.as_ref()).filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", notes));
+        }
+        // What the person asked to have left alone, as it is now.
+        if let Some(note) = self.left_alone_note().filter(|_| beside) {
+            insert_before_turn(&mut messages, ChatMessage::new("system", note));
         }
         // A turn the person listens to says so beside it, never in the
         // system prompt: a switch of the talk's mode keeps the cache.

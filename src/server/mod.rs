@@ -13,6 +13,9 @@ pub(crate) mod local_network;
 mod loopback_guard;
 pub(crate) mod open_lan;
 mod ling_events;
+#[cfg(test)]
+mod leave_alone_lock_tests;
+mod left_alone;
 pub(crate) mod live_talk;
 #[cfg(test)]
 mod lock_scan;

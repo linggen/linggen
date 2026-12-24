@@ -85,6 +85,28 @@ impl Origin {
         }
     }
 
+    /// Whether a line of this kind is hers to bring up or not, so one about
+    /// what the person left alone is not said (`leave_alone`): not what they
+    /// asked for, nor news of work they started. Exhaustive: a new origin is
+    /// decided here.
+    fn brings_up(self) -> bool {
+        match self {
+            Self::Person | Self::Asked | Self::Herald | Self::TaskEnd => false,
+            Self::AgentChat
+            | Self::Fault
+            | Self::Moment
+            | Self::InUse
+            | Self::Glance
+            | Self::Note => true,
+        }
+    }
+
+    /// Whether `line` of a turn of this kind brings up what `who` left alone.
+    fn left_alone(self, owed: Owed, who: &crate::account::data::DataAccount, line: &str) -> bool {
+        let unasked = owed == Owed::ByOrigin && self.brings_up();
+        unasked && !crate::leave_alone::may_raise(Some(who), line)
+    }
+
     /// The origin's name, for the log and the activity log's `hold` record
     /// (`guard::Source::name` is this): one name per kind of turn.
     pub(crate) fn name(self) -> &'static str {
@@ -479,6 +501,17 @@ pub(crate) struct Answer {
     asked_aloud: bool,
 }
 
+/// Whether a line is owed whatever they left alone, which its origin alone
+/// does not say: a crossed condition is a [`Origin::Glance`] too, a failed run
+/// of Ling's an [`Origin::Fault`], and a message may pass on what they asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Owed {
+    /// A warning, or what they asked for.
+    Yes,
+    /// As its origin says ([`Origin::brings_up`]).
+    ByOrigin,
+}
+
 impl Turned {
     /// `text` as the turn of `origin` ended — `origin` the turn's own value,
     /// never a variant named where the reply is read (the lock test says so).
@@ -497,9 +530,17 @@ impl Turned {
     }
 
     /// The decision of a turn the engine started — or, for a person's, the
-    /// answer path's; picked by the origin.
-    pub(super) fn finalize(&self) -> Option<Event> {
-        self.origin.finalize(Some(&self.text))
+    /// answer path's; picked by the origin. A line that brings up what they
+    /// left alone is silence: a glance, for one, has no facts to be judged by
+    /// before its turn.
+    pub(super) fn finalize(&self, owed: Owed) -> Option<Event> {
+        let said = self.origin.finalize(Some(&self.text))?;
+        let who = crate::account::data::this_mac();
+        if self.origin.left_alone(owed, &who, said.line.text()) {
+            tracing::info!("[yinyue] {}: about what they left alone — not said", self.origin.name());
+            return None;
+        }
+        Some(said)
     }
 
     /// Her reply to a person, read as ever: its final paragraph. `None` for
@@ -824,7 +865,7 @@ pub(crate) async fn say_event(
     reply: Option<&Turned>,
     (session, place): (&str, &crate::engine::turn_place::TurnPlace),
 ) {
-    let Some(said) = reply.and_then(Turned::finalize) else {
+    let Some(said) = reply.and_then(|r| r.finalize(Owed::ByOrigin)) else {
         return;
     };
     let stage = Stage::of_turn(session, place);
@@ -906,6 +947,34 @@ mod tests {
     use super::{answer_line, is_engine_prompt, spoken_line, with_contract, Origin};
 
     use super::{end_held_turns, PersonWaiting, RunningOrigin};
+
+    /// Each way a turn of hers starts, and whether its finished line is held
+    /// when it names what they left alone (`agent-spec.md` § What is left
+    /// alone). Ling's own lines and the pushed ones are judged at their doors.
+    #[test]
+    fn a_finished_line_about_what_they_left_alone_is_held_by_what_it_is() {
+        use super::Owed::{ByOrigin, Yes};
+        let who = crate::leave_alone::left_for_test("u-left-lines", &["exam"]);
+        let rows = [
+            ("a glance", Origin::Glance, ByOrigin, true),
+            ("a condition crossed", Origin::Glance, Yes, false),
+            ("an unasked moment", Origin::Moment, ByOrigin, true),
+            ("one from the app in use", Origin::InUse, ByOrigin, true),
+            ("an asked moment, a tapped offer's outcome", Origin::Asked, ByOrigin, false),
+            ("a note's time", Origin::Note, ByOrigin, true),
+            ("a mission's fault", Origin::Fault, ByOrigin, true),
+            ("Ling's work ready or waiting", Origin::Herald, Yes, false),
+            ("Ling's work failed", Origin::Fault, Yes, false),
+            ("another agent's message", Origin::AgentChat, ByOrigin, true),
+            ("one a person's turn sent", Origin::AgentChat, Yes, false),
+            ("a task's end, a restart's notice", Origin::TaskEnd, ByOrigin, false),
+            ("their own words answered", Origin::Person, ByOrigin, false),
+        ];
+        for (what, origin, owed, held) in rows {
+            assert_eq!(origin.left_alone(owed, &who, "How was the exam?"), held, "{what}");
+            assert!(!origin.left_alone(owed, &who, "Good evening."), "{what}, of another matter");
+        }
+    }
 
     /// A held turn that takes the lock while a person's message waits behind
     /// the running one is ended on arrival; one that takes it otherwise is not.
@@ -1216,7 +1285,7 @@ mod one_decision {
             }
         }
         let fin = format!("{}{}", ".fin", "alize(");
-        check(&["src/server/resident"], &fin, &[("src/server/resident/spoken.rs", 1), ("src/server/resident/triggers.rs", 1), ("src/server/resident/herald.rs", 1)]);
+        check(&["src/server/resident"], &fin, &[("src/server/resident/spoken.rs", 2), ("src/server/resident/triggers.rs", 2), ("src/server/resident/herald.rs", 2)]);
     }
 
     #[test]
