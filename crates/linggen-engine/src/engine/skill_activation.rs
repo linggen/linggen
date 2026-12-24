@@ -197,11 +197,12 @@ fn register_skill_tools(engine: &mut AgentEngine, skill: &Skill) {
 }
 
 /// Whether a skill tool reaches this engine's model: never a page-only one,
-/// a `pet: true` one only for the companion (skill-spec.md § Pet tools), and
-/// never one the skill withholds from this agent (`place.<agent>.withhold`).
+/// a `pet: true` one only for the companion (skill-spec.md § Pet tools), a
+/// button of the page (`press`) never for her, and never one the skill withholds from this agent (`place.<agent>.withhold`).
 fn offered(engine: &AgentEngine, skill: &Skill, tool: &crate::engine::skill_tool::SkillToolDef) -> bool {
     let kept = engine.agent_id.as_deref().is_some_and(|agent| skill.withholds(agent, &tool.name));
-    !tool.page_only && (!tool.pet || is_companion(engine)) && !kept
+    let hers = is_companion(engine);
+    !tool.page_only && (!tool.pet || hers) && !(tool.press.is_some() && hers) && !kept
 }
 
 fn is_companion(engine: &AgentEngine) -> bool {

@@ -117,6 +117,7 @@ pub(crate) async fn open_handler(
             lines: req.rows,
             mode: req.mode,
             hangs_up: req.hangs_up,
+            at_this_mac: crate::server::api::ling_mem_connect::is_at_this_mac(peer, &headers),
         };
         open(&state, asked).await
     };

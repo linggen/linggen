@@ -33,6 +33,10 @@ fn cut_unheard(words: &str) -> String {
 pub struct TurnSettings {
     /// This turn answers a person's message in this session, not a relay.
     pub person_spoke: bool,
+    /// The words that started this turn came from this Mac itself
+    /// (`is_at_this_mac`), not from a phone or a page opened elsewhere: what
+    /// starts something in the room, as a press on the page does, asks it.
+    pub at_this_mac: bool,
     /// The words the person spoke aloud, as heard, when they started this turn
     /// by voice: the only thing a relayed answer may be weighed against
     /// (`answer_prompt`). `None` on every typed or engine-started turn.
@@ -164,6 +168,7 @@ impl AgentEngine {
         self.cards_shown.clear();
         let TurnSettings {
             person_spoke,
+            at_this_mac,
             heard,
             aloud,
             unheard,
@@ -178,6 +183,7 @@ impl AgentEngine {
             look,
         } = turn;
         self.tools.builtins.person_spoke = person_spoke;
+        self.tools.builtins.at_this_mac = at_this_mac;
         self.tools.builtins.heard_aloud = heard;
         self.tools.builtins.look = look;
         self.turn_aloud = aloud;
@@ -219,6 +225,7 @@ impl AgentEngine {
     pub fn turn_settings(&self) -> TurnSettings {
         TurnSettings {
             person_spoke: self.tools.builtins.person_spoke,
+            at_this_mac: self.tools.builtins.at_this_mac,
             heard: self.tools.builtins.heard_aloud.clone(),
             aloud: self.turn_aloud,
             unheard: self.turn_unheard.clone(),
@@ -241,6 +248,7 @@ impl AgentEngine {
 
     fn put_back_turn_settings(&mut self) {
         self.tools.builtins.person_spoke = false;
+        self.tools.builtins.at_this_mac = false;
         self.tools.builtins.heard_aloud = None;
         self.tools.builtins.look = None;
         self.turn_aloud = false;

@@ -221,6 +221,7 @@ pub async fn notice_facts(skill: &Skill, cmd: &str, reach: &AppReach) -> Result<
         description: "What a declared line would say.".into(),
         cmd: cmd.to_string(),
         endpoint: None,
+        press: None,
         class: ActionClass::Read,
         args: Default::default(),
         returns: None,
@@ -315,6 +316,7 @@ fn on_list_tool(skill: &Skill, cmd: String) -> SkillToolDef {
         description: "Bring the synced folder up to date.".into(),
         cmd,
         endpoint: None,
+        press: None,
         class: ActionClass::Edit,
         args: Default::default(),
         returns: None,
@@ -367,6 +369,7 @@ fn stamp_tool(skill: &Skill, id: &str, at: &str) -> Result<SkillToolDef, Refusal
         description: "Stamp a quest done.".into(),
         cmd: q.stamp.replace("{id}", "{{id}}").replace("{at}", "{{at}}"),
         endpoint: None,
+        press: None,
         class: ActionClass::Edit,
         args: [arg("id"), arg("at")].into_iter().collect(),
         returns: None,
@@ -440,13 +443,14 @@ pub fn pet_tools(skill: &Skill, person_asked: bool) -> impl Iterator<Item = &Ski
 }
 
 /// The actions a skill offers `caller` outside its own session, each with
-/// what it is offered as: shell tools of a skill a model may start. The
+/// what it is offered as: the commands and page buttons of a skill a model
+/// may start. The
 /// companion's are [`pet_tools`], which also judges them.
 pub fn offered_tools(skill: &Skill, caller: Caller) -> impl Iterator<Item = (&SkillToolDef, Offer)> {
     skill
         .tool_defs
         .iter()
-        .filter(|t| !skill.disable_model_invocation && t.kind() == SkillToolKind::Shell)
+        .filter(|t| !skill.disable_model_invocation && t.kind().runs_from_elsewhere())
         .map(move |t| (t, Offer::to(t, caller)))
         .filter(|(_, offer)| *offer != Offer::Nobody)
 }
@@ -529,7 +533,7 @@ pub fn resolve_offered<'a>(
     if offer == Offer::Nobody {
         return Err(not_offered(&skill.name, tool));
     }
-    if def.kind() != SkillToolKind::Shell {
+    if !def.kind().runs_from_elsewhere() {
         return Err(Refusal::NotRunnable(format!("'{tool}' runs no command")));
     }
     Ok((def, offer))

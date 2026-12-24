@@ -47,6 +47,7 @@ mod tests {
             "sky.js",
             "hold-to-talk.js",
             "speak-aloud.js",
+            "page-press.js",
         ] {
             let res = serve(Path(file.to_string())).await;
             assert_eq!(res.status(), StatusCode::OK, "{file}");

@@ -304,6 +304,12 @@ destructive call asks the person with the same card; on a turn of her own she
 only reads. An offer she carries runs only on the person's tap. See
 [App actions](permission-spec.md#app-actions).
 
+### A button of an open page
+
+What only the page can do (begin a lesson with its microphone and sound) is
+declared as `press:`; the page does it and its word is what Ling is told
+([skill-spec](skill-spec.md#a-button-of-the-page-press)).
+
 ### AppTool
 
 Home stays light. Where `AppTool` is offered, **Apps you can reach** is one

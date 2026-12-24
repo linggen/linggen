@@ -208,7 +208,8 @@ A skill can declare its own tools in the `tools:` frontmatter list. Each tool su
 | :--- | :------ | :----------------------------------- |
 | **Shell** | `cmd: "..."` is set | Engine runs the command, stdout returns to the model. `$SKILL_DIR`, `{{argname}}` and `{{session.<name>}}` (see "Session parameters") placeholders are expanded in one pass — each value one single-quoted word; an omitted or null arg becomes its `default`, else `''`, so later positional args never shift (an `argv` arg with nothing is zero words). The command's env carries `LINGGEN_SESSION_ID` and `LINGGEN_USER_TURNS` — how many messages the person has sent in this session, the one being answered included — so a script that counts the person's turns takes the number from the engine, never from the model's report; a page's call that names a session (`?session=`, § Page door) carries that session's `LINGGEN_SESSION_ID`, one its caller may enter. Every command — the model's, a mission's, a page's — also carries `LINGGEN_LANGUAGE`, the language to write in for the person (`en`, `zh-Hans`, …); a page asks `GET /api/user/language` → `{"language": "<effective>", "setting": null\|"<tag>"}`; a `POST` of `{"setting": …}` there sets it alone, for whoever may save the config. |
 | **HTTP** | `endpoint: "..."` is set (requires `daemon:` block) | Engine POSTs args as JSON to `http://127.0.0.1:<daemon.port>{endpoint}`; response body returns to the model. |
-| **Data** | Neither `cmd` nor `endpoint` | No backend execution. Args surface as a `content_block` event to the app's iframe. Used for app UI signals like `PageUpdate`. |
+| **Press** | `press: <button>` is set | The app's open page on this Mac does what its own button does, and its word is the result (§ A button of the page). |
+| **Data** | None of these | No backend execution. Args surface as a `content_block` event to the app's iframe. Used for app UI signals like `PageUpdate`. |
 
 ### Schema
 
@@ -242,6 +243,43 @@ A skill's page runs the skill's declared shell tools through `POST /api/skills/{
       verb: { type: string, required: true }
       flags: { type: argv }
 ```
+
+### A button of the page: `press`
+
+**Decided 2026-12-24** (Hanli: 「她说started了, 但是页面还是显示"开始聊"按钮」;
+「理想状态是, 语音能操作整个linggenapp」). An app declares a button Ling may press:
+
+```yaml
+  - name: Begin
+    description: Begin the lesson on the page. It has begun only when the answer says so.
+    press: begin          # the name the page answers to
+    tier: edit            # read or edit; a press that must be asked about is refused at load
+    timeout_ms: 25000     # how long the page may take
+```
+
+```js
+import { standForPresses } from '/shared/page-press.js';
+standForPresses('my-app', { begin: async args => ({ done: true, said: 'The lesson is open.' }) });
+```
+
+- **The page's word is the answer.** The page does the work and says
+  `{done, said}`: `done` for what it sees done now, else why not and where the
+  button is. No page, no word, a page that failed: Ling is told that, never a success.
+- A page that is not open is opened, once, and waited for (12 s); in the
+  desktop app its tab comes to the front.
+- **Who:** Ling, in a turn that answers the person's own words at this Mac,
+  typed or spoken; the page of this Mac in the same account's data. Never
+  Yinyue, an outside agent, a mission, a phone or a remote page
+  (`Tools::press_button`, `server/api/page_press.rs`).
+- What deletes, spends or sends is no press: it is a command with its own class.
+- **Sound without a click** (measured 2026-12-24): the desktop app's webview
+  starts sound in a page nobody touched. Chrome does once the person has
+  clicked or typed in the page, or in the Linggen window that holds it, since
+  it was loaded; before that a sound stays suspended. A page that needs sound
+  tries first, and says when their own click is needed.
+
+`press:` goes with `live.instant`: a voice then presses it herself; a page
+slower than the call door answers `working`, and its word is told when it comes.
 
 ### Pet tools
 
@@ -636,6 +674,7 @@ The engine serves the helpers every skill page uses, one copy per engine:
 | `/shared/chat-bridge.js` | Mounts the chat panel (`/embed` iframe) and beats presence (over the channel; skipped while it is down). `mount(el, {params})` binds a new session (§ Session parameters) and hands the values to the chat (`/embed?params=`): its New chat makes sessions bound the same way, and its session list shows only those. `chat.send(text, {heard})` sends a line as the person's; `heard: true` says the page heard it spoken (its microphone, `/shared/hold-to-talk.js`): the saved row carries the row's `heard` mark and nothing else changes — for a person's line only, ignored for any other sender, kept the same when the line waited behind a running turn (`queue: after-turn`). The history views tell a page which rows were heard, and the chat draws a small mic on them; a line shown live from the engine's `message` event (one that waited in the queue, or landed in the day's session) carries no mark until the thread is read again. `chat.addMessage(role, text, {images, from})` shows a local turn with pictures (data: URLs or base64) as thumbnails and labelled as `from` (an agent id, e.g. `yinyue`) — for a turn the engine never sees. A turn the page posts through `/api/chat` into the mounted session is drawn by the engine's own `message` event, pictures included: don't also `addMessage` it. `onSkillEvent('asking', {waiting, permission})` says a question of the page's place waits in the chat: a page that hides its chat shows it then (`permission-spec.md` § Asking for permission). |
 | `/shared/app-mode.js` | App-shell chrome (§ App-mode). |
 | `/shared/hold-to-talk.js` | Hold to talk, one file: `createHoldToTalk(deps)` (press → record → hear → send), `newSpeechContext()` (the microphone's recorder) and the WAV encoder. The page owns the microphone (`app.allow: [microphone]`, § above) and passes the line on as `chat.send(text, {heard: true})`; Yinyue's avatar in the main UI is this same file, bundled as `@linggen/hold-to-talk`. The Mac must be able to hear (`GET /api/stt`). `deps.language` names the clip's language (a code, or `'auto'` for a learner: the model is told nothing); `deps.knock: false` keeps a hold from starting the model's download — the page asks `talk.status()` (read only; the engine's `next`: `never`, `download`, `working`, `downloading`, `retry`) and calls `talk.start()` only from the person's yes. |
+| `/shared/page-press.js` | `standForPresses(app, {button: async args => ({done, said})})`: the page's buttons Ling may press (§ A button of the page). |
 | `/shared/speak-aloud.js` | Read a line aloud in the engine's voice: `createSpeakAloud({fetch, newAudioContext})` with `say(text)` (clause by clause, `POST /api/tts`), `stop()` (a press of the microphone cuts her off), `prime()` (inside a click: the page lets sound run) and `status()` (`GET /api/tts`: `{speaks, natural}`, read only, starts nothing). The page decides when a line is read; the file only reads it. Yinyue's avatar has its own player (`ui/src/lib/eventHandlers/yinyue.ts`), tied to the pet store: two users, both stay. |
 
 `api.js` and `chat-bridge.js` load `channel.js` themselves. A page that loads neither, but calls the engine, loads it first — as a classic script in `<head>` when an inline script calls the API while the page parses: `<script src="/shared/channel.js"></script>`.

@@ -32,6 +32,7 @@ pub mod model_choice;
 #[cfg(test)]
 mod overflow_loop_tests;
 pub mod page_pictures;
+pub mod page_press;
 pub mod permission;
 pub mod picture_sheet;
 mod plan;

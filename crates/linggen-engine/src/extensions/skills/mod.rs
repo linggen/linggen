@@ -88,6 +88,7 @@ fn page_update_tool_def() -> SkillToolDef {
             .to_string(),
         cmd: String::new(),
         endpoint: None,
+        press: None,
         class: Default::default(),
         args,
         returns: Some("ok".to_string()),
@@ -789,6 +790,10 @@ pub fn parse_skill_text(text: &str, source: SkillSource) -> Result<Skill> {
             bad.name
         );
     }
+    let has_a_web_app = frontmatter.app.as_ref().is_some_and(|a| a.launcher == "web");
+    if let Some((bad, why)) = tool_defs.iter().find_map(|t| Some((t, t.press_fault(has_a_web_app)?))) {
+        anyhow::bail!("skill '{}': tool '{}': {why}", frontmatter.name, bad.name);
+    }
     // A withheld name is one of the skill's own tools a model is offered:
     // anything else would withhold nothing, silently.
     if let Some((agent, bad)) = frontmatter.place.as_ref().and_then(|p| {
@@ -1346,6 +1351,36 @@ This is the skill content."#;
         assert!(why.contains("'Play'") && why.contains("page_only") && why.contains("anywhere"), "{why}");
         let page = parse_skill_text(&tools("    page_only: true\n"), SkillSource::Global);
         assert!(page.is_ok(), "page_only alone is as it was");
+    }
+
+    /// `press:` is a button of the skill's own page, Ling's alone, and never
+    /// what must be asked of the person.
+    #[test]
+    fn a_press_is_a_button_of_a_page_and_never_a_costly_one() {
+        use crate::engine::skill_tool::SkillToolKind;
+        let skill = |app: &str, tool: &str| {
+            let text = format!(
+                "---\nname: jb\ndescription: d\n{app}tools:\n  - name: Begin\n    description: d\n    press: begin\n{tool}---\nBody"
+            );
+            parse_skill_text(&text, SkillSource::Global)
+        };
+        let web = "app:\n  launcher: web\n  entry: index.html\n";
+        let good = skill(web, "    tier: edit\n").unwrap();
+        assert_eq!(good.tool_defs[0].kind(), SkillToolKind::Press);
+        for (app, tool, says) in [
+            ("", "    tier: edit\n", "needs a page"),
+            (web, "", "asked of the person"),
+            (web, "    tier: destructive\n", "asked of the person"),
+            (web, "    tier: admin\n", "asked of the person"),
+            (web, "    tier: edit\n    cmd: \"echo\"\n", "stands alone"),
+            (web, "    tier: read\n    pet: true\n", "Ling's alone"),
+            (web, "    tier: edit\n    remote: true\n", "Ling's alone"),
+            (web, "    tier: edit\n    page_only: true\n", "Ling's alone"),
+            (web, "    tier: edit\n    reach: anywhere\n", "Ling's alone"),
+        ] {
+            let why = skill(app, tool).err().unwrap_or_else(|| panic!("{app}{tool}: taken")).to_string();
+            assert!(why.contains("'Begin'") && why.contains(says), "{why}");
+        }
     }
 
     /// `memory-scan: false` makes the app a practice place; absent or

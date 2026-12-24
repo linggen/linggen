@@ -2030,6 +2030,7 @@ pub(crate) async fn start_turn(
                     .suggest_followups,
             aloud,
             unheard: req_unheard.filter(|_| aloud),
+            at_this_mac: matches!(origin, TurnOrigin::LocalPerson),
             ..Default::default()
         };
 

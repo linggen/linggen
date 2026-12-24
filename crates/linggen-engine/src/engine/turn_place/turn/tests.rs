@@ -38,6 +38,7 @@ static TALK: std::sync::LazyLock<crate::engine::look::Look> =
 fn moment() -> TurnSettings {
     TurnSettings {
         person_spoke: true,
+        at_this_mac: true,
         heard: None,
         aloud: true,
         unheard: Some("and the test passes".into()),

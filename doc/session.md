@@ -340,7 +340,7 @@ other voice was heard, is nobody's line.
 hers to judge, by the tool's words, and no code reads the person's. She says one
 short goodbye. The page sees the call, waits until she was heard to the end and
 it is quiet, then ends the talk as its own button does (`shared/live-talk.js`
-`hangUpSoon`). If they go on talking, the talk goes on. A page says at `open`
+`hangUpSoon`; a page that holds its own talk does the same: Lingyu's lesson, `live.js`). If they go on talking, the talk goes on. A page says at `open`
 that it does this (`hangs_up`); at one that does not, the voice is not given
 the tool, and a call is refused. The companion never holds it.
 
