@@ -85,7 +85,6 @@ const HER_HAND: &[&str] = &[
     "recent_activity",
     "past_talk",
     "answer_prompt",
-    crate::leave_alone::TOOL,
 ];
 
 /// What she holds on a turn of her own at home: she reads, remembers,
@@ -306,7 +305,7 @@ impl AgentEngine {
             || self.tools.skill_tools.contains_key(name)
             || memory
             || self.own_note_tools().any(|note| note == name)
-            || matches!(name, "AskUser" | "Voice" | crate::leave_alone::TOOL | crate::engine::tools::TELL_VOICE)
+            || matches!(name, "AskUser" | "Voice" | crate::engine::tools::TELL_VOICE)
     }
 
     /// Whether a live voice's call of `name` is answered at once, with no
@@ -405,26 +404,6 @@ impl AgentEngine {
             && self.agent_id.as_deref() == Some(LEAD_AGENT_ID)
             && self.tools.builtins.delegation_depth() == 0
             && self.session_takes_a_talk
-    }
-
-    /// Whether this turn may keep that the person wants a matter left alone
-    /// (`leave_it`): Ling's or Yinyue's, at the owner's own table, in a run
-    /// the person's use claims. Never a mission, a subagent or a delegate, a
-    /// guest, another person, or a turn held to an app's own tools. The one
-    /// place that decides it; `is_withheld` withholds the tool from every
-    /// other turn, and `Tools::their_lines` has none to keep one by on a turn
-    /// that answers nobody.
-    pub(crate) fn keeps_a_no(&self) -> bool {
-        let one_of_them = matches!(self.agent_id.as_deref(), Some(LEAD_AGENT_ID | COMPANION_AGENT_ID));
-        one_of_them
-            && self.session_spec.driver == Driver::Typed
-            && self.owners_own()
-            && crate::engine::session_policy::person_under(self.session_spec.policy.as_ref()).is_some()
-            && self.active_mission.is_none()
-            && self.parent_agent_id.is_none()
-            && self.tools.builtins.delegation_depth() == 0
-            && !self.tools.builtins.delegated_session
-            && (self.active_skill.is_none() || self.place_tools() == PlaceTools::WithHers)
     }
 
     /// The names of the tools sent in full where the turn holds a whole set

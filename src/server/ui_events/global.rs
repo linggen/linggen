@@ -7,8 +7,8 @@ use super::data::{
     SessionCreatedData, SkillSaveChangedData, WorkingFolderData,
 };
 use super::{
-    Ui, UI_KIND_ALLOWANCE_SPENT, UI_KIND_DEVICE_TOPIC, UI_KIND_LEAVE_ALONE_CHANGED,
-    UI_KIND_QUESTS_CHANGED, UI_KIND_SKILL_SAVE_CHANGED,
+    Ui, UI_KIND_ALLOWANCE_SPENT, UI_KIND_DEVICE_TOPIC, UI_KIND_QUESTS_CHANGED,
+    UI_KIND_SKILL_SAVE_CHANGED,
 };
 use crate::engine::events::{NotificationPayload, ServerEvent, UiEvent};
 
@@ -125,10 +125,6 @@ pub(super) fn map(
                     .data(QuestsChangedData { app }),
             )
         }
-        // Every surface of the account whose list changed, and only that: no
-        // word of what is on it.
-        ServerEvent::LeaveAloneChanged { account } => (receiver.data_account() == Some(account))
-            .then(|| ui.event(format!("leave-alone-{seq}"), UI_KIND_LEAVE_ALONE_CHANGED)),
         // The session's: its chat and its skill page (the embed relays it).
         ServerEvent::AllowanceSpent {
             agent_id,

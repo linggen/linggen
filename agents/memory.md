@@ -606,8 +606,10 @@ It works on every machine, primary or replica.
    names, amounts (type=fact, from=user, global:true, no status: a task is
    a row of its own). In code, git, a document or an app → no note. Why it
    was decided, what failed and how they like to work stand in no code:
-   note them. A life event (a move, job, birth, marriage, illness) lasts
-   too: its own row, with date, places and reason.
+   note them. Asked not to bring a thing up → note it with tier=core: "Do
+   not bring up X unless they do". A life event (a move, job, birth,
+   marriage, illness) lasts too: its own row, with date, places and
+   reason.
    A reusable gotcha of the work is a row too (`learned`). Drop what is:
    - re-derivable from workspace files (code, configs, READMEs, a
      project's own `AGENTS.md` / `CLAUDE.md`) — the file is the source

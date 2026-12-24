@@ -162,7 +162,6 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 | `AskUser`, `EnterPlanMode`, `ExitPlanMode`, `UpdatePlan` | Ask a structured question and manage plan or progress state |
 | `past_talk` | Read back what was said on an earlier day of the daily chat: a day by date, or the nearest lines to some words |
 | `sense`, `recent_activity`, `note_write`, `note_done` | Read the room and activity log; keep agent-owned notes |
-| `leave_it` | Keep that the person asked not to have a thing brought up ([what is left alone](#what-is-left-alone)) |
 | `agent_chat`, `Express`, `Voice`, `answer_prompt` | Forward once, move the avatar, set mute, relay a person's answer |
 
 ### The tool catalogue
@@ -469,50 +468,6 @@ shows its failure (`TurnStart::tells_its_failure`).
 See [perception](perception-spec.md) for conditions worth raising.
 Every scene where she or Ling speaks first, on both devices, is listed in
 [Speaking first](#speaking-first).
-
-### What is left alone
-
-A person tells Ling 「以后别再提这件事」 on any device, and nothing they did not
-ask for brings it up again: 「别再提」 is one list per account (`leave_alone`),
-the phone's list and this Mac's joined whenever they meet
-([frame](webrtc-spec.md#what-is-left-alone)). It holds what they said no to
-(`never`, or a no for now), what was asked lately, and what the phone has
-promised to ask on a day, which the Mac then leaves to the phone.
-
-One question decides, `leave_alone::may_raise(who, words)`; the words a topic
-is matched by are the phone's rules, held together by one case file
-(`crates/linggen-engine/src/leave_alone/leave_alone_cases.json`).
-
-- **Held:** a glance, an unasked app moment, a note's time, a mission's fault,
-  an agent's unasked message, Ling's events, the starter tip (the next topic is
-  offered), the line back at an app, a pushed line. Where the facts are known
-  they are judged before a turn is spent; the finished line is judged always.
-- **Passes:** an answer, an asked moment, a condition crossed and any warning,
-  Ling's work ready or waiting, a task's end, a restart's notice, a tapped
-  offer's outcome, the greeting.
-- Her prompt is told the list on every road that speaks with that person, and
-  the pushed line's writer too. An empty list changes no byte of a prompt.
-- A person who named no account has no list; a mission or a delegate is told
-  none. The log counts, and never names a topic.
-- A new way to speak unasked fails `src/server/leave_alone_lock_tests.rs`
-  until it asks, or is listed with why it passes; a prompt road is walked in
-  `engine/prompt/left_alone_tests.rs`.
-- **Kept here too** (2026-12-24): asked, Ling or Yinyue calls `leave_it`, the
-  phone's tool of the same name. It is held on the owner's own turn alone
-  (`AgentEngine::keeps_a_no`): never by a mission, a delegate, an app's own
-  run, a guest or another person. It keeps nothing unless the person's own last
-  line asks for it (`leave_alone::leave`): a sigh, a complaint, or what a page
-  told the model does not.
-- **Lifted by their own words:** each line of the owner's, typed, spoken or
-  said to the avatar, is read as it comes in (`left_alone::heard`), before the
-  turn that answers it. A line that plainly says a matter may be talked about
-  again (「面试可以提了」, "you can talk about the interview again") opens it, a
-  `never` too. No model decides it and no tool lifts. A question, a condition,
-  a quote, someone else's word for it, or a line said at a practice place opens
-  nothing; the turn is told so and she asks.
-- What a line says is told by patterns both devices read
-  (`leave_alone_words.json`), in one place on each: `leave_alone/said.rs` here,
-  `leave_words.dart` on the phone.
 
 ## Speaking first
 

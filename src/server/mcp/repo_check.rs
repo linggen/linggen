@@ -788,9 +788,9 @@ fn the_note_rule_is_one_text() {
     }
 }
 
-/// A text as one line, its quote marks gone.
+/// A text as one line, its quote marks gone and a string's escaped ones plain.
 fn quoted_prose(text: &str) -> String {
-    text.replace("\n> ", " ").split_whitespace().collect::<Vec<_>>().join(" ")
+    text.replace("\n> ", " ").replace("\\\"", "\"").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The life-event sentence is one constant

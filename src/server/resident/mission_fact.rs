@@ -144,10 +144,10 @@ async fn hand(state: &Arc<ServerState>, run: &Held) {
     super::triggers::wake_fault(state.clone(), fact).await;
 }
 
-/// What went wrong in `run` and her kickoff for it, or `None` when there is nothing to hand her: the
+/// Her kickoff for `run`, or `None` when there is nothing to hand her: the
 /// run is not on record, a person watched it (attended), or nothing in it
 /// went wrong.
-fn for_run(state: &ServerState, run: &Held) -> Option<(String, String)> {
+fn for_run(state: &ServerState, run: &Held) -> Option<String> {
     let runs = state.missions.list_mission_runs(&run.mission_id).ok()?;
     let entry = runs.iter().find(|r| r.run_id == run.run_id)?;
     if entry.attended || !worth_telling(entry) {
@@ -159,8 +159,7 @@ fn for_run(state: &ServerState, run: &Held) -> Option<(String, String)> {
     lines.extend(
         later.map(|at| format!("- a later run, at {}, had nothing go wrong", local_time(at))),
     );
-    let about = format!("{}\n{}", run.label, lines.join("\n"));
-    Some((about, kickoff(&run.label, entry, &lines)))
+    Some(kickoff(&run.label, entry, &lines))
 }
 
 /// Refusals alone need no wake; unkept failures have unknown kinds.

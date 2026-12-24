@@ -159,9 +159,6 @@ export function handleSkillSaveChanged(_item: UiEventOf<'skill_save_changed'>): 
  *  (the embed relays it there before this handler runs). */
 export function handleQuestsChanged(_item: UiEventOf<'quests_changed'>): void {}
 
-/** What the person wants left alone changed — a phone's to act on. */
-export function handleLeaveAloneChanged(_item: UiEventOf<'leave_alone_changed'>): void {}
-
 /** A turn was refused on a spent allowance — the chat already holds the
  *  refusal's row; only a skill page acts on this fact (relayed before this). */
 export function handleAllowanceSpent(_item: UiEventOf<'allowance_spent'>): void {}

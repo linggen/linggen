@@ -521,9 +521,6 @@ pub enum Store {
     /// What Ling is still to say of the app and the account, and what she has
     /// said once (`server::ling_events`).
     LingEvents,
-    /// What the person asked not to have brought up, and what their phone
-    /// promised to ask them (`leave_alone`).
-    LeaveAlone,
 }
 
 impl Store {
@@ -542,7 +539,6 @@ impl Store {
             Store::Purchases => "purchases",
             Store::Moments => "moments",
             Store::LingEvents => "ling-events",
-            Store::LeaveAlone => "leave-alone",
         }
     }
 }

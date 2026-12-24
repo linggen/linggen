@@ -58,7 +58,7 @@ fn folder(name: &str) -> Option<&'static str> {
         "Skill" | "RunApp" | "AppTool" => "apps",
         "agent_chat" | "SendMessage" | "AskUser" | "answer_prompt" | "tell_voice" | "text_side" => "people",
         "Express" | "Voice" | "sense" | "recent_activity" | "past_talk" => "presence",
-        "note_write" | "note_done" | "leave_it" => "notes",
+        "note_write" | "note_done" => "notes",
         _ => return None,
     })
 }

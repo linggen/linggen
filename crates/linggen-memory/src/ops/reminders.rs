@@ -30,7 +30,7 @@ use serde_json::{json, Value};
 macro_rules! note_rule {
     () => {
         concat!(
-            "Ask of each remark, half a sentence inside a work request too: where else could this be read in a year? Nowhere → note it, small things and unsure ones too: what they did, missed, plan, buy, like or not, the people around them, what was agreed with a client or pupil; a thing or trip they have you look up is one they want: note it too. With day, names, amounts (type=fact, from=user, global:true, no status: a task is a row of its own). In code, git, a document or an app → no note. Why it was decided, what failed and how they like to work stand in no code: note them. ",
+            "Ask of each remark, half a sentence inside a work request too: where else could this be read in a year? Nowhere → note it, small things and unsure ones too: what they did, missed, plan, buy, like or not, the people around them, what was agreed with a client or pupil; a thing or trip they have you look up is one they want: note it too. With day, names, amounts (type=fact, from=user, global:true, no status: a task is a row of its own). In code, git, a document or an app → no note. Why it was decided, what failed and how they like to work stand in no code: note them. Asked not to bring a thing up → note it with tier=core: \"Do not bring up X unless they do\". ",
             $crate::life_event_rule!()
         )
     };

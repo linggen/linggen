@@ -266,11 +266,14 @@ async fn a_full_turn_herald_is_asked_in_the_persons_language() {
 }
 
 /// The same on the busy-day light path: a question waits inside Ling's turn,
-/// so her line is a light turn — and it carries the language too.
+/// so her line is a light turn — and it carries the language too, and the core
+/// rows, where a person's "do not bring X up" stands.
 #[tokio::test]
 async fn a_light_turn_herald_is_asked_in_the_persons_language() {
     use crate::day_session::{day_world_at, grant_until, install_app, say as say_in};
-    let setup = Setup::default()
+    let embedder = crate::support::memory::embedder_available();
+    let memory_rows = embedder.then_some("alex.json");
+    let setup = Setup { embedder, memory_rows, ..Setup::default() }
         .script(
             Agent::Ling,
             vec![
@@ -314,6 +317,7 @@ async fn a_light_turn_herald_is_asked_in_the_persons_language() {
     };
     w.api.answer(&asked, "Red").await;
     assert!(notice.text().contains(IN_CHINESE), "no language on the light path");
+    assert!(!embedder || notice.text().contains("Alex lives in Lisbon"), "no core row on the light path");
 }
 
 /// Ling hands her a message with `agent_chat`: she answers it as an event.

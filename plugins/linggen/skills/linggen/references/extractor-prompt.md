@@ -37,8 +37,9 @@ What is noted, remark by remark (the one rule, `NOTE_RULE` in the engine):
 > names, amounts (type=fact, from=user, global:true, no status: a task is
 > a row of its own). In code, git, a document or an app → no note. Why it
 > was decided, what failed and how they like to work stand in no code:
-> note them. A life event (a move, job, birth, marriage, illness) lasts
-> too: its own row, with date, places and reason.
+> note them. Asked not to bring a thing up → note it with tier=core: "Do
+> not bring up X unless they do". A life event (a move, job, birth,
+> marriage, illness) lasts too: its own row, with date, places and reason.
 
 Then apply these **exclusion** filters. Drop a candidate entirely if any
 apply:

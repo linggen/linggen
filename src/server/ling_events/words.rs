@@ -56,20 +56,10 @@ fn local_time(at: DateTime<Utc>) -> String {
         .to_string()
 }
 
-const HAPPENED: &str = "This just happened: ";
-
-/// What `kickoff` tells of, without what the engine asks of her.
-pub(super) fn happening(kickoff: &str) -> &str {
-    let told = kickoff
-        .split_once(HAPPENED)
-        .and_then(|(_, rest)| rest.rsplit_once("\n\n"));
-    told.map_or(kickoff, |(facts, _)| facts)
-}
-
 fn frame(what: &str, truths: Vec<String>, tell: &str) -> String {
     let truths: Vec<String> = truths.into_iter().map(|t| format!("- {t}")).collect();
     format!(
-        "[HIDDEN] Nobody asked you anything. {HAPPENED}{what}\n\n\
+        "[HIDDEN] Nobody asked you anything. This just happened: {what}\n\n\
          What is true:\n{}\n\n\
          {tell} Say it in your own words, in their language. Never a number, price or feature not given here.",
         truths.join("\n")

@@ -142,7 +142,7 @@ fn an_app_root_follows_the_account() {
     assert_eq!(root_in(accounts, "../x", &b, Some(&a), true), None);
 }
 
-const STORES: [Store; 12] = [
+const STORES: [Store; 11] = [
     Store::Identity,
     Store::Purchases,
     Store::Moments,
@@ -154,7 +154,6 @@ const STORES: [Store; 12] = [
     Store::Facts,
     Store::Topics,
     Store::Welcome,
-    Store::LeaveAlone,
 ];
 
 /// Every one of the engine's own stores has a place per account: the home
@@ -205,7 +204,6 @@ fn the_home_places_are_where_they_always_were() {
         (Store::Welcome, "welcome"),
         (Store::Moments, "moments"),
         (Store::LingEvents, "ling-events"),
-        (Store::LeaveAlone, "leave-alone"),
     ] {
         assert_eq!(existing_place(kind).dir(), home.join(name), "{kind:?}");
     }
@@ -483,8 +481,6 @@ const STORE_ASKERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/account/preferred.rs", 1, "an explicit preferred name, per account"),
     ("src/server/welcome.rs", 1, "the welcome's record, of the account this Mac stands as (or its home account at start)"),
     ("src/server/ling_events/record.rs", 1, "what Ling is to say, and has said, of the account it is about"),
-    ("crates/linggen-engine/src/leave_alone/record.rs", 1, "what the account it is asked for wants left alone"),
-    ("crates/linggen-engine/src/leave_alone/mod.rs", 1, "a test's list, made anew"),
     ("src/server/yinyue_moments/kept.rs", 1, "the app moments waiting for her, of the account this Mac stands as"),
 ];
 
@@ -502,7 +498,7 @@ fn every_engine_store_door_asks_whose_it_is() {
     }
     let asks: Vec<String> = [
         "Activity", "Quests", "Media", "SkillSync", "Facts", "Topics", "Welcome", "Identity",
-        "Moments", "LingEvents", "LeaveAlone",
+        "Moments", "LingEvents",
     ]
     .iter()
     .map(|v| format!("Store::{v}"))

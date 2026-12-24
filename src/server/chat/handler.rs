@@ -1597,12 +1597,6 @@ pub(crate) async fn start_turn(
     // A live talk goes on and takes nothing in (`gives_way`).
     // A person's own line in a chat of theirs moves Ling's welcome (`server::welcome`).
     crate::server::welcome::heard(&state, &effective_session_id, &req, typed).await;
-    // And it opens what they had asked to have left alone, before any turn reads it.
-    let their_own = typed && via.is_none() && origin != TurnOrigin::LingsEvent && req.user_type != "consumer";
-    if their_own {
-        let who = crate::server::person::Person::from_wire(req.user_id.as_deref()).data_account();
-        crate::server::left_alone::heard(&state, who, turn_place.skill.as_deref(), &clean_msg).await;
-    }
     let gives_way = match was_busy {
         true => crate::server::resident::gives_way(&effective_session_id, typed),
         false => GivesWay::No,

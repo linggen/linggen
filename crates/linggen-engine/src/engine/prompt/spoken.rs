@@ -114,10 +114,6 @@ impl AgentEngine {
             out.push_str("\n\n");
             out.push_str(&world);
         }
-        if let Some(note) = self.left_alone_note() {
-            out.push_str("\n\n");
-            out.push_str(&note);
-        }
         out
     }
 

@@ -109,36 +109,6 @@ fn a_kickoff_carries_facts_and_no_account_id() {
     );
 }
 
-/// An event about what its account left alone is let go, by its facts and
-/// never by what the engine asks of her; the greeting and the tip are not
-/// judged here.
-#[test]
-fn an_event_about_what_they_left_alone_is_let_go() {
-    let id = "u-left-events";
-    let held = |event: &LingEvent, never: &[&str]| {
-        let who = crate::leave_alone::left_for_test(id, never);
-        let kickoff = words::kickoff(event, &world()).unwrap_or_else(|| "a trial".into());
-        left_alone(event, &who, &kickoff)
-    };
-    let low = LingEvent::TrialLow { left_percent: 18 };
-    assert!(held(&low, &["trial"]));
-    assert!(!held(&low, &[]) && !held(&low, &["the exam"]));
-    assert!(
-        !held(&low, &["three short lines", "nobody asked"]),
-        "the engine's own words"
-    );
-    assert!(held(
-        &LingEvent::PhoneJoined {
-            device: "dev-1".into()
-        },
-        &["Alex's phone"]
-    ));
-    assert!(held(&LingEvent::Subscribed, &["trial"]));
-    for event in [LingEvent::Installed, LingEvent::StarterTip] {
-        assert!(!held(&event, &["trial"]), "{}", event.name());
-    }
-}
-
 /// Nothing true is left to tell: she says nothing.
 #[test]
 fn an_event_with_nothing_left_to_tell_is_let_go() {
