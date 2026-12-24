@@ -120,7 +120,7 @@ fn a_turn_nobody_typed_is_judged_by_its_session() {
 }
 
 /// Whether a run may reach the host is asked through `host_is_theirs` alone:
-/// the toolset (`off_host`), the world and `sense` (`Tools::host_is_theirs`),
+/// the toolset (`off_host`), the world, `sense` and `press:` (`Tools::host_is_theirs`),
 /// the memory a typed turn carries (`SessionSpec::typed`).
 #[test]
 fn whose_host_it_is_is_asked_in_one_place() {
@@ -137,6 +137,7 @@ fn whose_host_it_is_is_asked_in_one_place() {
             "crates/linggen-engine/src/engine/prompt/whose_mac.rs",
             "crates/linggen-engine/src/engine/prompt/world.rs",
             "crates/linggen-engine/src/engine/tools/builtin/sense.rs",
+            "crates/linggen-engine/src/engine/tools/press.rs",
             "crates/linggen-engine/src/engine/turn_place/toolset.rs",
         ]
     );
