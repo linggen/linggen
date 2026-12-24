@@ -5,7 +5,7 @@ import { encodeWav, SPEECH_RATE, toBase64 } from './hold-to-talk.js';
 
 export const MIC_PIECE_MS = 100;
 const MIC_PIECE_SAMPLES = SPEECH_RATE * MIC_PIECE_MS / 1000;
-const VOICE_RATE = 24000;
+export const VOICE_RATE = 24000;
 const LING_VOICE = 'longanqian_v3.1';
 const ASR = 'qwen3-asr-flash-realtime';
 const TTS = 'qwen-audio-3.1-tts-flash';

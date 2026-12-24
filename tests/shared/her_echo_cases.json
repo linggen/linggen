@@ -1,0 +1,123 @@
+{
+ "_": "Whose voice the microphone hears while she speaks. Read by the phone's test/her_echo_cases_test.dart (the rule is its lib/services/live/her_echo.dart) and by tests/shared/her-echo.test.mjs (the page's copy, shared/her-echo.js). Her voice is made from seed 1, his from seed 2 (made-voice.mjs, made_voice.dart); hers plays from 0 on, the microphone starts at 2.5 s. `goes`: each 100 ms piece as the service gets it, v as it was, s silence. `share`: how much was hers when last asked at the fifth piece.",
+ "gate": [
+  {
+   "name": "her echo at 0.043",
+   "mic": [
+    {"ms": 1200, "echo": 0.043, "voice": 0, "late_ms": 180},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.923,
+   "goes": "sssssssssssssssv"
+  },
+  {
+   "name": "her echo at 0.097, past any bar his voice passes",
+   "mic": [
+    {"ms": 1200, "echo": 0.097, "voice": 0, "late_ms": 180},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.923,
+   "goes": "sssssssssssssssv"
+  },
+  {
+   "name": "her echo, 60 ms late",
+   "mic": [
+    {"ms": 800, "echo": 0.06, "voice": 0, "late_ms": 60},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.945,
+   "goes": "sssssssssssv"
+  },
+  {
+   "name": "her echo, 400 ms late",
+   "mic": [
+    {"ms": 800, "echo": 0.06, "voice": 0, "late_ms": 400},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.905,
+   "goes": "sssssssssssv"
+  },
+  {
+   "name": "a quiet voice of theirs",
+   "mic": [
+    {"ms": 800, "echo": 0, "voice": 0.018, "late_ms": 180},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.03,
+   "goes": "vvvvvvvvvvvv"
+  },
+  {
+   "name": "a loud voice of theirs",
+   "mic": [
+    {"ms": 800, "echo": 0, "voice": 0.18, "late_ms": 180},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.03,
+   "goes": "vvvvvvvvvvvv"
+  },
+  {
+   "name": "a short 嗯",
+   "mic": [
+    {"ms": 200, "echo": 0, "voice": 0.08, "late_ms": 180},
+    {"ms": 500, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0,
+   "goes": "vvvvvvv"
+  },
+  {
+   "name": "they speak over her echo",
+   "mic": [
+    {"ms": 800, "echo": 0.06, "voice": 0, "late_ms": 180},
+    {"ms": 1000, "echo": 0.06, "voice": 0.18, "late_ms": 180},
+    {"ms": 400, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0.923,
+   "goes": "sssssssssssvvvvvvvvvvv"
+  },
+  {
+   "name": "nobody",
+   "mic": [
+    {"ms": 600, "echo": 0, "voice": 0, "late_ms": 180}
+   ],
+   "share": 0,
+   "goes": "vvvvvv"
+  }
+ ],
+ "near": [
+  {
+   "theirs": "山古里又一座。",
+   "hers": "山谷里有一座很老的石桥，桥下的水一年四季都不结冰。",
+   "near": true
+  },
+  {
+   "theirs": "Let us practise small walk",
+   "hers": "Hi! Let's practise small talk today",
+   "near": true
+  },
+  {
+   "theirs": "这座桥在哪里？",
+   "hers": "山谷里有一座很老的石桥，桥下的水一年四季都不结冰。",
+   "near": false
+  },
+  {
+   "theirs": "石桥。",
+   "hers": "山谷里有一座很老的石桥，桥下的水一年四季都不结冰。",
+   "near": false
+  },
+  {
+   "theirs": "What is yeast?",
+   "hers": "Bread needs flour and water",
+   "near": false
+  },
+  {
+   "theirs": "灵庆是一",
+   "hers": "灵境是一个世界",
+   "near": true
+  },
+  {
+   "theirs": "",
+   "hers": "山谷里有一座很老的石桥，桥下的水一年四季都不结冰。",
+   "near": false
+  }
+ ]
+}

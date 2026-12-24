@@ -316,18 +316,20 @@ fn past_talk() -> Value {
 
 /// The file as the engine says it now.
 fn exported() -> Value {
+    use crate::engine::tools::{HANG_UP, HANG_UP_TAKEN, HANG_UP_WHEN};
     let hands: serde_json::Map<String, Value> = crate::engine::turn_place::hands()
         .iter()
         .map(|(name, tools)| (name.to_string(), json!(tools)))
         .collect();
     json!({
-        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level. days: which day a talk begun at a local clock belongs to (state_fs/day_session.rs day_of). past_talk: the tool that reads an earlier day back (state_fs/past_talk.rs), its words, a few kept days and what each question of them answers.",
+        "about": "The session spec (engine/session_spec), a turn's start (server/chat/turn_start.rs) and the hands (engine/turn_place/toolset.rs), as cases: built by the engine's test (chat::session_cases) through its own functions, and read by the phone's table (linggen-mobile: lib/services/session/, the same file). presets: each kind of session as its meta makes it, and its row. turns: each start of a turn and what it says of the turn. hands: the closed lists of tools, by the engine's names. narrowed: a typed turn of the day's session by who sent it, where it stands (turn_of: user is home, skill an app) and the device's level. days: which day a talk begun at a local clock belongs to (state_fs/day_session.rs day_of). past_talk: the tool that reads an earlier day back (state_fs/past_talk.rs), its words, a few kept days and what each question of them answers. hang_up: the words of the tool that ends a live talk (engine/tools/builtin/hang_up.rs): when she calls it, and what it answers.",
         "presets": presets(),
         "turns": TurnStart::exported(),
         "hands": hands,
         "narrowed": narrowed(),
         "days": days(),
         "past_talk": past_talk(),
+        "hang_up": {"tool": HANG_UP, "when": HANG_UP_WHEN, "taken": HANG_UP_TAKEN},
     })
 }
 

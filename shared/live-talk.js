@@ -1,5 +1,6 @@
 // One page's live talk. The page supplies consent and forwards its existing
 // scoped UI events (including page_state); this module owns no DOM or chat run.
+import { createEchoGate, nearHerWords } from './her-echo.js';
 import { encodeWav, micOffInSystem, openStreamingMicrophone, toBase64 } from './hold-to-talk.js';
 import { addUsage, hear, heardOf, isListening, MIC_PIECE_MS, openHearSocket, openSpeakSocket, openTalkSocket, SOUND_LATE_MS, speak, talk } from './live-wire.js';
 import { CLAUSE_CHARS, createSpokenStream, createStreamPlayer, spokenPart } from './speak-aloud.js';
@@ -11,6 +12,8 @@ const END_REASONS = new Set(['ended', 'stopped', 'page_gone', 'opened_again', 'e
 const REPORT_MS = 60_000;
 const RETRY_MS = 1_500;
 const QUIET_MS = 600;
+// The one tool the page itself carries out (hang_up.rs).
+const HANG_UP = 'hang_up';
 const CONNECT_MS = 8_000;
 // A connection made again that drops this soon after does not keep coming
 // back: each round mints new grants until the service refuses (seen 12-11,
@@ -87,6 +90,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   newId = () => crypto.randomUUID(),
 } = {}) {
   const listeners = new Set();
+  const echo = createEchoGate();
   let snapshot = { state: 'idle', code: null, mode: null, sessionId, heard: '', reply: '', speaking: false };
   let accepted = false;
   let muted = false;
@@ -157,6 +161,9 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     if (item.kind === 'ask_user') cards.set(item.data.question_id, item.data.questions);
     if (item.kind === 'widget_resolved') cards.delete(item.data.widget_id);
     const seat = current;
+    // Her text side is who talks in Work mode; in Chat mode a typed word can ask it too.
+    if (active(seat) && item.kind === 'content_block' && item.phase === 'start' && item.data?.tool === HANG_UP
+      && item.run_id && !item.data.parent_run_id && !item.data.parent_agent_id) askHangUp(seat, item.run_id);
     if (!activeCascade(seat)) return;
     if (item.kind === 'ask_user' || item.kind === 'widget_resolved') { quietSoon(seat); return; }
     const blockStart = item.kind === 'content_block' && item.phase === 'start';
@@ -193,6 +200,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     }
     advanceRun(seat, run);
     if (previousTool !== run.working || item.kind === 'turn_complete') show();
+    if (seat.hangUp) quietSoon(seat);
   }
 
   function start(mode) {
@@ -225,7 +233,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
           if (mine !== epoch) return view();
           if (!accepted) return show({ state: 'idle', code: 'consent_declined' });
         }
-        player = makePlayer(playerQuiet);
+        player = heardBy(makePlayer(playerQuiet));
         player.prime();
       } catch {
         releaseMedia();
@@ -292,7 +300,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
 
   async function openSeat(mode, session) {
     const rows = mode === 'realtime' ? unsaved.filter(line => line.session === session).map(line => line.row) : [];
-    const fields = { mode, ...(app ? { app } : {}), ...(mode === 'realtime' && placeText ? { place_text: placeText } : {}) };
+    const fields = { mode, hangs_up: true, ...(app ? { app } : {}), ...(mode === 'realtime' && placeText ? { place_text: placeText } : {}) };
     const open = (id, sent) => ask(LIVE + 'open', { ...fields, session_id: id, rows: sent }, 30_000);
     let reply = await open(session, rows);
     let sent = rows;
@@ -423,6 +431,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     if (!conn || seat.connection !== conn) return;
     seat.connection = null;
     seat.uncaptioned = false;
+    echo.end(); // what waited there was for this connection
     conn.abort?.();
     for (const socket of Object.values(conn.sockets)) socket.close();
     seat.check = null;
@@ -432,11 +441,26 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     seat.speaks = seat.making = seat.waiting = seat.transcribing = false;
   }
 
+  // HER ECHO on a loudspeaker is no voice of theirs (her-echo.js decides whose a voice over her is, in both modes): the gate is told all
+  // that plays and all that stops here, and every microphone piece goes past it.
+  function heardBy(raw) {
+    const stop = name => () => { echo.stops(now()); raw[name](); };
+    return { ...raw, cut: stop('cut'), dropQueue: stop('dropQueue'),
+      playPcm(pcm, rate) { echo.plays(pcm, now() + raw.leftMs()); return raw.playPcm(pcm, rate); } };
+  }
+  // A caption of her own words when the page heard no voice but hers: nobody's turn.
+  const isHers = (text, hers) => !echo.heardThem() && nearHerWords(text, hers ?? '');
+
   function micPiece(samples) {
+    if (!muted) sendMic(echo.next(samples, now()));
+  }
+  function sendMic(pieces) {
     const seat = current;
-    if (muted || !seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
-    if (seat.mode === 'cascade') seat.connection.sockets.hear.append(samples);
-    else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
+    if ( !seat || !ready(seat) || seat.paused || seat.handingOff || seat.engineEnded || snapshot.state === 'ending') return;
+    for (const samples of pieces) {
+      if (seat.mode === 'cascade') seat.connection.sockets.hear.append(samples);
+      else seat.connection.sockets.talk.send(talk.mic(toBase64(encodeWav(samples).subarray(44))));
+    }
   }
 
   /** `dropped`: a socket closed (the speech watchdog's stall is no drop). */
@@ -776,6 +800,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       case 'cut_off': cutVoice(seat); break;
       case 'student_done':
         seat.speaks = false; seat.uncaptioned = seat.theirs = true;
+        seat.said = seat.turn;
         if (seat.cut) { seat.cut.after = item.after; seat.cut.taken = true; }
         timer(seat, 'caption', 1_000, () => { seat.uncaptioned = false; resolveCut(seat, false); });
         watchdog(seat);
@@ -789,19 +814,24 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       }
       case 'student_text': {
         const asks = seat.cut?.line.question?.id;
-        const filler = Boolean(seat.cut?.rest.length && isListening(item.text) && !seat.askedCards.size && !asks);
+        const hers = isHers(item.text, seat.cut?.line.text);
+        const filler = Boolean(seat.cut?.rest.length && (hers || (isListening(item.text) && !seat.askedCards.size && !asks)));
         seat.uncaptioned = false;
         untimer(seat, 'caption');
         if (filler) { untimer(seat, 'watch'); seat.waiting = false; resolveCut(seat, true); break; }
         const buffered = seat.cut?.hers.splice(0) ?? [];
         resolveCut(seat, false);
-        say(seat, 'person', tidy(item.text));
-        show({ heard: tidy(item.text) });
+        if (!hers) {
+          theyWentOn(seat);
+          say(seat, 'person', tidy(item.text));
+          show({ heard: tidy(item.text) });
+        }
         for (const next of buffered) realtimeEvent(seat, next);
         break;
       }
       case 'ling_starts':
         untimer(seat, 'watch'); seat.waiting = false;
+        theyWentOn(seat); // she answers them
         if (seat.line?.whole) flushVoice(seat, true);
         seat.line ??= newLine(seat);
         seat.question = null;
@@ -849,6 +879,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
 
   function callTool(seat, item, promised = false) {
+    if (item.name === HANG_UP) askHangUp(seat);
     if (seat.line && handsOver(item)) seat.line.handed = true;
     const entry = { id: item.id, name: item.name, answer: null, late: false, handsOver: Boolean(handsOver(item)), promised };
     seat.calls.set(item.id, entry);
@@ -875,6 +906,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
   function callAnswered(seat, entry, answer) {
     entry.answer = answer;
+    if (entry.name === HANG_UP && answer.state !== 'done') seat.hangUp = null;
     if (answer.sound) {
       seat.paused = true;
       if (seat.making) send(seat, talk.stop());
@@ -889,9 +921,10 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       quietSoon(seat);
     }
   }
-  // A reply that both says she is on it and hands the work over is whole: asked to go on, she would say it a second time.
+  // A reply that both says she is on it and hands the work over is whole, and so is a goodbye that hangs up: asked to go on,
+  // she would say it a second time.
   function saidSo(seat) {
-    if (!seat.batch?.length || !tidy(seat.line?.text ?? '') || !seat.batch.every(entry => entry.handsOver)) return false;
+    if (!seat.batch?.length || !tidy(seat.line?.text ?? '') || !seat.batch.every(entry => entry.handsOver || entry.name === HANG_UP)) return false;
     for (const entry of seat.batch) entry.promised = true;
     return true;
   }
@@ -980,8 +1013,33 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     quietSoon(seat);
   }
 
+  // SHE HANGS UP (doc/session.md § She hangs up): the model decides, by the tool's words (hang_up.rs). Here only the end of the
+  // talk waits for the end of her goodbye, and is dropped if they go on talking. The phone's wait is `ChatVoice.hangUp`.
+  function askHangUp(seat, run) {
+    seat.hangUp = { said: seat.said, run };
+    quietSoon(seat);
+  }
+  /** They said something more since she asked, or she answers what they said: the talk goes on. */
+  function theyWentOn(seat) {
+    if (seat.hangUp && seat.hangUp.said !== seat.said) seat.hangUp = null;
+  }
+  function saying(seat) {
+    if (seat.speaks || player.playing()) return true;
+    if (seat.mode === 'realtime') return Boolean(seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned || seat.batch);
+    return Boolean(seat.task || seat.speech.length || seat.transcribing || seat.sendingChat
+      || [...seat.runs.values()].some(run => !run.done && (run.aloud || run.id === seat.hangUp?.run)));
+  }
+  function hangUpSoon(seat) {
+    if (seat.timers.hangUp !== undefined || saying(seat)) return;
+    timer(seat, 'hangUp', SOUND_LATE_MS + QUIET_MS, () => {
+      if (seat.hangUp && ready(seat) && !seat.paused && !saying(seat)) void end();
+    });
+  }
+
   function quietSoon(seat) {
-    if (!ready(seat) || seat.paused || seat.handingOff || seat.speaks || player.playing() || seat.timers.quiet !== undefined) return;
+    if (!ready(seat) || seat.paused || seat.handingOff || seat.speaks || player.playing()) return;
+    if (seat.hangUp) { hangUpSoon(seat); return; }
+    if (seat.timers.quiet !== undefined) return;
     if (seat.mode === 'realtime') {
       if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned || checking(seat)) return;
       for (const text of seat.asides.splice(0)) send(seat, talk.aside(text));
@@ -989,6 +1047,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
     } else if (seat.task || seat.speech.length || ![...cards.keys()].some(id => !announced.has(id))) return;
     timer(seat, 'quiet', QUIET_MS, () => {
       if (!ready(seat) || seat.paused || seat.speaks || player.playing()) return;
+      if (seat.hangUp) { hangUpSoon(seat); return; }
       if (seat.mode === 'realtime') {
         if (seat.making || seat.waiting || seat.cut || seat.dropping || seat.uncaptioned || checking(seat)) return;
         const note = seat.notes.shift();
@@ -1067,6 +1126,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   function speakEvent(seat, item) {
     if (seat.task?.id !== item.id) return;
     if (item.kind === 'audio') {
+      if (!seat.task.spokenMs) seat.herWords = tail(`${seat.herWords ?? ''} ${seat.task.text}`, 200);
       seat.task.spokenMs += player.playPcm(item.data, item.rate);
       show();
     } else if (item.kind === 'task_finished' || item.kind === 'task_failed') {
@@ -1101,9 +1161,11 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
       case 'transcription_failed': seat.speaks = seat.transcribing = false; player.duck(false); pumpSpeech(seat); show(); return;
       case 'transcript': {
         seat.speaks = seat.transcribing = false;
-        if (!item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
+        if (isHers(item.text, seat.herWords) || !item.text || isListening(item.text)) { player.duck(false); pumpSpeech(seat); show(); return; }
+        seat.hangUp = null; // they go on talking
         seat.sendingChat = (seat.sendingChat ?? 0) + 1;
         const unheard = cutCascade(seat);
+        seat.herWords = '';
         player.duck(false);
         show({ heard: item.text });
         const request = { project_root: '', ...(app ? { skill_name: app } : {}), ...chat, session_id: seat.session,
@@ -1136,6 +1198,7 @@ export function createLiveTalk({ sessionId, app, placeText, pageState = () => nu
   }
 
   function toggleMute() {
+    if (!muted) sendMic(echo.end());
     muted = !muted;
     return show();
   }

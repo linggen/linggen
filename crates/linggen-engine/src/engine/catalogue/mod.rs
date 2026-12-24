@@ -56,7 +56,7 @@ fn folder(name: &str) -> Option<&'static str> {
         "Task" | "TaskList" | "TaskOutput" | "TaskStop" | "EnterPlanMode" | "ExitPlanMode"
         | "UpdatePlan" => "tasks",
         "Skill" | "RunApp" | "AppTool" => "apps",
-        "agent_chat" | "SendMessage" | "AskUser" | "answer_prompt" | "tell_voice" | "text_side" => "people",
+        "agent_chat" | "SendMessage" | "AskUser" | "answer_prompt" | "tell_voice" | "text_side" | "hang_up" => "people",
         "Express" | "Voice" | "sense" | "recent_activity" | "past_talk" => "presence",
         "note_write" | "note_done" => "notes",
         _ => return None,

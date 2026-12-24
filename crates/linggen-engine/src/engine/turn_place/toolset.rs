@@ -28,11 +28,13 @@ pub(crate) enum PlaceTools {
 
 /// What a live voice has in hand beside its place's instant tools, by the
 /// engine's names: every one has a short card (`catalogue::cards`), and
-/// nothing else has (design-one-agent-many-models § 5.1). Her text side, and
-/// one memory search, local and read-only, so what the person mentions is
-/// recognised inside her reply; all else is her text side's work. Locked by
+/// nothing else has (design-one-agent-many-models § 5.1). Her text side, the
+/// end of the talk, and one memory search, local and read-only, so what the
+/// person mentions is recognised inside her reply; all else is her text
+/// side's work. Locked by
 /// `lock_tests::the_voices_hand_is_instant_but_one_search`.
-pub(crate) const VOICE_HAND: [&str; 2] = [crate::engine::tools::TEXT_SIDE, VOICE_SEARCH];
+pub(crate) const VOICE_HAND: [&str; 3] =
+    [crate::engine::tools::TEXT_SIDE, crate::engine::tools::HANG_UP, VOICE_SEARCH];
 
 /// The one name in the voice's hand that is not instant: it takes a moment.
 pub(crate) const VOICE_SEARCH: &str = "mcp__memory__memory_search";
@@ -120,8 +122,10 @@ const HER_MEMORY_IN_THE_DIRECTORY: &[&str] = &[
 
 /// What is never hers, whoever asked: the question cards she has no screen
 /// for, and handing work to a helper — a helper is another agent, and long
-/// work is Ling's (her soul: "setting others to work is Ling's").
-const NEVER_HERS: &[&str] = &["AskUser", "EnterPlanMode", "ExitPlanMode", "Task"];
+/// work is Ling's (her soul: "setting others to work is Ling's"). Nor is
+/// the live talk, which is Ling's.
+const NEVER_HERS: &[&str] =
+    &["AskUser", "EnterPlanMode", "ExitPlanMode", "Task", crate::engine::tools::HANG_UP];
 
 /// The lists above, read only, by what each says: what the phone's session
 /// spec is held to (`server::chat::session_cases`). A list written here is
@@ -305,15 +309,15 @@ impl AgentEngine {
             || self.tools.skill_tools.contains_key(name)
             || memory
             || self.own_note_tools().any(|note| note == name)
-            || matches!(name, "AskUser" | "Voice" | crate::engine::tools::TELL_VOICE)
+            || matches!(name, "AskUser" | "Voice" | crate::engine::tools::TELL_VOICE | crate::engine::tools::HANG_UP)
     }
 
     /// Whether a live voice's call of `name` is answered at once, with no
-    /// words around it: her `text_side` (answered at the talk's door), and
+    /// words around it: her `text_side` (answered at the talk's door), `hang_up`, and
     /// what the app she stands in names instant (`live.instant`). The one
     /// place that says so; the voice's prompt names the app's.
     pub(crate) fn is_instant(&self, name: &str) -> bool {
-        name == crate::engine::tools::TEXT_SIDE
+        matches!(name, crate::engine::tools::TEXT_SIDE | crate::engine::tools::HANG_UP)
             || self.active_skill.as_ref().is_some_and(|app| app.live.instant.iter().any(|n| n == name))
     }
 
@@ -391,6 +395,13 @@ impl AgentEngine {
     /// refused if named (`is_withheld`), at any level.
     pub(crate) fn off_host(&self, name: &str) -> bool {
         !self.tools.builtins.host_is_theirs() && self.tools.reaches_host(name)
+    }
+
+    /// Whether this turn may end the open talk (`hang_up`): a live voice, and
+    /// Ling's text side where a talk may open, who is the one talking in Work
+    /// mode.
+    pub(crate) fn may_hang_up(&self) -> bool {
+        self.session_spec.driver == Driver::LiveVoice || self.tells_a_voice()
     }
 
     /// Whether this turn may tell a live voice (`tell_voice`): Ling's own

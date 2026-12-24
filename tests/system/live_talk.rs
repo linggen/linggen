@@ -256,7 +256,7 @@ async fn a_talk_at_home_is_a_turn_the_next_typed_one_goes_on_from() {
         .await;
     w.turn(&sid, &w.work(), "Hi there.", Agent::Ling).await;
 
-    let page = Page::open(&w, &sid, None, json!({})).await;
+    let page = Page::open(&w, &sid, None, json!({"hangs_up": true})).await;
     let export = w
         .api
         .export_for_a_voice(&sid, "ling", &w.work(), None)
@@ -638,7 +638,7 @@ async fn open_gives_what_the_export_shows() {
             .create_session(json!({"title": "Chat", "skill": app}))
             .await;
         let export = crate::voice_prompt::voice_at(&w, &sid, app).await;
-        let page = Page::open(&w, &sid, app, json!({})).await;
+        let page = Page::open(&w, &sid, app, json!({"hangs_up": true})).await;
         assert_eq!(page.opened["tools"], export["tools"], "{app:?}");
         assert_eq!(
             standing(&page.opened["instruction"]),
@@ -3875,6 +3875,56 @@ async fn line_listened_to(
 
 /// The note a turn the person listens to is given (`prompts/voice.toml` `[aloud]`).
 const ALOUD_NOTE: &str = "They said this aloud and are listening.";
+
+/// Ling ends a talk by `hang_up`, in both modes, where its page said it ends
+/// one so: the engine only says the call is taken, and the talk stays open
+/// for her goodbye. Elsewhere, and with no talk open, the call is refused.
+#[tokio::test]
+async fn she_hangs_up_where_the_page_ends_the_talk() {
+    let hangs = || tool("hang_up", json!({}));
+    let replies = vec![hangs(), slow(text("Good night.")), hangs(), slow(text("None is open."))];
+    let w = World::start(Setup::default().script(Agent::Ling, replies)).await;
+    let sid = w
+        .api
+        .create_session(json!({"title": "Chat", "project_root": w.work()}))
+        .await;
+    let holds = |page: &Page<'_>| {
+        let tools = page.opened["tools"].as_array().unwrap();
+        tools.iter().any(|t| t["name"] == "hang_up")
+    };
+
+    let older = Page::open(&w, &sid, None, json!({})).await;
+    assert!(!holds(&older), "{}", older.opened["tools"]);
+    assert_ne!(older.call("c0", "hang_up", json!({})).await["state"], "done");
+    older.end().await;
+
+    let voice = Page::open(&w, &sid, None, json!({"hangs_up": true})).await;
+    assert!(holds(&voice), "{}", voice.opened["tools"]);
+    let taken = voice.call("c1", "hang_up", json!({})).await;
+    assert_eq!(taken["state"], "done", "{taken}");
+    assert!(taken["result"].as_str().unwrap().contains("one short goodbye"), "{taken}");
+    let still = voice.post("next", json!({"after": 0})).await;
+    assert!(still.get("ended").is_none(), "the page ends it: {still}");
+    voice.end().await;
+
+    let work = Page::open(&w, &sid, None, json!({"mode": "cascade", "hangs_up": true})).await;
+    line_listened_to(&w, &sid, "Good night, Ling.", true, None).await;
+    assert_eq!(work.post("end", json!({})).await["state"], "ended");
+    line_listened_to(&w, &sid, "Hang up.", false, None).await;
+    let answers: Vec<(bool, String)> = w
+        .raw_rows(&sid)
+        .iter()
+        .filter_map(|r| {
+            let said = r["content"].as_str()?.strip_prefix("Tool hang_up: ")?;
+            Some((r["failed"] == true, said.to_string()))
+        })
+        .collect();
+    let [.., (work_failed, _), (none_failed, none)] = &answers[..] else {
+        panic!("{answers:?}");
+    };
+    assert_eq!((*work_failed, *none_failed), (false, true), "{answers:?}");
+    assert!(none.contains("no talk is open"), "{answers:?}");
+}
 
 /// A cascade talk (工作模式) holds the session's floor and nothing else: no
 /// voice, so the voice's doors refuse it; a line said aloud is an ordinary

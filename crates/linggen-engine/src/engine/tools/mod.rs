@@ -2,7 +2,7 @@ mod builtin;
 use crate::util::LockExt;
 pub use builtin::builtin_reaches_host;
 pub use builtin::builtin_tier;
-pub use builtin::{TELL_VOICE, TEXT_SIDE};
+pub use builtin::{HANG_UP, HANG_UP_TAKEN, HANG_UP_WHEN, TELL_VOICE, TEXT_SIDE};
 pub(crate) use builtin::builtin_card;
 #[cfg(test)]
 pub(crate) use builtin::carded_builtins;
