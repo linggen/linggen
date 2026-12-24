@@ -91,6 +91,28 @@ async fn a_voice_is_given_the_cards_and_one_instruction() {
     assert!(typed.contains("### Planning") && !typed.contains("## How you speak here"));
 }
 
+/// The name the chat shows over the person's lines is the one she is told,
+/// typed and aloud (2026-12-24: a chat said one name and her voice another).
+#[tokio::test]
+async fn she_is_told_the_name_the_chat_shows_typed_and_aloud() {
+    let w = World::start_with_home(Setup::default(), |home| {
+        let root = home.linggen_home();
+        std::fs::write(root.join("account.toml"), "api_token = 'tok-owner'\nuser_id = 'u-owner'\n").unwrap();
+        std::fs::create_dir_all(root.join("identity")).unwrap();
+        let kept = json!({"owner": "u-owner", "value": "Alex", "pending": true});
+        std::fs::write(root.join("identity/preferred.json"), kept.to_string()).unwrap();
+    })
+    .await;
+    let shown = w.api.get("/api/user/name").await["name"].as_str().unwrap_or_default().to_string();
+    assert_eq!(shown, "Alex");
+    let sid = w.api.create_session(json!({"title": "Chat"})).await;
+    let told = format!("Their name is \"{shown}\"");
+    for export in [w.api.export(&sid, "ling", &w.work()).await, voice_at(&w, &sid, None).await] {
+        let said = export["system_prompt"].as_str().unwrap();
+        assert!(said.contains(&told), "{said}");
+    }
+}
+
 /// At an app: its text and the tools it names instant beside the cards,
 /// named in the instruction too; its other tools, what it names of the
 /// engine's and everything of hers are her text side's, and not listed.

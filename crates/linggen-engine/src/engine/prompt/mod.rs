@@ -379,9 +379,10 @@ impl AgentEngine {
         if let Some(skill) = self.active_skill.as_ref().filter(|_| self.is_lead()) {
             prompt.push_str(&self.active_skill_section(skill));
         }
-        if let Some(note) = self.whose_mac_note() {
+        let whom = self.with_whom();
+        if !whom.is_empty() {
             prompt.push_str("\n\n");
-            prompt.push_str(&note);
+            prompt.push_str(&whom);
         }
         prompt.push_str("\n\n");
         prompt.push_str(&self.language_line());
@@ -416,7 +417,7 @@ impl AgentEngine {
                 .unwrap_or_default(),
             // A light turn answers a hidden ask, never the person's typing.
             self.unprompted_language_line(),
-            self.whose_mac_note().unwrap_or_default(),
+            self.with_whom(),
             // She speaks unasked here too: who they are, and what they asked not to have brought up.
             core_block::load_app_start(None, self.prompt_profile.include_core).unwrap_or_default(),
         ]))
