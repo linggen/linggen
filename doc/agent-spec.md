@@ -495,7 +495,7 @@ change to what is built). Words: *model* = she writes from facts; *phrasebook*
 
 | # | Scene — when | Phone | Mac | Words | At most |
 |---|---|---|---|---|---|
-| L1 | **Installed** — first launch of a new person: who she is, one app with places, what to try, Yinyue is found in 灵境; the name, the survey, the three questions | built: speaks by itself on a new install, once the cloud is allowed | built: [A first open on the Mac](session.md#a-first-open-on-the-mac) | model | phone once per install; Mac once per account |
+| L1 | **Installed** — first launch of a new person: who she is and one question about the person; the three questions about the app are there to tap | built: speaks by itself on a new install, once the cloud is allowed; the name is asked on the next day (the phone's `doc/ling.md` § The first day). The Mac still tells of the app and its places | built: [A first open on the Mac](session.md#a-first-open-on-the-mac) | model | phone once per install; Mac once per account |
 | L2 | **Updated** — first launch of a new version: congratulations, what this version adds; features only, never fixes | built | built: [Ling speaks first on the Mac](session.md#ling-speaks-first-on-the-mac) | model; facts from a what's-new list shipped with the build, one entry per version (a test fails when the version has none) | once per version |
 | L3 | **Signed in** — a sign-in the person did, never a launch: welcome back, what this device has now (Mac, plan, allowance) | built | built: a sign-in from the page or the app | model | each sign-in |
 | L4 | **Signed out** — what stays on this device, what needs signing in again | built | built: said in the signed-out Mac's own chat | model | each sign-out |
@@ -509,7 +509,7 @@ change to what is built). Words: *model* = she writes from facts; *phrasebook*
 | L12 | **Renewed or plan changed** — only when the plan or allowance changed | Decided 2026-12-21, not built | Decided 2026-12-21, not built: the site's entitlement names neither the plan nor the size of its allowance, so a change cannot be seen | model | once per change; needs the entitlement's change history, so built last |
 | L13 | **Refused** — asked for something above this phone's level, or not theirs | built (only what the person asked) | built | phrasebook | once per kind per run |
 | L14 | **Versions out of step** — the phone or the Mac needs an update | built | built | phrasebook | once per run per side |
-| L15 | **Starter tip** — a later day, one thing to try | built; Decided 2026-12-21, not built: a case of the one entry | built (on a tap) | model | one a day; can be turned off |
+| L15 | **Starter tip** — a later day, one thing near what they tapped or said; nothing near, no tip | built; Decided 2026-12-21, not built: a case of the one entry | built (on a tap) | model | one a day; can be turned off |
 | L16 | **A task finished** while the person was away | built (Ling's lock-screen line) | built, told by Yinyue's [herald](#yinyues-behavior) | phrasebook / model | once per task |
 | L17 | **A lesson or scene begins** — one the person started; she opens it | built (灵语, 灵境) | built | model | per start |
 | L18 | **An errand ended** — a photo sync or backup they asked her for ran on after her answer, and is done or failed (`errandEnded`) | built; in an open live talk her voice tells it | — (a [background task](background-tasks-spec.md)'s end is a turn there) | model; a plain status row as the floor | once per errand |
