@@ -19,11 +19,25 @@
 //! the daemon streams the response body as binary chunks:
 //!
 //! ```text
-//! → {"type":"get","id","url"[,"account"]}
-//! ← {"type":"get_begin","id","status","size"}
+//! → {"type":"get","id","url"[,"from","tag"][,"account"]}
+//! ← {"type":"get_begin","id","status","size"[,"from"][,"tag"]}
 //! ← <binary chunk> …
 //! ← {"type":"get_end","id"} | {"type":"get_err","id","error"}
+//! → {"type":"get_stop","id"}              (the phone gave it up)
 //! ```
+//!
+//! A download that broke off goes on: `from` is how many bytes the phone
+//! holds, `tag` what `get_begin` called the file they are of. They go to the
+//! route as `Range` and `If-Range`, so the route that serves the file decides
+//! (`api::skill_sync::serve`): when `get_begin` answers with `from`, the
+//! chunks are the rest and `size` is the rest's; without it they are the whole
+//! file — it changed, or its route has no ranges. A Mac from before 3.3 knows
+//! none of the three fields and sends the whole file, which is the same answer.
+//!
+//! A `get_stop` drops what still waits to be written and is answered with the
+//! download's own `get_end` or `get_err`; the phone asks for the next file
+//! after it, since the chunks carry no id. How much of a download is in the
+//! pipe at once is `pacing`'s.
 //!
 //! A frame that names the account its phone is signed in to (`account`,
 //! contract 2) is judged before it reaches this file
@@ -34,6 +48,8 @@
 //! matter which path carried the file.
 
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -114,9 +130,33 @@ pub(super) async fn handle_text(
 /// implementation accepts.
 const DOWNLOAD_CHUNK: usize = 16 * 1024;
 
+/// The download a peer asked for last, so that it can be given up.
+pub(super) struct MediaGet {
+    id: String,
+    given_up: Arc<AtomicBool>,
+}
+
+impl MediaGet {
+    /// Stop it, when `text` is a `get_stop` of it; true when it is a
+    /// `get_stop` at all.
+    pub(super) fn stop(current: &Option<Self>, text: &str) -> bool {
+        let Ok(msg) = serde_json::from_str::<Value>(text) else {
+            return false;
+        };
+        if msg.get("type").and_then(Value::as_str) != Some("get_stop") {
+            return false;
+        }
+        let id = msg.get("id").and_then(Value::as_str);
+        if let Some(get) = current.as_ref().filter(|get| Some(get.id.as_str()) == id) {
+            get.given_up.store(true, Ordering::Relaxed);
+        }
+        true
+    }
+}
+
 /// Serve a `get`: fetch the path from our own API and stream the bytes back.
 /// Runs off the str0m loop; chunks are handed to the writer as they're ready.
-/// Returns false when the message wasn't a `get`.
+/// `None` when the message wasn't a `get`; inside, the download begun, if any.
 pub(super) fn spawn_get(
     text: &str,
     port: u16,
@@ -124,25 +164,23 @@ pub(super) fn spawn_get(
     out: tokio::sync::mpsc::Sender<super::response::DcWrite>,
     (tunnel_mark, device): (&'static str, Option<String>),
     may_get: impl Fn(&str) -> Option<(String, crate::engine::permission::PermissionMode)>,
-) -> bool {
-    let Ok(msg) = serde_json::from_str::<Value>(text) else {
-        return false;
-    };
+) -> Option<Option<MediaGet>> {
+    let msg = serde_json::from_str::<Value>(text).ok()?;
     if msg.get("type").and_then(Value::as_str) != Some("get") {
-        return false;
+        return None;
     }
     let (Some(id), Some(url)) = (
         msg.get("id").and_then(Value::as_str).map(String::from),
         msg.get("url").and_then(Value::as_str).map(String::from),
     ) else {
-        return false;
+        return None;
     };
     if !get_allowed(&url) {
         let _ = out.try_send(super::response::DcWrite::text(
             channel,
             json!({"type": "get_err", "id": id, "error": "invalid url"}).to_string(),
         ));
-        return true;
+        return Some(None);
     }
     // The same gate the control channel applies: a get is re-issued to
     // loopback, which the LAN gate trusts, so the peer's own standing decides
@@ -152,16 +190,27 @@ pub(super) fn spawn_get(
             channel,
             json!({"type": "get_err", "id": id, "error": "not allowed"}).to_string(),
         ));
-        return true;
+        return Some(None);
     };
 
-    tracing::info!("[media] get {url}");
+    let rest = rest_asked(&msg);
+    tracing::info!("[media] get {url}{}", rest.as_ref().map(|r| format!(" from {}", r.0)).unwrap_or_default());
+    let given_up = Arc::new(AtomicBool::new(false));
+    let get = MediaGet {
+        id: id.clone(),
+        given_up: given_up.clone(),
+    };
     tokio::spawn(async move {
         let client = reqwest::Client::new();
         let url = format!("http://127.0.0.1:{port}{url}");
-        let resp = super::control::loopback(&client, ("GET", &url, &Value::Null), tunnel_mark, device.as_deref(), level).await;
-        let result = match resp {
-            Ok(r) => relay_response(r, &id, channel, &out).await,
+        let mut req = super::control::loopback_request(&client, ("GET", &url, &Value::Null), tunnel_mark, device.as_deref(), level);
+        if let Some((from, tag)) = rest {
+            req = req
+                .header(reqwest::header::RANGE, format!("bytes={from}-"))
+                .header(reqwest::header::IF_RANGE, tag);
+        }
+        let result = match req.send().await {
+            Ok(r) => relay_response(r, &id, channel, &out, &given_up).await,
             Err(e) => Err(format!("fetch: {e}")),
         };
         let done = match result {
@@ -176,38 +225,59 @@ pub(super) fn spawn_get(
             .send(super::response::DcWrite::text(channel, done.to_string()))
             .await;
     });
-    true
+    Some(Some(get))
+}
+
+/// The rest a `get` asks for: from which byte, and of which file.
+fn rest_asked(msg: &Value) -> Option<(u64, reqwest::header::HeaderValue)> {
+    let from = msg.get("from").and_then(Value::as_u64).filter(|n| *n > 0)?;
+    let tag = msg.get("tag").and_then(Value::as_str)?;
+    Some((from, reqwest::header::HeaderValue::from_str(tag).ok()?))
+}
+
+/// `get_begin` for `r`, its size not said yet: which part of the file it is
+/// and what the file is called, when the route says so.
+fn get_begin(r: &reqwest::Response, id: &str) -> Value {
+    use reqwest::header::{CONTENT_RANGE, ETAG};
+    let header = |name| r.headers().get(name).and_then(|v| v.to_str().ok());
+    let mut begin = json!({"type": "get_begin", "id": id, "status": r.status().as_u16()});
+    if r.status() == reqwest::StatusCode::PARTIAL_CONTENT {
+        let from = header(CONTENT_RANGE)
+            .and_then(|v| v.strip_prefix("bytes ")?.split_once('-')?.0.parse::<u64>().ok());
+        begin["from"] = json!(from);
+    }
+    if let Some(tag) = header(ETAG) {
+        begin["tag"] = tag.into();
+    }
+    begin
 }
 
 /// Send `get_begin`, then the body as ≤16 KiB binary chunks. A body with a
 /// declared length is streamed — a large file never sits whole in memory —
-/// otherwise it is read first to learn its size. `Ok(None)` = peer gone.
+/// otherwise it is read first to learn its size. `Ok(None)` = peer gone; an
+/// error once `given_up` is set.
 async fn relay_response(
     r: reqwest::Response,
     id: &str,
     channel: str0m::channel::ChannelId,
     out: &tokio::sync::mpsc::Sender<super::response::DcWrite>,
+    given_up: &Arc<AtomicBool>,
 ) -> Result<Option<u64>, String> {
     use super::response::DcWrite;
     use futures_util::StreamExt;
-    let status = r.status().as_u16();
-    let begin = |size: u64| {
-        DcWrite::text(
-            channel,
-            json!({"type": "get_begin", "id": id, "status": status, "size": size}).to_string(),
-        )
+    let mut begin = get_begin(&r, id);
+    let mut begin = |size: u64| {
+        begin["size"] = size.into();
+        DcWrite::text(channel, begin.to_string())
     };
+    let chunk = |bytes: Vec<u8>| DcWrite::binary(channel, bytes).unless(given_up);
     let Some(size) = r.content_length() else {
         let bytes = r.bytes().await.map_err(|e| format!("read: {e}"))?;
         if out.send(begin(bytes.len() as u64)).await.is_err() {
             return Ok(None);
         }
-        for chunk in bytes.chunks(DOWNLOAD_CHUNK) {
-            if out
-                .send(DcWrite::binary(channel, chunk.to_vec()))
-                .await
-                .is_err()
-            {
+        for piece in bytes.chunks(DOWNLOAD_CHUNK) {
+            if out.send(chunk(piece.to_vec())).await.is_err() {
                 return Ok(None);
             }
         }
@@ -220,6 +290,9 @@ async fn relay_response(
     let mut buf = Vec::with_capacity(DOWNLOAD_CHUNK);
     let mut stream = r.bytes_stream();
     while let Some(piece) = stream.next().await {
+        if given_up.load(Ordering::Relaxed) {
+            return Err("given up".into());
+        }
         let piece = piece.map_err(|e| format!("read: {e}"))?;
         let mut rest = &piece[..];
         while !rest.is_empty() {
@@ -229,7 +302,7 @@ async fn relay_response(
             if buf.len() == DOWNLOAD_CHUNK {
                 sent += buf.len() as u64;
                 let full = std::mem::replace(&mut buf, Vec::with_capacity(DOWNLOAD_CHUNK));
-                if out.send(DcWrite::binary(channel, full)).await.is_err() {
+                if out.send(chunk(full)).await.is_err() {
                     return Ok(None);
                 }
             }
@@ -237,7 +310,7 @@ async fn relay_response(
     }
     if !buf.is_empty() {
         sent += buf.len() as u64;
-        if out.send(DcWrite::binary(channel, buf)).await.is_err() {
+        if out.send(chunk(buf)).await.is_err() {
             return Ok(None);
         }
     }

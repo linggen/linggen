@@ -27,6 +27,7 @@ mod forward;
 mod inbound;
 mod inference;
 mod media_channel;
+mod pacing;
 mod response;
 mod standing;
 mod stun;
@@ -401,11 +402,18 @@ struct PeerLoop {
     /// so they never pass through the control channel's text envelope.
     media_channel_id: Option<str0m::channel::ChannelId>,
     media_transfer: Option<media_channel::MediaTransfer>,
+    /// The download asked for last, for a `get_stop` of it.
+    media_get: Option<media_channel::MediaGet>,
     /// Download chunks are produced off-loop and queued here; bounded so a slow
     /// peer applies backpressure to the reader instead of growing memory.
     media_out_tx: tokio::sync::mpsc::Sender<DcWrite>,
     /// See [MEDIA_BACKLOG_MAX].
     media_backlog: VecDeque<DcWrite>,
+    /// How much media may be in the pipe, so that an answer never waits
+    /// long behind it.
+    media_pace: pacing::MediaPace,
+    /// The pace let no more in; asked again when the peer is next heard.
+    media_held: bool,
     inference_channel_id: Option<str0m::channel::ChannelId>,
     /// Per-peer token counter — synced with persistent store for consumers.
     tokens_used: Arc<std::sync::atomic::AtomicI64>,
@@ -519,7 +527,7 @@ async fn run_peer(
                     && crate::server::local_network::must_hear_first(t.destination.ip())
                 {
                     tracing::debug!("datagram to {} held: not heard from yet, local network blocked", t.destination);
-                    p.dc_write_paused = false; // str0m handed it over all the same
+                    p.may_write_again(); // str0m handed it over all the same
                     continue;
                 }
                 if let Err(e) = socket.send_to(&t.contents, t.destination).await {
@@ -528,7 +536,7 @@ async fn run_peer(
                     }
                     tracing::debug!("datagram to {} lost: {e}", t.destination);
                 }
-                p.dc_write_paused = false; // buffer drained, can try writing again
+                p.may_write_again(); // buffer drained
                 continue;
             }
 
@@ -563,7 +571,7 @@ async fn run_peer(
         // transfer paced on unrelated wakes instead of filling until the
         // buffer refused.
         let draining =
-            !p.dc_write_paused && !(p.pending_dc_writes.is_empty() && p.media_backlog.is_empty());
+            !p.dc_write_paused && (!p.pending_dc_writes.is_empty() || (!p.media_held && !p.media_backlog.is_empty()));
         if wait.is_zero() || draining {
             if draining {
                 // Emptying the write queue is progress, however long it takes.
@@ -730,8 +738,11 @@ impl PeerLoop {
             control_channel_id: None,
             media_channel_id: None,
             media_transfer: None,
+            media_get: None,
             media_out_tx,
             media_backlog: VecDeque::new(),
+            media_pace: pacing::MediaPace::new(Instant::now()),
+            media_held: false,
             inference_channel_id: None,
             tokens_used,
             session_channels: HashMap::new(),
@@ -822,13 +833,14 @@ impl PeerLoop {
 
     /// Fill the SCTP send buffer each cycle instead of one chunk per wake.
     /// One-write-per-SACK pacing capped relay transfers near 80 KB/s while
-    /// str0m happily buffers 128 KiB (MAX_BUFFERED_ACROSS_STREAMS); write()
+    /// str0m happily buffers 1 MiB (MAX_BUFFERED_ACROSS_STREAMS); write()
     /// itself is the gate — it refuses at that cap, and sctp-proto accepts
     /// any message under max_send_message_size in full, so the write()
     /// assert behind the old "multi-drain crashes SCTP" revert cannot fire
     /// on this stack. Control frames always go first: a bulk download must
-    /// never wedge heartbeats or RPC behind megabytes of song bytes. The
-    /// per-cycle caps keep the socket reads below from starving.
+    /// never wedge heartbeats or RPC behind megabytes of song bytes — and
+    /// what is written is past ordering, so media also has a bound of its own
+    /// (`pacing`). The per-cycle caps keep the socket reads below from starving.
     fn fill_send_buffer(&mut self, media_out_rx: &mut tokio::sync::mpsc::Receiver<DcWrite>) {
         if !self.dc_write_paused {
             self.drain_lane(Lane::Control);
@@ -844,9 +856,28 @@ impl PeerLoop {
         }
     }
 
+    /// Something left the send buffer, or may have: try both lanes again.
+    fn may_write_again(&mut self) {
+        self.dc_write_paused = false;
+        self.media_held = false;
+    }
+
+    /// Whether the pace lets the next media frame in.
+    fn media_may_go(&mut self) -> bool {
+        let Some(channel) = self.media_backlog.front().map(|w| w.channel) else {
+            return true;
+        };
+        let buffered = self.rtc.channel(channel).map_or(0, |mut ch| ch.buffered_amount());
+        self.media_pace.may_write(Instant::now(), buffered)
+    }
+
     /// Write up to 32 queued frames from one lane; pause when str0m refuses.
     fn drain_lane(&mut self, lane: Lane) {
         for _ in 0..32 {
+            if matches!(lane, Lane::Media) && !self.media_may_go() {
+                self.media_held = true;
+                break;
+            }
             let queue = match lane {
                 Lane::Control => &mut self.pending_dc_writes,
                 Lane::Media => &mut self.media_backlog,
@@ -854,13 +885,20 @@ impl PeerLoop {
             let Some(write) = queue.pop_front() else {
                 break;
             };
+            if write.is_given_up() {
+                continue;
+            }
             let written = self
                 .rtc
                 .channel(write.channel)
                 .map(|mut ch| ch.write(write.binary, &write.data))
                 .unwrap_or(Ok(false));
             match written {
-                Ok(true) => { /* accepted — keep filling */ }
+                Ok(true) => {
+                    if matches!(lane, Lane::Media) {
+                        self.media_pace.wrote(write.data.len());
+                    }
+                }
                 _ => {
                     let queue = match lane {
                         Lane::Control => &mut self.pending_dc_writes,
@@ -1101,6 +1139,9 @@ impl PeerLoop {
         // only fully paired devices standing at edit that carry an account
         // start one (`put_place`); gets follow the control channel's
         // endpoint rules.
+        if media_channel::MediaGet::stop(&self.media_get, text) {
+            return;
+        }
         let standing = self.standing();
         let put_place = put_place(&self.user_ctx, &standing);
         // A get is judged as the same GET on the control channel
@@ -1109,7 +1150,7 @@ impl PeerLoop {
         let device = self.peer_actor.lock_ok().as_ref().map(|a| a.device.clone());
         let asked_by = (self.user_ctx.tunnel_mark(), device.clone());
         let may_get = move |url: &str| control::media_get(&ctx, device.as_deref(), url);
-        if media_channel::spawn_get(
+        if let Some(begun) = media_channel::spawn_get(
             text,
             self.state.port,
             channel,
@@ -1117,6 +1158,7 @@ impl PeerLoop {
             asked_by,
             may_get,
         ) {
+            self.media_get = begun;
             return;
         }
         // Copy the actor out before awaiting — the
@@ -1380,7 +1422,7 @@ impl PeerLoop {
         self.last_heard = Instant::now();
         // An inbound packet may carry SCTP acks, which is what
         // frees send-buffer space — retry any paused write.
-        self.dc_write_paused = false;
+        self.may_write_again();
         Ok(())
     }
 

@@ -246,6 +246,58 @@ async fn a_download_is_the_asking_phones() {
     assert_ne!(download(&mut friend, url).await[0], 200);
 }
 
+/// A download that breaks off goes on from where it stopped: the phone names
+/// the bytes it holds and the file they are of. Given up, it ends well before
+/// the file does; of a file changed since, or asked by a phone that names no
+/// file (one from before), the whole is sent.
+#[tokio::test]
+async fn a_download_goes_on_from_where_it_stopped() {
+    let w = Box::pin(world_with(json!({}))).await;
+    let folder = Box::pin(install(&w)).await;
+    let song: Vec<u8> = (0..12_000_000u32).map(|i| (i % 251) as u8).collect();
+    std::fs::write(folder.join("C - Long.mp3"), &song).unwrap();
+    let url = "/api/skill-sync/dj/file?name=C%20-%20Long.mp3";
+    let mut home = Box::pin(phone(&w, HOME_PHONE)).await;
+    home.send(identify(HOME_PHONE, "u-owner", 3));
+    Box::pin(home.message(|m| m["kind"] == "user_info" && m["data"]["user"]["level"] == "admin"))
+        .await;
+
+    let ask = json!({"type": "get", "id": "g1", "url": url});
+    let (begin, held, end) = Box::pin(home.media_file(ask, Some(300_000))).await;
+    assert_eq!(
+        (&begin["status"], &begin["size"]),
+        (&json!(200), &json!(song.len()))
+    );
+    assert_eq!(end["type"], "get_err", "{end}");
+    assert!(
+        held.len() < 6_000_000,
+        "{} bytes after it was given up",
+        held.len()
+    );
+    let tag = begin["tag"].clone();
+
+    let ask = json!({"type": "get", "id": "g2", "url": url, "from": held.len(), "tag": tag});
+    let (begin, rest, end) = Box::pin(home.media_file(ask, None)).await;
+    assert_eq!(
+        (&begin["from"], &begin["tag"]),
+        (&json!(held.len()), &tag),
+        "{begin}"
+    );
+    assert_eq!(end["type"], "get_end");
+    assert!([held, rest].concat() == song, "the two parts are the song");
+
+    let changed: Vec<u8> = song.iter().rev().copied().collect();
+    std::fs::write(folder.join("C - Long.mp3"), &changed).unwrap();
+    for ask in [
+        json!({"type": "get", "id": "g3", "url": url, "from": 300_000, "tag": tag}),
+        json!({"type": "get", "id": "g4", "url": url, "from": 300_000}),
+    ] {
+        let (begin, whole, _) = Box::pin(home.media_file(ask, None)).await;
+        assert!(begin["from"].is_null(), "{begin}");
+        assert!(whole == changed, "the whole of it as it is now");
+    }
+}
+
 /// An app that does not say it can be shared has no switch.
 #[tokio::test]
 async fn only_an_app_that_declares_it_can_be_shared() {

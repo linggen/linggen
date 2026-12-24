@@ -197,7 +197,7 @@ pub(crate) async fn file(
         Some((dir.join(&q.name), q.name))
     });
     let served = match found.await {
-        Ok(Some((file, name))) => serve(&file, &name).await,
+        Ok(Some((file, name))) => serve(&file, &name, &headers).await,
         _ => None,
     };
     served.unwrap_or_else(|| err(StatusCode::NOT_FOUND, "no such file"))

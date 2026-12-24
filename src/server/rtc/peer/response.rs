@@ -6,6 +6,8 @@
 //! JSON messages so they fit under the per-message SCTP limit.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 
 /// Max base64 chunk size per JSON message (~48 KB raw → ~64 KB base64, well under 256 KB SCTP limit).
 pub(super) const MAX_CHUNK_RAW: usize = 48_000;
@@ -19,6 +21,8 @@ pub(super) struct DcWrite {
     pub channel: str0m::channel::ChannelId,
     pub binary: bool,
     pub data: Vec<u8>,
+    /// The download this is part of was given up: it is not written any more.
+    given_up: Option<Arc<AtomicBool>>,
 }
 
 impl DcWrite {
@@ -27,6 +31,7 @@ impl DcWrite {
             channel,
             binary: false,
             data: msg.into().into_bytes(),
+            given_up: None,
         }
     }
     pub fn binary(channel: str0m::channel::ChannelId, data: Vec<u8>) -> Self {
@@ -34,7 +39,18 @@ impl DcWrite {
             channel,
             binary: true,
             data,
+            given_up: None,
         }
+    }
+    /// Written only while `given_up` is not set.
+    pub fn unless(mut self, given_up: &Arc<AtomicBool>) -> Self {
+        self.given_up = Some(given_up.clone());
+        self
+    }
+    pub fn is_given_up(&self) -> bool {
+        self.given_up
+            .as_ref()
+            .is_some_and(|g| g.load(Ordering::Relaxed))
     }
 }
 

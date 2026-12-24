@@ -121,6 +121,47 @@ impl Peer {
         .expect("matching message")
     }
 
+    /// The file `get` asks for on the media channel: its `get_begin`, the
+    /// bytes, and what ended it. Given up (`get_stop`) once `enough` bytes
+    /// are here.
+    pub async fn media_file(
+        &mut self,
+        get: Value,
+        enough: Option<usize>,
+    ) -> (Value, Vec<u8>, Value) {
+        let id = get["id"].clone();
+        self.send_media(get);
+        let (mut begin, mut bytes, mut stopped) = (Value::Null, Vec::new(), false);
+        loop {
+            let (is_bytes, data) = tokio::time::timeout(
+                Duration::from_secs(20),
+                self.until(|e| match e {
+                    Event::ChannelData(d) => Some((d.binary, d.data)),
+                    _ => None,
+                }),
+            )
+            .await
+            .expect("the file goes on");
+            if is_bytes {
+                bytes.extend_from_slice(&data);
+                if !stopped && enough.is_some_and(|n| bytes.len() >= n) {
+                    stopped = true;
+                    self.send_media(serde_json::json!({"type": "get_stop", "id": id}));
+                }
+                continue;
+            }
+            let Ok(said) = serde_json::from_slice::<Value>(&data) else {
+                continue;
+            };
+            match said["type"].as_str() {
+                _ if said["id"] != id => {}
+                Some("get_begin") => begin = said,
+                Some("get_end" | "get_err") => return (begin, bytes, said),
+                _ => {}
+            }
+        }
+    }
+
     /// Whether a message `matching` comes within `wait`.
     pub async fn heard_within(
         &mut self,
