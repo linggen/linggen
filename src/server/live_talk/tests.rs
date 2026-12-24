@@ -441,6 +441,8 @@ fn a_side_is_matched_in_one_place() {
         [
             // The text side's live engines, the ones a change reaches.
             "crates/linggen-engine/src/engine/agent/mod.rs",
+            // Whether the person's newest line was spoken (`Tools::their_lines`).
+            "crates/linggen-engine/src/engine/tools/builtin/leave_it.rs",
             // A row names a side unless it is the default (`Side::on_row`).
             "crates/linggen-engine/src/state_fs/side.rs",
             // The chat's history reads each side's runs apart (`run_calls`).

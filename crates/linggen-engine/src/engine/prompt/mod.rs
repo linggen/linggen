@@ -1320,6 +1320,9 @@ impl AgentEngine {
         if let Some(note) = self.left_alone_note().filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", note));
         }
+        if let Some(note) = self.asked_to_leave_note().filter(|_| beside) {
+            insert_before_turn(&mut messages, ChatMessage::new("system", note));
+        }
         // A turn the person listens to says so beside it, never in the
         // system prompt: a switch of the talk's mode keeps the cache.
         if let Some(aloud) = self.aloud_note() {
@@ -1455,8 +1458,8 @@ impl AgentEngine {
     }
 
     /// The listed-only tools (`tools::is_listed_only`) this agent's own spec
-    /// names beside a wildcard: its notes, and the companion's body and
-    /// relay (`Express`, `answer_prompt`). An unrestricted set holds these
+    /// names beside a wildcard: its notes, `leave_it`, and the companion's
+    /// body and relay (`Express`, `answer_prompt`). An unrestricted set holds these
     /// and no other listed-only tool.
     pub(crate) fn own_listed_tools(&self) -> impl Iterator<Item = &'static str> + '_ {
         let listed = self
@@ -1465,7 +1468,7 @@ impl AgentEngine {
             .map(|s| s.tools.as_slice())
             .unwrap_or_default();
         self.own_note_tools()
-            .chain(["Express", "answer_prompt"].into_iter().filter(move |t| listed.iter().any(|l| l == t)))
+            .chain(["Express", "answer_prompt", crate::leave_alone::TOOL].into_iter().filter(move |t| listed.iter().any(|l| l == t)))
     }
 
     /// Whether the agent's own spec lists the listed-only tool `name`, and
@@ -1603,6 +1606,7 @@ impl AgentEngine {
         (name == "AppTool" && (self.active_mission.is_some() || held_to_app))
             || self.off_host(name)
             || (name == crate::engine::tools::TELL_VOICE && !self.tells_a_voice())
+            || (name == crate::leave_alone::TOOL && !self.keeps_a_no())
             || self.kept_from_her(name)
             || self.session_spec.driver.withholds(name)
             || self

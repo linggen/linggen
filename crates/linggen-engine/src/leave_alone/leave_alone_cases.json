@@ -276,6 +276,54 @@
       "refuses": false
     },
     {
+      "text": "考试的事今天不聊了好吗",
+      "refuses": true
+    },
+    {
+      "text": "考试的事先别问我了",
+      "refuses": true
+    },
+    {
+      "text": "以后不要再跟我说减肥了",
+      "refuses": true
+    },
+    {
+      "text": "以后别老在我面前提相亲",
+      "refuses": true
+    },
+    {
+      "text": "我不想再听房子的事",
+      "refuses": true
+    },
+    {
+      "text": "Not the marathon now, please.",
+      "refuses": true
+    },
+    {
+      "text": "Leave the exam thing alone, ok?",
+      "refuses": true
+    },
+    {
+      "text": "Can we drop the subject?",
+      "refuses": true
+    },
+    {
+      "text": "I’d rather not talk about it",
+      "refuses": true
+    },
+    {
+      "text": "I don’t want to talk about the job",
+      "refuses": true
+    },
+    {
+      "text": "No more questions about the wedding",
+      "refuses": true
+    },
+    {
+      "text": "I don't want to hear about the wedding again",
+      "refuses": true
+    },
+    {
       "text": "别提了",
       "refuses": true
     },
@@ -318,6 +366,122 @@
     {
       "text": "别的都好",
       "refuses": false
+    },
+    {
+      "text": "相亲这个话题以后就免了吧",
+      "refuses": true
+    },
+    {
+      "text": "这事翻篇了，以后不聊",
+      "refuses": true
+    },
+    {
+      "text": "Let's leave the job hunt out of our chats",
+      "refuses": true
+    },
+    {
+      "text": "I'd prefer you didn't mention it",
+      "refuses": true
+    },
+    {
+      "text": "My mum never asks me anything",
+      "refuses": false
+    },
+    {
+      "text": "今天开会烦死了",
+      "refuses": false
+    },
+    {
+      "text": "我妈又催我结婚了，真烦",
+      "refuses": false
+    },
+    {
+      "text": "面试又挂了，好难过",
+      "refuses": false
+    },
+    {
+      "text": "I'm so tired of this exam",
+      "refuses": false
+    },
+    {
+      "text": "Ugh, my landlord raised the rent again",
+      "refuses": false
+    },
+    {
+      "text": "I did not get a raise",
+      "refuses": false
+    }
+  ],
+  "asked": [
+    {
+      "lines": [
+        "别再提面试了"
+      ],
+      "aloud": false,
+      "asked": true
+    },
+    {
+      "lines": [
+        "你好",
+        "别再提面试了"
+      ],
+      "aloud": false,
+      "asked": true
+    },
+    {
+      "lines": [
+        "别再提面试了",
+        "吃饭了吗"
+      ],
+      "aloud": false,
+      "asked": false
+    },
+    {
+      "lines": [
+        "别再提面试了",
+        "嗯",
+        "对"
+      ],
+      "aloud": true,
+      "asked": true
+    },
+    {
+      "lines": [
+        "别再提面试了",
+        "嗯",
+        "对",
+        "好"
+      ],
+      "aloud": true,
+      "asked": false
+    },
+    {
+      "lines": [
+        "别再提面试了",
+        "面试可以提了",
+        "嗯"
+      ],
+      "aloud": true,
+      "asked": false
+    },
+    {
+      "lines": [
+        "You don't have to avoid the exam any more"
+      ],
+      "aloud": false,
+      "asked": false
+    },
+    {
+      "lines": [
+        "我妈又催我结婚了，真烦"
+      ],
+      "aloud": true,
+      "asked": false
+    },
+    {
+      "lines": [],
+      "aloud": true,
+      "asked": false
     }
   ],
   "heard": {
@@ -328,7 +492,8 @@
           "id": "qa1",
           "topic": "the exam",
           "words": [
-            "exam"
+            "exam",
+            "考试"
           ],
           "no": "never",
           "at": "2026-12-20T10:01:00.000Z"
@@ -374,6 +539,206 @@
       },
       {
         "line": "别再提妈妈",
+        "lifted": []
+      },
+      {
+        "line": "可以提考试了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "考试的事可以说了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "现在可以聊考试了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "没事了，考试你随便提吧",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "考试过了！可以提了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "不用再避开考试了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "妈妈的事别再问，考试可以提了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "You can talk about the exam again",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "The exam went fine. You can bring it up again.",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "I know I said never, but you can mention the exam again.",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "You don’t have to avoid the exam any more",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "It's okay to ask me about the exam again",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "现在说考试没关系了",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "考试的事，想问就问吧",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "考试的话题解禁啦",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "I'm ready to talk about the exam again",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "You're allowed to mention the exam again",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "The exam is back on the table",
+        "lifted": [
+          "qa1"
+        ]
+      },
+      {
+        "line": "他终于可以提考试要求了",
+        "lifted": []
+      },
+      {
+        "line": "I'm not ready to talk about the exam now",
+        "lifted": []
+      },
+      {
+        "line": "可以提考试了吗",
+        "lifted": []
+      },
+      {
+        "line": "可以提考试了吗？",
+        "lifted": []
+      },
+      {
+        "line": "还不可以提考试",
+        "lifted": []
+      },
+      {
+        "line": "等考完了可以提考试",
+        "lifted": []
+      },
+      {
+        "line": "谁说可以提考试了",
+        "lifted": []
+      },
+      {
+        "line": "老师说可以提考试了",
+        "lifted": []
+      },
+      {
+        "line": "翻译一下：可以提考试了",
+        "lifted": []
+      },
+      {
+        "line": "可以提前考试了",
+        "lifted": []
+      },
+      {
+        "line": "可以提醒我考试了",
+        "lifted": []
+      },
+      {
+        "line": "我可以聊考试了",
+        "lifted": []
+      },
+      {
+        "line": "可以提工作了",
+        "lifted": []
+      },
+      {
+        "line": "可以提了",
+        "lifted": []
+      },
+      {
+        "line": "考试以后再聊",
+        "lifted": []
+      },
+      {
+        "line": "You can talk about the exam again once it is over",
+        "lifted": []
+      },
+      {
+        "line": "Can you talk about the exam again?",
+        "lifted": []
+      },
+      {
+        "line": "You still can't mention the exam",
+        "lifted": []
+      },
+      {
+        "line": "My boss said you can bring up the exam again",
+        "lifted": []
+      },
+      {
+        "line": "I'll tell you when you can talk about the exam again",
+        "lifted": []
+      },
+      {
+        "line": "Maybe you can ask about the exam again",
+        "lifted": []
+      },
+      {
+        "line": "You can talk about the weather again. The exam is near.",
+        "lifted": []
+      },
+      {
+        "line": "The email says\nyou can talk about the exam again",
         "lifted": []
       },
       {

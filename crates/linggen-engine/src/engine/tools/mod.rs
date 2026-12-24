@@ -291,9 +291,9 @@ pub(crate) fn is_pet_scoped(name: &str) -> bool {
 
 /// Tools only an agent that lists them EXPLICITLY gets — never part of the
 /// `*` wildcard: the pet's own ([`is_pet_scoped`]), an agent's own notes
-/// (`crate::notes`), and the prompt relay.
+/// (`crate::notes`), what keeps a no of the person's, and the prompt relay.
 pub(crate) fn is_listed_only(name: &str) -> bool {
-    is_pet_scoped(name) || crate::notes::is_note_tool(name) || matches!(name, "answer_prompt" | "find_tools" | "use_tool")
+    is_pet_scoped(name) || crate::notes::is_note_tool(name) || matches!(name, crate::leave_alone::TOOL | "answer_prompt" | "find_tools" | "use_tool")
 }
 
 /// Bridge between the synchronous tool executor and the async server state,

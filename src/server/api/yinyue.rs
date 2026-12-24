@@ -411,6 +411,8 @@ pub(crate) async fn chat_handler(
         Door::Her => {}
     }
     tracing::info!("[yinyue] chat from user ({} chars)", text.len());
+    // Her own thread is no app's: nothing said in it is an exercise.
+    crate::server::left_alone::heard(&state, Some(crate::account::data::this_mac()), None, &text).await;
     // If a worker agent is currently blocked on a prompt, frame this turn so she
     // can relay the answer with `answer_prompt` rather than just chatting — the
     // user's reply and the open prompt land in the same turn (no cross-turn recall).

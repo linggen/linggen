@@ -404,7 +404,8 @@
       "sense",
       "recent_activity",
       "past_talk",
-      "answer_prompt"
+      "answer_prompt",
+      "leave_it"
     ],
     "companion_own_turn": [
       "mcp__memory",

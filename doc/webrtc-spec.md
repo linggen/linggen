@@ -302,7 +302,7 @@ The Mac joins it to its own, writes, and answers `{"request_id","data":<document
 
 Taken from the owner's own devices only, on a signed-in Mac, and the frame must name its account: none named is refused `not-identified`, another's `other-account` (`{"request_id","refused"}`), and so is a household member's phone naming its own.
 
-When the Mac's list changed, the event `leave_alone_changed` goes to every surface of that account and to no other. It carries nothing of the list: a phone that hears it sends the frame again. The phone whose frame made the change hears it too, and its next answer is the list it has. A Mac older than this frame does not answer it.
+When the Mac's list changed, by a phone's frame or by what its person said on the Mac, the event `leave_alone_changed` goes to every surface of that account and to no other. It carries nothing of the list: a phone that hears it sends the frame again. The phone whose frame made the change hears it too, and its next answer is the list it has. A Mac older than this frame does not answer it.
 
 ## Instance identification
 
