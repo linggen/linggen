@@ -62,7 +62,7 @@ export const RunStatusLine: React.FC<{
       <div className={`flex items-center gap-1.5 text-[13px] italic ${summary.interrupted ? 'text-red-400 dark:text-red-400/80' : 'text-slate-400 dark:text-slate-500'}`}>
         <span>✻</span>
         <span>
-          {summary.interrupted ? 'Interrupted after' : `${summary.verb} for`} {duration(summary.elapsed)}
+          {summary.interrupted ? 'Interrupted after' : 'Done in'} {duration(summary.elapsed)}
         </span>
       </div>
     </div>

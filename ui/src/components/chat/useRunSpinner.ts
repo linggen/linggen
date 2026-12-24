@@ -1,5 +1,6 @@
 // The run line under the chat: whether the session is busy, a verb, the
-// elapsed time, and the "{verb} for Xs" summary once it stops. Kept per
+// elapsed time, and the "Done in Xs" summary once it stops — never the verb
+// again: "Hatching for 4s" read as still working (Hanli's page, 2026-12-24). Kept per
 // session, so switching between two busy sessions shows each one's own time.
 import { useEffect, useRef, useState } from 'react';
 import { useServerStore, isSessionBusy } from '../../stores/serverStore';
@@ -11,7 +12,7 @@ const VERBS = [
   'Crafting', 'Hatching', 'Computing', 'Deliberating',
 ];
 
-export interface RunSummary { verb: string; elapsed: number; interrupted?: boolean }
+export interface RunSummary { elapsed: number; interrupted?: boolean }
 
 export function useRunSpinner(sessionId: string | null | undefined) {
   const key = sessionId || '';
@@ -46,7 +47,7 @@ export function useRunSpinner(sessionId: string | null | undefined) {
       // nothing happened, so there's nothing to summarize.
       const failedAt = useServerStore.getState().sendFailedAt[key] || 0;
       if (elapsed > 0 && failedAt < run.start) {
-        setSummaries((s) => ({ ...s, [key]: { verb: run.verb || 'Worked', elapsed } }));
+        setSummaries((s) => ({ ...s, [key]: { elapsed } }));
       }
     }
     setThinkingElapsed(0);
@@ -54,7 +55,7 @@ export function useRunSpinner(sessionId: string | null | undefined) {
 
   // A run that died server-side without a terminal event (daemon killed or
   // restarted mid-turn) is found by page_state reconciliation after the
-  // summary is already up; "Musing for 3m 5s" would read as still working.
+  // summary is already up: it was interrupted, not done.
   const runInterrupted = useServerStore((s) => s.runInterruptedAt[key]);
   useEffect(() => {
     if (!runInterrupted || !key) return;
