@@ -15,6 +15,7 @@ mod notes;
 pub mod place;
 pub mod profile;
 mod spoken;
+mod whose_mac;
 pub(crate) mod work;
 pub mod world;
 
@@ -355,6 +356,11 @@ impl AgentEngine {
         if self.prompt_profile.spoken {
             return self.spoken_persona(soul);
         }
+        // Helpers, plans of work and the owner's memory are this Mac's own:
+        // a turn for somebody else holds none, so their manuals stay out.
+        if self.whose_mac_note().is_some() {
+            soul.body = spoken::without_manuals(&soul.body);
+        }
 
         if let Some(mission) = &self.active_mission {
             return mission_prompt(soul, mission, self.language_line());
@@ -375,6 +381,10 @@ impl AgentEngine {
         // at the table has its own place instead.
         if let Some(skill) = self.active_skill.as_ref().filter(|_| self.is_lead()) {
             prompt.push_str(&self.active_skill_section(skill));
+        }
+        if let Some(note) = self.whose_mac_note() {
+            prompt.push_str("\n\n");
+            prompt.push_str(&note);
         }
         prompt.push_str("\n\n");
         prompt.push_str(&self.language_line());
@@ -409,6 +419,7 @@ impl AgentEngine {
                 .unwrap_or_default(),
             // A light turn answers a hidden ask, never the person's typing.
             self.unprompted_language_line(),
+            self.whose_mac_note().unwrap_or_default(),
             self.left_alone_note().unwrap_or_default(),
         ]))
     }
@@ -546,6 +557,11 @@ impl AgentEngine {
             return None;
         }
         let surface = self.surface()?;
+        // Home is this Mac, with the machine in reach: the owner's. For
+        // anybody else `whose_mac_note` says where she stands.
+        if surface == place::Surface::Home && self.whose_mac_note().is_some() {
+            return None;
+        }
         let agent = self
             .agent_id
             .as_deref()
@@ -895,7 +911,11 @@ impl AgentEngine {
         // dream mission's memory agent, whose tools are Memory-only).
         // At an app's place it goes by what she has in hand there, not by what
         // the directory reaches: she plays or teaches, she does not code.
-        let in_hand = self.offered_names_at_an_app(allowed_tools);
+        // A turn held to a level or kept off the host holds less than its
+        // unrestricted set says: it goes by what it may call.
+        let in_hand = self
+            .offered_names_at_an_app(allowed_tools)
+            .or_else(|| self.names_within_its_limits(allowed_tools));
         let held_tools = in_hand.as_ref().or(allowed_tools);
         let conversational = self.active_mission.is_none()
             && ![
@@ -1033,10 +1053,12 @@ impl AgentEngine {
         // replaced the engine's hand-copied [memory_protocol]: doctrine
         // travels with the server that owns it, identical on every host.
         if has_tools {
+            let within = self.names_within_its_limits(allowed_tools);
+            let advertised_from = within.as_ref().or(allowed_tools);
             for (server, text) in crate::mcp_client::registry().instructions() {
                 let prefix = format!("mcp__{server}__");
                 let advertised =
-                    allowed_tools.is_none_or(|s| s.iter().any(|t| t.starts_with(&prefix)));
+                    advertised_from.is_none_or(|s| s.iter().any(|t| t.starts_with(&prefix)));
                 if advertised && !text.trim().is_empty() {
                     system.push_str(&format!(
                         "\n\n# MCP server `{server}` — its own usage instructions\n\n{}",
@@ -1156,11 +1178,18 @@ impl AgentEngine {
                 None => restrictions,
             });
         }
-        self.drop_withheld(&mut allowed_tools);
+        self.drop_kept(&mut allowed_tools);
+        // What the prompt speaks of is what is offered. A listed tool beyond
+        // the turn's level stays in the set the call gates read, so that the
+        // permission gate refuses it in its own words.
+        let offered = allowed_tools.clone().map(|mut set| {
+            set.retain(|t| !self.is_withheld(t));
+            set
+        });
 
-        let mut system = self.system_message(task, native_tools, allowed_tools.as_ref());
+        let mut system = self.system_message(task, native_tools, offered.as_ref());
         if self.prompt_profile.spoken {
-            system.push_str(&self.spoken_now(allowed_tools.as_ref(), purpose));
+            system.push_str(&self.spoken_now(offered.as_ref(), purpose));
         }
 
         let mut messages = vec![ChatMessage::new("system", system)];
@@ -1277,14 +1306,14 @@ impl AgentEngine {
         // world is in there already (`spoken_now`).
         let beside = !self.prompt_profile.spoken;
         if let Some(room) = self
-            .right_now_block(allowed_tools.as_ref())
+            .right_now_block(offered.as_ref())
             .filter(|_| beside)
         {
             insert_before_turn(&mut messages, ChatMessage::new("system", room));
         }
         // The agent's own notes ride the same way: hers alone, read fresh
         // for each request, never a row another member of the table reads.
-        if let Some(notes) = self.notes_block(allowed_tools.as_ref()).filter(|_| beside) {
+        if let Some(notes) = self.notes_block(offered.as_ref()).filter(|_| beside) {
             insert_before_turn(&mut messages, ChatMessage::new("system", notes));
         }
         // What the person asked to have left alone, as it is now.
@@ -1523,12 +1552,12 @@ impl AgentEngine {
         Some(allowed)
     }
 
-    /// Take this turn's withheld tools out of an explicit list. An
+    /// Take the tools kept from this turn out of an explicit list. An
     /// unrestricted (`None`) list stays as it is — the execute gate
-    /// (`tool_exec`) still refuses a withheld call.
-    pub(crate) fn drop_withheld(&self, allowed: &mut Option<HashSet<String>>) {
+    /// (`tool_exec`) still refuses such a call.
+    pub(crate) fn drop_kept(&self, allowed: &mut Option<HashSet<String>>) {
         if let Some(set) = allowed.as_mut() {
-            set.retain(|t| !self.is_withheld(t));
+            set.retain(|t| !self.is_kept(t));
         }
     }
 
@@ -1550,9 +1579,17 @@ impl AgentEngine {
         }
     }
 
-    /// Whether `tool` — under any of its names, or as one of a withheld MCP
-    /// server's (`mcp__memory`) — is withheld from this turn.
+    /// Whether `tool` — under any of its names — is not offered to this turn:
+    /// kept from it ([`Self::is_kept`]), or refused at its level whatever it
+    /// is granted (`turn_place::level`). The gate refuses both by itself.
     pub fn is_withheld(&self, tool: &str) -> bool {
+        let name = crate::engine::tools::canonical_tool_name(tool).unwrap_or(tool);
+        self.is_kept(name) || self.beyond_its_level(name)
+    }
+
+    /// Whether `tool` — under any of its names, or as one of a withheld MCP
+    /// server's (`mcp__memory`) — is kept from this turn, whatever its level.
+    pub(crate) fn is_kept(&self, tool: &str) -> bool {
         let name = crate::engine::tools::canonical_tool_name(tool).unwrap_or(tool);
         self.not_in_a_voices_hand(name) || self.withheld_from_any_hand(name)
     }

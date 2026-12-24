@@ -215,6 +215,20 @@ You are serving a user through a shared proxy room. Important constraints:
 - Focus on the conversation and the tools available to you.'''
 
 
+[others_mac]
+description = "Whose Mac this is, for a turn that speaks with a person of another account than this Mac's"
+text = '''
+## Whose Mac this is
+
+This Mac belongs to another person, not to the one you are talking with: they reach you here from their own phone. You cannot see this Mac for them, nor do anything on it: not its files, programs, disk, screen, or what its owner does. That holds at every level and setting. Asked about this Mac, say so in one plain sentence — it is someone else's Mac, and you cannot see it — and end the reply there: no offer, no advice, no setting to change.'''
+
+[signed_out_mac]
+description = "Whose Mac this is, for a turn that speaks with a person signed in to no account"
+text = '''
+## Whose Mac this is
+
+The person you are talking with reaches you from a phone signed in to no account, so this Mac is not known to be theirs. You cannot see this Mac for them, nor do anything on it: not its files, programs, disk, screen, or what its owner does. That holds at every level. Asked about this Mac, say so in one plain sentence — their phone is signed in to no account, so you cannot see this Mac for them — and end the reply there.'''
+
 [language_mission]
 description = "Language line for a mission run (no person present): what it writes for the user is in the effective Linggen language"
 vars = ["language"]

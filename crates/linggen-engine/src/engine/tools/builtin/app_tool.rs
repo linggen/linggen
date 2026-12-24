@@ -212,7 +212,7 @@ impl Tools {
     /// `skill`'s actions this run's model is offered from where it stands:
     /// what the prompt's index, the catalogue and `AppTool` list. The
     /// companion's are judged too (`pet_tools`): she is shown what she may
-    /// call in this turn.
+    /// call in this turn. None the turn's level always refuses.
     pub(crate) fn offered_here<'a>(&self, skill: &'a Skill) -> Vec<&'a SkillToolDef> {
         let caller = self.app_caller();
         let offered: Vec<(&SkillToolDef, Offer)> = match caller {
@@ -225,6 +225,7 @@ impl Tools {
             .into_iter()
             .filter(|(tool, _)| !self.withheld_from_me(skill, &tool.name))
             .filter(|(_, offer)| self.app_reachable(skill, *offer).is_ok())
+            .filter(|(tool, _)| !crate::engine::turn_place::action_beyond(self.parent_ceiling, skill, tool))
             .map(|(tool, _)| tool)
             .collect()
     }

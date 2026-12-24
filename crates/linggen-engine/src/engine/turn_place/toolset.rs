@@ -356,10 +356,11 @@ impl AgentEngine {
     /// Whether the call `name` with `args` is kept from this turn:
     /// [`AgentEngine::is_withheld`] by its name, and for `AppTool`, which is
     /// never in a voice's hand, by the action it names: an instant one she
-    /// holds from elsewhere is hers.
+    /// holds from elsewhere is hers. A call beyond the turn's level goes on
+    /// to the permission gate, which refuses it and says why.
     pub(crate) fn is_withheld_call(&self, name: &str, args: &serde_json::Value) -> bool {
         let names = |held: &InstantElsewhere<'_>| args["app"] == held.app && args["tool"] == held.tool.name.as_str();
-        self.is_withheld(name) && !(name == "AppTool" && self.instant_elsewhere().iter().any(names))
+        self.is_kept(name) && !(name == "AppTool" && self.instant_elsewhere().iter().any(names))
     }
 
     /// Whether `name` is kept from this turn by who drives it: a live voice

@@ -122,6 +122,7 @@ impl AgentEngine {
         self.may_hold_whole_set()
             && allowed.is_none_or(|set| set.contains("AppTool"))
             && !self.is_withheld("AppTool")
+            && !self.beyond_its_level("find_tools")
     }
 
     pub(crate) fn translate_listed_calls(&self, actions: Vec<super::types::ToolUse>) -> Vec<super::types::ToolUse> {

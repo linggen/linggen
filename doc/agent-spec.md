@@ -171,7 +171,8 @@ store; see the [skill spec](skill-spec.md) and [MCP spec](mcp-spec.md).
 every manual. At an ordinary app she carries the same beside the app's own
 tools, with [fewer in hand](session.md#the-apps-tools-and-hers). The voice's hand and
 cards are built, and a live talk is opened with them
-([session](session.md#a-live-talk)). **Not built, on purpose:** the phone's
+([session](session.md#a-live-talk)). A turn held to chat has no directory:
+its level runs nothing listed there. **Not built, on purpose:** the phone's
 (the reason is below).
 
 One catalogue lists built-in tools, app actions, skills and MCP tools. An

@@ -134,6 +134,7 @@ fn whose_host_it_is_is_asked_in_one_place() {
     assert_eq!(
         files(".host_is_theirs()"),
         [
+            "crates/linggen-engine/src/engine/prompt/whose_mac.rs",
             "crates/linggen-engine/src/engine/prompt/world.rs",
             "crates/linggen-engine/src/engine/tools/builtin/sense.rs",
             "crates/linggen-engine/src/engine/turn_place/toolset.rs",

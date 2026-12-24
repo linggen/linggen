@@ -61,6 +61,8 @@ pub mod keys {
     pub const CORE_MEMORY_BLOCK_EMPTY: &str = "system-prompt.core_memory_block_empty";
     pub const CORE_MEMORY_SHARED: &str = "system-prompt.core_memory_shared";
     pub const SYSTEM_CONSUMER_FRAME: &str = "system-prompt.consumer_frame";
+    pub const SYSTEM_OTHERS_MAC: &str = "system-prompt.others_mac";
+    pub const SYSTEM_SIGNED_OUT_MAC: &str = "system-prompt.signed_out_mac";
     pub const SYSTEM_LANGUAGE_MISSION: &str = "system-prompt.language_mission";
     pub const SYSTEM_LANGUAGE_CHAT: &str = "system-prompt.language_chat";
     pub const SYSTEM_LANGUAGE_OF_TURN: &str = "system-prompt.language_of_turn";
@@ -505,6 +507,8 @@ mod tests {
             keys::TALK_TASK_ENDED,
             keys::SYSTEM_WORLD_BLOCK,
             keys::SYSTEM_NOTES_BLOCK,
+            keys::SYSTEM_OTHERS_MAC,
+            keys::SYSTEM_SIGNED_OUT_MAC,
             keys::SYSTEM_UNAVAILABLE_HEADER,
             keys::SYSTEM_UNAVAILABLE_ENTRY,
             keys::SYSTEM_DELEGATION_HEADER,

@@ -89,6 +89,8 @@ pub(crate) mod bind;
 pub mod entrance;
 pub(crate) mod held;
 pub use held::Held;
+mod level;
+pub(crate) use level::action_beyond;
 pub mod running;
 pub(crate) mod toolset;
 #[cfg(any(test, feature = "test-support"))]

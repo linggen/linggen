@@ -47,7 +47,7 @@ fn x_app(folder: &Path) -> Skill {
     let text = format!(
         "---\nname: zz-x\ndescription: The x app.\nallowed-tools: [Read]\n\
          memory-context: What the x app remembers.\ncwd: {}\nqueue: after-turn\n\
-         tools:\n  - name: XLook\n    description: Look at x.\n    cmd: \"echo x\"\n\
+         tools:\n  - name: XLook\n    description: Look at x.\n    cmd: \"echo x\"\n    tier: read\n\
          ---\nTHE X APP'S OWN RULES.",
         folder.display()
     );

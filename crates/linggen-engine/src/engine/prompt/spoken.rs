@@ -33,6 +33,10 @@ impl AgentEngine {
             (None, Some(app)) => prompt.push_str(&self.active_skill_section(app)),
             (None, None) => {}
         }
+        if let Some(note) = self.whose_mac_note() {
+            prompt.push_str("\n\n");
+            prompt.push_str(&note);
+        }
         let language = crate::language::display_name(&crate::language::effective());
         prompt.push_str(&self.voice_text(keys::VOICE_LANGUAGE, &[("language", &language)]));
         prompt

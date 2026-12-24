@@ -388,3 +388,103 @@ async fn another_accounts_turn_wakes_no_agent_of_this_macs() {
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
+
+/// Another account's phone is offered what its turn may use and no more, and
+/// is told whose Mac it reaches: at chat the question card, a skill
+/// they were given, and no directory; at read and edit its own things too, never a host tool. The
+/// owner's turn beside it holds its directory and is told nothing of it.
+#[tokio::test]
+async fn another_account_is_offered_what_it_may_use_and_told_whose_mac_it_is() {
+    const TOLD: &str = "This Mac belongs to another person";
+    let setup = Setup {
+        lan: true,
+        ..Setup::default()
+    }
+    .script(
+        Agent::Ling,
+        (0..4)
+            .map(|_| text("It is someone else's Mac; I cannot see it."))
+            .collect(),
+    );
+    let (w, _) = day_world_at(12, setup).await;
+    let owners_day = w.api.get("/api/sessions/day").await["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let mark = w.mark();
+    crate::day_session::say(&w, &owners_day, None, "What is on this Mac?").await;
+    w.finish_run(&owners_day, Agent::Ling, mark).await;
+    pair_friends_phone_with(&w, json!({"contract": 1}));
+    let lan = Lan::new(&w);
+    wait_for_the_phone(&lan).await;
+    let day = friends_day(&lan).await;
+    let made = json!({"title": "Friend's", "project_root": w.work()});
+    let (_, own) = lan
+        .send(reqwest::Method::POST, "/api/sessions", Some(made))
+        .await;
+    let own = own["id"].as_str().unwrap_or_default().to_string();
+    // The day works in Linggen's own folder, which is its owner's alone.
+    for (level, sid) in [("chat", &day), ("read", &own), ("edit", &own)] {
+        let person = json!({"level": level, "models": ["fake-ling"]});
+        set_people(&w, json!({"people": {"u-friend": person}})).await;
+        let mark = w.mark();
+        let body =
+            json!({"session_id": sid, "project_root": w.work(), "message": "What is on this Mac?"});
+        let (status, sent) = lan
+            .send(reqwest::Method::POST, "/api/chat", Some(body))
+            .await;
+        assert_eq!(status, 200, "{sent}");
+        w.finish_run(sid, Agent::Ling, mark).await;
+    }
+    let calls = w.model.calls_of(Agent::Ling);
+    assert_eq!(calls.len(), 4, "one reply each, no call made");
+    let mut wrong = Vec::new();
+    let owners = calls[0].tool_names();
+    if !owners.iter().any(|t| t == "find_tools") || calls[0].text().contains(TOLD) {
+        wrong.push(format!("the owner's turn: {owners:?}"));
+    }
+    for (call, level) in calls[1..].iter().zip(["chat", "read", "edit"]) {
+        let names = call.tool_names();
+        let host = host_tools_in(&names);
+        if !host.is_empty() {
+            wrong.push(format!("at {level}: offered {host:?}"));
+        }
+        if !call.text().contains(TOLD) {
+            wrong.push(format!("at {level}: not told whose Mac it is"));
+        }
+        if level == "chat" {
+            if names
+                .iter()
+                .any(|t| !matches!(t.as_str(), "AskUser" | "Skill"))
+            {
+                wrong.push(format!("at chat: offered {names:?}"));
+            }
+            for word in [
+                "find_tools",
+                "recent_activity",
+                "memory_search",
+                "EnterPlanMode",
+            ] {
+                if call.text().contains(word) {
+                    let at = call.text().find(word).unwrap_or_default();
+                    let near: String = call.text()[..at]
+                        .chars()
+                        .rev()
+                        .take(300)
+                        .collect::<Vec<_>>()
+                        .into_iter()
+                        .rev()
+                        .collect();
+                    wrong.push(format!("at chat: the request names {word} after {near}"));
+                }
+            }
+        } else if !["AskUser", "sense", "WebSearch", "find_tools"]
+            .iter()
+            .all(|t| names.iter().any(|n| n == t))
+        {
+            wrong.push(format!("at {level}: lost a tool of theirs: {names:?}"));
+        }
+    }
+    w.assert_all_scripted();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}

@@ -883,6 +883,28 @@ fn lift_for_full_access(
     }
 }
 
+/// What the gate answers a call of `tool` at `at` under a turn's `ceiling`
+/// when the session holds every grant there is: anything but `Allowed` is
+/// refused whatever is granted, since a turn under a ceiling asks no one.
+/// `needs`: an app action's level. It is the gate itself that is asked, so
+/// what a turn is offered (`turn_place::level`) and what it is refused
+/// cannot differ. `Bash` is asked with the least a command can need.
+pub(crate) fn answer_with_every_grant(
+    tool: &str,
+    needs: Option<PermissionMode>,
+    at: &Path,
+    own_dir: Option<&Path>,
+    ceiling: PermissionMode,
+) -> PermissionCheckResult {
+    let everything = SessionPermissions {
+        path_modes: vec![PathMode { path: "*".into(), mode: PermissionMode::Admin, declared: false }],
+        own_dir: own_dir.map(Path::to_path_buf),
+        ..Default::default()
+    };
+    let command = (tool == "Bash").then_some("true");
+    check_permission_for(tool, command, at.to_str(), at, &everything, needs, false, Some(ceiling))
+}
+
 /// The files a call writes, as far as the gate can see: a file tool's path;
 /// what a command — and a shell it hands literal text to (`sh -c '…'`) —
 /// writes ([`command_writes`]). Any other tool writes nothing seen here.

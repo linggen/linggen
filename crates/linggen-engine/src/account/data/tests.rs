@@ -785,6 +785,7 @@ const APP_ASKERS: &[(&str, usize, &str)] = &[
     ("crates/linggen-engine/src/engine/tools/builtin/app_tool.rs", 3, "AppTool: what it offers, its run, and whether its agent is kept away"),
     ("crates/linggen-engine/src/engine/skill_activation.rs", 2, "a skill taken up; a mission's skill tools lent"),
     ("crates/linggen-engine/src/engine/turn_place/bind.rs", 1, "a turn standing in an app's place"),
+    ("crates/linggen-engine/src/engine/turn_place/level.rs", 1, "whether a turn held to a level is offered the Skill tool at all"),
     ("src/server/chat/skill_dispatch.rs", 1, "a person's /name, --web and trigger"),
     ("src/server/chat/handler.rs", 1, "a chat turn at an app's place"),
     // Missions: this Mac's own use.

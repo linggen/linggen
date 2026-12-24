@@ -336,7 +336,7 @@ fn an_instant_tool_from_elsewhere_never_takes_a_name_in_use() {
 #[test]
 fn another_accounts_turn_holds_none_of_the_hosts_tools() {
     let app_tool = |skill: Option<&str>| -> crate::engine::skill_tool::SkillToolDef {
-        let def = serde_json::json!({ "name": "Look", "description": "d", "cmd": "sh look.sh" });
+        let def = serde_json::json!({ "name": "Look", "description": "d", "cmd": "sh look.sh", "tier": "read" });
         let mut def: crate::engine::skill_tool::SkillToolDef = serde_json::from_value(def).unwrap();
         def.skill_name = skill.map(str::to_string);
         def
@@ -357,17 +357,23 @@ fn another_accounts_turn_holds_none_of_the_hosts_tools() {
         "Loose",
     ];
     let kept = ["AppTool", "Skill", "WebSearch", "AskUser", "sense", "Look", "use_tool"];
+    // At chat what is left is what the level itself lets through.
+    let kept_at_chat = ["Skill", "AskUser"];
+    crate::account::data::declare_for_test("zz-app");
     let account = crate::account::data::DataAccount::Account("u-friend".into());
     let friend = SessionPolicy::person(vec!["zz-app".into()], vec!["m".into()], Some(account));
     for level in [PermissionMode::Chat, PermissionMode::Read, PermissionMode::Edit] {
         let mut engine = turn_of("ling", &meta("sess-day-2026-11-16-p-75"), friend.clone(), Some(level));
         engine.tools.skill_tools.insert("Look".into(), app_tool(Some("zz-app")));
         engine.tools.skill_tools.insert("Loose".into(), app_tool(None));
+        engine.installed_skills = vec![app("data: per-account\n")];
         for tool in host {
             assert!(engine.is_withheld(tool), "{level:?}: {tool} offered to another account");
         }
         for tool in kept {
-            assert!(!engine.is_withheld(tool), "{level:?}: {tool} withheld from another account");
+            let offered = level > PermissionMode::Chat || kept_at_chat.contains(&tool);
+            assert_eq!(!engine.is_withheld(tool), offered, "{level:?}: {tool} and another account");
+            assert!(!engine.is_kept(tool), "{level:?}: {tool} is refused for its level alone");
         }
         assert_eq!(engine.why_withheld("Bash"), "this Mac's own tools are its account's, not this turn's");
     }

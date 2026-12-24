@@ -62,7 +62,7 @@ pub use declined::DeclinedScopes;
 pub use read_scope::{ReadOrigin, ReadStart};
 #[cfg(test)]
 use model::check_permission_at_turn;
-pub(crate) use model::{allows_instruction_import, ask_destroys, check_permission_under_rules};
+pub(crate) use model::{allows_instruction_import, answer_with_every_grant, ask_destroys, check_permission_under_rules};
 #[cfg(test)]
 pub(crate) use model::check_permission_with_read_approvals;
 pub use manifest::{apply_grants, Grants, PathGrant};

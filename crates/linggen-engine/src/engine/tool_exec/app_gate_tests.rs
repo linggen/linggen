@@ -76,8 +76,9 @@ async fn catalogue_calls_reach_the_same_permission_gate() {
     for ceiling in [None, Some(PermissionMode::Read)] {
         let mut e = world(work.path(), &pending, "ling", false);
         e.installed_skills = vec![jukebox(work.path(), "edit")];
-        e.respec(|spec| spec.ceiling = ceiling);
+        // A directory opened before the level was lowered: the gate holds.
         e.tools.builtins.catalogue = Some(Arc::new(e.catalogue(None)));
+        e.respec(|spec| spec.ceiling = ceiling);
         for (name, args) in [("jukebox/List", serde_json::json!({})), ("jukebox/Play", serde_json::json!({})), ("jukebox/Delete", serde_json::json!({})), ("Bash", serde_json::json!({"cmd":"echo hello"})), ("Bash", serde_json::json!({"cmd":"rm file"}))] {
             let listed = ToolUse { action: ModelAction { tool: "use_tool".into(), args: serde_json::json!({"name":name,"args":args}) }, id: Some("id".into()) };
             let translated = e.translate_listed_calls(vec![listed]).remove(0);

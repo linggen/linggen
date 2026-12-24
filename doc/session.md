@@ -105,7 +105,7 @@ recall scope. A task's end or an approved plan in that talk has the same set.
 | The companion, on a turn the person asked her at the owner's table | Ling's set, less what the place withholds from her (`place.<agent>.withhold`) |
 | The companion, on a turn of her own | Her own narrow set and the app's reads |
 | A mission, an `agent_run` delegate, a subagent, a one-off or an NPC | The app's narrow set |
-| Another person, or a device below the owner | The app's narrow set, within their limits |
+| Another person, or a device below the owner | The app's narrow set, within their limits: a tool their level refuses is [not offered](permission-spec.md#remote-trust-devices-and-memory) |
 | A model without native tools | The app's narrow set |
 
 - It is decided once, as the turn enters the place
