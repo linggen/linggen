@@ -1,5 +1,20 @@
 {
   "_about": "What each version adds, for Ling's line at the first start of that version on this Mac (src/server/ling_events/whats_new.rs; doc/agent-spec.md, Speaking first L2). Features a person would notice, never fixes. One entry per version in Cargo.toml, English and Chinese; a test fails when it is missing. \"app\": the item is left out where that app is not installed.",
+  "3.2.1": [
+    {
+      "en": "A photo backs up whole: a Live Photo or an edited one with every file of it.",
+      "zh": "照片整张备份：实况照片和编辑过的照片，每个文件都在。"
+    },
+    {
+      "app": "dj",
+      "en": "A phone on the same account gets the DJ's songs from this Mac.",
+      "zh": "同一个账号的手机，可以从这台 Mac 拿到 DJ 的歌。"
+    },
+    {
+      "en": "A coding session is told only of the open tasks of its own project.",
+      "zh": "写代码的会话只会收到自己项目的任务。"
+    }
+  ],
   "3.2.0": [
     {
       "en": "Three permission modes in the chat: Ask, Auto and Full Access, with the folders they allowed listed and removable.",

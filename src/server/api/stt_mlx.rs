@@ -312,14 +312,15 @@ done
         VoiceSidecar::with_program("/bin/sh".into(), vec![path.display().to_string()])
     }
 
-    /// Every file under `dir` changed since `since` that holds `needle`.
+    /// Every regular file under `dir` changed since `since` that holds `needle`. A pipe there is another
+    /// program's (Xcode's ibtool keeps its own in the temp folder): reading one waits for ever and robs its owner.
     fn files_holding(dir: &std::path::Path, needle: &[u8], since: std::time::SystemTime, out: &mut Vec<String>) {
         let Ok(entries) = std::fs::read_dir(dir) else { return };
         for entry in entries.flatten() {
             let (path, Ok(meta)) = (entry.path(), entry.metadata()) else { continue };
             if meta.is_dir() {
                 files_holding(&path, needle, since, out);
-            } else if meta.len() < 16 << 20 && meta.modified().is_ok_and(|t| t >= since) {
+            } else if meta.is_file() && meta.len() < 16 << 20 && meta.modified().is_ok_and(|t| t >= since) {
                 let bytes = std::fs::read(&path).unwrap_or_default();
                 if bytes.windows(needle.len()).any(|w| w == needle) {
                     out.push(path.display().to_string());

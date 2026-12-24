@@ -1,5 +1,16 @@
 # Changelog
 
+## [3.2.1] - 2026-12-24 — songs reach your phone again, photos back up whole
+
+- **Your phone gets its songs again.** A phone signed in to the same account
+  as its Mac can download the DJ's songs from it; since 3.0.0 each file was
+  refused.
+- **A photo is one photo.** A Live Photo or an edited photo counts as backed
+  up only when every file of it is safely on the Mac, and one that is already
+  there is never removed as a duplicate.
+- **Tasks stay with their project.** A coding session is told only of the
+  open tasks of its own project, and "done this week" counts past 100.
+
 ## [3.2.0] - 2026-12-22 — three permission modes, tasks with one holder, Ling speaks up
 
 **Chat and permissions**
