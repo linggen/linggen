@@ -718,6 +718,20 @@ impl ServerEvent {
                 task,
                 notice,
             }),
+            AgentEvent::Token {
+                agent_id,
+                token,
+                done,
+                thinking,
+                run_id,
+            } => Some(Self::Token {
+                agent_id,
+                token,
+                done,
+                thinking,
+                session_id,
+                run_id,
+            }),
             AgentEvent::TextSegment {
                 agent_id,
                 text,

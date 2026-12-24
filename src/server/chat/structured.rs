@@ -6,8 +6,7 @@ use crate::server::ServerEvent;
 use super::plan_flow::{run_plan_dispatch, run_plan_execution};
 use super::runtime::{
     persist_and_emit_last_assistant_text, push_user_turn_with_recall, run_loop_with_tracking,
-    send_thinking_status, spawn_thinking_forwarder, unwire_inbox, wire_engine_bridges,
-    wire_inbox,
+    send_thinking_status, unwire_inbox, wire_engine_bridges, wire_inbox,
 };
 use super::ChatRunCtx;
 
@@ -67,7 +66,6 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
     // block execution of the new structured loop.
     engine.drop_planned_plan();
     release_plan_on_move_on(ctx).await;
-    let (thinking_tx, thinking_rx) = tokio::sync::mpsc::unbounded_channel();
     // A kickoff that offers silence streams nothing: the reply is shown
     // whole, or — when it is SILENT — not at all; its caller keeps it.
     let held = ctx.start.holds_its_reply();
@@ -75,7 +73,7 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
         .reply_held(held)
         .task_kept(ctx.start.keeps_its_kickoff())
         .keeps_words_over_a_silence(ctx.start.keeps_words_over_a_silence())
-        .thinking((!held).then_some(thinking_tx));
+        .streamed(!held);
     if !ctx.images.is_empty() {
         run = run.images(ctx.images.clone());
     }
@@ -84,13 +82,6 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
 
     wire_inbox(ctx, engine);
     wire_engine_bridges(&ctx.state, engine, ctx.session_id.clone());
-
-    spawn_thinking_forwarder(
-        thinking_rx,
-        ctx.events_tx.clone(),
-        ctx.agent_id.clone(),
-        ctx.session_id.clone(),
-    );
 
     let outcome = run_loop_with_tracking(
         &ctx.manager,
@@ -103,7 +94,6 @@ pub(super) async fn run_structured_loop(ctx: &ChatRunCtx, engine: &mut crate::en
     )
     .await;
 
-    // The loop dropped the thinking sender, so the forwarder task exits.
     unwire_inbox(ctx, engine);
 
     // Agent requested plan mode — re-dispatch using existing plan machinery.

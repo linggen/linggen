@@ -640,21 +640,6 @@ async fn save_recall(
     .await;
 }
 
-/// Forward an engine's thinking-channel events to the SSE event bus.
-/// Spawned per-turn for plan dispatch, plan execution, and the structured loop.
-pub(super) fn spawn_thinking_forwarder(
-    mut thinking_rx: tokio::sync::mpsc::UnboundedReceiver<crate::engine::StreamedToken>,
-    events_tx: crate::engine::event_bus::EventBus,
-    agent_id: String,
-    session_id: Option<String>,
-) {
-    tokio::spawn(async move {
-        while let Some(token) = thinking_rx.recv().await {
-            let _ = events_tx.send(token.into_event(&agent_id, session_id.clone()));
-        }
-    });
-}
-
 /// Send "Thinking" agent-status with the supplied detail.
 pub(super) async fn send_thinking_status(ctx: &ChatRunCtx, detail: impl Into<String>) {
     ctx.state

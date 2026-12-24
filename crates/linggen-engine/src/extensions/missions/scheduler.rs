@@ -951,36 +951,9 @@ async fn dispatch_mission_prompt(
         );
     }
 
-    // Wire up thinking channel so tokens are emitted as SSE events,
-    // allowing the UI to stream mission output in real time.
-    let (thinking_tx, mut thinking_rx) =
-        tokio::sync::mpsc::unbounded_channel::<crate::engine::StreamedToken>();
     engine.begin_run(
-        crate::engine::turn_place::RunSetup::task(first_message.clone())
-            .thinking(Some(thinking_tx)),
+        crate::engine::turn_place::RunSetup::task(first_message.clone()).streamed(true),
     );
-
-    let events_tx_stream = events_tx.clone();
-    let agent_id_stream = agent_id.to_string();
-    let session_id_stream = session_id.clone();
-    tokio::spawn(async move {
-        while let Some(token) = thinking_rx.recv().await {
-            let event = token.into_event(&agent_id_stream, session_id_stream.clone());
-            let done = matches!(
-                &event,
-                ServerEvent::Token {
-                    done: true,
-                    thinking: false,
-                    ..
-                }
-            );
-            let _ = events_tx_stream.send(event);
-            // Emit StateUpdated on content done so the UI reloads persisted messages
-            if done {
-                let _ = events_tx_stream.send(ServerEvent::StateUpdated);
-            }
-        }
-    });
 
     if mission.id == "dream" {
         engine.watch_dream(crate::engine::dream_progress::DreamProgress::start(day.clone()).await);

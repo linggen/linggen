@@ -80,7 +80,7 @@ pub mod web_search;
 // Re-export public API types
 pub use types::{
     ActiveMission, AgentEngine, AgentOutcome, AgentRole, ContextType, EngineConfig, InboxMessage,
-    InterfaceMode, Plan, PlanStatus, StreamedToken, ThreadMark,
+    InterfaceMode, Plan, PlanStatus, ThreadMark,
 };
 
 pub use actions::{

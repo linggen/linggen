@@ -224,3 +224,59 @@ fn a_call_written_as_text_is_no_words() {
     assert_eq!(words_of("<function=Bash> {}"), "");
     assert_eq!(words_of(" Plain words. "), "Plain words.");
 }
+
+/// The words a run streams leave on the same queue as the segment, the
+/// message and the turn end after them, in order and as that run's. On a
+/// channel of their own they came last on a busy Mac, and the page showed the
+/// finished reply twice (2026-12-24).
+#[tokio::test]
+async fn a_runs_words_leave_before_what_follows_them() {
+    use crate::engine::agent::AgentEvent;
+    use crate::engine::turn_place::RunSetup;
+    use crate::engine::types::ThinkingEvent;
+    let dir = tempfile::tempdir().unwrap();
+    let (manager, mut events) = AgentManager::new(
+        crate::config::Config::default(),
+        None,
+        Arc::new(crate::engine::test_registries::Empty),
+        Arc::new(crate::engine::test_registries::Empty),
+        Arc::new(crate::engine::test_registries::Empty),
+        InterfaceMode::Web,
+    );
+    let mut engine = engine_on("http://127.0.0.1:9", dir.path());
+    engine.set_manager_context(manager);
+    engine.set_run_id(Some("r1".into()));
+
+    engine.begin_run(RunSetup::task("x").streamed(true));
+    engine.stream(ThinkingEvent::ContentToken("All of it.".into())).await;
+    engine.stream(ThinkingEvent::ContentDone).await;
+    engine
+        .emit(AgentEvent::TextSegment {
+            agent_id: "ling".into(),
+            text: "All of it.".into(),
+            parent_id: None,
+            run_id: None,
+        })
+        .await;
+    // Held (not streamed): nothing goes out.
+    engine.begin_run(RunSetup::task("x"));
+    engine.stream(ThinkingEvent::ContentToken("SILENT".into())).await;
+
+    let sent: Vec<String> = std::iter::from_fn(|| events.try_recv().ok())
+        .filter_map(|(event, _)| match event {
+            AgentEvent::Token { agent_id, token, done, run_id, .. } => {
+                Some(format!("{agent_id} {run_id:?} token {token:?} {done}"))
+            }
+            AgentEvent::TextSegment { run_id, .. } => Some(format!("{run_id:?} segment")),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            "ling Some(\"r1\") token \"All of it.\" false",
+            "ling Some(\"r1\") token \"\" true",
+            "Some(\"r1\") segment",
+        ]
+    );
+}

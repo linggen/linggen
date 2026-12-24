@@ -151,13 +151,12 @@ fn the_sessions_withheld_tools_outlive_a_turn() {
 #[tokio::test]
 async fn a_run_that_fails_puts_back_its_wiring() {
     let mut engine = engine();
-    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
-    engine.begin_run(RunSetup::task("x").reply_held(true).thinking(Some(tx)));
-    assert!(engine.reply_held && engine.thinking_tx.is_some());
+    engine.begin_run(RunSetup::task("x").reply_held(true).streamed(true));
+    assert!(engine.reply_held && engine.streamed);
     engine.task = None;
     assert!(engine.run_agent_loop(None).await.is_err());
     assert!(!engine.reply_held);
-    assert!(engine.thinking_tx.is_none());
+    assert!(!engine.streamed);
 }
 
 /// Whoever ran a planning loop still sees it planning when the loop returns

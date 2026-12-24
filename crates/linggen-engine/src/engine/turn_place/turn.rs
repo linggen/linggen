@@ -16,9 +16,8 @@
 //! what it spent — is cleared when the next turn begins, never when this
 //! one ends.
 
-use crate::engine::{AgentEngine, StreamedToken};
+use crate::engine::AgentEngine;
 use std::collections::{BTreeMap, HashSet};
-use tokio::sync::mpsc::UnboundedSender;
 
 /// The most of an unheard reply an aloud turn is told (`TurnSettings::unheard`).
 pub const UNHEARD_CHARS: usize = 200;
@@ -96,7 +95,7 @@ pub struct RunSetup {
     task_unkept: bool,
     words_over_silence: bool,
     plan_mode: bool,
-    thinking: Option<UnboundedSender<StreamedToken>>,
+    streamed: bool,
 }
 
 impl RunSetup {
@@ -142,9 +141,9 @@ impl RunSetup {
         self
     }
 
-    /// Where the run's tokens stream.
-    pub fn thinking(mut self, tx: Option<UnboundedSender<StreamedToken>>) -> Self {
-        self.thinking = tx;
+    /// Whether the run's reply is shown as it is written.
+    pub fn streamed(mut self, ok: bool) -> Self {
+        self.streamed = ok;
         self
     }
 }
@@ -281,7 +280,7 @@ impl AgentEngine {
 
     /// Set up the next run of the loop inside this turn: its task (what it
     /// observed before is dropped), its images, whether it may answer with
-    /// silence, whether it plans, where it streams.
+    /// silence, whether it plans, whether it streams.
     pub fn begin_run(&mut self, run: RunSetup) {
         self.task = Some(run.task);
         self.observations.clear();
@@ -292,14 +291,14 @@ impl AgentEngine {
         self.task_unkept = run.task_unkept;
         self.words_over_silence = run.words_over_silence;
         self.plan_mode = run.plan_mode;
-        self.thinking_tx = run.thinking;
+        self.streamed = run.streamed;
     }
 
-    /// The run is over, however it ended: nothing streams to its channel,
+    /// The run is over, however it ended: nothing streams any more,
     /// and its offer of silence and its inbox go. Plan mode stays until the
     /// next run is set up or the turn ends.
     pub(crate) fn end_run(&mut self) {
-        self.thinking_tx = None;
+        self.streamed = false;
         self.reply_held = false;
         self.task_unkept = false;
         self.words_over_silence = false;
